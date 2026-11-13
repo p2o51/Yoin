@@ -276,20 +276,55 @@ void TryDecryptor(void *sdk) {
     }
 }
 
+// --bridge: the same two throws, but each caught inside libam_bridge.so, whose frames use the NDK runtime.
+void TryBridge(const std::string &dir, void *sdk, void *libcxx) {
+    void *bridge = Open(dir, "libam_bridge.so");
+    if (!bridge) return;
+    using BridgeStoi = int (*)(void *, char *, size_t);
+    using BridgeCreate = int (*)(void *, int, const unsigned char *, unsigned, const unsigned char *, unsigned,
+                                 void **, char *, size_t);
+    auto bStoi = reinterpret_cast<BridgeStoi>(dlsym(bridge, "am_bridge_stoi"));
+    auto bCreate = reinterpret_cast<BridgeCreate>(dlsym(bridge, "am_bridge_create"));
+    void *stoi = libcxx ? dlsym(libcxx, "_ZNSt6__ndk14stoiERKNS_12basic_stringIcNS_11char_traitsIcEENS_9allocatorIcEEEEPmi")
+                        : nullptr;
+    void *create = dlsym(sdk, "_ZN18SVDecryptorFactory6createERKN11SVDecryptor15SVDecryptorTypeEPKhRKjS5_S7_RKNS0_"
+                              "20SVDecryptorTrackTypeERKb");
+    if (!bStoi || !bCreate || !stoi || !create) {
+        std::fprintf(g_out, "bridge: missing symbol\n");
+        return;
+    }
+    char msg[256];
+    std::fprintf(g_out, "bridge stoi ...\n");
+    std::fflush(g_out);
+    int rc = bStoi(stoi, msg, sizeof msg);
+    std::fprintf(g_out, "  bridge stoi rc=%d \"%s\"\n", rc, msg);
+    static const unsigned char key[] = "skd://yoin-probe/no-session";
+    static const unsigned char iv[16] = {};
+    for (int type : {0, 7}) {
+        std::fprintf(g_out, "bridge create(type=%d) ...\n", type);
+        std::fflush(g_out);
+        void *ptr = nullptr;
+        rc = bCreate(create, type, key, sizeof key - 1, iv, sizeof iv, &ptr, msg, sizeof msg);
+        std::fprintf(g_out, "  bridge create(type=%d) rc=%d ptr=%p \"%s\"\n", type, rc, ptr, msg);
+        std::fprintf(g_out, "  canary after: %016" PRIx64 "\n", BionicCanarySlot());
+    }
+}
+
 } // namespace
 
 int RunMusicKitProbe(int argc, const char *const *argv) {
     if (argc < 2) {
-        std::fprintf(g_out, "usage: %s <dir> [--call-instance] [--canary] [--cxx] [--decryptor]\n", argv[0]);
+        std::fprintf(g_out, "usage: %s <dir> [--call-instance] [--canary] [--cxx] [--decryptor] [--bridge]\n", argv[0]);
         return 2;
     }
     const std::string dir = argv[1];
-    bool callInstance = false, canary = false, cxx = false, decryptor = false;
+    bool callInstance = false, canary = false, cxx = false, decryptor = false, bridge = false;
     for (int i = 2; i < argc; ++i) {
         callInstance |= std::strcmp(argv[i], "--call-instance") == 0;
         canary |= std::strcmp(argv[i], "--canary") == 0;
         cxx |= std::strcmp(argv[i], "--cxx") == 0;
         decryptor |= std::strcmp(argv[i], "--decryptor") == 0;
+        bridge |= std::strcmp(argv[i], "--bridge") == 0;
     }
     std::setvbuf(g_out, nullptr, _IOLBF, 0);
 
@@ -345,6 +380,10 @@ int RunMusicKitProbe(int argc, const char *const *argv) {
         std::fprintf(g_out, "SVFootHillSessionCtrl::instance() = %p (again %p)\n", ctrl, again);
     }
 
+    // Before --decryptor: its direct (unbridged) create(7) throw is the one expected to take the process down.
+    if (bridge && missing == 0)
+        TryBridge(dir, sdk,
+                  dlopen(dir.empty() ? "libc++_ndk1.so" : (dir + "/libc++_ndk1.so").c_str(), RTLD_NOW | RTLD_NOLOAD));
     if (decryptor && missing == 0) TryDecryptor(sdk);
     std::fprintf(g_out, "%s: %d of %zu symbols missing\n", missing ? "FAIL" : "PASS", missing,
                 sizeof kSymbols / sizeof kSymbols[0]);

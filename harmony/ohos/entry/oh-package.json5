@@ -6,6 +6,8 @@
   "main": "",
   "author": "",
   "license": "",
-  "dependencies": {},
+  "dependencies": {
+    "libmusickit_probe_napi.so": "file:./src/main/cpp/types/libmusickit_probe_napi"
+  },
 }
 

@@ -23,6 +23,7 @@ import YoinAudioPlugin from '../yoin/audio/AudioPlugin';
 import YoinContinueOnPlugin, { ContinueOnHost } from '../yoin/continueon/ContinueOnPlugin';
 import YoinPosturePlugin, { YoinPostureHost } from '../yoin/posture/PosturePlugin';
 import YoinMotionPlugin from '../yoin/motion/MotionPlugin';
+import { amProbeFlags, maybeRunAmProbe } from '../yoin/spike/AmProbe';
 import { window } from '@kit.ArkUI';
 import { rpc } from '@kit.IPCKit';
 
@@ -127,6 +128,8 @@ export default class EntryAbility extends FlutterAbility {
     }
     // A playlist restore's notification: its backup's page.
     TransferTaps.deliverFrom(want)
+    this.amProbe = amProbeFlags(want) !== undefined
+    maybeRunAmProbe(want)
     if (wantsNowPlaying(want)) {
       YoinPlaybackHost.bind(this.context).requestOpenNowPlaying()
     }
@@ -139,8 +142,20 @@ export default class EntryAbility extends FlutterAbility {
     applyQaFlags(want)
     CardsHost.deliverFrom(want)
     TransferTaps.deliverFrom(want)
+    maybeRunAmProbe(want)
     if (wantsNowPlaying(want)) {
       YoinPlaybackHost.bind(this.context).requestOpenNowPlaying()
+    }
+  }
+
+  private amProbe = false
+
+  /** Spike only: keep the screen on while the Apple Music probe launch is up. */
+  onWindowStageCreate(windowStage: window.WindowStage): void {
+    super.onWindowStageCreate(windowStage)
+    if (this.amProbe) {
+      windowStage.getMainWindow().then((w: window.Window) => w.setWindowKeepScreenOn(true))
+        .catch((e: BusinessError) => hilog.warn(0x5901, 'YoinAbility', 'keepScreenOn failed: %{public}d', e.code))
     }
   }
 

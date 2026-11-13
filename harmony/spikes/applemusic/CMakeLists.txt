@@ -33,3 +33,13 @@ target_link_libraries(musickit_probe PRIVATE dl pthread)
 add_library(musickit_probe_napi SHARED probe/napi_probe.cpp probe/musickit_probe.cpp)
 target_compile_definitions(musickit_probe_napi PRIVATE MUSICKIT_PROBE_NO_MAIN)
 target_link_libraries(musickit_probe_napi PRIVATE ace_napi.z dl pthread)
+
+# libam_bridge.so: the exception boundary. No C++ runtime or unwinder of its own; linked against the
+# patched NDK libc++ (libc++_ndk1.so, passed as -DAM_NDK_LIBCXX=<path>) so personality, catch and
+# typeinfo bind to Apple's runtime. Configure-time path only: the .so itself never enters the repo.
+if(AM_NDK_LIBCXX)
+  add_library(am_bridge SHARED bridge/am_bridge.cpp)
+  target_compile_options(am_bridge PRIVATE -fvisibility=hidden)
+  target_link_options(am_bridge PRIVATE -nostdlib++ -unwindlib=none -Wl,--no-undefined)
+  target_link_libraries(am_bridge PRIVATE ${AM_NDK_LIBCXX})
+endif()

@@ -1,0 +1,6 @@
+{
+  "name": "libmusickit_probe_napi.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "Apple Music Phase 0 probe (spike/am-probe only; the .so is never committed)."
+}

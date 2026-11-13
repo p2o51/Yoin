@@ -2,6 +2,12 @@
 {
   "apiType": 'stageMode',
   "buildOption": {
+    // spike/am-probe: keep the patched Apple libraries byte-identical (no llvm-strip).
+    "nativeLib": {
+      "debugSymbol": {
+        "strip": false
+      }
+    }
   },
   "targets": [
     {
