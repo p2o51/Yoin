@@ -35,7 +35,19 @@ async function nativeFeed(segment: ArrayBuffer, startMs: number, isLast: boolean
   return m.default.amFeed(segment, startMs, isLast) as string;
 }
 
-function failure(message: string): BusinessError {
+/** What prepare / feed throw; reported to the engine as a BusinessError (code: AVPlayer's IO error). */
+class AmError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'AppleMusic';
+  }
+}
+
+function failure(message: string): AmError {
+  return new AmError(message);
+}
+
+function asBusinessError(message: string): BusinessError {
   const e: BusinessError = { code: 5400103, message: message, name: 'AppleMusic' };
   return e;
 }
@@ -136,9 +148,9 @@ export class AmPlayer implements EnginePlayer {
       this.events.onDuration(this.durationMs);
     } catch (e) {
       if (gen === this.generation) {
-        const err = e as BusinessError;
-        hilog.warn(DOMAIN, TAG, 'prepare failed: %{public}s', err.message ?? 'unknown');
-        this.events.onError(err.code !== undefined ? err : failure(`${err.message ?? 'prepare failed'}`));
+        const message = e instanceof Error ? (e as Error).message : 'prepare failed';
+        hilog.warn(DOMAIN, TAG, 'prepare failed: %{public}s', message);
+        this.events.onError(asBusinessError(message));
       }
     }
   }
@@ -154,7 +166,9 @@ export class AmPlayer implements EnginePlayer {
     const wpJson = JSON.parse(wp.result as string) as Record<string, Object>;
     const songList = wpJson['songList'] as Array<Record<string, Object>> | undefined;
     if (!songList || songList.length === 0) {
-      throw failure(`Not playable (${wpJson['failureType'] ?? '-'})`);
+      const failureType = `${wpJson['failureType'] ?? '-'}`;
+      // 3082: the account's explicit-content restriction (Dart names it: errorKindOf).
+      throw failure(failureType === '3082' ? 'apple_music_content_restricted (3082)' : `Not playable (${failureType})`);
     }
     const song = songList[0];
     const assets = (song['assets'] as Array<Record<string, Object>>) ?? [];
@@ -196,7 +210,8 @@ export class AmPlayer implements EnginePlayer {
       cert = res.result as ArrayBuffer;
       AmSession.cert.set(certUrl, cert);
     }
-    const spc = await taskpool.execute(nativeExchange, deviceIdFor(this.context), this.adamId, cert, key.uri,
+    // TaskPool moves ArrayBuffer arguments: hand it a copy so the cached certificate stays usable.
+    const spc = await taskpool.execute(nativeExchange, deviceIdFor(this.context), this.adamId, cert.slice(0), key.uri,
       key.keyFormatVersions) as ArrayBuffer | string;
     if (typeof spc === 'string') {
       throw failure(`SPC: ${spc}`);
@@ -333,7 +348,7 @@ export class AmPlayer implements EnginePlayer {
           continue; // a seek moved the cursor meanwhile
         }
         if (bytes === null) {
-          this.events.onError(failure(`segment ${index} fetch failed`));
+          this.events.onError(asBusinessError(`segment ${index} fetch failed`));
           return;
         }
         const isLast = index === this.parts.length - 1;

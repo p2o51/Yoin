@@ -134,7 +134,6 @@ export default class EntryAbility extends FlutterAbility {
     }
     // A playlist restore's notification: its backup's page.
     TransferTaps.deliverFrom(want)
-    this.amProbe = amProbeFlags(want) !== undefined
     this.amProbe = amProbeFlags(want) !== undefined || amPhase1Param(want) !== undefined
     maybeRunAmProbe(want)
     maybeRunAmPhase1(want, this.context)
