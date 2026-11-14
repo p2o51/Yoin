@@ -12,3 +12,5 @@ export const fhContext: (adamId: string, license: string) => string;
 export const fhDecryptor: (type: number, key: string, track: number) => string;
 export const fhReset: (adamId: string) => string;
 export const fhRelease: () => void;
+/** Phase 2: demux + decrypt in memory + AAC decode; returns a report (counts and levels only). */
+export const p2Decode: (init: ArrayBuffer, segments: ArrayBuffer[], renderSeconds: number, volume: number) => string;

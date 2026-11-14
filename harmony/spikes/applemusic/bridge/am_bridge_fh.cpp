@@ -56,6 +56,15 @@ public:
     enum SVDecryptorTrackType : int {};
 };
 
+// The Pastis (FairPlay sample) decryptor that create(5|7) returns. Apple's renderer calls
+// decryptSample(uint8_t* buf, uint32_t size, uint32_t* outLen) on the whole encrypted sample and
+// decrypts IN PLACE; outLen is the clear length (shorter than size when 0 < outLen < size).
+// Single inheritance from SVDecryptor, so the shared_ptr's pointer is the object itself.
+class SVPastisDecryptor {
+public:
+    void decryptSample(const unsigned char *data, const unsigned int &size, unsigned int *outLen);
+};
+
 class SVDecryptorFactory {
 public:
     static std::shared_ptr<SVDecryptor> create(const SVDecryptor::SVDecryptorType &type, const unsigned char *key,
@@ -219,6 +228,34 @@ AM_EXPORT int am_fh_decryptor(int type, const unsigned char *key, unsigned keyLe
         }
         g_decryptor = d;
         Say(msg, msgLen, "decryptor created");
+        return 0;
+    } catch (const std::exception &e) {
+        Say(msg, msgLen, e.what());
+        return 1;
+    } catch (...) {
+        Say(msg, msgLen, "(...)");
+        return 2;
+    }
+}
+
+/// Decrypts one sample in place with the kept decryptor (am_fh_decryptor). *clearLen = the clear
+/// length Apple reports (0 = unchanged length). The bytes never leave the caller's buffer.
+AM_EXPORT int am_fh_decrypt(unsigned char *data, unsigned size, unsigned *clearLen, char *msg, size_t msgLen) {
+    if (!data || size == 0 || !clearLen) {
+        Say(msg, msgLen, "bad arguments");
+        return 4;
+    }
+    *clearLen = 0;
+    if (!g_decryptor) {
+        Say(msg, msgLen, "no decryptor");
+        return 3;
+    }
+    try {
+        auto *pastis = reinterpret_cast<SVPastisDecryptor *>(g_decryptor.get());
+        const unsigned int n = size;
+        unsigned int out = 0;
+        pastis->decryptSample(data, n, &out);
+        *clearLen = out;
         return 0;
     } catch (const std::exception &e) {
         Say(msg, msgLen, e.what());

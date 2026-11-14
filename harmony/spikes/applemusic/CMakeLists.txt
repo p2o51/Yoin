@@ -33,7 +33,9 @@ target_link_libraries(musickit_probe PRIVATE dl pthread)
 add_library(musickit_probe_napi SHARED probe/napi_probe.cpp probe/musickit_probe.cpp)
 target_compile_definitions(musickit_probe_napi PRIVATE MUSICKIT_PROBE_NO_MAIN)
 target_link_libraries(musickit_probe_napi PRIVATE ace_napi.z dl pthread)
-target_sources(musickit_probe_napi PRIVATE probe/napi_fh.cpp)
+target_sources(musickit_probe_napi PRIVATE probe/napi_fh.cpp probe/napi_p2.cpp)
+# Phase 2: OH_AudioCodec (AAC decode), OH_AVFormat / OH_AVBuffer.
+target_link_libraries(musickit_probe_napi PRIVATE native_media_acodec native_media_codecbase native_media_core ohaudio)
 # Phase 0 review: the probe .so exported its own static libunwind and so interposed an unwinder.
 # Keep every static library's symbols local.
 target_link_options(musickit_probe_napi PRIVATE -Wl,--exclude-libs,ALL)

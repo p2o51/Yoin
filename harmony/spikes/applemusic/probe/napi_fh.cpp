@@ -24,6 +24,7 @@ using FhDecryptor = int (*)(int, const unsigned char *, unsigned, int, char *, s
 using FhRelease = void (*)();
 using FhFree = void (*)(void *);
 using FhConfig = int (*)(const char *, int *, char *, size_t);
+using FhDecrypt = int (*)(unsigned char *, unsigned, unsigned *, char *, size_t);
 
 struct Bridge {
     bool loaded = false;
@@ -36,6 +37,7 @@ struct Bridge {
     FhRelease release = nullptr;
     FhFree free = nullptr;
     FhConfig config = nullptr;
+    FhDecrypt decrypt = nullptr;
 };
 
 Bridge g_bridge;
@@ -66,8 +68,9 @@ const Bridge &LoadBridge() {
             g_bridge.release = reinterpret_cast<FhRelease>(dlsym(bridge, "am_fh_release"));
             g_bridge.free = reinterpret_cast<FhFree>(dlsym(bridge, "am_fh_free"));
             g_bridge.config = reinterpret_cast<FhConfig>(dlsym(bridge, "am_fh_config"));
+            g_bridge.decrypt = reinterpret_cast<FhDecrypt>(dlsym(bridge, "am_fh_decrypt"));
             if (!g_bridge.exchange || !g_bridge.context || !g_bridge.lastError || !g_bridge.reset ||
-                !g_bridge.decryptor || !g_bridge.release || !g_bridge.free || !g_bridge.config) {
+                !g_bridge.decryptor || !g_bridge.release || !g_bridge.free || !g_bridge.config || !g_bridge.decrypt) {
                 g_bridge.error = "libam_bridge.so is missing an am_fh_* symbol";
             } else {
                 g_bridge.loaded = true;
@@ -200,6 +203,20 @@ napi_value FhReleaseJs(napi_env env, napi_callback_info) {
 }
 
 } // namespace
+
+// For napi_p2.cpp: decrypts one sample in place through the bridge (Apple's Pastis decryptor made
+// by fhDecryptor). Returns the bridge's rc; *clearLen as Apple reports it; *error on failure.
+int FhDecryptSample(unsigned char *data, unsigned size, unsigned *clearLen, std::string *error) {
+    const Bridge &b = LoadBridge();
+    if (!b.loaded) {
+        if (error) *error = b.error;
+        return -1;
+    }
+    char msg[256] = {};
+    int rc = b.decrypt(data, size, clearLen, msg, sizeof msg);
+    if (rc != 0 && error) *error = Result(rc, msg);
+    return rc;
+}
 
 // Called from napi_probe.cpp's Init.
 void RegisterFootHill(napi_env env, napi_value exports) {

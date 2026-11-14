@@ -55,9 +55,16 @@ async function nativeContext(adamId: string, license: string): Promise<string> {
   const m: ESObject = await import('libmusickit_probe_napi.so')
   const ctx: string = m.default.fhContext(adamId, license)
   if (!ctx.startsWith('rc=0')) return `context: ${ctx}`
-  const d7: string = m.default.fhDecryptor(7, license, 2)
-  const d5: string = d7.startsWith('rc=0') ? '(skipped)' : m.default.fhDecryptor(5, license, 2)
+  const d7: string = m.default.fhDecryptor(7, license, 0)
+  const d5: string = d7.startsWith('rc=0') ? '(skipped)' : m.default.fhDecryptor(5, license, 0)
   return `context: ${ctx} | decryptor(7): ${d7} | decryptor(5): ${d5}`
+}
+
+@Concurrent
+async function nativeDecode(init: ArrayBuffer, segments: ArrayBuffer[], renderSeconds: number,
+  volume: number): Promise<string> {
+  const m: ESObject = await import('libmusickit_probe_napi.so')
+  return m.default.p2Decode(init, segments, renderSeconds, volume) as string
 }
 
 // ---- helpers -------------------------------------------------------------------------------------
@@ -145,9 +152,66 @@ function parseKeys(playlist: string): HlsKey[] {
   return keys
 }
 
+interface HlsPart {
+  uri: string
+  length: number
+  offset: number
+}
+
+/** EXT-X-MAP and the media segments, with their byte ranges (offset -1 = whole resource). */
+function parseMedia(playlist: string, base: string): HlsPart[] {
+  const parts: HlsPart[] = []
+  // The EXT-X-BYTERANGE that applies to the next URI line, if any.
+  let pendingSpec: string | null = null
+  const lastEnd: Map<string, number> = new Map()
+  const range = (spec: string, uri: string): number[] => {
+    const at = spec.indexOf('@')
+    const length = Number(at >= 0 ? spec.substring(0, at) : spec)
+    const offset = at >= 0 ? Number(spec.substring(at + 1)) : (lastEnd.get(uri) ?? 0)
+    lastEnd.set(uri, offset + length)
+    return [length, offset]
+  }
+  for (const raw of playlist.split('\n')) {
+    const line = raw.trim()
+    if (line.startsWith('#EXT-X-MAP:')) {
+      const uri = resolveUrl(base, attr(line, 'URI'))
+      const br = attr(line, 'BYTERANGE')
+      const r = br.length > 0 ? range(br, uri) : [-1, -1]
+      parts.push({ uri: uri, length: r[0], offset: r[1] })
+    } else if (line.startsWith('#EXT-X-BYTERANGE:')) {
+      pendingSpec = line.substring('#EXT-X-BYTERANGE:'.length)
+    } else if (line.length > 0 && !line.startsWith('#')) {
+      const uri = resolveUrl(base, line)
+      if (pendingSpec !== null) {
+        const r = range(pendingSpec, uri)
+        parts.push({ uri: uri, length: r[0], offset: r[1] })
+        pendingSpec = null
+      } else {
+        parts.push({ uri: uri, length: -1, offset: -1 })
+      }
+    }
+  }
+  return parts
+}
+
+async function fetchPart(part: HlsPart): Promise<ArrayBuffer | null> {
+  const headers: Record<string, string> = { 'Accept': '*/*' }
+  if (part.offset >= 0 && part.length > 0) {
+    headers['Range'] = `bytes=${part.offset}-${part.offset + part.length - 1}`
+  }
+  const res = await request(part.uri, http.RequestMethod.GET, headers, undefined, true)
+  if (res.responseCode !== 200 && res.responseCode !== 206) return null
+  return res.result as ArrayBuffer
+}
+
 // ---- the round trip ------------------------------------------------------------------------------
 
 let started = false
+/** Phase 2: media segments to fetch and decode after a passing round trip (0 = off). */
+let phase2Segments = 0
+/** Phase 2: seconds of decoded audio to send through OHAudio, and its stream volume (0 = silent). */
+let phase2RenderSeconds = 5
+let phase2Volume = 0
 
 export function amPhase1Param(want: Want): string | undefined {
   const v = want.parameters?.['yoinAmPhase1']
@@ -158,6 +222,14 @@ export function maybeRunAmPhase1(want: Want, context: common.Context): void {
   const param = amPhase1Param(want)
   if (param === undefined || started) return
   started = true
+  const p2 = want.parameters?.['yoinAmPhase2']
+  phase2Segments = typeof p2 === 'string' ? Math.max(0, Math.min(12, Number(p2) || 0)) : 0
+  const rs = want.parameters?.['yoinAmPhase2Render']
+  const vol = want.parameters?.['yoinAmPhase2Volume']
+  phase2RenderSeconds = typeof rs === 'string' ? Math.max(0, Math.min(60, Number(rs) || 0)) : 5
+  // A QA (silent) launch never makes sound, whatever else it asks for.
+  const silent = want.parameters?.['yoinQaSilent'] === true
+  phase2Volume = silent || typeof vol !== 'string' ? 0 : Math.max(0, Math.min(1, Number(vol) || 0))
   runPhase1(param, context).then((summary: string) => log(`SUMMARY ${summary}`))
     .catch((e: BusinessError | Error) => log(`SUMMARY FAIL exception ${(e as BusinessError).code ?? ''} ${e.message}`))
 }
@@ -319,8 +391,51 @@ async function runPhase1(param: string, context: common.Context): Promise<string
     }
     const ctx = await taskpool.execute(nativeContext, adamId, license) as string
     log(`[${label}] ${ctx}`)
-    results.push(`${label} ${ctx.includes('decryptor created') ? 'PASS' : 'context/decryptor-fail'}`)
+    const passed = ctx.includes('decryptor created')
+    results.push(`${label} ${passed ? 'PASS' : 'context/decryptor-fail'}`)
+    if (passed && phase2Segments > 0) {
+      await runPhase2(pl.result as string, playlistUrl, phase2Segments)
+    }
   }
   const pass = results.some((r: string) => r.endsWith('PASS'))
   return `${pass ? 'PASS' : 'FAIL'} adamId=${adamId} :: ${results.join(' | ')}`
+}
+
+/**
+ * Phase 2: the init segment and the first [count] media segments of the playlist, demuxed,
+ * decrypted in memory by Apple's Pastis decryptor and decoded by OH_AudioCodec (napi_p2.cpp).
+ * Logs the playlist's shape and the native report (counts and levels only).
+ */
+async function runPhase2(playlist: string, playlistUrl: string, count: number): Promise<void> {
+  const parts = parseMedia(playlist, playlistUrl)
+  const hasMap = playlist.includes('#EXT-X-MAP:')
+  const ranged = parts.filter((p: HlsPart) => p.offset >= 0).length
+  const uris = new Set<string>(parts.map((p: HlsPart) => p.uri)).size
+  const durations = playlist.split('\n').filter((l: string) => l.startsWith('#EXTINF:'))
+    .map((l: string) => Number(l.substring(8).split(',')[0]) || 0)
+  const total = durations.reduce((a: number, b: number) => a + b, 0)
+  log(`P2 playlist: ${parts.length} parts (map ${hasMap}), ${ranged} byte-ranged, ${uris} distinct URI(s), ${durations.length} segments, ${total.toFixed(1)} s`)
+  if (!hasMap || parts.length < 2) {
+    log('P2 SUMMARY FAIL no EXT-X-MAP / segments')
+    return
+  }
+  const init = await fetchPart(parts[0])
+  if (init === null) {
+    log('P2 SUMMARY FAIL init segment')
+    return
+  }
+  const segments: ArrayBuffer[] = []
+  for (const part of parts.slice(1, 1 + count)) {
+    const b = await fetchPart(part)
+    if (b === null) {
+      log('P2 segment fetch failed')
+      break
+    }
+    segments.push(b)
+  }
+  log(`P2 fetched init ${init.byteLength} B + ${segments.length} segment(s) ${segments.map((b: ArrayBuffer) => b.byteLength).join('/')} B`)
+  log(`P2 render ${phase2RenderSeconds} s at volume ${phase2Volume}`)
+  const report = await taskpool.execute(nativeDecode, init, segments, phase2RenderSeconds, phase2Volume) as string
+  report.split('\n').forEach((line: string) => log(`P2 ${line}`))
+  log(`P2 SUMMARY ${report.includes('decrypted:') ? 'DONE' : 'FAIL'}`)
 }
