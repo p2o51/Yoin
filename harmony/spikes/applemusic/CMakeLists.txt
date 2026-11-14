@@ -33,13 +33,23 @@ target_link_libraries(musickit_probe PRIVATE dl pthread)
 add_library(musickit_probe_napi SHARED probe/napi_probe.cpp probe/musickit_probe.cpp)
 target_compile_definitions(musickit_probe_napi PRIVATE MUSICKIT_PROBE_NO_MAIN)
 target_link_libraries(musickit_probe_napi PRIVATE ace_napi.z dl pthread)
+target_sources(musickit_probe_napi PRIVATE probe/napi_fh.cpp)
+# Phase 0 review: the probe .so exported its own static libunwind and so interposed an unwinder.
+# Keep every static library's symbols local.
+target_link_options(musickit_probe_napi PRIVATE -Wl,--exclude-libs,ALL)
 
 # libam_bridge.so: the exception boundary. No C++ runtime or unwinder of its own; linked against the
 # patched NDK libc++ (libc++_ndk1.so, passed as -DAM_NDK_LIBCXX=<path>) so personality, catch and
 # typeinfo bind to Apple's runtime. Configure-time path only: the .so itself never enters the repo.
-if(AM_NDK_LIBCXX)
-  add_library(am_bridge SHARED bridge/am_bridge.cpp)
-  target_compile_options(am_bridge PRIVATE -fvisibility=hidden)
+#
+# Phase 1 adds bridge/am_bridge_fh.cpp, which passes std::string / std::shared_ptr across Apple's ABI,
+# so the bridge compiles against the NDK's libc++ headers (std::__ndk1; -DAM_NDK_CXX_INCLUDE=
+# <NDK r27>/toolchains/llvm/prebuilt/<host>/sysroot/usr/include/c++/v1) and also links the patched
+# libappleMusicSDK.so (-DAM_SDK=<path>), which exports the _Unwind_* its cleanup paths need.
+if(AM_NDK_LIBCXX AND AM_SDK AND AM_NDK_CXX_INCLUDE)
+  add_library(am_bridge SHARED bridge/am_bridge.cpp bridge/am_bridge_fh.cpp)
+  target_compile_options(am_bridge PRIVATE -fvisibility=hidden -fno-stack-protector -nostdinc++
+                         -isystem ${AM_NDK_CXX_INCLUDE} "-Wno-#warnings")
   target_link_options(am_bridge PRIVATE -nostdlib++ -unwindlib=none -Wl,--no-undefined)
-  target_link_libraries(am_bridge PRIVATE ${AM_NDK_LIBCXX})
+  target_link_libraries(am_bridge PRIVATE ${AM_NDK_LIBCXX} ${AM_SDK})
 endif()

@@ -24,6 +24,7 @@ import YoinContinueOnPlugin, { ContinueOnHost } from '../yoin/continueon/Continu
 import YoinPosturePlugin, { YoinPostureHost } from '../yoin/posture/PosturePlugin';
 import YoinMotionPlugin from '../yoin/motion/MotionPlugin';
 import { amProbeFlags, maybeRunAmProbe } from '../yoin/spike/AmProbe';
+import { amPhase1Param, maybeRunAmPhase1 } from '../yoin/spike/AmPhase1';
 import { window } from '@kit.ArkUI';
 import { rpc } from '@kit.IPCKit';
 
@@ -129,7 +130,9 @@ export default class EntryAbility extends FlutterAbility {
     // A playlist restore's notification: its backup's page.
     TransferTaps.deliverFrom(want)
     this.amProbe = amProbeFlags(want) !== undefined
+    this.amProbe = amProbeFlags(want) !== undefined || amPhase1Param(want) !== undefined
     maybeRunAmProbe(want)
+    maybeRunAmPhase1(want, this.context)
     if (wantsNowPlaying(want)) {
       YoinPlaybackHost.bind(this.context).requestOpenNowPlaying()
     }
@@ -143,6 +146,7 @@ export default class EntryAbility extends FlutterAbility {
     CardsHost.deliverFrom(want)
     TransferTaps.deliverFrom(want)
     maybeRunAmProbe(want)
+    maybeRunAmPhase1(want, this.context)
     if (wantsNowPlaying(want)) {
       YoinPlaybackHost.bind(this.context).requestOpenNowPlaying()
     }

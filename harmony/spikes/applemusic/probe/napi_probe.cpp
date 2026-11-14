@@ -26,6 +26,7 @@
 
 extern FILE *g_out;
 int RunMusicKitProbe(int argc, const char *const *argv);
+void RegisterFootHill(napi_env env, napi_value exports);
 
 namespace {
 
@@ -105,6 +106,7 @@ napi_value Init(napi_env env, napi_value exports) {
         {"run", nullptr, Run, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof desc / sizeof desc[0], desc);
+    RegisterFootHill(env, exports); // Phase 1 (napi_fh.cpp)
     return exports;
 }
 
