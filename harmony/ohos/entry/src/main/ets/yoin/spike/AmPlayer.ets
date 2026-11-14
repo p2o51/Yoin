@@ -356,7 +356,7 @@ export class AmPlayer implements EnginePlayer {
         if (myGen !== this.generation) {
           continue;
         }
-        if (!r.startsWith('ok')) {
+        if (!r.startsWith('ok') || r.includes('decrypt failed')) {
           hilog.warn(DOMAIN, TAG, 'feed %{public}d: %{public}s', index, r);
         }
         this.cursor = index + 1;
@@ -391,6 +391,10 @@ export class AmPlayer implements EnginePlayer {
     this.positionMs = status.positionMs as number;
     this.events.onTime(this.positionMs);
     this.deliverInterrupt(status);
+    if (status.deviceGone as boolean) {
+      hilog.info(DOMAIN, TAG, 'output device gone');
+      this.events.onDeviceGone();
+    }
     const underruns = status.underruns as number;
     if (underruns > this.underrunsSeen + 20) {
       hilog.info(DOMAIN, TAG, 'underruns %{public}d (buffered %{public}d ms)', underruns, status.bufferedMs as number);

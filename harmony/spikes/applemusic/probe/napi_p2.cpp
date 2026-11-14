@@ -673,6 +673,7 @@ public:
     uint64_t framesPlayed = 0;
     int underruns = 0, codecErrors = 0, decryptErrors = 0;
     int interruptForce = -1, interruptHint = -1; // last OHAudio interrupt, cleared when read
+    bool deviceGone = false;                      // output device unplugged, cleared when read
     std::string lastError;
 
     size_t Capacity() const { return ring.size(); }
@@ -815,6 +816,15 @@ int32_t SInterrupt(OH_AudioRenderer *, void *, OH_AudioInterrupt_ForceType force
     return 0;
 }
 
+// Headphones unplugged / Bluetooth gone: stop sound at once (never fall back to the speaker) and
+// let ArkTS pause the engine (Android setHandleAudioBecomingNoisy).
+void SDeviceChange(OH_AudioRenderer *, void *, OH_AudioStream_DeviceChangeReason reason) {
+    if (reason != REASON_OLD_DEVICE_UNAVAILABLE) return;
+    std::lock_guard<std::mutex> lock(g_stream.m);
+    g_stream.playing = false;
+    g_stream.deviceGone = true;
+}
+
 void CloseLocked() {
     // Caller holds no lock; tears down codec + renderer, zeroes audio.
     OH_AVCodec *codec = nullptr;
@@ -877,6 +887,7 @@ napi_value AmOpenJs(napi_env env, napi_callback_info info) {
         g_stream.framesPlayed = 0;
         g_stream.underruns = g_stream.codecErrors = g_stream.decryptErrors = 0;
         g_stream.interruptForce = g_stream.interruptHint = -1;
+        g_stream.deviceGone = false;
         g_stream.lastError.clear();
         g_stream.codec = codec;
     }
@@ -908,6 +919,7 @@ napi_value AmOpenJs(napi_env env, napi_callback_info info) {
     callbacks.OH_AudioRenderer_OnError = SRenderError;
     callbacks.OH_AudioRenderer_OnInterruptEvent = SInterrupt;
     OH_AudioStreamBuilder_SetRendererCallback(builder, callbacks, nullptr);
+    OH_AudioStreamBuilder_SetRendererOutputDeviceChangeCallback(builder, SDeviceChange, nullptr);
     OH_AudioRenderer *renderer = nullptr;
     const auto gen = OH_AudioStreamBuilder_GenerateRenderer(builder, &renderer);
     OH_AudioStreamBuilder_Destroy(builder);
@@ -1084,7 +1096,9 @@ napi_value AmStatusJs(napi_env env, napi_callback_info) {
     setNum("decryptErrors", g_stream.decryptErrors);
     setNum("interruptForce", g_stream.interruptForce);
     setNum("interruptHint", g_stream.interruptHint);
+    setBool("deviceGone", g_stream.deviceGone);
     g_stream.interruptForce = g_stream.interruptHint = -1;
+    g_stream.deviceGone = false;
     napi_value e = nullptr;
     napi_create_string_utf8(env, g_stream.lastError.c_str(), g_stream.lastError.size(), &e);
     napi_set_named_property(env, o, "error", e);
