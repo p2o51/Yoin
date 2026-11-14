@@ -104,6 +104,13 @@ export class AmPlayer implements EnginePlayer {
   private poller: number = -1;
   private feeding: boolean = false;
   private underrunsSeen: number = 0;
+  /** The current song's key and Apple endpoints, kept so the license can be renewed mid-song. */
+  private key: HlsKey | null = null;
+  private certUrl: string = '';
+  private keyServerUrl: string = '';
+  /** When the license was obtained, and Apple's renew-after (a decryptor stops working after it). */
+  private licenseAt: number = 0;
+  private renewAfterMs: number = 0;
 
   private constructor(events: EnginePlayerEvents, context: common.Context, native: ESObject) {
     this.events = events;
@@ -201,42 +208,10 @@ export class AmPlayer implements EnginePlayer {
     if (key === undefined) {
       throw failure('No FairPlay key');
     }
-    let cert = AmSession.cert.get(certUrl);
-    if (cert === undefined) {
-      const res = await request(certUrl, http.RequestMethod.GET, { 'Accept': '*/*' }, undefined, true);
-      if (res.responseCode !== 200) {
-        throw failure(`certificate HTTP ${res.responseCode}`);
-      }
-      cert = res.result as ArrayBuffer;
-      AmSession.cert.set(certUrl, cert);
-    }
-    // TaskPool moves ArrayBuffer arguments: hand it a copy so the cached certificate stays usable.
-    const spc = await taskpool.execute(nativeExchange, deviceIdFor(this.context), this.adamId, cert.slice(0), key.uri,
-      key.keyFormatVersions) as ArrayBuffer | string;
-    if (typeof spc === 'string') {
-      throw failure(`SPC: ${spc}`);
-    }
-    const body = JSON.stringify({
-      'key-system': 'com.apple.fps',
-      'isLibrary': false,
-      'challenge': new util.Base64Helper().encodeToStringSync(new Uint8Array(spc)),
-      'adamId': this.adamId,
-      'uri': key.uri,
-      'user-initiated': true,
-    });
-    const lic = await request(keyServerUrl, http.RequestMethod.POST, AmSession.headers(), body);
-    if (lic.responseCode !== 200) {
-      throw failure(`license HTTP ${lic.responseCode}`);
-    }
-    const licJson = JSON.parse(lic.result as string) as Record<string, Object>;
-    const license = typeof licJson['license'] === 'string' ? licJson['license'] as string : '';
-    if (license.length === 0) {
-      throw failure(`license status ${licJson['status'] ?? '-'}`);
-    }
-    const ctx = await taskpool.execute(nativeContext, this.adamId, license) as string;
-    if (!ctx.includes('decryptor created')) {
-      throw failure(`context: ${ctx}`);
-    }
+    this.key = key;
+    this.certUrl = certUrl;
+    this.keyServerUrl = keyServerUrl;
+    await this.obtainLicense();
     const init = await fetchPart(parts[0]);
     if (init === null) {
       throw failure('init segment');
@@ -262,6 +237,73 @@ export class AmPlayer implements EnginePlayer {
     this.underrunsSeen = 0;
     hilog.info(DOMAIN, TAG, 'prepared %{public}s: %{public}d segments, %{public}d ms', this.adamId,
       this.parts.length, this.durationMs);
+  }
+
+  /**
+   * Certificate -> SPC -> license -> context + a fresh Pastis decryptor for the current song.
+   * Runs at prepare and again whenever the license nears Apple's renew-after: past it, every
+   * sample fails to decrypt (seen on the device after a 14-minute pause).
+   */
+  private async obtainLicense(): Promise<void> {
+    const key = this.key as HlsKey;
+    let cert = AmSession.cert.get(this.certUrl);
+    if (cert === undefined) {
+      const res = await request(this.certUrl, http.RequestMethod.GET, { 'Accept': '*/*' }, undefined, true);
+      if (res.responseCode !== 200) {
+        throw failure(`certificate HTTP ${res.responseCode}`);
+      }
+      cert = res.result as ArrayBuffer;
+      AmSession.cert.set(this.certUrl, cert);
+    }
+    await AmSession.ensure();
+    // TaskPool moves ArrayBuffer arguments: hand it a copy so the cached certificate stays usable.
+    const spc = await taskpool.execute(nativeExchange, deviceIdFor(this.context), this.adamId, cert.slice(0), key.uri,
+      key.keyFormatVersions) as ArrayBuffer | string;
+    if (typeof spc === 'string') {
+      throw failure(`SPC: ${spc}`);
+    }
+    const body = JSON.stringify({
+      'key-system': 'com.apple.fps',
+      'isLibrary': false,
+      'challenge': new util.Base64Helper().encodeToStringSync(new Uint8Array(spc)),
+      'adamId': this.adamId,
+      'uri': key.uri,
+      'user-initiated': true,
+    });
+    const lic = await request(this.keyServerUrl, http.RequestMethod.POST, AmSession.headers(), body);
+    if (lic.responseCode !== 200) {
+      throw failure(`license HTTP ${lic.responseCode}`);
+    }
+    const licJson = JSON.parse(lic.result as string) as Record<string, Object>;
+    const license = typeof licJson['license'] === 'string' ? licJson['license'] as string : '';
+    if (license.length === 0) {
+      throw failure(`license status ${licJson['status'] ?? '-'}`);
+    }
+    const ctx = await taskpool.execute(nativeContext, this.adamId, license) as string;
+    if (!ctx.includes('decryptor created')) {
+      throw failure(`context: ${ctx}`);
+    }
+    this.licenseAt = Date.now();
+    const renewAfterS = Number(licJson['renew-after'] ?? 0);
+    this.renewAfterMs = renewAfterS > 0 ? renewAfterS * 1000 : 600000;
+  }
+
+  /** Renew a minute before Apple's renew-after. */
+  private licenseStale(): boolean {
+    return this.renewAfterMs > 0 && Date.now() - this.licenseAt > this.renewAfterMs - 60000;
+  }
+
+  private async renewLicense(why: string): Promise<boolean> {
+    try {
+      await this.obtainLicense();
+      hilog.info(DOMAIN, TAG, 'license renewed (%{public}s)', why);
+      return true;
+    } catch (e) {
+      const message = e instanceof Error ? (e as Error).message : 'renewal failed';
+      hilog.warn(DOMAIN, TAG, 'license renewal failed: %{public}s', message);
+      this.events.onError(asBusinessError(message));
+      return false;
+    }
   }
 
   async play(): Promise<void> {
@@ -334,6 +376,7 @@ export class AmPlayer implements EnginePlayer {
       return; // the running loop picks the new generation / cursor up
     }
     this.feeding = true;
+    let retried = -1;
     try {
       while (this.cursor < this.parts.length && this.stateName !== 'idle' && this.stateName !== 'released') {
         const myGen = this.generation;
@@ -343,6 +386,9 @@ export class AmPlayer implements EnginePlayer {
           continue;
         }
         const index = this.cursor;
+        if (this.licenseStale() && !(await this.renewLicense('renew-after'))) {
+          return;
+        }
         const bytes = await fetchPart(this.parts[index]);
         if (myGen !== this.generation) {
           continue; // a seek moved the cursor meanwhile
@@ -358,6 +404,14 @@ export class AmPlayer implements EnginePlayer {
         }
         if (!r.startsWith('ok') || r.includes('decrypt failed')) {
           hilog.warn(DOMAIN, TAG, 'feed %{public}d: %{public}s', index, r);
+        }
+        // A whole segment that would not decrypt: the license lapsed early. Renew once and feed it again.
+        if (r.startsWith('ok 0 ') && r.includes('decrypt failed') && retried !== index) {
+          retried = index;
+          if (!(await this.renewLicense('decrypt failures'))) {
+            return;
+          }
+          continue;
         }
         this.cursor = index + 1;
       }
