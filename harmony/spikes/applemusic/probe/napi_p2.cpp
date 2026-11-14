@@ -645,11 +645,470 @@ napi_value P2DecodeJs(napi_env env, napi_callback_info info) {
     return done();
 }
 
+
+// ==== Phase 3: the streaming engine ================================================================
+//
+// One stream at a time (a process-wide singleton). ArkTS opens it with the init segment, feeds media
+// segments (fetched in ArkTS) and drives play / pause / seek; the engine demuxes, decrypts in place
+// through the bridge, decodes (ADTS-framed AAC) and renders through OHAudio from a PCM ring. Decrypted
+// frames and PCM never leave this process's memory and are zeroed when dropped.
+
+class AmStream {
+public:
+    std::mutex m;
+    Track track;
+    bool open = false;
+    OH_AVCodec *codec = nullptr;
+    OH_AudioRenderer *renderer = nullptr;
+    std::deque<std::pair<uint32_t, OH_AVBuffer *>> inputs; // free decoder input slots
+    std::deque<Unit> pending;                               // decrypted access units waiting for a slot
+    std::vector<int16_t> ring;                              // decoded PCM (circular)
+    size_t head = 0, filled = 0;
+    int64_t dropBeforeUs = -1;
+    int64_t decodeTime = 0;
+    bool fedLast = false, eosPushed = false, decoderEos = false, ended = false;
+    bool playing = false;
+    float volume = 1.0f;
+    int64_t basePositionMs = 0;
+    uint64_t framesPlayed = 0;
+    int underruns = 0, codecErrors = 0, decryptErrors = 0;
+    int interruptForce = -1, interruptHint = -1; // last OHAudio interrupt, cleared when read
+    std::string lastError;
+
+    size_t Capacity() const { return ring.size(); }
+
+    void RingPush(const int16_t *pcm, size_t count) {
+        if (filled + count > ring.size()) {
+            // Grow (rare: ArkTS keeps ~20 s ahead). Unroll into a bigger buffer.
+            std::vector<int16_t> bigger(std::max(ring.size() * 2, filled + count));
+            for (size_t i = 0; i < filled; ++i) bigger[i] = ring[(head + i) % ring.size()];
+            std::fill(ring.begin(), ring.end(), 0);
+            ring.swap(bigger);
+            head = 0;
+        }
+        for (size_t i = 0; i < count; ++i) ring[(head + filled + i) % ring.size()] = pcm[i];
+        filled += count;
+    }
+
+    size_t RingPop(int16_t *out, size_t count) {
+        const size_t n = std::min(count, filled);
+        for (size_t i = 0; i < n; ++i) {
+            const size_t k = (head + i) % ring.size();
+            out[i] = ring[k];
+            ring[k] = 0;
+        }
+        head = (head + n) % ring.size();
+        filled -= n;
+        return n;
+    }
+
+    void ClearAudio() {
+        std::fill(ring.begin(), ring.end(), 0);
+        head = filled = 0;
+        for (Unit &u : pending) std::fill(u.bytes.begin(), u.bytes.end(), 0);
+        pending.clear();
+    }
+
+    // Caller holds m. Moves decrypted units into free decoder slots; EOS after the last one.
+    void Pump() {
+        while (!inputs.empty() && !pending.empty()) {
+            auto slot = inputs.front();
+            inputs.pop_front();
+            Unit u = std::move(pending.front());
+            pending.pop_front();
+            uint8_t *dst = OH_AVBuffer_GetAddr(slot.second);
+            const int32_t cap = OH_AVBuffer_GetCapacity(slot.second);
+            const int32_t want = static_cast<int32_t>(u.bytes.size() + 7);
+            if (!dst || want > cap) {
+                std::fill(u.bytes.begin(), u.bytes.end(), 0);
+                inputs.push_front(slot);
+                continue;
+            }
+            AdtsHeader(track.asc, u.bytes.size(), dst);
+            std::memcpy(dst + 7, u.bytes.data(), u.bytes.size());
+            std::fill(u.bytes.begin(), u.bytes.end(), 0);
+            OH_AVCodecBufferAttr attr{u.ptsUs, want, 0, AVCODEC_BUFFER_FLAGS_NONE};
+            OH_AVBuffer_SetBufferAttr(slot.second, &attr);
+            OH_AudioCodec_PushInputBuffer(codec, slot.first);
+        }
+        if (fedLast && pending.empty() && !eosPushed && !inputs.empty()) {
+            auto slot = inputs.front();
+            inputs.pop_front();
+            OH_AVCodecBufferAttr attr{0, 0, 0, AVCODEC_BUFFER_FLAGS_EOS};
+            OH_AVBuffer_SetBufferAttr(slot.second, &attr);
+            OH_AudioCodec_PushInputBuffer(codec, slot.first);
+            eosPushed = true;
+        }
+    }
+
+    double BufferedSeconds() const {
+        const int ch = track.channels > 0 ? track.channels : 2;
+        const int rate = track.sampleRate > 0 ? track.sampleRate : 44100;
+        return (static_cast<double>(filled) / ch + static_cast<double>(pending.size()) * 1024) / rate;
+    }
+
+    int64_t PositionMs() const {
+        const int rate = track.sampleRate > 0 ? track.sampleRate : 44100;
+        return basePositionMs + static_cast<int64_t>(framesPlayed * 1000 / static_cast<uint64_t>(rate));
+    }
+};
+
+AmStream g_stream;
+
+void SError(OH_AVCodec *, int32_t code, void *) {
+    std::lock_guard<std::mutex> lock(g_stream.m);
+    g_stream.codecErrors++;
+    g_stream.lastError = "codec error " + std::to_string(code);
+}
+void SStreamChanged(OH_AVCodec *, OH_AVFormat *, void *) {}
+void SNeedInput(OH_AVCodec *, uint32_t index, OH_AVBuffer *buffer, void *) {
+    std::lock_guard<std::mutex> lock(g_stream.m);
+    g_stream.inputs.emplace_back(index, buffer);
+    g_stream.Pump();
+}
+void SNewOutput(OH_AVCodec *codec, uint32_t index, OH_AVBuffer *buffer, void *) {
+    OH_AVCodecBufferAttr attr{};
+    OH_AVBuffer_GetBufferAttr(buffer, &attr);
+    const uint8_t *addr = OH_AVBuffer_GetAddr(buffer);
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        if (addr && attr.size > 0) {
+            g_stream.RingPush(reinterpret_cast<const int16_t *>(addr + attr.offset), static_cast<size_t>(attr.size) / 2);
+        }
+        if (attr.flags & AVCODEC_BUFFER_FLAGS_EOS) g_stream.decoderEos = true;
+    }
+    OH_AudioCodec_FreeOutputBuffer(codec, index);
+}
+
+int32_t SWrite(OH_AudioRenderer *, void *, void *buffer, int32_t length) {
+    auto *out = static_cast<int16_t *>(buffer);
+    const size_t want = static_cast<size_t>(length) / 2;
+    std::lock_guard<std::mutex> lock(g_stream.m);
+    size_t n = 0;
+    if (g_stream.playing) n = g_stream.RingPop(out, want);
+    if (n < want) std::memset(out + n, 0, (want - n) * 2);
+    const int ch = g_stream.track.channels > 0 ? g_stream.track.channels : 2;
+    g_stream.framesPlayed += n / static_cast<size_t>(ch);
+    if (g_stream.playing && n < want) {
+        if (g_stream.decoderEos) {
+            g_stream.ended = true;
+        } else {
+            g_stream.underruns++;
+        }
+    }
+    return 0;
+}
+int32_t SRenderError(OH_AudioRenderer *, void *, OH_AudioStream_Result result) {
+    std::lock_guard<std::mutex> lock(g_stream.m);
+    g_stream.lastError = "renderer error " + std::to_string(static_cast<int>(result));
+    return 0;
+}
+int32_t SInterrupt(OH_AudioRenderer *, void *, OH_AudioInterrupt_ForceType force, OH_AudioInterrupt_Hint hint) {
+    std::lock_guard<std::mutex> lock(g_stream.m);
+    g_stream.interruptForce = static_cast<int>(force);
+    g_stream.interruptHint = static_cast<int>(hint);
+    // A forced pause / stop already silenced the stream: mirror it.
+    if (force == AUDIOSTREAM_INTERRUPT_FORCE &&
+        (hint == AUDIOSTREAM_INTERRUPT_HINT_PAUSE || hint == AUDIOSTREAM_INTERRUPT_HINT_STOP)) {
+        g_stream.playing = false;
+    }
+    return 0;
+}
+
+void CloseLocked() {
+    // Caller holds no lock; tears down codec + renderer, zeroes audio.
+    OH_AVCodec *codec = nullptr;
+    OH_AudioRenderer *renderer = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        codec = g_stream.codec;
+        renderer = g_stream.renderer;
+        g_stream.codec = nullptr;
+        g_stream.renderer = nullptr;
+        g_stream.open = false;
+        g_stream.playing = false;
+        g_stream.inputs.clear();
+        g_stream.ClearAudio();
+    }
+    if (renderer) {
+        OH_AudioRenderer_Stop(renderer);
+        OH_AudioRenderer_Release(renderer);
+    }
+    if (codec) {
+        OH_AudioCodec_Stop(codec);
+        OH_AudioCodec_Destroy(codec);
+    }
+}
+
+napi_value Str2(napi_env env, const std::string &s) {
+    napi_value r = nullptr;
+    napi_create_string_utf8(env, s.c_str(), s.size(), &r);
+    return r;
+}
+
+// amOpen(init: ArrayBuffer, volume: number): string — "ok <rate>x<ch>" or the failure.
+napi_value AmOpenJs(napi_env env, napi_callback_info info) {
+    size_t argc = 2;
+    napi_value a[2] = {};
+    napi_get_cb_info(env, info, &argc, a, nullptr, nullptr);
+    const uint8_t *init = nullptr;
+    size_t n = 0;
+    if (argc < 1 || !Bytes(env, a[0], init, n)) return Str2(env, "amOpen needs the init segment");
+    double volume = 1.0;
+    if (argc >= 2) napi_get_value_double(env, a[1], &volume);
+    CloseLocked();
+    Track t;
+    std::string err;
+    if (!ParseInit(init, n, t, err)) return Str2(env, "init: " + err);
+
+    OH_AVCodec *codec = OH_AudioCodec_CreateByMime(OH_AVCODEC_MIMETYPE_AUDIO_AAC, false);
+    if (!codec) return Str2(env, "no AAC decoder");
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        g_stream.track = t;
+        g_stream.ring.assign(static_cast<size_t>(t.sampleRate) * t.channels * 40, 0);
+        g_stream.head = g_stream.filled = 0;
+        g_stream.dropBeforeUs = -1;
+        g_stream.decodeTime = 0;
+        g_stream.fedLast = g_stream.eosPushed = g_stream.decoderEos = g_stream.ended = false;
+        g_stream.playing = false;
+        g_stream.volume = static_cast<float>(std::max(0.0, std::min(1.0, volume)));
+        g_stream.basePositionMs = 0;
+        g_stream.framesPlayed = 0;
+        g_stream.underruns = g_stream.codecErrors = g_stream.decryptErrors = 0;
+        g_stream.interruptForce = g_stream.interruptHint = -1;
+        g_stream.lastError.clear();
+        g_stream.codec = codec;
+    }
+    OH_AVCodecCallback cb{SError, SStreamChanged, SNeedInput, SNewOutput};
+    OH_AudioCodec_RegisterCallback(codec, cb, nullptr);
+    OH_AVFormat *format = OH_AVFormat_Create();
+    OH_AVFormat_SetIntValue(format, OH_MD_KEY_AUD_SAMPLE_RATE, t.sampleRate);
+    OH_AVFormat_SetIntValue(format, OH_MD_KEY_AUD_CHANNEL_COUNT, t.channels);
+    OH_AVFormat_SetIntValue(format, OH_MD_KEY_AAC_IS_ADTS, 1);
+    OH_AVFormat_SetIntValue(format, OH_MD_KEY_AUDIO_SAMPLE_FORMAT, SAMPLE_S16LE);
+    const int rc1 = OH_AudioCodec_Configure(codec, format);
+    OH_AVFormat_Destroy(format);
+    const int rc2 = OH_AudioCodec_Prepare(codec);
+    const int rc3 = OH_AudioCodec_Start(codec);
+    if (rc1 != AV_ERR_OK || rc2 != AV_ERR_OK || rc3 != AV_ERR_OK) {
+        CloseLocked();
+        return Str2(env, "decoder setup failed");
+    }
+
+    OH_AudioStreamBuilder *builder = nullptr;
+    OH_AudioStreamBuilder_Create(&builder, AUDIOSTREAM_TYPE_RENDERER);
+    OH_AudioStreamBuilder_SetSamplingRate(builder, t.sampleRate);
+    OH_AudioStreamBuilder_SetChannelCount(builder, t.channels);
+    OH_AudioStreamBuilder_SetSampleFormat(builder, AUDIOSTREAM_SAMPLE_S16LE);
+    OH_AudioStreamBuilder_SetEncodingType(builder, AUDIOSTREAM_ENCODING_TYPE_RAW);
+    OH_AudioStreamBuilder_SetRendererInfo(builder, AUDIOSTREAM_USAGE_MUSIC);
+    OH_AudioRenderer_Callbacks callbacks{};
+    callbacks.OH_AudioRenderer_OnWriteData = SWrite;
+    callbacks.OH_AudioRenderer_OnError = SRenderError;
+    callbacks.OH_AudioRenderer_OnInterruptEvent = SInterrupt;
+    OH_AudioStreamBuilder_SetRendererCallback(builder, callbacks, nullptr);
+    OH_AudioRenderer *renderer = nullptr;
+    const auto gen = OH_AudioStreamBuilder_GenerateRenderer(builder, &renderer);
+    OH_AudioStreamBuilder_Destroy(builder);
+    if (gen != AUDIOSTREAM_SUCCESS || !renderer) {
+        CloseLocked();
+        return Str2(env, "renderer setup failed");
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        g_stream.renderer = renderer;
+        g_stream.open = true;
+    }
+    OH_AudioRenderer_SetVolume(renderer, g_stream.volume);
+    return Str2(env, "ok " + std::to_string(t.sampleRate) + "x" + std::to_string(t.channels));
+}
+
+// amFeed(segment: ArrayBuffer, startMs: number, isLast: boolean): string — "ok <units>" or the failure.
+// Runs on a TaskPool thread (decryption takes a while); safe against play/pause from the UI thread.
+napi_value AmFeedJs(napi_env env, napi_callback_info info) {
+    size_t argc = 3;
+    napi_value a[3] = {};
+    napi_get_cb_info(env, info, &argc, a, nullptr, nullptr);
+    const uint8_t *p = nullptr;
+    size_t n = 0;
+    if (argc < 3 || !Bytes(env, a[0], p, n)) return Str2(env, "amFeed(segment, startMs, isLast)");
+    double startMs = 0;
+    bool isLast = false;
+    napi_get_value_double(env, a[1], &startMs);
+    napi_get_value_bool(env, a[2], &isLast);
+    Track t;
+    int64_t dropBefore = -1;
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        if (!g_stream.open) return Str2(env, "not open");
+        t = g_stream.track;
+        dropBefore = g_stream.dropBeforeUs;
+    }
+    int64_t decodeTime = static_cast<int64_t>(startMs * t.timescale / 1000.0);
+    std::vector<Unit> units;
+    SegmentStats st;
+    std::string err;
+    if (!ParseSegment(p, n, t, decodeTime, units, st, err)) return Str2(env, "segment: " + err);
+    int failed = 0;
+    std::string firstError;
+    std::vector<Unit> kept;
+    for (Unit &u : units) {
+        if (dropBefore >= 0 && u.ptsUs + 23000 < dropBefore) continue; // before the seek target
+        unsigned clear = 0;
+        std::string e;
+        if (FhDecryptSample(u.bytes.data(), static_cast<unsigned>(u.bytes.size()), &clear, &e) != 0) {
+            failed++;
+            if (firstError.empty()) firstError = e;
+            continue;
+        }
+        if (clear > 0 && clear < u.bytes.size()) u.bytes.resize(clear);
+        kept.push_back(std::move(u));
+    }
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        if (!g_stream.open) {
+            for (Unit &u : kept) std::fill(u.bytes.begin(), u.bytes.end(), 0);
+            return Str2(env, "closed while feeding");
+        }
+        g_stream.decryptErrors += failed;
+        if (!firstError.empty()) g_stream.lastError = firstError;
+        for (Unit &u : kept) g_stream.pending.push_back(std::move(u));
+        if (isLast) g_stream.fedLast = true;
+        g_stream.Pump();
+    }
+    return Str2(env, "ok " + std::to_string(kept.size()) + (failed ? " (decrypt failed " + std::to_string(failed) + ")" : ""));
+}
+
+// amPlay(), amPause(): start / pause the renderer.
+napi_value AmPlayJs(napi_env env, napi_callback_info) {
+    OH_AudioRenderer *r = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        if (!g_stream.open) return Str2(env, "not open");
+        g_stream.playing = true;
+        r = g_stream.renderer;
+    }
+    const auto rc = OH_AudioRenderer_Start(r);
+    return Str2(env, rc == AUDIOSTREAM_SUCCESS ? "ok" : "start failed " + std::to_string(static_cast<int>(rc)));
+}
+
+napi_value AmPauseJs(napi_env env, napi_callback_info) {
+    OH_AudioRenderer *r = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        if (!g_stream.open) return Str2(env, "not open");
+        g_stream.playing = false;
+        r = g_stream.renderer;
+    }
+    OH_AudioRenderer_Pause(r);
+    return Str2(env, "ok");
+}
+
+// amSeek(positionMs): drops everything buffered; ArkTS then feeds from the segment holding the target.
+napi_value AmSeekJs(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value a[1] = {};
+    napi_get_cb_info(env, info, &argc, a, nullptr, nullptr);
+    double ms = 0;
+    if (argc >= 1) napi_get_value_double(env, a[0], &ms);
+    OH_AVCodec *codec = nullptr;
+    OH_AudioRenderer *r = nullptr;
+    bool wasPlaying = false;
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        if (!g_stream.open) return Str2(env, "not open");
+        wasPlaying = g_stream.playing;
+        g_stream.playing = false;
+        g_stream.ClearAudio();
+        g_stream.inputs.clear();
+        g_stream.fedLast = g_stream.eosPushed = g_stream.decoderEos = g_stream.ended = false;
+        g_stream.basePositionMs = static_cast<int64_t>(ms);
+        g_stream.framesPlayed = 0;
+        g_stream.dropBeforeUs = static_cast<int64_t>(ms * 1000);
+        codec = g_stream.codec;
+        r = g_stream.renderer;
+    }
+    OH_AudioRenderer_Pause(r);
+    OH_AudioRenderer_Flush(r);
+    OH_AudioCodec_Flush(codec);
+    OH_AudioCodec_Start(codec);
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        g_stream.playing = wasPlaying;
+    }
+    if (wasPlaying) OH_AudioRenderer_Start(r);
+    return Str2(env, "ok");
+}
+
+// amVolume(v)
+napi_value AmVolumeJs(napi_env env, napi_callback_info info) {
+    size_t argc = 1;
+    napi_value a[1] = {};
+    napi_get_cb_info(env, info, &argc, a, nullptr, nullptr);
+    double v = 1;
+    if (argc >= 1) napi_get_value_double(env, a[0], &v);
+    OH_AudioRenderer *r = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(g_stream.m);
+        g_stream.volume = static_cast<float>(std::max(0.0, std::min(1.0, v)));
+        r = g_stream.renderer;
+    }
+    if (r) OH_AudioRenderer_SetVolume(r, g_stream.volume);
+    return nullptr;
+}
+
+// amStatus(): {open, playing, positionMs, bufferedMs, ended, underruns, codecErrors, decryptErrors,
+// interruptForce, interruptHint, error}. Reading clears the interrupt.
+napi_value AmStatusJs(napi_env env, napi_callback_info) {
+    napi_value o = nullptr;
+    napi_create_object(env, &o);
+    auto setNum = [&](const char *k, double v) {
+        napi_value x = nullptr;
+        napi_create_double(env, v, &x);
+        napi_set_named_property(env, o, k, x);
+    };
+    auto setBool = [&](const char *k, bool v) {
+        napi_value x = nullptr;
+        napi_get_boolean(env, v, &x);
+        napi_set_named_property(env, o, k, x);
+    };
+    std::lock_guard<std::mutex> lock(g_stream.m);
+    setBool("open", g_stream.open);
+    setBool("playing", g_stream.playing);
+    setNum("positionMs", static_cast<double>(g_stream.PositionMs()));
+    setNum("bufferedMs", g_stream.BufferedSeconds() * 1000);
+    setBool("ended", g_stream.ended);
+    setNum("underruns", g_stream.underruns);
+    setNum("codecErrors", g_stream.codecErrors);
+    setNum("decryptErrors", g_stream.decryptErrors);
+    setNum("interruptForce", g_stream.interruptForce);
+    setNum("interruptHint", g_stream.interruptHint);
+    g_stream.interruptForce = g_stream.interruptHint = -1;
+    napi_value e = nullptr;
+    napi_create_string_utf8(env, g_stream.lastError.c_str(), g_stream.lastError.size(), &e);
+    napi_set_named_property(env, o, "error", e);
+    return o;
+}
+
+napi_value AmCloseJs(napi_env env, napi_callback_info) {
+    CloseLocked();
+    return nullptr;
+}
+
 } // namespace
 
 void RegisterPhase2(napi_env env, napi_value exports) {
     napi_property_descriptor desc[] = {
         {"p2Decode", nullptr, P2DecodeJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amOpen", nullptr, AmOpenJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amFeed", nullptr, AmFeedJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amPlay", nullptr, AmPlayJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amPause", nullptr, AmPauseJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amSeek", nullptr, AmSeekJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amVolume", nullptr, AmVolumeJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amStatus", nullptr, AmStatusJs, nullptr, nullptr, nullptr, napi_default, nullptr},
+        {"amClose", nullptr, AmCloseJs, nullptr, nullptr, nullptr, napi_default, nullptr},
     };
     napi_define_properties(env, exports, sizeof desc / sizeof desc[0], desc);
 }

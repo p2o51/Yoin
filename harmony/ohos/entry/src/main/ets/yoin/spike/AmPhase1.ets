@@ -23,15 +23,15 @@ import { AppleMusicAuthHost } from '../applemusic/AppleMusicAuthHost';
 const DOMAIN = 0xA51
 const TAG = 'MusicKitProbe'
 const API = 'https://api.music.apple.com/v1'
-const WEB_PLAYBACK = 'https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback'
-const FAIRPLAY = 'com.apple.streamingkeydelivery'
+export const WEB_PLAYBACK = 'https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/webPlayback'
+export const FAIRPLAY = 'com.apple.streamingkeydelivery'
 
 function log(text: string): void {
   hilog.info(DOMAIN, TAG, 'P1: %{public}s', text)
 }
 
 /** Scheme + host of a URL, never its path or query. */
-function hostOf(url: string): string {
+export function hostOf(url: string): string {
   const m = url.match(/^([a-z]+:\/\/[^/?#]+)/i)
   return m ? m[1] : url.substring(0, 12)
 }
@@ -39,7 +39,7 @@ function hostOf(url: string): string {
 // ---- native calls (TaskPool) ---------------------------------------------------------------------
 
 @Concurrent
-async function nativeExchange(deviceId: string, adamId: string, cert: ArrayBuffer, keyUri: string,
+export async function nativeExchange(deviceId: string, adamId: string, cert: ArrayBuffer, keyUri: string,
   kfv: string): Promise<ArrayBuffer | string> {
   const m: ESObject = await import('libmusickit_probe_napi.so')
   const loaded: string = m.default.fhLoad()
@@ -51,7 +51,7 @@ async function nativeExchange(deviceId: string, adamId: string, cert: ArrayBuffe
 }
 
 @Concurrent
-async function nativeContext(adamId: string, license: string): Promise<string> {
+export async function nativeContext(adamId: string, license: string): Promise<string> {
   const m: ESObject = await import('libmusickit_probe_napi.so')
   const ctx: string = m.default.fhContext(adamId, license)
   if (!ctx.startsWith('rc=0')) return `context: ${ctx}`
@@ -69,12 +69,12 @@ async function nativeDecode(init: ArrayBuffer, segments: ArrayBuffer[], renderSe
 
 // ---- helpers -------------------------------------------------------------------------------------
 
-interface AmCreds {
+export interface AmCreds {
   endpoint: string
   musicUserToken: string
 }
 
-async function findAppleMusicCredentials(): Promise<AmCreds | null> {
+export async function findAppleMusicCredentials(): Promise<AmCreds | null> {
   // A batch query may only return attributes; secrets are read one alias at a time.
   const list: asset.AssetMap = new Map()
   list.set(asset.Tag.RETURN_TYPE, asset.ReturnType.ATTRIBUTES)
@@ -103,7 +103,7 @@ async function findAppleMusicCredentials(): Promise<AmCreds | null> {
   return null
 }
 
-async function request(url: string, method: http.RequestMethod, headers: Record<string, string>,
+export async function request(url: string, method: http.RequestMethod, headers: Record<string, string>,
   body?: string, binary?: boolean): Promise<http.HttpResponse> {
   const h = http.createHttp()
   try {
@@ -120,7 +120,7 @@ async function request(url: string, method: http.RequestMethod, headers: Record<
   }
 }
 
-function resolveUrl(base: string, ref: string): string {
+export function resolveUrl(base: string, ref: string): string {
   if (/^[a-z]+:\/\//i.test(ref)) return ref
   if (ref.startsWith('/')) return hostOf(base) + ref
   const q = base.indexOf('?')
@@ -128,7 +128,7 @@ function resolveUrl(base: string, ref: string): string {
   return path.substring(0, path.lastIndexOf('/') + 1) + ref
 }
 
-interface HlsKey {
+export interface HlsKey {
   uri: string
   keyFormat: string
   keyFormatVersions: string
@@ -140,7 +140,7 @@ function attr(line: string, name: string): string {
   return m[2] !== undefined ? m[2] : m[1]
 }
 
-function parseKeys(playlist: string): HlsKey[] {
+export function parseKeys(playlist: string): HlsKey[] {
   const keys: HlsKey[] = []
   for (const raw of playlist.split('\n')) {
     const line = raw.trim()
@@ -152,14 +152,14 @@ function parseKeys(playlist: string): HlsKey[] {
   return keys
 }
 
-interface HlsPart {
+export interface HlsPart {
   uri: string
   length: number
   offset: number
 }
 
 /** EXT-X-MAP and the media segments, with their byte ranges (offset -1 = whole resource). */
-function parseMedia(playlist: string, base: string): HlsPart[] {
+export function parseMedia(playlist: string, base: string): HlsPart[] {
   const parts: HlsPart[] = []
   // The EXT-X-BYTERANGE that applies to the next URI line, if any.
   let pendingSpec: string | null = null
@@ -194,7 +194,7 @@ function parseMedia(playlist: string, base: string): HlsPart[] {
   return parts
 }
 
-async function fetchPart(part: HlsPart): Promise<ArrayBuffer | null> {
+export async function fetchPart(part: HlsPart): Promise<ArrayBuffer | null> {
   const headers: Record<string, string> = { 'Accept': '*/*' }
   if (part.offset >= 0 && part.length > 0) {
     headers['Range'] = `bytes=${part.offset}-${part.offset + part.length - 1}`
@@ -238,7 +238,7 @@ export function maybeRunAmPhase1(want: Want, context: common.Context): void {
  * The device identity FootHill binds keys to. Android hands it Settings.Secure.ANDROID_ID (16 hex
  * digits, stable per app and user); here a random one is made once and kept in app preferences.
  */
-function deviceIdFor(context: common.Context): string {
+export function deviceIdFor(context: common.Context): string {
   const prefs = preferences.getPreferencesSync(context, { name: 'yoin_am_spike' })
   const existing = prefs.getSync('fhDeviceId', '') as string
   if (existing.length === 16) return existing

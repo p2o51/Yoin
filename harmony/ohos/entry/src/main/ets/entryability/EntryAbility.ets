@@ -27,6 +27,8 @@ import { amProbeFlags, maybeRunAmProbe } from '../yoin/spike/AmProbe';
 import { amPhase1Param, maybeRunAmPhase1 } from '../yoin/spike/AmPhase1';
 import { window } from '@kit.ArkUI';
 import { rpc } from '@kit.IPCKit';
+import { EnginePlayerEvents, EnginePlayers } from '../yoin/playback/EnginePlayer';
+import { AM_SCHEME, AmPlayer } from '../yoin/spike/AmPlayer';
 
 export default class EntryAbility extends FlutterAbility {
   configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -115,6 +117,9 @@ export default class EntryAbility extends FlutterAbility {
 
   /** Cold start from Yoin's 播控中心 / lock-screen card: open Now Playing once Dart listens. */
   onCreate(want: Want, launchParam: AbilityConstant.LaunchParam) {
+    // Personal build (spike): `yoin-am:` queue items play through Apple's decryptor (docs/applemusic.md).
+    const ctx = this.context
+    EnginePlayers.register(AM_SCHEME, (events: EnginePlayerEvents) => AmPlayer.create(events, ctx))
     super.onCreate(want, launchParam)
     ContinueOnHost.bind(this.context)
     ContinueOnHost.deliverFrom(want, launchParam)
