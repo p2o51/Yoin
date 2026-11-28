@@ -175,6 +175,15 @@ struct AlbumDetailView: View {
     /// as the album's).
     private var listTop: CGFloat { 4 + 52 + 25 + 6 }
 
+    /// Compact: from the header's foot to the cover's top (Android AlbumHeroCoverTopGap, owner 2026-11-27). The
+    /// dots' 20 cell (5 above it) and the header's 6 bottom put the dot 12 above the header's foot, so the cover
+    /// clears the dots by ≈16, as the meta line's baseline above does ("the two dots should have equal space above
+    /// and below"); it was the 56 band's half, 28, which left the cover ~40 under the dots. Playlists, which have
+    /// no dots, keep the band's half. The band (the butterfly's box) stays centred on the cover.
+    static func coverTopGap(isPlaylist: Bool) -> CGFloat { isPlaylist ? bandHalf : 4 }
+    /// Half the 56 band around the Compact cover: still the room under it.
+    static let bandHalf: CGFloat = 28
+
     /// Android's Medium threshold for a page's own width.
     static func opensOnList(width: CGFloat) -> Bool { width >= 600 }
 
@@ -253,6 +262,7 @@ struct AlbumDetailView: View {
                                            secondary: s.secondary,
                                            surface: app.surface,
                                            headerContent: headerContent,
+                                           bandTop: headerContent + Self.coverTopGap(isPlaylist: false) - Self.bandHalf,
                                            w: w, band: band)
                     }
                     // Shared axis Y (51, 2026-11-07): the dense titles rise out
@@ -284,7 +294,8 @@ struct AlbumDetailView: View {
                         stripExtend: currentStripExtend,
                         stripFeather: currentStripFeather,
                         stripBlur: currentStripBlur,
-                        allowSyncMock: demo != nil || LaunchConfig.screen != "home"
+                        allowSyncMock: demo != nil || LaunchConfig.screen != "home",
+                        isPlaylist: currentPlaylist != nil
                     )
                 }
                 .modifier(AlbumPage0OffsetModifier(motion: motion, width: w))
@@ -580,10 +591,10 @@ struct AlbumDetailView: View {
                             Text(playlist.owner).yoinRole(Tokens.type.bodyMedium).foregroundStyle(plain)
                             Text("Playlist").yoinRole(Tokens.type.bodyMedium, weight: .medium).foregroundStyle(kind)
                         } else {
-                            Button { if demo == nil { model.openArtist(album.artist, id: album.artistId) } } label: {
-                                Text(album.artist).yoinRole(Tokens.type.bodyMedium).foregroundStyle(plain)
-                            }
-                            .buttonStyle(.plain).pointerHighlight()
+                            // The artist name is a link (Android #380): straight to the page for one artist, a
+                            // chooser for several ("JAY-Z & Kanye West"), the songs' agreed artist when the album
+                            // names no id (AlbumArtistLinks); plain text when no page is known.
+                            AlbumHeaderArtistLink(album: album, color: plain, enabled: demo == nil)
                             // The real kind (EP / Single / Compilation; Album when the service doesn't say),
                             // Android PR #343.
                             Text(ReleaseMarks.headerKind(album.releaseType).label)
@@ -663,7 +674,8 @@ struct AlbumDetailView: View {
                       review: (text: String, at: String?)?, lastPlay: (day: String, time: String)?,
                       w: CGFloat, side: CGFloat, band: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Spacer().frame(height: headerContent + band + 8)
+            // The cover's slot: the gap above it, the cover, the band's lower half (Android albumHeroSlotDp).
+            Spacer().frame(height: headerContent + Self.coverTopGap(isPlaylist: playlist != nil) + side + Self.bandHalf + 8)
             if bodyPending {
                 pendingBody(side: side)
                     .transition(.opacity)
@@ -750,28 +762,23 @@ struct AlbumDetailView: View {
         }
     }
 
-    /// AlbumTrackCountLabel: a MetaLine in labelMedium of Stat groups 12
-    /// apart ("12 tracks", "1 h", "12 min"); each number Medium tabular, its
-    /// unit Regular at 60 %, 4 apart. Hours and minutes are separate groups.
+    /// AlbumTrackCountLabel: a MetaLine in labelMedium, groups 12 apart: the count ("12 tracks") and the length
+    /// as one group ("1h 16min" / 「1 小时 16 分钟」, LengthMeta; Android durationMetaGroup, 2026-11-27); each
+    /// number Medium tabular, its unit Regular at 60 %.
     private func countLabel(album: Album, playlist: PlaylistInfo?) -> some View {
         let count = playlist?.entries.count ?? album.trackCount
         let secs = playlist.map { $0.entries.map(\.track.durationSec).reduce(0, +) } ?? album.totalSec
-        let mins = secs / 60
-        // Units through the catalog (a plain String in Text isn't looked up): 首 / 小时 / 分钟.
-        var groups: [(String, String)] = [("\(count)", count == 1 ? String(localized: "track") : String(localized: "tracks"))]
-        if mins >= 60 {
-            groups.append(("\(mins / 60)", String(localized: "h")))
-            if mins % 60 > 0 { groups.append(("\(mins % 60)", String(localized: "min"))) }
-        } else if mins > 0 {
-            groups.append(("\(mins)", String(localized: "min")))
-        }
         // Numbers and units on one baseline (Android Stat / MetaLine: "29" sat above "分钟" when centred).
         return HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.GROUP_GAP.cg) {
-            ForEach(groups, id: \.1) { value, unit in
-                HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.INNER_GAP.cg) {
-                    Text(value).monospacedDigit().yoinRole(Tokens.type.labelMedium, weight: .medium)
-                    Text(unit).yoinRole(Tokens.type.labelMedium, weight: .regular).opacity(Tokens.metaLine.MUTED_ALPHA)
-                }
+            // Units through the catalog (a plain String in Text isn't looked up): 首 / 小时 / 分钟.
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.INNER_GAP.cg) {
+                Text(verbatim: "\(count)").monospacedDigit().yoinRole(Tokens.type.labelMedium, weight: .medium)
+                Text(count == 1 ? String(localized: "track") : String(localized: "tracks"))
+                    .yoinRole(Tokens.type.labelMedium, weight: .regular).opacity(Tokens.metaLine.MUTED_ALPHA)
+            }
+            // Android shows the length whenever the songs are in hand ("0min" under a minute).
+            if secs > 0 || count > 0 {
+                LengthMetaGroup(seconds: secs, role: Tokens.type.labelMedium)
             }
         }
         .foregroundStyle(app.onSurface)
@@ -1698,6 +1705,8 @@ private struct AlbumButterflyView: View {
     var secondary: Color
     var surface: Color
     var headerContent: CGFloat
+    /// The band's top: centred on the cover (Android keeps the resting butterfly where it was against the cover).
+    var bandTop: CGFloat
     var w: CGFloat
     var band: CGFloat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -1705,11 +1714,11 @@ private struct AlbumButterflyView: View {
     var body: some View {
         let leaving = max(AlbumDetailView.smooth(motion.p, 0, 0.7),
                           AlbumDetailView.smooth(motion.pageFrac, 0.45, 1))
-        let height = headerContent + band * 1.9
+        let height = bandTop + band * 1.9
         YoinArmsCanvas(arms: [(0, primary), (2, secondary)],
                        lineColor: surface.opacity(0.65),
                        scale: 1.8, translationY: -0.1 * band, squashX: 1.35,
-                       box: CGRect(x: w, y: headerContent, width: w, height: band))
+                       box: CGRect(x: w, y: bandTop, width: w, height: band))
             .frame(width: w * 3, height: height)
             .mask(alignment: .top) {
                 Rectangle().padding(.top, headerContent)
@@ -1812,7 +1821,8 @@ private struct AlbumFlyingCover: View {
     var body: some View {
         let e = AlbumDetailView.smooth(motion.p)
         let f = motion.pageFrac
-        let heroRect = CGRect(x: (w - side) / 2, y: headerContent + 28, width: side, height: side)
+        let heroRect = CGRect(x: (w - side) / 2, y: headerContent + AlbumDetailView.coverTopGap(isPlaylist: isPlaylist),
+                              width: side, height: side)
         let stamp = Tokens.detail.ALBUM_STAMP.cg
         let stampEnd = Tokens.detail.ALBUM_STAMP_END_INSET.cg + (isPlaylist ? Tokens.detail.PLAYLIST_MENU_RESERVE.cg : 0)
         let stampRect = CGRect(x: w - stampEnd - stamp, y: 4 + 2, width: stamp, height: stamp)
@@ -1880,6 +1890,7 @@ private struct AlbumTopBarEffectOverlay: View {
     var stripFeather: CGFloat
     var stripBlur: CGFloat
     var allowSyncMock: Bool
+    var isPlaylist = false
     @Environment(\.colorScheme) private var colorScheme
 
     private var s: CoverScheme { CoverScheme(album: album, dark: colorScheme == .dark) }
@@ -1927,7 +1938,8 @@ private struct AlbumTopBarEffectOverlay: View {
                 stripExtend: stripExtend,
                 stripFeather: stripFeather,
                 stripBlur: stripBlur,
-                allowSyncMock: allowSyncMock
+                allowSyncMock: allowSyncMock,
+                isPlaylist: isPlaylist
             )
         }
     }
@@ -1946,13 +1958,15 @@ private struct AlbumSpectrumCanvas: View {
     var stripFeather: CGFloat
     var stripBlur: CGFloat
     var allowSyncMock: Bool
+    /// A playlist's cover keeps the band's half above it (AlbumDetailView.coverTopGap).
+    var isPlaylist = false
 
     var body: some View {
         let entry = AlbumSpectrum.entry(for: album, allowSyncMock: allowSyncMock)
         let n = AlbumSpectrum.strips
         let slice = side / CGFloat(n)
         let heroX = (w - side) / 2
-        let heroY = headerContent + 28
+        let heroY = headerContent + AlbumDetailView.coverTopGap(isPlaylist: isPlaylist)
         let barH = stripBar ? top + stripExtend + stripFeather : top + headerContent + bandFade
         let blurR = stripBar ? stripBlur * AlbumDetailView.smooth(p, 0.3, 0.85) : 0
         let coverImage = album.palette.cover.flatMap { CoverArtwork.shared.image($0) }
@@ -2037,7 +2051,7 @@ private struct AlbumSpectrumCanvas: View {
         if stripBar {
             let fade = top + stripExtend + stripFeather
             let k = AlbumDetailView.smooth(p, 0.3, 0.95)
-            let far = top + headerContent + 28 + Tokens.detail.ALBUM_COVER_MAX.cg + 40
+            let far = top + headerContent + AlbumDetailView.coverTopGap(isPlaylist: isPlaylist) + Tokens.detail.ALBUM_COVER_MAX.cg + 40
             let end = AlbumDetailView.lerp(far, fade, k)
             let tailH = max(barH + 40, canvasH - end + 16)
             VStack(spacing: 0) {

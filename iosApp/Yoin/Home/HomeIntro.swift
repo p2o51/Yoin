@@ -3,9 +3,9 @@ import SwiftUI
 /*
  * Home's cold-start intro (Android ui/home/HomeGreetingTitle, parity A-U4): the Yoin mark blooms where
  * the title will be — each arm springing open a beat after the last, a little overshoot — then turns
- * and shrinks away to the left as the greeting and "Home" rise into place. Once per process (a cold
- * start, not a return to Home or a rotation); with Reduce Motion the two lines are simply there. The
- * Memories bubble waits for it.
+ * and shrinks away to the left as "Home" rises into place, the greeting on the right of the same row a
+ * beat later (one row since 2026-11-27). Once per process (a cold start, not a return to Home or a
+ * rotation); with Reduce Motion the title and the greeting are simply there. The Memories bubble waits for it.
  */
 @MainActor @Observable
 final class HomeIntro {
@@ -25,8 +25,8 @@ final class HomeIntro {
     /// Android's timings.
     static let armStagger = 0.070
     static let exitAt = 0.950
-    static let greetingAfterExit = 0.100
-    static let titleAfterGreeting = 0.080
+    static let titleAfterExit = 0.100
+    static let greetingAfterTitle = 0.080
     /// dampingRatio 0.55, stiffness 260.
     static let bloom = Animation.interpolatingSpring(mass: 1, stiffness: 260, damping: 0.55 * 2 * 260.0.squareRoot())
     static let markSize: CGFloat = 56
@@ -45,10 +45,10 @@ final class HomeIntro {
             try? await Task.sleep(for: .seconds(Self.exitAt))
             withAnimation(Yoin.spatial) { exit = 1 }
             withAnimation(Yoin.effects) { fade = 1 }
-            try? await Task.sleep(for: .seconds(Self.greetingAfterExit))
-            withAnimation(Yoin.spatial) { greeting = 1 }
-            try? await Task.sleep(for: .seconds(Self.titleAfterGreeting))
+            try? await Task.sleep(for: .seconds(Self.titleAfterExit))
             withAnimation(Yoin.spatial) { title = 1 }
+            try? await Task.sleep(for: .seconds(Self.greetingAfterTitle))
+            withAnimation(Yoin.spatial) { greeting = 1 }
             try? await Task.sleep(for: .seconds(0.6))
             markShown = false
             running = false

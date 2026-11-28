@@ -37,7 +37,14 @@ final class ReshapeContent {
     this.fallbackIcon = YoinSymbols.album,
     this.secondPage,
     this.overviews,
+    this.heroCoverTopGap = DetailTokens.albumCoverTopGap,
+    this.heroCoverBottomGap = PullUpTokens.heroBand - DetailTokens.albumCoverTopGap,
   });
+
+  /// Compact: from the header's foot to the hero cover, and from the cover to what is under it (the
+  /// Playlist centres its cover in the 56 band, 28 / 28; the Album's starts 4 under the header).
+  final double heroCoverTopGap;
+  final double heroCoverBottomGap;
 
   /// The hero cover (decoded at 640 px), flying into the stamp on pull-up.
   final String? coverUrl;
@@ -81,6 +88,7 @@ final class ReshapeOverviews {
     this.landscapeTop = DetailLayoutTokens.sideCoverTopGap,
     this.landscapeTitlesGap = DetailLayoutTokens.landscapeMetaGap,
     this.shortFooterFades = true,
+    this.wideCoverLevelWithList = false,
   });
 
   /// The hero's meta for [layout] (Short: stacked beside the cover; Landscape
@@ -121,6 +129,11 @@ final class ReshapeOverviews {
 
   /// Whether the Short liner notes fade in late (the Album's).
   final bool shortFooterFades;
+
+  /// Wide: the cover's top level with the track list's first row, 4 under the header, its box keeping the
+  /// 20 under the cover (the Album's, owner 2026-11-27: it sat 44 down, three times the gap above the dots).
+  /// Otherwise the cover is centred in its square box [DetailLayoutTokens.wideTop] down (the Playlist's).
+  final bool wideCoverLevelWithList;
 }
 
 /// The reshape's pager, for a page-1 control that opens page 2 (Last Play).
@@ -353,7 +366,8 @@ class _ReshapeDetailScaffoldState extends State<ReshapeDetailScaffold> with Tick
           fraction: DetailTokens.albumCoverWidthFraction,
           max: DetailTokens.albumCoverMax,
         );
-        final restCover = Rect.fromLTWH((w - side) / 2, headerBottom + DetailTokens.albumCoverTopGap, side, side);
+        final coverTopGap = content?.heroCoverTopGap ?? DetailTokens.albumCoverTopGap;
+        final restCover = Rect.fromLTWH((w - side) / 2, headerBottom + coverTopGap, side, side);
         final stamp = Rect.fromLTWH(
           w - DetailTokens.albumStampEndInset - DetailTokens.albumStamp,
           topInset +
@@ -373,8 +387,8 @@ class _ReshapeDetailScaffoldState extends State<ReshapeDetailScaffold> with Tick
                 heroBeat: _staged.beats[0].animation,
                 detailsBeat: _staged.beats[1].animation,
                 flight: paged ? _flight : null,
-                slotHeight: side + PullUpTokens.heroBand,
-                coverInSlot: Rect.fromLTWH((w - side) / 2, DetailTokens.albumCoverTopGap, side, side),
+                slotHeight: content.heroCoverTopGap + side + content.heroCoverBottomGap,
+                coverInSlot: Rect.fromLTWH((w - side) / 2, coverTopGap, side, side),
               );
         // Page 0's flying pieces (the spectrum, the cover) go with page 0 as the pager drags.
         double shift() => paged ? -_page.value * w : 0;
@@ -1603,6 +1617,7 @@ class _WideBody extends StatelessWidget {
     final colors = Theme.of(context).colorScheme;
     final overviews = content.overviews!;
     const coverInset = (DetailLayoutTokens.wideIdentityWidth - DetailLayoutTokens.wideCoverSide) / 2;
+    final level = overviews.wideCoverLevelWithList;
     return DetailStagedRevealScope(
       hero: heroBeat,
       child: Row(
@@ -1614,16 +1629,22 @@ class _WideBody extends StatelessWidget {
             child: SingleChildScrollView(
               padding: EdgeInsets.fromLTRB(
                 DetailLayoutTokens.wideMargin,
-                DetailLayoutTokens.wideTop,
+                level ? DetailLayoutTokens.listTopPadding : DetailLayoutTokens.wideTop,
                 DetailLayoutTokens.wideMargin,
                 DetailLayoutTokens.wideBottom + bottomInset,
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  SizedBox.square(
-                    dimension: DetailLayoutTokens.wideIdentityWidth,
-                    child: Center(
+                  SizedBox(
+                    width: DetailLayoutTokens.wideIdentityWidth,
+                    // Level: the box keeps its width and the room under the cover, so the meta stays where it
+                    // was against the cover.
+                    height: level
+                        ? DetailLayoutTokens.wideCoverSide + coverInset
+                        : DetailLayoutTokens.wideIdentityWidth,
+                    child: Align(
+                      alignment: level ? Alignment.topCenter : Alignment.center,
                       child: _InPageCover(
                         content: content,
                         side: DetailLayoutTokens.wideCoverSide,

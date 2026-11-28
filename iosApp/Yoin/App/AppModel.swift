@@ -289,6 +289,21 @@ final class AppModel {
             if UserDefaults.standard.string(forKey: "notStreamedDemo") != nil {
                 for i in [2, 3] where album.tracks.indices.contains(i) { album.tracks[i].notStreamed = true }
             }
+            // `-albumLengthDemo 4560`: the mock album's songs share that many seconds (the header's "1h 16min").
+            let length = UserDefaults.standard.integer(forKey: "albumLengthDemo")
+            if length > 0, !album.tracks.isEmpty {
+                let each = length / album.tracks.count
+                for i in album.tracks.indices { album.tracks[i].durationSec = each + (i == 0 ? length % album.tracks.count : 0) }
+            }
+            // `-albumArtistsDemo "JAY-Z,Kanye West"`: the album credited to those artists (the header's chooser).
+            if let names = UserDefaults.standard.string(forKey: "albumArtistsDemo") {
+                let credits = names.split(separator: ",").map { String($0).trimmingCharacters(in: .whitespaces) }
+                album.artistCredits = credits.enumerated().map { ArtistCredit(name: $1, id: "demo-artist-\($0)") }
+                if !credits.isEmpty {
+                    album.artist = credits.joined(separator: " & ")
+                    album.artistId = "demo-artist-0"
+                }
+            }
             #endif
             path = [.album(album)]
         case "np", "np-touch": npExpanded = true

@@ -89,9 +89,9 @@ void main() {
 
   group('meta helpers', () {
     test('should_showMinutesEvenIfZero_when_noHours', () {
-      expect(durationStatGroups(30, hourUnit: 'h', minuteUnit: 'min').map((g) => (g as MetaStat).value), ['0']);
-      expect(durationStatGroups(7200, hourUnit: 'h', minuteUnit: 'min').map((g) => (g as MetaStat).value), ['2']);
-      expect(durationStatGroups(7380, hourUnit: 'h', minuteUnit: 'min').map((g) => (g as MetaStat).value), ['2', '3']);
+      expect(durationMetaGroup(30, hourUnit: 'h', minuteUnit: 'min').parts.map((p) => p.value), ['0']);
+      expect(durationMetaGroup(7200, hourUnit: 'h', minuteUnit: 'min').parts.map((p) => p.value), ['2']);
+      expect(durationMetaGroup(7380, hourUnit: 'h', minuteUnit: 'min').parts.map((p) => p.value), ['2', '3']);
     });
 
     test('should_stripVersionSuffix_when_present', () {

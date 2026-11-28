@@ -4,14 +4,16 @@ import YoinShared
 
 // Home edit mode's compact list (owner 2026-11-22; Android HomeEditList): a two-finger pinch in folds the
 // feed into one strip per section, a pinch out unfolds it, and the header's switch does either with one
-// hand. The strips are reordered by dragging, as the feed's blocks are (HomeDragController), and a finger
-// near the top or bottom scrolls the list. Hide works on each strip; the hidden ones and Reset follow under
+// hand. The fold is a morph, not a crossfade (owner 2026-11-27, Android homeListMorph): each block's plate
+// shrinks into its strip from where the block is on screen, top to bottom one after another, while the
+// block's cards sink and fade under it and the strip's covers and title come up inside; the way back runs the
+// same path in reverse, on the slow spatial spring. Reduce Motion keeps the plain fade. The strips are
+// reordered by dragging, as the feed's blocks are (HomeDragController), and a finger near the top or bottom
+// scrolls the list. Hide works on each strip; the hidden ones and Reset follow under
 // the strips, as in the feed.
 
 /// Numbers of the list (Android HomeEditListTokens).
 enum HomeEditListTokens {
-    /// The strips grow into place from this scale as the list comes in.
-    static let enterScale: CGFloat = 0.94
     static let rowHeight: CGFloat = 64
     static let rowGap: CGFloat = 8
     static let headerHeight: CGFloat = 48
@@ -33,6 +35,9 @@ final class HomeEditListMode {
     private(set) var progress: CGFloat = 0
     /// Where the list is going: shown (a pinch in landed) or not. Presses go to the list while on.
     private(set) var on = false
+    /// Bumped as each strip is first laid out: the fold's plates need the strip's place, which comes a frame
+    /// after the list does (HomeEditController.stripPlate reads it so a pinch held still still draws them).
+    var stripsLaidOut = 0
 
     /// The list is drawn: on, or on its way in or out.
     var shown: Bool { on || progress > 0.001 }
@@ -81,7 +86,8 @@ final class HomeEditListMode {
             withAnimation(Yoin.effects) { progress = to }
             return
         }
-        spring.run(from: progress, to: to, velocity: 0, spring: .yoin(Tokens.motion.expressiveDefaultSpatial)) { [weak self] in
+        // The slow spatial spring (owner 2026-11-27, 「更重、更有表现力」); its overshoot rides into the strips' plates.
+        spring.run(from: progress, to: to, velocity: 0, spring: .yoin(Tokens.motion.expressiveSlowSpatial)) { [weak self] in
             self?.progress = $0
         }
     }
@@ -165,8 +171,9 @@ struct HomeEditList: View {
             }
             .contentMargins(.bottom, 24, for: .scrollContent)
             .accessibilityIdentifier("home.edit.list")
-            .opacity(Double(p))
-            .scaleEffect(reduced ? 1 : HomeEditListTokens.enterScale + (1 - HomeEditListTokens.enterScale) * p, anchor: .top)
+            // Reduce Motion: the list only fades. Otherwise each strip morphs out of its block (HomeStripFold);
+            // the header and the tray come in quickly around them.
+            .opacity(Double(reduced ? p : smoothstep(0, HomeListMorph.plateIn * 1.5, p)))
         }
         .allowsHitTesting(edit.list.on)
     }
@@ -225,11 +232,10 @@ struct HomeEditListStrip: View {
         .padding(.leading, 16)
         .padding(.trailing, 4)
         .frame(height: HomeEditListTokens.rowHeight)
-        .background {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(s.surfaceContainerHigh.mix(with: s.surfaceContainerHighest, by: Double(tint), in: .perceptual))
-                .shadow(color: .black.opacity(0.2 * Double(lift)), radius: HomeEditMotionTokens.liftShadow * lift, y: 3 * lift)
-        }
+        // The plate: at rest the strip's own; through the fold, the block's plate shrinking into it.
+        .modifier(HomeStripFold(edit: edit, section: section,
+                                plate: s.surfaceContainerHigh.mix(with: s.surfaceContainerHighest, by: Double(tint), in: .perceptual),
+                                lift: lift))
         .scaleEffect(1 + HomeEditMotionTokens.liftScale * lift)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(section.title)
@@ -244,8 +250,168 @@ struct HomeEditListStrip: View {
             HomeDropSlot(drag: edit.drag, section: section, inList: true, scheme: s)
         })
         .modifier(EditFrameReport(space: HomeEditController.listSpace) { edit.report(section, frame: $0, inList: true, owner: $1) })
-        .zIndex(onTop ? 1 : 0)
+        // The carried strip over every row; through the fold, the strips still on their way over the ones landed.
+        .modifier(HomeStripFoldZ(edit: edit, section: section, onTop: onTop))
         .transaction { if onTop { $0.animation = nil } }
         .transition(.opacity.combined(with: .scale(scale: 0.96)))
+    }
+}
+
+// MARK: - The fold's morph (Android homeListMorph, stripMorph, feedFold)
+
+/// Numbers and pure rules of the feed ⇄ list morph (Android HomeEditListTokens.Morph*).
+enum HomeListMorph {
+    /// A block at the bottom of the screen starts this far into the progress after one at the top (lanes in
+    /// between, in proportion), so the blocks fold one after another.
+    static let spread: CGFloat = 0.32
+    /// A block's cards are gone by this much of its own morph…
+    static let feedOut: CGFloat = 0.5
+    /// …and sink to this scale on the way.
+    static let feedScale: CGFloat = 0.94
+    /// The strip's plate is fully there by this much of its morph…
+    static let plateIn: CGFloat = 0.22
+    /// …its covers, title and buttons come in from this much…
+    static let contentIn: CGFloat = 0.45
+    /// …growing from this scale.
+    static let contentScale: CGFloat = 0.9
+    /// The spring's overshoot past the list carries on into the strips' plates, this many times over.
+    static let overshootGain: CGFloat = 3
+    /// A strip whose block is off screen rises from this many strip heights below its place.
+    static let offscreenRise: CGFloat = 0.75
+    /// The feed block's plate outset (HomeBlockChrome: 8 / 6) and corner.
+    static let plateOutsetH: CGFloat = 8
+    static let plateOutsetV: CGFloat = 6
+    static let plateRadius: CGFloat = 20
+
+    /// One block's own fold at the list's [progress] (0 feed … 1 list; the spring may overshoot either end), the
+    /// block at [lane] (0 the top of the scroll area … 1 its bottom): it starts `spread` × lane in and runs the
+    /// rest of the way in step with the others. 0 = the block, 1 = the strip; past 1 only while the spring
+    /// overshoots the list. Pure.
+    static func morph(progress: CGFloat, lane: CGFloat) -> CGFloat {
+        let delay = min(max(lane, 0), 1) * spread
+        let own = min(max((progress - delay) / (1 - spread), 0), 1)
+        return own + max(progress - 1, 0) * overshootGain
+    }
+
+    /// Where [top] (viewport) falls down the scroll area: 0 its top … 1 its bottom. Pure.
+    static func lane(top: CGFloat, area: (top: CGFloat, bottom: CGFloat)) -> CGFloat {
+        let height = area.bottom - area.top
+        return height <= 0 ? 0 : min(max((top - area.top) / height, 0), 1)
+    }
+
+    /// A strip's plate between its block (e 0) and itself (e 1), in the strip's own points.
+    struct Plate: Equatable {
+        var e: CGFloat
+        var rect: CGRect
+    }
+
+    /// The plate of a strip laid out at [own] (viewport) at fold [e], its block at [band] (viewport; nil: off
+    /// screen, [below] or above what the feed shows): from the block's plate (grown by the outsets) to the strip's
+    /// own bounds. A block off screen: the strip comes from below (or above) the view. Pure.
+    static func plate(e: CGFloat, own: CGRect, band: CGRect?, below: Bool) -> Plate {
+        let w = own.width, h = own.height
+        let from: CGRect
+        if let b = band {
+            from = CGRect(x: b.minX - own.minX - plateOutsetH, y: b.minY - own.minY - plateOutsetV,
+                          width: b.width + 2 * plateOutsetH, height: b.height + 2 * plateOutsetV)
+        } else {
+            let rise = h * offscreenRise
+            from = CGRect(x: -plateOutsetH, y: below ? rise : -rise - h, width: w + 2 * plateOutsetH, height: h)
+        }
+        let left = lerpf(from.minX, 0, e), top = lerpf(from.minY, 0, e)
+        let right = lerpf(from.maxX, w, e), bottom = lerpf(from.maxY, h, e)
+        return Plate(e: e, rect: CGRect(x: left, y: top, width: max(0, right - left), height: max(0, bottom - top)))
+    }
+}
+
+extension HomeEditController {
+    /// [s]'s block (the feed) or strip (the list) as laid out, in its scroll view's viewport (y = 0 at its top).
+    func viewportFrame(_ s: HomeSection, inList: Bool) -> CGRect? {
+        guard let f = laidOutFrame(s, inList: inList), let host = inList ? drag.listHost : drag.feedHost else { return nil }
+        return f.offsetBy(dx: 0, dy: -host.viewportTop)
+    }
+
+    /// A feed block's own fold (0 the block … 1 gone into its strip) while the list comes or goes; 0 while the
+    /// list is off or under Reduce Motion.
+    func feedFold(_ s: HomeSection) -> CGFloat {
+        guard list.shown, !UIAccessibility.isReduceMotionEnabled else { return 0 }
+        let p = list.progress
+        guard let area = drag.feedHost?.scrollArea, let f = viewportFrame(s, inList: false) else { return min(max(p, 0), 1) }
+        return min(max(HomeListMorph.morph(progress: p, lane: HomeListMorph.lane(top: f.minY, area: area)), 0), 1)
+    }
+
+    /// [s]'s strip plate at this frame of the fold (nil at rest: the strip's own bounds).
+    func stripPlate(_ s: HomeSection) -> HomeListMorph.Plate? {
+        _ = list.stripsLaidOut
+        guard list.shown, list.progress != 1, !UIAccessibility.isReduceMotionEnabled,
+              let own = viewportFrame(s, inList: true) else { return nil }
+        let area: (top: CGFloat, bottom: CGFloat) = drag.feedHost?.scrollArea ?? (top: 0, bottom: own.maxY)
+        var band: CGRect?
+        var below = true
+        if let f = viewportFrame(s, inList: false) {
+            if f.maxY > area.top && f.minY < area.bottom { band = f } else { below = f.minY >= area.bottom }
+        }
+        let lane = band.map { HomeListMorph.lane(top: $0.minY, area: area) } ?? (below ? 1 : 0)
+        return HomeListMorph.plate(e: HomeListMorph.morph(progress: list.progress, lane: lane), own: own, band: band, below: below)
+    }
+}
+
+/// A feed block through the fold: its cards sink (to 0.94) and fade under the strip folding out of its plate.
+/// Reads the list's progress here alone, so a frame of the fold re-renders this layer, not the section.
+struct HomeFeedFold: ViewModifier {
+    var edit: HomeEditController
+    var section: HomeSection
+
+    func body(content: Content) -> some View {
+        let fold = edit.feedFold(section)
+        content
+            .scaleEffect(lerpf(1, HomeListMorph.feedScale, fold))
+            .opacity(Double(1 - smoothstep(0, HomeListMorph.feedOut, fold)))
+    }
+}
+
+/// A strip's plate and content through the fold: the plate from the block's plate to the strip's own, fading in
+/// over its first 22 %; the covers, title and buttons riding in the plate's middle, coming up (from 0.9) after
+/// 45 %. At rest: the strip's own plate. Reduce Motion: the strip as it is (the list fades).
+struct HomeStripFold: ViewModifier {
+    var edit: HomeEditController
+    var section: HomeSection
+    var plate: Color
+    var lift: CGFloat
+
+    func body(content: Content) -> some View {
+        let m = edit.stripPlate(section)
+        let e = m?.e ?? 1
+        let height = m.map { edit.viewportFrame(section, inList: true)?.height ?? $0.rect.height } ?? 0
+        content
+            .scaleEffect(m == nil ? 1 : lerpf(HomeListMorph.contentScale, 1, min(e, 1)))
+            .offset(y: m.map { $0.rect.midY - height / 2 } ?? 0)
+            .opacity(m == nil ? 1 : Double(smoothstep(HomeListMorph.contentIn, 1, e)))
+            .background(alignment: .topLeading) {
+                if let m {
+                    RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
+                        .fill(plate)
+                        .frame(width: m.rect.width, height: m.rect.height)
+                        .offset(x: m.rect.minX, y: m.rect.minY)
+                        .opacity(Double(smoothstep(0, HomeListMorph.plateIn, m.e)))
+                } else {
+                    RoundedRectangle(cornerRadius: HomeListMorph.plateRadius, style: .continuous)
+                        .fill(plate)
+                        .shadow(color: .black.opacity(0.2 * Double(lift)), radius: HomeEditMotionTokens.liftShadow * lift, y: 3 * lift)
+                }
+            }
+    }
+}
+
+/// The strips' draw order: the carried one over every row; through the fold, the one still furthest from its
+/// place on top, so a strip travelling up from a block lower on the page passes over the ones already landed.
+struct HomeStripFoldZ: ViewModifier {
+    var edit: HomeEditController
+    var section: HomeSection
+    var onTop: Bool
+
+    func body(content: Content) -> some View {
+        let z: Double = onTop ? 2 : edit.stripPlate(section).map { Double(min(max(1 - $0.e, 0), 0.99)) } ?? 0
+        content.zIndex(z)
     }
 }
