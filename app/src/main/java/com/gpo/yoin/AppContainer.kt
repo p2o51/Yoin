@@ -13,6 +13,7 @@ import com.gpo.yoin.data.notes.MentionAccount
 import com.gpo.yoin.data.notes.MentionResolver
 import com.gpo.yoin.data.notes.NoteBacklinkRepository
 import com.gpo.yoin.data.notes.RoomMentionNameLookup
+import com.gpo.yoin.data.album.AlbumLinkStore
 import com.gpo.yoin.data.album.AlbumScrapbookSource
 import com.gpo.yoin.data.album.TrackAlbumLinkEnricher
 import com.gpo.yoin.data.cache.DetailCacheStore
@@ -919,6 +920,15 @@ class AppContainer(private val context: Context) {
     }
 
     val albumScrapbookSource: AlbumScrapbookSource by lazy { AlbumScrapbookSource.from(database, profileManager.activeProfileId) }
+
+    /** Album links (owner 2026-11-29): the scrapbook's hint and ▾ 链接到… / 取消链接 (data/album/AlbumLinkStore.kt). */
+    val albumLinkStore: AlbumLinkStore by lazy {
+        AlbumLinkStore(
+            dao = database.albumLinkDao(),
+            activeProfileId = profileManager.activeProfileId,
+            cachedAlbum = { profileId, id -> repository.getCachedAlbumFor(profileId, id) },
+        )
+    }
 
     val homeLayoutStore: HomeLayoutStore by lazy {
         HomeLayoutStore(database.homeLayoutDao())

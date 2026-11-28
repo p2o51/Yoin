@@ -642,6 +642,14 @@ private fun ScrapbookPaper(
                             )
                             is ScrapPiece.NotYet -> NotYet(piece, colors, onSongClick, slot)
                             is ScrapPiece.Receipt -> Receipt(piece, colors, slot)
+                            is ScrapPiece.LinkHint -> ScrapLinkHint(
+                                piece = piece,
+                                colors = colors,
+                                onLink = { id -> onEdit(ScrapEdit.LinkAlbum(id)) },
+                                onDismiss = { id -> onEdit(ScrapEdit.DismissLinkHint(id)) },
+                                modifier = slot,
+                            )
+                            is ScrapPiece.Linked -> ScrapLinkedLine(piece, colors, slot)
                         }
                     }
                 }
