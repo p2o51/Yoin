@@ -11,10 +11,14 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentSize
@@ -56,6 +60,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
@@ -65,6 +70,7 @@ import com.gpo.yoin.ui.nowplaying.AskMarkPolygons
 import com.gpo.yoin.ui.nowplaying.loadingIndicatorShapeFraction
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
@@ -122,7 +128,7 @@ object AboutMotion {
      * by ~90 ms and the last line settles by ~600 ms whatever the block's height. An effect (it drives alpha), slower than the
      * effects scheme because it is read as reading, not as a flash.
      */
-    val RevealSpring: FiniteAnimationSpec<Float> = spring(dampingRatio = 1f, stiffness = 100f)
+    val RevealSpring: FiniteAnimationSpec<Float> = YoinMotion.aboutRevealSpring()
 
     /**
      * The reveal starts already moving (progress per second), so the first line is there while the
@@ -424,6 +430,51 @@ fun AboutWorkingMark(
             } else {
                 idle()
             }
+        }
+    }
+}
+
+// ── Previews ────────────────────────────────────────────────────────────
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun AboutRevealWritingPreview() {
+    YoinTheme {
+        AboutRevealPreviewCard(generating = true)
+    }
+}
+
+@Preview(showBackground = true, widthDp = 360)
+@Composable
+private fun AboutRevealWrittenPreview() {
+    YoinTheme {
+        AboutRevealPreviewCard(generating = false)
+    }
+}
+
+@Composable
+private fun AboutRevealPreviewCard(generating: Boolean) {
+    val style = MaterialTheme.typography.bodyMedium
+    val ink = MaterialTheme.colorScheme.onTertiaryContainer
+    Column(
+        modifier = Modifier
+            .padding(16.dp)
+            .background(MaterialTheme.colorScheme.tertiaryContainer, MaterialTheme.shapes.large)
+            .padding(16.dp),
+    ) {
+        AboutWorkingMark(working = generating, color = ink, size = 16.dp) {
+            Box(Modifier.size(12.dp).background(ink, CircleShape))
+        }
+        AboutReveal(
+            generating = generating,
+            placeholder = { AboutPlaceholderLines(lines = 4, style = style, color = ink) },
+            modifier = Modifier.padding(top = 8.dp),
+        ) {
+            Text(
+                text = "A quiet record made in an old seaside inn, its rooms turned into a studio for two months.",
+                style = style,
+                color = ink,
+            )
         }
     }
 }
