@@ -50,6 +50,9 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -61,6 +64,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.AppContainer
@@ -215,6 +219,8 @@ fun NowPlayingOverlayHost(
     // Read only while the player enters or leaves — see coverMorph below.
     val pillMorph = rememberPillMorph(expanded, presentation)
     val dualPaneNowPlaying = presentation == NowPlayingPresentation.DualPane
+    // The two-column player (DualPane, a landscape handset, Tabletop): the page is always on screen.
+    val pageAtRest = presentation.showsPageAtRest
     val panelMode = presentation == NowPlayingPresentation.Panel
     // Medium or Wide full window: panel ⇄ Full (enlarged phone / two columns)
     // share one container that slides in from the right; everything else
@@ -323,25 +329,25 @@ fun NowPlayingOverlayHost(
         }
     }
 
-    // Dual-pane NP has no Expanded substate (the right column is always
-    // expanded), so collapse a stale Expanded to Compact when entering the
-    // two-column player (Wide + tall only). Writes ONLY stageMode; the
+    // The two-column player (DualPane, a landscape handset, Tabletop) has no
+    // Expanded substate (its page is always on screen), so collapse a stale
+    // Expanded to Compact when entering it. Writes ONLY stageMode; the
     // reconcile effect above stays the sole driver of the stage Animatable.
-    LaunchedEffect(dualPaneNowPlaying, stageMode) {
-        if (dualPaneNowPlaying && stageMode == NowPlayingStageMode.Expanded) {
+    LaunchedEffect(pageAtRest, stageMode) {
+        if (pageAtRest && stageMode == NowPlayingStageMode.Expanded) {
             // Remembered for the way back: a rotation to one column reopens it (below).
-            viewModel.expandedBeforeDualPane = true
+            viewModel.expandedBeforeTwoColumns = true
             viewModel.setStageMode(NowPlayingStageMode.Compact)
         }
     }
-    // Back to one column (a tablet turned to portrait): the stage the lyrics were expanded in before the two
-    // columns comes back, and so does the lyrics page when select mode or a pick's share sheet is on — the pick
-    // must survive the turn either way (owner device check 2026-11-25).
-    LaunchedEffect(dualPaneNowPlaying) {
-        if (dualPaneNowPlaying || !expanded) return@LaunchedEffect
+    // Back to one column (a tablet or a phone turned to portrait): the stage the lyrics were expanded in before
+    // the two columns comes back, and so does the lyrics page when select mode or a pick's share sheet is on —
+    // the pick must survive the turn either way (owner device check 2026-11-25).
+    LaunchedEffect(pageAtRest) {
+        if (pageAtRest || !expanded) return@LaunchedEffect
         val keepPick = shareRetained.pickInProgress
-        if (viewModel.expandedBeforeDualPane || keepPick) {
-            viewModel.expandedBeforeDualPane = false
+        if (viewModel.expandedBeforeTwoColumns || keepPick) {
+            viewModel.expandedBeforeTwoColumns = false
             if (keepPick) viewModel.setDetailPage(NowPlayingDetailPage.Lyrics)
             viewModel.setStageMode(NowPlayingStageMode.Expanded)
         }
@@ -368,7 +374,7 @@ fun NowPlayingOverlayHost(
     val backLive = expanded && !backYields
     val stageBackLevel = backLive && (
         stageMode == NowPlayingStageMode.Immersive ||
-            !dualPaneNowPlaying && stageMode == NowPlayingStageMode.Expanded
+            !pageAtRest && stageMode == NowPlayingStageMode.Expanded
         )
     val fullscreenBackLevel = backLive && !stageBackLevel &&
         (presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying) &&
@@ -586,6 +592,59 @@ fun NowPlayingOverlayHost(
                 dismissDragPx = (dismissDragPx + delta).coerceAtLeast(0f)
             }
         }
+        // Drag-to-dismiss is a single-column affordance. In Expanded/Immersive panes have their own
+        // vertical scroll / IME interactions; letting draggable eat those deltas is what causes Lyrics
+        // scroll to fight dismiss. The two-column player has no bar beneath and closes via explicit
+        // affordances (its top bar + system back), so the drag is gated off there.
+        val dismissDragEnabled = stageMode != NowPlayingStageMode.Expanded && !dualPaneNowPlaying
+        // Letting go of a pull-down, by the drag itself or by a scroll that handed it on (below).
+        val settleDismissDrag: suspend (Float) -> Unit = { velocity ->
+            if (dismissDragPx > 240f || velocity > 800f) {
+                // The exit continues from the dragged pose.
+                predictiveBackProgress = 0f
+                onExpandedChange(false)
+            } else {
+                animate(
+                    initialValue = dismissDragPx,
+                    targetValue = 0f,
+                    animationSpec = dragResetSpec,
+                ) { value, _ ->
+                    dismissDragPx = value
+                }
+            }
+        }
+        // Something that scrolls on the resting player (the collapsed About, unsynced lyrics) keeps its
+        // own drags; once it reaches its top, the rest of a downward pull becomes the pull-down-to-close,
+        // and an upward drag first takes a started pull back (owner 2026-11-27: the scrolling About must
+        // not fight the sheet). Vertical only: the side panel closes sideways.
+        // Not on a page that is always on screen (the two-column forms): its lists scroll, and a pull
+        // past their top must not close the player.
+        val pullDownEnabled by rememberUpdatedState(dismissDragEnabled && !panelMode && !pageAtRest)
+        val currentSettleDismissDrag by rememberUpdatedState(settleDismissDrag)
+        val pullDownToClose = remember {
+            object : NestedScrollConnection {
+                override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                    if (!pullDownEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+                    if (available.y >= 0f || dismissDragPx <= 0f) return Offset.Zero
+                    val taken = maxOf(available.y, -dismissDragPx)
+                    dismissDragPx += taken
+                    return Offset(0f, taken)
+                }
+
+                override fun onPostScroll(consumed: Offset, available: Offset, source: NestedScrollSource): Offset {
+                    if (!pullDownEnabled || source != NestedScrollSource.UserInput) return Offset.Zero
+                    if (available.y <= 0f) return Offset.Zero
+                    dismissDragPx += available.y
+                    return Offset(0f, available.y)
+                }
+
+                override suspend fun onPreFling(available: Velocity): Velocity {
+                    if (dismissDragPx <= 0f) return Velocity.Zero
+                    currentSettleDismissDrag(available.y)
+                    return available
+                }
+            }
+        }
         // Cast lives in the devices sheet (the Chromecast rows carry the cast
         // status), so the Cast pill opens the same sheet the Devices pill
         // does. That pill's open flag is private to NowPlayingScreen, so the
@@ -635,33 +694,12 @@ fun NowPlayingOverlayHost(
                     .draggable(
                         state = draggableState,
                         orientation = if (panelMode) Orientation.Horizontal else Orientation.Vertical,
-                        // Drag-to-dismiss is a single-column affordance. In
-                        // Expanded/Immersive panes have their own vertical
-                        // scroll / IME interactions; letting draggable eat
-                        // those deltas is what causes Lyrics scroll to fight
-                        // dismiss. The two-column player has no bar beneath
-                        // and closes via explicit affordances (its top bar +
-                        // system back), so the drag is gated off there.
-                        enabled = stageMode != NowPlayingStageMode.Expanded &&
-                            !dualPaneNowPlaying,
+                        enabled = dismissDragEnabled,
                         // RTL mirrors the panel's end edge (vertical drags never reverse).
                         reverseDirection = panelMode && isRtl,
-                        onDragStopped = { velocity ->
-                            if (dismissDragPx > 240f || velocity > 800f) {
-                                // The exit continues from the dragged pose.
-                                predictiveBackProgress = 0f
-                                onExpandedChange(false)
-                            } else {
-                                animate(
-                                    initialValue = dismissDragPx,
-                                    targetValue = 0f,
-                                    animationSpec = dragResetSpec,
-                                ) { value, _ ->
-                                    dismissDragPx = value
-                                }
-                            }
-                        },
-                    ),
+                        onDragStopped = { velocity -> settleDismissDrag(velocity) },
+                    )
+                    .nestedScroll(pullDownToClose),
             ) {
                 // Capture the identity rendered with the bar. Playback can advance
                 // before this composition catches up; a late release still owns
@@ -672,7 +710,7 @@ fun NowPlayingOverlayHost(
                     singAvailability is com.gpo.yoin.player.sing.SingAvailability.Available ||
                         singMode !is com.gpo.yoin.player.sing.SingMode.Off
                     )
-                val singUi = remember(singMode, singVocalLevel, singSupported, singFailureTick, dualPaneNowPlaying) {
+                val singUi = remember(singMode, singVocalLevel, singSupported, singFailureTick, pageAtRest) {
                     NowPlayingSingUi(
                         mode = singMode,
                         vocalLevel = singVocalLevel,
@@ -681,7 +719,7 @@ fun NowPlayingOverlayHost(
                         onEnter = { expandToLyrics ->
                             if (container.singController.enter() && expandToLyrics) {
                                 viewModel.setDetailPage(NowPlayingDetailPage.Lyrics)
-                                if (!dualPaneNowPlaying) {
+                                if (!pageAtRest) {
                                     viewModel.setStageMode(NowPlayingStageMode.Expanded)
                                 }
                             }
@@ -791,12 +829,9 @@ fun NowPlayingOverlayHost(
                         // Built only where it is used (the enlarged phone): on Wide
                         // a per-frame spec would recompose the player all spring long.
                         enlarged = if (bodyPresentation != NowPlayingPresentation.Enlarged) null else nowPlayingEnlargedSpec(frame.windowWidth).let { spec ->
-                            // Grows in with the container, so the panel → full
-                            // screen change never pops the rating column.
-                            spec.copy(
-                                ratingColumn = 56.dp + (spec.ratingColumn - 56.dp) * fullFraction,
-                                controlSize = if (fullFraction > 0.5f) spec.controlSize else 56.dp,
-                            )
+                            // The controls step up once the container is mostly full
+                            // screen; the rating column is 56dp either way.
+                            spec.copy(controlSize = if (fullFraction > 0.5f) spec.controlSize else 56.dp)
                         },
                         topBarAction = if (panelFamily) {
                             {
