@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -76,6 +77,7 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlinx.coroutines.launch
 
 /*
  * Album links on the album page (owner 2026-11-29: "首先是智能提醒，然后是手动绑定"): the scrapbook's dashed hint
@@ -284,6 +286,15 @@ internal fun AlbumLinkPickerSheet(
     onDismiss: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val scope = rememberCoroutineScope()
+    var leaving by remember { mutableStateOf(false) }
+    // A pick links and closes the picker, which drops the sheet: slide it away first, then link.
+    val pickThenLeave: (String) -> Unit = { albumId ->
+        if (!leaving) {
+            leaving = true
+            scope.launch { sheetState.hide() }.invokeOnCompletion { onPick(albumId) }
+        }
+    }
     YoinModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
@@ -292,7 +303,7 @@ internal fun AlbumLinkPickerSheet(
             BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
         },
     ) {
-        AlbumLinkPickerContent(state = state, onQueryChange = onQueryChange, onPick = onPick)
+        AlbumLinkPickerContent(state = state, onQueryChange = onQueryChange, onPick = pickThenLeave)
     }
 }
 

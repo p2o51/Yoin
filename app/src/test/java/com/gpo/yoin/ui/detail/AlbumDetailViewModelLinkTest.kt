@@ -55,7 +55,7 @@ class AlbumDetailViewModelLinkTest {
         flowOf(if (query.linked.isEmpty()) ownData else ownData.copy(linked = query.linked.map { it.albumId }))
     }
     private val dao = FakeLinkDao()
-    private val store = AlbumLinkStore(dao, MutableStateFlow("p1"), clock = { 500L })
+    private val store = AlbumLinkStore(dao, MutableStateFlow("p1"), clock = { 500L }, io = kotlinx.coroutines.Dispatchers.Unconfined)
 
     @Before
     fun setUp() {

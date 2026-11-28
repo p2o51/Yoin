@@ -12,6 +12,8 @@ import com.gpo.yoin.shared.albumlink.AlbumLinks
 import com.gpo.yoin.shared.albumlink.AlbumRef
 import com.gpo.yoin.shared.release.AlbumCopy
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -19,6 +21,7 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 
 /*
  * Album links on Android (owner 2026-11-29; rules in :shared AlbumLinks): the active account's pairs, the three
@@ -60,6 +63,8 @@ class AlbumLinkStore(
     /** [profileId]'s disk copy of an album's detail, never the network (YoinRepository.getCachedAlbumFor). */
     private val cachedAlbum: suspend (profileId: String, id: MediaId) -> Album? = { _, _ -> null },
     private val clock: () -> Long = System::currentTimeMillis,
+    /** Where [options] decodes the cached details (hundreds of JSON rows for a long-used account). */
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /** The active account's pairs in [provider], live; empty without an account. */
@@ -111,7 +116,9 @@ class AlbumLinkStore(
      * picker couldn't show it). The cached detail also gives the release date, track count, length and rating the
      * likely-same rule weighs. Disk only, never the network.
      */
-    suspend fun options(provider: String): List<AlbumLinkOption> {
+    suspend fun options(provider: String): List<AlbumLinkOption> = withContext(io) { readOptions(provider) }
+
+    private suspend fun readOptions(provider: String): List<AlbumLinkOption> {
         val profileId = activeProfileId.value?.takeIf(String::isNotBlank) ?: return emptyList()
         val acc = LinkedHashMap<String, Acc>()
         fun acc(stored: String?): Acc? {
