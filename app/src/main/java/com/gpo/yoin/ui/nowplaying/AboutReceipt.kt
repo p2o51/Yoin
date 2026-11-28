@@ -52,7 +52,14 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredit
 import com.gpo.yoin.data.model.LyricCreditRole
 import com.gpo.yoin.data.model.LyricCredits
-import com.gpo.yoin.ui.component.ThinkingDots
+import com.gpo.yoin.ui.component.AboutPlaceholderLines
+import com.gpo.yoin.ui.component.AboutReveal
+import com.gpo.yoin.ui.component.AboutWorkingMark
+import com.gpo.yoin.ui.component.ProvideAboutShimmer
+import com.gpo.yoin.symbols.YoinSymbols
+import androidx.compose.material3.Icon
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.platform.LocalContext
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.theme.YoinMotion
 
@@ -325,17 +332,28 @@ private fun ReceiptLine(
                 .width(ReceiptLabelWidth)
                 .padding(top = 2.dp, end = 12.dp),
         )
-        if (thinking) {
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                ThinkingDots(color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 6.dp))
-            }
-        } else {
+        // Written again by the AI: the value's line shimmers in place, then the new value draws in.
+        AboutReveal(
+            generating = thinking,
+            placeholder = {
+                AboutPlaceholderLines(
+                    lines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    lengths = floatArrayOf(0.55f),
+                    alignEnd = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            contentAlignment = Alignment.TopEnd,
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
                 text = markdownBoldAnnotatedString(value),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -393,12 +411,18 @@ internal fun AboutParagraphSection(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
-        if (thinking) {
-            ThinkingDots(
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
-            )
-        } else {
+        // Written again by the AI: shimmering lines in its place, then the new text draws in.
+        AboutReveal(
+            generating = thinking,
+            placeholder = {
+                AboutPlaceholderLines(
+                    lines = 3,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+            },
+        ) {
             Text(
                 text = markdownBoldAnnotatedString(paragraph.text),
                 style = MaterialTheme.typography.bodyMedium,
@@ -452,8 +476,10 @@ internal fun CollapsedAboutList(
     songKey: String,
     modifier: Modifier = Modifier,
     scrollEnabled: Boolean = true,
+    /** The AI is writing the About: its footprint shimmers under whatever is already known, then draws in. */
+    generating: Boolean = false,
 ) {
-    if (rows.isEmpty() && paragraphs.isEmpty()) return
+    if (rows.isEmpty() && paragraphs.isEmpty() && !generating) return
     val scroll = remember(songKey) { ScrollState(initial = 0) }
     Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
         Column(
@@ -468,23 +494,30 @@ internal fun CollapsedAboutList(
                 .verticalScroll(scroll, enabled = scrollEnabled)
                 .testTag(CollapsedAboutTag),
         ) {
-            rows.forEachIndexed { i, row ->
-                if (i > 0) DashedRule()
-                ReceiptLine(label = row.label, value = row.value)
-            }
-            paragraphs.forEachIndexed { i, paragraph ->
-                Column(modifier = Modifier.padding(top = if (i == 0 && rows.isEmpty()) 0.dp else 12.dp)) {
-                    Text(
-                        text = paragraph.label,
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = markdownBoldAnnotatedString(paragraph.text),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
+            AboutReveal(
+                generating = generating,
+                placeholder = { CollapsedWritingPlaceholder(rows) },
+            ) {
+                Column {
+                    rows.forEachIndexed { i, row ->
+                        if (i > 0) DashedRule()
+                        ReceiptLine(label = row.label, value = row.value)
+                    }
+                    paragraphs.forEachIndexed { i, paragraph ->
+                        Column(modifier = Modifier.padding(top = if (i == 0 && rows.isEmpty()) 0.dp else 12.dp)) {
+                            Text(
+                                text = paragraph.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = markdownBoldAnnotatedString(paragraph.text),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
+                        }
+                    }
                 }
             }
             // The last line clears the bottom fade once scrolled to the end.
@@ -509,3 +542,148 @@ internal fun rememberAboutHasSourceRows(credits: LyricCredits?, facts: SpineSour
 
 /** The collapsed About's edge fades (only while there is more beyond the edge). */
 private val CollapsedAboutFade = 24.dp
+
+// ---------------------------------------------------------------------------
+// While the AI writes (owner 51, 2026-11-28; the shared spec in AboutGenerating.kt).
+// ---------------------------------------------------------------------------
+
+/**
+ * The About page while the AI writes it: the page's own shape instead of a spinner in a void. What is
+ * already known (the lyrics' credits, the server's facts) is the real receipt; with nothing known, a line
+ * with the loading indicator's morph and "Searching for song info…", then the receipt as shimmering lines.
+ * Under it a paragraph's worth of lines, where the review will be. In the generated text's tertiary.
+ */
+@Composable
+internal fun AboutWritingPlaceholder(
+    credits: LyricCredits?,
+    facts: SpineSourceFacts?,
+    modifier: Modifier = Modifier,
+) {
+    val resources = LocalContext.current.resources
+    val sourceRows = remember(credits, facts, resources) {
+        aboutReceiptRows(emptyList(), credits, facts, resourceAboutLabels(resources))
+    }
+    val knows = sourceRows.isNotEmpty() || !credits?.others.isNullOrEmpty() || !credits?.notices.isNullOrEmpty()
+    ProvideAboutShimmer {
+        Column(modifier = modifier.fillMaxWidth()) {
+            if (knows) {
+                AboutReceipt(rows = sourceRows, credits = credits)
+            } else {
+                AboutWritingStatus(
+                    text = stringResource(R.string.np_about_searching),
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
+                )
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        repeat(WritingReceiptLines) { i ->
+                            if (i > 0) DashedRule()
+                            ReceiptLinePlaceholder(i)
+                        }
+                    }
+                }
+            }
+            ParagraphPlaceholder(lines = 5, modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp))
+        }
+    }
+}
+
+/** The collapsed About's version of [AboutWritingPlaceholder]: the same, without the receipt's card. */
+@Composable
+private fun CollapsedWritingPlaceholder(rows: List<ReceiptRow>) {
+    ProvideAboutShimmer {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (rows.isNotEmpty()) {
+                rows.forEachIndexed { i, row ->
+                    if (i > 0) DashedRule()
+                    ReceiptLine(label = row.label, value = row.value)
+                }
+            } else {
+                AboutWritingStatus(
+                    text = stringResource(R.string.cmp_song_info_searching),
+                    modifier = Modifier.padding(bottom = 4.dp),
+                )
+                repeat(CollapsedWritingLines) { i ->
+                    if (i > 0) DashedRule()
+                    ReceiptLinePlaceholder(i)
+                }
+            }
+            ParagraphPlaceholder(lines = 3, modifier = Modifier.padding(top = 12.dp))
+        }
+    }
+}
+
+/** The loading indicator's morph (the Ask bar's mark) and "Searching for song info…". */
+@Composable
+private fun AboutWritingStatus(text: String, modifier: Modifier = Modifier) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+        AboutWorkingMark(working = true, color = MaterialTheme.colorScheme.tertiary, size = 18.dp) {
+            Icon(
+                imageVector = YoinSymbols.Sparkle,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.tertiary,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** One receipt line as shimmering lines: a short label, a value against the end edge. */
+@Composable
+private fun ReceiptLinePlaceholder(index: Int) {
+    val ink = MaterialTheme.colorScheme.tertiary
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        AboutPlaceholderLines(
+            lines = 1,
+            style = MaterialTheme.typography.labelMedium,
+            color = ink,
+            lengths = floatArrayOf(PlaceholderLabelLengths[index % PlaceholderLabelLengths.size]),
+            modifier = Modifier
+                .width(ReceiptLabelWidth)
+                .padding(top = 2.dp, end = 12.dp),
+        )
+        AboutPlaceholderLines(
+            lines = 1,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ink,
+            lengths = floatArrayOf(PlaceholderValueLengths[index % PlaceholderValueLengths.size]),
+            alignEnd = true,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** A paragraph as shimmering lines: a short heading, then [lines] lines of body text. */
+@Composable
+private fun ParagraphPlaceholder(lines: Int, modifier: Modifier = Modifier) {
+    val ink = MaterialTheme.colorScheme.tertiary
+    Column(modifier = modifier.fillMaxWidth()) {
+        AboutPlaceholderLines(
+            lines = 1,
+            style = MaterialTheme.typography.labelLarge,
+            color = ink,
+            lengths = floatArrayOf(0.22f),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        AboutPlaceholderLines(
+            lines = lines,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ink,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
+    }
+}
+
+private const val WritingReceiptLines = 4
+private const val CollapsedWritingLines = 3
+private val PlaceholderLabelLengths = floatArrayOf(0.62f, 0.5f, 0.7f, 0.55f)
+private val PlaceholderValueLengths = floatArrayOf(0.46f, 0.6f, 0.38f, 0.52f)
