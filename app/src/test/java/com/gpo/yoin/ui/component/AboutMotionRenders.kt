@@ -42,7 +42,8 @@ import org.robolectric.annotation.GraphicsMode
  * Review renders of the AI About's generating → revealed motion (owner 51, 2026-11-28), as frame sequences
  * (not a check: skipped unless YOIN_RENDER_OUT names a folder). Three surfaces, each from the AI starting to
  * write to its text settled: the album scrapbook's About card (with a ticket under it, to show the page
- * moving), Now Playing's About page and the collapsed About. Files are
+ * moving; also when the AI knew nothing and the card becomes the dashed ✦ circle), Now Playing's About page
+ * and the collapsed About. Files are
  * `<YOIN_RENDER_OUT>/<surface>-<theme>-<lang>-<NN>-<moment>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*AboutMotionRenders'`
@@ -62,6 +63,12 @@ class AboutMotionRenders {
     @Config(qualifiers = "zh-rCN-w400dp-h560dp-night-xhdpi")
     @Test fun albumDarkZh() = album("dark")
 
+    @Config(qualifiers = "zh-rCN-w400dp-h560dp-notnight-xhdpi")
+    @Test fun albumNothingKnownLightZh() = album("light", nothingKnown = true)
+
+    @Config(qualifiers = "zh-rCN-w400dp-h560dp-night-xhdpi")
+    @Test fun albumNothingKnownDarkZh() = album("dark", nothingKnown = true)
+
     @Config(qualifiers = "zh-rCN-w400dp-h720dp-notnight-xhdpi")
     @Test fun nowPlayingLightZh() = nowPlaying("light")
 
@@ -74,7 +81,8 @@ class AboutMotionRenders {
     @Config(qualifiers = "zh-rCN-w400dp-h420dp-night-xhdpi")
     @Test fun collapsedDarkZh() = collapsed("dark")
 
-    private fun album(theme: String) {
+    /** [nothingKnown]: the AI answered but knew nothing, so the card becomes the dashed ✦ circle. */
+    private fun album(theme: String, nothingKnown: Boolean = false) {
         val dir = outDir() ?: return
         var piece by mutableStateOf<ScrapPiece.AlbumAbout?>(null)
         rule.mainClock.autoAdvance = false
@@ -120,13 +128,13 @@ class AboutMotionRenders {
                 }
             }
         }
-        val shots = Shots(dir, "album-$theme-zh")
+        val shots = Shots(dir, if (nothingKnown) "album-empty-$theme-zh" else "album-$theme-zh")
         shots.at(0, "before")
         piece = ScrapPiece.AlbumAbout(text = null, pending = true, tilt = 0f)
         shots.sequence("arrive", 0, 60, 140, 260, 420)
         shots.sequence("writing", 800, 1200, 1600)
-        piece = ScrapPiece.AlbumAbout(text = AlbumBlurb, pending = false, tilt = 0f)
-        shots.sequence("reveal", 0, 40, 90, 160, 260, 420, 800)
+        piece = ScrapPiece.AlbumAbout(text = AlbumBlurb.takeUnless { nothingKnown }, pending = false, tilt = 0f)
+        shots.sequence(if (nothingKnown) "empty" else "reveal", 0, 40, 90, 160, 260, 420, 800)
     }
 
     private fun nowPlaying(theme: String) {
