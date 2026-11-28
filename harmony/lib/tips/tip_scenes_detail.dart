@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../detail/album_spectrum_layer.dart';
+import '../detail/detail_layout.dart' show albumHeroSlot;
 import '../detail/detail_page.dart';
 import '../detail/detail_palette.dart';
 import '../detail/detail_strings.dart';
@@ -105,7 +106,8 @@ class _CoverStampDemoState extends State<CoverStampDemo> with DemoSceneState, Ti
                 fraction: DetailTokens.albumCoverWidthFraction,
                 max: DetailTokens.albumCoverMax,
               );
-              final restCover = Rect.fromLTWH((w - side) / 2, headerBottom + DetailTokens.albumCoverTopGap, side, side);
+              // The cover 4 dp under the header, as the album page (owner 2026-11-27, albumHeroSlot).
+              final restCover = Rect.fromLTWH((w - side) / 2, headerBottom + DetailTokens.albumHeroCoverTopGap, side, side);
               final stamp = Rect.fromLTWH(
                 w - DetailTokens.albumStampEndInset - DetailTokens.albumStamp,
                 topInset +
@@ -133,7 +135,7 @@ class _CoverStampDemoState extends State<CoverStampDemo> with DemoSceneState, Ti
                     child: _DemoAlbumBody(
                       reveal: _reveal,
                       physics: _physics,
-                      slotHeight: side + PullUpTokens.heroBand,
+                      slotHeight: albumHeroSlot(side),
                       rows: [
                         Padding(
                           padding: const EdgeInsetsDirectional.only(start: 8, top: 2, bottom: 10),

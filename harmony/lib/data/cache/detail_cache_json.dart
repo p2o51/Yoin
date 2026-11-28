@@ -54,6 +54,12 @@ abstract final class DetailCacheJson {
     if (a.recordLabels.isNotEmpty) 'lb': a.recordLabels,
     'ord': ?a.originalReleaseDate,
     'cr': ?a.contentRating?.storageName,
+    // Album.artistCredits: the name and the `provider:rawId` of its page, if any. A row from before it reads
+    // as none (the header links the album's own artist, or its tracks').
+    if (a.artistCredits.isNotEmpty)
+      'acr': [
+        for (final c in a.artistCredits) {'n': c.name, 'id': ?c.id?.toString()},
+      ],
     'fv': DetailCacheFormat.current,
   };
 
@@ -86,6 +92,12 @@ abstract final class DetailCacheJson {
       ],
       originalReleaseDate: json['ord'] as String?,
       contentRating: _rating(json['cr']),
+      artistCredits: [
+        if (json['acr'] case final List<Object?> credits)
+          for (final c in credits)
+            if (c case final Map<Object?, Object?> m)
+              if (m['n'] case final String name) ArtistCredit(name, MediaId.tryParse(m['id'] is String ? m['id']! as String : null)),
+      ],
     );
   }
 

@@ -162,6 +162,34 @@ void main() {
     await done(tester, c);
   });
 
+  testWidgets('should_foldTopBlocksFirst_when_theListComesIn', (tester) async {
+    final c = await pumpHome(tester);
+    c.read(homeEditProvider.notifier).enter();
+    await frames(tester, 30);
+    Finder foldOf(HomeSection s) => find.byWidgetPredicate((w) => w is HomeFeedFold && w.section == s);
+    // The top and the bottom block on screen.
+    final shown = [
+      for (final s in order(c))
+        if (foldOf(s).evaluate().isNotEmpty && tester.getTopLeft(foldOf(s)).dy < 1400) s,
+    ]..sort((a, b) => tester.getTopLeft(foldOf(a)).dy.compareTo(tester.getTopLeft(foldOf(b)).dy));
+    expect(shown.length, greaterThanOrEqualTo(3));
+    double feedAlpha(HomeSection s) =>
+        tester.widget<Opacity>(find.descendant(of: foldOf(s), matching: find.byType(Opacity)).first).opacity;
+    await tester.tap(find.byTooltip('Compact list'));
+    // A few frames into the slow spatial spring: the top block is further into its fold than the bottom one.
+    for (var i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    final top = feedAlpha(shown.first);
+    final bottom = feedAlpha(shown.last);
+    expect(top, lessThan(1));
+    expect(top, lessThan(bottom), reason: 'top $top, bottom $bottom');
+    await frames(tester, 40);
+    expect(inList('Your Playlists'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await done(tester, c);
+  });
+
   testWidgets('should_reorderAStrip_when_itsHandleIsDraggedInTheList', (tester) async {
     final c = await pumpHome(tester);
     c.read(homeEditProvider.notifier).enter();

@@ -65,7 +65,9 @@ final class HomeEditSpecs {
     final slowSpatial = reduced ? fastEffects : YoinSprings.slowSpatial;
     return HomeEditSpecs._(
       reduced: reduced,
-      fold: defaultSpatial,
+      // The slow spatial spring (owner 2026-11-27, 「更重、更有表现力」): the blocks fold into their strips one
+      // after another (HomeEditList homeListMorph).
+      fold: slowSpatial,
       placement: defaultSpatial,
       chargeUp: slowSpatial,
       chargeDown: fastSpatial,
@@ -88,7 +90,7 @@ final class HomeEditSpecs {
 
   final bool reduced;
 
-  /// Feed ⇄ compact list.
+  /// Feed ⇄ compact list: slowSpatial (HomeEditTokens.kt HomeEditSpecs.fold, 2026-11-27).
   final SpringDescription fold;
 
   /// A block making way for the dragged one.
