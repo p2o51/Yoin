@@ -59,7 +59,7 @@ import com.gpo.yoin.ui.component.ProvideAboutShimmer
 import com.gpo.yoin.symbols.YoinSymbols
 import androidx.compose.material3.Icon
 import androidx.compose.foundation.layout.size
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.theme.YoinMotion
 
@@ -559,7 +559,7 @@ internal fun AboutWritingPlaceholder(
     facts: SpineSourceFacts?,
     modifier: Modifier = Modifier,
 ) {
-    val resources = LocalContext.current.resources
+    val resources = LocalResources.current
     val sourceRows = remember(credits, facts, resources) {
         aboutReceiptRows(emptyList(), credits, facts, resourceAboutLabels(resources))
     }
