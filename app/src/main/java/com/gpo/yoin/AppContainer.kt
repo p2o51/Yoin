@@ -173,6 +173,7 @@ class AppContainer(private val context: Context) {
                 MIGRATION_35_36,
                 MIGRATION_36_37,
                 MIGRATION_37_38,
+                MIGRATION_38_39,
             )
             .addCallback(createCallback)
             // v11 冻结了 0.3 schema；0.5 上架前的备份降级保险（用户拿着 v11
@@ -1262,6 +1263,29 @@ class AppContainer(private val context: Context) {
                 // Library's kind filter (EP / single): the saved albums keep Spotify's album_type too.
                 db.execSQL("ALTER TABLE `spotify_library_album_cache` ADD COLUMN `releaseType` TEXT")
                 db.execSQL("ALTER TABLE `home_grid_pool_cache` ADD COLUMN `contentRating` TEXT")
+            }
+        }
+
+        // Album links (owner 2026-11-29): which album ids the listener linked as one release, one row per pair.
+        val MIGRATION_38_39 = object : Migration(38, 39) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `album_links` (
+                        `profileId` TEXT NOT NULL,
+                        `provider` TEXT NOT NULL,
+                        `albumIdA` TEXT NOT NULL,
+                        `albumIdB` TEXT NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`profileId`, `provider`, `albumIdA`, `albumIdB`)
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_album_links_profileId_provider_albumIdB` " +
+                        "ON `album_links` (`profileId`, `provider`, `albumIdB`)",
+                )
             }
         }
 
