@@ -21,6 +21,7 @@ object YoinSyncAdapters {
     ): List<SyncAdapter> = listOf(
         SongNoteSyncAdapter(db),
         AlbumNoteSyncAdapter(db),
+        AlbumLinkSyncAdapter(db),
         TrackRatingSyncAdapter(db),
         AlbumRatingSyncAdapter(db),
         AlbumReviewSyncAdapter(db),

@@ -5,6 +5,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import androidx.room.Upsert
+import com.gpo.yoin.data.local.AlbumLink
 import com.gpo.yoin.data.local.AlbumNote
 import com.gpo.yoin.data.local.AlbumRating
 import com.gpo.yoin.data.local.GeminiConfig
@@ -60,6 +61,20 @@ interface SyncDomainDao {
 
     @Query("DELETE FROM album_notes WHERE id = :id AND profileId = :profileId")
     suspend fun deleteAlbumNote(id: String, profileId: String): Int
+
+    // ---- album_links
+
+    @Query("SELECT * FROM album_links WHERE profileId = :profileId")
+    suspend fun albumLinksForProfile(profileId: String): List<AlbumLink>
+
+    @Query(
+        "SELECT * FROM album_links WHERE profileId = :profileId AND provider = :provider " +
+            "AND albumIdA = :albumIdA AND albumIdB = :albumIdB LIMIT 1",
+    )
+    suspend fun albumLink(profileId: String, provider: String, albumIdA: String, albumIdB: String): AlbumLink?
+
+    @Upsert
+    suspend fun writeAlbumLink(link: AlbumLink)
 
     // ---- local_ratings (track ratings)
 
