@@ -2570,4 +2570,66 @@ class LibraryViewModelTest {
         genre = null,
         userRating = null,
     )
+
+    @Test
+    fun should_navigateToAlbum_when_spotifyAlbumOrTrackUrlPastedInSpotifySearch() = runTest {
+        val repository = spotifyRepository()
+        val albumId = MediaId.spotify("4yP0hdKOZPNshxUOjY0cZj")
+        coEvery { repository.getTrack(MediaId.spotify("0VjIjW4GlUZAMYd2vXMi3b")) } returns
+            spotifyTrack("0VjIjW4GlUZAMYd2vXMi3b").copy(albumId = albumId)
+        val viewModel = LibraryViewModel(repository)
+        advanceUntilIdle()
+
+        val navigations = mutableListOf<LibrarySearchNavigation>()
+        val job = launch { viewModel.searchNavigations.collect { navigations += it } }
+
+        viewModel.search("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj?si=abc")
+        advanceUntilIdle()
+
+        viewModel.search("https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b")
+        advanceUntilIdle()
+
+        viewModel.search("https://open.spotify.com/artist/1Xyo4u8uXC1ZmMpatF05PJ")
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                LibrarySearchNavigation.OpenAlbum(albumId),
+                LibrarySearchNavigation.OpenAlbum(albumId),
+                LibrarySearchNavigation.OpenArtist(MediaId.spotify("1Xyo4u8uXC1ZmMpatF05PJ")),
+            ),
+            navigations,
+        )
+        assertEquals("", (viewModel.uiState.value as LibraryUiState.Content).searchQuery)
+        job.cancel()
+    }
+
+    @Test
+    fun should_searchByKeyword_when_appleMusicUrlPastedInSearch() = runTest {
+        val repository = repositoryFor(
+            providerId = MediaId.PROVIDER_SUBSONIC,
+            capabilities = setOf(Capability.SEARCH),
+        )
+        val results = SearchResults(tracks = listOf(subsonicTrack("t1")))
+        coEvery { repository.searchCurrentLibrary("After Hours The Weeknd") } returns results
+        val lookup = object : com.gpo.yoin.data.openin.MusicLinkLookup {
+            override suspend fun resolve(link: com.gpo.yoin.shared.openin.YoinMusicLink) = link
+            override suspend fun metadata(link: com.gpo.yoin.shared.openin.YoinMusicLink) =
+                com.gpo.yoin.data.openin.MusicLinkMetadata(
+                    kind = link.kind,
+                    title = "After Hours",
+                    artist = "The Weeknd",
+                )
+        }
+        val viewModel = LibraryViewModel(repository, musicLinkLookup = lookup)
+        advanceUntilIdle()
+
+        viewModel.search("https://music.apple.com/us/album/after-hours/1499378108")
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals("After Hours The Weeknd", state.searchQuery)
+        assertEquals(results, state.searchResults)
+        coVerify(exactly = 1) { repository.searchCurrentLibrary("After Hours The Weeknd") }
+    }
 }

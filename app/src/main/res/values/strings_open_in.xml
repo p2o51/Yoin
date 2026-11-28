@@ -13,6 +13,11 @@
     <string name="open_in_search">Search</string>
     <!-- When the service searched must be named; %1$s = the service in use. -->
     <string name="open_in_search_on">Search on %1$s</string>
+    <!-- Split button menu: first row labels the active account; the switcher lists other accounts. -->
+    <string name="open_in_play_in">Play in</string>
+    <string name="open_in_switch_account">Switch account</string>
+    <string name="open_in_action_open">Open</string>
+    <string name="open_in_action_search">Search</string>
 
     <!-- Results page (a found link searched on the account in use); %1$s = the service in use. -->
     <string name="open_in_results_title">Choose a match</string>

@@ -15,11 +15,20 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** One account choice offered in the OpenIn prompt's Play split-button menu. */
+data class OpenInAccountChoice(
+    val profileId: String,
+    val displayName: String,
+    val provider: String,
+    val isCurrent: Boolean,
+    val directOpen: Boolean,
+)
+
 /**
  * The clipboard prompt's card (docs/open-in-yoin.md). [link] is the link as offered, then as followed once a
  * short link's target is known ([resolved]). [metadata] arrives a beat later, or never: the card shows its
- * plain line until then. A [OpenInTarget.Hit] is drawn rich (cover, title, artist, Listen / Open); a
- * [OpenInTarget.Found] link is text only, with Search.
+ * plain line until then. A [OpenInTarget.Hit] is drawn rich (cover, title, artist); a [OpenInTarget.Found]
+ * link is text only ("title · artist"). [accounts] lists the active account first, followed by other accounts.
  */
 data class OpenInPrompt(
     val serial: Long,
@@ -27,6 +36,7 @@ data class OpenInPrompt(
     val target: OpenInTarget,
     val metadata: MusicLinkMetadata? = null,
     val resolved: Boolean = !link.needsRedirectResolution,
+    val accounts: List<OpenInAccountChoice> = emptyList(),
 ) {
     /** Listen for a song, Open for anything else (and for a short link whose target isn't known yet). */
     val listens: Boolean get() = link.kind == YoinMusicLinkKind.Track
@@ -37,17 +47,21 @@ sealed interface OpenInRequest {
     /** Open (or play) [link] on [target]'s account, switching to it first if another is in use. */
     data class OpenHit(val link: YoinMusicLink, val target: OpenInTarget.Hit) : OpenInRequest
 
-    /** Search the account in use for what [link] names and let the user choose ([metadata]: already read). */
-    data class ShowResults(val link: YoinMusicLink, val metadata: MusicLinkMetadata?) : OpenInRequest
+    /** Search [target]'s account for what [link] names and let the user choose ([metadata]: already read). */
+    data class ShowResults(
+        val link: YoinMusicLink,
+        val metadata: MusicLinkMetadata?,
+        val target: OpenInTarget.Found,
+    ) : OpenInRequest
 
     /** Shared text that holds no music link: Library search with it. */
     data class SearchLibrary(val query: String) : OpenInRequest
 }
 
 /**
- * "Open in Yoin" (share target) and the clipboard prompt, behind one router (docs/open-in-yoin.md): a link
- * goes to an account on its own service when the user has one ([OpenInTarget.Hit]), else it is searched on
- * the account in use ([OpenInTarget.Found]).
+ * "Open in Yoin" (share target) and the clipboard prompt, behind one router (docs/open-in-yoin.md): by default
+ * a link targets the account in use ([OpenInTarget.Hit] on matching service, else [OpenInTarget.Found] there),
+ * and the prompt's Play menu lets the user switch to any other profile.
  *
  * Holds no clipboard text: [offerClipboard] gets the parsed link only, and nothing here is written anywhere.
  */
@@ -73,29 +87,72 @@ class OpenInCoordinator(
      */
     suspend fun offerClipboard(link: YoinMusicLink): Boolean {
         val accounts = profiles()
-        if (accounts.isEmpty()) return false
-        val target = OpenInRouting.route(link, accounts, activeProfileId())
-        val prompt = OpenInPrompt(serial = ++serial, link = link, target = target)
+        val activeId = activeProfileId()
+        val target = OpenInRouting.route(link, accounts, activeId) ?: return false
+        val prompt = OpenInPrompt(
+            serial = ++serial,
+            link = link,
+            target = target,
+            accounts = buildAccountChoices(link, accounts, target.profileId),
+        )
         _prompt.value = prompt
         promptJob?.cancel()
-        promptJob = scope.launch { fill(prompt) }
+        promptJob = scope.launch { fill(prompt, accounts) }
         return true
     }
 
     /** The card's way to its link's target and title: the short link followed, then its metadata read. */
-    private suspend fun fill(prompt: OpenInPrompt) {
-        val link = lookup.resolve(prompt.link)
-        updatePrompt(prompt.serial) { it.copy(link = link ?: it.link, resolved = true) }
-        val metadata = link?.let { lookup.metadata(it) } ?: return
+    private suspend fun fill(prompt: OpenInPrompt, initialProfiles: List<Profile>) {
+        val resolved = lookup.resolve(prompt.link)
+        val effectiveLink = resolved ?: prompt.link
+        val activeProfiles = runCatching { profiles() }.getOrDefault(initialProfiles)
+        updatePrompt(prompt.serial) { current ->
+            val updatedTarget = OpenInRouting.route(effectiveLink, activeProfiles, current.target.profileId)
+                ?: current.target
+            current.copy(
+                link = effectiveLink,
+                resolved = true,
+                target = updatedTarget,
+                accounts = buildAccountChoices(effectiveLink, activeProfiles, updatedTarget.profileId),
+            )
+        }
+        val metadata = resolved?.let { lookup.metadata(it) } ?: return
         updatePrompt(prompt.serial) { it.copy(metadata = metadata) }
+    }
+
+    private fun buildAccountChoices(
+        link: YoinMusicLink,
+        profiles: List<Profile>,
+        currentProfileId: String,
+    ): List<OpenInAccountChoice> {
+        val ordered = buildList {
+            profiles.firstOrNull { it.id == currentProfileId }?.let(::add)
+            profiles.filterNot { it.id == currentProfileId }.forEach(::add)
+        }
+        return ordered.map { profile ->
+            val routed = OpenInRouting.routeToProfile(link, profile)
+            OpenInAccountChoice(
+                profileId = profile.id,
+                displayName = profile.displayName,
+                provider = profile.provider,
+                isCurrent = profile.id == currentProfileId,
+                directOpen = routed is OpenInTarget.Hit,
+            )
+        }
     }
 
     private fun updatePrompt(serial: Long, change: (OpenInPrompt) -> OpenInPrompt) {
         _prompt.update { current -> if (current?.serial == serial) change(current) else current }
     }
 
-    /** The prompt's button: open the hit, or search for the found link. The card goes either way. */
+    /** The prompt's primary Play button: execute on the prompt's default account. The card goes either way. */
     fun accept() {
+        val prompt = _prompt.value ?: return
+        acceptProfile(prompt.target.profileId)
+    }
+
+    /** Execute the prompt against one explicit [profileId] (from the Play split button menu). */
+    fun acceptProfile(profileId: String) {
         val prompt = _prompt.value ?: return
         _prompt.value = null
         val pending = promptJob
@@ -103,10 +160,15 @@ class OpenInCoordinator(
             val link = if (prompt.resolved) prompt.link else lookup.resolve(prompt.link)
             pending?.cancel()
             link ?: return@launch
+            val available = profiles()
+            val chosen = available.firstOrNull { it.id == profileId }
+            val target = chosen?.let { OpenInRouting.routeToProfile(link, it) }
+                ?: OpenInRouting.route(link, available, activeProfileId())
+                ?: return@launch
             requestChannel.send(
-                when (val target = prompt.target) {
+                when (target) {
                     is OpenInTarget.Hit -> OpenInRequest.OpenHit(link, target)
-                    OpenInTarget.Found -> OpenInRequest.ShowResults(link, prompt.metadata)
+                    is OpenInTarget.Found -> OpenInRequest.ShowResults(link, prompt.metadata, target)
                 },
             )
         }
@@ -131,7 +193,8 @@ class OpenInCoordinator(
                 link == null -> searchRequest(trimmed, found)
                 else -> when (val target = OpenInRouting.route(link, profiles(), activeProfileId())) {
                     is OpenInTarget.Hit -> OpenInRequest.OpenHit(link, target)
-                    OpenInTarget.Found -> OpenInRequest.ShowResults(link, metadata = null)
+                    is OpenInTarget.Found -> OpenInRequest.ShowResults(link, metadata = null, target = target)
+                    null -> null
                 }
             }
             request?.let { requestChannel.send(it) }

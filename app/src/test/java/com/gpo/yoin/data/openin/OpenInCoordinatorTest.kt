@@ -54,19 +54,28 @@ class OpenInCoordinatorTest {
         advanceUntilIdle()
 
         val prompt = openIn.prompt.value!!
-        assertEquals(OpenInTarget.Hit("sp", "spotify sp"), prompt.target)
+        assertEquals(OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY), prompt.target)
         assertEquals(metadata, prompt.metadata)
         assertTrue(prompt.listens)
+        assertEquals(1, prompt.accounts.size)
+        assertTrue(prompt.accounts.single().isCurrent)
+        assertTrue(prompt.accounts.single().directOpen)
     }
 
     @Test
-    fun should_showFoundPrompt_when_noAccountIsOnTheLinksService() = runTest(UnconfinedTestDispatcher()) {
-        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
+    fun should_defaultToCurrentAccount_and_listAllProfilesInPrompt_when_multipleProfilesExist() = runTest(UnconfinedTestDispatcher()) {
+        val nav = profile("nav", MediaId.PROVIDER_SUBSONIC)
+        val sp = profile("sp", MediaId.PROVIDER_SPOTIFY)
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(nav, sp), active = "nav")
 
         openIn.offerClipboard(spotifyLink)
         advanceUntilIdle()
 
-        assertEquals(OpenInTarget.Found, openIn.prompt.value?.target)
+        val prompt = openIn.prompt.value!!
+        assertEquals(OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC), prompt.target)
+        assertEquals(listOf("nav", "sp"), prompt.accounts.map { it.profileId })
+        assertEquals(listOf(true, false), prompt.accounts.map { it.isCurrent })
+        assertEquals(listOf(false, true), prompt.accounts.map { it.directOpen })
     }
 
     @Test
@@ -97,9 +106,48 @@ class OpenInCoordinatorTest {
 
         openIn.requests.test {
             openIn.accept()
-            assertEquals(OpenInRequest.OpenHit(spotifyLink, OpenInTarget.Hit("sp", "spotify sp")), awaitItem())
+            assertEquals(
+                OpenInRequest.OpenHit(spotifyLink, OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY)),
+                awaitItem(),
+            )
         }
         assertNull(openIn.prompt.value)
+    }
+
+    @Test
+    fun should_requestResultsOnChosenProfile_when_acceptProfileSwitchesAccount() = runTest(UnconfinedTestDispatcher()) {
+        val profiles = listOf(profile("sp", MediaId.PROVIDER_SPOTIFY), profile("nav", MediaId.PROVIDER_SUBSONIC))
+        val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "sp")
+        openIn.offerClipboard(spotifyLink)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.acceptProfile("nav")
+            assertEquals(
+                OpenInRequest.ShowResults(
+                    spotifyLink,
+                    metadata,
+                    OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                ),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun should_requestHitOnChosenProfile_when_acceptProfilePicksMatchingAccount() = runTest(UnconfinedTestDispatcher()) {
+        val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
+        val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "nav")
+        openIn.offerClipboard(spotifyLink)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.acceptProfile("sp")
+            assertEquals(
+                OpenInRequest.OpenHit(spotifyLink, OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY)),
+                awaitItem(),
+            )
+        }
     }
 
     @Test
@@ -110,7 +158,14 @@ class OpenInCoordinatorTest {
 
         openIn.requests.test {
             openIn.accept()
-            assertEquals(OpenInRequest.ShowResults(spotifyLink, metadata), awaitItem())
+            assertEquals(
+                OpenInRequest.ShowResults(
+                    spotifyLink,
+                    metadata,
+                    OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                ),
+                awaitItem(),
+            )
         }
     }
 
@@ -125,14 +180,17 @@ class OpenInCoordinatorTest {
     }
 
     @Test
-    fun should_openSharedLinkDirectly_when_itIsAHit() = runTest(UnconfinedTestDispatcher()) {
+    fun should_openSharedLinkDirectly_when_activeAccountMatches() = runTest(UnconfinedTestDispatcher()) {
         val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("am", MediaId.PROVIDER_APPLE_MUSIC))
-        val openIn = coordinator(FakeLookup(), profiles, active = "nav")
+        val openIn = coordinator(FakeLookup(), profiles, active = "am")
         val apple = YoinMusicLinkParser.parse("https://music.apple.com/us/album/after-hours/1499378108")!!
 
         openIn.requests.test {
             openIn.offerShared("After Hours on Apple Music ${apple.url}")
-            assertEquals(OpenInRequest.OpenHit(apple, OpenInTarget.Hit("am", "applemusic am")), awaitItem())
+            assertEquals(
+                OpenInRequest.OpenHit(apple, OpenInTarget.Hit("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC)),
+                awaitItem(),
+            )
         }
         assertNull(openIn.prompt.value)
     }
@@ -143,7 +201,14 @@ class OpenInCoordinatorTest {
 
         openIn.requests.test {
             openIn.offerShared("https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?si=1")
-            assertEquals(OpenInRequest.ShowResults(spotifyLink.copy(url = "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?si=1"), null), awaitItem())
+            assertEquals(
+                OpenInRequest.ShowResults(
+                    spotifyLink.copy(url = "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?si=1"),
+                    null,
+                    OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                ),
+                awaitItem(),
+            )
         }
     }
 

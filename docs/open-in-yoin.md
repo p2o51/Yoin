@@ -27,14 +27,20 @@ Swift-facing API (flat names): `YoinMusicLink` (service, kind, id, storefront, u
 
 Failures are silent: the card keeps its plain line ("Spotify link in clipboard").
 
-## Where a link goes (owner 2026-11-24)
+## Where a link goes (owner 2026-11-24, updated 2026-11-29)
 
-Routed by the user's **accounts**, not only the one in use:
+Routed by the user's **active account** by default (or their sole account when only one exists):
 
-- **Hit** — the user has an account on the link's service (Spotify link + Spotify account; Apple Music link + Apple Music account; with both, each link goes to its own service). Of several accounts on that service, the one in use, else the oldest. The card is rich: cover, title, artist, the service's name, and **Listen** (a song) or **Open** (album, artist, playlist). Tapping switches to that account first when another is in use (Home's account switcher path: `AccountSwitcherViewModel.switchTo`), then plays the song (`getTrack`, else by id alone) or opens the album / artist / playlist page.
-- **Found** — no account on the link's service. The card is text only (`title · artist`, no cover) with **Search**. Tapping opens **Choose a match** (`OpenInResultsActivity`): the account in use is searched (ISRC first where the link's service named one, then `TrackMatcher.searchQuery`, then the bare title) and the results are ranked with the playlist-transfer `TrackMatcher` (albums / artists / playlists by name, then artist or owner). A found link never plays by itself, however close the match; when the best row is the same recording (ISRC or a confident `TrackMatcher` match) the page leads with it and leaves out the "couldn't confirm" line.
+- **Hit** — the target account is on the link's service (Spotify link + active Spotify account; Apple Music link + active Apple Music account). The card is rich: cover, title, artist, the service's name, and an Expressive **Play** Split Button. Tapping Play plays the song (`getTrack`, else by id alone) or opens the album / artist / playlist page directly on that account.
+- **Found** — the target account is on another service. The card is text only (`title · artist`, no cover) with the same Expressive **Play** Split Button. Tapping Play opens **Choose a match** (`OpenInResultsActivity`): that account is searched (ISRC first where the link's service named one, then `TrackMatcher.searchQuery`, then the bare title) and ranked with the playlist-transfer `TrackMatcher`. A found link never plays by itself, however close the match.
+- **Account switcher in the Split Button menu**: opening the chevron opens a menu starting with **Play in `[current account logo]`** followed by any other configured profiles (each showing its service logo and whether selecting it opens directly or searches there).
 
-The share target follows the same routing without a card (the user already chose): a hit opens or plays at once, a found link opens Choose a match, other text opens Library search with that text (minus a short link that led nowhere).
+The share target follows the same default routing without a card (the user already chose): a hit opens or plays at once, a found link opens Choose a match, other text opens Library search with that text (minus a short link that led nowhere).
+
+## Library search box URL recognition (Android, 2026-11-29)
+
+- **Spotify URL pasted in Spotify Search**: `album` / `artist` / `playlist` URLs navigate directly to the corresponding page; a `track` URL resolves its `albumId` and navigates directly to its album (falling back to keyword search if the album cannot be resolved).
+- **Apple Music URL (or Spotify URL outside Spotify Search)**: resolves metadata via `MusicLinkLookup`, replaces the query with readable `title + artist` keywords, and runs a normal Library search.
 
 ## Clipboard rules (`ClipboardLinkGate`, `ClipboardLinkWatcher`)
 
@@ -56,7 +62,7 @@ The toggle no longer sits directly in the Features group.
 
 ## Strings (copy: Rebecca, 2026-11-24)
 
-`open_in_share_label`, `open_in_listen`, `open_in_open`, `open_in_link_in_clipboard`, `open_in_search`, `open_in_search_on` (TalkBack label of a found card's Search), `open_in_results_title`, `open_in_results_description`, `open_in_results_empty`, `settings_music_links_title`, `settings_music_links_summary_on` / `_off`, `settings_clipboard_links_title`, `settings_clipboard_links_summary`, `settings_music_links_share_title` / `_body`, `settings_music_links_cross_title` / `_body` in `res/values{,-zh-rCN}/strings_open_in.xml`. No Tip yet (owner: skip for now).
+`open_in_share_label`, `open_in_listen`, `open_in_open`, `open_in_link_in_clipboard`, `open_in_search`, `open_in_search_on`, `open_in_play_in`, `open_in_switch_account`, `open_in_action_open`, `open_in_action_search`, `open_in_results_title`, `open_in_results_description`, `open_in_results_empty`, `settings_music_links_title`, `settings_music_links_summary_on` / `_off`, `settings_clipboard_links_title`, `settings_clipboard_links_summary`, `settings_music_links_share_title` / `_body`, `settings_music_links_cross_title` / `_body` in `res/values{,-zh-rCN}/strings_open_in.xml`. No Tip yet (owner: skip for now).
 
 ## Code
 

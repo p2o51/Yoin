@@ -8,6 +8,10 @@
     <string name="open_in_link_in_clipboard">剪贴板里有 %1$s 链接</string>
     <string name="open_in_search">搜索</string>
     <string name="open_in_search_on">在 %1$s 中搜索</string>
+    <string name="open_in_play_in">播放于</string>
+    <string name="open_in_switch_account">切换账号</string>
+    <string name="open_in_action_open">直达</string>
+    <string name="open_in_action_search">搜索</string>
 
     <string name="open_in_results_title">选择匹配结果</string>
     <string name="open_in_results_description">未能确认完全一致的结果，以下是在 %1$s 中找到的相近内容。</string>

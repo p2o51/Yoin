@@ -15,7 +15,13 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResultType
 import com.gpo.yoin.data.model.SearchResults
+import com.gpo.yoin.data.openin.MusicLinkLookup
+import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.search.MemorySearchSource
+import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.shared.search.MemorySearchMatches
 import com.gpo.yoin.shared.search.MemoryAttachment
 import com.gpo.yoin.data.model.Starred
@@ -96,6 +102,8 @@ class LibraryViewModel(
     private val playlistDeletions: StateFlow<PlaylistDeletions.State> = MutableStateFlow(PlaylistDeletions.State()),
     /** The listener's notes and memories, searched beside the service (#Yoin:#18); null = not searched. */
     private val memorySearch: MemorySearchSource? = null,
+    /** Resolves pasted Spotify / Apple Music URLs in Library Search; null disables network resolution in tests. */
+    private val musicLinkLookup: MusicLinkLookup? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
@@ -104,6 +112,10 @@ class LibraryViewModel(
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
     /** One-shot toasts for playlist mutations surfaced from Library tab. */
     val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private val _searchNavigations = MutableSharedFlow<LibrarySearchNavigation>(extraBufferCapacity = 4)
+    /** One-shot navigations when a pasted music link resolves directly to a detail page. */
+    val searchNavigations: SharedFlow<LibrarySearchNavigation> = _searchNavigations.asSharedFlow()
 
     val trackLibraryStates: StateFlow<Map<MediaId, LibraryMembership>> = repository.trackLibraryStates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
@@ -1416,20 +1428,27 @@ class LibraryViewModel(
                     val generation = libraryDataGeneration
                     val profileId = repository.currentProfileId()
                     searchMoreJob?.cancel()
-                    // The ledger is local: its hits land before the service answers.
-                    val memories = searchMemories(query, profileId)
                     updateContent {
                         copy(
                             isSearching = true,
                             searchError = null,
                             searchPaging = emptyMap(),
-                            searchMemories = if (searchQuery == query) memories else searchMemories,
                             searchProfileId = profileId,
                             searchProviderName = when (repository.currentProviderId()) {
                                 MediaId.PROVIDER_SPOTIFY -> "Spotify"
                                 MediaId.PROVIDER_APPLE_MUSIC -> "Apple Music"
                                 else -> null
                             },
+                        )
+                    }
+                    if (handleMusicLinkSearch(query, request, generation, profileId)) {
+                        return@collectLatest
+                    }
+                    // The ledger is local: its hits land before the service answers.
+                    val memories = searchMemories(query, profileId)
+                    updateContent {
+                        copy(
+                            searchMemories = if (searchQuery == query) memories else searchMemories,
                         )
                     }
                     try {
@@ -1478,6 +1497,89 @@ class LibraryViewModel(
                     }
                 }
         }
+    }
+
+    /**
+     * Recognizes a Spotify or Apple Music URL pasted into Library Search:
+     * - Spotify link while searching Spotify: jumps directly to the album, artist, playlist, or track's album.
+     * - Apple Music link (or Spotify link outside Spotify): extracts readable metadata keywords and re-searches.
+     */
+    private suspend fun handleMusicLinkSearch(
+        query: String,
+        request: LibrarySearchRequest,
+        generation: Long,
+        profileId: String?,
+    ): Boolean {
+        val parsed = YoinMusicLinkParser.parse(query.trim()) ?: return false
+        val resolved = try {
+            musicLinkLookup?.resolve(parsed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        } ?: parsed.takeUnless { it.needsRedirectResolution } ?: return false
+        if (!isDataLoadCurrent(generation, profileId)) return true
+
+        val effectiveScope = normaliseSearchScope(request.scope)
+        val spotifyContext = effectiveScope == LibrarySearchScope.SpotifyGlobal ||
+            (effectiveScope == LibrarySearchScope.CurrentLibrary &&
+                repository.currentProviderId() == MediaId.PROVIDER_SPOTIFY)
+
+        if (spotifyContext && resolved.service == YoinMusicLinkService.Spotify) {
+            val navigation = resolveSpotifySearchNavigation(resolved)
+            if (!isDataLoadCurrent(generation, profileId)) return true
+            if (navigation != null) {
+                clearSearch()
+                _searchNavigations.tryEmit(navigation)
+                return true
+            }
+        }
+
+        val metadata = try {
+            musicLinkLookup?.metadata(resolved)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            null
+        }
+        if (!isDataLoadCurrent(generation, profileId)) return true
+        val keyword = musicLinkSearchKeyword(metadata) ?: return false
+        updateContent {
+            if (searchQuery != query || searchScope != effectiveScope) {
+                this
+            } else {
+                copy(searchQuery = keyword, searchError = null)
+            }
+        }
+        searchRequestFlow.value = LibrarySearchRequest(keyword, effectiveScope, request.attempt)
+        return true
+    }
+
+    private suspend fun resolveSpotifySearchNavigation(link: YoinMusicLink): LibrarySearchNavigation? =
+        when (link.kind) {
+            YoinMusicLinkKind.Album -> LibrarySearchNavigation.OpenAlbum(MediaId.spotify(link.id))
+            YoinMusicLinkKind.Artist -> LibrarySearchNavigation.OpenArtist(MediaId.spotify(link.id))
+            YoinMusicLinkKind.Playlist -> LibrarySearchNavigation.OpenPlaylist(MediaId.spotify(link.id))
+            YoinMusicLinkKind.Track -> {
+                val track = try {
+                    repository.getTrack(MediaId.spotify(link.id))
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    null
+                }
+                track?.albumId?.let(LibrarySearchNavigation::OpenAlbum)
+            }
+            YoinMusicLinkKind.ShortLink -> null
+        }
+
+    private fun musicLinkSearchKeyword(metadata: MusicLinkMetadata?): String? {
+        metadata ?: return null
+        val parts = listOfNotNull(
+            metadata.title?.trim()?.takeIf(String::isNotEmpty),
+            metadata.artist?.trim()?.takeIf(String::isNotEmpty),
+        ).distinct()
+        return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
     }
 
     /** The ledger's hits for [query]; nothing when it can't be read (search goes on without them). */
@@ -2480,6 +2582,7 @@ class LibraryViewModel(
                     dao = container.database.memoryLedgerDao(),
                     profileIds = { container.profileManager.profiles.first().mapTo(HashSet()) { it.id } },
                 ),
+                musicLinkLookup = container.musicLinkLookup,
             ) as T
     }
 
