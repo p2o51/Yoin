@@ -1712,7 +1712,9 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// Android LyricsFullscreenPane on the expanded page.
-    private func expandedLyrics(_ t: PlayableTrack, _ loaded: NowPlayingData.LoadedLyrics) -> some View {
+    /// [wideType]: the two columns' lyric type (nil on the phone column), with its page's height for the tail.
+    private func expandedLyrics(_ t: PlayableTrack, _ loaded: NowPlayingData.LoadedLyrics,
+                                wideType: DualPaneBudget.LyricType?, height: CGFloat) -> some View {
         let actions = LyricsActions.shared
         let translations = actions.shownTranslations(t, count: loaded.lines.count)
         let times = loaded.lyrics.lines.map(\.timeMs)
@@ -1733,8 +1735,11 @@ struct NowPlayingView: View, Equatable {
                 // Two-column focus prints the lyrics through the halftone (Android WidePlayingContent).
                 halftone: wide && stage == .focus,
                 // Two columns (option A): larger lines at a reading measure.
-                lineSize: wide ? DualPaneBudget.lyricSize : 24,
-                translationSize: wide ? DualPaneBudget.lyricTranslationSize : 16,
+                // Two columns (option A): larger lines scaled to the column, running its full height.
+                lineSize: wideType?.size ?? 24,
+                translationSize: wideType?.translation ?? 16,
+                edges: wideType != nil ? ExpandedLyricsList.wideEdges : .standard,
+                tailRoom: wideType != nil ? max(96, height * (1 - ExpandedLyricsList.screenSeat)) : 96,
                 reseatOnResize: wide,
                 onActiveLine: wide ? { _ in if stage == .focus { bandLineTick &+= 1 } } : nil
             )
@@ -2227,18 +2232,20 @@ struct NowPlayingView: View, Equatable {
     }
 
     @ViewBuilder
-    private func expandedPage(_ p: PlaybackSnapshot, page: NowPlayingDetailPage, height: CGFloat) -> some View {
+    /// [wideType]: the two columns' lyric type (`DualPaneBudget.Result.lyric`); nil in the phone column.
+    private func expandedPage(_ p: PlaybackSnapshot, page: NowPlayingDetailPage, height: CGFloat,
+                              wideType: DualPaneBudget.LyricType? = nil) -> some View {
         switch page {
         case .lyrics:
             lyricsHandoff(height: height) {
                 if let t = engineTrack, case .lines(let loaded) = data.lyricsState(t) {
-                    expandedLyrics(t, loaded)
+                    expandedLyrics(t, loaded, wideType: wideType, height: height)
                         // New lyrics (a search / edit applied) open as a new list.
                         .id(ObjectIdentifier(loaded.lyrics))
                         .frame(height: height, alignment: .top)
-                } else if wide, engineTrack == nil {
+                } else if let wideType, engineTrack == nil {
                     // The demo song (signed out, screenshots): its lines at the two columns' size.
-                    WideDemoLyrics(lines: p.lyrics, active: p.activeLyric, primary: scheme.primary,
+                    WideDemoLyrics(lines: p.lyrics, active: p.activeLyric, type: wideType, primary: scheme.primary,
                                    ink: scheme.onSurfaceVariant)
                         .frame(height: height, alignment: .top)
                 } else {
@@ -4059,7 +4066,7 @@ extension NowPlayingView {
                 // RIGHT — the expanded page (its tabs are in the bar): the pager, the tools.
                 VStack(alignment: .leading, spacing: 0) {
                     detailPager { pg in
-                        expandedPage(p, page: pg, height: pagerH)
+                        expandedPage(p, page: pg, height: pagerH, wideType: budget.lyric)
                             // A reading measure: long lines on a 13" screen were hard to follow.
                             .frame(maxWidth: F.lyricMeasure, alignment: .leading)
                             .padding(.horizontal, Self.widePageInset)

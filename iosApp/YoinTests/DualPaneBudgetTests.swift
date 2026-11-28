@@ -52,6 +52,24 @@ final class DualPaneBudgetTests: XCTestCase {
         XCTAssertLessThanOrEqual(b.rest.block, b.rowHeight)
     }
 
+    /// Owner 2026-11-28: the right column's lyrics were too small at a fixed 28 — they scale with the column.
+    func test_should_scaleLyricsWithTheColumn_when_iPadLandscape() {
+        // 13": the 670 column / 18 (the row's 900 / 21 is larger) → 37, translations 23.
+        let b13 = pad13()
+        XCTAssertEqual(b13.lyric, DualPaneBudget.LyricType(size: 37, translation: 23))
+        // 11": the 702 row / 21 (the 638 column / 18 is larger) → 33, translations 20.
+        let m = DualPaneBudget.metrics(controlSize: 56, rowGap: 4, labelLine: 20, artistLine: 24,
+                                       titleLine: 36, navBottom: 20)
+        let b11 = DualPaneBudget.resolve(rowWidth: 1162, contentHeight: 810, metrics: m)
+        XCTAssertEqual(b11.lyric, DualPaneBudget.LyricType(size: 33, translation: 20))
+        // The same type in focus (the rest pose's), so the lines never reflow under the cover's spring.
+        XCTAssertNotNil(b13.focus)
+        XCTAssertLessThan(b13.focus!.rightColumn, b13.rest.rightColumn)
+        // Held to 28…40.
+        XCTAssertEqual(DualPaneBudget.lyricType(rightColumn: 320, rowHeight: 400).size, 28)
+        XCTAssertEqual(DualPaneBudget.lyricType(rightColumn: 1000, rowHeight: 1200).size, 40)
+    }
+
     func test_should_takeOneLineTitle_when_shortStageManagerWindow() {
         let b = DualPaneBudget.resolve(rowWidth: 852, contentHeight: 496, barHeight: 48, metrics: dual(navBottom: 20))
         XCTAssertEqual(b.titleForm, .oneLine)
