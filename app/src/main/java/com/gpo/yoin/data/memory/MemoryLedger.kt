@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.memory
 
+import com.gpo.yoin.data.local.AlbumLink
 import com.gpo.yoin.data.local.AlbumMemoryTitle
 import com.gpo.yoin.data.local.AlbumNote
 import com.gpo.yoin.data.local.AlbumRating
@@ -7,6 +8,7 @@ import com.gpo.yoin.data.local.LedgerAlbumFactRow
 import com.gpo.yoin.data.local.LedgerSongNoteRow
 import com.gpo.yoin.data.local.LedgerTrackRatingRow
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.shared.albumlink.AlbumLinks
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.memory.MemoryLedgerKind
@@ -37,20 +39,40 @@ data class MemoryLedgerStats(
     val firstAt: Long?,
 )
 
-fun memoryLedgerStats(entries: List<MemoryLedgerEntry>): MemoryLedgerStats {
+/**
+ * [sameAlbum] names the album an entry's album counts as: a linked copy counts as its group's album (album links,
+ * owner 2026-11-29: one release under two ids is one album), so it maps each album to its group's ledger key
+ * ([linkedLedgerKeys]); by default every album is its own.
+ */
+fun memoryLedgerStats(
+    entries: List<MemoryLedgerEntry>,
+    sameAlbum: (MemoryLedgerAlbum) -> String = { it.key },
+): MemoryLedgerStats {
     val writings = entries.filter {
         it.kind == MemoryLedgerKind.AlbumNote ||
             it.kind == MemoryLedgerKind.SongNote ||
             it.kind == MemoryLedgerKind.Review
     }
     return MemoryLedgerStats(
-        albums = entries.mapNotNullTo(HashSet()) { it.album?.key }.size,
+        albums = entries.mapNotNullTo(HashSet()) { entry -> entry.album?.let(sameAlbum) }.size,
         writings = writings.size,
         characters = writings.sumOf { entry -> entry.text?.let { it.codePointCount(0, it.length) } ?: 0 },
         ratedTracks = entries.count { it.kind == MemoryLedgerKind.TrackRating },
         firstAt = entries.minOfOrNull { it.at },
     )
 }
+
+/**
+ * Each linked album's ledger key → its group's ([AlbumLinks.canonical]) key, from every account's live
+ * [links]; albums in no group are absent. What [memoryLedgerStats]'s `sameAlbum` reads.
+ */
+fun linkedLedgerKeys(links: List<AlbumLink>): Map<String, String> =
+    links.groupBy(AlbumLink::profileId).flatMap { (profileId, rows) ->
+        AlbumLinks.canonicalMap(rows.mapNotNull(AlbumLink::toEdge)).map { (album, canonical) ->
+            ledgerAlbumKey(profileId, album.provider, album.albumId) to
+                ledgerAlbumKey(profileId, canonical.provider, canonical.albumId)
+        }
+    }.toMap()
 
 /** The ledger's raw rows, as [com.gpo.yoin.data.local.MemoryLedgerDao] reads them. */
 data class MemoryLedgerRows(

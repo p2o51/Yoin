@@ -48,8 +48,11 @@ import com.gpo.yoin.data.local.SpotifyHomeAlbumCache
 import com.gpo.yoin.data.local.SpotifyHomeArtistCache
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
+import com.gpo.yoin.data.local.AlbumLink
 import com.gpo.yoin.data.memory.AlbumMemoryCandidate
 import com.gpo.yoin.data.memory.AlbumMemoryCandidateBuilder
+import com.gpo.yoin.shared.albumlink.AlbumLinks
+import com.gpo.yoin.shared.albumlink.AlbumRef
 import com.gpo.yoin.data.lyrics.LrcParser
 import com.gpo.yoin.data.lyrics.LyricPayload
 import com.gpo.yoin.data.lyrics.LyricsCacheBudget
@@ -2519,7 +2522,7 @@ class YoinRepository(
             songNoteDao = songNoteDao,
             songAboutEntryDao = songAboutEntryDao,
             resolveCoverUrl = { ref, size -> resolveCoverUrl(ref, size) },
-        ).build(limit, includeIneligible)
+        ).build(limit, includeIneligible).withoutLinkedCopies(profileId, source.id)
     }
 
     /**
@@ -2545,7 +2548,27 @@ class YoinRepository(
         songNoteDao = songNoteDao,
         songAboutEntryDao = songAboutEntryDao,
         resolveCoverUrl = resolveCoverUrl,
-    ).build(limit)
+    ).build(limit).withoutLinkedCopies(profileId, provider)
+
+    /**
+     * One candidate per linked group (album links, owner 2026-11-29: a release under two ids is one album in
+     * Memories and Rediscover): the first, strongest, copy of each stays; the others' are dropped. A failed read
+     * of the links leaves the list as it is.
+     */
+    private suspend fun List<AlbumMemoryCandidate>.withoutLinkedCopies(
+        profileId: String,
+        provider: String,
+    ): List<AlbumMemoryCandidate> {
+        val edges = try {
+            database.albumLinkDao().forAccount(profileId, provider).mapNotNull(AlbumLink::toEdge)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (edges.isEmpty()) return this
+        return AlbumLinks.distinctByGroup(this, edges) { AlbumRef(provider, MediaId.storedRawId(provider, it.albumId)) }
+    }
 
     /** [profileId]'s disk copy of album [id]'s detail, never the network; null when Yoin never cached it. */
     suspend fun getCachedAlbumFor(profileId: String, id: MediaId): Album? =
