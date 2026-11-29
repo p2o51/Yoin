@@ -372,6 +372,7 @@ dependencies {
     // Home-screen widgets
     implementation(libs.glance.appwidget)
     implementation(libs.glance.material3)
+    implementation(libs.work.runtime.ktx)
 
     // Core AndroidX
     implementation(libs.core.ktx)

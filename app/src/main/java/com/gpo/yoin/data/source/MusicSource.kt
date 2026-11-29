@@ -9,6 +9,7 @@ import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.PlaybackHandle
 import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.ReleaseDate
 import com.gpo.yoin.data.model.PlaylistItemRef
 import com.gpo.yoin.data.model.SearchResultType
 import com.gpo.yoin.data.model.SearchResults
@@ -207,6 +208,13 @@ interface MusicLibrary {
      * nothing.
      */
     suspend fun getPlaylistInFull(id: MediaId): Playlist? = getPlaylist(id)
+
+    /**
+     * Catalog release dates for albums whose library listing came without a day-precise one (回响 / Echoes'
+     * background fill, data/echoes/). A batch read, [ids] at most 100. Ids the service can't date are left
+     * out; a service with no such lookup keeps this default (its library listing is all there is).
+     */
+    suspend fun albumReleaseDates(ids: List<MediaId>): Map<MediaId, ReleaseDate> = emptyMap()
 }
 
 interface MusicMetadata {
