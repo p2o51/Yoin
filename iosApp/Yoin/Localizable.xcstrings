@@ -16625,6 +16625,61 @@
         }
       }
     },
+    "Links open or search in your current service by default. You can switch to another account from the card's menu." : {
+      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+          }
+        }
+      }
+    },
+    "Shared %@ link" : {
+      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享的 %@ 链接"
+          }
+        }
+      }
+    },
+    "Current account" : {
+      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前账号"
+          }
+        }
+      }
+    },
+    "Other accounts" : {
+      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他账号"
+          }
+        }
+      }
+    },
+    "More account options" : {
+      "comment" : "Open in Yoin Split Button accessibility label; Android strings_open_in.xml.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多账号选项"
+          }
+        }
+      }
+    },
     "Link in clipboard": {
       "comment": "Open in Yoin's clipboard card on iOS (docs/open-in-yoin.md); copy: Rebecca 2026-11-24.",
       "localizations": {
@@ -16770,6 +16825,252 @@
           "stringUnit": {
             "state": "translated",
             "value": "关闭循环"
+          }
+        }
+      }
+    },
+    "You have %@ on another version": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): the scrapbook hint; %@ = \"3 notes and a rating\"",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你在另一个版本里有 %@"
+          }
+        }
+      }
+    },
+    "a rating": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): one score (the album's or a song's)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评分"
+          }
+        }
+      }
+    },
+    "album-link %lld ratings": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld ratings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 个评分"
+          }
+        }
+      }
+    },
+    "album-link list separator": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): between earlier parts of a list",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": ", "
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "、"
+          }
+        }
+      }
+    },
+    "%@ and %@": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): joins the last two parts, \"3 notes and a rating\"",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ and %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@和%2$@"
+          }
+        }
+      }
+    },
+    "Link them": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接起来"
+          }
+        }
+      }
+    },
+    "Not the same": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不是同一张"
+          }
+        }
+      }
+    },
+    "Also showing your records from another version, %@": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): under a linked album's opening; %@ = the other copy's name",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也显示另一个版本「%@」里的记录"
+          }
+        }
+      }
+    },
+    "Link to…": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): album ▾ menu",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接到…"
+          }
+        }
+      }
+    },
+    "Unlink": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): album ▾ menu",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "取消链接"
+          }
+        }
+      }
+    },
+    "Linked. Both versions show your records.": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已链接，两个版本都会显示你的记录。"
+          }
+        }
+      }
+    },
+    "Unlinked": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消链接"
+          }
+        }
+      }
+    },
+    "Link to another version": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon): picker title",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "链接到另一个版本"
+          }
+        }
+      }
+    },
+    "Pick an album you left records on. Each version shows the other's records; nothing is moved.": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选一张你留过记录的专辑。两个版本会互相显示记录，原来的记录不会移动。"
+          }
+        }
+      }
+    },
+    "Search albums or artists": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索专辑或艺术家"
+          }
+        }
+      }
+    },
+    "Likely the same": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可能是同一张"
+          }
+        }
+      }
+    },
+    "Other albums": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他专辑"
+          }
+        }
+      }
+    },
+    "No albums with your records yet.": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你还没有在其他专辑上留过记录。"
+          }
+        }
+      }
+    },
+    "No matching albums.": {
+      "comment": "Album links (Android PR #389, PROPOSED: needs Rebecca/Argon)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有符合的专辑。"
           }
         }
       }

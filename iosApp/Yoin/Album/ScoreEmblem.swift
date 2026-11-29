@@ -429,10 +429,17 @@ struct AlbumBun: Equatable {
     var kind: ScoreEmblem.Kind { ScoreEmblem.Kind(rating: albumRating, average: average) }
     var score: Double { albumRating ?? average ?? 0 }
 
+    /// [linked]: the copies linked to the album (album links): their album score where this one has none, and their
+    /// track scores on the tracks they map to where this album's track has none (AlbumLinkMerge).
     @MainActor
-    static func of(_ album: Album, ratings: LocalRatings = .shared, memories: AlbumMemoryStore = .shared) -> AlbumBun {
+    static func of(_ album: Album, ratings: LocalRatings = .shared, memories: AlbumMemoryStore = .shared,
+                   linked: [AlbumLinkedCopy] = []) -> AlbumBun {
         if album.id.provider == "mock" {
             return AlbumBun(albumRating: album.rating, trackScores: album.tracks.map(\.rating))
+        }
+        if !linked.isEmpty {
+            return AlbumBun(albumRating: AlbumLinkMerge.albumRating(album, linked: linked, memories: memories),
+                            trackScores: AlbumLinkMerge.trackScores(album, linked: linked, ratings: ratings))
         }
         let provider = album.id.provider
         let own = memories.album(provider: provider, albumId: album.id.rawId)?.rating

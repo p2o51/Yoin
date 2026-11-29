@@ -19,6 +19,10 @@ struct AlbumScrapbookView: View {
     var album: Album
     /// The album's plays in Yoin (Data/History); nil = the mock's hand-set ones.
     var plays: LibraryStore.AlbumHistory? = nil
+    /// Album links: the copies linked to this album, whose records the page shows too (AlbumLinkMerge), and the hint
+    /// offering one when this album holds nothing yet. Values from the host (read once per link change).
+    var linked: [AlbumLinkedCopy] = []
+    var linkHint: AlbumLinkHint? = nil
     var settled: Bool
 
     /// The album header's height: the page scrolls under it.
@@ -77,6 +81,8 @@ struct AlbumScrapbookView: View {
     @State private var aboutEnsured = false
     /// What came of writing the About again, said in the open sheet ("<service> had nothing new").
     @State private var aboutNotice: String?
+    /// The hint answered (its other album's id): it folds away first, then the answer is written (Android).
+    @State private var hintAnswered: String?
     /// The opening cluster's scroll id (a tap on bare paper brings the new sticky into view).
     private static let openingID = "scrap-opening"
 
@@ -99,20 +105,20 @@ struct AlbumScrapbookView: View {
 
     /// Android scrapTitle: the listener's title, else the AI's; nil = none yet.
     private var memoryTitle: String? {
-        isMock ? String(localized: "Paper moons and late buses") : memories.memoryTitle(provider: provider, albumId: album.id.rawId)
+        isMock ? String(localized: "Paper moons and late buses")
+            : linked.isEmpty ? memories.memoryTitle(provider: provider, albumId: album.id.rawId)
+            : AlbumLinkMerge.memoryTitle(album, linked: linked, memories: memories)
     }
     private var review: String? {
         if isMock {
             return "Warm even on the cold tracks. The middle stretch from 余韻 to Kites in July is the reason I keep coming back; it sounds like the walk home after the last train."
         }
-        let text = memories.album(provider: provider, albumId: album.id.rawId)?.review?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return text?.isEmpty == false ? text : nil
+        return AlbumLinkMerge.review(album, linked: linked, memories: memories)?.text
     }
     /// When the review was written (Android reviewAt: "Today", "Oct 5"…).
     private var reviewAt: String? {
         if isMock { return "Yesterday" }
-        guard let at = memories.album(provider: provider, albumId: album.id.rawId)?.reviewUpdatedAt else { return nil }
+        guard let at = AlbumLinkMerge.review(album, linked: linked, memories: memories)?.at else { return nil }
         return HomeHistory.relativeDay(at, now: Int64(Date().timeIntervalSince1970 * 1000))
     }
     /// The album's notes (Android album_notes, synced as `album_note`), oldest first; the mock's hand-set one.
@@ -122,7 +128,7 @@ struct AlbumScrapbookView: View {
                               content: String(localized: "Bought on a rainy Tuesday in Shimokitazawa."),
                               createdAt: 0, updatedAt: 0, albumName: album.title, artist: album.artist)]
         }
-        return AlbumNotesStore.shared.notes(provider: provider, albumId: album.id.rawId)
+        return AlbumLinkMerge.albumNotes(album, linked: linked)
     }
     /// Every album note as a sticky, leaning against the review and then each other (Android buildAlbumScrapbook).
     private var stickies: [ScrapSticky] {
@@ -140,7 +146,7 @@ struct AlbumScrapbookView: View {
             default: return nil
             }
         }
-        let list = NotesStore.shared.notes(provider: provider, trackId: t.id.rawId)
+        let list = AlbumLinkMerge.notes(t, linked: linked)
         return list.isEmpty ? nil : list.map {
             Note(time: $0.positionMs.map(NotesStore.formatPosition) ?? "", text: $0.content, positionMs: $0.positionMs,
                  id: $0.id)
@@ -156,9 +162,7 @@ struct AlbumScrapbookView: View {
         let demo = false
         #endif
         guard !isMock || demo else { return .none }
-        let store = SongAboutStore.shared
-        let k = store.filed(title: t.title, artist: t.artist ?? album.artist, album: album.title)
-        return ScrapAboutPieces.of(store.entries(SongAboutStore.key(title: k.title, artist: k.artist, album: k.album)))
+        return ScrapAboutPieces.of(AlbumLinkMerge.aboutEntries(t, album: album, linked: linked))
     }
 
     /// The listener's own papers (review, stickies, track notes; 51 2026-11-25): primaryContainer with its words
@@ -183,7 +187,7 @@ struct AlbumScrapbookView: View {
         return !isMock
     }
     private var aboutContent: AlbumAboutContent {
-        aboutShown ? AlbumAboutStore.shared.content(AlbumAboutStore.key(album)) : YoinAlbumAbout.shared.content(rows: [])
+        aboutShown ? AlbumLinkMerge.aboutContent(album, linked: linked) : YoinAlbumAbout.shared.content(rows: [])
     }
     /// The credits line's items: the service's label and dates first, then the AI's credits.
     private func creditItems(_ content: AlbumAboutContent) -> [AlbumCreditItem] {
@@ -201,7 +205,8 @@ struct AlbumScrapbookView: View {
         guard settled, !aboutEnsured, !isMock else { return }
         aboutEnsured = true
         let loader = AlbumAboutLoader.shared
-        guard loader.isAiReady, !AlbumAboutStore.shared.content(AlbumAboutStore.key(album)).generated else { return }
+        // A linked copy's About already shown stands in (Android: the merged page has one).
+        guard loader.isAiReady, !AlbumLinkMerge.aboutContent(album, linked: linked).generated else { return }
         let target = album
         Task { await loader.ensure(target) }
     }
@@ -289,7 +294,7 @@ struct AlbumScrapbookView: View {
     }
     private func starred(_ t: Track) -> Bool { isMock ? [2, 3].contains(t.number) : t.starred }
     /// The Bun's inputs from the local stores (AlbumBun: what page 1 reads too).
-    private var bun: AlbumBun { AlbumBun.of(album, memories: memories) }
+    private var bun: AlbumBun { AlbumBun.of(album, memories: memories, linked: linked) }
     /// The track's score: this device's (or a synced) rating; Android never shows the server's here.
     private func score(_ t: Track, in scores: [Double?]) -> Double? {
         guard let i = album.tracks.firstIndex(where: { $0.id == t.id }), scores.indices.contains(i) else { return nil }
@@ -314,6 +319,16 @@ struct AlbumScrapbookView: View {
             VStack(alignment: .leading, spacing: Tokens.detail.SCRAPBOOK_PIECE_GAP.cg) {
                 opening(bun: currentBun, credits: credits)
                     .id(Self.openingID)
+                // Album links, right under the opening: the hint (at most one), or the linked page's quiet line.
+                if let linkHint, hintAnswered != linkHint.albumId {
+                    linkHintCard(linkHint)
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)),
+                                                removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top))))
+                }
+                if !linked.isEmpty {
+                    AlbumLinkedLine(names: linked.compactMap { $0.name.nonBlank }, scheme: s)
+                        .transition(.opacity)
+                }
                 // The album's About: after the opening, before the tracks (owner + Carbon 2026-11-25).
                 // A card the AI starts on while the page is open grows into the paper (the tickets under it move
                 // down); a first try that fails folds it away (the piece leaves the book). A cached one just shows.
@@ -337,6 +352,8 @@ struct AlbumScrapbookView: View {
             .padding(.top, 4)
             .padding(.bottom, 112)
             .animation(Yoin.spatial, value: piece)
+            .animation(Yoin.spatial, value: linkHint)
+            .animation(Yoin.spatial, value: linked.map(\.albumId))
             .frame(minHeight: paperMinHeight, alignment: .top)
             .background {
                 DotPaper(color: s.outlineVariant.opacity(colorScheme == .dark ? 0.35 : 0.45))
@@ -467,6 +484,32 @@ struct AlbumScrapbookView: View {
                   let t = album.tracks.first(where: { $0.id == focus.songId }) else { return }
             guard focus.openSheet else { return pointedOut = t.id }
             trackSheet = ScrapSheetOpen(track: t, editing: focus.edit)
+        }
+    }
+
+    // MARK: Album links
+
+    /// The hint, leaning half the paper's tilt (Android `tilt("linkhint") / 2`). An answer folds it away first
+    /// (spatial spring), then writes: 链接起来 links the two, 不是同一张 remembers the pair.
+    private func linkHintCard(_ hint: AlbumLinkHint) -> some View {
+        AlbumLinkHintCard(hint: hint, scheme: s,
+                          onLink: { answerHint(hint, link: true) },
+                          onDismiss: { answerHint(hint, link: false) })
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(layer(tilt("linkhint", Tilt.paper) / 2, depth: 0.35))
+    }
+
+    private func answerHint(_ hint: AlbumLinkHint, link: Bool) {
+        guard hintAnswered != hint.albumId, !isMock else { return }
+        withAnimation(Yoin.spatial) { hintAnswered = hint.albumId }
+        let target = album
+        Task {
+            try? await Task.sleep(for: .milliseconds(360))
+            if link {
+                AlbumLinkCenter.shared.link(target, to: hint.albumId)
+            } else {
+                AlbumLinkCenter.shared.dismissHint(target, otherId: hint.albumId)
+            }
         }
     }
 
