@@ -54,11 +54,7 @@ import com.gpo.yoin.data.model.LyricCreditRole
 import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.ui.component.AboutPlaceholderLines
 import com.gpo.yoin.ui.component.AboutReveal
-import com.gpo.yoin.ui.component.AboutWorkingMark
 import com.gpo.yoin.ui.component.ProvideAboutShimmer
-import com.gpo.yoin.symbols.YoinSymbols
-import androidx.compose.material3.Icon
-import androidx.compose.foundation.layout.size
 import androidx.compose.ui.platform.LocalResources
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -529,8 +525,8 @@ internal fun CollapsedAboutList(
 /**
  * Whether About already has something to show before Gemini answers: the
  * lyrics' credits or the server's facts. While Gemini loads over such a
- * page, the wait shows as a small indicator in the tab row (between About
- * and Note) instead of replacing or trailing the content (owner 2026-11-16).
+ * page those rows stay real and only the paragraph shimmers
+ * (AboutWritingPlaceholder; the tab row's indicator went with PR #390).
  */
 @androidx.compose.runtime.Composable
 internal fun rememberAboutHasSourceRows(credits: LyricCredits?, facts: SpineSourceFacts?): Boolean {
@@ -549,9 +545,10 @@ private val CollapsedAboutFade = 24.dp
 
 /**
  * The About page while the AI writes it: the page's own shape instead of a spinner in a void. What is
- * already known (the lyrics' credits, the server's facts) is the real receipt; with nothing known, a line
- * with the loading indicator's morph and "Searching for song info…", then the receipt as shimmering lines.
- * Under it a paragraph's worth of lines, where the review will be. In the generated text's tertiary.
+ * already known (the lyrics' credits, the server's facts) is the real receipt; with nothing known, the
+ * receipt as shimmering lines. Under it a paragraph's worth of lines, where the review will be. In the
+ * generated text's tertiary. Nothing else: every line sits where the final page puts it (owner 51, PR #390
+ * review: no "Searching for song info…" line above it, and no indicator in the tab row).
  */
 @Composable
 internal fun AboutWritingPlaceholder(
@@ -569,10 +566,6 @@ internal fun AboutWritingPlaceholder(
             if (knows) {
                 AboutReceipt(rows = sourceRows, credits = credits)
             } else {
-                AboutWritingStatus(
-                    text = stringResource(R.string.np_about_searching),
-                    modifier = Modifier.padding(start = 4.dp, end = 4.dp, bottom = 12.dp),
-                )
                 Surface(
                     shape = RoundedCornerShape(16.dp),
                     color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -602,10 +595,6 @@ private fun CollapsedWritingPlaceholder(rows: List<ReceiptRow>) {
                     ReceiptLine(label = row.label, value = row.value)
                 }
             } else {
-                AboutWritingStatus(
-                    text = stringResource(R.string.cmp_song_info_searching),
-                    modifier = Modifier.padding(bottom = 4.dp),
-                )
                 repeat(CollapsedWritingLines) { i ->
                     if (i > 0) DashedRule()
                     ReceiptLinePlaceholder(i)
@@ -613,27 +602,6 @@ private fun CollapsedWritingPlaceholder(rows: List<ReceiptRow>) {
             }
             ParagraphPlaceholder(lines = 3, modifier = Modifier.padding(top = 12.dp))
         }
-    }
-}
-
-/** The loading indicator's morph (the Ask bar's mark) and "Searching for song info…". */
-@Composable
-private fun AboutWritingStatus(text: String, modifier: Modifier = Modifier) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
-        AboutWorkingMark(working = true, color = MaterialTheme.colorScheme.tertiary, size = 18.dp) {
-            Icon(
-                imageVector = YoinSymbols.Sparkle,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.tertiary,
-                modifier = Modifier.size(16.dp),
-            )
-        }
-        Spacer(modifier = Modifier.width(10.dp))
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
