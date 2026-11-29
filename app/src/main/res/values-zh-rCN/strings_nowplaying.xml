@@ -83,6 +83,8 @@
     <string name="np_about_manage">在剪贴簿里管理</string>
     <string name="np_about_regenerated">已重新生成</string>
     <string name="np_about_undo">撤销</string>
+    <string name="np_rating_cleared">已清除评分</string>
+    <string name="np_cd_rating_clear_drop">松手即清除评分</string>
 
 
     <string name="np_lyrics_search_placeholder">歌曲或艺术家</string>

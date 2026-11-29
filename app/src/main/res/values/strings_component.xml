@@ -105,6 +105,9 @@
 
     <string name="cmp_rating_state_unrated">Not rated</string>
 
+    <!-- The rating bar's accessibility action: back to "not rated" (empty bar), never 0.0. -->
+    <string name="cmp_rating_clear">Clear rating</string>
+
     <string name="cmp_bar_label_home">Home</string>
     <string name="cmp_bar_cd_home">Home</string>
     <string name="cmp_bar_label_library">Library</string>

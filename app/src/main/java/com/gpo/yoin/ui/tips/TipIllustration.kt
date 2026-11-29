@@ -59,6 +59,7 @@ internal fun TipIllustration(
         contentAlignment = Alignment.Center,
     ) {
         when (tip) {
+            HomeBubbleTip.ClearRating -> RatingClearDemo(playing)
             HomeBubbleTip.AppleMusicSongNames -> AppleMusicSongNamesDemo(playing)
             HomeBubbleTip.NoteMentions -> NoteMentionsDemo(playing)
             HomeBubbleTip.AlbumStickies -> AlbumStickiesDemo(playing)
