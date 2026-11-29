@@ -4160,7 +4160,12 @@ extension NowPlayingView {
                         .offset(x: -(pagerPosition - CGFloat(shownTab)) * pagerStride)
                         .padding(.horizontal, Self.widePageInset)
                         .frame(height: accessory, alignment: .bottomLeading)
-                        .modifier(FocusRetreat(away: inFocus, lift: !reduceMotion))
+                        // A fade, not the dots: the slot is all Liquid Glass (lyric keys, Ask Gemini, the write bar),
+                        // which a shader can't draw. Under DotDissolve's `colorEffect` (there even at rest) the glass
+                        // was drawn outside the effect's layer, so the opacity and transitions inside it never reached
+                        // it: idle keys stayed over the last lyric line, and switching to About left them beside Ask
+                        // Gemini.
+                        .modifier(FocusRetreat(away: inFocus, lift: !reduceMotion, dots: false))
                         .overlay(alignment: .bottom) {
                             // Faded tools: the first tap where they stood only brings them back.
                             if LyricToolsIdleRules.wakeGuardUp(hidden: lyricToolsHidden) && !inFocus {
