@@ -107,6 +107,9 @@ internal fun AlbumDto.toAlbumInfo(): AlbumInfo = AlbumInfo(
     releaseDate = releaseDate?.toIso() ?: originalReleaseDate?.toIso() ?: isoDate(year, null, null),
     originalReleaseDate = originalReleaseDate?.toIso(),
     contentRating = ContentRating.fromOpenSubsonic(explicitStatus),
+    // Android SubsonicMappers.toAlbum: every credited album artist with its page, in the server's order.
+    artists = artists.filter { it.name.isNotBlank() }
+        .map { SongArtist(it.name.trim(), it.id?.takeIf(String::isNotEmpty)) },
 )
 
 private fun ItemDateDto.toIso(): String? = isoDate(year, month, day)

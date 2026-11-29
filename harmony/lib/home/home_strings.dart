@@ -46,7 +46,7 @@ class HomeStrings {
   String get sectionRediscover => _zh ? '重温' : 'Rediscover'; // home_section_rediscover
   String get sectionOtherProfiles => _zh ? '在你的其他资料里' : 'On Your Other Accounts'; // home_section_other_profiles
   String get sectionLyricHighlight => _zh ? '歌词卡片' : 'Lyric Cards'; // home_section_lyric_highlight
-  String get sectionMemoryGrid => _zh ? '全部回忆' : 'All Memories'; // home_section_memory_grid
+  String get sectionMemoryGrid => _zh ? '全部 Memories' : 'All Memories'; // home_section_memory_grid
   String get sectionMadeForYou => _zh ? '为你推荐' : 'Made For You'; // home_section_made_for_you
 
   String sectionTitle(HomeSection section) => switch (section) {
@@ -88,7 +88,7 @@ class HomeStrings {
         HomeSection.otherProfiles => _zh ? '其他账号最近没有播放' : 'Nothing played on your other accounts lately',
         // Carbon 2026-11-17: no Gemini Nano picks a line here (Android: home_placeholder_lyric_highlight).
         HomeSection.lyricHighlight => _zh ? '在歌词里选句分享或保存，这里就会有第一张' : 'Share or save lines in Lyrics to add the first card',
-        HomeSection.memoryGrid => _zh ? '还没有回忆' : 'No memories yet',
+        HomeSection.memoryGrid => _zh ? '暂无 Memories' : 'No memories yet',
         HomeSection.madeForYou => _zh ? '为你做的歌单会出现在这里' : 'Playlists made for you show here',
       };
 

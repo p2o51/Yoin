@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -54,7 +55,7 @@ import com.gpo.yoin.ui.theme.YoinShapeTokens
  * ([lyricOneLine], the short-window gate). A height rule alone — the enlarged column of a tablet in portrait
  * keeps the big tab row like any tall phone (owner 2026-11-27).
  */
-internal fun nowPlayingTabsInTopBar(lyricOneLine: Boolean): Boolean = lyricOneLine
+internal fun nowPlayingTabsInTopBar(lyricOneLine: Boolean): Boolean = NowPlayingChrome.tabsInTopBar(lyricOneLine)
 
 /** The share sheet's tab for a Now Playing page. */
 internal fun NowPlayingDetailPage.shareTab(): ShareTab = when (this) {

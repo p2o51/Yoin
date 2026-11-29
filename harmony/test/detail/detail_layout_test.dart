@@ -61,6 +61,23 @@ void main() {
     });
   });
 
+  group('albumHeroSlot', () {
+    // Owner 2026-11-27: the cover 4 under the header, so the page dots clear it by ≈16 as the meta line
+    // clears them (Android AlbumSpectrumTest).
+    test('should_giveTheCompactHeroSlotFourAboveAndTwentyEightBelow', () {
+      expect(albumHeroSlot(300), 4 + 300 + 28);
+    });
+
+    test('should_keepTheButterflyBandCentredOnTheCover_when_theCoverMovesUp', () {
+      const cover = Rect.fromLTWH(56, 4, 300, 300);
+      final band = albumHeroBand(cover, 412);
+      expect(band.height, 300 + 56);
+      expect(band.top, cover.top - 28);
+      expect(band.center.dy, cover.center.dy);
+      expect(band.width, 412);
+    });
+  });
+
   group('albumHeroFitsPortrait', () {
     test('should_fit_when_390x844', () {
       expect(albumHeroFitsPortrait(390, 844), isTrue);

@@ -190,6 +190,59 @@ void main() {
     expect(titleOpacity(tester), lessThan(0.01));
   });
 
+  // The header's greeting as Home lays it: at the row's end, in MemoryBubbleGreeting.
+  const greeted = SizedBox(
+    height: 90,
+    width: double.infinity,
+    child: Align(
+      alignment: Alignment.bottomRight,
+      child: Padding(
+        padding: EdgeInsets.only(right: 58),
+        child: MemoryBubbleGreeting(child: Text('Good evening')),
+      ),
+    ),
+  );
+  double greetingOpacity(WidgetTester tester) => tester
+      .widget<Opacity>(find.ancestor(of: find.text('Good evening'), matching: find.byType(Opacity)).first)
+      .opacity;
+
+  testWidgets('should_letTheGreetingGiveWay_when_theBubbleSpeaksOverItOnAPhone', (tester) async {
+    tester.view.physicalSize = const Size(400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pump(tester, memoryPill, header: greeted);
+    expect(greetingOpacity(tester), 1);
+    await _frames(tester, const Duration(milliseconds: 5500));
+    expect(find.text('Pang'), findsOneWidget);
+    expect(greetingOpacity(tester), lessThan(0.01));
+  });
+
+  testWidgets('should_keepTheGreeting_when_theBubbleLandsClearOfItOnAWideWindow', (tester) async {
+    tester.view.physicalSize = const Size(1400, 800);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    await _pump(tester, memoryPill, header: greeted);
+    await _frames(tester, const Duration(milliseconds: 5500));
+    expect(find.text('Pang'), findsOneWidget);
+    expect(greetingOpacity(tester), 1);
+  });
+
+  test('should_fadeTheGreetingWithTheTitle_when_theBubbleUnrollsAndFliesAway', () {
+    expect(memoryBubbleGreetingAway(unroll: 0, flyAway: 0), 0);
+    expect(memoryBubbleGreetingAway(unroll: 0.45, flyAway: 0), 1);
+    expect(memoryBubbleGreetingAway(unroll: 1.1, flyAway: 0), 1);
+    expect(memoryBubbleGreetingAway(unroll: 0.225, flyAway: 0), closeTo(0.5, 1e-9));
+    expect(memoryBubbleGreetingAway(unroll: 1, flyAway: 0.5), closeTo(0.5, 1e-9));
+    expect(memoryBubbleGreetingAway(unroll: 1, flyAway: 1), 0);
+  });
+
+  test('should_coverTheGreeting_when_theBodyReachesIntoIt', () {
+    expect(memoryBubbleGreetingCover(bodyRight: 200, greetingStart: 240), 0);
+    expect(memoryBubbleGreetingCover(bodyRight: 252, greetingStart: 240), closeTo(0.5, 1e-9));
+    expect(memoryBubbleGreetingCover(bodyRight: 300, greetingStart: 240), 1);
+    expect(memoryBubbleGreetingCover(bodyRight: 0, greetingStart: null), 1);
+  });
+
   testWidgets('should_labelWhatItShows_when_aMemoryHandsOverToTheNextLine', (tester) async {
     final harbor = AlbumMemoryCandidate(
       profileId: 'p1',

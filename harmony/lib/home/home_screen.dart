@@ -1225,7 +1225,8 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                     ),
                   ),
                 )
-              : body,
+              // The pinched list on its way in or out: the block's cards sink and fade under its strip.
+              : HomeFeedFold(engine: _drag, section: section, child: body),
         ),
       ),
     );

@@ -622,6 +622,7 @@ final class _AppleMusicLibrary
         releaseDate: mapped.releaseDate,
         recordLabels: mapped.recordLabels,
         contentRating: mapped.contentRating,
+        artistCredits: mapped.artistCredits,
       ),
       tracks,
     );

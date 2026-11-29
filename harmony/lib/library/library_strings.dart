@@ -101,7 +101,7 @@ class LibraryStrings {
   String searchFolded(int count, String provider) =>
       zh ? '$provider 另有 $count 条不太相关' : '$count less relevant from $provider';
   String get searchYourNote => zh ? '你的笔记' : 'Your note'; // library_search_your_note
-  String get searchYourMemory => zh ? '你的回忆' : 'Your memory'; // library_search_your_memory
+  String get searchYourMemory => zh ? '你的 Memory' : 'Your memory'; // library_search_your_memory
   String get searchNoMemories => zh ? '没有碰到你写过的东西。' : "Nothing you've written matches."; // library_search_no_memories
   String get emptySearch => zh ? '未找到结果' : 'No results found'; // library_empty_search
   String get searchRetry => zh ? '重试' : 'Retry'; // library_search_retry

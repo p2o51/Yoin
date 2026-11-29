@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
@@ -109,7 +110,7 @@ internal data class NowPlayingSingUi(
 internal val LocalNowPlayingSing = staticCompositionLocalOf<NowPlayingSingUi?> { null }
 
 /** The open Sing capsule's width beside lyric keys of [iconSize]. */
-internal fun singCapsuleWidth(iconSize: Dp): Dp = if (iconSize >= 50.dp) 124.dp else 108.dp
+internal fun singCapsuleWidth(iconSize: Dp): Dp = NowPlayingChrome.singCapsuleWidth(iconSize.value).dp
 
 /**
  * Yoin 1.5dp rounded-cap stroke microphone icons matching `yoin.mic` proportions on iOS and

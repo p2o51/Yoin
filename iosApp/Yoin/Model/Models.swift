@@ -80,6 +80,9 @@ struct Track: Identifiable, Hashable, Sendable {
     /// Explicit or clean as the service marks the song; nil = unknown (Android Track.contentRating; the readers
     /// are :shared's `YoinReleaseMarks`). Only Explicit shows: the "E" after the title.
     var contentRating: ExplicitRating? = nil
+    /// The song's own (first) artist's raw id, where the service names it; nil otherwise. The album header's
+    /// artist link falls back on the id the album's songs agree on (AlbumArtistLinks).
+    var artistId: String? = nil
 
     /// The service marks the song explicit: it wears the "E" badge after its title.
     var isExplicit: Bool { contentRating == .explicit }
@@ -172,6 +175,11 @@ struct Album: Identifiable, Hashable, Sendable {
     /// Explicit or clean as the service marks the release (Apple Music's own rating, OpenSubsonic
     /// `explicitStatus`; on Spotify derived from the tracks already in hand); nil = unknown.
     var contentRating: ExplicitRating? = nil
+    /// Every artist the service credits the release to, each with the page it opens when the service names one
+    /// (Spotify album `artists`, Apple Music's `artists` relationship, OpenSubsonic `artists`), in the service's
+    /// order; [artist] / [artistId] are the first. Empty where the service names only [artist] (Android
+    /// Album.artistCredits). The header's artist link offers each (AlbumArtistLinks).
+    var artistCredits: [ArtistCredit] = []
 
     /// The service marks the release explicit: it wears the "E" badge after its name.
     var isExplicit: Bool { contentRating == .explicit }
