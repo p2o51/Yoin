@@ -158,6 +158,19 @@ data class LyricsCacheRow(
     val cachedAt: Long,
 )
 
+/**
+ * `album_links` (album links, 2026-11-29): one pair of album ids in one account's provider, [albumIdA] before
+ * [albumIdB], in [state] (`linked` / `removed` / `dismissed`, kept as the text it was written or received as, so a
+ * newer client's state is never rewritten). Never deleted.
+ */
+data class AlbumLinkRow(
+    val provider: String,
+    val albumIdA: String,
+    val albumIdB: String,
+    val state: String,
+    val updatedAt: Long,
+)
+
 /** `home_layout`: one account's Home layout document, kept as the exact text it was written or received as. */
 data class HomeLayoutRow(
     val sectionsJson: String,
@@ -289,6 +302,14 @@ interface SyncDomain {
 
     /** Back to the default layout. */
     fun deleteHomeLayout(profileId: String): Boolean
+
+    /** [profileId]'s album link pairs, every state (Android `albumLinksForProfile`). */
+    fun albumLinks(profileId: String): List<AlbumLinkRow> = emptyList()
+
+    fun albumLink(profileId: String, provider: String, albumIdA: String, albumIdB: String): AlbumLinkRow? = null
+
+    /** Adds or replaces [profileId]'s pair with [row]'s state and time, as given. */
+    fun putAlbumLink(profileId: String, row: AlbumLinkRow): Boolean = false
 
     /** Every playlist backup on this device (global, not per account; [PlaylistBackupRow]). */
     fun playlistBackups(): List<PlaylistBackupRow>

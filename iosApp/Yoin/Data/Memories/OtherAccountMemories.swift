@@ -18,6 +18,8 @@ struct MemoryAccountRows: Hashable, Sendable {
     var albums: [AlbumMemoryStore.AlbumRecord] = []
     var titles: [AlbumMemoryStore.TitleRecord] = []
     var copies: [AlbumMemoryStore.MemoryCopy] = []
+    /// Its album links (one memory per linked group).
+    var links: [AlbumLinkRecord] = []
 }
 
 /// Another account's rows as the deck reads them. Pure (OtherAccountMemoriesTests).
@@ -28,7 +30,7 @@ enum OtherAccountDeck {
     /// [account]'s rows out of every account's.
     static func rows(of account: LedgerAccount, plays: [PlayEvent], notes: [SongNote], ratings: [LocalRatings.Row],
                      albums: [AlbumMemoryStore.AlbumRecord], titles: [AlbumMemoryStore.TitleRecord],
-                     copies: [AlbumMemoryStore.MemoryCopy]) -> MemoryAccountRows {
+                     copies: [AlbumMemoryStore.MemoryCopy], links: [AlbumLinkRecord] = []) -> MemoryAccountRows {
         let history = MemoryLedgerSource.historyScope(account)
         func its(_ provider: String, _ scope: String?) -> Bool { provider == account.provider && scope == account.scope }
         return MemoryAccountRows(
@@ -37,7 +39,8 @@ enum OtherAccountDeck {
             ratings: ratings.filter { its($0.provider, $0.scope) },
             albums: albums.filter { its($0.provider, $0.scope) },
             titles: titles.filter { its($0.provider, $0.scope) },
-            copies: copies.filter { its($0.provider, $0.scope) && $0.entityType == "album" })
+            copies: copies.filter { its($0.provider, $0.scope) && $0.entityType == "album" },
+            links: links.filter { its($0.provider, $0.scope) })
     }
 
     /// The albums with something written on them that the rows can name (an album rating or review; a
@@ -66,6 +69,10 @@ enum OtherAccountDeck {
             if let at = r.updatedAt { ratedAt[r.songId] = at }
         }
         let albumRows = Dictionary(rows.albums.map { ($0.albumId, $0) }, uniquingKeysWith: { $1 })
+        var linkGroups: [String: String] = [:]
+        for (album, canonical) in YoinAlbumLinks.shared.canonicalMap(edges: rows.links.compactMap(\.edge)) {
+            linkGroups[album.albumId] = canonical.albumId
+        }
         let history = HomeHistory.Inputs(
             now: now, plays: rows.plays, notes: rows.notes, details: details, known: [:],
             localRating: { rated[$0] },
@@ -74,7 +81,8 @@ enum OtherAccountDeck {
             ratedAlbumIds: rows.albums.filter { $0.rating > 0 || isWritten($0.review) }.map(\.albumId),
             ratingWrittenAt: { ratedAt[$0] },
             albumWrittenAt: { albumRows[$0].map { max($0.updatedAt, $0.reviewUpdatedAt ?? 0) } },
-            albumReviewed: { isWritten(albumRows[$0]?.review) })
+            albumReviewed: { isWritten(albumRows[$0]?.review) },
+            linkGroup: { linkGroups[$0] })
         let memories = HomeHistory.memories(history).filter(\.isMemoryEligible).prefix(MemoryDeck.otherAccountLimit)
 
         var songAlbum: [String: String] = [:]
@@ -155,7 +163,8 @@ final class OtherAccountMemories {
             guard let ledger = MemoryLedgerSource.account(of: p) else { continue }
             let rows = OtherAccountDeck.rows(of: ledger, plays: history.plays, notes: NotesStore.shared.everyAccount,
                                              ratings: LocalRatings.shared.everyAccount, albums: memoryStore.everyAlbum,
-                                             titles: memoryStore.everyTitle, copies: memoryStore.everyMemory)
+                                             titles: memoryStore.everyTitle, copies: memoryStore.everyMemory,
+                                             links: AlbumLinkStore.shared.everyAccount)
             let ids = OtherAccountDeck.writtenAlbumIds(rows)
             guard !ids.isEmpty else { continue }
             let mapping = coverMapping(p, profiles)

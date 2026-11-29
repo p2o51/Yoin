@@ -41,8 +41,9 @@ object SyncKinds {
 
     /**
      * `album_links` (album links, 2026-11-29): which album ids the listener linked as one release, one record per
-     * pair, never deleted (an unlink or a "not the same" is the pair's state). Android publishes and applies it
-     * (codec: :shared `com.gpo.yoin.shared.albumlink.AlbumLinkSync`); other engines carry the records opaquely.
+     * pair, never deleted (an unlink or a "not the same" is the pair's state). Android (its own adapter) and iOS
+     * (shared [com.gpo.yoin.shared.sync.adapters.AlbumLinkSyncAdapter], 2026-11-30) publish and apply it (codec:
+     * :shared `com.gpo.yoin.shared.albumlink.AlbumLinkSync`); other engines carry the records opaquely.
      */
     const val ALBUM_LINK = "album_link"
 }
