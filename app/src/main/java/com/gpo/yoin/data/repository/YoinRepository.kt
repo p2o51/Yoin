@@ -787,6 +787,8 @@ class YoinRepository(
         return requireSource().library().getAlbumList(type, size, offset)
     }
 
+    suspend fun getTrack(id: MediaId): Track? = activeSource.value?.library()?.getTrack(id)
+
     suspend fun getAlbum(id: MediaId): Album? = loadCachedDetail(
         kind = "album",
         mem = albumDetailCache,
@@ -1750,7 +1752,8 @@ class YoinRepository(
 
     /**
      * Takes [trackId] back to "not rated" (null, never 0.0, which is a score).
-     * Only the album scrapbook's track sheet offers this. The row is kept with
+     * The album scrapbook's track sheet and Now Playing's clear button (the bar
+     * dragged onto it, or TalkBack's "Clear rating") offer this. The row is kept with
      * no score rather than deleted: track ratings don't sync deletes, so a
      * deleted row would come back from the cloud copy. The provider gets 0
      * (Subsonic: remove the rating), as it does for a 0.0.

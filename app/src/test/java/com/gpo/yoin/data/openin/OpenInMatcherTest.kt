@@ -5,8 +5,10 @@ import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -106,5 +108,51 @@ class OpenInMatcherTest {
 
         assertEquals(weeknd, ranking.items.first())
         assertTrue(ranking.exact)
+    }
+
+    @Test
+    fun should_omitCurator_when_buildingPlaylistSearchKeyword() {
+        val metadata = MusicLinkMetadata(
+            kind = YoinMusicLinkKind.Playlist,
+            title = "Late Night Drives",
+            artist = "Apple Music Pop",
+        )
+
+        assertEquals("Late Night Drives", OpenInMatcher.searchKeyword(metadata))
+    }
+
+    @Test
+    fun should_stripTrackDecorations_when_buildingTrackSearchKeyword() {
+        val metadata = MusicLinkMetadata(
+            kind = YoinMusicLinkKind.Track,
+            title = "Blinding Lights (Deluxe)",
+            artist = "The Weeknd feat. Chromeo",
+        )
+
+        assertEquals("Blinding Lights The Weeknd", OpenInMatcher.searchKeyword(metadata))
+    }
+
+    @Test
+    fun should_includeTitleAndArtist_when_buildingAlbumSearchKeyword() {
+        val metadata = MusicLinkMetadata(
+            kind = YoinMusicLinkKind.Album,
+            title = "After Hours",
+            artist = "The Weeknd",
+        )
+
+        assertEquals("After Hours The Weeknd", OpenInMatcher.searchKeyword(metadata))
+    }
+
+    @Test
+    fun should_extractAppleMusicSlug_when_metadataIsMissing() {
+        val albumWithSlug = YoinMusicLinkParser.parse("https://music.apple.com/us/album/after-hours/1499378108")!!
+        val encodedSlug = YoinMusicLinkParser.parse("https://music.apple.com/jp/song/%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B/1489999999")!!
+        val noSlug = YoinMusicLinkParser.parse("https://music.apple.com/us/album/1499378108")!!
+        val spotify = YoinMusicLinkParser.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")!!
+
+        assertEquals("after hours", OpenInMatcher.offlineKeywordFromLink(albumWithSlug))
+        assertEquals("夜に駆ける", OpenInMatcher.offlineKeywordFromLink(encodedSlug))
+        assertNull(OpenInMatcher.offlineKeywordFromLink(noSlug))
+        assertNull(OpenInMatcher.offlineKeywordFromLink(spotify))
     }
 }

@@ -4,6 +4,14 @@ package com.gpo.yoin.ui.nowplaying
 
 import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.animation.animateColorAsState
+import com.gpo.yoin.ui.component.columnBarTrack
+import com.gpo.yoin.ui.component.ColumnBarLabel
+import com.gpo.yoin.ui.component.ColumnBarFill
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -628,12 +636,16 @@ internal fun SingLyricsCapsuleKey(
 }
 
 /**
- * In-place morph for [NowPlayingRatingBar] when Sing is active and the Lyrics action bar capsule is not
- * visible (Phone Compact, or Tablet Dual-Pane switched away from Lyrics). Supports both [Orientation.Vertical]
- * (rating column) and [Orientation.Horizontal] (stacked landscape bar).
+ * The rating bar's Sing form: in the rating column while Sing is on and the Lyrics action bar's
+ * capsule is not visible (Phone Compact, or two columns switched away from Lyrics). Supports both
+ * [Orientation.Vertical] (rating column) and [Orientation.Horizontal].
  *
- * Fill is a flat-edged rectangle clipped by the outer [YoinShapeTokens.Full] capsule so pulling down to 0%
- * disappears cleanly with zero bowl/circle distortion. Zero percentage text.
+ * It is the rating bar's own form (owner 2026-11-28: 「这两个东西应该是长得一模一样的」): the same
+ * column bar ([columnBarTrack], [ColumnBarFill], [ColumnBarLabel] in RatingSlider.kt) — the same
+ * 48dp track in the same slot, the same capsule fill from the bottom, and the microphone in the slot
+ * where the rating prints its number, split two-tone along the fill's edge the same way. Before, the
+ * fill was a flat-edged block (a bowl at the bottom, not the rating's capsule) and the microphone
+ * sat at the bottom inside the fill. Only Sing's own 12 % detent notch is added. Zero percentage text.
  */
 @Composable
 internal fun SingVocalSlider(
@@ -641,8 +653,8 @@ internal fun SingVocalSlider(
     onLevelChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     orientation: Orientation = Orientation.Vertical,
-    /** Continuous 0..1 spatial-spring morph progress from RatingBar (0) to SingVocalSlider (1). */
-    morphProgress: Float = 1f,
+    /** Continuous 0..1 spatial-spring morph progress from RatingBar (0) to SingVocalSlider (1), read in draw. */
+    morphProgress: () -> Float = { 1f },
     /** RatingBar's current 0..1 fill fraction so the fill glides continuously on morph. */
     fromRatingFraction: Float = 0f,
     /** Optional frozen position used during exit morph so resetting 100% → 12% never flashes a fill. */
@@ -668,28 +680,35 @@ internal fun SingVocalSlider(
     )
 
     val targetFraction = (overridePosition ?: level.position).coerceIn(0f, 1f)
-    val animatedFraction by animateFloatAsState(
+    // States read in draw: the springs move the fill, notch and glyph without recomposing.
+    val animatedFraction = animateFloatAsState(
         targetValue = targetFraction,
         animationSpec = YoinMotion.spatialSpring(),
         label = "singVocalSliderFill",
     )
-    val vocalFraction = if (dragging || overridePosition != null) targetFraction else animatedFraction
-    val morph = morphProgress.coerceIn(0f, 1f)
-    val shownFraction = (fromRatingFraction + (vocalFraction - fromRatingFraction) * morph).coerceIn(0f, 1f)
+    val latestTarget by rememberUpdatedState(targetFraction)
+    val latestFrom by rememberUpdatedState(fromRatingFraction)
+    val follow by rememberUpdatedState(dragging || overridePosition != null)
+    val latestMorph by rememberUpdatedState(morphProgress)
+    val shownFraction: () -> Float = {
+        val vocal = if (follow) latestTarget else animatedFraction.value
+        val m = latestMorph().coerceIn(0f, 1f)
+        (latestFrom + (vocal - latestFrom) * m).coerceIn(0f, 1f)
+    }
     val detentFraction = SingGainCurve.DEFAULT_POSITION
     val vocalLabel = stringResource(R.string.np_cd_sing_vocal_volume)
+    val onFill = MaterialTheme.colorScheme.onPrimary
+    val onTrack = MaterialTheme.colorScheme.onSurfaceVariant
 
     Box(
         modifier = modifier
-            .then(if (isVertical) Modifier.width(48.dp) else Modifier.fillMaxWidth().height(48.dp))
             .offset {
                 // Pulled past 100%: the slider leans the way the finger goes (up, or right).
                 val px = (animatedOverpull * 6.dp.toPx()).roundToInt()
                 if (isVertical) IntOffset(0, -px) else IntOffset(px, 0)
             }
             .systemGestureExclusion()
-            .clip(YoinShapeTokens.Full)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .columnBarTrack(isVertical, MaterialTheme.colorScheme.surfaceVariant)
             .onSizeChanged {
                 trackDimensionPx = (if (isVertical) it.height else it.width).coerceAtLeast(1)
             }
@@ -750,105 +769,80 @@ internal fun SingVocalSlider(
             },
         contentAlignment = if (isVertical) Alignment.BottomCenter else Alignment.CenterStart,
     ) {
-        // Plain flat-edged rectangle clipped by the outer capsule — zero circle/bowl distortion near 0%.
-        Box(
-            modifier = (
-                if (isVertical) {
-                    Modifier.fillMaxWidth().fillMaxHeight(shownFraction)
-                } else {
-                    Modifier.fillMaxHeight().fillMaxWidth(shownFraction)
-                }
-                )
-                .background(MaterialTheme.colorScheme.primary),
-        )
+        // The rating bar's capsule fill: from the rating's value to the vocal level as the morph runs.
+        ColumnBarFill(fraction = shownFraction, isVertical = isVertical, color = MaterialTheme.colorScheme.primary)
 
-        // Subtle 12% detent notch (glides in smoothly with morph)
-        val notchColor = if (shownFraction >= detentFraction) {
-            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.48f * morph)
-        } else {
-            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.34f * morph)
-        }
+        // Sing's own mark: the 12 % sweet-spot detent, a short line across the track.
         Box(
             modifier = Modifier
-                .align(if (isVertical) Alignment.BottomCenter else Alignment.CenterStart)
-                .offset {
-                    if (isVertical) {
-                        val minFromBottom = 36.dp.roundToPx()
-                        val yFromBottom = maxOf(minFromBottom, (trackDimensionPx * detentFraction).roundToInt())
-                        IntOffset(0, -yFromBottom)
+                .matchParentSize()
+                .clearAndSetSemantics {}
+                .drawBehind {
+                    val m = latestMorph().coerceIn(0f, 1f)
+                    if (m <= 0f) return@drawBehind
+                    val trackPx = if (isVertical) size.height else size.width
+                    val at = maxOf(SingDetentMinInset.toPx(), trackPx * detentFraction)
+                    val color = if (shownFraction() >= detentFraction) {
+                        onFill.copy(alpha = 0.48f * m)
                     } else {
-                        val minFromStart = 36.dp.roundToPx()
-                        val xFromStart = maxOf(minFromStart, (trackDimensionPx * detentFraction).roundToInt())
-                        IntOffset(xFromStart, 0)
+                        onTrack.copy(alpha = 0.34f * m)
                     }
-                }
-                .size(
-                    width = if (isVertical) 12.dp else 2.dp,
-                    height = if (isVertical) 2.dp else 12.dp,
-                )
-                .clip(CircleShape)
-                .background(notchColor),
+                    val long = 12.dp.toPx()
+                    val thin = 2.dp.toPx()
+                    val rtl = layoutDirection == LayoutDirection.Rtl
+                    val topLeft = if (isVertical) {
+                        Offset(size.width / 2f - long / 2f, size.height - at - thin / 2f)
+                    } else {
+                        Offset(if (rtl) size.width - at - thin / 2f else at - thin / 2f, size.height / 2f - long / 2f)
+                    }
+                    drawRoundRect(
+                        color = color,
+                        topLeft = topLeft,
+                        size = if (isVertical) Size(long, thin) else Size(thin, long),
+                        cornerRadius = CornerRadius(thin / 2f),
+                    )
+                },
         )
 
-        // Dual-tone mic icon clipped along the flat live fill edge, gliding in on morph
-        val iconAlign = if (isVertical) Alignment.BottomCenter else Alignment.CenterStart
-        val iconPadding = if (isVertical) Modifier.padding(bottom = 12.dp) else Modifier.padding(start = 14.dp)
-        val iconMorphModifier = Modifier.graphicsLayer {
-            alpha = morph
-            val s = 0.72f + 0.28f * morph
-            scaleX = s
-            scaleY = s
-            val slide = (1f - morph) * 12.dp.toPx()
-            if (isVertical) translationY = slide else translationX = -slide
-        }
-        Box(modifier = Modifier.fillMaxSize()) {
-            Icon(
-                imageVector = SingIcons.Mic,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier
-                    .align(iconAlign)
-                    .then(iconPadding)
-                    .then(iconMorphModifier)
-                    .size(20.dp),
-            )
+        // The microphone where the rating prints its number, two-tone along the fill's edge.
+        ColumnBarLabel(
+            fraction = shownFraction,
+            isVertical = isVertical,
+            trackContentColor = onTrack,
+            fillContentColor = onFill,
+        ) { color ->
             Box(
+                contentAlignment = Alignment.Center,
+                // The number's line box (titleLarge, 28dp; at least 36dp wide): the glyph's centre is the number's.
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clearAndSetSemantics {}
-                    .drawWithContent {
-                        if (shownFraction <= 0f) return@drawWithContent
-                        val left = if (!isVertical && layoutDirection == LayoutDirection.Rtl) {
-                            size.width * (1f - shownFraction)
-                        } else {
-                            0f
-                        }
-                        val right = if (!isVertical && layoutDirection != LayoutDirection.Rtl) {
-                            size.width * shownFraction
-                        } else {
-                            size.width
-                        }
-                        val top = if (isVertical) size.height * (1f - shownFraction) else 0f
-                        val bottom = size.height
-                        clipRect(left = left, top = top, right = right, bottom = bottom) {
-                            this@drawWithContent.drawContent()
-                        }
+                    .height(SingGlyphLine)
+                    .width(SingGlyphLine + 8.dp)
+                    .graphicsLayer {
+                        val m = latestMorph().coerceIn(0f, 1f)
+                        alpha = m
+                        val sc = 0.72f + 0.28f * m
+                        scaleX = sc
+                        scaleY = sc
+                        val slide = (1f - m) * 12.dp.toPx()
+                        if (isVertical) translationY = -slide else translationX = slide
                     },
             ) {
                 Icon(
                     imageVector = SingIcons.Mic,
                     contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier
-                        .align(iconAlign)
-                        .then(iconPadding)
-                        .then(iconMorphModifier)
-                        .size(20.dp),
+                    tint = color,
+                    modifier = Modifier.size(20.dp),
                 )
             }
         }
     }
 }
+
+/** The number's line height in the bar's label slot (titleLarge): the microphone centres on it. */
+private val SingGlyphLine = 28.dp
+
+/** The detent notch keeps clear of the bar's rounded end on a short bar. */
+private val SingDetentMinInset = 16.dp
 
 /**
  * In-place morph for [FavoriteButton] (`44.dp` circle) showing Yoin's 1.5dp stroke `MicOff` icon to exit Sing.
@@ -898,10 +892,9 @@ internal fun SingExitButton(
 }
 
 /**
- * Spatial-spring in-place morph between [NowPlayingRatingBar] and [SingVocalSlider].
- * The capsule track never blinks or pops: its colored fill physically glides along
- * [YoinMotion.spatialSpring] from [ratingFraction] to the live vocal level while the mic glyph
- * slides smoothly into place.
+ * Spatial-spring in-place morph between [NowPlayingRatingBar] and [SingVocalSlider] — one bar in two
+ * forms. The track never blinks or pops: the same capsule fill glides along [YoinMotion.spatialSpring]
+ * from [ratingFraction] to the live vocal level while the number gives its slot to the mic glyph.
  */
 @Composable
 internal fun SingAwareRatingBarSlot(
@@ -919,31 +912,34 @@ internal fun SingAwareRatingBarSlot(
     if (showSing && sing != null) {
         lastActivePosition = sing.vocalLevel.position
     }
-    val morph by animateFloatAsState(
+    val morph = animateFloatAsState(
         targetValue = if (active) 1f else 0f,
         animationSpec = YoinMotion.spatialSpring(),
         label = "singRatingMorphProgress",
     )
+    // Which layers are mounted changes twice a morph; the spring in between is read in draw.
+    val ratingMounted by remember { derivedStateOf { morph.value < 0.99f } }
+    val singMounted by remember { derivedStateOf { morph.value > 0.01f } }
     Box(modifier = modifier, contentAlignment = Alignment.Center) {
         // Keep the real RatingBar mounted and interactive when at rest (morph <= 0.01f).
-        if (morph < 0.99f) {
+        if (ratingMounted) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        alpha = (1f - morph * 1.4f).coerceIn(0f, 1f)
+                        alpha = (1f - morph.value * 1.4f).coerceIn(0f, 1f)
                     },
             ) {
                 ratingBar()
             }
         }
-        // Continuous morph overlay + active SingVocalSlider: glides fill smoothly from ratingFraction ↔ vocalLevel.
-        if (morph > 0.01f && sing != null) {
+        // The same bar in its Sing form: the fill glides from ratingFraction to the vocal level.
+        if (singMounted && sing != null) {
             SingVocalSlider(
                 level = sing.vocalLevel,
                 onLevelChange = sing.onSetVocalLevel,
                 orientation = orientation,
-                morphProgress = morph,
+                morphProgress = { morph.value },
                 fromRatingFraction = ratingFraction,
                 overridePosition = if (active) null else lastActivePosition,
                 onExit = if (active) sing.onExit else null,
