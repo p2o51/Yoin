@@ -57,7 +57,7 @@ final class WidgetSnapshotTests: XCTestCase {
     func test_should_roundTripLinks_when_tapped() {
         let links: [WidgetLink] = [.open(entity: .album, provider: "subsonic", id: "al 1/x"),
                                    .play(entity: .playlist, provider: "spotify", id: "37i9"),
-                                   .memory(provider: "subsonic", albumId: "al-2"), .app]
+                                   .memory(provider: "subsonic", albumId: "al-2"), .nowPlaying, .app]
         for l in links { XCTAssertEqual(WidgetLink(url: l.url), l) }
         XCTAssertNil(WidgetLink(url: URL(string: "yoin://auth/spotify/callback")!))
         XCTAssertNil(WidgetLink(url: URL(string: "yoin://widget/open?entity=album&provider=x")!))
@@ -103,5 +103,53 @@ final class WidgetSnapshotTests: XCTestCase {
         // The sign-in in the query doesn't change the file.
         let other = CoverRef(url: URL(string: "http://h:4533/rest/getCoverArt.view?id=al-1&size=300&t=other&s=x")!)
         XCTAssertEqual(WidgetPublisher.coverName(other), name)
+    }
+
+    // MARK: 11-23 redesign
+
+    func test_should_pickOneMemoryADay_andMoveOn_when_shuffled() {
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_000, offset: 0), 0)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_001, offset: 0), 1)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_000, offset: 1), 1)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_000, offset: -1), 3)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 0, day: 20_000, offset: 3), 0)
+        for i in 0..<5 {
+            let o = WidgetMemoryPick.offset(showing: i, count: 5, day: 20_003)
+            XCTAssertEqual(WidgetMemoryPick.index(count: 5, day: 20_003, offset: o), i)
+        }
+        // Local days: 1970-01-02 is day 1 wherever the clock is.
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let d = c.date(from: DateComponents(year: 1970, month: 1, day: 2, hour: 23))!
+        XCTAssertEqual(WidgetMemoryPick.day(d, calendar: c), 1)
+    }
+
+    func test_should_excerptWholeSentencesOnly() {
+        XCTAssertEqual(WidgetCopy.excerpt("吉他像一层雾。人声在雾里说话。第三句很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长很长。", maxChars: 20),
+                       "吉他像一层雾。人声在雾里说话。")
+        XCTAssertEqual(WidgetCopy.excerpt("It scored 8.5 overall. Second one.", maxChars: 40), "It scored 8.5 overall. Second one.")
+        XCTAssertEqual(WidgetCopy.excerpt("It scored 8.5 overall. Second one.", maxChars: 25), "It scored 8.5 overall.")
+        XCTAssertNil(WidgetCopy.excerpt("One sentence that runs far too long for the widget to hold", maxChars: 20))
+        XCTAssertNil(WidgetCopy.excerpt("   "))
+        XCTAssertEqual(WidgetCopy.excerpt("First line.\nSecond paragraph."), "First line.")
+    }
+
+    func test_should_leadWithTheResumePoint_elseTheNewestItem() {
+        var s = snapshot(play: [album])
+        XCTAssertEqual(s.resumeOrLatest?.id, "al-1")
+        XCTAssertNil(s.resumeOrLatest?.trackId)
+        XCTAssertEqual(s.recents.count, 0)
+        s.resume = .init(entity: .playlist, provider: "subsonic", id: "pl", title: "Mix", subtitle: "", cover: nil,
+                         spotify: false, trackId: "t9", trackTitle: "Song", positionSec: 42)
+        XCTAssertEqual(s.resumeOrLatest?.id, "pl")
+        XCTAssertEqual(s.recents.map(\.id), ["al-1"])
+        XCTAssertEqual(WidgetStore.decode(try! WidgetStore.encode(s)), s)
+    }
+
+    func test_should_readOldSnapshotsAsNothing_when_version1() {
+        // A v1 snapshot (before the redesign) has no resume point: the widget waits for the app's next write.
+        var s = snapshot(play: [album])
+        s.version = 1
+        XCTAssertNil(WidgetStore.decode(try! WidgetStore.encode(s)))
     }
 }

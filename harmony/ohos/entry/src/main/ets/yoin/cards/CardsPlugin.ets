@@ -11,7 +11,7 @@ import { common, Want } from '@kit.AbilityKit';
 import { hilog } from '@kit.PerformanceAnalysisKit';
 import { BusinessError, deviceInfo } from '@kit.BasicServicesKit';
 import { rpc } from '@kit.IPCKit';
-import { CardStore, MEMORY_FORM, MemoryPublishItem, PlayPublishItem } from './CardStore';
+import { CardStore, MEMORY_FORM, MemoryPublishItem, MemoryTone, PlayPublishHero, PlayPublishItem } from './CardStore';
 
 const CHANNEL = 'yoin/cards';
 const DOMAIN = 0x5901;
@@ -21,8 +21,9 @@ const TAG = 'YoinCards';
 export const YOIN_CARD_KEY = 'yoinCard';
 
 /**
- * The callee method the Play card's play key calls (postCardAction `call`): the system starts EntryAbility in the
- * background if it isn't running (onCreate, no window; FlutterAbility runs Dart there) and hands it the card's params.
+ * The callee method the Continue playing card's keys call (postCardAction `call`; `op` = resume | toggle | next):
+ * the system starts EntryAbility in the background if it isn't running (onCreate, no window; FlutterAbility runs
+ * Dart there) and hands it the card's params.
  */
 export const CARD_PLAY_METHOD = 'yoinCardPlay';
 
@@ -116,7 +117,9 @@ export class CardsHost {
   static deliverCall(data: rpc.MessageSequence): rpc.Parcelable {
     try {
       const params = JSON.parse(data.readString()) as Record<string, Object>;
-      CardsHost.deliver(CardsHost.actionOf('play', params['entity'], params['id']));
+      const op = params['op'];
+      const kind = op === 'toggle' ? 'toggle' : (op === 'next' ? 'next' : 'play');
+      CardsHost.deliver(CardsHost.actionOf(kind, params['entity'], params['id']));
     } catch (e) {
       hilog.warn(DOMAIN, TAG, 'card call unreadable: %{public}s', JSON.stringify(e));
     }
@@ -253,6 +256,17 @@ export default class YoinCardsPlugin implements FlutterPlugin, MethodCallHandler
     }
   }
 
+  private static bytes(v: Any): Uint8Array | null {
+    return v instanceof Uint8Array ? v as Uint8Array : null;
+  }
+
+  private static tone(v: Any): MemoryTone {
+    const m: Map<string, Any> | null = v instanceof Map ? v as Map<string, Any> : null;
+    const at = (k: string, d: string): string => m === null ? d : `${m.get(k) ?? d}`;
+    return { bg: at('bg', '#FFF4EAFF'), ink: at('ink', '#FF392B53'), sub: at('sub', '#AD392B53'),
+      chip: at('chip', '#FFEADDFF'), chipInk: at('chipInk', '#FF2A1F3D') };
+  }
+
   private publishMemory(call: MethodCall, result: MethodResult): void {
     const rawItems: Any = call.argument('items');
     if (!Array.isArray(rawItems)) {
@@ -262,14 +276,22 @@ export default class YoinCardsPlugin implements FlutterPlugin, MethodCallHandler
     const items: MemoryPublishItem[] = [];
     (rawItems as Array<Any>).forEach((raw: Any) => {
       const m: Map<string, Any> = raw as Map<string, Any>;
-      const cover: Any = m.get('cover');
       items.push({
         session: `${m.get('session') ?? ''}`,
         album: `${m.get('album') ?? ''}`,
         artist: `${m.get('artist') ?? ''}`,
         score: `${m.get('score') ?? ''}`,
         lastHeard: `${m.get('lastHeard') ?? ''}`,
-        cover: cover instanceof Uint8Array ? cover as Uint8Array : null,
+        title: `${m.get('title') ?? ''}`,
+        excerpt: `${m.get('excerpt') ?? ''}`,
+        spotify: m.get('spotify') === true,
+        light: YoinCardsPlugin.tone(m.get('light')),
+        dark: YoinCardsPlugin.tone(m.get('dark')),
+        cover: YoinCardsPlugin.bytes(m.get('cover')),
+        emblemLight: YoinCardsPlugin.bytes(m.get('emblemLight')),
+        emblemDark: YoinCardsPlugin.bytes(m.get('emblemDark')),
+        shuffleLight: YoinCardsPlugin.bytes(m.get('shuffleLight')),
+        shuffleDark: YoinCardsPlugin.bytes(m.get('shuffleDark')),
       });
     });
     try {
@@ -287,26 +309,47 @@ export default class YoinCardsPlugin implements FlutterPlugin, MethodCallHandler
 
   private publishPlay(call: MethodCall, result: MethodResult): void {
     const rawItems: Any = call.argument('items');
-    const glyphLight: Any = call.argument('glyphLight');
-    const glyphDark: Any = call.argument('glyphDark');
-    if (!Array.isArray(rawItems) || !(glyphLight instanceof Uint8Array) || !(glyphDark instanceof Uint8Array)) {
-      result.error('bad_args', 'publishPlay needs items and both glyphs', null);
+    const rawGlyphs: Any = call.argument('glyphs');
+    const rawHero: Any = call.argument('hero');
+    if (!Array.isArray(rawItems) || !(rawGlyphs instanceof Map)) {
+      result.error('bad_args', 'publishPlay needs items and glyphs', null);
       return;
     }
     const items: PlayPublishItem[] = [];
     (rawItems as Array<Any>).forEach((raw: Any) => {
       const m: Map<string, Any> = raw as Map<string, Any>;
-      const cover: Any = m.get('cover');
       items.push({
         entity: `${m.get('entity') ?? ''}`,
         id: `${m.get('id') ?? ''}`,
         title: `${m.get('title') ?? ''}`,
         subtitle: `${m.get('subtitle') ?? ''}`,
-        cover: cover instanceof Uint8Array ? cover as Uint8Array : null,
+        cover: YoinCardsPlugin.bytes(m.get('cover')),
       });
     });
+    let hero: PlayPublishHero | null = null;
+    if (rawHero instanceof Map) {
+      const h: Map<string, Any> = rawHero as Map<string, Any>;
+      hero = {
+        state: `${h.get('state') ?? 'resume'}`,
+        title: `${h.get('title') ?? ''}`,
+        subtitle: `${h.get('subtitle') ?? ''}`,
+        from: `${h.get('from') ?? ''}`,
+        entity: `${h.get('entity') ?? ''}`,
+        id: `${h.get('id') ?? ''}`,
+        canSkip: h.get('canSkip') === true,
+        cover: YoinCardsPlugin.bytes(h.get('cover')),
+        albumCover: YoinCardsPlugin.bytes(h.get('albumCover')),
+      };
+    }
+    const glyphs: Map<string, Uint8Array> = new Map();
+    (rawGlyphs as Map<string, Any>).forEach((v: Any, k: string) => {
+      const b = YoinCardsPlugin.bytes(v);
+      if (b !== null) {
+        glyphs.set(k, b);
+      }
+    });
     try {
-      CardStore.savePlay(this.context, items, glyphLight as Uint8Array, glyphDark as Uint8Array);
+      CardStore.savePlay(this.context, items, hero, glyphs);
     } catch (e) {
       const err = e as BusinessError;
       hilog.warn(DOMAIN, TAG, 'saving the play card failed: %{public}d', err.code ?? -1);

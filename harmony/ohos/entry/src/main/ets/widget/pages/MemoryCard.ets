@@ -1,8 +1,11 @@
-// The Memory service card (Android widget/MemoryWidget.kt; Figma: the "Play + Memory" families).
-// Data comes from the app (CardStore memoryBinding): layout = strip (1*2) | anchor (2*2) | timeline (2*4),
-// items most recently heard first, each already worded by Dart (score "8.5", last heard "3 Days Ago").
-// Score and time since you last heard it lead every size; album + artist join on the strip.
-// Covers keep their rounded-rect shape (4); the Clover / Cookie shapes are only backdrops and badges.
+// The Memories service card (Android widget/MemoryWidget.kt; the 11-23 redesign with the owner's 11-29 rules).
+// Data comes from the app (CardStore memoryBinding): layout = anchor (2*2) | single (2*4) | timeline (4*4).
+// One memory a day (CardStore.memoryIndex, moved on by 换一张 — the card's own `message`, no app needed) in
+// the album's own colour, one solid background: its title, the ScoreEmblem (drawn by Dart, one per theme;
+// never over Spotify artwork), how long ago; the 2*4 sets the excerpt level with the cover's foot, the 4*4
+// adds the others to pick from. The 2*2 keeps today's composition (owner: 「暂时还是按照现在的吧」), on the
+// day's memory. The 1*2 is gone. Colours come as light and dark pairs: both layers are drawn and the theme's
+// resource opacity (card_light_only / card_dark_only) shows one.
 
 interface MemoryItem {
   session: string;
@@ -13,16 +16,48 @@ interface MemoryItem {
   image: string;
 }
 
-// MaterialShapes.Clover4Leaf / Cookie12Sided fitted into a 100 x 100 box (Android WidgetArt.path and
-// cookieBadge), generated from lib/ui/shapes (the graphics-shapes port).
-const CLOVER = 'M50.00 9.81 C50.48 9.44 50.97 9.07 51.45 8.70 C62.76 0.00 78.77 1.04 88.87 11.13 ' +
-  'C98.96 21.23 100.00 37.24 91.30 48.55 C90.93 49.03 90.56 49.52 90.19 50.00 ' +
-  'C90.56 50.48 90.93 50.97 91.30 51.45 C100.00 62.76 98.96 78.77 88.87 88.87 ' +
-  'C78.77 98.96 62.76 100.00 51.45 91.30 C50.97 90.93 50.48 90.56 50.00 90.19 ' +
-  'C49.52 90.56 49.03 90.93 48.55 91.30 C37.24 100.00 21.23 98.96 11.13 88.87 ' +
-  'C1.04 78.77 0.00 62.76 8.70 51.45 C9.07 50.97 9.44 50.48 9.81 50.00 ' +
-  'C9.44 49.52 9.07 49.03 8.70 48.55 C0.00 37.24 1.04 21.23 11.13 11.13 ' +
-  'C21.23 1.04 37.24 0.00 48.55 8.70 C49.03 9.07 49.52 9.44 50.00 9.81 Z';
+interface MemoryTone {
+  bg: string;
+  ink: string;
+  sub: string;
+  chip: string;
+  chipInk: string;
+}
+
+/** The day's memory (CardStore MemoryCardEntry). */
+interface Memory {
+  session: string;
+  album: string;
+  artist: string;
+  score: string;
+  lastHeard: string;
+  title: string;
+  excerpt: string;
+  spotify: boolean;
+  light: MemoryTone;
+  dark: MemoryTone;
+  image: string;
+  emblemLight: string;
+  emblemDark: string;
+  shuffleLight: string;
+  shuffleDark: string;
+}
+
+interface TimelineItem {
+  index: number;
+  image: string;
+  lastHeard: string;
+  current: boolean;
+}
+
+const NO_TONE: MemoryTone = { bg: '#00000000', ink: '#FF000000', sub: '#99000000', chip: '#22000000', chipInk: '#FF000000' };
+const NO_MEMORY: Memory = {
+  session: '', album: '', artist: '', score: '', lastHeard: '', title: '', excerpt: '', spotify: false,
+  light: NO_TONE, dark: NO_TONE, image: '', emblemLight: '', emblemDark: '', shuffleLight: '', shuffleDark: ''
+};
+
+// MaterialShapes.Cookie12Sided fitted into a 100 x 100 box (Android cookieBadge), generated from lib/ui/shapes
+// (the graphics-shapes port): the 2*2's badge, kept as it was.
 const COOKIE = 'M50.00 0.52 C52.56 0.52 55.12 1.55 57.00 3.61 C59.49 6.34 63.35 7.38 66.88 6.25 ' +
   'C72.19 4.56 77.81 7.81 79.00 13.25 C79.79 16.87 82.62 19.69 86.23 20.48 ' +
   'C91.68 21.67 94.92 27.29 93.23 32.61 C92.11 36.13 93.14 39.99 95.88 42.48 ' +
@@ -46,6 +81,26 @@ struct MemoryCard {
   @LocalStorageProp('layout') layout: string = 'anchor';
   @LocalStorageProp('items') items: MemoryItem[] = [];
   @LocalStorageProp('hasItems') hasItems: boolean = false;
+  @LocalStorageProp('memory') memory: Memory = NO_MEMORY;
+  @LocalStorageProp('timeline') timeline: TimelineItem[] = [];
+
+  /** 换一张: the next memory on every Memories card (EntryFormAbility.onFormEvent), Yoin not woken. */
+  private shuffle(): void {
+    postCardAction(this, { action: 'message', params: { 'op': 'shuffle' } });
+  }
+
+  /** A timeline cover: that memory, for today. */
+  private show(index: number): void {
+    postCardAction(this, { action: 'message', params: { 'op': 'show', 'index': index } });
+  }
+
+  private openMemory(): void {
+    postCardAction(this, {
+      action: 'router',
+      abilityName: 'EntryAbility',
+      params: { 'yoinCard': 'memory', 'id': this.memory.session }
+    });
+  }
 
   private open(item: MemoryItem): void {
     postCardAction(this, {
@@ -94,91 +149,6 @@ struct MemoryCard {
     .viewPort({ x: 0, y: 0, width: '100px', height: '100px' })
     .width('100%')
     .height('100%')
-  }
-
-  /** 1*2: a Clover lead holding the cover, the container running on; score + time, then album + artist. */
-  @Builder
-  Strip(item: MemoryItem) {
-    Stack({ alignContent: Alignment.Start }) {
-      Row() {
-        Column().height('100%').aspectRatio(0.5)
-        Column()
-          .layoutWeight(1)
-          .height('92%')
-          .backgroundColor($r('app.color.card_surface'))
-          .borderRadius({ topRight: 24, bottomRight: 24 })
-      }
-      .width('100%')
-      .height('100%')
-
-      Stack() {
-        this.ShapeFill(CLOVER, $r('app.color.card_surface'))
-      }
-      .height('100%')
-      .aspectRatio(1)
-
-      Row() {
-        Stack() {
-          Stack() {
-            this.Cover(item)
-          }
-          .width('60%')
-          .height('60%')
-        }
-        .height('100%')
-        .aspectRatio(1)
-
-        Column() {
-          if (item.score.length > 0) {
-            Text(item.score)
-              .fontSize(28)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.card_primary'))
-              .maxLines(1)
-            if (item.lastHeard.length > 0) {
-              Text(item.lastHeard)
-                .fontSize(12)
-                .fontWeight(FontWeight.Medium)
-                .fontColor($r('app.color.card_primary'))
-                .maxLines(1)
-            }
-          } else {
-            Text(item.lastHeard.length > 0 ? item.lastHeard : item.album)
-              .fontSize(16)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.card_primary'))
-              .maxLines(2)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }
-        .alignItems(HorizontalAlign.Start)
-        .margin({ left: 8 })
-
-        Column() {
-          Text(item.album)
-            .fontSize(15)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.card_on_surface'))
-            .maxLines(1)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (item.artist.length > 0) {
-            Text(item.artist)
-              .fontSize(12)
-              .fontColor($r('app.color.card_on_surface_variant'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
-        }
-        .layoutWeight(1)
-        .alignItems(HorizontalAlign.Start)
-        .margin({ left: 16, right: 14 })
-      }
-      .width('100%')
-      .height('100%')
-    }
-    .width('100%')
-    .height('100%')
-    .onClick(() => this.open(item))
   }
 
   /** 2*2: a big cover bottom-left, the Cookie12 score badge top-right biting its corner. */
@@ -230,79 +200,243 @@ struct MemoryCard {
     .onClick(() => this.open(item))
   }
 
-  /** One memory on the time axis: cover with its score chip, the tick, how long ago. */
   @Builder
-  TimelineItem(item: MemoryItem) {
-    Column() {
-      Stack({ alignContent: Alignment.TopEnd }) {
-        Stack() {
-          this.Cover(item)
-        }
-        .width(64)
-        .height(64)
-        .margin({ top: 12, right: 14 })
-
-        if (item.score.length > 0) {
-          Stack() {
-            this.ShapeFill(COOKIE, $r('app.color.card_backdrop_1'))
-            Text(item.score)
-              .fontSize(12)
-              .fontWeight(FontWeight.Bold)
-              .fontColor($r('app.color.card_badge_ink'))
-              .maxLines(1)
-          }
-          .width(34)
-          .height(34)
-        }
-      }
-      .width(78)
-      .height(76)
-
-      Column()
-        .width(8)
-        .height(8)
-        .borderRadius(4)
-        .backgroundColor($r('app.color.card_on_surface'))
-        .margin({ top: 8, bottom: 8 })
-
-      Text(item.lastHeard)
-        .fontSize(12)
-        .fontWeight(FontWeight.Medium)
-        .fontColor($r('app.color.card_on_surface_variant'))
-        .maxLines(2)
-        .width(78)
-        .textOverflow({ overflow: TextOverflow.Ellipsis })
+  Image2(image: string, radius: number) {
+    if (image.length > 0) {
+      Image('memory://' + image)
+        .width('100%')
+        .height('100%')
+        .objectFit(ImageFit.Cover)
+        .borderRadius(radius)
+    } else {
+      Column().width('100%').height('100%').borderRadius(radius).backgroundColor($r('app.color.card_placeholder'))
     }
-    .alignItems(HorizontalAlign.Start)
-    .onClick(() => this.open(item))
   }
 
-  /** 2*4: memories on a time axis, newest first, every cover the same size. */
+  /** The ScoreEmblem as Dart drew it for the theme (light or dark layer). */
   @Builder
-  Timeline() {
-    Stack({ alignContent: Alignment.TopStart }) {
-      // The axis, through the ticks (cover 76 + 8 above the dot's centre).
-      Column()
-        .width('100%')
-        .height(2)
-        .backgroundColor($r('app.color.card_on_surface_variant'))
-        .opacity(0.4)
-        .margin({ top: 87 })
+  Emblem(image: string) {
+    if (image.length > 0) {
+      Image('memory://' + image).width('100%').height('100%').objectFit(ImageFit.Contain)
+    }
+  }
 
+  /** 换一张: a round key in the album's chip colour. */
+  @Builder
+  ShuffleKey(tone: MemoryTone, glyph: string, size: number) {
+    Stack() {
+      if (glyph.length > 0) {
+        Image('memory://' + glyph).width('52%').height('52%')
+      }
+    }
+    .width(size)
+    .height(size)
+    .borderRadius(size / 2)
+    .backgroundColor(tone.chip)
+    .onClick(() => this.shuffle())
+  }
+
+  /** The cover with the emblem on its corner (beside it for Spotify artwork: nothing is drawn over it). */
+  @Builder
+  CoverWithEmblem(emblem: string, cover: number, badge: number) {
+    Stack({ alignContent: Alignment.TopStart }) {
+      Stack() {
+        this.Image2(this.memory.image, 4)
+      }
+      .width(cover)
+      .height(cover)
+
+      if (!this.memory.spotify) {
+        Stack() {
+          this.Emblem(emblem)
+        }
+        .width(badge)
+        .height(badge)
+        .position({ x: cover - badge * 0.72, y: cover - badge * 0.72 })
+      }
+    }
+    .width(cover + (this.memory.spotify ? 0 : badge * 0.28))
+    .height(cover)
+    .onClick(() => this.openMemory())
+  }
+
+  /** 2*4, one theme: the cover and the words; the excerpt sits level with the cover's foot. */
+  @Builder
+  SingleLayer(tone: MemoryTone, emblem: string, glyph: string) {
+    Row() {
+      this.CoverWithEmblem(emblem, 132, 44)
+
+      Column() {
+        Row() {
+          Text(this.memory.lastHeard.length > 0 ? $r('app.string.card_memory_heard', this.memory.lastHeard) : '')
+            .fontSize(12)
+            .fontColor(tone.sub)
+            .maxLines(1)
+            .layoutWeight(1)
+          if (this.memory.spotify) {
+            Stack() {
+              this.Emblem(emblem)
+            }
+            .width(30)
+            .height(30)
+            .margin({ right: 6 })
+          }
+          this.ShuffleKey(tone, glyph, 30)
+        }
+        .width('100%')
+
+        Text(this.memory.title.length > 0 ? this.memory.title : this.memory.album)
+          .fontSize(17)
+          .fontWeight(FontWeight.Medium)
+          .fontColor(tone.ink)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
+        Text(this.memory.artist.length > 0 ? `${this.memory.album} · ${this.memory.artist}` : this.memory.album)
+          .fontSize(12)
+          .fontColor(tone.sub)
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
+
+        Blank()
+
+        if (this.memory.excerpt.length > 0) {
+          Text(this.memory.excerpt)
+            .fontSize(13)
+            .fontColor(tone.ink)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+        }
+      }
+      .layoutWeight(1)
+      .height(132)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 14 })
+      .onClick(() => this.openMemory())
+    }
+    .width('100%')
+    .height('100%')
+    .padding(12)
+    .backgroundColor(tone.bg)
+  }
+
+  /** 4*4, one theme: the memory, its excerpt, then the others on a time line to pick from. */
+  @Builder
+  TimelineLayer(tone: MemoryTone, emblem: string, glyph: string) {
+    Column() {
       Row() {
-        ForEach(this.items.slice(0, 4), (item: MemoryItem) => {
-          this.TimelineItem(item)
-        }, (item: MemoryItem) => `${item.session}|${item.image}|${item.score}|${item.lastHeard}`)
+        this.CoverWithEmblem(emblem, 150, 54)
+
+        Column() {
+          Row() {
+            Blank()
+            this.ShuffleKey(tone, glyph, 32)
+          }
+          .width('100%')
+
+          Text(this.memory.lastHeard.length > 0 ? $r('app.string.card_memory_heard', this.memory.lastHeard) : '')
+            .fontSize(12)
+            .fontColor(tone.sub)
+            .maxLines(1)
+          Text(this.memory.title.length > 0 ? this.memory.title : this.memory.album)
+            .fontSize(17)
+            .fontWeight(FontWeight.Medium)
+            .fontColor(tone.ink)
+            .maxLines(3)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 2 })
+          Text(this.memory.artist.length > 0 ? `${this.memory.album} · ${this.memory.artist}` : this.memory.album)
+            .fontSize(12)
+            .fontColor(tone.sub)
+            .maxLines(2)
+            .textOverflow({ overflow: TextOverflow.Ellipsis })
+            .margin({ top: 2 })
+          if (this.memory.spotify) {
+            Stack() {
+              this.Emblem(emblem)
+            }
+            .width(40)
+            .height(40)
+            .margin({ top: 6 })
+          }
+        }
+        .layoutWeight(1)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ left: 14 })
+        .onClick(() => this.openMemory())
       }
       .width('100%')
-      .justifyContent(this.items.length > 2 ? FlexAlign.SpaceBetween : FlexAlign.SpaceAround)
       .alignItems(VerticalAlign.Top)
+
+      if (this.memory.excerpt.length > 0) {
+        Text(this.memory.excerpt)
+          .fontSize(14)
+          .fontColor(tone.ink)
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .width('100%')
+          .margin({ top: 14 })
+      }
+
+      Blank()
+
+      Row() {
+        ForEach(this.timeline, (t: TimelineItem) => {
+          Column() {
+            Stack() {
+              this.Image2(t.image, 4)
+            }
+            .width(38)
+            .height(38)
+
+            Text(t.lastHeard)
+              .fontSize(10)
+              .fontColor(tone.sub)
+              .width(46)
+              .maxLines(2)
+              .textAlign(TextAlign.Center)
+              .textOverflow({ overflow: TextOverflow.Ellipsis })
+              .margin({ top: 4 })
+          }
+          .width(46)
+          .opacity(t.current ? 1 : 0.5)
+          .onClick(() => this.show(t.index))
+        }, (t: TimelineItem) => `${t.index}|${t.image}|${t.current}`)
+      }
+      .width('100%')
+      .justifyContent(this.timeline.length > 3 ? FlexAlign.SpaceBetween : FlexAlign.Start)
     }
     .width('100%')
     .height('100%')
     .padding(16)
-    .borderRadius(32)
-    .backgroundColor($r('app.color.card_surface'))
+    .backgroundColor(tone.bg)
+  }
+
+  /** Both themes, one shown (the theme's resource opacity); taps land on identical keys either way. */
+  @Builder
+  Themed(single: boolean) {
+    Stack() {
+      Stack() {
+        if (single) {
+          this.SingleLayer(this.memory.light, this.memory.emblemLight, this.memory.shuffleLight)
+        } else {
+          this.TimelineLayer(this.memory.light, this.memory.emblemLight, this.memory.shuffleLight)
+        }
+      }
+      .opacity($r('app.float.card_light_only'))
+
+      Stack() {
+        if (single) {
+          this.SingleLayer(this.memory.dark, this.memory.emblemDark, this.memory.shuffleDark)
+        } else {
+          this.TimelineLayer(this.memory.dark, this.memory.emblemDark, this.memory.shuffleDark)
+        }
+      }
+      .opacity($r('app.float.card_dark_only'))
+    }
+    .width('100%')
+    .height('100%')
   }
 
   @Builder
@@ -326,10 +460,10 @@ struct MemoryCard {
     Stack() {
       if (!this.hasItems || this.items.length === 0) {
         this.Empty()
-      } else if (this.layout === 'strip') {
-        this.Strip(this.items[0])
+      } else if (this.layout === 'single') {
+        this.Themed(true)
       } else if (this.layout === 'timeline') {
-        this.Timeline()
+        this.Themed(false)
       } else {
         this.Anchor(this.items[0])
       }
