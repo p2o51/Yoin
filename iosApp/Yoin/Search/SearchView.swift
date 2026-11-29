@@ -112,7 +112,7 @@ struct SearchView: View {
     @State private var activeRewrite: (id: Int, from: String, to: String)?
     @State private var rewriteProgress: CGFloat = 1
     @State private var rewriteSerial = 0
-    @State private var linkResolveTask: Task<Void, Never>?
+    @State private var linkResolveTask: Task<Bool, Never>?
     @State private var resolvingQuery: String?
     @State private var immediateSearchQuery: String?
     @State private var rewriteAnimTask: Task<Void, Never>?
@@ -261,14 +261,11 @@ struct SearchView: View {
                 try? await Task.sleep(for: .milliseconds(300))
                 guard !Task.isCancelled else { return }
             }
-            if OpenInLink.parse(trimmed) != nil {
-                if resolvingQuery == currentQuery, let inFlight = linkResolveTask {
-                    await inFlight.value
-                } else {
-                    let task = startLinkResolve(currentQuery, allowEmbedded: false)
-                    await task?.value
-                }
-                return
+            if let inFlight = linkResolveTask, resolvingQuery == currentQuery {
+                if await inFlight.value { return }
+            } else if OpenInLink.parse(trimmed) != nil {
+                let task = startLinkResolve(currentQuery, allowEmbedded: false)
+                if let handled = await task?.value, handled { return }
             }
             memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
             guard model.store.isReal else { return }
@@ -720,6 +717,13 @@ struct SearchView: View {
         withAnimation(Yoin.spatial) { model.searchActive = false }
     }
 
+    private var currentSearchService: OpenInLink.Service? {
+        guard model.store.isReal else { return nil }
+        if model.store.spotify != nil { return .spotify }
+        if model.store.apple != nil { return .appleMusic }
+        return nil
+    }
+
     /// What the tiles do (Android SearchTileActions): a song plays the songs found from it, a note plays from its
     /// second or opens its album (noteTarget), an album with a memory opens on its scrapbook.
     private func tileActions(_ r: SearchResultSet) -> SearchTileActions {
@@ -949,7 +953,7 @@ struct SearchView: View {
     }
 
     @discardableResult
-    private func startLinkResolve(_ submitted: String, allowEmbedded: Bool) -> Task<Void, Never>? {
+    private func startLinkResolve(_ submitted: String, allowEmbedded: Bool) -> Task<Bool, Never>? {
         let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard OpenInLink.parse(trimmed) != nil || (allowEmbedded && OpenInLink.findFirst(submitted) != nil) else {
             return nil
@@ -960,19 +964,20 @@ struct SearchView: View {
         linkResolveTask?.cancel()
         resolvingQuery = submitted
         let task = Task { @MainActor in
-            await resolveMusicLink(submitted, allowEmbedded: allowEmbedded)
+            let handled = await resolveMusicLink(submitted, allowEmbedded: allowEmbedded)
             if resolvingQuery == submitted {
                 resolvingQuery = nil
             }
+            return handled
         }
         linkResolveTask = task
         return task
     }
 
-    private func resolveMusicLink(_ submitted: String, allowEmbedded: Bool) async {
+    private func resolveMusicLink(_ submitted: String, allowEmbedded: Bool) async -> Bool {
         let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = OpenInLink.parse(trimmed) ?? (allowEmbedded ? OpenInLink.findFirst(submitted) : nil) else {
-            return
+            return false
         }
         let resolved: OpenInLink?
         if parsed.needsRedirectResolution {
@@ -980,12 +985,53 @@ struct SearchView: View {
         } else {
             resolved = parsed
         }
-        guard !Task.isCancelled, let resolved else { return }
+        guard !Task.isCancelled, query == submitted, let resolved else { return false }
+        if let action = OpenInRouting.directSearchAction(resolved, currentService: currentSearchService) {
+            switch action {
+            case .openAlbum(let id):
+                await model.store.loadAlbum(id)
+                if !Task.isCancelled, query == submitted, let album = model.store.album(id) {
+                    leaveSearch()
+                    query = ""
+                    model.open(album)
+                    return true
+                }
+            case .openArtist(let id):
+                let meta = await model.openIn.lookup.metadata(resolved)
+                guard !Task.isCancelled, query == submitted else { return false }
+                leaveSearch()
+                query = ""
+                model.openArtist(meta?.title ?? "", id: id)
+                return true
+            case .openPlaylist(let id):
+                leaveSearch()
+                query = ""
+                model.openPlaylist(id)
+                return true
+            case .lookupTrackAlbum(let service, let trackId):
+                let entry: PlaylistEntry? = switch service {
+                case .spotify: try? await model.store.spotify?.track(trackId)
+                case .appleMusic: await model.store.apple?.catalogEntry(trackId)
+                }
+                if !Task.isCancelled, query == submitted, let entry {
+                    let albumId = entry.album.id.rawId
+                    await model.store.loadAlbum(albumId)
+                    guard !Task.isCancelled, query == submitted else { return false }
+                    let album = model.store.album(albumId) ?? entry.album
+                    leaveSearch()
+                    query = ""
+                    model.open(album)
+                    return true
+                }
+            }
+        }
+        guard !Task.isCancelled, query == submitted else { return false }
         let meta = await model.openIn.lookup.metadata(resolved)
-        guard !Task.isCancelled, query == submitted else { return }
+        guard !Task.isCancelled, query == submitted else { return false }
         let keyword = OpenInMatcher.searchKeyword(meta) ?? OpenInMatcher.offlineKeyword(for: resolved)
-        guard let keyword, !keyword.isEmpty else { return }
+        guard let keyword, !keyword.isEmpty else { return false }
         playLinkRewrite(from: submitted, to: keyword)
+        return true
     }
 
     private func playLinkRewrite(from: String, to: String) {

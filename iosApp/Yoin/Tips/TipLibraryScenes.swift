@@ -669,18 +669,38 @@ struct OpenInYoinDemo: View {
     var playing: Bool
     var scheme: CoverScheme
     @State private var hitMode = true
+    @State private var menuOpen = false
 
     private let album = TipDemo.albums[0]
 
     var body: some View {
         let link = OpenInLink.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")
-        let target: OpenInTarget = hitMode ? .hit(profileId: "b", profileName: "Okto") : .found
+        let target: OpenInTarget = hitMode
+            ? .hit(profileId: "b", profileName: "Okto", service: .spotify)
+            : .found(profileId: "a", profileName: "Navidrome", service: .subsonic)
+        let accounts = [
+            OpenInAccountChoice(
+                profileId: target.profileId,
+                displayName: target.profileName,
+                service: target.service,
+                isCurrent: true,
+                directOpen: hitMode
+            ),
+            OpenInAccountChoice(
+                profileId: hitMode ? "a" : "b",
+                displayName: hitMode ? "Navidrome" : "Okto",
+                service: hitMode ? .subsonic : .spotify,
+                isCurrent: false,
+                directOpen: !hitMode
+            ),
+        ]
         let prompt = OpenInPrompt(
             serial: hitMode ? 1 : 2,
             link: link,
             target: target,
             metadata: MusicLinkMetadata(kind: .album, title: album.title, artist: album.artist),
-            resolved: true
+            resolved: true,
+            accounts: accounts
         )
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
             hitMode = true
@@ -695,8 +715,10 @@ struct OpenInYoinDemo: View {
                 OpenInCard(
                     prompt: prompt,
                     app: scheme,
-                    currentService: "Subsonic",
+                    currentService: target.service.name,
+                    menuOpen: $menuOpen,
                     onAccept: { withAnimation(Yoin.spatial) { hitMode.toggle() } },
+                    onAcceptProfile: { _ in withAnimation(Yoin.spatial) { hitMode.toggle() } },
                     onPaste: { _ in },
                     onDismiss: {}
                 )

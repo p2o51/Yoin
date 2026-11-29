@@ -16605,6 +16605,61 @@
         }
       }
     },
+    "Links open or search in your current service by default. You can switch to another account from the card's menu." : {
+      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+          }
+        }
+      }
+    },
+    "Shared %@ link" : {
+      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "分享的 %@ 链接"
+          }
+        }
+      }
+    },
+    "Current account" : {
+      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "当前账号"
+          }
+        }
+      }
+    },
+    "Other accounts" : {
+      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "其他账号"
+          }
+        }
+      }
+    },
+    "More account options" : {
+      "comment" : "Open in Yoin Split Button accessibility label; Android strings_open_in.xml.",
+      "localizations" : {
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更多账号选项"
+          }
+        }
+      }
+    },
     "Link in clipboard": {
       "comment": "Open in Yoin's clipboard card on iOS (docs/open-in-yoin.md); copy: Rebecca 2026-11-24.",
       "localizations": {
