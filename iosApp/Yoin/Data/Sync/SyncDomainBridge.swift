@@ -10,6 +10,7 @@ extension AlbumTitleRow: @retroactive @unchecked Sendable {}
 extension MemoryCopyRow: @retroactive @unchecked Sendable {}
 extension SongAboutRow: @retroactive @unchecked Sendable {}
 extension AlbumAboutEntryRow: @retroactive @unchecked Sendable {}
+extension AlbumLinkRow: @retroactive @unchecked Sendable {}
 extension SyncProfile: @retroactive @unchecked Sendable {}
 extension LyricsTranslationRow: @retroactive @unchecked Sendable {}
 extension LyricsCacheRow: @retroactive @unchecked Sendable {}
@@ -76,19 +77,22 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
     private let albumStore: @MainActor () -> AlbumMemoryStore
     private let albumNotesStore: @MainActor () -> AlbumNotesStore
     private let albumAboutStore: @MainActor () -> AlbumAboutStore
+    private let albumLinkStore: @MainActor () -> AlbumLinkStore
 
     init(accounts: @escaping @MainActor () -> Accounts,
          notes: @escaping @MainActor () -> NotesStore = { NotesStore.shared },
          ratings: @escaping @MainActor () -> LocalRatings = { LocalRatings.shared },
          albums: @escaping @MainActor () -> AlbumMemoryStore = { AlbumMemoryStore.shared },
          albumNotes: @escaping @MainActor () -> AlbumNotesStore = { AlbumNotesStore.shared },
-         albumAbouts: @escaping @MainActor () -> AlbumAboutStore = { AlbumAboutStore.shared }) {
+         albumAbouts: @escaping @MainActor () -> AlbumAboutStore = { AlbumAboutStore.shared },
+         albumLinks: @escaping @MainActor () -> AlbumLinkStore = { AlbumLinkStore.shared }) {
         self.accounts = accounts
         notesStore = notes
         ratingsStore = ratings
         albumStore = albums
         albumNotesStore = albumNotes
         albumAboutStore = albumAbouts
+        albumLinkStore = albumLinks
     }
 
     /// The provider of [profileId]'s account; nil when it isn't on this device.
@@ -374,6 +378,38 @@ final class SyncDomainBridge: NSObject, SyncDomain, @unchecked Sendable {
 
     func deleteAlbumTitle(profileId: String, provider: String, albumId: String) -> Bool {
         main { reading(profileId) { albumStore().removeTitle(provider: provider, albumId: albumId) } }
+    }
+
+    // MARK: Album links (Android album_links, `album_link`)
+
+    private static func row(_ r: AlbumLinkRecord) -> AlbumLinkRow {
+        AlbumLinkRow(provider: r.provider, albumIdA: r.albumIdA, albumIdB: r.albumIdB, state: r.state, updatedAt: r.updatedAt)
+    }
+
+    func albumLinks(profileId: String) -> [AlbumLinkRow] {
+        main {
+            guard let provider = self.provider(of: profileId) else { return [] }
+            return reading(profileId) { albumLinkStore().syncRows(provider: provider).map(Self.row) }
+        }
+    }
+
+    func albumLink(profileId: String, provider: String, albumIdA: String, albumIdB: String) -> AlbumLinkRow? {
+        main {
+            guard self.provider(of: profileId) == provider else { return nil }
+            return reading(profileId) {
+                albumLinkStore().syncRow(provider: provider, albumIdA: albumIdA, albumIdB: albumIdB).map(Self.row)
+            }
+        }
+    }
+
+    func putAlbumLink(profileId: String, row: AlbumLinkRow) -> Bool {
+        main {
+            reading(profileId) {
+                albumLinkStore().syncPut(AlbumLinkRecord(provider: row.provider, albumIdA: row.albumIdA,
+                                                         albumIdB: row.albumIdB, state: row.state,
+                                                         updatedAt: row.updatedAt))
+            }
+        }
     }
 
     // MARK: Memory copy / AI title

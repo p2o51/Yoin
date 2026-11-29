@@ -21,7 +21,8 @@ import kotlinx.serialization.json.JsonObject
  * propagate. `updatedAt` is synced (the payload's value is written as is). A row in a state this build doesn't
  * know (a newer client's) is left out of readAll and skipped on apply, never rewritten.
  *
- * Engines without this adapter (iOS, HarmonyOS, older Android builds) carry the records opaquely and republish them.
+ * iOS applies the same records through :shared's AlbumLinkSyncAdapter. Engines without an adapter (HarmonyOS, older
+ * builds) carry the records opaquely and republish them.
  */
 class AlbumLinkSyncAdapter(private val db: YoinDatabase) : SyncAdapter {
     override val kind = SyncKinds.ALBUM_LINK
