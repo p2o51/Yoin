@@ -601,6 +601,8 @@ fun NowPlayingScreen(
                     keyHintActive = keyHintActive,
                     // The current lyric line is drawn in primary.
                     lyricColor = scheme.primary,
+                    // What reads on the solid focus melts the cover into: the lyric line, title, artist.
+                    focusTextColors = listOf(scheme.primary, scheme.onSurface, scheme.onSurfaceVariant),
                 ),
         ) {
             when (uiState) {
@@ -1907,6 +1909,10 @@ private fun CompactPlayingContent(
                                     sharedTransitionEnabled = detailProgress <= HiddenLayerVisibilityThreshold,
                                     interactionSource = coverClickSource,
                                     menu = coverMenu,
+                                    // Focus: the bottom edge melts into the lyric line's room.
+                                    artworkModifier = Modifier.focusCoverMelt(FocusMeltEdge.Bottom) {
+                                        resolvedStageProgress.immersive
+                                    },
                                     modifier = Modifier
                                         .fillMaxHeight()
                                         .graphicsLayer {
@@ -2784,6 +2790,8 @@ private fun TwoColumnPlayingContent(
             animatedVisibilityScope = if (form == TwoColumnForm.Hinge) null else animatedVisibilityScope,
             interactionSource = coverInteraction,
             menu = coverMenu,
+            // Focus: the edge facing the lyrics melts into the room between the columns.
+            artworkModifier = Modifier.focusCoverMelt(FocusMeltEdge.End, progress = focusNow),
             modifier = coverModifier
                 .nowPlayingCoverGestures(
                     interactionSource = coverInteraction,
@@ -2807,7 +2815,7 @@ private fun TwoColumnPlayingContent(
                         null
                     },
                 )
-                .reportFocusCover()
+                .reportFocusCover(FocusMeltEdge.End)
                 .testTag(TwoColumnCoverTag),
         )
     }
@@ -5600,6 +5608,8 @@ internal fun AlbumCover(
     interactionSource: MutableInteractionSource? = null,
     // The long-press song sheet (see nowPlayingCoverGestures).
     menu: CoverMenuState? = null,
+    // Drawn with the artwork itself, inside the shared bounds (focus's melting edge, FocusMelt.kt).
+    artworkModifier: Modifier = Modifier,
 ) {
     val baseModifier = modifier
         .aspectRatio(1f)
@@ -5646,7 +5656,7 @@ internal fun AlbumCover(
             border = null,
         )
     }
-    artwork(finalModifier)
+    artwork(finalModifier.then(artworkModifier))
     // The song sheet is its own window; it only needs to be composed here while open.
     if (menu != null) NowPlayingCoverMenu(songId = songId, menu = menu)
 }

@@ -21,6 +21,8 @@ import com.gpo.yoin.ui.nowplaying.DotLayers
 import com.gpo.yoin.ui.nowplaying.EdgeBandState
 import com.gpo.yoin.ui.nowplaying.StageColumnPose
 import com.gpo.yoin.ui.nowplaying.drawEdgeBand
+import com.gpo.yoin.ui.nowplaying.FocusMeltEdge
+import com.gpo.yoin.ui.nowplaying.focusCoverMelt
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.rememberScrollState
@@ -656,23 +658,26 @@ private fun DemoNowPlayingStage(
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
-                        .onGloballyPositioned { coords ->
-                            coverBounds = coords.boundsInRoot()
-                            // The background reads root px less its own root
-                            // position; the demo screen is scaled, so hand it
-                            // the cover in the backdrop's unscaled space.
-                            backdrop?.takeIf { it.isAttached }?.let { bg ->
-                                signal.focusCoverRoot = bg.localBoundingBoxOf(coords).translate(bg.positionInRoot())
-                            }
-                        },
+                        .fillMaxHeight(),
                 ) {
                     AlbumCover(
                         songId = state.songId,
                         coverArtUrl = state.coverArtUrl,
                         interactionSource = coverSource,
+                        // Focus melts the cover's bottom edge into the room, as Now Playing does.
+                        artworkModifier = Modifier.focusCoverMelt(FocusMeltEdge.Bottom, room?.field) { focus },
                         modifier = Modifier
                             .fillMaxHeight()
+                            // The cover itself, as Now Playing reports it (reportFocusCover).
+                            .onGloballyPositioned { coords ->
+                                coverBounds = coords.boundsInRoot()
+                                // The background reads root px less its own root
+                                // position; the demo screen is scaled, so hand it
+                                // the cover in the backdrop's unscaled space.
+                                backdrop?.takeIf { it.isAttached }?.let { bg ->
+                                    signal.focusCoverRoot = bg.localBoundingBoxOf(coords).translate(bg.positionInRoot())
+                                }
+                            }
                             .demoTarget("cover")
                             .then(
                                 if (onCoverLongPress != null) {

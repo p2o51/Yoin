@@ -45,6 +45,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -57,6 +58,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.voteHighFrameRate
 import com.gpo.yoin.ui.theme.CoverNeighbours
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -114,6 +117,9 @@ class NowPlayingTransportSignal {
 
     /** The cover's bounds in root px, as laid out now (read in draw only). */
     var focusCoverRoot by mutableStateOf<Rect?>(null)
+
+    /** The cover's edge that melts into the room in focus (FocusMelt.kt), by layout. */
+    var focusMeltEdge by mutableStateOf(FocusMeltEdge.Bottom)
 
     private var pointerDownLocal: Offset? = null
     private var pointerDownUptimeMs = 0L
@@ -341,11 +347,14 @@ val LocalCoverNeighbours = compositionLocalOf { CoverNeighbours() }
 
 /**
  * Reports where this cover sits on screen, for the focus field to open out
- * from. Place it after the cover's own transforms (the bounds include them).
+ * from, and which of its edges melts into the room in focus ([meltEdge],
+ * [drawFocusMeltPool]). Place it after the cover's own transforms (the
+ * bounds include them).
  */
 @Composable
-fun Modifier.reportFocusCover(): Modifier {
+fun Modifier.reportFocusCover(meltEdge: FocusMeltEdge = FocusMeltEdge.Bottom): Modifier {
     val signal = LocalNowPlayingTransportSignal.current ?: return this
+    SideEffect { if (signal.focusMeltEdge != meltEdge) signal.focusMeltEdge = meltEdge }
     return onGloballyPositioned { coords ->
         val size = coords.size
         signal.focusCoverRoot = Rect(
@@ -403,6 +412,9 @@ fun Modifier.reportFocusCover(): Modifier {
  *   came by a skip forward or an auto-advance, false by a skip back.
  * @param lyricColor the current lyric line's colour: light focus keeps the
  *   room light enough for it ([readableUnder]). Unspecified = no floor.
+ * @param focusTextColors the text that sits on the solid the cover melts
+ *   into in focus ([drawFocusMeltPool]); the solid is toned until each keeps
+ *   [MeltTextContrast] over it ([meltReadable]).
  */
 @Composable
 fun Modifier.nowPlayingAuroraBackground(
@@ -426,6 +438,7 @@ fun Modifier.nowPlayingAuroraBackground(
     journeyFromRight: Boolean = true,
     keyHintActive: Boolean = false,
     lyricColor: Color = Color.Unspecified,
+    focusTextColors: List<Color> = emptyList(),
 ): Modifier {
     val baseBottom = background
     val isDark = background.luminance() < 0.5f
@@ -543,6 +556,19 @@ fun Modifier.nowPlayingAuroraBackground(
         fieldFrom = null
         roomFrom = null
     }
+    // Focus's melting cover (FocusMelt.kt): the solid under its fading edge,
+    // per cover and theme; a song change crosses it over with the field.
+    val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val meltTexts = remember(focusTextColors) {
+        focusTextColors.filter { it.isSpecified }.map { it.toArgb() }.toIntArray()
+    }
+    val meltShown = remember(fieldShown, isDark, rtl, meltTexts) {
+        fieldShown?.let { meltColorsOf(it, isDark, rtl, meltTexts) }
+    }
+    val meltFrom = remember(fieldFrom, isDark, rtl, meltTexts) {
+        fieldFrom?.let { meltColorsOf(it, isDark, rtl, meltTexts) }
+    }
+    val meltPaint = remember { Paint() }
     // The transport keys' tap dots run 0 → 1 (EdgeDotBand.kt).
     val tapDotsProgress = remember { Animatable(1f) }
     val effectMoving by remember {
@@ -886,6 +912,19 @@ fun Modifier.nowPlayingAuroraBackground(
                     alpha = if (iosRoom) min(min(1f, f * 1.25f), fieldIn) else min(1f, f * 1.25f),
                     filterQuality = FilterQuality.Low,
                 )
+                // The solid the cover melts into, over the field (FocusMelt.kt).
+                val melt = meltShown
+                val meltCover = transportSignal?.focusCoverRoot?.translate(-originRoot)
+                if (melt != null && meltCover != null) {
+                    val edge = transportSignal.focusMeltEdge
+                    val from = meltFrom
+                    val solid = if (from != null && fade < 1f) {
+                        lerp(from.of(edge), melt.of(edge), fade)
+                    } else {
+                        melt.of(edge)
+                    }
+                    drawFocusMeltPool(meltCover, edge, solid, f, reducedMotion, meltPaint)
+                }
                 if (edgeBand.alive(t)) {
                     drawEdgeBand(
                         state = edgeBand,
