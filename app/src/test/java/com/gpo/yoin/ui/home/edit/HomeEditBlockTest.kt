@@ -214,7 +214,8 @@ class HomeEditBlockTest {
 
         block(2, 4).runAction("Hide")
         assertFalse(HomeSection.JumpBackIn in deps.controller.draft!!.enabledSections)
-        assertEquals(listOf(HomeSection.JumpBackIn), deps.controller.draft!!.hiddenSections)
+        // 回响 starts hidden (off until turned on).
+        assertEquals(listOf(HomeSection.JumpBackIn, HomeSection.Echoes), deps.controller.draft!!.hiddenSections)
     }
 
     @Test

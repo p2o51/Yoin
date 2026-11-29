@@ -644,7 +644,7 @@ class HomeViewModelTest {
         homeLayoutStore.setLayout("subsonic-layout-default", legacyPrefs())
         val viewModel = homeViewModel(repository, "subsonic-layout-default", homeLayoutStore = homeLayoutStore)
         advanceUntilIdle()
-        assertEquals(setOf(HomeSection.Rediscover), viewModel.homeLayout.value.newSections)
+        assertEquals(setOf(HomeSection.Rediscover, HomeSection.Echoes), viewModel.homeLayout.value.newSections)
 
         viewModel.setHomeLayout(viewModel.homeLayout.value.reset())
         advanceUntilIdle()
@@ -764,11 +764,11 @@ class HomeViewModelTest {
 
         // One session so far → this one still shows the hint; Rediscover is unseen.
         assertEquals(
-            HomeEditSessionHints(showHeaderHint = true, newBadges = setOf(HomeSection.Rediscover)),
+            HomeEditSessionHints(showHeaderHint = true, newBadges = setOf(HomeSection.Rediscover, HomeSection.Echoes)),
             viewModel.onEditSessionStarted(),
         )
         assertEquals(2, hintStore.editSessionCount())
-        assertEquals(setOf("rediscover"), hintStore.seenSectionIds())
+        assertEquals(setOf("rediscover", "echoes"), hintStore.seenSectionIds())
 
         assertEquals(HomeEditSessionHints(), viewModel.onEditSessionStarted())
         // Entering edit never writes the layout (Q6a).
@@ -785,7 +785,7 @@ class HomeViewModelTest {
         advanceUntilIdle()
 
         viewModel.unseenNewSections.test {
-            assertEquals(setOf(HomeSection.Rediscover), awaitItem())
+            assertEquals(setOf(HomeSection.Rediscover, HomeSection.Echoes), awaitItem())
 
             viewModel.onEditSessionStarted()
 
@@ -1327,12 +1327,12 @@ class HomeViewModelTest {
             homeEditHintStore = hintStore,
         )
         advanceUntilIdle()
-        assertEquals(setOf(HomeSection.Rediscover), viewModel.unseenNewSections.value)
+        assertEquals(setOf(HomeSection.Rediscover, HomeSection.Echoes), viewModel.unseenNewSections.value)
 
-        assertEquals(setOf(HomeSection.Rediscover), viewModel.onEditSessionStarted().newBadges)
+        assertEquals(setOf(HomeSection.Rediscover, HomeSection.Echoes), viewModel.onEditSessionStarted().newBadges)
         advanceUntilIdle()
 
-        assertEquals(setOf("rediscover"), hintStore.seenSectionIds())
+        assertEquals(setOf("rediscover", "echoes"), hintStore.seenSectionIds())
         assertEquals(emptySet<HomeSection>(), viewModel.unseenNewSections.value)
         // Seen once is seen: the next session badges nothing.
         assertEquals(emptySet<HomeSection>(), viewModel.onEditSessionStarted().newBadges)

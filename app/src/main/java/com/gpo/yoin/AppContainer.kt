@@ -893,7 +893,7 @@ class AppContainer(private val context: Context) {
         LibraryAlbumDateBackfill(database.libraryAlbumDateDao())
     }
 
-    /** 回响 / Echoes' day: the widget and Home's section read it (every account, the one in use first). */
+    /** 回响 / Echoes' day: Home's section reads it (every account, the one in use first). */
     val echoesRepository: EchoesRepository by lazy {
         EchoesRepository(
             database = database,

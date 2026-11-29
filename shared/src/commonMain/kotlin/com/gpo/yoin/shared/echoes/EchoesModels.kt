@@ -107,8 +107,8 @@ data class EchoUpcoming(
 enum class EchoPickKind { Writing, Anniversary, Listen }
 
 /**
- * One of the day's things, in the order every surface shows them ([EchoesDay.picks]): the 2×2 widget shows the
- * first, the 4×2 the first three, Home's row all of them. Exactly one of [writing], [anniversary], [listen] is
+ * One of the day's things, in the order every surface shows them ([EchoesDay.picks]): Home's row shows them all;
+ * a small widget would show the first. Exactly one of [writing], [anniversary], [listen] is
  * set, as [kind] says.
  */
 @Serializable

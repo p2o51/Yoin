@@ -13,7 +13,7 @@ import kotlinx.coroutines.flow.Flow
 
 /**
  * The release date of every album in an account's library, at the precision the service gives (回响 / Echoes,
- * docs/design.md): what lets the widget and Home's 回响 find today's anniversaries with one indexed read, no
+ * docs/design.md): what lets Home's 回响 find today's anniversaries with one indexed read, no
  * network. Filled in the background ([com.gpo.yoin.data.echoes.LibraryAlbumDateBackfill]) and by Spotify's
  * library sync, which reads the dates anyway. Only rows with a [day] take part in an anniversary.
  */
