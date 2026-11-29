@@ -4,6 +4,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 import '../theme/motion.dart';
 import 'focus_idle.dart';
 import 'lyrics_selection.dart';
+import 'now_playing_chrome.dart';
 import 'nowplaying_strings.dart';
 
 /// The lyric tools' geometry (LyricsActionBar.kt, NowPlayingScreen.kt; not in
@@ -12,17 +13,14 @@ abstract final class LyricToolsMetrics {
   /// A key in the bottom accessory.
   static const double keySize = 52;
 
-  /// Enlarged phone at rest: the tools ride the end of the text tab row (EnlargedTabToolSize).
-  static const double enlargedTabKey = 44;
-
-  /// 16:9 expanded page: the tools ride the tab row (ShortTabToolSize).
-  static const double shortTabKey = 40;
+  /// The dense two-column form's keys (phone landscape: 48, never under the 44 line).
+  static const double denseKeySize = NowPlayingChrome.denseControlSize;
 
   /// The key's corner, as a share of its size.
   static const double cornerShare = 0.31;
 
-  /// Between two keys (LyricsKeyGap).
-  static const double keyGap = 8;
+  /// Between two keys (LyricsKeyGap; it gives down to NowPlayingChrome.lyricsKeyMinGap first).
+  static const double keyGap = NowPlayingChrome.lyricsKeyGap;
 
   /// M3 ButtonGroupDefaults.ExpandedRatio: what a pressed key gains of its width.
   static const double expandedRatio = 0.15;
@@ -402,9 +400,12 @@ class _LyricToolsBarState extends State<LyricToolsBar> with TickerProviderStateM
   }
 }
 
-/// The lyric tools (LyricsActionBar): Search, Translate, ✓ Select,
-/// Recenter. Translate stays lit while its translation runs and ignores
-/// taps until it ends.
+/// The lyric tools (LyricsActionBar, owner 2026-11-27): Search · Translate · Back to the current line ·
+/// ✓ Select, Select at the row's right end; no Share key (lyrics share from select mode). The row fits
+/// its width by NowPlayingChrome: the gaps give first (to 4), then the keys (never under 44); where even
+/// that can't hold them, Back to the current line hides, then Translate — Search and Select always stay
+/// (lyricsVisibleKeys / lyricsKeyFit). HarmonyOS has no Sing, so no Sing key leads the row. Translate
+/// stays lit while its translation runs and ignores taps until it ends.
 class LyricsActionBar extends StatelessWidget {
   const LyricsActionBar({
     super.key,
@@ -436,41 +437,44 @@ class LyricsActionBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final strings = NowPlayingStrings.of(context);
-    return LyricsKeyRow(
-      size: iconSize,
-      keys: [
-        LyricsKey(
-          key: const ValueKey('lyrics-tool-search'),
-          icon: YoinSymbols.search,
-          label: strings.cdSearchLyrics,
-          enabled: !busy,
-          onTap: () => onSearch(null),
-          onTapFrom: onSearch,
-        ),
-        LyricsKey(
-          key: const ValueKey('lyrics-tool-translate'),
-          icon: YoinSymbols.translate,
-          label: strings.cdTranslateLyrics,
-          enabled: (!busy || translating) && canTranslate,
-          onTap: () {
-            if (!busy) onTranslate?.call();
-          },
-        ),
-        LyricsKey(
-          key: const ValueKey('lyrics-tool-select'),
-          icon: YoinSymbols.check,
-          label: canSelect ? strings.cdSelectLyrics : strings.cdAddLyrics,
-          enabled: !busy,
-          onTap: onSelect,
-        ),
-        LyricsKey(
-          key: const ValueKey('lyrics-tool-recenter'),
-          icon: YoinSymbols.recenter,
-          label: strings.cdReturnCurrentLine,
-          enabled: !busy && canRecenter,
-          onTap: onRecenter,
-        ),
-      ],
+    LyricsKey key(LyricsTool tool) => switch (tool) {
+      LyricsTool.search => LyricsKey(
+        key: const ValueKey('lyrics-tool-search'),
+        icon: YoinSymbols.search,
+        label: strings.cdSearchLyrics,
+        enabled: !busy,
+        onTap: () => onSearch(null),
+        onTapFrom: onSearch,
+      ),
+      LyricsTool.translate => LyricsKey(
+        key: const ValueKey('lyrics-tool-translate'),
+        icon: YoinSymbols.translate,
+        label: strings.cdTranslateLyrics,
+        enabled: (!busy || translating) && canTranslate,
+        onTap: () {
+          if (!busy) onTranslate?.call();
+        },
+      ),
+      LyricsTool.recenter => LyricsKey(
+        key: const ValueKey('lyrics-tool-recenter'),
+        icon: YoinSymbols.recenter,
+        label: strings.cdReturnCurrentLine,
+        enabled: !busy && canRecenter,
+        onTap: onRecenter,
+      ),
+      LyricsTool.select => LyricsKey(
+        key: const ValueKey('lyrics-tool-select'),
+        icon: YoinSymbols.check,
+        label: canSelect ? strings.cdSelectLyrics : strings.cdAddLyrics,
+        enabled: !busy,
+        onTap: onSelect,
+      ),
+    };
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final shown = NowPlayingChrome.lyricsVisibleKeys(constraints.maxWidth, iconSize, singSupported: false);
+        return LyricsKeyRow(size: iconSize, keys: [for (final tool in shown) key(tool)]);
+      },
     );
   }
 }
@@ -561,9 +565,11 @@ class LyricsKey {
   final bool emphasized;
 }
 
-/// The lyric keys' connected group (LyricsKeyRow): [size]-square keys 8 apart,
+/// The lyric keys' connected group (LyricsKeyRow): [size]-tall keys 8 apart,
 /// the pressed one widening into its neighbours on the standard spatial
-/// spring (M3 Expressive ButtonGroup's press, same expanded ratio).
+/// spring (M3 Expressive ButtonGroup's press, same expanded ratio). Where the
+/// row is narrower than its keys the gaps give to 4, then the keys narrow,
+/// never under 44 (NowPlayingChrome.lyricsKeyFit).
 class LyricsKeyRow extends StatefulWidget {
   const LyricsKeyRow({super.key, required this.keys, this.size = LyricToolsMetrics.keySize});
 
@@ -605,35 +611,52 @@ class _LyricsKeyRowState extends State<LyricsKeyRow> with TickerProviderStateMix
   Widget build(BuildContext context) {
     final keys = widget.keys;
     final springs = [for (var i = 0; i < keys.length; i++) _pressAt(i)];
-    final total = widget.size * keys.length + LyricToolsMetrics.keyGap * (keys.length - 1).clamp(0, 99);
-    return SizedBox(
-      height: widget.size,
-      width: total,
-      child: AnimatedBuilder(
-        animation: Listenable.merge([for (final s in springs) s.animation]),
-        builder: (context, _) {
-          final widths = lyricsKeyWidths(keys.length, widget.size, (i) => springs[i].value);
-          return Row(
-            children: [
-              for (var i = 0; i < keys.length; i++) ...[
-                if (i > 0) const SizedBox(width: LyricToolsMetrics.keyGap),
-                SizedBox(
-                  width: widths[i],
-                  height: widget.size,
-                  child: Listener(
-                    onPointerDown: keys[i].enabled ? (_) => _setPressed(i, true) : null,
-                    onPointerUp: (_) => _setPressed(i, false),
-                    onPointerCancel: (_) => _setPressed(i, false),
-                    child: _LyricsKeyButton(spec: keys[i], size: widget.size),
-                  ),
-                ),
-              ],
-            ],
-          );
-        },
-      ),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final fit = NowPlayingChrome.lyricsKeyFit(
+          constraints.maxWidth,
+          widget.size,
+          keyCount: keys.length,
+          singSupported: false,
+          singExpanded: false,
+        );
+        final total = fit.keyWidth * keys.length + fit.gap * (keys.length - 1).clamp(0, 99);
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          widthFactor: 1,
+          child: _row(keys, springs, fit, total),
+        );
+      },
     );
   }
+
+  Widget _row(List<LyricsKey> keys, List<SpringValue> springs, LyricsKeyFit fit, double total) => SizedBox(
+    height: widget.size,
+    width: total,
+    child: AnimatedBuilder(
+      animation: Listenable.merge([for (final s in springs) s.animation]),
+      builder: (context, _) {
+        final widths = lyricsKeyWidths(keys.length, fit.keyWidth, (i) => springs[i].value);
+        return Row(
+          children: [
+            for (var i = 0; i < keys.length; i++) ...[
+              if (i > 0) SizedBox(width: fit.gap),
+              SizedBox(
+                width: widths[i],
+                height: widget.size,
+                child: Listener(
+                  onPointerDown: keys[i].enabled ? (_) => _setPressed(i, true) : null,
+                  onPointerUp: (_) => _setPressed(i, false),
+                  onPointerCancel: (_) => _setPressed(i, false),
+                  child: _LyricsKeyButton(spec: keys[i], size: widget.size),
+                ),
+              ),
+            ],
+          ],
+        );
+      },
+    ),
+  );
 }
 
 /// A filled tonal icon key: primaryContainer (primary when emphasized),

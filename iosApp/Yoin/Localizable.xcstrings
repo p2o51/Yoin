@@ -5785,6 +5785,17 @@
         }
       }
     },
+    "Nothing about this song yet.": {
+      "comment": "Now Playing's About when it has nothing to show (Android detail_scrap_about_empty).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这首歌还没有资料。"
+          }
+        }
+      }
+    },
     "Searching...": {
       "localizations": {
         "zh-Hans": {

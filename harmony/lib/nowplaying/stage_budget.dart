@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../theme/tokens.dart';
 import 'focus_budget.dart';
+import 'now_playing_chrome.dart';
 import 'now_playing_presentation.dart';
 
 /// Text line heights the budget needs, read from the live text styles at the
@@ -54,10 +55,6 @@ final class StageMetrics {
 
 typedef _T = NowPlayingTokens;
 
-/// The enlarged phone's tab row, tall enough for the lyric tools at its end
-/// (NowPlayingBudget.kt EnlargedToolTabRow; LyricToolsMetrics.enlargedTabKey).
-const double enlargedToolTabRow = 44;
-
 enum LyricFrame { list, oneLine }
 
 /// The phone column at rest (NowPlayingBudget.kt resolveStageColumnBudget,
@@ -106,11 +103,11 @@ final class StageColumnBudget {
   final bool heroOneLine;
   final LyricFrame lyricFrame;
 
-  /// The transport is narrower than 360: time labels move under the wave.
+  /// The time labels sit under the wave: always, in the single column (owner 2026-11-27, no width
+  /// threshold; NowPlayingChrome.timeLabelsBeside(twoColumns: false)).
   final bool labelsUnderWave;
 
-  /// The rating column beside the cover (56 on the phone; the enlarged
-  /// phone grows it with its column).
+  /// The rating column beside the cover (56 everywhere, the enlarged phone too: NowPlayingChrome.ratingColumn).
   final double ratingColumn;
 
   /// The column's own width, centred in [width]: the enlarged phone narrows
@@ -160,17 +157,6 @@ final class StageColumnBudget {
   );
 }
 
-/// Transport labels sit inline only when the transport is at least this wide.
-///
-/// Android uses 360 (PlaybackLabelsInlineMinWidth) to drop the labels under
-/// the bar on the narrow Fold left pane (~1:1.5, well under 340). HarmonyOS
-/// phones are a few vp narrower than Android's 411 dp reference: the Mate 70
-/// Air is 406 vp, a 358 vp transport, which 360 would put on two lines while
-/// every Android phone shows one row (owner: row 2 must be Android's single
-/// row). 340 keeps phones inline and still drops the labels on narrow panes;
-/// inline, the wave keeps ≥ 164 vp at 340 (56 + 8 + 44 + 8 + 8 + 52 = 176 taken).
-const double transportLabelsInlineMinWidth = 340;
-
 /// Height the lyric window needs to hold [cleanLines] clean lines with the
 /// active one anchored at 22 % (LyricsDisplay geometry).
 double minLyricWindow(StageMetrics m, {int cleanLines = NowPlayingTokens.phoneCleanLines}) {
@@ -199,9 +185,9 @@ StageColumnBudget resolveStageColumnBudget({
 }) {
   double px(double v) => (v * devicePixelRatio).roundToDouble() / devicePixelRatio;
 
-  // The enlarged phone (Medium Full): a wider column with a bigger rating
-  // column, no 312 cap on the cover, three clean lyric lines, and the cover
-  // gives way down to its comfort size before anything folds (§6, lyrics first).
+  // The enlarged phone (Medium Full): a wider column (its rating column stays 56), no 312 cap on the
+  // cover, three clean lyric lines, and the cover gives way down to its comfort size before anything
+  // folds (§6, lyrics first).
   final ratingColumn = enlarged?.ratingColumn ?? _T.phoneRatingColumn;
   final stageMaxWidth = enlarged == null ? width : math.min(width, enlarged.columnWidth + 2 * _T.columnPadding);
   final coverCap = enlarged == null
@@ -209,8 +195,8 @@ StageColumnBudget resolveStageColumnBudget({
       : stageMaxWidth - 2 * _T.columnPadding - _T.ratingGap - ratingColumn;
   final coverComfort = enlarged == null ? null : math.min(coverCap, NowPlayingTokens.enlargedCoverComfort);
 
-  final transportWidth = stageMaxWidth - 2 * _T.columnPadding;
-  final labelsUnder = transportWidth < transportLabelsInlineMinWidth;
+  // One column: the times under the wave at every width (the height counts their line).
+  final labelsUnder = !NowPlayingChrome.timeLabelsBeside(twoColumns: false);
   final transportContent = _T.controlSize * 2 + _T.controlRowGap + (labelsUnder ? metrics.timeLabelLine : 0);
   final heroContent = metrics.heroArtistLine + _T.heroLineGap + metrics.heroTitleLine;
 
@@ -228,10 +214,10 @@ StageColumnBudget resolveStageColumnBudget({
   final accessoryMin = _T.pillHeight + _T.accessoryAirMin;
   var heroOneLine = false;
   var frame = LyricFrame.list;
-  // The enlarged phone's lyric tools ride the end of the tab row at rest
-  // (EnlargedToolTabRow): the row holds their 44 dp keys.
-  var tabs = enlarged != null ? enlargedToolTabRow : math.max(_T.tabRowNominal, metrics.tabTextLine + _T.tabRowAir);
-  final tabsMin = enlarged != null ? enlargedToolTabRow : metrics.tabTextLine;
+  // The resting tab row holds the text tabs only: the lyric tools never ride it (owner 2026-11-27, any
+  // size; Android deleted toolsInCompactTabs).
+  var tabs = math.max(_T.tabRowNominal, metrics.tabTextLine + _T.tabRowAir);
+  final tabsMin = metrics.tabTextLine;
   var tabGap = _T.tabGapNominal;
 
   final listMin = minLyricWindow(
@@ -360,8 +346,10 @@ final class StageSlots {
     final topBar = l(rest.topBar, NowPlayingTokens.topBarNominal);
     final coverRow = l(rest.cover, 0);
     final coverGap = l(rest.coverGap, NowPlayingTokens.coverGapMin);
-    final tabs = l(rest.tabs, NowPlayingTokens.expandedTabRow);
-    final tabGap = l(rest.tabGap, NowPlayingTokens.expandedTabGap);
+    // One-line windows carry the tabs in the top bar, expanded too: no tab group row.
+    final oneLine = rest.lyricFrame == LyricFrame.oneLine;
+    final tabs = l(rest.tabs, oneLine ? 0 : NowPlayingTokens.expandedTabRow);
+    final tabGap = l(rest.tabGap, oneLine ? 0 : NowPlayingTokens.expandedTabGap);
     final controls = l(rest.controls, 0);
     final accessory = l(rest.accessory, NowPlayingTokens.accessorySlotNominal);
     final hero = rest.hero;
@@ -483,13 +471,9 @@ final class DualPaneBudget {
   );
 }
 
-/// The transport's height in the 312 stack (labels drop under the wave
-/// there: 312 < [transportLabelsInlineMinWidth]).
-double dualPaneTransportHeight(StageMetrics m) {
-  const width = DualPaneTokens.stackWidth;
-  final under = width < transportLabelsInlineMinWidth;
-  return NowPlayingTokens.controlSize * 2 + NowPlayingTokens.controlRowGap + (under ? m.timeLabelLine : 0);
-}
+/// The transport's height in the 312 stack: two columns set the times beside the wave
+/// (NowPlayingChrome.timeLabelsBeside(twoColumns: true)), so no label line.
+double dualPaneTransportHeight(StageMetrics m) => NowPlayingTokens.controlSize * 2 + NowPlayingTokens.controlRowGap;
 
 /// Solves the two columns for a [rowWidth] × [contentHeight] box (the
 /// window less its side frame and top inset). Ladder: gaps → two-line title
@@ -582,138 +566,4 @@ DualPaneBudget resolveDualPaneBudget({
   if (twoLines != null && (twoLines.focusCover != null || oneLine?.focusCover == null)) return twoLines;
   if (oneLine != null) return oneLine;
   return budgetFor(DualPaneTitleForm.topBar, 0);
-}
-
-// ── Landscape handset ───────────────────────────────────────────────────
-
-abstract final class LandscapeTokens {
-  /// Below this content width the transport and title stack under the cover.
-  static const double stackedMaxWidth = 792;
-  static const double ratingColumn = 56;
-  static const double ratingGap = 12;
-  static const double columnGap = 28;
-  static const double titleRow = 36;
-  static const double coverToTransport = 10;
-  static const double transportToTitle = 4;
-  static const double coverFloor = 120;
-  static const double stackedCoverFloor = 72;
-  static const double stackedLeftMin = 300;
-  static const double stackedLeftShare = 0.46;
-  static const double restColumnMin = 300;
-  static const double headerHeight = 40;
-  static const double tabRow = 40;
-  static const double lyricsToTransport = 8;
-
-  /// Focus: the right column keeps this much; on the narrower windows the
-  /// cover stays within this share of the width ("封面可以不铺那么满").
-  static const double focusColumnMin = 300;
-  static const double focusCoverShare = 0.44;
-}
-
-/// The landscape handset's frame (resolveLandscapeLayout, rest pose).
-/// Wide (an ordinary phone on its side): the cover takes the height with
-/// the rating column at its end; the right column carries the header, the
-/// tabs, a few lyric lines, the transport and the title. Stacked (16:9, a
-/// narrow window): transport and title under the cover; the right column
-/// is header + tabs + a full column of lyrics.
-@immutable
-final class LandscapeLayout {
-  const LandscapeLayout({
-    required this.stacked,
-    required this.cover,
-    required this.leftWidth,
-    required this.columnX,
-    required this.transport,
-    double? focusCover,
-    double? focusColumnX,
-  }) : focusCover = focusCover ?? cover,
-       focusColumnX = focusColumnX ?? columnX;
-
-  final bool stacked;
-  final double cover;
-
-  /// Focus (every landscape window): the header, tabs and rating step away;
-  /// the cover takes the height on an ordinary phone, stays within 44 % of
-  /// the width elsewhere; the right column starts at [focusColumnX].
-  final double focusCover;
-  final double focusColumnX;
-
-  /// The left column (cover + rating; stacked: at least its floor).
-  final double leftWidth;
-
-  /// Where the right column starts.
-  final double columnX;
-
-  /// The two-row transport's height at its own width.
-  final double transport;
-
-  @override
-  bool operator ==(Object other) =>
-      other is LandscapeLayout &&
-      other.stacked == stacked &&
-      other.cover == cover &&
-      other.leftWidth == leftWidth &&
-      other.columnX == columnX &&
-      other.transport == transport &&
-      other.focusCover == focusCover &&
-      other.focusColumnX == focusColumnX;
-
-  @override
-  int get hashCode => Object.hash(stacked, cover, leftWidth, columnX, transport, focusCover, focusColumnX);
-}
-
-/// The transport's height at [width] (labels under the wave when narrow).
-double transportHeightAt(double width, StageMetrics m) =>
-    NowPlayingTokens.controlSize * 2 +
-    NowPlayingTokens.controlRowGap +
-    (width - 2 * NowPlayingTokens.columnPadding < transportLabelsInlineMinWidth ? m.timeLabelLine : 0);
-
-LandscapeLayout resolveLandscapeLayout({
-  required double width,
-  required double height,
-  StageMetrics metrics = const StageMetrics(),
-}) {
-  const rating = LandscapeTokens.ratingColumn + LandscapeTokens.ratingGap;
-  if (width >= LandscapeTokens.stackedMaxWidth) {
-    final cover = math.max(
-      LandscapeTokens.coverFloor,
-      math.min(height, width - LandscapeTokens.columnGap - rating - LandscapeTokens.restColumnMin),
-    );
-    final columnX = cover + rating + LandscapeTokens.columnGap;
-    final focusCover = math.max(
-      LandscapeTokens.coverFloor,
-      [
-        height,
-        width - LandscapeTokens.columnGap - LandscapeTokens.focusColumnMin,
-        width * LandscapeTokens.focusCoverShare,
-      ].reduce(math.min),
-    );
-    return LandscapeLayout(
-      stacked: false,
-      cover: cover,
-      focusCover: focusCover,
-      focusColumnX: focusCover + LandscapeTokens.columnGap,
-      leftWidth: cover + rating,
-      columnX: columnX,
-      transport: transportHeightAt(width - columnX + 2 * NowPlayingTokens.columnPadding, metrics),
-    );
-  }
-  double coverFor(double transport) => math.max(
-    LandscapeTokens.stackedCoverFloor,
-    height - LandscapeTokens.coverToTransport - transport - LandscapeTokens.transportToTitle - LandscapeTokens.titleRow,
-  );
-  final leftFloor = math.min(LandscapeTokens.stackedLeftMin, width * LandscapeTokens.stackedLeftShare);
-  double leftFor(double cover) => math.max(cover + rating, leftFloor);
-  var transport = transportHeightAt(0, metrics);
-  var cover = coverFor(transport);
-  transport = transportHeightAt(leftFor(cover) + 2 * NowPlayingTokens.columnPadding, metrics);
-  cover = coverFor(transport);
-  final left = leftFor(cover);
-  return LandscapeLayout(
-    stacked: true,
-    cover: cover,
-    leftWidth: left,
-    columnX: left + LandscapeTokens.columnGap,
-    transport: transport,
-  );
 }

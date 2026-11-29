@@ -116,9 +116,10 @@ void main() {
     });
 
     testWidgets('should_flyCoverOnly_when_pillStandsUprightOnTheEdge', (tester) async {
-      // A short split half under 560 wide: the phone player, but the bar is the edge capsules.
+      // A short split half under 560 wide: the dense two columns (any width under 480 tall), the bar
+      // the edge capsules — the cover flies, the text doesn't.
       await open(tester, const YoinWindowInfo(520, 400));
-      expect(c.presentation, NowPlayingPresentation.phone);
+      expect(c.presentation, NowPlayingPresentation.landscape);
       expect(c.flightCanFly(FlightElement.cover), isTrue);
       expect(c.flightCanFly(FlightElement.title), isFalse);
       expect(c.flightCanFly(FlightElement.artist), isFalse);
