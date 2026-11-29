@@ -10,8 +10,9 @@ import kotlinx.serialization.json.JsonPrimitive
  * The `album_link` sync record ([SyncKinds.ALBUM_LINK]): one per pair, per account (state file, last writer
  * wins, never deleted — an unlink is the pair's [AlbumLinkState.Removed] row, a "not the same" its
  * [AlbumLinkState.Dismissed] row). Key = provider␟albumIdA␟albumIdB (the pair's stored order); payload =
- * `{"provider","albumIdA","albumIdB","state","updatedAt"}`. Android's adapter writes and reads exactly this; iOS
- * and HarmonyOS carry it opaquely until they adopt it.
+ * `{"provider","albumIdA","albumIdB","state","updatedAt"}`. Android's adapter and iOS's (the shared
+ * [com.gpo.yoin.shared.sync.adapters.AlbumLinkSyncAdapter]) write and read exactly this; HarmonyOS carries it
+ * opaquely until it adopts it.
  */
 object AlbumLinkSync {
     const val KIND = SyncKinds.ALBUM_LINK

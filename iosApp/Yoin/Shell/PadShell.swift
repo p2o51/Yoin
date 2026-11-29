@@ -653,6 +653,10 @@ private struct PadDetailPlay: View {
                         if let c = model.detailOfflineCollection, c.kind == .album {
                             OfflineMenuButton(collection: c, entries: { await entries() })
                         }
+                        // Album links (Android DetailMenu): 链接到… and, while linked, 取消链接.
+                        if model.path.isEmpty || model.path.last == .album(album) {
+                            AlbumLinkMenuItems(album: album)
+                        }
                         DetailLinkMenuItems(target: detailTarget, link: webLink)
                         if model.path.isEmpty || model.path.last == .album(album) {
                             Divider()
