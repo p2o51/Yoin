@@ -370,6 +370,8 @@ struct ShellBar: View {
                 if let c = model.detailOfflineCollection, case .album = model.path.last {
                     OfflineMenuButton(collection: c)
                 }
+                // Album links (Android DetailMenu): 链接到… and, while linked, 取消链接.
+                if case .album = model.path.last { AlbumLinkMenuItems(album: album) }
                 // The mock's stand-ins; a real account's links come from its service (none on a Subsonic
                 // server: no public page).
                 if !model.store.isReal { Button("Open in Apple Music") {} }
