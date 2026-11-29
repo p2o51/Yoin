@@ -19,6 +19,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
+import '../data/albumlink/album_link_store.dart';
+import '../data/albumlink/album_links.dart';
 import '../data/memory/album_memory_candidate.dart';
 import '../data/memory/memory_store.dart';
 import '../data/memory/track_album_links.dart';
@@ -182,7 +184,18 @@ class HomeMemoryPillNotifier extends Notifier<HomeMemoryPillState> {
         trackRatings: ref.read(localRatingsProvider),
         trackAlbums: trackAlbums,
       );
-      final pool = await buildAlbumMemoryCandidates(inputs, loadAlbum: ref.read(detailCacheProvider).album);
+      List<AlbumLinkEdge> linkEdges = const [];
+      try {
+        linkEdges = await AlbumLinkStore.shared(
+          ref.read(keyValueStoreProvider),
+          store.profileId,
+        ).edges(provider: provider);
+      } catch (_) {}
+      final pool = await buildAlbumMemoryCandidates(
+        inputs,
+        loadAlbum: ref.read(detailCacheProvider).album,
+        linkEdges: linkEdges,
+      );
       if (!ref.mounted || generation != _generation) return;
       final latest = pickLatestMemory(pool);
       final noteCount = notes.where((n) => !n.isBlank).length;

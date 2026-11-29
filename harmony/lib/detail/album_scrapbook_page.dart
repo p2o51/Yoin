@@ -13,6 +13,7 @@ import '../app/providers.dart';
 import '../data/ai/ai_service_name.dart';
 import '../data/albumabout/album_credits.dart';
 import '../data/albumabout/yoin_album_about.dart';
+import '../data/albumlink/album_link_store.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
 import '../data/memory/track_album_links.dart';
@@ -43,6 +44,7 @@ import '../ui/component/meta_line.dart';
 import '../ui/component/seam/seam.dart';
 import '../ui/component/spring_cross_fade.dart';
 import 'album_about_sheet.dart';
+import 'album_link_widgets.dart';
 import 'album_page_flight.dart';
 import 'album_scrapbook.dart';
 import 'album_scrapbook_editor.dart';
@@ -508,6 +510,25 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
     colors: _colors.value ?? ScrapbookColors.of(Theme.of(context).colorScheme),
   );
 
+  Future<void> _linkAlbum(MediaId otherId) async {
+    final store = await ref.read(memoryStoreProvider.future);
+    if (store == null) return;
+    try {
+      await AlbumLinkStore.shared(ref.read(keyValueStoreProvider), store.profileId).link(widget.album.id, otherId);
+      if (mounted) {
+        ref.read(playbackControllerProvider.notifier).showMessage(DetailStrings.of(context).albumLinkDone);
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _dismissLinkHint(MediaId otherId) async {
+    final store = await ref.read(memoryStoreProvider.future);
+    if (store == null) return;
+    try {
+      await AlbumLinkStore.shared(ref.read(keyValueStoreProvider), store.profileId).dismiss(widget.album.id, otherId);
+    } catch (_) {}
+  }
+
   /// The open sticky saved (Android StickyPile onSave): a new note, new words, or a delete with Undo.
   void _saveSticky(String open, String text) {
     final edit = stickySave(open, text);
@@ -722,6 +743,24 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
         if (!mounted) return;
         setState(_aboutExit.finish);
       },
+    ),
+    ScrapLinkHint() => _ScrapLayer(
+      tilt: piece.tilt,
+      depth: 0.35,
+      child: _scrapFade(
+        ScrapLinkHintCard(
+          piece: piece,
+          colors: _colors.value ?? ScrapbookColors.of(Theme.of(context).colorScheme),
+          onLink: (id) => unawaited(_linkAlbum(id)),
+          onDismiss: (id) => unawaited(_dismissLinkHint(id)),
+        ),
+      ),
+    ),
+    ScrapLinked() => _scrapFade(
+      ScrapLinkedLine(
+        piece: piece,
+        colors: _colors.value ?? ScrapbookColors.of(Theme.of(context).colorScheme),
+      ),
     ),
     ScrapNotYet() => _scrapFade(const _NotYet()),
     ScrapReceipt() => _scrapFade(_Receipt(piece: piece)),
