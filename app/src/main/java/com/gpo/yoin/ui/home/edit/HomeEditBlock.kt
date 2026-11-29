@@ -598,6 +598,7 @@ internal fun homeEditPlaceholderText(section: HomeSection, resources: Resources?
             HomeSection.LyricHighlight -> "No lyric cards yet" // i18n-allow: matches the English resource
             HomeSection.MemoryGrid -> "No memories yet" // i18n-allow: HomeEditBlockTest asserts this English
             HomeSection.MadeForYou -> "Playlists made for you show here" // i18n-allow: matches the English resource
+            HomeSection.Echoes -> "Shows on days with something from years past" // i18n-allow: matches the English resource
         }
     }
     return resources.getString(section.placeholderRes)

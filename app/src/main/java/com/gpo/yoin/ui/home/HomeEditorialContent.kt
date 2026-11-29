@@ -146,6 +146,7 @@ import com.gpo.yoin.ui.component.SeamDissolveTokens
 import com.gpo.yoin.ui.component.SeamFlow
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.elasticPress
+import com.gpo.yoin.ui.echoes.HomeEchoes
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.noRippleClickable
@@ -326,6 +327,8 @@ internal fun HomeEditorialContent(
     onOtherProfileItemClick: (OtherProfileItem) -> Unit = {},
     // Spotify's Made For You playlists (HomeMadeForYou.kt); a tap opens the playlist.
     madeForYou: List<MadeForYouPlaylist> = emptyList(),
+    // 回响 / Echoes (HomeEchoes.kt): today's echoes; null while the section is off or not read yet.
+    echoes: HomeEchoes? = null,
     // 「歌词一句」 (HomeLyricHighlight.kt): the line on show, whether this device has Gemini Nano at all
     // (without it the section is left out of the feed, edit mode and the tray), playing it, drawing another.
     lyricHighlights: List<HomeLyricHighlight> = emptyList(),
@@ -1011,6 +1014,7 @@ internal fun HomeEditorialContent(
         recentlyPlayed,
         otherProfileItems,
         madeForYou,
+        echoes,
         lyricHighlights,
         memoryLedger,
         buildCoverArtUrl,
@@ -1028,6 +1032,7 @@ internal fun HomeEditorialContent(
                 recentlyPlayed = recentlyPlayed,
                 otherProfileItems = otherProfileItems,
                 madeForYou = madeForYou,
+                echoes = echoes,
                 lyricHighlights = lyricHighlights,
                 memoryLedger = memoryLedger,
                 buildCoverArtUrl = buildCoverArtUrl,
@@ -1315,6 +1320,32 @@ internal fun HomeEditorialContent(
                     },
                 )
 
+                // 回响: on this day in years past. An album of the account in use opens; another
+                // account's writing opens All Memories (which switches with a confirmation).
+                HomeSection.Echoes -> echoes?.takeIf { !it.copy.isEmpty }?.let { day ->
+                    EchoesSection(
+                        echoes = day,
+                        extractBackdropColors = shouldExtractBackdropColors,
+                        onCardClick = { card ->
+                            val album = card.openable(day.activeProfileId)
+                            when {
+                                album != null -> onEntryClick(HomeEntryTarget.Album(album.toString(), null))
+                                card.kind == com.gpo.yoin.shared.echoes.EchoPickKind.Writing -> onOpenMemoryLedger()
+                            }
+                        },
+                        frame = feedFrame,
+                        shelfScrollEnabled = !editing,
+                        modifier = remember(firstReveal) {
+                            Modifier
+                                .fillMaxWidth()
+                                .stagedBeat(
+                                    progress = { firstReveal.payload },
+                                    rise = 16.dp,
+                                )
+                        },
+                    )
+                }
+
                 // Every memory on a grid; a tap opens All Memories.
                 HomeSection.MemoryGrid -> memoryLedger?.let { ledger ->
                     MemoryLedgerSection(
@@ -1415,6 +1446,7 @@ internal fun HomeEditorialContent(
                 playlists,
                 otherProfileItems,
                 madeForYou,
+                echoes,
                 lyricHighlights,
                 lyricHighlightAvailable,
                 nanoTestLog.isNotEmpty(),
@@ -1442,6 +1474,7 @@ internal fun HomeEditorialContent(
                                     lyricIntro != null || lyricHighlights.isNotEmpty() || nanoTestLog.isNotEmpty()
                                 HomeSection.MemoryGrid -> memoryLedger?.isEmpty == false
                                 HomeSection.MadeForYou -> madeForYou.isNotEmpty()
+                                HomeSection.Echoes -> homeEchoesHasContent(echoes)
                             }
                         },
                         available = { section -> section != HomeSection.LyricHighlight || lyricHighlightAvailable },
@@ -2004,6 +2037,7 @@ private fun homeStripCovers(
     recentlyPlayed: List<Album>,
     otherProfileItems: List<OtherProfileItem>,
     madeForYou: List<MadeForYouPlaylist>,
+    echoes: HomeEchoes?,
     lyricHighlights: List<HomeLyricHighlight>,
     memoryLedger: MemoryLedgerState?,
     buildCoverArtUrl: (String) -> String,
@@ -2055,6 +2089,9 @@ private fun homeStripCovers(
             .take(count)
             .map { url -> stripCover(url, shapes.album) }
         HomeSection.MadeForYou -> madeForYou.take(count).map { stripCover(it.imageUrl, shapes.playlist) }
+        HomeSection.Echoes -> echoes?.copy?.cards.orEmpty().take(count).map { card ->
+            stripCover(echoes?.coverUrls?.get(card.key), shapes.album)
+        }
     }
 }
 

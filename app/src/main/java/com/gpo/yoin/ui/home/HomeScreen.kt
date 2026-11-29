@@ -17,6 +17,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import com.gpo.yoin.ui.echoes.EchoesViewModel
+import com.gpo.yoin.ui.echoes.HomeEchoes
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -78,6 +80,7 @@ private const val HomeLoadingIndicatorDelayMillis = 180L
 
 private val NoOtherProfileItems = MutableStateFlow(emptyList<OtherProfileItem>())
 private val NoMadeForYou = MutableStateFlow(emptyList<MadeForYouPlaylist>())
+private val NoEchoes = MutableStateFlow<HomeEchoes?>(null)
 private val NoticeAlreadySeen = MutableStateFlow(true)
 private val NoSpotifyElsewhere = MutableStateFlow<SpotifyElsewhere?>(null)
 private val NoLyricIntro = MutableStateFlow<LyricHighlightIntro?>(null)
@@ -132,6 +135,8 @@ fun HomeScreen(
     memoryLedger: MemoryLedgerViewModel? = null,
     // Spotify's Made For You playlists (null = no shelf).
     madeForYou: MadeForYouViewModel? = null,
+    // 回响 / Echoes (null = no section). Read only while the section is on.
+    echoes: EchoesViewModel? = null,
 ) {
     val uiState by viewModel.uiState.collectAsState()
     val memoryLedgerState by (memoryLedger?.state ?: NoMemoryLedger).collectAsState()
@@ -144,6 +149,8 @@ fun HomeScreen(
     val buildCoverArtUrl by viewModel.coverArtUrlBuilder.collectAsState()
     val otherProfileItems by (otherProfiles?.items ?: NoOtherProfileItems).collectAsState()
     val madeForYouItems by (madeForYou?.items ?: NoMadeForYou).collectAsState()
+    val echoesOn = HomeSection.Echoes in homeLayout.enabledSections
+    val echoesDay by (echoes?.state?.takeIf { echoesOn } ?: NoEchoes).collectAsState()
     // Read again each time Home comes up after a while (daylist changes through the day).
     LifecycleStartEffect(madeForYou) {
         madeForYou?.onHomeShown()
@@ -245,6 +252,7 @@ fun HomeScreen(
             },
             otherProfileItems = otherProfileItems,
             madeForYou = madeForYouItems,
+            echoes = echoesDay,
             onOtherProfileItemClick = { item ->
                 if (otherProfilesNoticeSeen) {
                     switchAndPlay(item)
@@ -321,6 +329,7 @@ fun HomeContent(
     otherProfileItems: List<OtherProfileItem> = emptyList(),
     onOtherProfileItemClick: (OtherProfileItem) -> Unit = {},
     madeForYou: List<MadeForYouPlaylist> = emptyList(),
+    echoes: HomeEchoes? = null,
     lyricHighlights: List<HomeLyricHighlight> = emptyList(),
     lyricHighlightAvailable: Boolean = false,
     nanoTestLog: List<String> = emptyList(),
@@ -511,6 +520,7 @@ fun HomeContent(
                                 otherProfileItems = otherProfileItems,
                                 onOtherProfileItemClick = onOtherProfileItemClick,
                                 madeForYou = madeForYou,
+                                echoes = echoes,
                                 lyricHighlights = lyricHighlights,
                                 lyricHighlightAvailable = lyricHighlightAvailable,
                                 nanoTestLog = nanoTestLog,

@@ -2940,9 +2940,16 @@ private fun jbiDeck(pool: List<AlbumMemoryCandidate>, turn: Long): List<AlbumMem
     return deck
 }
 
-/** [layout]'s appended-hidden sections whose ids aren't in [seenIds], in layout order. */
-private fun unseenNewSectionsOf(layout: HomeLayout, seenIds: Set<String>): Set<HomeSection> =
-    layout.newSections.filterTo(LinkedHashSet()) { it.id !in seenIds }
+/**
+ * [layout]'s new sections whose ids aren't in [seenIds], in layout order: the ones appended hidden to a
+ * customized layout, and the ones off for everyone until turned on (回响 / Echoes: off even in a never-customized
+ * layout) while still hidden.
+ */
+internal fun unseenNewSectionsOf(layout: HomeLayout, seenIds: Set<String>): Set<HomeSection> =
+    layout.sections.map { it.section }.filterTo(LinkedHashSet()) { section ->
+        section.id !in seenIds &&
+            (section in layout.newSections || (!section.defaultEnabled && section in layout.hiddenSections))
+    }
 
 /** Recently-added library split by kind for the two halves of the shelf. */
 private data class RecentlyAdded(

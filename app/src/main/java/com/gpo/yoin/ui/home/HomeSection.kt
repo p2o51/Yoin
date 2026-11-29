@@ -32,6 +32,7 @@ internal val HomeSection.titleRes: Int
         HomeSection.LyricHighlight -> R.string.home_section_lyric_highlight
         HomeSection.MemoryGrid -> R.string.home_section_memory_grid
         HomeSection.MadeForYou -> R.string.home_section_made_for_you
+        HomeSection.Echoes -> R.string.echoes_name
     }
 
 @get:StringRes
@@ -47,6 +48,7 @@ internal val HomeSection.supportingRes: Int
         HomeSection.LyricHighlight -> R.string.home_section_lyric_highlight_supporting
         HomeSection.MemoryGrid -> R.string.home_section_memory_grid_supporting
         HomeSection.MadeForYou -> R.string.home_section_made_for_you_supporting
+        HomeSection.Echoes -> R.string.home_section_echoes_supporting
     }
 
 @get:StringRes
@@ -62,6 +64,7 @@ internal val HomeSection.placeholderRes: Int
         HomeSection.LyricHighlight -> R.string.home_placeholder_lyric_highlight
         HomeSection.MemoryGrid -> R.string.home_placeholder_memory_grid
         HomeSection.MadeForYou -> R.string.home_placeholder_made_for_you
+        HomeSection.Echoes -> R.string.home_placeholder_echoes
     }
 
 /** The remembered pairs that show at [order] ([com.gpo.yoin.shared.home.homeWidePairsAt]). Pure. */

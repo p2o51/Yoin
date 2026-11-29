@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- 回响 / Echoes (docs/design.md › 回响): Home's section (the widget follows). PROPOSED COPY (Claude, 2026-11-29):
+         the owner named the feature; the rest awaits the owner's / Argon's wording. -->
+    <string name="echoes_name">Echoes</string>
+    <plurals name="echoes_years_ago">
+        <item quantity="one">%d year ago</item>
+        <item quantity="other">%d years ago</item>
+    </plurals>
+    <!-- On the shape above the cover, like a release kind: an album released on this day N years ago. -->
+    <plurals name="echoes_anniversary">
+        <item quantity="one">Turns %d</item>
+        <item quantity="other">Turns %d</item>
+    </plurals>
+    <string name="echoes_kind_note">Note</string>
+    <string name="echoes_kind_review">Review</string>
+    <string name="echoes_kind_rating">Rated</string>
+    <string name="echoes_released_today">Released today</string>
+    <string name="echoes_listened">Played that day</string>
+    <plurals name="echoes_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+    <!-- Home's 回响 section in Edit Home (tray row, empty placeholder). -->
+    <string name="home_section_echoes_supporting">This day in years past: what you wrote, and albums released on it</string>
+    <string name="home_placeholder_echoes">Shows on days with something from years past</string>
+</resources>

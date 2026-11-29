@@ -331,6 +331,11 @@ private fun SectionGlyph(section: HomeSection, color: Color, modifier: Modifier 
                 box(3f + c * 10.5f, 10f, 9f, 9f, 0.9f - c * 0.25f, 2f)
                 box(3f + c * 10.5f, 22f, 7f, 2.4f, 0.35f, 1.2f)
             }
+            HomeSection.Echoes -> {
+                // A year's line, then two albums on their shapes.
+                box(4f, 8f, 18f, 2.6f, 0.55f, 1.2f)
+                for (c in 0..1) dot(9f + c * 12f, 20f, 5f, 0.9f - c * 0.35f)
+            }
         }
     }
 }

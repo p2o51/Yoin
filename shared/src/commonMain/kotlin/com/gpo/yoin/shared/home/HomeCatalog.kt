@@ -126,6 +126,18 @@ enum class HomeSection(
         defaultEnabled = true,
         appendEnabled = true,
     ),
+
+    // Owner 2026-11-29 (「回响」): on this day in years past — what you wrote, albums in your library released on
+    // it, what you played on a year's day with nothing written. Android first. Off for everyone, never-customized
+    // layouts too: it waits in the tray badged "New" and the user turns it on; on, it shows only on days with
+    // something.
+    Echoes(
+        id = "echoes",
+        title = "Echoes",
+        supportingText = "This day in years past: what you wrote, and albums released on it",
+        defaultEnabled = false,
+        appendEnabled = false,
+    ),
     ;
 
     /**
@@ -156,6 +168,7 @@ enum class HomeSection(
             MadeForYou,
             Rediscover,
             OtherProfiles,
+            Echoes,
             -> 1..2
         }
 
