@@ -65,7 +65,6 @@
 
     <string name="cmp_song_info_tap_load">加载歌曲信息</string>
     <string name="cmp_song_info_settings">设置</string>
-    <string name="cmp_song_info_searching">正在查找歌曲信息…</string>
     <string name="cmp_song_info_retry">重试</string>
 
     <string name="cmp_detail_retry">重试</string>

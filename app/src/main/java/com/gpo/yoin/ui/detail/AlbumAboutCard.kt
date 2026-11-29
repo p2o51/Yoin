@@ -1,5 +1,9 @@
 package com.gpo.yoin.ui.detail
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -31,10 +35,12 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -42,11 +48,17 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.album.AlbumScrapbookAsk
 import com.gpo.yoin.shared.albumabout.AlbumCreditItem
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.ThinkingDots
+import com.gpo.yoin.ui.component.AboutPlaceholderLines
+import com.gpo.yoin.ui.component.AboutReveal
+import com.gpo.yoin.ui.component.AboutWorkingMark
+import com.gpo.yoin.ui.component.aboutPresence
+import com.gpo.yoin.ui.component.rememberAboutReducedMotion
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 
 /*
  * The album About on the scrapbook paper (owner + Carbon 2026-11-25): the credits line under the title and
@@ -94,8 +106,15 @@ internal fun AlbumCreditsLine(items: List<AlbumCreditItem>, colors: ScrapbookCol
 }
 
 /**
- * The paragraph on a secondary-role card, at most [AlbumAboutCardLines] lines with "Read all" when it runs
- * on; Gemini's dots while it is first written. A tap opens [AlbumAboutSheet].
+ * The paragraph on a tertiary-role card, at most [AlbumAboutCardLines] lines with "Read all" when it runs
+ * on. A tap opens [AlbumAboutSheet].
+ *
+ * Motion (51, 2026-11-28; the shared spec in AboutGenerating.kt): while the AI first writes it the card is
+ * already its final size, its four lines held by shimmering placeholder lines and its ✦ turned into the
+ * loading indicator's morph; the text then draws itself in. A card that turns up because the AI started on
+ * it grows into the page, and the switch to the dashed ✦ circle or the Ask card (nothing known) crossfades
+ * with the height on the spatial spring. [leaving] folds the card away (the first try failed and the piece
+ * left the book) and then calls [onLeft].
  */
 @Composable
 internal fun AlbumAboutCard(
@@ -104,32 +123,67 @@ internal fun AlbumAboutCard(
     colors: ScrapbookColors,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    leaving: Boolean = false,
+    onLeft: () -> Unit = {},
+) {
+    val reduced = rememberAboutReducedMotion()
+    // Only a card the AI starts on while it is in view grows in; a cached one is simply there.
+    val growIn = remember { piece.pending }
+    val spatial = YoinMotion.defaultSpatialSpec<IntSize>(YoinMotionRole.Standard)
+    AnimatedContent(
+        targetState = piece,
+        contentKey = { it.paperForm() },
+        transitionSpec = {
+            YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard) using
+                SizeTransform(clip = false) { _, _ -> if (reduced) snap() else spatial }
+        },
+        contentAlignment = Alignment.TopStart,
+        modifier = modifier.aboutPresence(visible = !leaving, animateEnter = growIn, onGone = onLeft),
+        label = "albumAboutForm",
+    ) { shown ->
+        when (shown.paperForm()) {
+            AboutPaperForm.Ask -> {
+                // No paragraph, but questions about the album: the newest as the Ask index card songs get.
+                val ask = shown.asks.first()
+                AskCard(
+                    ask = AlbumScrapbookAsk(question = ask.question, title = ask.title, answer = ask.answer),
+                    moreAsks = shown.asks.size - 1,
+                    budget = ScrapbookRules.AnswerBudget,
+                    tilt = shown.tilt,
+                    colors = colors,
+                    trackTitle = albumName,
+                    onClick = onClick,
+                    modifier = Modifier.wrapContentWidth(Alignment.Start).widthIn(max = AlbumAboutCardMaxWidth),
+                )
+            }
+            AboutPaperForm.Empty -> EmptyAboutMark(colors = colors, onClick = onClick)
+            AboutPaperForm.Card -> AboutParagraphCard(piece = shown, albumName = albumName, colors = colors, onClick = onClick)
+        }
+    }
+}
+
+/** What the About piece looks like on the paper. */
+private enum class AboutPaperForm { Card, Ask, Empty }
+
+private fun ScrapPiece.AlbumAbout.paperForm(): AboutPaperForm = when {
+    text != null || pending -> AboutPaperForm.Card
+    asks.isNotEmpty() -> AboutPaperForm.Ask
+    else -> AboutPaperForm.Empty
+}
+
+@Composable
+private fun AboutParagraphCard(
+    piece: ScrapPiece.AlbumAbout,
+    albumName: String,
+    colors: ScrapbookColors,
+    onClick: () -> Unit,
 ) {
     val text = piece.text
-    if (text == null && !piece.pending) {
-        val ask = piece.asks.firstOrNull()
-        if (ask != null) {
-            // No paragraph, but questions about the album: the newest as the Ask index card songs get.
-            AskCard(
-                ask = AlbumScrapbookAsk(question = ask.question, title = ask.title, answer = ask.answer),
-                moreAsks = piece.asks.size - 1,
-                budget = ScrapbookRules.AnswerBudget,
-                tilt = piece.tilt,
-                colors = colors,
-                trackTitle = albumName,
-                onClick = onClick,
-                modifier = modifier.wrapContentWidth(Alignment.Start).widthIn(max = AlbumAboutCardMaxWidth),
-            )
-        } else {
-            EmptyAboutMark(colors = colors, onClick = onClick, modifier = modifier)
-        }
-        return
-    }
     val description = stringResource(R.string.detail_scrap_cd_about, albumName, text.orEmpty())
     val readAll = stringResource(R.string.detail_scrap_cd_read_all)
     var overflowing by remember(text) { mutableStateOf(false) }
     Column(
-        modifier = modifier
+        modifier = Modifier
             // The masonry hands a full-line piece the whole row: let go of that minimum first.
             .wrapContentWidth(Alignment.Start)
             .widthIn(max = AlbumAboutCardMaxWidth)
@@ -137,21 +191,24 @@ internal fun AlbumAboutCard(
             .seamFade()
             .clip(YoinContainerShapes.Card)
             .background(colors.about)
-            .semantics(mergeDescendants = true) { contentDescription = description }
+            .semantics(mergeDescendants = true) { if (text != null) contentDescription = description }
             .handPointer(enabled = text != null)
             .clickable(enabled = text != null, role = Role.Button, onClickLabel = readAll, onClick = onClick)
             .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 14.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            // The sparkle marks generated text; Apple's own notes go without it.
+            // The sparkle marks generated text; Apple's own notes go without it. While the AI writes, it is
+            // the loading indicator's morph (the Ask bar's mark).
             if (!piece.fromService) {
-                Icon(
-                    imageVector = YoinSymbols.Sparkle,
-                    contentDescription = null,
-                    tint = colors.onAbout,
-                    modifier = Modifier.size(14.dp),
-                )
-                Spacer(Modifier.width(6.dp))
+                AboutWorkingMark(working = text == null, color = colors.onAbout, size = AboutMarkSize) {
+                    Icon(
+                        imageVector = YoinSymbols.Sparkle,
+                        contentDescription = null,
+                        tint = colors.onAbout,
+                        modifier = Modifier.size(14.dp),
+                    )
+                }
+                Spacer(Modifier.width(4.dp))
             }
             Text(
                 text = stringResource(R.string.detail_scrap_about),
@@ -168,29 +225,54 @@ internal fun AlbumAboutCard(
                 )
             }
         }
-        if (text == null) {
-            ThinkingDots(color = colors.onAbout, modifier = Modifier.padding(top = 12.dp, bottom = 4.dp))
-        } else {
-            Text(
-                text = text,
-                style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 1.55.em),
-                color = colors.onAbout,
-                maxLines = AlbumAboutCardLines,
-                overflow = TextOverflow.Ellipsis,
-                onTextLayout = { overflowing = it.hasVisualOverflow },
-                modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
-            )
-            if (overflowing || piece.asks.isNotEmpty()) {
+        val paragraphStyle = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 1.55.em)
+        val readAllStyle = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp)
+        AboutReveal(
+            generating = text == null,
+            placeholder = {
+                // The card's final size: four lines and the Read all line under them (a paragraph this long
+                // nearly always runs on), so nothing jumps when the text lands.
+                Column(modifier = Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                    AboutPlaceholderLines(
+                        lines = AlbumAboutCardLines,
+                        style = paragraphStyle,
+                        color = colors.onAbout,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        text = stringResource(R.string.detail_scrap_read_all),
+                        style = readAllStyle,
+                        color = Color.Transparent,
+                        modifier = Modifier.padding(top = 6.dp).clearAndSetSemantics {},
+                    )
+                }
+            },
+        ) {
+            Column {
                 Text(
-                    text = stringResource(R.string.detail_scrap_read_all),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, letterSpacing = 0.sp),
+                    text = text.orEmpty(),
+                    style = paragraphStyle,
                     color = colors.onAbout,
-                    modifier = Modifier.padding(top = 6.dp),
+                    maxLines = AlbumAboutCardLines,
+                    overflow = TextOverflow.Ellipsis,
+                    onTextLayout = { overflowing = it.hasVisualOverflow },
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
                 )
+                if (overflowing || piece.asks.isNotEmpty()) {
+                    Text(
+                        text = stringResource(R.string.detail_scrap_read_all),
+                        style = readAllStyle,
+                        color = colors.onAbout,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                }
             }
         }
     }
 }
+
+/** The ✦'s slot: room for the loading indicator's shapes while the AI writes. */
+private val AboutMarkSize = 16.dp
 
 /**
  * The album's About was asked for and came back empty: no card, only a 48dp dashed circle with the ✦ (the

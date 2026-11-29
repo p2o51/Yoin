@@ -80,7 +80,6 @@
 
     <string name="cmp_song_info_tap_load">Load song info</string>
     <string name="cmp_song_info_settings">Settings</string>
-    <string name="cmp_song_info_searching">Searching for song info…</string>
     <string name="cmp_song_info_retry">Retry</string>
 
     <string name="cmp_detail_retry">Retry</string>

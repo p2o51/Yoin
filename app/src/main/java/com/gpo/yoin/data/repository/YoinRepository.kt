@@ -784,6 +784,8 @@ class YoinRepository(
         return requireSource().library().getAlbumList(type, size, offset)
     }
 
+    suspend fun getTrack(id: MediaId): Track? = activeSource.value?.library()?.getTrack(id)
+
     suspend fun getAlbum(id: MediaId): Album? = loadCachedDetail(
         kind = "album",
         mem = albumDetailCache,
