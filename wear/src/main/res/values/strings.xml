@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Yoin on Wear OS. Watch copy drafted by Claude 2026-11-30, to be settled by Rebecca / Argon (docs/wear.md). -->
+<resources>
+    <string name="wear_app_name" translatable="false">Yoin</string>
+
+    <!-- Home: Continue playing (the A′ mock's 「接着听」, now 「继续播放」 in the app) -->
+    <string name="wear_continue_label">Continue playing</string>
+    <string name="wear_play_on_phone">Play on phone</string>
+    <string name="wear_play">Play</string>
+    <string name="wear_starting">Starting…</string>
+    <string name="wear_empty_title">Nothing played yet</string>
+    <string name="wear_empty_body">Play something in Yoin on your phone</string>
+
+    <!-- Memories pages (below Home). "Memories" stays English in every language (docs/i18n/zh-glossary.md). -->
+    <string name="wear_memories_label">Memories</string>
+    <string name="wear_memory_play">Play</string>
+    <string name="wear_last_heard_today">Today</string>
+    <plurals name="wear_last_heard_days">
+        <item quantity="one">%d day ago</item>
+        <item quantity="other">%d days ago</item>
+    </plurals>
+    <plurals name="wear_last_heard_months">
+        <item quantity="one">%d month ago</item>
+        <item quantity="other">%d months ago</item>
+    </plurals>
+    <plurals name="wear_last_heard_years">
+        <item quantity="one">%d year ago</item>
+        <item quantity="other">%d years ago</item>
+    </plurals>
+
+    <!-- Now Playing -->
+    <string name="wear_output_phone">Phone</string>
+    <string name="wear_cd_play">Play</string>
+    <string name="wear_cd_pause">Pause</string>
+    <string name="wear_cd_next">Next</string>
+    <string name="wear_cd_previous">Previous</string>
+    <string name="wear_cd_add_favorite">Add to favorites</string>
+    <string name="wear_cd_remove_favorite">Remove from favorites</string>
+    <string name="wear_cd_rating">Rating %1$s. Double-tap to rate</string>
+    <string name="wear_cd_unrated">Not rated. Double-tap to rate</string>
+    <string name="wear_volume_cd">Volume %1$d%%</string>
+
+    <!-- Rating mode -->
+    <string name="wear_rating_hint">Turn the crown to rate</string>
+    <string name="wear_rating_hint_unrated">Not rated</string>
+    <string name="wear_rating_done">Done</string>
+
+    <!-- Phone link -->
+    <string name="wear_status_checking">Looking for your phone…</string>
+    <string name="wear_status_disconnected">Phone not connected</string>
+    <string name="wear_status_no_app">Install Yoin on your phone</string>
+    <string name="wear_notice_open_phone">Open Yoin on your phone</string>
+    <string name="wear_notice_nothing_playing">Nothing is playing on your phone</string>
+    <string name="wear_notice_no_account">Add an account in Yoin on your phone</string>
+    <string name="wear_notice_failed">Couldn\'t do that</string>
+
+    <!-- Tile -->
+    <string name="wear_tile_continue_label">Continue playing</string>
+    <string name="wear_tile_open">Open</string>
+</resources>

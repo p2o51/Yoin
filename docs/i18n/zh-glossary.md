@@ -54,6 +54,7 @@
 | 专辑制作信息行（`Label` / `Producer` / `Mastering` / `Mix` / `Recorded` / `Source` / `First released`） | **`厂牌` / `制作` / `母带` / `混音` / `录制` / `原作` / `首版`** | 剪贴簿标题下一行（2026-11-25 owner + Carbon 拟定，**待 Rebecca / Argon 定稿**）；项间「 · 」，名字间中文「、」 |
 | `Review` / `Short comment` | **`评论`** / **`短评`** | 专辑长评（>360 字）与 NeoDB 短评（<=360 字） |
 | `Note` | **`笔记`** / **`手记`** | 带播放时间戳的单曲随手记与手记记录 |
+| `Continue playing`（手表首页、卡片）/ `Play` / `Done` / `Turn the crown to rate` | **`继续播放`** / **`播放`** / **`完成`** / **`转动表冠调分`** | Yoin on Wear OS（[wear.md](../wear.md)，2026-11-30 Claude 暂拟，**待 Rebecca / Argon 定稿**）；手表上的 Memories 仍写 `Memories` |
 | `Volume leveling` | **`音量平衡`** | 设置中控制 Subsonic ReplayGain 的入口 |
 | `Screen corners` / `Scroll edge` | **`屏幕圆角`** / **`滚动边缘`** | `设置 › 外观` 下的视觉设置 |
 | `Continue On` | **跨设备接力** / **应用接续** / **Handoff** | Android 用「跨设备接力」/ Continue On，HarmonyOS 用「应用接续」，Apple 用「Handoff」 |

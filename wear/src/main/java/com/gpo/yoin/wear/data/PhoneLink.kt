@@ -1,0 +1,234 @@
+package com.gpo.yoin.wear.data
+
+import android.content.Context
+import android.graphics.BitmapFactory
+import android.net.Uri
+import android.util.Log
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import com.google.android.gms.wearable.Asset
+import com.google.android.gms.wearable.CapabilityClient
+import com.google.android.gms.wearable.DataClient
+import com.google.android.gms.wearable.DataEvent
+import com.google.android.gms.wearable.DataItem
+import com.google.android.gms.wearable.DataMap
+import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.PutDataMapRequest
+import com.google.android.gms.wearable.Wearable
+import com.gpo.yoin.shared.wear.WearChange
+import com.gpo.yoin.shared.wear.WearCommand
+import com.gpo.yoin.shared.wear.WearCommandResult
+import com.gpo.yoin.shared.wear.WearContinue
+import com.gpo.yoin.shared.wear.WearJson
+import com.gpo.yoin.shared.wear.WearMemories
+import com.gpo.yoin.shared.wear.WearNowPlaying
+import com.gpo.yoin.shared.wear.WearPaths
+import com.gpo.yoin.shared.wear.WearWrite
+import java.util.UUID
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
+
+/** What the phone published, read from the watch's copy of the data items. */
+sealed interface PhoneItem {
+    data class NowPlaying(val state: WearNowPlaying?, val cover: ImageBitmap?) : PhoneItem
+
+    data class Continue(val card: ContinueCard?) : PhoneItem
+
+    data class Memories(val cards: List<MemoryCard>) : PhoneItem
+}
+
+/**
+ * The watch's end of the Data Layer (docs/wear.md, [WearPaths]): reads the items the phone publishes (the
+ * watch keeps the last copy, so this works with the phone away), asks the phone with message requests, and
+ * files ratings and hearts in the inbox the phone empties. No polling: the item and capability listeners
+ * only fire on a change.
+ */
+class PhoneLink(context: Context) {
+    private val app = context.applicationContext
+    private val dataClient = Wearable.getDataClient(app)
+    private val messageClient = Wearable.getMessageClient(app)
+    private val capabilityClient = Wearable.getCapabilityClient(app)
+    private val nodeClient = Wearable.getNodeClient(app)
+
+    /** The phone's items: the stored copy first, then every change. */
+    fun items(): Flow<PhoneItem> = callbackFlow {
+        // One reader, in arrival order: a later copy of an item must never be overtaken by an earlier one.
+        val batches = Channel<List<DataEvent>>(Channel.UNLIMITED)
+        val listener = DataClient.OnDataChangedListener { events ->
+            // Frozen: the buffer is released when this call returns.
+            batches.trySend(events.map { it.freeze() })
+        }
+        dataClient.addListener(listener, Uri.parse("wear://*/yoin/"), DataClient.FILTER_PREFIX).await()
+        for (path in listOf(WearPaths.NOW_PLAYING, WearPaths.CONTINUE, WearPaths.MEMORIES)) {
+            val buffer = dataClient.getDataItems(Uri.parse("wear://*$path")).await()
+            val items = try {
+                buffer.map { it.freeze() }
+            } finally {
+                buffer.release()
+            }
+            items.firstOrNull()?.let { item -> read(item)?.let { send(it) } }
+        }
+        launch {
+            for (batch in batches) {
+                batch.forEach { event ->
+                    val item = if (event.type == DataEvent.TYPE_DELETED) {
+                        event.dataItem.uri.path?.let(::empty)
+                    } else {
+                        read(event.dataItem)
+                    }
+                    item?.let { send(it) }
+                }
+            }
+        }
+        awaitClose {
+            dataClient.removeListener(listener)
+            batches.close()
+        }
+    }.flowOn(Dispatchers.IO)
+
+    private fun empty(path: String): PhoneItem? = when (path) {
+        WearPaths.NOW_PLAYING -> PhoneItem.NowPlaying(null, null)
+        WearPaths.CONTINUE -> PhoneItem.Continue(null)
+        WearPaths.MEMORIES -> PhoneItem.Memories(emptyList())
+        else -> null
+    }
+
+    private suspend fun read(item: DataItem): PhoneItem? {
+        val path = item.uri.path ?: return null
+        val map = runCatching { DataMapItem.fromDataItem(item).dataMap }.getOrNull() ?: return null
+        val json = map.getString(WearPaths.KEY_JSON).orEmpty()
+        return runCatching {
+            when (path) {
+                WearPaths.NOW_PLAYING -> {
+                    val state = json.takeIf { it.isNotBlank() }
+                        ?.let { WearJson.decodeFromString(WearNowPlaying.serializer(), it) }
+                    PhoneItem.NowPlaying(state, map.image(WearPaths.KEY_COVER))
+                }
+                WearPaths.CONTINUE -> PhoneItem.Continue(
+                    json.takeIf { it.isNotBlank() }?.let {
+                        ContinueCard(
+                            WearJson.decodeFromString(WearContinue.serializer(), it),
+                            map.image(WearPaths.KEY_COVER)
+                        )
+                    },
+                )
+                WearPaths.MEMORIES -> {
+                    val memories = json.takeIf { it.isNotBlank() }
+                        ?.let { WearJson.decodeFromString(WearMemories.serializer(), it) }
+                        ?: WearMemories()
+                    PhoneItem.Memories(
+                        memories.items.mapIndexed { index, memory ->
+                            MemoryCard(memory, map.image(WearPaths.memoryCoverKey(index)))
+                        },
+                    )
+                }
+                else -> null
+            }
+        }.onFailure { Log.w(TAG, "Couldn't read $path", it) }.getOrNull()
+    }
+
+    private suspend fun DataMap.image(key: String): ImageBitmap? {
+        val asset: Asset = getAsset(key) ?: return null
+        return try {
+            val stream = dataClient.getFdForAsset(asset).await().inputStream
+            stream.use { BitmapFactory.decodeStream(it) }?.asImageBitmap()
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            null
+        }
+    }
+
+    /** Whether Yoin on a phone can be reached now; re-emitted when the phone comes or goes. */
+    fun status(): Flow<PhoneStatus> = callbackFlow {
+        suspend fun check() {
+            val status = try {
+                val withYoin = capabilityClient
+                    .getCapability(WearPaths.CAPABILITY_PHONE, CapabilityClient.FILTER_REACHABLE)
+                    .await().nodes
+                when {
+                    withYoin.isNotEmpty() -> PhoneStatus.CONNECTED
+                    nodeClient.connectedNodes.await().isNotEmpty() -> PhoneStatus.NO_PHONE_APP
+                    else -> PhoneStatus.DISCONNECTED
+                }
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                PhoneStatus.DISCONNECTED
+            }
+            send(status)
+        }
+        val listener = CapabilityClient.OnCapabilityChangedListener { launch { check() } }
+        check()
+        runCatching { capabilityClient.addListener(listener, WearPaths.CAPABILITY_PHONE).await() }
+        awaitClose { capabilityClient.removeListener(listener) }
+    }.flowOn(Dispatchers.IO)
+
+    /**
+     * Sends [command] to Yoin on the phone and waits for its answer; null when no phone with Yoin can be
+     * reached (nothing is queued: a transport press must not fire half an hour later).
+     */
+    suspend fun send(command: WearCommand): WearCommandResult? = withContext(Dispatchers.IO) {
+        try {
+            val node = capabilityClient
+                .getCapability(WearPaths.CAPABILITY_PHONE, CapabilityClient.FILTER_REACHABLE)
+                .await().nodes
+                .let { nodes -> nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() }
+                ?: return@withContext null
+            val payload = WearJson.encodeToString(WearCommand.serializer(), command).encodeToByteArray()
+            val timeout = if (command is WearCommand.Start) START_TIMEOUT_MS else COMMAND_TIMEOUT_MS
+            val answer = withTimeout(timeout) {
+                messageClient.sendRequest(node.id, WearPaths.COMMAND, payload).await()
+            }
+            WearJson.decodeFromString(WearCommandResult.serializer(), answer.decodeToString())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.i(TAG, "Command $command didn't reach the phone: ${error.message}")
+            null
+        }
+    }
+
+    /**
+     * Files a rating or heart for the phone. Kept on the watch until the phone applies and deletes it, so it
+     * survives the phone being away; true once stored here.
+     */
+    suspend fun write(profileId: String, trackId: String, change: WearChange): Boolean = withContext(Dispatchers.IO) {
+        val write = WearWrite(
+            id = UUID.randomUUID().toString(),
+            profileId = profileId,
+            trackId = trackId,
+            change = change,
+            atMs = System.currentTimeMillis(),
+        )
+        val request = PutDataMapRequest.create(WearPaths.inboxPath(write.id)).apply {
+            dataMap.putString(WearPaths.KEY_JSON, WearJson.encodeToString(WearWrite.serializer(), write))
+        }.asPutDataRequest().setUrgent()
+        try {
+            dataClient.putDataItem(request).await()
+            true
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.w(TAG, "Couldn't file $change", error)
+            false
+        }
+    }
+
+    private companion object {
+        const val TAG = "PhoneLink"
+        const val COMMAND_TIMEOUT_MS = 5_000L
+
+        /** A start waits on the phone until the song plays (EntityPlayback, up to ~14 s). */
+        const val START_TIMEOUT_MS = 16_000L
+    }
+}

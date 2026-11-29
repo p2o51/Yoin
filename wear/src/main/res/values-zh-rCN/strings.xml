@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Yoin on Wear OS. 手表文案为 Claude 2026-11-30 暂拟，待 Rebecca / Argon 定稿（docs/wear.md）。 -->
+<resources>
+    <string name="wear_continue_label">继续播放</string>
+    <string name="wear_play_on_phone">在手机上播放</string>
+    <string name="wear_play">播放</string>
+    <string name="wear_starting">正在开始…</string>
+    <string name="wear_empty_title">暂无播放记录</string>
+    <string name="wear_empty_body">在手机上用 Yoin 播放音乐</string>
+
+    <string name="wear_memories_label">Memories</string>
+    <string name="wear_memory_play">播放</string>
+    <string name="wear_last_heard_today">今天</string>
+    <plurals name="wear_last_heard_days">
+        <item quantity="other">%d 天前</item>
+    </plurals>
+    <plurals name="wear_last_heard_months">
+        <item quantity="other">%d 个月前</item>
+    </plurals>
+    <plurals name="wear_last_heard_years">
+        <item quantity="other">%d 年前</item>
+    </plurals>
+
+    <string name="wear_output_phone">手机</string>
+    <string name="wear_cd_play">播放</string>
+    <string name="wear_cd_pause">暂停</string>
+    <string name="wear_cd_next">下一首</string>
+    <string name="wear_cd_previous">上一首</string>
+    <string name="wear_cd_add_favorite">加入收藏</string>
+    <string name="wear_cd_remove_favorite">取消收藏</string>
+    <string name="wear_cd_rating">评分 %1$s。点按两下调分</string>
+    <string name="wear_cd_unrated">未评分。点按两下调分</string>
+    <string name="wear_volume_cd">音量 %1$d%%</string>
+
+    <string name="wear_rating_hint">转动表冠调分</string>
+    <string name="wear_rating_hint_unrated">未评分</string>
+    <string name="wear_rating_done">完成</string>
+
+    <string name="wear_status_checking">正在查找手机…</string>
+    <string name="wear_status_disconnected">手机未连接</string>
+    <string name="wear_status_no_app">请在手机上安装 Yoin</string>
+    <string name="wear_notice_open_phone">请在手机上打开 Yoin</string>
+    <string name="wear_notice_nothing_playing">手机上没有在播放</string>
+    <string name="wear_notice_no_account">请先在手机上的 Yoin 里添加账号</string>
+    <string name="wear_notice_failed">操作失败</string>
+
+    <string name="wear_tile_continue_label">继续播放</string>
+    <string name="wear_tile_open">打开</string>
+</resources>
