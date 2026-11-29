@@ -63,30 +63,44 @@ fun SongInfoDisplay(
         aboutReceiptRows(entries, credits, facts, resourceAboutLabels(resources))
     }
     val paragraphs = remember(entries, reviewLabel) { aboutParagraphs(entries, reviewLabel) }
-    if (rows.isEmpty() && paragraphs.isEmpty()) {
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-            AboutStatus(aboutUiState, onRetry)
-        }
-        return
-    }
-    Column(modifier = modifier.fillMaxSize()) {
-        CollapsedAboutList(
-            rows = rows,
-            paragraphs = paragraphs,
-            songKey = songKey,
-            scrollEnabled = scrollEnabled,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        )
-        // Loading over content shows in the tab row (between About and Note), not under it.
-        if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
-            AboutStatus(aboutUiState, onRetry)
+    // While the AI writes, the list holds its own footprint (shimmering lines under whatever is already
+    // known) and the answer draws itself in (AboutReveal, owner 51 2026-11-28). The list and the status
+    // line (no key, an error, nothing known) crossfade.
+    val generating = aboutUiState is AboutUiState.Loading
+    val showList = generating || rows.isNotEmpty() || paragraphs.isNotEmpty()
+    AnimatedContent(
+        targetState = showList,
+        transitionSpec = {
+            YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard)
+        },
+        modifier = modifier.fillMaxSize(),
+        label = "songInfoList",
+    ) { list ->
+        if (!list) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                AboutStatus(aboutUiState, onRetry)
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                CollapsedAboutList(
+                    rows = rows,
+                    paragraphs = paragraphs,
+                    songKey = songKey,
+                    scrollEnabled = scrollEnabled,
+                    generating = generating,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+                if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
+                    AboutStatus(aboutUiState, onRetry)
+                }
+            }
         }
     }
 }
 
-/** Gemini's side of the compact About: tap to load, searching, no key, or the error with Retry. */
+/** Gemini's side of the compact About: tap to load, no key, or the error with Retry. */
 @Composable
 private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
     AnimatedContent(
@@ -102,15 +116,8 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
             is AboutUiState.Idle -> TextButton(onClick = onRetry, modifier = Modifier.handPointer()) {
                 Text(stringResource(R.string.cmp_song_info_tap_load))
             }
-            is AboutUiState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                YoinLoadingIndicator(size = 32.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.cmp_song_info_searching),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // Loading is the list's own placeholder (CollapsedAboutList), never this line.
+            is AboutUiState.Loading -> Spacer(modifier = Modifier.width(0.dp))
             is AboutUiState.ApiKeyMissing -> {
                 val context = LocalContext.current
                 Row(verticalAlignment = Alignment.CenterVertically) {

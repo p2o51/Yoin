@@ -209,6 +209,37 @@ class YoinRepositoryTest {
     }
 
     @Test
+    fun should_storeNotRatedNotZero_when_aRatingIsCleared() = runTest {
+        // Now Playing's clear button (2026-11-28): "not rated" is a row with no score, never 0.0.
+        val trackId = MediaId.subsonic("song-1")
+        writeActions.setRatingResult = Result.success(Unit)
+        every { source.id } returns MediaId.PROVIDER_SUBSONIC
+
+        repository.clearRating(trackId).join()
+
+        coVerify(exactly = 1) {
+            localRatingDao.upsert(match { it.songId == "song-1" && it.rating == null && it.serverRating == 0 && it.needsSync })
+        }
+        // Subsonic: 0 removes the server's rating.
+        assertEquals(0, writeActions.lastServerRating)
+        coVerify(exactly = 1) {
+            localRatingDao.markSynced("song-1", MediaId.PROVIDER_SUBSONIC, "spotify-profile", null)
+        }
+    }
+
+    @Test
+    fun should_storeAZeroScore_when_theBarIsDraggedToTheBottom() = runTest {
+        val trackId = MediaId.subsonic("song-1")
+        writeActions.setRatingResult = Result.success(Unit)
+        every { source.id } returns MediaId.PROVIDER_SUBSONIC
+
+        repository.setRating(trackId, 0f).join()
+
+        coVerify(exactly = 1) { localRatingDao.upsert(match { it.rating == 0f && it.needsSync }) }
+        coVerify(exactly = 0) { localRatingDao.upsert(match { it.rating == null }) }
+    }
+
+    @Test
     fun should_leaveTheRatingToSync_when_theProviderRefusesTheWrite() = runTest {
         val trackId = MediaId.subsonic("song-1")
         writeActions.setRatingResult = Result.failure(IllegalStateException("offline"))

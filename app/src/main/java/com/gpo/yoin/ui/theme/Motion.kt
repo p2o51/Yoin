@@ -297,6 +297,17 @@ object YoinMotion {
         stiffness = TranslationFadeStiffness,
     )
 
+    /**
+     * The AI About's reveal front (AboutMotion in ui/component/AboutGenerating.kt): critically damped and
+     * slower than the effects scheme, because the text coming in is read, not flashed.
+     */
+    fun aboutRevealSpring(): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = AboutRevealStiffness,
+    )
+
+    private const val AboutRevealStiffness = 100f
+
     /** Lyric row translation unrolling downward from the line above it. */
     fun translationEnter(): EnterTransition = composeExpandVertically(
         animationSpec = translationUnrollSpring(),

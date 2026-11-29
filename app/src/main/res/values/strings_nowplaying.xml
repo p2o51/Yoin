@@ -56,7 +56,6 @@
     <string name="np_cd_back_to_panel">Back to side panel</string>
     <string name="np_cd_full_screen">Full screen</string>
 
-    <string name="np_about_searching">Searching for song info…</string>
     <string name="np_about_open_settings">Settings</string>
     <string name="np_about_retry">Retry</string>
     <string name="np_about_creation_time">Creation Time</string>
@@ -92,6 +91,10 @@
     <string name="np_about_manage">Manage in Scrapbook</string>
     <string name="np_about_regenerated">Regenerated</string>
     <string name="np_about_undo">Undo</string>
+    <!-- Now Playing: the rating was dragged onto the clear button (back to not rated). -->
+    <string name="np_rating_cleared">Rating cleared</string>
+    <!-- The clear button that takes the heart's place while the rating bar is held. -->
+    <string name="np_cd_rating_clear_drop">Release here to clear the rating</string>
 
 
     <string name="np_lyrics_search_placeholder">Song or artist</string>

@@ -195,6 +195,8 @@ class AlbumDetailActivity : ComponentActivity() {
                 // library (Spotify), Open in …; Share carries the link.
                 val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, albumId)
                 val shareAlbum = rememberDetailShare(app.container, WebLinkKind.Album, albumId, webLink)
+                // ▾ 链接到… / 取消链接, and the picker while it is open (album links).
+                val albumLink = rememberAlbumLinkHost(viewModel)
                 val menu = rememberDetailMenu(
                     container = app.container,
                     link = webLink,
@@ -211,6 +213,7 @@ class AlbumDetailActivity : ComponentActivity() {
                         tracks = { viewModel.getAlbumSongs() },
                         onMessage = nowPlayingViewModel::postMessage,
                     ),
+                    albumLink = albumLink,
                 )
 
                 // A song row's long-press menu; the page is the album, so no Go to album.
