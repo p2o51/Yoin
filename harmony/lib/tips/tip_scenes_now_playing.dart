@@ -31,6 +31,7 @@ import '../nowplaying/now_playing_screen.dart'
 import '../nowplaying/now_playing_view_model.dart' show LyricsReady;
 import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/play_mode_cycle.dart' show playModeSplitHoldMs;
+import '../nowplaying/rating_and_heart.dart';
 import '../nowplaying/tabletop_strings.dart';
 import '../nowplaying/transport.dart';
 import '../playback/play_mode.dart';
@@ -222,6 +223,88 @@ class _PlayModesDemoState extends State<PlayModesDemo> with DemoSceneState {
           playing: widget.playing,
           playMode: _mode,
           onSetPlayMode: (mode) => put(() => _mode = mode),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hold the rating bar: the heart under it turns into the clear button. Slide the score down to it
+/// and let go there: the bar is empty again — not rated, which is not 0.0 (RatingClearSlot).
+class RatingClearDemo extends StatefulWidget {
+  const RatingClearDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<RatingClearDemo> createState() => _RatingClearDemoState();
+}
+
+class _RatingClearDemoState extends State<RatingClearDemo> with DemoSceneState {
+  static const double _initialScore = 7.6;
+
+  final RatingClearTarget _clear = RatingClearTarget();
+  double? _score = _initialScore;
+  bool _starred = true;
+
+  @override
+  void dispose() {
+    _clear.dispose();
+    super.dispose();
+  }
+
+  Future<void> _script(DemoFinger f) async {
+    _clear.reset();
+    put(() => _score = _initialScore);
+    await f.wait(900);
+    final start = f.at('rating', fy: 1 - _initialScore / 10 + 0.04);
+    await f.moveToPoint(start.dx, start.dy);
+    // Held a beat: the heart turns into the clear button.
+    await f.drag(start.dx, start.dy, ratingClearArmDelay.inMilliseconds, release: false);
+    _clear.armed = true;
+    await f.wait(500);
+    // The score slides down to 0.0…
+    final bottom = f.at('rating', fy: 0.98);
+    await f.drag(
+      bottom.dx,
+      bottom.dy,
+      900,
+      release: false,
+      onProgress: (t) => put(() => _score = ((_initialScore * (1 - t)) * 10).round() / 10),
+    );
+    await f.wait(300);
+    // …and on, onto the button: the bar shows empty.
+    final clearPos = f.at('clear', fy: 0.25);
+    await f.drag(clearPos.dx, clearPos.dy, 420, release: false);
+    _clear.over = true;
+    await f.wait(900);
+    // Let go there: not rated.
+    put(() => _score = null);
+    _clear.reset();
+    await f.release();
+    await f.lift();
+    await f.wait(2200);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final track = demoTrack(0, demoAlbums[0]);
+    return DemoPhone(
+      playing: widget.playing,
+      script: _script,
+      screenWidth: TipTokens.tallScreenWidth,
+      child: DemoPlayerScope(
+        track: track,
+        playing: widget.playing,
+        builder: (context, player) => DemoNowPlaying(
+          track: track,
+          clock: player.clock,
+          playing: widget.playing,
+          rating: _score,
+          ratingClear: _clear,
+          starred: _starred,
+          onRatingCommit: (value) => put(() => _score = value),
+          onRatingClear: () => put(() => _score = null),
+          onToggleFavorite: () => put(() => _starred = !_starred),
         ),
       ),
     );

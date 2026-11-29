@@ -1,10 +1,7 @@
-import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
 
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
-import '../ui/component/yoin_loading_indicator.dart';
 import 'haptics.dart';
 import 'note_line.dart';
 import 'note_logic.dart';
@@ -22,7 +19,6 @@ class StageTabs extends StatelessWidget {
     required this.detail,
     required this.onSelect,
     this.textOnly = false,
-    this.aboutBusy = false,
   });
 
   final NowPlayingDetailPage selected;
@@ -33,17 +29,13 @@ class StageTabs extends StatelessWidget {
   /// tab row (owner 2026-11-27): they live in the page's bottom row at every size.
   final bool textOnly;
 
-  /// The AI is loading About over credits / facts already shown: a small
-  /// indicator opens between the About and Note tabs (Android 11-16).
-  final bool aboutBusy;
-
   @override
   Widget build(BuildContext context) {
     Widget textRow({required bool top}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
       child: Align(
         alignment: top ? AlignmentDirectional.topStart : AlignmentDirectional.centerStart,
-        child: NowPlayingTextTabs(selected: selected, onSelect: onSelect, busy: aboutBusy),
+        child: NowPlayingTextTabs(selected: selected, onSelect: onSelect),
       ),
     );
     if (textOnly) return ClipRect(child: textRow(top: false));
@@ -70,7 +62,7 @@ class StageTabs extends StatelessWidget {
                     offset: Offset(0, NowPlayingTokens.tabGroupDrop * (1 - d)),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-                      child: _TabGroup(selected: selected, onSelect: onSelect, busy: aboutBusy),
+                      child: _TabGroup(selected: selected, onSelect: onSelect),
                     ),
                   ),
                 ),
@@ -89,8 +81,7 @@ String _label(NowPlayingStrings strings, NowPlayingDetailPage page) => switch (p
 };
 
 /// CompactTextTabs: left-anchored labels, the selected one bold, full alpha
-/// and stretched × 1.08 from its leading edge; a press dips it to 0.92. While
-/// [busy], a small loading indicator opens from nothing before the Note tab.
+/// and stretched × 1.08 from its leading edge; a press dips it to 0.92.
 /// Also the top bar's tabs on one-line windows and the dense two columns' top
 /// row; there [reselect] lets the selected tab answer too (at rest a tap on
 /// Lyrics expands the Lyrics page).
@@ -99,121 +90,33 @@ class NowPlayingTextTabs extends StatelessWidget {
     super.key,
     required this.selected,
     required this.onSelect,
-    this.busy = false,
     this.reselect = false,
   });
 
   final NowPlayingDetailPage selected;
   final ValueChanged<NowPlayingDetailPage> onSelect;
-  final bool busy;
   final bool reselect;
 
   @override
   Widget build(BuildContext context) {
     final strings = NowPlayingStrings.of(context);
-    return _BusyProgress(
-      busy: busy,
-      builder: (context, p) => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final page in NowPlayingDetailPage.values) ...[
-            if (page == NowPlayingDetailPage.note && p > 0)
-              _BusySlot(
-                width: NowPlayingTokens.tabBusySlot * p,
-                indicator: NowPlayingTokens.tabBusyIndicator,
-                progress: p,
-                alignment: AlignmentDirectional.centerEnd,
-              ),
-            if (page.index > 0) const SizedBox(width: NowPlayingTokens.tabGap),
-            _TextTab(
-              key: ValueKey(page),
-              label: _label(strings, page),
-              selected: page == selected,
-              onTap: () {
-                if (page == selected && !reselect) return;
-                YoinHaptics.tick();
-                onSelect(page);
-              },
-            ),
-          ],
-        ],
-      ),
-    );
-  }
-}
-
-/// The About-busy indicator's open progress, 0 → 1 on the standard default
-/// spatial spring (Android animateFloatAsState "aboutBusy" / "tabBusy").
-class _BusyProgress extends StatefulWidget {
-  const _BusyProgress({required this.busy, required this.builder});
-
-  final bool busy;
-  final Widget Function(BuildContext context, double progress) builder;
-
-  @override
-  State<_BusyProgress> createState() => _BusyProgressState();
-}
-
-class _BusyProgressState extends State<_BusyProgress> with SingleTickerProviderStateMixin {
-  late final SpringValue _p = SpringValue(
-    vsync: this,
-    initial: widget.busy ? 1 : 0,
-    spring: YoinSprings.standardDefaultSpatial,
-  );
-
-  @override
-  void didUpdateWidget(_BusyProgress oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.busy == widget.busy) return;
-    if (MediaQuery.disableAnimationsOf(context)) {
-      _p.snapTo(widget.busy ? 1 : 0);
-    } else {
-      _p.animateTo(widget.busy ? 1 : 0);
-    }
-  }
-
-  @override
-  void dispose() {
-    _p.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _p.animation,
-    builder: (context, _) => widget.builder(context, math.max(0.0, _p.value)),
-  );
-}
-
-/// The indicator's slot: [width] wide (it opens from nothing), the indicator
-/// at its own size, scaled and faded in with [progress].
-class _BusySlot extends StatelessWidget {
-  const _BusySlot({required this.width, required this.indicator, required this.progress, required this.alignment});
-
-  final double width;
-  final double indicator;
-  final double progress;
-  final AlignmentGeometry alignment;
-
-  @override
-  Widget build(BuildContext context) {
-    final p = progress.clamp(0.0, 1.0);
-    return SizedBox(
-      width: width,
-      child: OverflowBox(
-        alignment: alignment,
-        minWidth: indicator,
-        maxWidth: indicator,
-        minHeight: indicator,
-        maxHeight: indicator,
-        child: Opacity(
-          opacity: p,
-          child: Transform.scale(
-            scale: p,
-            child: YoinLoadingIndicator(size: indicator),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        for (final page in NowPlayingDetailPage.values) ...[
+          if (page.index > 0) const SizedBox(width: NowPlayingTokens.tabGap),
+          _TextTab(
+            key: ValueKey(page),
+            label: _label(strings, page),
+            selected: page == selected,
+            onTap: () {
+              if (page == selected && !reselect) return;
+              YoinHaptics.tick();
+              onSelect(page);
+            },
           ),
-        ),
-      ),
+        ],
+      ],
     );
   }
 }
@@ -293,14 +196,12 @@ class _TextTabState extends State<_TextTab> with TickerProviderStateMixin {
 
 /// FullscreenTabGroup (YoinTabGroup): equal-width capsules, the selected one
 /// primary / onPrimary, the rest primaryContainer; colours on the effects
-/// spring. While [busy], a loading indicator opens between About and Note and
-/// the capsules make room for it.
+/// spring.
 class _TabGroup extends StatelessWidget {
-  const _TabGroup({required this.selected, required this.onSelect, required this.busy});
+  const _TabGroup({required this.selected, required this.onSelect});
 
   final NowPlayingDetailPage selected;
   final ValueChanged<NowPlayingDetailPage> onSelect;
-  final bool busy;
 
   @override
   Widget build(BuildContext context) {
@@ -309,36 +210,24 @@ class _TabGroup extends StatelessWidget {
       alignment: Alignment.topCenter,
       child: SizedBox(
         height: NowPlayingTokens.expandedTabRow,
-        child: _BusyProgress(
-          busy: busy,
-          builder: (context, p) => Row(
-            children: [
-              for (final page in NowPlayingDetailPage.values) ...[
-                if (page.index > 0) const SizedBox(width: NowPlayingTokens.tabGroupGap),
-                Expanded(
-                  key: ValueKey(page),
-                  child: _GroupTab(
-                    label: _label(strings, page),
-                    selected: page == selected,
-                    onTap: () {
-                      if (page == selected) return;
-                      YoinHaptics.tick();
-                      onSelect(page);
-                    },
-                  ),
+        child: Row(
+          children: [
+            for (final page in NowPlayingDetailPage.values) ...[
+              if (page.index > 0) const SizedBox(width: NowPlayingTokens.tabGroupGap),
+              Expanded(
+                key: ValueKey(page),
+                child: _GroupTab(
+                  label: _label(strings, page),
+                  selected: page == selected,
+                  onTap: () {
+                    if (page == selected) return;
+                    YoinHaptics.tick();
+                    onSelect(page);
+                  },
                 ),
-                if (page == NowPlayingDetailPage.about && p > 0) ...[
-                  SizedBox(width: NowPlayingTokens.tabGroupGap * p),
-                  _BusySlot(
-                    width: NowPlayingTokens.tabGroupBusy * p,
-                    indicator: NowPlayingTokens.tabGroupBusy,
-                    progress: p,
-                    alignment: Alignment.center,
-                  ),
-                ],
-              ],
+              ),
             ],
-          ),
+          ],
         ),
       ),
     );

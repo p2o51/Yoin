@@ -1475,17 +1475,14 @@ class _Stage extends ConsumerWidget {
                       child: FittedBox(
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerEnd,
-                        child: Consumer(
-                          builder: (context, ref, _) => NowPlayingTextTabs(
-                            key: const ValueKey('np-topbar-tabs'),
-                            selected: expandedStage ? pageTarget : NowPlayingDetailPage.lyrics,
-                            busy: ref.watch(_aboutBusyProvider),
-                            reselect: !expandedStage,
-                            onSelect: (page) {
-                              onSelectPage(page);
-                              if (!expandedStage) controller.expandStage();
-                            },
-                          ),
+                        child: NowPlayingTextTabs(
+                          key: const ValueKey('np-topbar-tabs'),
+                          selected: expandedStage ? pageTarget : NowPlayingDetailPage.lyrics,
+                          reselect: !expandedStage,
+                          onSelect: (page) {
+                            onSelectPage(page);
+                            if (!expandedStage) controller.expandStage();
+                          },
                         ),
                       ),
                     ),
@@ -1525,18 +1522,14 @@ class _Stage extends ConsumerWidget {
                       ),
                     );
                   },
-                  child: Column(
-                    children: [
-                      Expanded(
-                        // Local 0–10 rating (shown for every source, like Android's local_ratings).
-                        child: RatingSlider(rating: state.rating, songKey: state.songKey, onCommit: vm.commitRating),
-                      ),
-                      if (state.canFavorite) ...[
-                        const SizedBox(height: NowPlayingTokens.ratingToHeartGap - 2),
-                        FavoriteHeart(starred: state.isStarred, onToggle: vm.toggleFavorite),
-                      ],
-                      const SizedBox(height: NowPlayingTokens.heartBottomGap - 2),
-                    ],
+                  child: RatingColumn(
+                    rating: state.rating,
+                    songKey: state.songKey,
+                    starred: state.isStarred,
+                    canFavorite: state.canFavorite,
+                    onCommit: vm.commitRating,
+                    onClear: () => _clearRatingWithUndo(context, ref, vm),
+                    onToggleFavorite: vm.toggleFavorite,
                   ),
                 ),
               ),
@@ -1576,15 +1569,12 @@ class _Stage extends ConsumerWidget {
             child: ClipRect(
               child: _Retreat(
                 progress: retreat,
-                child: Consumer(
-                  // The text tabs at rest, the 52 tab group expanded (none on one-line windows: their
-                  // tabs ride the top bar). The lyric tools never ride this row.
-                  builder: (context, ref, _) => StageTabs(
-                    selected: pageTarget,
-                    detail: detail,
-                    onSelect: onSelectPage,
-                    aboutBusy: ref.watch(_aboutBusyProvider),
-                  ),
+                // The text tabs at rest, the 52 tab group expanded (none on one-line windows: their
+                // tabs ride the top bar). The lyric tools never ride this row.
+                child: StageTabs(
+                  selected: pageTarget,
+                  detail: detail,
+                  onSelect: onSelectPage,
                 ),
               ),
             ),
@@ -2406,14 +2396,6 @@ final _lyricCreditsProvider = Provider.autoDispose<LyricCredits?>(
   (ref) => ref.watch(nowPlayingViewModelProvider.select((s) => s is NowPlayingContent ? s.lyricCredits : null)),
 );
 
-/// The AI is loading About over the credits / server facts already shown: the
-/// tab row's small indicator between About and Note (Android aboutBusy).
-final _aboutBusyProvider = Provider.autoDispose<bool>((ref) {
-  if (ref.watch(nowPlayingAboutProvider.select((a) => a.about)) is! AboutLoading) return false;
-  final track = ref.watch(playbackControllerProvider.select((s) => s.current));
-  return aboutHasSourceRows(ref.watch(_lyricCreditsProvider), track == null ? null : AboutSourceFacts.of(track));
-});
-
 /// The playing song's About in the resting window (SongInfoDisplay): read-only;
 /// a tap falls through to the pager, which expands About.
 class _AboutCompactPage extends ConsumerWidget {
@@ -3036,26 +3018,14 @@ class _DualPane extends ConsumerWidget {
                                                     ),
                                                     SizedBox(
                                                       width: DualPaneTokens.ratingColumn,
-                                                      child: Column(
-                                                        children: [
-                                                          Expanded(
-                                                            child: RatingSlider(
-                                                              rating: state.rating,
-                                                              songKey: state.songKey,
-                                                              onCommit: vm.commitRating,
-                                                            ),
-                                                          ),
-                                                          if (state.canFavorite) ...[
-                                                            const SizedBox(
-                                                              height: NowPlayingTokens.ratingToHeartGap - 2,
-                                                            ),
-                                                            FavoriteHeart(
-                                                              starred: state.isStarred,
-                                                              onToggle: vm.toggleFavorite,
-                                                            ),
-                                                          ],
-                                                          const SizedBox(height: NowPlayingTokens.heartBottomGap - 2),
-                                                        ],
+                                                      child: RatingColumn(
+                                                        rating: state.rating,
+                                                        songKey: state.songKey,
+                                                        starred: state.isStarred,
+                                                        canFavorite: state.canFavorite,
+                                                        onCommit: vm.commitRating,
+                                                        onClear: () => _clearRatingWithUndo(context, ref, vm),
+                                                        onToggleFavorite: vm.toggleFavorite,
                                                       ),
                                                     ),
                                                   ],
@@ -3168,13 +3138,10 @@ class _DualPane extends ConsumerWidget {
                               children: [
                                 SizedBox(
                                   height: NowPlayingTokens.tabRowNominal,
-                                  child: Consumer(
-                                    builder: (context, ref, _) => StageTabs(
-                                      selected: pageTarget,
-                                      detail: const AlwaysStoppedAnimation(0),
-                                      onSelect: onSelectPage,
-                                      aboutBusy: ref.watch(_aboutBusyProvider),
-                                    ),
+                                  child: StageTabs(
+                                    selected: pageTarget,
+                                    detail: const AlwaysStoppedAnimation(0),
+                                    onSelect: onSelectPage,
                                   ),
                                 ),
                                 const SizedBox(height: DualPaneTokens.rightGap),
@@ -3373,4 +3340,19 @@ class _DualTools extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Clears the playing song's rating back to "not rated" and offers Undo on the snackbar
+/// (Android NowPlayingOverlayHost `ratingCleared`).
+Future<void> _clearRatingWithUndo(BuildContext context, WidgetRef ref, NowPlayingViewModel vm) async {
+  final strings = NowPlayingStrings.of(context);
+  final playback = ref.read(playbackControllerProvider.notifier);
+  final cleared = await vm.clearRating();
+  if (cleared == null) return;
+  playback.showMessage(
+    strings.ratingCleared,
+    actionLabel: strings.noteUndo,
+    long: true,
+    onAction: () => unawaited(vm.restoreRating(cleared.trackId, cleared.previous)),
+  );
 }
