@@ -47,7 +47,8 @@ class TrackCountLine extends StatelessWidget {
         style: style,
         groups: [
           MetaStat('$count', s.unitTrack(count)),
-          if (showDuration) ...durationStatGroups(totalSec, hourUnit: s.unitHour, minuteUnit: s.unitMinute),
+          // The total length as one group: "1h 16min" / "1 小时 16 分钟".
+          if (showDuration) durationMetaGroup(totalSec, hourUnit: s.unitHour, minuteUnit: s.unitMinute),
           ?trailing,
         ],
       ),

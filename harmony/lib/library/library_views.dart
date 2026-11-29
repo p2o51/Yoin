@@ -376,8 +376,9 @@ class LibraryPlaylistsView extends ConsumerWidget {
         final meta = <MetaGroup>[
           if (p.owner?.trim().isNotEmpty ?? false) MetaPlain(p.owner!),
           if (p.songCount != null) MetaStat('${p.songCount}', strings.playlistTrackUnit(p.songCount!)),
-          if (p.durationSec != null)
-            ...durationStatGroups(
+          // One group, as the album page's length ("1h 16min" / "1 小时 16 分钟").
+          if ((p.durationSec ?? 0) > 0)
+            durationMetaGroup(
               p.durationSec!,
               hourUnit: strings.durationHourUnit,
               minuteUnit: strings.durationMinuteUnit,

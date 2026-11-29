@@ -583,6 +583,13 @@ abstract final class DetailTokens {
   static const double albumCoverMax = 300;
   static const double albumCoverTopGap = 28;
 
+  /// The Album's Compact hero (AlbumSpectrumBar.kt AlbumHeroCoverTopGap / AlbumHeroCoverBottomGap): the cover
+  /// starts this far under the header, so the page dots clear it by ≈16 as the meta line clears them (owner
+  /// 2026-11-27; it sat [albumCoverTopGap] down, centred in its band), and the score row starts this far under
+  /// it. The butterfly's band stays the cover ± half of DetailLayoutTokens.heroBand.
+  static const double albumHeroCoverTopGap = 4;
+  static const double albumHeroCoverBottomGap = 28;
+
   /// Strips the cover breaks into for the spectrum bar.
   static const int spectrumStrips = 28;
 
@@ -2447,9 +2454,9 @@ abstract final class HomeIntroTokens {
   static const int armStaggerMs = 70;
   static const int exitAtMs = 950;
 
-  /// The greeting rises this long after the exit starts, the title after the greeting.
-  static const int greetingAfterExitMs = 100;
-  static const int titleAfterGreetingMs = 80;
+  /// "Home" rises this long after the exit starts, the greeting after "Home" (one row, 2026-11-27).
+  static const int titleAfterExitMs = 100;
+  static const int greetingAfterTitleMs = 80;
 
   /// An arm's bloom: from this turn (degrees) and zero scale, on [bloom].
   static const double armStartTurn = -80;
@@ -2653,8 +2660,31 @@ abstract final class HomeCarryTokens {
 /// Home edit mode's compact list (Android ui/home/edit HomeEditList.kt HomeEditListTokens): one 64dp strip
 /// per section, the header's switch above them, the tray and Reset below. dp.
 abstract final class HomeEditListTokens {
-  /// The strips grow into place from this scale as the list comes in (none under reduced motion).
-  static const double enterScale = 0.94;
+  /// The fold's stagger (owner 2026-11-27, HomeEditList.kt MorphSpread): a block at the bottom of the screen
+  /// starts this far into the progress after one at the top (lanes in between, in proportion).
+  static const double morphSpread = 0.32;
+
+  /// A block's cards are gone by this much of its own morph…
+  static const double morphFeedOut = 0.5;
+
+  /// …and sink to this scale on the way.
+  static const double morphFeedScale = 0.94;
+
+  /// The strip's plate is fully there by this much of its morph…
+  static const double morphPlateIn = 0.22;
+
+  /// …its covers, title and buttons come in from this much…
+  static const double morphContentIn = 0.45;
+
+  /// …growing from this scale.
+  static const double morphContentScale = 0.9;
+
+  /// The spring's overshoot past the list carries on into the strips' plates, this many times over.
+  static const double morphOvershootGain = 3;
+
+  /// A strip whose block is off screen rises from this many strip heights below its place.
+  static const double morphOffscreenRise = 0.75;
+
   static const double rowHeight = 64;
 
   /// The row over the strips that holds the switch back to the full layout.

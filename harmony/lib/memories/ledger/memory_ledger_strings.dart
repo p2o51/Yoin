@@ -14,14 +14,14 @@ class MemoryLedgerStrings {
   static MemoryLedgerStrings of(BuildContext context) =>
       MemoryLedgerStrings._(Localizations.maybeLocaleOf(context)?.languageCode == 'zh');
 
-  String get title => zh ? '全部回忆' : 'All Memories'; // memory_ledger_title
+  String get title => zh ? '全部 Memories' : 'All Memories'; // memory_ledger_title
 
   /// memory_ledger_writings_label (one / other; Chinese other only).
-  String writingsLabel(int n) => zh ? '笔回忆' : (n == 1 ? 'memory written' : 'memories written');
+  String writingsLabel(int n) => zh ? '笔 Memories' : (n == 1 ? 'memory written' : 'memories written');
 
   /// memory_ledger_scores_label.
   String scoresLabel(int n) => zh ? '个评分' : (n == 1 ? 'score' : 'scores');
-  String get open => zh ? '打开全部回忆' : 'Open All Memories'; // memory_ledger_open
+  String get open => zh ? '打开全部 Memories' : 'Open All Memories'; // memory_ledger_open
 
   String get statAlbums => zh ? '张专辑' : 'Albums'; // memory_ledger_stat_albums
   String get statWritings => zh ? '篇文字' : 'Written'; // memory_ledger_stat_writings
@@ -46,14 +46,14 @@ class MemoryLedgerStrings {
 
   String get kindSongNote => zh ? '歌曲笔记' : 'Song note'; // memory_ledger_kind_song_note
   String get kindReview => zh ? '短评' : 'Review'; // memory_ledger_kind_review
-  String get kindTitle => zh ? '回忆标题' : 'Memory title'; // memory_ledger_kind_title
+  String get kindTitle => zh ? 'Memories 标题' : 'Memory title'; // memory_ledger_kind_title
   String get kindAlbumRating => zh ? '专辑评分' : 'Album score'; // memory_ledger_kind_album_rating
   String get kindTrackRating => zh ? '歌曲评分' : 'Song score'; // memory_ledger_kind_track_rating
   String get unknownAlbum => zh ? '不知道是哪张专辑' : 'Album unknown'; // memory_ledger_unknown_album
 
   String since(String date) =>
       zh ? '从 $date 开始记。所有资料算同一个人。' : 'Kept since $date. Every account counts as you.'; // memory_ledger_since
-  String get emptyTitle => zh ? '还没有回忆' : 'No memories yet'; // memory_ledger_empty_title
+  String get emptyTitle => zh ? '暂无 Memories' : 'No memories yet'; // memory_ledger_empty_title
 
   /// Another account's memory: whose it is (memory_ledger_from).
   String from(String account) => zh ? '来自 $account' : 'From $account';

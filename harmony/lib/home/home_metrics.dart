@@ -68,6 +68,12 @@ abstract final class HomeHeaderMetrics {
   static const double avatarGap = 2;
   static const double avatarRing = 1.5;
 
+  /// HomeGreetingEndGap: between the greeting's last letter and the account control.
+  static const double greetingEndGap = 8;
+
+  /// HomeGreetingMaxLines: the greeting wraps to this many lines at most beside "Home".
+  static const int greetingMaxLines = 2;
+
   /// The reconnect dot: M3's 6 dp small badge, cut out of the avatar by a
   /// 1 dp ring of the header's colour (HomeAccountDotRing).
   static const double reconnectDot = 6;

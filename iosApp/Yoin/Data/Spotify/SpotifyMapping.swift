@@ -91,7 +91,8 @@ enum SpotifyMapping {
                      starred: saved.contains(id),
                      disc: t.discNumber,
                      credits: credits(t.artists),
-                     contentRating: ReleaseMarks.explicitFlag(t.explicit))
+                     contentRating: ReleaseMarks.explicitFlag(t.explicit),
+                     artistId: t.artists?.first?.id.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     /// Each artist of a track that has several, with the id of their page (none when there is just one).
@@ -158,7 +159,9 @@ enum SpotifyMapping {
                      recordLabels: a.label.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
                          .flatMap { $0.isEmpty ? nil : [$0] } ?? [],
                      releaseDate: ReleaseDateISO.parse(a.releaseDate, precision: a.releaseDatePrecision),
-                     contentRating: contentRating(a, tracks: tracks.isEmpty ? (a.tracks?.items ?? []) : tracks))
+                     contentRating: contentRating(a, tracks: tracks.isEmpty ? (a.tracks?.items ?? []) : tracks),
+                     // Every credited artist with its page when there are several (the header's chooser).
+                     artistCredits: credits(a.artists))
     }
 
     static func albumItem(_ a: Album) -> LibraryItem {

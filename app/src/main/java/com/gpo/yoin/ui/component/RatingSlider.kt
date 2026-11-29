@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -326,10 +327,11 @@ private fun BoxScope.RatingLabel(
  * number only while a finger is on them (the review's 8.4 printed over the fill, 2026-11-27).
  */
 internal fun ratingLabelFits(length: Dp, vertical: Boolean): Boolean =
-    length >= if (vertical) RatingLabelMinVertical else RatingLabelMinHorizontal
+    NowPlayingChrome.ratingLabelFits(length.value, vertical)
 
-internal val RatingLabelMinVertical = 196.dp
-internal val RatingLabelMinHorizontal = 120.dp
+// :shared NowPlayingChrome (golden now-playing-chrome.json, replayed by iOS and HarmonyOS).
+internal val RatingLabelMinVertical = NowPlayingChrome.RATING_LABEL_MIN_VERTICAL.dp
+internal val RatingLabelMinHorizontal = NowPlayingChrome.RATING_LABEL_MIN_HORIZONTAL.dp
 
 /**
  * Map a gesture coordinate to a 0..1 fill fraction. Vertical tracks fill from

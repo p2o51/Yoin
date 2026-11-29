@@ -12,10 +12,14 @@ sealed class MetaGroup {
   const MetaGroup();
 }
 
-/// Plain text in the line's ink.
+/// Plain text in the line's ink. With [onTap] it is a link (the album header's artist): no ripple,
+/// underlined while pressed like the flowing track titles; [onTapLabel] is what a screen reader says it
+/// does. [onTap] gets the link's global rect, for a menu anchored under it.
 final class MetaPlain extends MetaGroup {
-  const MetaPlain(this.text);
+  const MetaPlain(this.text, {this.onTap, this.onTapLabel});
   final String text;
+  final void Function(Rect anchor)? onTap;
+  final String? onTapLabel;
 }
 
 /// Text at [MetaLineTokens.mutedAlpha].
@@ -37,6 +41,40 @@ final class MetaStat extends MetaGroup {
   final String value;
   final String unit;
 }
+
+/// Several measures read as one group, a word space apart: a length ("1h 16min", "1 小时 16 分钟";
+/// Android MetaGroup.Stats). [flush] sets each unit against its number with no gap (the compact Latin
+/// h / min, owner 2026-11-27: "1 h 16 min" read as four words); a unit in words keeps its gap.
+///
+/// A [MetaStat] whose [value] is the whole group as text, so a meta row that knows only single stats
+/// still shows it.
+final class MetaStats extends MetaStat {
+  const MetaStats(this.parts, {this.flush = false}) : super('', '');
+
+  final List<MetaStat> parts;
+  final bool flush;
+
+  @override
+  String get value => [for (final p in parts) flush ? '${p.value}${p.unit}' : '${p.value} ${p.unit}'.trim()].join(' ');
+}
+
+/// A length as one [MetaStats]: hours and minutes ("1h 16min"; the minutes left out on the hour, "2h"),
+/// or minutes alone under an hour ("44min", "0min" under a minute). Seconds are dropped. The units sit
+/// flush when both are Latin abbreviations ([unitSetsFlush]); 小时 / 分钟 keep the gap ("1 小时 16 分钟").
+/// Android durationMetaGroup.
+MetaStats durationMetaGroup(int seconds, {required String hourUnit, required String minuteUnit}) {
+  final totalMinutes = (seconds < 0 ? 0 : seconds) ~/ 60;
+  final hours = totalMinutes ~/ 60;
+  final minutes = totalMinutes % 60;
+  return MetaStats(
+    [if (hours > 0) MetaStat('$hours', hourUnit), if (minutes > 0 || hours == 0) MetaStat('$minutes', minuteUnit)],
+    flush: unitSetsFlush(hourUnit) && unitSetsFlush(minuteUnit),
+  );
+}
+
+/// A unit that sits against its number: an abbreviation in Latin letters ("h", "min"), not a word in
+/// another script (Android unitSetsFlush).
+bool unitSetsFlush(String unit) => unit.isNotEmpty && RegExp(r'^[A-Za-z]+$').hasMatch(unit);
 
 /// Groups separated by a 12dp gap — never a dot — dropping trailing groups
 /// whole when they don't fit; the first group ellipsizes instead.
@@ -62,7 +100,8 @@ class MetaLine extends StatelessWidget {
     // groups share one baseline and the line keeps its height (a baseline-aligned row would grow by the
     // fonts' difference and overflow a header sized to the line).
     final strut = StrutStyle.fromTextStyle(base, forceStrutHeight: true);
-    // Each group as plain spans (a stat is two: value, then its unit 4dp later).
+    // Each group as plain spans (a stat is two: value, then its unit 4dp later; a flush unit rides in its
+    // number's span).
     final parts = [for (final g in groups) _spans(g, base, ink, theme.colorScheme.primary)];
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -80,7 +119,10 @@ class MetaLine extends StatelessWidget {
           used += MetaLineTokens.groupGap + widths[count];
           count++;
         }
-        Widget group(List<TextSpan> spans, {bool flexible = false}) {
+        Widget group(MetaGroup g, List<TextSpan> spans, {bool flexible = false}) {
+          if (g case MetaPlain(:final onTap?, :final onTapLabel)) {
+            return _MetaLink(span: spans.single, style: base, strut: strut, label: onTapLabel, onTap: onTap);
+          }
           if (spans.length == 1) {
             return Text.rich(
               spans.single,
@@ -107,8 +149,11 @@ class MetaLine extends StatelessWidget {
         return Row(
           mainAxisAlignment: centered ? MainAxisAlignment.center : MainAxisAlignment.start,
           children: [
-            Flexible(child: group(parts.first, flexible: true)),
-            for (var i = 1; i < count; i++) ...[const SizedBox(width: MetaLineTokens.groupGap), group(parts[i])],
+            Flexible(child: group(groups.first, parts.first, flexible: true)),
+            for (var i = 1; i < count; i++) ...[
+              const SizedBox(width: MetaLineTokens.groupGap),
+              group(groups[i], parts[i]),
+            ],
           ],
         );
       },
@@ -126,20 +171,32 @@ class MetaLine extends StatelessWidget {
           style: base.copyWith(color: color ?? primary),
         ),
       ],
+      // A word space (the inner gap) between the measures; a flush unit is in its number's span.
+      MetaStats(:final parts, :final flush) => [
+        for (final p in parts)
+          if (flush && p.unit.isNotEmpty)
+            TextSpan(children: [_value(p.value, base), TextSpan(text: p.unit, style: muted)])
+          else ...[
+            _value(p.value, base),
+            if (p.unit.isNotEmpty) TextSpan(text: p.unit, style: muted),
+          ],
+      ],
       MetaStat(:final value, :final unit) => [
-        TextSpan(
-          text: value,
-          style: base.copyWith(
-            fontWeight: FontWeight.w500,
-            fontVariations: _withWeight(base.fontVariations, 500),
-            fontFeatures: const [FontFeature.tabularFigures()],
-          ),
-        ),
+        _value(value, base),
         // A bare value (a position) has no unit, and no gap for one.
         if (unit.isNotEmpty) TextSpan(text: unit, style: muted),
       ],
     };
   }
+
+  static TextSpan _value(String value, TextStyle base) => TextSpan(
+    text: value,
+    style: base.copyWith(
+      fontWeight: FontWeight.w500,
+      fontVariations: _withWeight(base.fontVariations, 500),
+      fontFeatures: const [FontFeature.tabularFigures()],
+    ),
+  );
 
   static List<FontVariation> _withWeight(List<FontVariation>? vars, double weight) => [
     for (final v in vars ?? const <FontVariation>[])
@@ -148,12 +205,68 @@ class MetaLine extends StatelessWidget {
   ];
 }
 
-/// "h"/"min" stat groups for a total duration (Android totalDurationGroups):
-/// hours > 0 → hours, then minutes only if > 0; no hours → minutes even if 0.
-List<MetaGroup> durationStatGroups(int totalSec, {required String hourUnit, required String minuteUnit}) {
-  final hours = totalSec ~/ 3600;
-  final minutes = (totalSec % 3600) ~/ 60;
-  return [if (hours > 0) MetaStat('$hours', hourUnit), if (minutes > 0 || hours == 0) MetaStat('$minutes', minuteUnit)];
+/// A [MetaPlain] link: the text underlined while pressed, no ripple (the flowing track titles'
+/// press), a click cursor under a pointer; a button to a screen reader, [label] its action.
+class _MetaLink extends StatefulWidget {
+  const _MetaLink({required this.span, required this.style, required this.strut, required this.onTap, this.label});
+
+  final TextSpan span;
+  final TextStyle style;
+  final StrutStyle strut;
+  final void Function(Rect anchor) onTap;
+  final String? label;
+
+  @override
+  State<_MetaLink> createState() => _MetaLinkState();
+}
+
+class _MetaLinkState extends State<_MetaLink> {
+  bool _pressed = false;
+
+  void _press(bool pressed) {
+    if (_pressed != pressed) setState(() => _pressed = pressed);
+  }
+
+  void _tap() {
+    final box = context.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return;
+    widget.onTap(box.localToGlobal(Offset.zero) & box.size);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final span = widget.span;
+    final ink = span.style?.color ?? widget.style.color;
+    final underline = _pressed ? TextDecoration.underline : TextDecoration.none;
+    return Semantics(
+      container: true,
+      button: true,
+      onTapHint: widget.label,
+      onTap: _tap,
+      child: MouseRegion(
+        cursor: SystemMouseCursors.click,
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          excludeFromSemantics: true,
+          onTapDown: (_) => _press(true),
+          onTapUp: (_) => _press(false),
+          onTapCancel: () => _press(false),
+          onTap: _tap,
+          child: Text.rich(
+            TextSpan(
+              text: span.text,
+              children: span.children,
+              style: (span.style ?? widget.style).copyWith(decoration: underline, decorationColor: ink),
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: widget.style,
+            strutStyle: widget.strut,
+          ),
+        ),
+      ),
+    );
+  }
 }
 
 /// The album version as a tag after a title (component/AlbumVersionTitle.kt):

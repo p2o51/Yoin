@@ -122,6 +122,8 @@ internal data class AlbumDto(
     val recordLabels: List<RecordLabelDto> = emptyList(),
     /** OpenSubsonic: "explicit", "clean", or "" when the tags don't say (Navidrome: ITUNESADVISORY). */
     val explicitStatus: String? = null,
+    /** OpenSubsonic: every credited album artist (ArtistID3), with ids; absent on older servers. */
+    val artists: List<SongArtistDto> = emptyList(),
 )
 
 /** OpenSubsonic ItemDate: every part optional (Navidrome sends `{}` or just a year when that's all it has). */
