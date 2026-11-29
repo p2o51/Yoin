@@ -23,6 +23,7 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 /// the [text]. [updated] is the day the tip last changed what it shows: a
 /// tip read before that comes back unread.
 enum HomeBubbleTip {
+  clearRating(YoinSymbols.delete, (2026, 11, 29)),
   // No stamp symbol in Yoin Symbols yet: Image stands in for the cover.
   coverStamp(YoinSymbols.image, (2026, 11, 17)),
   removeFromPlaylist(YoinSymbols.playlist, (2026, 11, 17)),
@@ -95,6 +96,7 @@ enum HomeBubbleTip {
   }
 
   String title({required bool zh}) => switch (this) {
+    clearRating => zh ? '清除评分' : 'Clear a rating', // Rebecca 2026-11-29 (home_tip_clear_rating_title)
     coverStamp => zh ? '顶栏小封面' : 'Cover in the top bar', // Carbon 2026-11-17
     removeFromPlaylist => zh ? '从播放列表移除' : 'Remove from playlist', // Carbon 2026-11-17
     barScrollHide => zh ? '收起底栏' : 'Hide the bottom bar', // Carbon 2026-11-17
@@ -139,6 +141,11 @@ enum HomeBubbleTip {
   /// What the bubble's reader and the tip's page say. [largeScreen] false (a device that can never lay Home out
   /// in two columns: a phone) leaves out what only large screens do (Rearrange Home's drop beside a section).
   String text({required bool zh, bool largeScreen = true}) => switch (this) {
+    // Rebecca 2026-11-29 (home_tip_clear_rating).
+    clearRating =>
+      zh
+          ? '按住评分条，拖到下方清除图标上松手'
+          : 'Hold the rating bar and drag onto the clear button below to remove it',
     // Carbon 2026-11-17 (.argon/harmony-tips-1117d).
     coverStamp =>
       zh

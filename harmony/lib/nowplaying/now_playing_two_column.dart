@@ -75,17 +75,16 @@ Widget _twoColumnRating({
               padding: const EdgeInsetsDirectional.only(
                 start: NowPlayingChrome.dualPaneRatingSide - NowPlayingChrome.ratingColumn,
               ),
-              child: Column(
-                children: [
-                  Expanded(
-                    child: RatingSlider(rating: state.rating, songKey: state.songKey, onCommit: vm.commitRating),
-                  ),
-                  if (state.canFavorite) ...[
-                    const SizedBox(height: NowPlayingTokens.ratingToHeartGap - 2),
-                    FavoriteHeart(starred: state.isStarred, onToggle: vm.toggleFavorite),
-                  ],
-                  const SizedBox(height: NowPlayingTokens.heartBottomGap - 2),
-                ],
+              child: Consumer(
+                builder: (context, ref, _) => RatingColumn(
+                  rating: state.rating,
+                  songKey: state.songKey,
+                  starred: state.isStarred,
+                  canFavorite: state.canFavorite,
+                  onCommit: vm.commitRating,
+                  onClear: () => _clearRatingWithUndo(context, ref, vm),
+                  onToggleFavorite: vm.toggleFavorite,
+                ),
               ),
             ),
           ),
@@ -616,13 +615,10 @@ class _DensePane extends ConsumerWidget {
               ),
             ),
             label: _DensePlaceLabel(state: state, controller: controller),
-            tabs: Consumer(
-              builder: (context, ref, _) => NowPlayingTextTabs(
-                key: const ValueKey('np-dense-tabs'),
-                selected: pageTarget,
-                onSelect: onSelectPage,
-                busy: ref.watch(_aboutBusyProvider),
-              ),
+            tabs: NowPlayingTextTabs(
+              key: const ValueKey('np-dense-tabs'),
+              selected: pageTarget,
+              onSelect: onSelectPage,
             ),
             icons: Row(mainAxisSize: MainAxisSize.min, children: _twoColumnIcons(context, vm)),
           );
@@ -840,15 +836,12 @@ class _HingePaneState extends ConsumerState<_HingePane> {
                                   child: Align(
                                     alignment: AlignmentDirectional.centerStart,
                                     // A flip phone's narrow page column: the labels give a little rather than spill.
-                                    child: Consumer(
-                                      builder: (context, ref, _) => FittedBox(
-                                        fit: BoxFit.scaleDown,
-                                        alignment: AlignmentDirectional.centerStart,
-                                        child: NowPlayingTextTabs(
-                                          selected: widget.pageTarget,
-                                          onSelect: widget.onSelectPage,
-                                          busy: ref.watch(_aboutBusyProvider),
-                                        ),
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: AlignmentDirectional.centerStart,
+                                      child: NowPlayingTextTabs(
+                                        selected: widget.pageTarget,
+                                        onSelect: widget.onSelectPage,
                                       ),
                                     ),
                                   ),
