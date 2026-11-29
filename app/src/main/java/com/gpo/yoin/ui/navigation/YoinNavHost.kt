@@ -1178,9 +1178,18 @@ private fun YoinShell(
             openIn.requests.collect { request ->
                 when (request) {
                     is OpenInRequest.OpenHit -> currentOpenInHit(request)
-                    is OpenInRequest.ShowResults -> shellContext.startActivity(
-                        OpenInResultsActivity.intent(shellContext, request.link.canonicalUrl, request.metadata),
-                    )
+                    is OpenInRequest.ShowResults -> {
+                        val launchResults: () -> Unit = {
+                            shellContext.startActivity(
+                                OpenInResultsActivity.intent(shellContext, request.link.canonicalUrl, request.metadata),
+                            )
+                        }
+                        if (request.target.profileId == app.container.profileManager.activeProfileId.value) {
+                            launchResults()
+                        } else {
+                            accountSwitcher.switchTo(request.target.profileId, onLanded = launchResults)
+                        }
+                    }
                     is OpenInRequest.SearchLibrary -> {
                         homeEdit.snapExit()
                         currentOpenLibrarySearchFor(request.query)
@@ -1954,6 +1963,7 @@ private fun YoinShell(
             OpenInCard(
                 prompt = openInPrompt.takeUnless { showNowPlaying && !npPanel.panelOpen },
                 onAccept = openIn::accept,
+                onAcceptProfile = openIn::acceptProfile,
                 onDismiss = openIn::dismiss,
                 currentProvider = app.container.profileManager.activeSource.collectAsState().value?.id,
                 modifier = Modifier.padding(bottom = shellChromeInsets.calculateBottomPadding()),

@@ -1,6 +1,6 @@
 # Open in Yoin & clipboard music links
 
-Owner-approved 2026-11-24. Android shipped first (#306); iOS follows with the same `:shared` parser and routing (see [iOS](#ios) below); HarmonyOS is still a gap ([platforms.md](platforms.md)).
+Owner-approved 2026-11-24 (Android updated 2026-11-29). Android shipped first (#306); iOS follows `:shared`'s parser (`YoinMusicLinkParser`), though iOS `OpenInRouting.swift` still routes owner-first without Split Button account switching or search-box URL recognition yet (see [iOS](#ios) and [platforms.md](platforms.md)); HarmonyOS is still a gap ([platforms.md](platforms.md)).
 
 ## What it does
 
@@ -27,14 +27,20 @@ Swift-facing API (flat names): `YoinMusicLink` (service, kind, id, storefront, u
 
 Failures are silent: the card keeps its plain line ("Spotify link in clipboard").
 
-## Where a link goes (owner 2026-11-24)
+## Where a link goes (owner 2026-11-24, updated 2026-11-29)
 
-Routed by the user's **accounts**, not only the one in use:
+Routed by the user's **active account** by default (or their sole account when only one exists):
 
-- **Hit** — the user has an account on the link's service (Spotify link + Spotify account; Apple Music link + Apple Music account; with both, each link goes to its own service). Of several accounts on that service, the one in use, else the oldest. The card is rich: cover, title, artist, the service's name, and **Listen** (a song) or **Open** (album, artist, playlist). Tapping switches to that account first when another is in use (Home's account switcher path: `AccountSwitcherViewModel.switchTo`), then plays the song (`getTrack`, else by id alone) or opens the album / artist / playlist page.
-- **Found** — no account on the link's service. The card is text only (`title · artist`, no cover) with **Search**. Tapping opens **Choose a match** (`OpenInResultsActivity`): the account in use is searched (ISRC first where the link's service named one, then `TrackMatcher.searchQuery`, then the bare title) and the results are ranked with the playlist-transfer `TrackMatcher` (albums / artists / playlists by name, then artist or owner). A found link never plays by itself, however close the match; when the best row is the same recording (ISRC or a confident `TrackMatcher` match) the page leads with it and leaves out the "couldn't confirm" line.
+- **Hit** — the target account is on the link's service (Spotify link + active Spotify account; Apple Music link + active Apple Music account). The card is rich: cover, title, artist, the service's name, and an Expressive **Open in Yoin** (`在 Yoin 中打开`) Split Button. Tapping it plays the song (`getTrack`, else by id alone) or opens the album / artist / playlist page directly on that account.
+- **Found** — the target account is on another service. The card is text only (`title · artist`, no cover) with the same Expressive **Open in Yoin** Split Button (keeping `"Open in Yoin"` as its accessible name and `"Search on <service>"` on the click action label). Tapping it opens **Choose a match** (`OpenInResultsActivity`): that account is searched (ISRC first where the link's service named one, then `TrackMatcher.searchQuery`, then the bare title) and ranked with the playlist-transfer `TrackMatcher`. A found link never plays by itself, however close the match.
+- **Account switcher in the Split Button menu**: opening the chevron opens a menu with **Current account** (`当前账号`) followed by **Other accounts** (`其他账号`), showing each profile's service logo and whether selecting it **Open**s (`打开`) directly or **Search**es (`搜索`) there.
 
-The share target follows the same routing without a card (the user already chose): a hit opens or plays at once, a found link opens Choose a match, other text opens Library search with that text (minus a short link that led nowhere).
+The share target (`OpenInShareActivity`) shows the same prompt card with account switcher when the shared text holds a music link; plain text (or text left over when a shared short link fails to resolve) opens Library search immediately.
+
+## Library search box URL recognition (Android, 2026-11-29)
+
+- **URL matching the current search service** (Spotify URL while searching Spotify catalog or active Spotify library; Apple Music URL while searching Apple Music catalog or active Apple Music library): `album` / `artist` / `playlist` URLs navigate directly to the corresponding page; a `track` URL (`?i=` / `/song/` on Apple Music, `/track/` on Spotify) calls `getTrack` to resolve `albumId` and navigate to its album (falling back to keyword search if unresolved).
+- **Cross-service URL (or fallback)**: resolves metadata via `MusicLinkLookup` and derives readable keywords via `OpenInMatcher.searchKeyword` (`TrackMatcher.searchQuery` for tracks, title + artist for albums, bare title for artists and playlists without curator), falling back to an offline Apple Music URL slug when metadata lookup returns nothing. Pressing Enter / Search (`submitSearch`) triggers immediate recognition (including links inside pasted/typed text) without waiting for typing debounce.
 
 ## Clipboard rules (`ClipboardLinkGate`, `ClipboardLinkWatcher`)
 
@@ -50,13 +56,13 @@ The card auto-dismisses after 12 s (longer under TalkBack via `calculateRecommen
 The third row of the 「功能与外观 / Features and appearance」 group (Settings IA v4), after AI features and Appearance: icon `YoinSymbols.Link`, title 「音乐链接 / Music links」, summary 「剪贴板识别已开启 / Clipboard detection on」 or 「剪贴板识别已关闭 / Clipboard detection off」 (live from `OpenInSettingsStore`). Like every v4 row it opens its own page, `SettingsFeature.MusicLinks` in `SettingsFeatureActivity` (on windows ≥ 840dp the `settings-setup` split rule puts it in the right pane and the row shows as the open one), titled 「音乐链接 / Music links」:
 
 1. **Detect music links in clipboard** (`ClipboardLinksRow`), the switch. The whole row toggles and is a switch to TalkBack (`Role.Switch` + on/off state, via `SettingsItem(checked = …)`).
-2. Two read-only rows explaining how links reach Yoin: **Open in Yoin** (`YoinSymbols.Share`: pick it from another app's share menu) and **Open or search across services** (`YoinSymbols.Search`: links from a signed-in service open directly, others search in the service in use).
+2. Two read-only rows explaining how links reach Yoin: **Open in Yoin** (`YoinSymbols.Share`: pick it from another app's share menu) and **Open or search across services** (`YoinSymbols.Search`: links open or search in your current service by default, and you can switch accounts from the card's menu).
 
 The toggle no longer sits directly in the Features group.
 
-## Strings (copy: Rebecca, 2026-11-24)
+## Strings (copy: Rebecca, 2026-11-24; updated 2026-11-29)
 
-`open_in_share_label`, `open_in_listen`, `open_in_open`, `open_in_link_in_clipboard`, `open_in_search`, `open_in_search_on` (TalkBack label of a found card's Search), `open_in_results_title`, `open_in_results_description`, `open_in_results_empty`, `settings_music_links_title`, `settings_music_links_summary_on` / `_off`, `settings_clipboard_links_title`, `settings_clipboard_links_summary`, `settings_music_links_share_title` / `_body`, `settings_music_links_cross_title` / `_body` in `res/values{,-zh-rCN}/strings_open_in.xml`. No Tip yet (owner: skip for now).
+`open_in_share_label`, `open_in_open`, `open_in_link_in_clipboard`, `open_in_link_shared`, `open_in_search`, `open_in_search_on`, `open_in_current_account`, `open_in_other_accounts`, `open_in_cd_more_accounts`, `open_in_results_title`, `open_in_results_description`, `open_in_results_empty`, `settings_music_links_title`, `settings_music_links_summary_on` / `_off`, `settings_clipboard_links_title`, `settings_clipboard_links_summary`, `settings_music_links_share_title` / `_body`, `settings_music_links_cross_title` / `_body` in `res/values{,-zh-rCN}/strings_open_in.xml`. No Tip yet (owner: skip for now).
 
 ## Code
 
