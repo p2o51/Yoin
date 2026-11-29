@@ -152,16 +152,16 @@ enum DualPaneBudget {
     static let focusMaxScale: CGFloat = 1.5
     static let focusMinGrowth: CGFloat = 40
     static let focusMinGrowthFraction: CGFloat = 0.12
-    /// PlaybackLabelsInlineMinWidth: below it the time labels drop under the wave.
-    static let labelsInlineMinWidth: CGFloat = 360
     /// FocusIdleMs: focus at ease after this long without a touch (Android PR #185).
     static let focusIdleSeconds: Double = 4
 
-    /// The transport (two control rows, the time labels under the wave when the block is narrow), the artist
-    /// (titleMedium) + 2 + the title's headlineMedium lines, at font scale 1.
+    /// The transport (two control rows; the time labels' row only where they sit under the wave, which two
+    /// columns never do: shared `timeLabelsBeside`, no width threshold), the artist (titleMedium) + 2 + the
+    /// title's headlineMedium lines, at font scale 1.
     static func metrics(controlSize: CGFloat, rowGap: CGFloat, labelLine: CGFloat, artistLine: CGFloat,
-                        titleLine: CGFloat, navBottom: CGFloat, slot: CGFloat = labelsInlineMinWidth) -> Metrics {
-        let transport = controlSize * 2 + rowGap + (slot >= labelsInlineMinWidth ? 0 : labelLine)
+                        titleLine: CGFloat, navBottom: CGFloat,
+                        labelsBeside: Bool = NPChrome.timeLabelsBeside(twoColumns: true)) -> Metrics {
+        let transport = controlSize * 2 + rowGap + (labelsBeside ? 0 : labelLine)
         let artist = artistLine + 2
         return Metrics(transport: transport, titleOneLine: artist + titleLine,
                        titleTwoLines: artist + titleLine * 2, navBottom: navBottom)

@@ -451,6 +451,10 @@ private fun ScrapbookPaper(
     // Once the pager rests here, the album's About is written if it never was (cached after that).
     val latestEnsure by rememberUpdatedState(onEdit)
     LaunchedEffect(settled) { if (settled) latestEnsure(ScrapEdit.EnsureAlbumAbout) }
+    // The About card stays on the paper while it folds away after a failed first try (ScrapAboutExit).
+    val aboutExit = remember { ScrapAboutExit() }
+    var aboutExitTick by remember { mutableIntStateOf(0) }
+    val pieces = remember(book.pieces, aboutExitTick) { aboutExit.step(book.pieces) }
     // Where each piece sits in the scrolling column, for "View in Scrapbook".
     val pieceTops = remember { mutableStateMapOf<String, Int>() }
     var masonryTop by remember { mutableIntStateOf(0) }
@@ -562,7 +566,7 @@ private fun ScrapbookPaper(
                         .width(contentWidth)
                         .onPlaced { masonryTop = it.positionInParent().y.roundToInt() },
                 ) {
-                    book.pieces.forEach { piece ->
+                    pieces.forEach { piece ->
                         val slot = Modifier
                             .scrapSpan(piece.fullLine)
                             .onPlaced { pieceTops[piece.key] = it.positionInParent().y.roundToInt() }
@@ -638,10 +642,23 @@ private fun ScrapbookPaper(
                                 albumName = content.albumName,
                                 colors = colors,
                                 onClick = { aboutSheetOpen = true },
+                                leaving = piece === aboutExit.leaving,
+                                onLeft = {
+                                    aboutExit.finish()
+                                    aboutExitTick++
+                                },
                                 modifier = slot,
                             )
                             is ScrapPiece.NotYet -> NotYet(piece, colors, onSongClick, slot)
                             is ScrapPiece.Receipt -> Receipt(piece, colors, slot)
+                            is ScrapPiece.LinkHint -> ScrapLinkHint(
+                                piece = piece,
+                                colors = colors,
+                                onLink = { id -> onEdit(ScrapEdit.LinkAlbum(id)) },
+                                onDismiss = { id -> onEdit(ScrapEdit.DismissLinkHint(id)) },
+                                modifier = slot,
+                            )
+                            is ScrapPiece.Linked -> ScrapLinkedLine(piece, colors, slot)
                         }
                     }
                 }
@@ -2392,3 +2409,38 @@ private fun ScrapPiece.holds(songId: String): Boolean = when (this) {
 private val ScrapbookFocusMargin = 24.dp
 private const val ScrapbookFocusSwell = 0.04f
 
+/**
+ * Keeps the album About card on the paper while it folds away. The piece leaves the book outright when the
+ * AI's first try fails (nothing was stored, so there is no dashed circle to turn into): without this the card
+ * would vanish in one frame and the tracks under it jump up. [step] runs once per new list of pieces and
+ * hands back the list with the leaving card still at its place; [finish] drops it once it has folded.
+ */
+internal class ScrapAboutExit {
+    private var lastPending: IndexedValue<ScrapPiece.AlbumAbout>? = null
+    private var leavingAt = 0
+
+    /** The card folding away, if any (the same instance [step] put back in the list). */
+    var leaving: ScrapPiece.AlbumAbout? = null
+        private set
+
+    fun step(pieces: List<ScrapPiece>): List<ScrapPiece> {
+        val index = pieces.indexOfFirst { it is ScrapPiece.AlbumAbout }
+        if (index >= 0) {
+            val about = pieces[index] as ScrapPiece.AlbumAbout
+            lastPending = if (about.pending) IndexedValue(index, about) else null
+            leaving = null
+            return pieces
+        }
+        lastPending?.let { gone ->
+            leaving = gone.value
+            leavingAt = gone.index
+            lastPending = null
+        }
+        val gone = leaving ?: return pieces
+        return pieces.toMutableList().apply { add(leavingAt.coerceAtMost(size), gone) }
+    }
+
+    fun finish() {
+        leaving = null
+    }
+}

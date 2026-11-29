@@ -122,8 +122,8 @@ final class AudioFormat {
   };
 }
 
-/// One credited artist of a [Track] and, when the service names it, that
-/// artist's page (Android ArtistCredit).
+/// One credited artist of a [Track] or an [Album] and, when the service names
+/// it, that artist's page (Android ArtistCredit).
 final class ArtistCredit {
   const ArtistCredit(this.name, this.id);
 
@@ -307,6 +307,7 @@ final class Album {
     this.recordLabels = const [],
     this.originalReleaseDate,
     this.contentRating,
+    this.artistCredits = const [],
   });
 
   final MediaId id;
@@ -352,6 +353,12 @@ final class Album {
 
   /// The release wears the "E" (only explicit is ever shown).
   bool get isExplicit => contentRating == ContentRating.explicit;
+
+  /// Every artist the service credits the release to, each with the page it opens when the service
+  /// names one (Apple Music's `artists` relationship, OpenSubsonic `artists`), in the service's order;
+  /// [artist] / [artistId] are the first. Empty where the service names only [artist]. The album
+  /// header's artist link offers each (albumArtistLinks in album_artist_links.dart; Android Album.artistCredits).
+  final List<ArtistCredit> artistCredits;
 }
 
 final class Artist {

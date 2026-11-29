@@ -4,7 +4,12 @@
 /// in place. The strips reorder by dragging exactly as the feed's blocks do (the same [HomeDragEngine], with
 /// this list as its host), a finger near the top or bottom scrolls the list, and the hidden sections and Reset
 /// follow under the strips as in the feed. The header's ViewCards icon above the strips goes back to the full
-/// layout with one hand. Reduced motion: the list only fades.
+/// layout with one hand.
+///
+/// The fold is a morph, not a crossfade (owner 2026-11-27, 「更重、更有表现力」): each block's plate shrinks into
+/// its strip from where the block is on screen, top to bottom one after another, while the block's cards sink
+/// and fade under it and the strip's covers and title come up inside; the way back runs the same path in reverse
+/// ([homeListMorph]), on the slow spatial spring. Reduced motion: the list only fades.
 library;
 
 import 'dart:math' as math;
@@ -23,6 +28,7 @@ import '../data/model/model.dart';
 import '../theme/tokens.dart';
 import '../ui/component/artwork_image.dart';
 import 'home_drag_engine.dart';
+import 'home_edit.dart';
 import 'home_edit_gestures.dart';
 import 'home_edit_lift.dart';
 import 'home_metrics.dart';
@@ -32,6 +38,137 @@ import 'home_ui_state.dart';
 import 'widgets/backdrop_shapes.dart';
 import 'widgets/cover_palette.dart';
 import 'widgets/home_artwork.dart' show HomeCoverRequest;
+
+// ── The fold (HomeEditList.kt homeListMorph, 2026-11-27) ────────────────
+
+double _smoothstep(double e0, double e1, double x) {
+  final t = ((x - e0) / (e1 - e0)).clamp(0.0, 1.0);
+  return t * t * (3 - 2 * t);
+}
+
+double _lerp(double a, double b, double t) => a + (b - a) * t;
+
+/// One block's own fold at the list's [progress] (0 feed … 1 list; the spring may overshoot either end), the
+/// block at [lane] (0 the top of the scroll area … 1 its bottom): it starts [HomeEditListTokens.morphSpread] ×
+/// [lane] in, and runs the rest of the way in step with the others. 0 = the block, 1 = the strip; past 1 only
+/// while the spring overshoots the list. Pure.
+double homeListMorph(double progress, double lane) {
+  const spread = HomeEditListTokens.morphSpread;
+  final delay = lane.clamp(0.0, 1.0) * spread;
+  final own = ((progress - delay) / (1 - spread)).clamp(0.0, 1.0);
+  return own + math.max(0.0, progress - 1) * HomeEditListTokens.morphOvershootGain;
+}
+
+/// Where [top] (page px) falls down the scroll area [area] (its top and bottom, page px): 0 its top … 1 its
+/// bottom. Pure.
+double homeListLane(double top, (double, double) area) {
+  final height = area.$2 - area.$1;
+  return height <= 0 ? 0 : ((top - area.$1) / height).clamp(0.0, 1.0);
+}
+
+/// A strip's plate on its way between its block ([e] 0) and itself ([e] 1), in the strip's own px: [top] and
+/// [bottom] its edges, [outset] how far it reaches past each side.
+@immutable
+final class StripMorph {
+  const StripMorph(this.e, this.top, this.bottom, this.outset);
+
+  final double e;
+  final double top;
+  final double bottom;
+  final double outset;
+
+  double get centerY => (top + bottom) / 2;
+}
+
+/// Where a section's block is in the feed for the fold: its laid-out band, or, off screen, whether it is below
+/// what the feed shows (true) or above it.
+typedef _FeedPlace = ({DragItemBand? band, bool below});
+
+extension HomeListFold on HomeDragEngine {
+  /// The feed's band for [section]: its own, or (two columns) the band of the row it is the right half of.
+  _FeedPlace? _feedPlace(HomeSection section) {
+    final feed = host;
+    if (feed == null) return null;
+    final bands = feed.visibleRows();
+    final pairs = feed.twoColumn ? feed.pairs() : const <HomeSection, HomeSection>{};
+    for (final band in bands) {
+      if (band.key == section || pairs[band.key] == section) return (band: band, below: false);
+    }
+    final order = feed.order();
+    final shown = [for (final b in bands) order.indexOf(b.key)].where((i) => i >= 0);
+    final index = order.indexOf(section);
+    return (band: null, below: shown.isEmpty || index > shown.reduce(math.min));
+  }
+
+  /// [section]'s fold at this frame ([homeListMorph] at its block's lane: a block off screen below the feed's
+  /// view folds last, one above it first); 1 while the list rests or is off.
+  double _stripFold(_FeedPlace? place) {
+    if (!list.shown) return 1;
+    final p = list.progress.value;
+    if (p == 1) return 1;
+    final feed = host;
+    final band = place?.band;
+    final lane = band != null && feed != null
+        ? homeListLane(band.top, feed.scrollArea())
+        : (place?.below == false ? 0.0 : 1.0);
+    return homeListMorph(p, lane);
+  }
+
+  /// A feed block's own fold (0 the block … 1 gone into its strip) while the list comes or goes; 0 while the
+  /// list is off or under [reduced] motion.
+  double feedFold(HomeSection section, {required bool reduced}) {
+    if (reduced || !list.shown) return 0;
+    final p = list.progress.value;
+    final feed = host;
+    if (feed == null) return p.clamp(0.0, 1.0);
+    final band = _feedPlace(section)?.band;
+    return homeListMorph(p, band == null ? 0 : homeListLane(band.top, feed.scrollArea())).clamp(0.0, 1.0);
+  }
+
+  /// The strip of [section] ([height] tall, its top at [ownTop] page px) at this frame of the fold: its plate from
+  /// the feed block's plate (the block's band, grown by [outsetH] / [outsetV]) to its own bounds, by
+  /// [homeListMorph] at the block's lane. A block off screen: the strip comes from below (or above) the view.
+  /// null at rest in the list (or with the list off).
+  StripMorph? stripMorph(HomeSection section, {required double ownTop, required double height, required double outsetH, required double outsetV}) {
+    if (!list.shown || list.progress.value == 1) return null;
+    final place = _feedPlace(section);
+    final e = _stripFold(place);
+    final feed = place?.band;
+    final rise = height * HomeEditListTokens.morphOffscreenRise;
+    final fromTop = feed != null
+        ? feed.top - ownTop - outsetV
+        : (place?.below == false ? -rise - height : rise);
+    final fromBottom = feed != null ? feed.bottom - ownTop + outsetV : fromTop + height;
+    return StripMorph(e, _lerp(fromTop, 0, e), _lerp(fromBottom, height, e), _lerp(outsetH, 0, e));
+  }
+}
+
+/// A feed block through the fold: its cards sink to [HomeEditListTokens.morphFeedScale] and fade out over the
+/// first half of its own morph, under its strip folding out of its plate. Identity while the list is off (and
+/// under reduced motion), always the same structure so the block keeps its state.
+class HomeFeedFold extends StatelessWidget {
+  const HomeFeedFold({super.key, required this.engine, required this.section, required this.child});
+
+  final HomeDragEngine engine;
+  final HomeSection section;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final reduced = MediaQuery.disableAnimationsOf(context);
+    return AnimatedBuilder(
+      animation: engine.list.progress.listenable,
+      child: child,
+      builder: (context, child) {
+        final fold = engine.feedFold(section, reduced: reduced);
+        return Opacity(
+          opacity: 1 - _smoothstep(0, HomeEditListTokens.morphFeedOut, fold),
+          child: Transform.scale(scale: _lerp(1, HomeEditListTokens.morphFeedScale, fold), child: child),
+        );
+      },
+    );
+  }
+}
 
 /// One strip cover: the section's own artwork in its entity backdrop shape ([kind]; null = the 4 dp thumb a
 /// track wears). [requestSize] is the size its card asks the server for, so the palette its card already
@@ -310,6 +447,13 @@ class _HomeEditListState extends ConsumerState<HomeEditList> implements HomeDrag
         Widget strip(HomeSection section, int index, {bool keyed = true}) => _HomeEditStrip(
           engine: engine,
           section: section,
+          // The strip in the list folds out of its block; the copy under the finger never does.
+          morphs: keyed && !reduced,
+          plateOutset: homeEditPlateOutset(widget.contentStart),
+          ownTop: () {
+            final rect = _pageRectOf(_itemKeys[section]);
+            return rect == null ? null : rect.top + HomeEditListTokens.rowGap;
+          },
           covers: coversOf(section),
           handleKey: keyed ? _handleKeys.putIfAbsent(section, GlobalKey.new) : null,
           hideKey: keyed ? _hideKeys.putIfAbsent(section, GlobalKey.new) : null,
@@ -398,7 +542,6 @@ class _HomeEditListState extends ConsumerState<HomeEditList> implements HomeDrag
           animation: Listenable.merge([list.progress.listenable, engine.paint]),
           builder: (context, child) {
             final p = list.progress.value.clamp(0.0, 1.0);
-            final scale = reduced ? 1.0 : HomeEditListTokens.enterScale + (1 - HomeEditListTokens.enterScale) * p;
             final at = carried == null ? null : engine.drawnTopLeft(carried, inList: true);
             final box = context.findRenderObject() as RenderBox?;
             final origin = box != null && box.attached ? widget.toPage(box.localToGlobal(Offset.zero)) : Offset.zero;
@@ -420,9 +563,11 @@ class _HomeEditListState extends ConsumerState<HomeEditList> implements HomeDrag
                     ),
                   ),
                 ),
+                // Reduced motion: the list only fades. Otherwise each strip morphs out of its block
+                // (_HomeEditStrip); the header and the tray come in quickly around them.
                 Opacity(
-                  opacity: p,
-                  child: Transform.scale(scale: scale, alignment: Alignment.topCenter, child: child),
+                  opacity: reduced ? p : _smoothstep(0, HomeEditListTokens.morphPlateIn * 1.5, p),
+                  child: child,
                 ),
                 if (carried != null && at != null)
                   Positioned(
@@ -510,6 +655,9 @@ class _HomeEditStrip extends StatelessWidget {
   const _HomeEditStrip({
     required this.engine,
     required this.section,
+    required this.morphs,
+    required this.ownTop,
+    required this.plateOutset,
     required this.covers,
     required this.handleKey,
     required this.hideKey,
@@ -522,6 +670,15 @@ class _HomeEditStrip extends StatelessWidget {
 
   final HomeDragEngine engine;
   final HomeSection section;
+
+  /// Whether it folds out of its feed block as the list comes (and back into it as it goes).
+  final bool morphs;
+
+  /// Its top in page px as last laid out (null: not yet).
+  final double? Function() ownTop;
+
+  /// How far the feed block's plate reaches past the page margin (homeEditPlateOutset).
+  final double plateOutset;
   final List<_ResolvedCover> covers;
   final GlobalKey? handleKey;
   final GlobalKey? hideKey;
@@ -538,6 +695,7 @@ class _HomeEditStrip extends StatelessWidget {
     final strings = HomeStrings.of(context);
     final title = strings.sectionTitle(section);
     final fontScale = math.max(1.0, MediaQuery.textScalerOf(context).scale(1));
+    final height = HomeEditListTokens.rowHeight * fontScale;
     final coverSize = (HomeEditListTokens.rowHeight - HomeCarryTokens.stripCoverInset).clamp(
       HomeCarryTokens.stripCoverMin,
       HomeCarryTokens.stripCoverMax,
@@ -551,33 +709,64 @@ class _HomeEditStrip extends StatelessWidget {
         CustomSemanticsAction(label: strings.editHide): onHide,
       },
       child: AnimatedBuilder(
-        animation: Listenable.merge([engine.lift.listenable, engine.liftTint.listenable]),
+        animation: Listenable.merge([
+          engine.lift.listenable,
+          engine.liftTint.listenable,
+          if (morphs) engine.list.progress.listenable,
+        ]),
         builder: (context, child) {
           final lifted = engine.liftSection == section;
           final lift = lifted ? engine.lift.value.clamp(0.0, 1.0) : 0.0;
           final tint = lifted ? engine.liftTint.value.clamp(0.0, 1.0) : 0.0;
+          final plate = Color.lerp(colors.surfaceContainerHigh, colors.surfaceContainerHighest, tint)!;
+          final shape = RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(HomeCarryTokens.plateRadius));
+          final top = morphs ? ownTop() : null;
+          // Through the fold the plate is the block's shrinking into the strip, and the covers, title and
+          // buttons ride in its middle, coming up late in the morph (HomeEditList.kt HomeEditListStrip).
+          final m = top == null
+              ? null
+              : engine.stripMorph(
+                  section,
+                  ownTop: top,
+                  height: height,
+                  outsetH: plateOutset,
+                  outsetV: HomeEditMetrics.plateOutsetV,
+                );
+          final scale = m == null ? 1.0 : _lerp(HomeEditListTokens.morphContentScale, 1, math.min(m.e, 1));
           return Transform.scale(
             scale: liftScale(lift),
-            child: DecoratedBox(
-              decoration: ShapeDecoration(
-                color: Color.lerp(colors.surfaceContainerHigh, colors.surfaceContainerHighest, tint),
-                shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(HomeCarryTokens.plateRadius)),
-                shadows: lift <= 0
-                    ? null
-                    : [
-                        BoxShadow(
-                          color: colors.shadow.withValues(alpha: HomeEditMetrics.liftShadowAlpha * lift),
-                          blurRadius: HomeEditMetrics.liftShadow * 2 * lift,
-                          offset: Offset(0, HomeEditMetrics.liftShadow / 2 * lift),
-                        ),
-                      ],
+            child: CustomPaint(
+              painter: m == null ? null : _StripMorphPainter(morph: m, color: plate, shape: shape),
+              child: DecoratedBox(
+                decoration: ShapeDecoration(
+                  color: m == null ? plate : Colors.transparent,
+                  shape: shape,
+                  shadows: lift <= 0 || m != null
+                      ? null
+                      : [
+                          BoxShadow(
+                            color: colors.shadow.withValues(alpha: HomeEditMetrics.liftShadowAlpha * lift),
+                            blurRadius: HomeEditMetrics.liftShadow * 2 * lift,
+                            offset: Offset(0, HomeEditMetrics.liftShadow / 2 * lift),
+                          ),
+                        ],
+                ),
+                child: Opacity(
+                  opacity: m == null ? 1 : _smoothstep(HomeEditListTokens.morphContentIn, 1, m.e),
+                  child: Transform(
+                    alignment: Alignment.center,
+                    transform: m == null
+                        ? Matrix4.identity()
+                        : (Matrix4.translationValues(0, m.centerY - height / 2, 0)..scaleByDouble(scale, scale, 1, 1)),
+                    child: child,
+                  ),
+                ),
               ),
-              child: child,
             ),
           );
         },
         child: SizedBox(
-          height: HomeEditListTokens.rowHeight * fontScale,
+          height: height,
           child: Padding(
             padding: const EdgeInsetsDirectional.only(
               start: HomeCarryTokens.stripPadding,
@@ -641,6 +830,38 @@ class _HomeEditStrip extends StatelessWidget {
       ),
     );
   }
+}
+
+/// A strip's plate through the fold ([StripMorph], strip px): from the block's plate to the strip's own, fully
+/// there by [HomeEditListTokens.morphPlateIn] of the morph.
+class _StripMorphPainter extends CustomPainter {
+  _StripMorphPainter({required this.morph, required this.color, required this.shape});
+
+  final StripMorph morph;
+  final Color color;
+  final ShapeBorder shape;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final alpha = _smoothstep(0, HomeEditListTokens.morphPlateIn, morph.e);
+    if (alpha <= 0) return;
+    final rect = Rect.fromLTRB(
+      -morph.outset,
+      morph.top,
+      size.width + morph.outset,
+      math.max(morph.top, morph.bottom),
+    );
+    canvas.drawPath(shape.getOuterPath(rect), Paint()..color = color.withValues(alpha: color.a * alpha));
+  }
+
+  @override
+  bool shouldRepaint(_StripMorphPainter old) =>
+      old.morph.e != morph.e ||
+      old.morph.top != morph.top ||
+      old.morph.bottom != morph.bottom ||
+      old.morph.outset != morph.outset ||
+      old.color != color ||
+      old.shape != shape;
 }
 
 /// Up to three covers, each overlapping the one before by 30 %; the first on top. No borders.

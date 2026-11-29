@@ -209,6 +209,11 @@ Album? albumFromJson(SubsonicJson j) {
     ],
     originalReleaseDate: isoItemDate(j['originalReleaseDate']),
     contentRating: ContentRating.fromOpenSubsonic(_text(j['explicitStatus'])),
+    // OpenSubsonic: every credited album artist (ArtistID3) with its id; absent on older servers.
+    artistCredits: [
+      for (final a in _objs(j['artists']))
+        if (_text(a['name']) case final name?) ArtistCredit(name.trim(), _id(a['id'])),
+    ],
   );
 }
 

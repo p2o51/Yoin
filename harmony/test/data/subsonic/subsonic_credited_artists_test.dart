@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/subsonic/subsonic_mappers.dart';
 
 void main() {
@@ -28,5 +29,30 @@ void main() {
       ],
     })!;
     expect(track.creditedArtists, isEmpty);
+  });
+
+  test('should_keepEveryCreditedAlbumArtist_when_openSubsonicNamesThem', () {
+    // OpenSubsonic AlbumID3.artists (Android SubsonicMappers): each with its page, blank names dropped.
+    final album = albumFromJson({
+      'id': 'al1',
+      'name': 'Kids See Ghosts',
+      'artist': 'Kanye West',
+      'artistId': 'aa-kanye',
+      'artists': [
+        {'id': 'ar-kanye', 'name': 'Kanye West'},
+        {'id': 'ar-cudi', 'name': ' Kid Cudi '},
+        {'name': 'Uncredited'},
+        {'id': 'ar-blank', 'name': ' '},
+      ],
+    })!;
+    expect(album.artistCredits, [
+      ArtistCredit('Kanye West', MediaId.subsonic('ar-kanye')),
+      ArtistCredit('Kid Cudi', MediaId.subsonic('ar-cudi')),
+      const ArtistCredit('Uncredited', null),
+    ]);
+  });
+
+  test('should_haveNoCredits_when_anOlderServerNamesOnlyTheArtist', () {
+    expect(albumFromJson({'id': 'al1', 'name': 'X', 'artist': 'A', 'artistId': 'ar1'})!.artistCredits, isEmpty);
   });
 }

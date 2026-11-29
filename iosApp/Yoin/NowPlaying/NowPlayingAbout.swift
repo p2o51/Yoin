@@ -155,9 +155,18 @@ struct NowPlayingAboutView: View {
     @State private var allCredits = false
     @State private var compactBoxHeight: CGFloat = 0
     @State private var compactContentHeight: CGFloat = 0
+    /// The collapsed About's scroll: which ends still have more beyond them (flips only, never per frame).
+    @State private var compactMore = CompactMore()
+    @State private var compactPosition = ScrollPosition(edge: .top)
 
-    /// Bottom fade of a compact About page taller than its window (`add8a63f5`).
-    static let compactOverflowFade: CGFloat = 40
+    /// The collapsed About's edge fades, only while there is more beyond that edge (Android
+    /// `CollapsedAboutFade`, `verticalEdgeFadeOnScroll`).
+    static let compactOverflowFade: CGFloat = 24
+
+    struct CompactMore: Equatable {
+        var above = false
+        var below = false
+    }
 
     /// Whether lyric credits or server facts already yield displayable rows before AI answers (`5145074a9`).
     static func hasSourceRows(facts: SongFacts?, credits: SongCredits?) -> Bool {
@@ -173,6 +182,11 @@ struct NowPlayingAboutView: View {
     /// The state as shown (DEBUG `-aboutDemo`: the mock song's demo rows).
     private var shown: NowPlayingData.AboutState {
         #if DEBUG
+        // `-aboutDemo empty`: ready with nothing to show (no credits, facts or answers).
+        if SongAboutDemo.mode == "empty", case .ready(var facts) = state {
+            facts.facts = []
+            return .ready(facts)
+        }
         if case .gemini = state { return state }
         if let rows = SongAboutDemo.rows(), !rows.isEmpty { return .gemini(rows, nil) }
         #endif
@@ -190,7 +204,7 @@ struct NowPlayingAboutView: View {
                     .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
                     .transition(.opacity)
             case .ready(let facts):
-                list(Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits))
+                readyList(Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits))
                     .transition(.opacity)
             case .searching(let facts):
                 let sourceRows = Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits)
@@ -211,7 +225,7 @@ struct NowPlayingAboutView: View {
                 .task(id: song.key) { await SongAboutLoader.shared.ensure(title: song.title, artist: song.artist, album: song.album) }
                 .transition(.opacity)
             case .gemini(let entries, let facts):
-                list(Self.rows(entries: entries, facts: facts, expanded: expanded, credits: credits))
+                readyList(Self.rows(entries: entries, facts: facts, expanded: expanded, credits: credits))
                     .transition(.opacity)
             case .noKey(let facts):
                 list(Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits), header: AnyView(noKey))
@@ -249,6 +263,23 @@ struct NowPlayingAboutView: View {
     }
 
     // MARK: States
+
+    /// Ready: the rows, or — with no credits, facts or answers at all — a line that says so, in both sizes
+    /// (Android 2026-11-27, `detail_scrap_about_empty`), instead of a blank page that reads as stuck.
+    @ViewBuilder
+    private func readyList(_ items: [Item]) -> some View {
+        if items.isEmpty && (credits?.others.isEmpty ?? true) && (credits?.notices.isEmpty ?? true) {
+            Text("Nothing about this song yet.")
+                .yoinRole(expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
+                .foregroundStyle(scheme.onSurfaceVariant)
+                .padding(.horizontal, expanded ? 4 : 0)
+                .padding(.vertical, expanded ? 12 : 0)
+                .frame(maxWidth: .infinity, maxHeight: expanded ? nil : .infinity,
+                       alignment: expanded ? .topLeading : .leading)
+        } else {
+            list(items)
+        }
+    }
 
     /// Android: the loading indicator over "Searching for song info…";
     /// start-aligned in the small window, centred expanded.
@@ -416,22 +447,34 @@ struct NowPlayingAboutView: View {
             ScrollView(.vertical, showsIndicators: false) { column }
                 .mask(Self.fade(top: 0, bottom: 64))
         } else {
+            // The collapsed About (owner 2026-11-27, Android CollapsedAboutList): one column the finger scrolls
+            // directly, the whole paragraph, no auto paging. Content that fits sits centred; content that
+            // doesn't starts at the top, and each end fades only while there is more beyond it. A tap still
+            // opens the page (the window's own tap); sideways drags stay the pager's.
             let overflows = Self.compactOverflows(containerHeight: compactBoxHeight, contentHeight: compactContentHeight)
             let column = inner
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { compactContentHeight = $0 }
                 .frame(maxWidth: .infinity, minHeight: overflows || compactBoxHeight <= 0 ? nil : compactBoxHeight,
                        alignment: overflows ? .topLeading : .center)
+            let more = overflows ? compactMore : CompactMore()
             ScrollView(.vertical, showsIndicators: false) { column }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { compactBoxHeight = $0 }
-                .scrollDisabled(true)
+                .scrollPosition($compactPosition)
+                .scrollDisabled(!overflows)
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+                .onScrollGeometryChange(for: CompactMore.self) { g in
+                    let y = g.contentOffset.y + g.contentInsets.top
+                    let end = g.contentSize.height - g.containerSize.height + g.contentInsets.top + g.contentInsets.bottom
+                    return CompactMore(above: y > 0.5, below: y < end - 0.5)
+                } action: { _, now in compactMore = now }
                 .mask {
-                    if overflows {
-                        Self.fade(top: 0, bottom: Self.compactOverflowFade)
-                    } else {
-                        Color.white
-                    }
+                    Self.fade(top: more.above ? Self.compactOverflowFade : 0,
+                              bottom: more.below ? Self.compactOverflowFade : 0)
                 }
+                .animation(Yoin.effects, value: more)
+                // A new song (or new rows) starts at the top.
+                .onChange(of: state) { compactPosition.scrollTo(edge: .top) }
         }
     }
 

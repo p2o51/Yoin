@@ -220,7 +220,22 @@ Album? albumFrom(AppleMusicJson resource) {
     recordLabels: [
       ?(text(a, 'recordLabel') ?? text(catalogAttributes, 'recordLabel'))?.trim(),
     ],
+    artistCredits: appleArtistCredits(resource),
   );
+}
+
+/// Every artist of the album's `artists` relationship that came with its name (the album reads include it),
+/// when there are several: "JAY-Z & Kanye West" is two pages. A lone artist is the album's [Album.artistId]
+/// already (Android AppleMusicSource.appleArtistCredits).
+List<ArtistCredit> appleArtistCredits(AppleMusicJson resource) {
+  final artists = related(resource, 'artists').where((r) => text(r, 'id') != null).toList();
+  if (artists.length < 2) return const [];
+  final credits = [
+    for (final artist in artists)
+      if (text(attributesOf(artist), 'name')?.trim() case final name? when name.isNotEmpty)
+        ArtistCredit(name, mediaIdOf(artist)),
+  ];
+  return credits.length > 1 ? credits : const [];
 }
 
 /// An album's kind from its attributes ([own]) and its catalog album's ([catalog]; a library album carries
@@ -259,6 +274,7 @@ Album albumWithTracks(Album album, List<Track> tracks) => Album(
   recordLabels: album.recordLabels,
   originalReleaseDate: album.originalReleaseDate,
   contentRating: album.contentRating,
+  artistCredits: album.artistCredits,
 );
 
 /// An artist. A library artist keeps its library id but has no artwork: its

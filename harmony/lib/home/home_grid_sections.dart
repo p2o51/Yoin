@@ -2,7 +2,7 @@
 /// HomeEditorialContent.kt / HomeGridUnits.kt / HomeShelfPager.kt; iOS HomeView.gridSection): each is a 40dp
 /// title row and then its cards laid out for its row's units, the whole exactly [homeGridHeightDp] tall (the
 /// box is Home's, [HomeGridBox]). Activities: the phone's bento for the column at the units' preset (1 S, 2 M,
-/// 3 XL). Jump Back In: [units] rows of U − 44 covers, as many columns as fit, a signal card two columns wide.
+/// 3 XL). Jump Back In: [units] rows of U − 44 covers, as many columns as fit, a few signal cards two columns wide.
 /// Recently Added: three track rows a unit filling the box exactly, ⌊W / 280⌋ columns, then the albums stacked
 /// one a unit; one shelf, its tracks the first page in a half. The cover shelves (Recently Played, Your
 /// Playlists, Made For You, On Your Other Accounts): a unit's row of cards, two rows at 2 units, every card one
@@ -23,6 +23,7 @@ import '../theme/tokens.dart';
 import 'activity_bento.dart';
 import 'home_edit_wiggle.dart';
 import 'home_feed_rows.dart';
+import 'home_grid_jbi.dart';
 import 'home_metrics.dart';
 import 'home_other_profiles.dart';
 import 'home_section.dart';
@@ -97,8 +98,9 @@ class GridActivitiesSection extends StatelessWidget {
 }
 
 /// Jump Back In on the grid (Android JbiUnitSection): the title row, then [HomeColumnCell.units] rows of
-/// covers, as many columns as fit, a signal card two columns wide lying beside its copy. Cards past the last row
-/// wait for a larger count.
+/// covers, as many columns as fit, and the few signal cards two columns wide lying beside their copy that the
+/// shelf's budget allows ([homeGridJbiSeat]: one at most in a half). Cards past the last row wait for a larger
+/// count.
 class GridJumpBackInSection extends StatelessWidget {
   const GridJumpBackInSection({super.key, required this.cards, required this.frame, required this.cell});
 
@@ -109,7 +111,8 @@ class GridJumpBackInSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final columns = homeGridColumns(frame.content);
-    final slots = homeGridPack([for (final c in cards) c.expanded ? 2 : 1], columns, cell.units.clamp(1, 4));
+    // The shelf's own signal budget, one 1×2 at most in a half, covers around it (HomeGridJbi.kt).
+    final slots = homeGridJbiSeat(cards, columns: columns, units: cell.units.clamp(1, 4), half: cell.half);
     final cover = homeGridCover;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

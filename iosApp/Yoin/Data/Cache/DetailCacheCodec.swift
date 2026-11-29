@@ -43,6 +43,16 @@ enum DetailCacheDTO {
         /// The Explicit / Clean mark by its stored name (Track.contentRating); nil = unknown, and in pages
         /// cached before it.
         var contentRating: String? = nil
+        /// The song's artist page and its several credited artists (Track.artistId / credits); absent in pages
+        /// cached before them (the album header then links the album's own artist id alone).
+        var artistId: String? = nil
+        var credits: [Credit]? = nil
+    }
+
+    /// An [ArtistCredit] on disk: the name and its page's raw id, if any (Android ArtistCreditDto).
+    struct Credit: Codable, Sendable, Equatable {
+        var name: String
+        var id: String?
     }
 
     struct Album: Codable, Sendable, Equatable {
@@ -75,6 +85,8 @@ enum DetailCacheDTO {
         /// The service didn't say what kind [kind] is (Album.kindKnown false); nil = known, as every page
         /// stored before it read.
         var kindUnknown: Bool? = nil
+        /// Every credited artist with its page (Album.artistCredits); absent in pages stored before it.
+        var artistCredits: [Credit]? = nil
         /// Set on pages written since the explicit marks (Android detail cache format 2): a page without it
         /// paints, then is read again at once ([DetailCacheDTO.marksOutdated]).
         var marks: Int? = nil
@@ -173,7 +185,8 @@ struct DetailCacheCodec {
               bitRateKbps: t.bitRateKbps, suffix: t.suffix, trackGainDb: t.audio?.trackGainDb,
               albumGainDb: t.audio?.albumGainDb, trackPeak: t.audio?.trackPeak, albumPeak: t.audio?.albumPeak,
               samplingRate: t.audio?.samplingRate, bitDepth: t.audio?.bitDepth, channelCount: t.audio?.channelCount,
-              notStreamed: t.notStreamed ? true : nil, contentRating: t.contentRating?.rawValue)
+              notStreamed: t.notStreamed ? true : nil, contentRating: t.contentRating?.rawValue,
+              artistId: t.artistId, credits: t.credits.isEmpty ? nil : t.credits.map { .init(name: $0.name, id: $0.id) })
     }
 
     func dto(_ a: Album) -> DetailCacheDTO.Album {
@@ -184,6 +197,7 @@ struct DetailCacheCodec {
               recordLabels: a.recordLabels.isEmpty ? nil : a.recordLabels, releaseDate: a.releaseDate,
               originalReleaseDate: a.originalReleaseDate, editorialNotes: a.editorialNotes,
               contentRating: a.contentRating?.rawValue, kindUnknown: a.kindKnown ? nil : true,
+              artistCredits: a.artistCredits.isEmpty ? nil : a.artistCredits.map { .init(name: $0.name, id: $0.id) },
               marks: DetailCacheDTO.marksVersion)
     }
 
@@ -222,9 +236,10 @@ struct DetailCacheCodec {
     func track(_ t: DetailCacheDTO.Track) -> Track {
         Track(id: MediaId(provider: t.provider, rawId: t.id), number: t.number, title: t.title,
               durationSec: t.durationSec, rating: t.rating, artist: t.artist, starred: t.starred,
-              playCount: t.playCount, disc: t.disc, bitRateKbps: t.bitRateKbps, suffix: t.suffix,
+              playCount: t.playCount, disc: t.disc, bitRateKbps: t.bitRateKbps,
+              credits: (t.credits ?? []).map { ArtistCredit(name: $0.name, id: $0.id) }, suffix: t.suffix,
               audio: Self.audio(t), notStreamed: t.notStreamed == true,
-              contentRating: t.contentRating.flatMap(ExplicitRating.init(rawValue:)))
+              contentRating: t.contentRating.flatMap(ExplicitRating.init(rawValue:)), artistId: t.artistId)
     }
 
     static func audio(_ t: DetailCacheDTO.Track) -> TrackAudio? {
@@ -242,7 +257,8 @@ struct DetailCacheCodec {
               playCount: a.playCount, created: a.created, songCount: a.songCount, durationSec: a.durationSec,
               genre: a.genre, version: a.version, recordLabels: a.recordLabels ?? [], releaseDate: a.releaseDate,
               originalReleaseDate: a.originalReleaseDate, editorialNotes: a.editorialNotes,
-              contentRating: a.contentRating.flatMap(ExplicitRating.init(rawValue:)))
+              contentRating: a.contentRating.flatMap(ExplicitRating.init(rawValue:)),
+              artistCredits: (a.artistCredits ?? []).map { ArtistCredit(name: $0.name, id: $0.id) })
     }
 
     func entry(_ e: DetailCacheDTO.Entry) -> PlaylistEntry { PlaylistEntry(album: album(e.album), track: track(e.track)) }

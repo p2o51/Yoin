@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/about/song_about_store.dart';
@@ -23,6 +22,7 @@ import '../ui/component/yoin_loading_indicator.dart';
 import 'about_logic.dart';
 import 'haptics.dart';
 import 'nowplaying_strings.dart';
+import 'pull_down_handoff.dart';
 import 'share_content.dart';
 import 'share_sheet.dart';
 
@@ -483,190 +483,179 @@ class AboutParagraphSection extends StatelessWidget {
   }
 }
 
-/// The collapsed About: [pages] one at a time, turning on their own every
-/// seven seconds. No page indicator and no tap of its own: a tap falls
-/// through to the pager page, which expands About. [songKey] starts it over.
-class AboutCarousel extends StatefulWidget {
-  const AboutCarousel({super.key, required this.pages, required this.songKey});
+/// The collapsed About's geometry (AboutReceipt.kt CollapsedAboutList; private vals there).
+abstract final class CollapsedAboutMetrics {
+  /// The edge fades, each only while there is more beyond its edge (at most a quarter of the window).
+  static const double fade = 24;
+  static const double fadeMaxShare = 0.25;
 
-  final List<AboutCarouselPage> pages;
-  final String songKey;
+  /// Between the receipt (or a paragraph) and the next paragraph.
+  static const double paragraphTop = 12;
 
-  @override
-  State<AboutCarousel> createState() => _AboutCarouselState();
+  /// The last line's air, so it clears the bottom fade once scrolled to the end.
+  static const double endAir = 4;
 }
 
-class _AboutCarouselState extends State<AboutCarousel> {
-  int _index = 0;
-  Timer? _timer;
+/// The collapsed About (CollapsedAboutList, owner 2026-11-27 PR 2: 「读起来很累，要等很久」): one column
+/// read by scrolling, no seven-second paging — the receipt's credit lines, a dashed rule between them,
+/// then each paragraph in full. Centred when it fits, from the top when it doesn't; each edge fades only
+/// while there is more beyond it. No tap of its own: a tap falls through to the pager page (which expands
+/// About), a horizontal swipe still pages. [pullDown] hands a pull past the top on to pull-down-to-close
+/// (pushing back up first takes it back); null where the page doesn't close by pulling (expanded, two
+/// columns, the side panel). [songKey] starts it at the top again.
+class CollapsedAboutList extends StatefulWidget {
+  const CollapsedAboutList({
+    super.key,
+    required this.rows,
+    required this.paragraphs,
+    required this.songKey,
+    this.pullDown,
+  });
+
+  final List<ReceiptRow> rows;
+  final List<AboutParagraph> paragraphs;
+  final String songKey;
+  final PullDownHandoff? pullDown;
+
+  @override
+  State<CollapsedAboutList> createState() => _CollapsedAboutListState();
+}
+
+class _CollapsedAboutListState extends State<CollapsedAboutList> with TickerProviderStateMixin {
+  ScrollController _scroll = ScrollController();
+  late final SpringValue _top = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+  late final SpringValue _bottom = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
 
   @override
   void initState() {
     super.initState();
-    _arm();
+    _scroll.addListener(_syncFades);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFades());
   }
 
   @override
-  void didUpdateWidget(AboutCarousel old) {
+  void didUpdateWidget(CollapsedAboutList old) {
     super.didUpdateWidget(old);
     if (old.songKey != widget.songKey) {
-      _index = 0;
-      _arm();
-    } else if (old.pages.length != widget.pages.length) {
-      _arm();
+      _scroll.removeListener(_syncFades);
+      final previous = _scroll;
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+      _scroll = ScrollController()..addListener(_syncFades);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFades());
   }
 
-  void _arm() {
-    _timer?.cancel();
-    if (widget.pages.length < 2) return;
-    _timer = Timer.periodic(NowPlayingAboutTokens.carouselDwell, (_) {
-      if (mounted) setState(() => _index++);
-    });
+  void _syncFades() {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    final above = position.extentBefore > 1 ? 1.0 : 0.0;
+    final below = position.extentAfter > 1 ? 1.0 : 0.0;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _top.snapTo(above);
+      _bottom.snapTo(below);
+    } else {
+      _top.animateTo(above);
+      _bottom.animateTo(below);
+    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _scroll
+      ..removeListener(_syncFades)
+      ..dispose();
+    _top.dispose();
+    _bottom.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.pages.isEmpty) return const SizedBox.shrink();
-    final current = _index % widget.pages.length;
-    final page = widget.pages[current];
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final Widget body = switch (page) {
-      AboutCarouselLines(:final rows) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, row) in rows.indexed) ...[
-            if (i > 0) const DashedRule(),
-            _ReceiptLine(label: row.label, value: row.value),
-          ],
+    final rows = widget.rows;
+    final paragraphs = widget.paragraphs;
+    if (rows.isEmpty && paragraphs.isEmpty) return const SizedBox.shrink();
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) const DashedRule(),
+          _ReceiptLine(label: row.label, value: row.value),
         ],
-      ),
-      AboutCarouselParagraph(:final paragraph) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(paragraph.label, style: theme.textTheme.labelLarge?.copyWith(color: colors.primary)),
+        for (final (i, paragraph) in paragraphs.indexed)
           Padding(
-            padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
-            child: Text.rich(
-              markdownBoldSpan(paragraph.text),
-              maxLines: NowPlayingAboutTokens.carouselParagraphLines,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+            padding: EdgeInsets.only(top: i == 0 && rows.isEmpty ? 0 : CollapsedAboutMetrics.paragraphTop),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(paragraph.label, style: theme.textTheme.labelLarge?.copyWith(color: colors.primary)),
+                Padding(
+                  padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
+                  child: Text.rich(
+                    markdownBoldSpan(paragraph.text),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
-    };
-    // Centred on the window's height; a page taller than the window (a long
-    // credits line, a landscape handset's few lines) starts at the top and
-    // fades out downward instead of being cut at both ends (Android 11-16).
-    return SpringCrossFade(
-      childKey: '${widget.songKey}#$current',
-      child: AboutCarouselFrame(fade: NowPlayingAboutTokens.carouselOverflowFade, child: body),
+        const SizedBox(height: CollapsedAboutMetrics.endAir),
+      ],
     );
-  }
-}
-
-/// A compact About page in its window (AboutCarousel): centred when it fits;
-/// taller than the window, it starts at the top, clipped, with its bottom
-/// [fade] dp fading out. The page is laid out at its own height, never squeezed.
-class AboutCarouselFrame extends SingleChildRenderObjectWidget {
-  const AboutCarouselFrame({super.key, required this.fade, required Widget super.child});
-
-  final double fade;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => RenderAboutCarouselFrame(fade);
-
-  @override
-  void updateRenderObject(BuildContext context, RenderAboutCarouselFrame renderObject) => renderObject.fade = fade;
-}
-
-/// smoothstep sampled at six points (EdgeFade.kt easedMaskColors).
-const _easedFadeStops = [0.0, 0.104, 0.352, 0.648, 0.896, 1.0];
-
-/// [AboutCarouselFrame]'s box: lays the page out unbounded, centres or tops it, clips and fades an overflow.
-class RenderAboutCarouselFrame extends RenderShiftedBox {
-  RenderAboutCarouselFrame(this._fade) : super(null);
-
-  double _fade;
-  set fade(double value) {
-    if (value == _fade) return;
-    _fade = value;
-    markNeedsPaint();
-  }
-
-  bool _overflows = false;
-
-  /// The page is taller than the window: it starts at the top and fades out downward.
-  bool get overflows => _overflows;
-
-  final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<ShaderMaskLayer> _mask = LayerHandle<ShaderMaskLayer>();
-
-  @override
-  bool get alwaysNeedsCompositing => child != null;
-
-  @override
-  void performLayout() {
-    final page = child;
-    if (page == null) {
-      size = constraints.smallest;
-      return;
-    }
-    page.layout(constraints.copyWith(minHeight: 0, maxHeight: double.infinity), parentUsesSize: true);
-    size = constraints.constrain(
-      Size(
-        constraints.hasBoundedWidth ? constraints.maxWidth : page.size.width,
-        constraints.hasBoundedHeight ? constraints.maxHeight : page.size.height,
+    final pullDown = widget.pullDown;
+    Widget list = LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        key: const ValueKey('np-collapsed-about'),
+        controller: _scroll,
+        physics: pullDown == null
+            ? const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics())
+            : PullDownHandoffPhysics(pullDown),
+        child: ConstrainedBox(
+          // Centred while it fits; from the top once it is taller than the window.
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: column),
+        ),
       ),
     );
-    _overflows = page.size.height > size.height + 0.5;
-    // The page fills the width (its columns stretch), so only its y moves.
-    (page.parentData! as BoxParentData).offset = Offset(0, _overflows ? 0 : (size.height - page.size.height) / 2);
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (child == null) return;
-    if (!_overflows) {
-      _clip.layer = null;
-      _mask.layer = null;
-      super.paint(context, offset);
-      return;
-    }
-    _clip.layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, (context, offset) {
-      final layer = _mask.layer ??= ShaderMaskLayer();
-      final start = size.height <= 0 ? 1.0 : (1 - _fade / size.height).clamp(0.0, 1.0);
-      // Opaque down to the fade, then out on a smoothstep ramp (edgeFade's
-      // eased stops), so the fade has no visible onset line.
-      layer
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [const Color(0xFFFFFFFF), for (final t in _easedFadeStops) Color.fromRGBO(255, 255, 255, 1 - t)],
-          stops: [0, for (final t in _easedFadeStops) start + (1 - start) * t],
-        ).createShader(Offset.zero & size)
-        ..maskRect = offset & size
-        ..blendMode = BlendMode.dstIn;
-      context.pushLayer(layer, super.paint, offset);
-    }, oldLayer: _clip.layer);
-  }
-
-  @override
-  void dispose() {
-    _clip.layer = null;
-    _mask.layer = null;
-    super.dispose();
+    if (pullDown != null) list = PullDownHandoffListener(handoff: pullDown, child: list);
+    return AnimatedBuilder(
+      animation: Listenable.merge([_top.animation, _bottom.animation]),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          _syncFades();
+          return false;
+        },
+        child: list,
+      ),
+      builder: (context, child) {
+        final top = _top.value.clamp(0.0, 1.0);
+        final bottom = _bottom.value.clamp(0.0, 1.0);
+        if (top <= 0.001 && bottom <= 0.001) return child!;
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) {
+            final fade = rect.height <= 0
+                ? 0.0
+                : (CollapsedAboutMetrics.fade / rect.height).clamp(0.0, CollapsedAboutMetrics.fadeMaxShare);
+            return LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.white.withValues(alpha: 1 - top),
+                Colors.white,
+                Colors.white,
+                Colors.white.withValues(alpha: 1 - bottom),
+              ],
+              stops: [0, fade, 1 - fade, 1],
+            ).createShader(rect);
+          },
+          child: child,
+        );
+      },
+    );
   }
 }
 
@@ -684,6 +673,7 @@ class SongInfoDisplay extends StatelessWidget {
     this.credits,
     this.facts,
     this.songKey = '',
+    this.pullDown,
   });
 
   final AboutUiState state;
@@ -695,6 +685,9 @@ class SongInfoDisplay extends StatelessWidget {
   final AboutSourceFacts? facts;
   final String songKey;
 
+  /// A pull past the list's top closes the player (the phone's resting column only).
+  final PullDownHandoff? pullDown;
+
   @override
   Widget build(BuildContext context) {
     final strings = NowPlayingStrings.of(context);
@@ -702,21 +695,45 @@ class SongInfoDisplay extends StatelessWidget {
       AboutReady(:final entries) => entries,
       _ => const <SongAboutEntry>[],
     };
-    final pages = aboutCarouselPages(
-      aboutReceiptRows(entries, credits, facts, NowPlayingAboutLabels(strings)),
-      aboutParagraphs(entries, strings.aboutReview),
-    );
+    final rows = aboutReceiptRows(entries, credits, facts, NowPlayingAboutLabels(strings));
+    final paragraphs = aboutParagraphs(entries, strings.aboutReview);
     final status = _AboutStatus(state: state, onRetry: onRetry, onOpenSettings: onOpenSettings);
-    if (pages.isEmpty) return Align(alignment: AlignmentDirectional.centerStart, child: status);
+    if (rows.isEmpty && paragraphs.isEmpty) {
+      // Ready with nothing at all: say so rather than a blank window (owner 2026-11-27).
+      if (state is AboutReady && _aboutHasNothing(rows, paragraphs, credits)) {
+        return const Align(alignment: AlignmentDirectional.centerStart, child: AboutEmptyLine());
+      }
+      return Align(alignment: AlignmentDirectional.centerStart, child: status);
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(
-          child: AboutCarousel(pages: pages, songKey: songKey),
+          child: CollapsedAboutList(rows: rows, paragraphs: paragraphs, songKey: songKey, pullDown: pullDown),
         ),
         // Loading over content shows in the tab row (between About and Note), not under it.
         if (state is AboutKeyMissing || state is AboutError) status,
       ],
+    );
+  }
+}
+
+/// Ready, and nothing to show: no credit, no fact, no answer (owner 2026-11-27).
+bool _aboutHasNothing(List<ReceiptRow> rows, List<AboutParagraph> paragraphs, LyricCredits? credits) =>
+    rows.isEmpty && paragraphs.isEmpty && (credits == null || (credits.others.isEmpty && credits.notices.isEmpty));
+
+/// 「这首歌还没有资料。」 where About is ready but empty, collapsed and expanded alike (the album
+/// scrapbook's detail_scrap_about_empty, as Android reuses it).
+class AboutEmptyLine extends StatelessWidget {
+  const AboutEmptyLine({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      NowPlayingStrings.of(context).aboutEmpty,
+      key: const ValueKey('np-about-empty'),
+      style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
     );
   }
 }
@@ -879,6 +896,17 @@ class AboutPane extends StatelessWidget {
           ],
         ),
       ),
+      // Ready with nothing at all: say so, as the collapsed About does (owner 2026-11-27).
+      AboutReady(:final entries)
+          when _aboutHasNothing(
+            aboutReceiptRows(entries, credits, facts, NowPlayingAboutLabels(strings)),
+            aboutParagraphs(entries, strings.aboutReview),
+            credits,
+          ) =>
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
+          child: Align(alignment: AlignmentDirectional.topStart, child: AboutEmptyLine()),
+        ),
       AboutReady(:final entries) => _ReadyAbout(
         entries: entries,
         credits: credits,

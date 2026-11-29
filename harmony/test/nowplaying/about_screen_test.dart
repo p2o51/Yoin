@@ -218,7 +218,8 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.send);
     await tester.pumpAndSettle();
     expect(find.text('Writing Blue'), findsWidgets);
-    expect(find.text('At a piano in Matala.'), findsOneWidget);
+    // In the expanded pane (the resting column's list, hidden under it, holds every paragraph too).
+    expect(find.descendant(of: find.byType(AboutPane), matching: find.text('At a piano in Matala.')), findsOneWidget);
     final ask = (await SongAboutStore.shared(kv).all()).where((r) => r.kind == SongAboutKinds.ask).single;
     expect(ask.promptText, 'What does this song sample?');
     // One Send asks once: one answer call and one heading call, nothing doubled.

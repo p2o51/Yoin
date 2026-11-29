@@ -1,10 +1,10 @@
 /// Home's cold-start intro (Android ui/home/HomeGreetingTitle.kt, owner
 /// 2026-10-09, prototype artifact GWEBwdavGiwS1ngqmcqTyF): on a cold start the
 /// Yoin mark blooms where the title sits — each arm springing open a beat
-/// after the last, with a little overshoot — then spins away while the
-/// greeting and "Home" rise in behind it. Returning to Home, a rotation or a
-/// rebuilt shell never replays it (once per process). Reduced motion: the two
-/// lines are simply there.
+/// after the last, with a little overshoot — then spins away; "Home" rises in behind it and
+/// the greeting, at the row's other end, a beat later (one row since
+/// 2026-11-27). Returning to Home, a rotation or a rebuilt shell never replays
+/// it (once per process). Reduced motion: both are simply there.
 library;
 
 import 'dart:math' as math;
@@ -30,19 +30,20 @@ abstract final class HomeIntroLatch {
   }
 }
 
-/// [greeting] over [title], with the cold-start bloom. Only the intro's own
-/// alpha and rise are applied here; the header keeps its edit crossfade.
-class HomeIntroTitle extends StatefulWidget {
-  const HomeIntroTitle({super.key, required this.greeting, required this.title});
+/// Holds the cold-start intro both ends of the header's row play: wrap the
+/// row in it, then put [HomeIntroTitle] around "Home" (where the mark blooms)
+/// and [HomeIntroGreeting] around the greeting. Only the intro's own alpha and
+/// rise are applied; the header keeps its edit crossfade.
+class HomeIntro extends StatefulWidget {
+  const HomeIntro({super.key, required this.child});
 
-  final Widget greeting;
-  final Widget title;
+  final Widget child;
 
   @override
-  State<HomeIntroTitle> createState() => _HomeIntroTitleState();
+  State<HomeIntro> createState() => _HomeIntroState();
 }
 
-class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStateMixin {
+class _HomeIntroState extends State<HomeIntro> with TickerProviderStateMixin {
   late final bool _plays = !HomeIntroLatch.played;
   late final List<SpringValue> _arms;
   late final SpringValue _exit;
@@ -64,7 +65,7 @@ class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStat
     _fade = SpringValue(vsync: this, initial: rest, spring: YoinSprings.defaultEffects);
     _greeting = SpringValue(vsync: this, initial: rest, spring: YoinSprings.defaultSpatial);
     _title = SpringValue(vsync: this, initial: rest, spring: YoinSprings.defaultSpatial);
-    _title.animation.addListener(_onTitle);
+    _greeting.animation.addListener(_onGreeting);
   }
 
   @override
@@ -74,7 +75,7 @@ class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStat
     _started = true;
     HomeIntroLatch.played = true;
     if (MediaQuery.disableAnimationsOf(context)) {
-      // Reduce motion: the two lines are simply there.
+      // Reduce motion: the title and the greeting are simply there.
       for (final v in [..._arms, _exit, _fade, _greeting, _title]) {
         v.snapTo(1);
       }
@@ -85,13 +86,13 @@ class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStat
     _clock = createTicker(_onClock)..start();
   }
 
-  /// The schedule, on frames (no timers): the arms' stagger, the exit, the two lines.
+  /// The schedule, on frames (no timers): the arms' stagger, the exit, "Home", then the greeting.
   void _onClock(Duration elapsed) {
     final ms = elapsed.inMilliseconds;
     const stagger = HomeIntroTokens.armStaggerMs;
     const exitAt = HomeIntroTokens.exitAtMs;
-    const greetingAt = exitAt + HomeIntroTokens.greetingAfterExitMs;
-    const titleAt = greetingAt + HomeIntroTokens.titleAfterGreetingMs;
+    const titleAt = exitAt + HomeIntroTokens.titleAfterExitMs;
+    const greetingAt = titleAt + HomeIntroTokens.greetingAfterTitleMs;
     while (_stage < 3 && ms >= _stage * stagger) {
       _arms[_stage].animateTo(1);
       _stage++;
@@ -101,20 +102,20 @@ class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStat
       _fade.animateTo(1);
       _stage++;
     }
-    if (_stage == 4 && ms >= greetingAt) {
-      _greeting.animateTo(1);
+    if (_stage == 4 && ms >= titleAt) {
+      _title.animateTo(1);
       _stage++;
     }
-    if (_stage == 5 && ms >= titleAt) {
-      _title.animateTo(1);
+    if (_stage == 5 && ms >= greetingAt) {
+      _greeting.animateTo(1);
       _stage++;
       _clock?.stop();
     }
   }
 
-  /// The title has risen: the mark is gone, the intro is over.
-  void _onTitle() {
-    if (!_markShown || _stage < 6 || (_title.value - 1).abs() > 0.002) return;
+  /// The greeting, last in, has risen: the mark is gone, the intro is over.
+  void _onGreeting() {
+    if (!_markShown || _stage < 6 || (_greeting.value - 1).abs() > 0.002) return;
     setState(() => _markShown = false);
     HomeIntroLatch.running.value = false;
   }
@@ -123,7 +124,7 @@ class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStat
   void dispose() {
     if (_markShown && _started) HomeIntroLatch.running.value = false;
     _clock?.dispose();
-    _title.animation.removeListener(_onTitle);
+    _greeting.animation.removeListener(_onGreeting);
     for (final v in [..._arms, _exit, _fade, _greeting, _title]) {
       v.dispose();
     }
@@ -145,16 +146,8 @@ class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStat
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final lines = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _rise(_greeting, HomeIntroTokens.greetingRise, widget.greeting),
-        _rise(_title, HomeIntroTokens.titleRise, widget.title),
-      ],
-    );
+  Widget _titleWithMark(BuildContext context, Widget title) {
+    final lines = _rise(_title, HomeIntroTokens.titleRise, title);
     if (!_markShown) return lines;
     final scheme = Theme.of(context).colorScheme;
     final rtl = Directionality.of(context) == TextDirection.rtl;
@@ -202,5 +195,50 @@ class _HomeIntroTitleState extends State<HomeIntroTitle> with TickerProviderStat
         ),
       ],
     );
+  }
+
+  @override
+  Widget build(BuildContext context) => _HomeIntroScope(state: this, markShown: _markShown, child: widget.child);
+}
+
+class _HomeIntroScope extends InheritedWidget {
+  const _HomeIntroScope({required this.state, required this.markShown, required super.child});
+
+  final _HomeIntroState state;
+  final bool markShown;
+
+  static _HomeIntroState? of(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_HomeIntroScope>()?.state;
+
+  @override
+  bool updateShouldNotify(_HomeIntroScope old) => old.state != state || old.markShown != markShown;
+}
+
+/// The greeting's half of the intro: it rises in a beat after "Home". Outside a [HomeIntro], [child] as is.
+class HomeIntroGreeting extends StatelessWidget {
+  const HomeIntroGreeting({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final intro = _HomeIntroScope.of(context);
+    if (intro == null) return child;
+    return intro._rise(intro._greeting, HomeIntroTokens.greetingRise, child);
+  }
+}
+
+/// "Home"'s half of the intro: the Yoin mark blooms where it sits, then it rises in behind the mark.
+/// Outside a [HomeIntro], [child] as is.
+class HomeIntroTitle extends StatelessWidget {
+  const HomeIntroTitle({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final intro = _HomeIntroScope.of(context);
+    if (intro == null) return child;
+    return intro._titleWithMark(context, child);
   }
 }

@@ -214,7 +214,26 @@ data class AlbumInfo(
      * unknown ("" or absent; plain Subsonic never sends it). Android Album.contentRating.
      */
     val contentRating: ContentRating? = null,
+    /**
+     * Every artist the server credits the release to, with the page each opens (OpenSubsonic `artists`), in the
+     * server's order; empty on older servers. The album header's artist link offers each (Android
+     * Album.artistCredits).
+     */
+    val artists: List<SongArtist> = emptyList(),
 ) {
+    /** The constructor from before [artists] existed (Swift: the init ending at `contentRating:`). */
+    constructor(
+        ref: MediaRef, id: String, name: String, artist: String?, artistId: String?, year: Int?,
+        songCount: Int?, durationSec: Int?, coverArtId: String, starred: Boolean, starredAt: String?,
+        userRating: Int?, playCount: Int?, created: String?, genre: String?, releaseType: String?,
+        songs: List<SongInfo>, played: String?, version: String?, recordLabels: List<String>,
+        releaseDate: String?, originalReleaseDate: String?, contentRating: ContentRating?,
+    ) : this(
+        ref, id, name, artist, artistId, year, songCount, durationSec, coverArtId, starred, starredAt,
+        userRating, playCount, created, genre, releaseType, songs, played, version, recordLabels, releaseDate,
+        originalReleaseDate, contentRating, emptyList(),
+    )
+
     /** The constructor from before [contentRating] existed (Swift: the init ending at `originalReleaseDate:`). */
     constructor(
         ref: MediaRef, id: String, name: String, artist: String?, artistId: String?, year: Int?,

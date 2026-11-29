@@ -399,7 +399,8 @@ private fun ScoreHeader(
                 unratedHint = stringResource(R.string.detail_scrap_rate_hint),
                 modifier = Modifier.weight(1f),
             )
-            // The only clear in the app (owner 2026-11-04): back to "not rated", never 0.0. Undo puts the score back.
+            // Back to "not rated", never 0.0 (owner 2026-11-04); Undo puts the score back. Now Playing clears by
+            // dragging the bar onto the clear button under it (RatingClearSlot).
             ClearScoreButton(
                 visible = live != null,
                 onClick = {

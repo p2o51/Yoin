@@ -770,6 +770,7 @@ fun NowPlayingOverlayHost(
                         onApplyLyrics = viewModel::applyLyrics,
                         onLyricsMessage = viewModel::showMessage,
                         onRatingChange = { rating -> ratingSongId?.let { viewModel.setRating(it, rating) } },
+                        onRatingClear = { was -> ratingSongId?.let { viewModel.clearRating(it, was) } },
                         onToggleFavorite = viewModel::toggleFavorite,
                         onAddCurrentToLibrary = viewModel::addCurrentToLibrary,
                         onAddCurrentToPlaylist = viewModel::requestAddCurrentToPlaylist,
@@ -1040,6 +1041,22 @@ fun BoxScope.NowPlayingAccessories(
             )
             if (result == SnackbarResult.ActionPerformed) {
                 viewModel.undoAboutRegenerate(done)
+            }
+        }
+    }
+
+    // The rating dragged onto the clear button: back to not rated, with Undo (as the scrapbook's clear).
+    val ratingClearedText by rememberUpdatedState(stringResource(R.string.np_rating_cleared))
+    LaunchedEffect(viewModel) {
+        viewModel.ratingCleared.collect { done ->
+            val result = snackbarHostState.showYoinSnackbar(
+                message = ratingClearedText,
+                actionLabel = undoText,
+                icon = YoinSymbols.Delete,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                viewModel.undoRatingClear(done)
             }
         }
     }
