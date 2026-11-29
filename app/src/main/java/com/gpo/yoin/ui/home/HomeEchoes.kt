@@ -64,8 +64,8 @@ internal fun EchoesSection(
     extractBackdropColors: Boolean,
     onCardClick: (EchoCard) -> Unit,
     frame: HomeFeedFrame,
-    shelfScrollEnabled: Boolean = true,
     modifier: Modifier = Modifier,
+    shelfScrollEnabled: Boolean = true,
 ) {
     val cards = echoes.copy.cards
     val shelfRows = homeShelfRows()
