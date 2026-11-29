@@ -15,9 +15,8 @@ extension AppModel {
         switch request {
         case let .openHit(link, profileId, metadata):
             Task { await openHit(link, profileId: profileId, metadata: metadata) }
-        case let .showResults(link, metadata):
-            stepAsideForOpenIn()
-            path.append(.openInResults(OpenInResultsRequest(link: link, metadata: metadata)))
+        case let .showResults(link, profileId, service, metadata):
+            Task { await openResults(link, profileId: profileId, service: service, metadata: metadata) }
         case .searchLibrary(let query):
             if npExpanded { setNowPlaying(expanded: false) }
             searchStartQuery = query
@@ -34,6 +33,25 @@ extension AppModel {
     private func stepAsideForOpenIn() {
         if npExpanded { setNowPlaying(expanded: false) }
         if searchActive { withAnimation(Yoin.spatial) { searchActive = false } }
+    }
+
+    private func openResults(_ link: OpenInLink, profileId: String, service: Profile.Service, metadata: MusicLinkMetadata?) async {
+        let before = store.generation
+        let switching = !profileId.isEmpty && profileId != profiles.activeId
+        if switching {
+            await profiles.switchTo(profileId)
+            guard profiles.activeId == profileId else {
+                profiles.clearFailure()
+                PlaylistActions.shared.show(String(localized: "Couldn't switch account"))
+                return
+            }
+            guard await libraryFollows(profileId, provider: service.provider, since: before) else {
+                PlaylistActions.shared.show(String(localized: "Couldn't switch account"))
+                return
+            }
+        }
+        stepAsideForOpenIn()
+        path.append(.openInResults(OpenInResultsRequest(link: link, metadata: metadata)))
     }
 
     private func openHit(_ link: OpenInLink, profileId: String, metadata: MusicLinkMetadata?) async {

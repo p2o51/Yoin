@@ -44,28 +44,37 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(OpenInLink.defaultStorefront, "us")
     }
 
-    // MARK: Routing (owner 2026-11-24)
+    // MARK: Routing (owner 2026-11-24, updated #388 2026-11-29)
 
-    func testLinkWithAnAccountOnItsServiceIsAHitThere() throws {
+    func testActiveAccountWinsAndOtherServicesRouteAsFoundOnActiveAccount() throws {
         let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
-        let profiles = [profile("sub", .subsonic, created: 1), profile("sp", .spotify, created: 2, name: "51")]
-        XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "sub"), .hit(profileId: "sp", profileName: "51"))
+        let profiles = [profile("sub", .subsonic, created: 1, name: "Navidrome"),
+                        profile("sp", .spotify, created: 2, name: "51")]
+        XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "sub"),
+                       .found(profileId: "sub", profileName: "Navidrome", service: .subsonic))
+        XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "sp"),
+                       .hit(profileId: "sp", profileName: "51", service: .spotify))
         XCTAssertEqual(OpenInRouting.hitAction(link), .playTrack("003vvx7Niy0yvhvHt4a68B"))
     }
 
-    func testLinkWithoutAnAccountOnItsServiceIsOnlyFound() throws {
+    func testNoAccountReturnsNilAndNoActiveFallsBackToOldest() throws {
         let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
-        let profiles = [profile("sub", .subsonic, created: 1), profile("am", .appleMusic, created: 2)]
-        XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "am"), .found)
-        let apple = try XCTUnwrap(OpenInLink.findFirst(appleAlbumSong))
-        XCTAssertEqual(OpenInRouting.route(apple, profiles: profiles, activeId: "sub"), .hit(profileId: "am", profileName: "Apple Music"))
+        XCTAssertNil(OpenInRouting.route(link, profiles: [], activeId: nil))
+        let profiles = [profile("new", .spotify, created: 20), profile("old", .subsonic, created: 10, name: "Sub")]
+        XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: nil),
+                       .found(profileId: "old", profileName: "Sub", service: .subsonic))
+        XCTAssertEqual(OpenInRouting.routeToProfile(link, profile: profiles[0]),
+                       .hit(profileId: "new", profileName: "Spotify", service: .spotify))
     }
 
-    func testSeveralAccountsOnTheServicePreferTheOneInUseElseTheOldest() throws {
-        let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
-        let profiles = [profile("new", .spotify, created: 20), profile("old", .spotify, created: 10), profile("sub", .subsonic, created: 1)]
-        XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "new"), .hit(profileId: "new", profileName: "Spotify"))
-        XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "sub"), .hit(profileId: "old", profileName: "Spotify"))
+    func testDirectSearchActionMatchesServiceOrReturnsNil() throws {
+        let spotifyAlbum = try XCTUnwrap(OpenInLink.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"))
+        let appleSong = try XCTUnwrap(OpenInLink.findFirst(appleAlbumSong))
+        XCTAssertEqual(OpenInRouting.directSearchAction(spotifyAlbum, currentService: .spotify), .openAlbum("4yP0hdKOZPNshxUOjY0cZj"))
+        XCTAssertNil(OpenInRouting.directSearchAction(spotifyAlbum, currentService: .appleMusic))
+        XCTAssertNil(OpenInRouting.directSearchAction(spotifyAlbum, currentService: nil))
+        XCTAssertEqual(OpenInRouting.directSearchAction(appleSong, currentService: .appleMusic),
+                       .lookupTrackAlbum(service: .appleMusic, trackId: "1472008431"))
     }
 
     func testHitActionsByKind() throws {
@@ -124,18 +133,36 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(box.requests, [.openHit(link, profileId: "sp", metadata: lookup.metadata)])
     }
 
-    func testFoundLinkSearchesAndNeverPlaysByItself() async throws {
+    func testFoundLinkSearchesOnActiveAccountAndAcceptProfileSwitchesTarget() async throws {
         let lookup = FakeLookup()
         lookup.metadata = MusicLinkMetadata(kind: .track, title: "Mr. Brightside", artist: "The Killers")
-        let (c, box) = coordinator([profile("sub", .subsonic, created: 1)], active: "sub", lookup: lookup)
+        let (c, box) = coordinator([profile("sub", .subsonic, created: 1, name: "Nav"),
+                                    profile("sp", .spotify, created: 2, name: "51")],
+                                   active: "sub", lookup: lookup)
         c.offerPaste()
         c.pasted("look \(spotifyTrack)")
         await settle()
-        XCTAssertEqual(c.prompt?.target, .found)
+        let prompt = try XCTUnwrap(c.prompt)
+        XCTAssertEqual(prompt.target, .found(profileId: "sub", profileName: "Nav", service: .subsonic))
+        XCTAssertEqual(prompt.accounts.map(\.profileId), ["sub", "sp"])
+        XCTAssertEqual(prompt.accounts.map(\.directOpen), [false, true])
+        c.acceptProfile("sp")
+        await settle()
+        let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
+        XCTAssertEqual(box.requests, [.openHit(link, profileId: "sp", metadata: lookup.metadata)])
+    }
+
+    func testFoundLinkAcceptDefaultsToActiveAccountSearch() async throws {
+        let lookup = FakeLookup()
+        lookup.metadata = MusicLinkMetadata(kind: .track, title: "Mr. Brightside", artist: "The Killers")
+        let (c, box) = coordinator([profile("sub", .subsonic, created: 1, name: "Nav")], active: "sub", lookup: lookup)
+        c.offerPaste()
+        c.pasted("look \(spotifyTrack)")
+        await settle()
         c.accept()
         await settle()
         let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
-        XCTAssertEqual(box.requests, [.showResults(link, metadata: lookup.metadata)])
+        XCTAssertEqual(box.requests, [.showResults(link, profileId: "sub", service: .subsonic, metadata: lookup.metadata)])
     }
 
     func testPastedTextWithoutAMusicLinkSaysSoThenTheCardGoes() async throws {
@@ -168,12 +195,21 @@ final class OpenInTests: XCTestCase {
         XCTAssertNil(c.prompt)
     }
 
-    func testSharedLinkRoutesWithoutACardAndOtherTextSearches() async throws {
-        let (c, box) = coordinator([profile("sp", .spotify, created: 1)], active: "sp")
+    func testSharedLinkShowsPromptCardWithAccountSwitcherAndOtherTextSearches() async throws {
+        let lookup = FakeLookup()
+        lookup.metadata = MusicLinkMetadata(kind: .track, title: "Mr. Brightside", artist: "The Killers")
+        let (c, box) = coordinator([profile("sp", .spotify, created: 1, name: "51"),
+                                    profile("sub", .subsonic, created: 2, name: "Nav")],
+                                   active: "sub", lookup: lookup)
         c.offerShared("Mr. Brightside by The Killers \(spotifyTrack)")
         await settle()
+        let prompt = try XCTUnwrap(c.prompt)
+        XCTAssertTrue(prompt.fromShare)
+        XCTAssertEqual(prompt.accounts.map(\.profileId), ["sub", "sp"])
+        c.acceptProfile("sp")
+        await settle()
         let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
-        XCTAssertEqual(box.requests, [.openHit(link, profileId: "sp", metadata: nil)])
+        XCTAssertEqual(box.requests, [.openHit(link, profileId: "sp", metadata: lookup.metadata)])
         XCTAssertNil(c.prompt)
         box.requests = []
         c.offerShared("  Mr.   Brightside  ")
@@ -406,9 +442,18 @@ final class OpenInTests: XCTestCase {
         let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
         XCTAssertEqual(loc("Music links"), zh ? "音乐链接" : "Music links")
         XCTAssertEqual(loc("Choose a match"), zh ? "选择匹配结果" : "Choose a match")
-        XCTAssertEqual(loc("Listen"), zh ? "收听" : "Listen")
+        XCTAssertEqual(loc("Open"), zh ? "打开" : "Open")
+        XCTAssertEqual(loc("Search"), zh ? "搜索" : "Search")
+        XCTAssertEqual(loc("Current account"), zh ? "当前账号" : "Current account")
+        XCTAssertEqual(loc("Other accounts"), zh ? "其他账号" : "Other accounts")
+        XCTAssertEqual(loc("More account options"), zh ? "更多账号选项" : "More account options")
         XCTAssertEqual(loc("Link in clipboard"), zh ? "剪贴板里有链接" : "Link in clipboard")
         XCTAssertEqual(loc("No music link found"), zh ? "未识别到音乐链接" : "No music link found")
+        XCTAssertEqual(String(localized: "Shared \("Spotify") link", bundle: .main),
+                       zh ? "分享的 Spotify 链接" : "Shared Spotify link")
+        XCTAssertEqual(loc("Links open or search in your current service by default. You can switch to another account from the card's menu."),
+                       zh ? "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+                          : "Links open or search in your current service by default. You can switch to another account from the card's menu.")
         // The share extension's confirmation (YoinShare/Share.xcstrings, bundled in the app for its QA shot).
         XCTAssertEqual(String(localized: "Saved to Yoin", table: "Share", bundle: .main), zh ? "已存到 Yoin" : "Saved to Yoin")
         XCTAssertEqual(String(localized: "Open Yoin to continue", table: "Share", bundle: .main),

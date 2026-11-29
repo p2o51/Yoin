@@ -70,23 +70,47 @@ extension OpenInLink.Service {
     }
 
     /// Yoin's provider token for the service's ids (`MediaId.provider`).
+    var provider: String { profileService.provider }
+}
+
+extension Profile.Service {
+    /// Yoin's provider token for this service's ids (`MediaId.provider`).
     var provider: String {
         switch self {
         case .spotify: SpotifyMapping.provider
         case .appleMusic: AppleMusicMapping.provider
+        case .subsonic: "subsonic"
         }
     }
 }
 
-/// Where a link goes (owner 2026-11-24): by the user's accounts, not only the one in use. An account on the
-/// link's service is a hit, and the link opens there (switching to it first). None: the link was only
-/// found, and its title is searched on the account in use for the user to choose. A found link never plays
-/// by itself.
+/// Where a link goes (owner 2026-11-24, updated 2026-11-29): by default it stays on the user's current
+/// account (or their sole account when only one is configured). An account on the link's service is a hit,
+/// opening directly; any other account is found, searching on that account for the user to choose. Switching
+/// to another account from the Split Button menu uses `OpenInRouting.routeToProfile`.
 enum OpenInTarget: Hashable, Sendable {
-    case hit(profileId: String, profileName: String)
-    case found
+    case hit(profileId: String, profileName: String, service: Profile.Service)
+    case found(profileId: String, profileName: String, service: Profile.Service)
 
     var isHit: Bool { if case .hit = self { true } else { false } }
+
+    var profileId: String {
+        switch self {
+        case .hit(let id, _, _), .found(let id, _, _): id
+        }
+    }
+
+    var profileName: String {
+        switch self {
+        case .hit(_, let name, _), .found(_, let name, _): name
+        }
+    }
+
+    var service: Profile.Service {
+        switch self {
+        case .hit(_, _, let s), .found(_, _, let s): s
+        }
+    }
 }
 
 /// What a hit does with its item, by the raw id on the link's own service.
@@ -97,19 +121,48 @@ enum OpenInHitAction: Hashable, Sendable {
     case openPlaylist(String)
 }
 
+/// What opening [link] directly from Library search does when it matches the search service.
+enum OpenInSearchAction: Equatable, Sendable {
+    case openAlbum(String)
+    case openArtist(String)
+    case openPlaylist(String)
+    case lookupTrackAlbum(service: OpenInLink.Service, trackId: String)
+}
+
 enum OpenInRouting {
-    /// [link]'s target among [profiles]. Of several accounts on its service the one in use wins, else the
-    /// oldest (the first added), so the same link always lands on the same account (Android OpenInRouting).
-    static func route(_ link: OpenInLink, profiles: [Profile], activeId: String?) -> OpenInTarget {
-        route(service: link.service.profileService, profiles: profiles, activeId: activeId)
+    /// Default target for [link] among [profiles]: the account in use ([activeId]) when present, else the
+    /// oldest added (nil when no accounts are configured). When that profile is on the link's service it is a
+    /// `.hit`; otherwise it is `.found` on that profile (Android OpenInRouting).
+    static func route(_ link: OpenInLink, profiles: [Profile], activeId: String?) -> OpenInTarget? {
+        guard let owner = defaultProfile(profiles: profiles, activeId: activeId) else { return nil }
+        return routeToProfile(link, profile: owner)
     }
 
-    static func route(service: Profile.Service, profiles: [Profile], activeId: String?) -> OpenInTarget {
-        let owners = profiles.filter { $0.service == service }
-        let owner = owners.first { $0.id == activeId }
-            ?? owners.min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
-        guard let owner else { return .found }
-        return .hit(profileId: owner.id, profileName: owner.title)
+    /// Route [link] to one explicit [profile]: `.hit` on the link's service, else `.found`.
+    static func routeToProfile(_ link: OpenInLink, profile: Profile) -> OpenInTarget {
+        if profile.service == link.service.profileService {
+            .hit(profileId: profile.id, profileName: profile.title, service: profile.service)
+        } else {
+            .found(profileId: profile.id, profileName: profile.title, service: profile.service)
+        }
+    }
+
+    /// The default account among [profiles]: [activeId] when present, else the oldest added.
+    static func defaultProfile(profiles: [Profile], activeId: String?) -> Profile? {
+        profiles.first { $0.id == activeId }
+            ?? profiles.min { ($0.createdAt, $0.id) < ($1.createdAt, $1.id) }
+    }
+
+    /// Direct page navigation for a link pasted or submitted in Library Search when it matches [currentService].
+    static func directSearchAction(_ link: OpenInLink, currentService: OpenInLink.Service?) -> OpenInSearchAction? {
+        guard let currentService, link.service == currentService else { return nil }
+        switch link.kind {
+        case .album: return .openAlbum(link.id)
+        case .artist: return .openArtist(link.id)
+        case .playlist: return .openPlaylist(link.id)
+        case .track: return .lookupTrackAlbum(service: link.service, trackId: link.id)
+        case .shortLink: return nil
+        }
     }
 
     /// What opening [link] on its own service does; nil for a short link not yet followed.

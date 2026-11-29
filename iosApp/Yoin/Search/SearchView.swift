@@ -121,6 +121,8 @@ struct SearchView: View {
     @State private var needsPhoneReset = false
     @State private var focusTask: Task<Void, Never>?
     @State private var closeResetTask: Task<Void, Never>?
+    @State private var linkResolveTask: Task<Bool, Never>?
+    @State private var resolvingLinkQuery: String?
     @Namespace private var morph
     private var showsField: Bool { grown || model.searchOrigin != .bar }
     private var isPadHosted: Bool { onClose != nil }
@@ -227,17 +229,32 @@ struct SearchView: View {
         // Source search once typing pauses (300 ms); a scope change asks again. The ledger is local: its hits
         // land first (Android observeSearch), every account's whatever the scope.
         .task(id: "\(model.store.generation)|\(scope)|\(query)") {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let currentQuery = query
+            let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let rq = resolvingLinkQuery, rq != currentQuery {
+                linkResolveTask?.cancel()
+                resolvingLinkQuery = nil
+            }
             if trimmed.isEmpty {
+                linkResolveTask?.cancel()
+                resolvingLinkQuery = nil
                 memories.clear()
                 if model.store.isReal { await model.store.runSearch("", scope: scope.store) }
                 return
             }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
+            if OpenInLink.parse(trimmed) != nil {
+                if let inFlight = linkResolveTask, resolvingLinkQuery == currentQuery {
+                    if await inFlight.value { return }
+                } else {
+                    let task = startDirectLinkResolve(currentQuery, allowEmbedded: false)
+                    if let handled = await task?.value, handled { return }
+                }
+            }
             memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
             guard model.store.isReal else { return }
-            await model.store.runSearch(query, scope: scope.store)
+            await model.store.runSearch(currentQuery, scope: scope.store)
         }
     }
 
@@ -393,6 +410,9 @@ struct SearchView: View {
                         .font(.gsf(16))
                         .focused($focused)
                         .submitLabel(.search)
+                        .onSubmit {
+                            _ = startDirectLinkResolve(query, allowEmbedded: true)
+                        }
                     // Android InputField trailingIcon: Close (clear) once
                     // there is text, nothing before. No mic: Android has
                     // no voice search.
@@ -673,6 +693,86 @@ struct SearchView: View {
         AppModel.dismissKeyboard()
         focused = false
         withAnimation(Yoin.spatial) { model.searchActive = false }
+    }
+
+    private var currentSearchService: OpenInLink.Service? {
+        guard model.store.isReal else { return nil }
+        if model.store.spotify != nil { return .spotify }
+        if model.store.apple != nil { return .appleMusic }
+        return nil
+    }
+
+    @discardableResult
+    private func startDirectLinkResolve(_ submitted: String, allowEmbedded: Bool) -> Task<Bool, Never>? {
+        let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard OpenInLink.parse(trimmed) != nil || (allowEmbedded && OpenInLink.findFirst(submitted) != nil) else {
+            return nil
+        }
+        if resolvingLinkQuery == submitted, let inFlight = linkResolveTask {
+            return inFlight
+        }
+        linkResolveTask?.cancel()
+        resolvingLinkQuery = submitted
+        let task = Task { @MainActor in
+            let handled = await tryDirectLinkSearch(submitted, allowEmbedded: allowEmbedded)
+            if resolvingLinkQuery == submitted { resolvingLinkQuery = nil }
+            return handled
+        }
+        linkResolveTask = task
+        return task
+    }
+
+    /// Resolves [submitted] against the active search service; returns true when it navigated directly.
+    private func tryDirectLinkSearch(_ submitted: String, allowEmbedded: Bool) async -> Bool {
+        let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = OpenInLink.parse(trimmed) ?? (allowEmbedded ? OpenInLink.findFirst(submitted) : nil) else {
+            return false
+        }
+        let resolved: OpenInLink?
+        if parsed.needsRedirectResolution {
+            resolved = await model.openIn.lookup.resolve(parsed)
+        } else {
+            resolved = parsed
+        }
+        guard !Task.isCancelled, query == submitted, let resolved,
+              let action = OpenInRouting.directSearchAction(resolved, currentService: currentSearchService) else {
+            return false
+        }
+        switch action {
+        case .openAlbum(let id):
+            await model.store.loadAlbum(id)
+            guard !Task.isCancelled, query == submitted, let album = model.store.album(id) else { return false }
+            leaveSearch()
+            query = ""
+            model.open(album)
+            return true
+        case .openArtist(let id):
+            let meta = await model.openIn.lookup.metadata(resolved)
+            guard !Task.isCancelled, query == submitted else { return false }
+            leaveSearch()
+            query = ""
+            model.openArtist(meta?.title ?? "", id: id)
+            return true
+        case .openPlaylist(let id):
+            leaveSearch()
+            query = ""
+            model.openPlaylist(id)
+            return true
+        case .lookupTrackAlbum(let service, let trackId):
+            let entry: PlaylistEntry? = switch service {
+            case .spotify: try? await model.store.spotify?.track(trackId)
+            case .appleMusic: await model.store.apple?.catalogEntry(trackId)
+            }
+            guard !Task.isCancelled, query == submitted, let entry else { return false }
+            let albumId = entry.album.id.rawId
+            await model.store.loadAlbum(albumId)
+            guard !Task.isCancelled, query == submitted else { return false }
+            let album = model.store.album(albumId) ?? entry.album
+            leaveSearch()
+            query = ""
+            model.open(album)
+            return true
+        }
     }
 
     /// What the tiles do (Android SearchTileActions): a song plays the songs found from it, a note plays from its

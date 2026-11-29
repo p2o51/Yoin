@@ -1,21 +1,24 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The clipboard card (Android OpenInCard): small, non-modal, at the bottom of the shell over the bar, on
-/// glass like the shell's toasts. Three looks, kept visibly apart:
+/// The clipboard / share card (Android OpenInCard): small, non-modal, at the bottom of the shell over the
+/// bar, on glass like the shell's toasts. Three looks, kept visibly apart:
 ///
 /// - **Paste** (iOS only): "Link in clipboard": the clipboard probably holds a web link, not read yet. The
 ///   system Paste button reads it without the "pasted from" banner; nothing is read before the tap. Pasted text
 ///   with no supported link turns the card into "No music link found" for a moment.
-/// - **Hit** (an account on the link's service): cover, the service's name, title, artist, and Listen (a
-///   song) or Open (anything else). It opens in that account.
-/// - **Found** (no such account): text only, "title · artist", and Search: searched on the account in use.
+/// - **Hit** (default target account is on the link's service): cover, the service's name, title, artist, and
+///   an Expressive Split Button ("Open") whose menu switches between all configured accounts.
+/// - **Found** (default target account is on another service): text only, "title · artist", and the same Split
+///   Button ("Search") with account switcher.
 ///
-/// Until the link's title is read the card says "<service> link in clipboard". It leaves on its own after
-/// 12 s, as Android's does (not while VoiceOver runs), and hides while Now Playing covers the shell.
+/// Until the link's title is read the card says "<service> link in clipboard" (or "Shared <service> link").
+/// It leaves on its own after 12 s while its menu is closed (not while VoiceOver runs), and hides while Now
+/// Playing or Search covers the shell.
 struct OpenInCardLayer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @State private var menuOpen = false
 
     private var coordinator: OpenInCoordinator { model.openIn }
 
@@ -28,8 +31,11 @@ struct OpenInCardLayer: View {
     var body: some View {
         ZStack(alignment: .bottom) {
             if let prompt = coordinator.prompt, !covered {
-                OpenInCard(prompt: prompt, app: app, currentService: OpenInResultsModel.serviceName(model.store),
-                           onAccept: { coordinator.accept() }, onPaste: { coordinator.pasted($0) },
+                OpenInCard(prompt: prompt, app: app, currentService: prompt.target.service.name,
+                           menuOpen: $menuOpen,
+                           onAccept: { coordinator.accept() },
+                           onAcceptProfile: { coordinator.acceptProfile($0) },
+                           onPaste: { coordinator.pasted($0) },
                            onDismiss: { withAnimation(Yoin.spatial) { coordinator.dismiss() } })
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 16)
@@ -37,9 +43,11 @@ struct OpenInCardLayer: View {
                     .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.92)).combined(with: .opacity),
                                             removal: .move(edge: .bottom).combined(with: .opacity)))
                     .id(prompt.serial)
-                    .task(id: prompt.serial) {
+                    .onChange(of: prompt.serial) { _, _ in menuOpen = false }
+                    .task(id: "\(prompt.serial)|\(menuOpen)") {
+                        guard !menuOpen else { return }
                         try? await Task.sleep(for: .seconds(12))
-                        guard !Task.isCancelled, !UIAccessibility.isVoiceOverRunning,
+                        guard !Task.isCancelled, !menuOpen, !UIAccessibility.isVoiceOverRunning,
                               coordinator.prompt?.serial == prompt.serial else { return }
                         withAnimation(Yoin.spatial) { coordinator.dismiss() }
                     }
@@ -55,49 +63,79 @@ struct OpenInCardLayer: View {
 struct OpenInCard: View {
     var prompt: OpenInPrompt
     var app: CoverScheme
-    /// The account in use's service: a found link's Search names it to VoiceOver ("Search on Subsonic").
+    /// Target account's service: a found link's Search names it to VoiceOver ("Search on Subsonic").
     var currentService: String
+    @Binding var menuOpen: Bool
     var onAccept: () -> Void
+    var onAcceptProfile: (String) -> Void
     var onPaste: (String) -> Void
     var onDismiss: () -> Void
 
     private var hit: Bool { prompt.target.isHit }
 
+    private var currentChoice: OpenInAccountChoice {
+        prompt.accounts.first(where: \.isCurrent)
+            ?? OpenInAccountChoice(
+                profileId: prompt.target.profileId,
+                displayName: prompt.target.profileName.isEmpty ? prompt.target.service.name : prompt.target.profileName,
+                service: prompt.target.service,
+                isCurrent: true,
+                directOpen: hit
+            )
+    }
+
+    private var otherChoices: [OpenInAccountChoice] {
+        prompt.accounts.filter { $0.profileId != currentChoice.profileId }
+    }
+
     var body: some View {
-        HStack(spacing: 12) {
+        Group {
             if prompt.paste || prompt.noLink {
-                // Before the tap: "Link in clipboard" and the system's Paste. After a paste with no music link in
-                // it: "No music link found", a moment, then the card goes (copy: Rebecca 2026-11-24).
-                linkMark
-                Text(prompt.noLink ? String(localized: "No music link found") : String(localized: "Link in clipboard"))
-                    .yoinRole(Tokens.type.bodyLarge)
-                    .foregroundStyle(app.onSurface)
-                    .lineLimit(2)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentTransition(.opacity)
-                    // VoiceOver hears it, as the card leaves on its own.
-                    .onAppear {
-                        if prompt.noLink { AccessibilityNotification.Announcement(String(localized: "No music link found")).post() }
-                    }
-                if prompt.paste { pasteButton }
+                HStack(spacing: 12) {
+                    // Before the tap: "Link in clipboard" and the system's Paste. After a paste with no music link in
+                    // it: "No music link found", a moment, then the card goes (copy: Rebecca 2026-11-24).
+                    linkMark
+                    Text(prompt.noLink ? String(localized: "No music link found") : String(localized: "Link in clipboard"))
+                        .yoinRole(Tokens.type.bodyLarge)
+                        .foregroundStyle(app.onSurface)
+                        .lineLimit(2)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentTransition(.opacity)
+                        // VoiceOver hears it, as the card leaves on its own.
+                        .onAppear {
+                            if prompt.noLink { AccessibilityNotification.Announcement(String(localized: "No music link found")).post() }
+                        }
+                    if prompt.paste { pasteButton }
+                    dismissButton
+                }
             } else {
-                if hit { cover } else { linkMark }
-                lines
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .contentTransition(.opacity)
-                acceptButton
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 12) {
+                        if hit { cover } else { linkMark }
+                        lines
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .contentTransition(.opacity)
+                        dismissButton
+                    }
+                    HStack(spacing: 10) {
+                        HStack(spacing: 6) {
+                            YoinIcon(currentChoice.service.glyph, size: 15)
+                                .foregroundStyle(app.onSurfaceVariant)
+                                .accessibilityHidden(true)
+                            let hint = hit ? String(localized: "Open") : String(localized: "Search")
+                            Text("\(currentChoice.displayName) · \(hint)")
+                                .yoinRole(Tokens.type.labelMedium)
+                                .foregroundStyle(app.onSurfaceVariant)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        splitAcceptButton
+                    }
+                }
             }
-            Button(action: onDismiss) {
-                YoinIcon("close", size: 20)
-                    .foregroundStyle(app.onSurfaceVariant)
-                    .frame(width: 40, height: 40)
-                    .contentShape(.circle)
-            }
-            .buttonStyle(.plain).pointerHighlight()
-            .accessibilityLabel(String(localized: "Close"))
         }
-        .padding(.leading, 12)
-        .padding(.trailing, 6)
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
         .padding(.vertical, 12)
         // Tinted nearly opaque: the card holds words over whatever the shell scrolls under it.
         .yGlassEffect(.regular.tint(app.surfaceContainerHigh.opacity(0.9)), in: .rect(cornerRadius: 28, style: .continuous),
@@ -106,13 +144,28 @@ struct OpenInCard: View {
         .sensoryFeedback(.impact(weight: .light), trigger: prompt.serial)
     }
 
+    private var dismissButton: some View {
+        Button(action: onDismiss) {
+            YoinIcon("close", size: 20)
+                .foregroundStyle(app.onSurfaceVariant)
+                .frame(width: 40, height: 40)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain).pointerHighlight()
+        .accessibilityLabel(String(localized: "Close"))
+    }
+
     // MARK: Pieces
 
     private var serviceName: String { prompt.link?.serviceName ?? "" }
 
     private var title: String? { prompt.metadata?.title.flatMap { $0.isEmpty ? nil : $0 } }
     private var artist: String? { prompt.metadata?.artist.flatMap { $0.isEmpty ? nil : $0 } }
-    private var fallback: String { String(localized: "\(serviceName) link in clipboard") }
+    private var fallback: String {
+        prompt.fromShare
+            ? String(localized: "Shared \(serviceName) link")
+            : String(localized: "\(serviceName) link in clipboard")
+    }
 
     @ViewBuilder
     private var lines: some View {
@@ -177,17 +230,98 @@ struct OpenInCard: View {
             .accessibilityHidden(true)
     }
 
-    private var acceptButton: some View {
-        Button(action: onAccept) {
-            Text(!hit ? String(localized: "Search") : prompt.listens ? String(localized: "Listen") : String(localized: "Open"))
-                .yoinRole(Tokens.type.labelLarge, weight: .semibold)
-                .padding(.horizontal, 4)
+    private var splitAcceptButton: some View {
+        let primaryShape = UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(topLeading: 18, bottomLeading: 18, bottomTrailing: 6, topTrailing: 6),
+            style: .continuous
+        )
+        let trailingShape = UnevenRoundedRectangle(
+            cornerRadii: RectangleCornerRadii(
+                topLeading: menuOpen ? 18 : 6,
+                bottomLeading: menuOpen ? 18 : 6,
+                bottomTrailing: 18,
+                topTrailing: 18
+            ),
+            style: .continuous
+        )
+        return HStack(spacing: 2) {
+            Button(action: onAccept) {
+                Text(hit ? String(localized: "Open") : String(localized: "Search"))
+                    .yoinRole(Tokens.type.labelLarge, weight: .semibold)
+                    .foregroundStyle(app.onPrimary)
+                    .padding(.horizontal, 14)
+                    .frame(height: 36)
+                    .background(app.primary, in: primaryShape)
+                    .contentShape(primaryShape)
+            }
+            .buttonStyle(.plain).pointerHighlight()
+            .accessibilityLabel(hit ? Text(String(localized: "Open")) : Text(String(localized: "Search on \(currentService)")))
+
+            Button { menuOpen.toggle() } label: {
+                YoinIcon("chevron_down", size: 16)
+                    .rotationEffect(.degrees(menuOpen ? 180 : 0))
+                    .foregroundStyle(app.onPrimary)
+                    .frame(width: 34, height: 36)
+                    .background(app.primary, in: trailingShape)
+                    .contentShape(trailingShape)
+            }
+            .buttonStyle(.plain).pointerHighlight()
+            .accessibilityLabel(String(localized: "More account options"))
+            .popover(isPresented: $menuOpen, arrowEdge: .bottom) {
+                accountMenu
+                    .presentationCompactAdaptation(.popover)
+            }
         }
-        .yGlassButtonStyle(prominent: true)
-        .tint(app.primary)
-        .pointerHighlight()
-        .accessibilityLabel(hit ? Text(prompt.listens ? String(localized: "Listen") : String(localized: "Open"))
-                                : Text(String(localized: "Search on \(currentService)")))
+        .animation(Yoin.effects, value: menuOpen)
+    }
+
+    private var accountMenu: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            menuHeader(String(localized: "Current account"))
+            accountMenuRow(currentChoice)
+            if !otherChoices.isEmpty {
+                Divider().padding(.vertical, 4)
+                menuHeader(String(localized: "Other accounts"))
+                ForEach(otherChoices) { choice in
+                    accountMenuRow(choice)
+                }
+            }
+        }
+        .padding(.vertical, 8)
+        .frame(minWidth: 230)
+    }
+
+    private func menuHeader(_ title: String) -> some View {
+        Text(title)
+            .yoinRole(Tokens.type.labelMedium)
+            .foregroundStyle(app.onSurfaceVariant)
+            .padding(.horizontal, 16)
+            .padding(.top, 4)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func accountMenuRow(_ choice: OpenInAccountChoice) -> some View {
+        Button {
+            menuOpen = false
+            onAcceptProfile(choice.profileId)
+        } label: {
+            HStack(spacing: 12) {
+                YoinIcon(choice.service.glyph, size: 20)
+                    .foregroundStyle(app.onSurface)
+                Text(choice.displayName.isEmpty ? choice.service.name : choice.displayName)
+                    .yoinRole(Tokens.type.titleMedium)
+                    .foregroundStyle(app.onSurface)
+                    .lineLimit(1)
+                Spacer(minLength: 12)
+                Text(choice.directOpen ? String(localized: "Open") : String(localized: "Search"))
+                    .yoinRole(Tokens.type.labelMedium)
+                    .foregroundStyle(choice.directOpen ? app.primary : app.onSurfaceVariant)
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 10)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain).pointerHighlight()
     }
 
     /// The system's Paste control: reads the clipboard on the user's tap, without the paste banner.
