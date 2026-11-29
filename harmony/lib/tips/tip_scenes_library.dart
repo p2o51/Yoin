@@ -12,7 +12,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 import '../continueon/continue_on_card.dart';
 import '../continueon/continue_on_controller.dart';
 import '../continueon/continue_on_cursor.dart';
-import '../data/model/model.dart' show Album, MediaId;
+import '../data/model/model.dart' show MediaId;
 import '../data/release/release_marks.dart' show ReleaseKindFilter;
 import '../detail/detail_track_rows.dart' show PlaylistTrackRow, TrackCountLine;
 import '../detail/playback_projection.dart' show trackPlayStateProvider;
@@ -851,7 +851,6 @@ class _LibraryKindFilterDemoState extends State<LibraryKindFilterDemo> with Demo
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
     final filtered = switch (_kind) {
       ReleaseKindFilter.singlesAndEps => [demoLibraryAlbums[1], demoLibraryAlbums[3], demoLibraryAlbums[5]],
       ReleaseKindFilter.compilations => [demoLibraryAlbums[2], demoLibraryAlbums[4]],

@@ -52,6 +52,7 @@ Widget tipDemo(HomeBubbleTip tip, bool playing) => switch (tip) {
   HomeBubbleTip.memorySearch => MemorySearchDemo(playing: playing),
   HomeBubbleTip.noteMentions => NoteMentionsDemo(playing: playing),
   HomeBubbleTip.mentionedIn => MentionedInDemo(playing: playing),
+  HomeBubbleTip.clearRating => RatingClearDemo(playing: playing),
   HomeBubbleTip.coverStamp => CoverStampDemo(playing: playing),
   HomeBubbleTip.removeFromPlaylist => RemoveFromPlaylistDemo(playing: playing),
   HomeBubbleTip.barScrollHide => BarScrollHideDemo(playing: playing),

@@ -176,6 +176,9 @@ class NowPlayingStrings {
   String get cdRemoveFavorite => _zh ? '取消收藏' : 'Remove from favorites'; // np_cd_remove_favorite
   String ratingState(String value) => _zh ? '评分 $value / 10' : 'Rated $value out of 10'; // cmp_rating_state
   String get ratingUnrated => _zh ? '未评分' : 'Not rated'; // cmp_rating_state_unrated
+  String get ratingClear => _zh ? '清除评分' : 'Clear rating'; // cmp_rating_clear
+  String get ratingCleared => _zh ? '已清除评分' : 'Rating cleared'; // np_rating_cleared
+  String get ratingClearDrop => _zh ? '松手即清除评分' : 'Release to clear rating'; // np_cd_rating_clear_drop
 
   // Transport.
   String get pauseWord => 'PAUSE'; // np_transport_pause_word (not translatable)

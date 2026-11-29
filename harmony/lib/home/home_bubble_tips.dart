@@ -31,6 +31,7 @@ enum HomeBubbleTip {
   memorySearch(YoinSymbols.search, (2026, 11, 29)),
   noteMentions(YoinSymbols.at, (2026, 11, 29)),
   mentionedIn(YoinSymbols.link, (2026, 11, 29)),
+  clearRating(YoinSymbols.delete, (2026, 11, 29)),
   // No stamp symbol in Yoin Symbols yet: Image stands in for the cover.
   coverStamp(YoinSymbols.image, (2026, 11, 17)),
   removeFromPlaylist(YoinSymbols.playlist, (2026, 11, 17)),
@@ -111,6 +112,7 @@ enum HomeBubbleTip {
     memorySearch => zh ? '搜索笔记与 Memories' : 'Search your Memories',
     noteMentions => zh ? '在笔记里 @ 提及' : 'Mention in notes',
     mentionedIn => zh ? '顺着提及回到原点' : 'Follow mentions back',
+    clearRating => zh ? '清除评分' : 'Clear a rating', // Rebecca 2026-11-29 (home_tip_clear_rating_title)
     coverStamp => zh ? '顶栏小封面' : 'Cover in the top bar', // Carbon 2026-11-17
     removeFromPlaylist => zh ? '从播放列表移除' : 'Remove from playlist', // Carbon 2026-11-17
     barScrollHide => zh ? '收起底栏' : 'Hide the bottom bar', // Carbon 2026-11-17
@@ -179,6 +181,11 @@ enum HomeBubbleTip {
       zh
           ? '在专辑剪贴簿底部「被提及」查看相关笔记，轻点即可跳回原文'
           : 'Check Mentioned in at the bottom of an album Scrapbook to jump straight back to those notes',
+    // Rebecca 2026-11-29 (home_tip_clear_rating).
+    clearRating =>
+      zh
+          ? '按住评分条，拖到下方清除图标上松手'
+          : 'Hold the rating bar and drag onto the clear button below to remove it',
     // Carbon 2026-11-17 (.argon/harmony-tips-1117d).
     coverStamp =>
       zh

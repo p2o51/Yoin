@@ -16,6 +16,7 @@ import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/nowplaying/stage_tabs.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
+import 'package:yoin/ui/component/about_generating.dart';
 import 'package:yoin/ui/component/ai_service_scope.dart';
 import 'package:yoin/ui/component/yoin_loading_indicator.dart';
 
@@ -160,25 +161,22 @@ void main() {
     expect(find.text('Load song info'), findsNothing);
   });
 
-  testWidgets('should_showTheBusyIndicatorInTheTabRow_when_theAiLoadsOverServerFacts', (tester) async {
-    // Android 11-16 (5145074a9): the server's facts show at once; the wait sits between About and Note.
+  testWidgets('should_showPlaceholderUnderServerFactsWithoutTabIndicator_when_theAiLoads', (tester) async {
+    // PR #390: server facts show at once, placeholder lines shimmer in place, no tab-row spinner or "Searching…" line.
     final gated = _GatedAiClient(reply: _about);
     await pump(tester, ai: gated);
     await tester.tap(find.text('About'));
     for (var i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
-    final busy = find.descendant(of: find.byType(StageTabs), matching: find.byType(YoinLoadingIndicator));
-    expect(busy, findsOneWidget);
-    final x = tester.getCenter(busy).dx;
-    expect(x, greaterThan(tester.getCenter(find.text('About')).dx));
-    expect(x, lessThan(tester.getCenter(find.text('Note')).dx));
+    expect(find.descendant(of: find.byType(StageTabs), matching: find.byType(YoinLoadingIndicator)), findsNothing);
     expect(find.text('Folk'), findsWidgets);
+    expect(find.byType(AboutPlaceholderLines), findsWidgets);
     expect(find.text('Searching for song info…'), findsNothing);
 
     gated.gate.complete();
     await tester.pumpAndSettle();
-    expect(busy, findsNothing);
+    expect(find.byType(AboutPlaceholderLines), findsNothing);
     expect(find.text('Joni Mitchell'), findsWidgets);
   });
 

@@ -16,9 +16,9 @@ import '../home/widgets/spring_height.dart';
 import '../shell/bar_suppression.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
+import '../ui/component/about_generating.dart';
 import '../ui/component/ai_service_scope.dart';
 import '../ui/component/spring_cross_fade.dart';
-import '../ui/component/yoin_loading_indicator.dart';
 import 'about_logic.dart';
 import 'haptics.dart';
 import 'nowplaying_strings.dart';
@@ -269,19 +269,26 @@ class _ReceiptLine extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: thinking
-                  ? Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: ThinkingDots(color: colors.primary),
-                      ),
-                    )
-                  : Text.rich(
-                      markdownBoldSpan(value),
-                      textAlign: TextAlign.end,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
-                    ),
+              // Written again by the AI: the value's line shimmers in place, then the new value draws in.
+              child: AboutReveal(
+                generating: thinking,
+                alignment: AlignmentDirectional.topEnd,
+                placeholder: (_) => AboutPlaceholderLines(
+                  lines: 1,
+                  style: theme.textTheme.bodyMedium,
+                  color: colors.tertiary,
+                  lengths: const [0.55],
+                  alignEnd: true,
+                ),
+                content: (_) => SizedBox(
+                  width: double.infinity,
+                  child: Text.rich(
+                    markdownBoldSpan(value),
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -460,22 +467,21 @@ class AboutParagraphSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(paragraph.label, style: theme.textTheme.labelLarge?.copyWith(color: colors.primary)),
-            if (thinking)
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 6),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: ThinkingDots(color: colors.primary),
-                ),
-              )
-            else
-              Padding(
+            // Written again by the AI: shimmering lines in its place, then the new text draws in.
+            AboutReveal(
+              generating: thinking,
+              placeholder: (_) => Padding(
+                padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
+                child: AboutPlaceholderLines(lines: 3, style: theme.textTheme.bodyMedium, color: colors.tertiary),
+              ),
+              content: (_) => Padding(
                 padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
                 child: Text.rich(
                   markdownBoldSpan(paragraph.text),
                   style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -510,12 +516,16 @@ class CollapsedAboutList extends StatefulWidget {
     required this.paragraphs,
     required this.songKey,
     this.pullDown,
+    this.generating = false,
   });
 
   final List<ReceiptRow> rows;
   final List<AboutParagraph> paragraphs;
   final String songKey;
   final PullDownHandoff? pullDown;
+
+  /// The AI is writing the About: its footprint shimmers under whatever is already known, then reveals.
+  final bool generating;
 
   @override
   State<CollapsedAboutList> createState() => _CollapsedAboutListState();
@@ -576,8 +586,8 @@ class _CollapsedAboutListState extends State<CollapsedAboutList> with TickerProv
     final colors = theme.colorScheme;
     final rows = widget.rows;
     final paragraphs = widget.paragraphs;
-    if (rows.isEmpty && paragraphs.isEmpty) return const SizedBox.shrink();
-    final column = Column(
+    if (rows.isEmpty && paragraphs.isEmpty && !widget.generating) return const SizedBox.shrink();
+    final content = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -602,6 +612,17 @@ class _CollapsedAboutListState extends State<CollapsedAboutList> with TickerProv
               ],
             ),
           ),
+      ],
+    );
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AboutReveal(
+          generating: widget.generating,
+          placeholder: (_) => _CollapsedWritingPlaceholder(rows: rows),
+          content: (_) => content,
+        ),
         const SizedBox(height: CollapsedAboutMetrics.endAir),
       ],
     );
@@ -698,22 +719,34 @@ class SongInfoDisplay extends StatelessWidget {
     final rows = aboutReceiptRows(entries, credits, facts, NowPlayingAboutLabels(strings));
     final paragraphs = aboutParagraphs(entries, strings.aboutReview);
     final status = _AboutStatus(state: state, onRetry: onRetry, onOpenSettings: onOpenSettings);
-    if (rows.isEmpty && paragraphs.isEmpty) {
-      // Ready with nothing at all: say so rather than a blank window (owner 2026-11-27).
-      if (state is AboutReady && _aboutHasNothing(rows, paragraphs, credits)) {
-        return const Align(alignment: AlignmentDirectional.centerStart, child: AboutEmptyLine());
-      }
-      return Align(alignment: AlignmentDirectional.centerStart, child: status);
-    }
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: CollapsedAboutList(rows: rows, paragraphs: paragraphs, songKey: songKey, pullDown: pullDown),
-        ),
-        // Loading over content shows in the tab row (between About and Note), not under it.
-        if (state is AboutKeyMissing || state is AboutError) status,
-      ],
+    // While the AI writes, the list holds its own footprint (shimmering lines under whatever is already
+    // known) and the answer draws itself in (AboutReveal, PR #390).
+    final generating = state is AboutLoading;
+    final showList = generating || rows.isNotEmpty || paragraphs.isNotEmpty;
+    return SpringCrossFade(
+      childKey: showList,
+      child: !showList
+          ? Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: state is AboutReady && _aboutHasNothing(rows, paragraphs, credits)
+                  ? const AboutEmptyLine()
+                  : status,
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: CollapsedAboutList(
+                    rows: rows,
+                    paragraphs: paragraphs,
+                    songKey: songKey,
+                    pullDown: pullDown,
+                    generating: generating,
+                  ),
+                ),
+                if (state is AboutKeyMissing || state is AboutError) status,
+              ],
+            ),
     );
   }
 }
@@ -753,14 +786,8 @@ class _AboutStatus extends StatelessWidget {
     final muted = theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant);
     final Widget child = switch (state) {
       AboutIdle() => TextButton(onPressed: onRetry, child: Text(strings.songInfoTapLoad)),
-      AboutLoading() => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const YoinLoadingIndicator(size: NowPlayingAboutTokens.statusIndicator),
-          const SizedBox(width: NowPlayingAboutTokens.statusGap),
-          Flexible(child: Text(strings.songInfoSearching, style: muted)),
-        ],
-      ),
+      // Loading is the list's own placeholder (CollapsedAboutList), never this status line.
+      AboutLoading() => const SizedBox.shrink(),
       AboutKeyMissing() => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -853,75 +880,65 @@ class AboutPane extends StatelessWidget {
     }
 
     // Credits / server facts already in hand: show them while the AI is still
-    // to come or loading (the tab row carries the wait), instead of a blank
-    // page or a lone spinner. Same key as Ready, so the AI's rows join in
-    // place rather than cross-fading the page (Android 11-16).
-    final AboutUiState shown = (state is AboutIdle || state is AboutLoading) && aboutHasSourceRows(credits, facts)
-        ? const AboutReady([])
-        : state;
-    final Widget body = switch (shown) {
-      AboutIdle() => const SizedBox.expand(),
-      AboutLoading() => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const YoinLoadingIndicator(),
-            const SizedBox(height: NowPlayingAboutTokens.loadingGap),
-            Text(strings.aboutSearching, style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
-          ],
-        ),
-      ),
-      AboutKeyMissing() => SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            sourceReceipt(),
-            Text(
-              strings.aiNoKey(AiServiceScope.of(context)),
-              style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+    // to come or loading. While the AI writes, the page holds its own footprint
+    // (AboutWritingPlaceholder) and its answer reveals over it (AboutReveal,
+    // PR #390); loading and ready share one content key so it reveals rather
+    // than crossfading the whole page.
+    final bool showBody =
+        state is AboutLoading || state is AboutReady || (state is AboutIdle && aboutHasSourceRows(credits, facts));
+    final Object bodyKey = showBody ? _aboutBodyKey : state.runtimeType;
+    final Widget body = showBody
+        ? _ReadyAbout(
+            entries: switch (state) {
+              AboutReady(:final entries) => entries,
+              _ => const <SongAboutEntry>[],
+            },
+            generating: state is AboutLoading,
+            credits: credits,
+            facts: facts,
+            actions: actions,
+            bottomPadding: bottomPadding,
+          )
+        : switch (state) {
+            AboutIdle() => const SizedBox.expand(),
+            AboutKeyMissing() => SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  sourceReceipt(),
+                  Text(
+                    strings.aiNoKey(AiServiceScope.of(context)),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+                  ),
+                  TextButton(onPressed: onOpenSettings, child: Text(strings.aboutOpenSettings)),
+                ],
+              ),
             ),
-            TextButton(onPressed: onOpenSettings, child: Text(strings.aboutOpenSettings)),
-          ],
-        ),
-      ),
-      AboutError(:final message) => SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            sourceReceipt(),
-            Text(message, style: theme.textTheme.bodyMedium?.copyWith(color: colors.error)),
-            TextButton(onPressed: onRetry, child: Text(strings.aboutRetry)),
-          ],
-        ),
-      ),
-      // Ready with nothing at all: say so, as the collapsed About does (owner 2026-11-27).
-      AboutReady(:final entries)
-          when _aboutHasNothing(
-            aboutReceiptRows(entries, credits, facts, NowPlayingAboutLabels(strings)),
-            aboutParagraphs(entries, strings.aboutReview),
-            credits,
-          ) =>
-        const Padding(
-          padding: EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
-          child: Align(alignment: AlignmentDirectional.topStart, child: AboutEmptyLine()),
-        ),
-      AboutReady(:final entries) => _ReadyAbout(
-        entries: entries,
-        credits: credits,
-        facts: facts,
-        actions: actions,
-        bottomPadding: bottomPadding,
-      ),
-    };
-    return SpringCrossFade(childKey: shown.runtimeType, child: body);
+            AboutError(:final message) => SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  sourceReceipt(),
+                  Text(message, style: theme.textTheme.bodyMedium?.copyWith(color: colors.error)),
+                  TextButton(onPressed: onRetry, child: Text(strings.aboutRetry)),
+                ],
+              ),
+            ),
+            AboutLoading() || AboutReady() => const SizedBox.expand(),
+          };
+    return SpringCrossFade(childKey: bodyKey, child: body);
   }
 }
+
+/// Content key uniting AboutLoading and AboutReady so the switch is an in-place [AboutReveal].
+const _aboutBodyKey = Object();
 
 class _ReadyAbout extends StatefulWidget {
   const _ReadyAbout({
     required this.entries,
+    required this.generating,
     required this.credits,
     required this.facts,
     required this.actions,
@@ -929,6 +946,7 @@ class _ReadyAbout extends StatefulWidget {
   });
 
   final List<SongAboutEntry> entries;
+  final bool generating;
   final LyricCredits? credits;
   final AboutSourceFacts? facts;
   final AboutEntryActions? actions;
@@ -1022,38 +1040,211 @@ class _ReadyAboutState extends State<_ReadyAbout> with TickerProviderStateMixin 
         child: SingleChildScrollView(
           controller: _scroll,
           padding: EdgeInsets.only(top: NowPlayingAboutTokens.paneTop, bottom: widget.bottomPadding),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AboutReceipt(
-                rows: rows,
-                credits: widget.credits,
-                thinking: (entry) => regenerating.contains(entry.ref),
-                onLongPress: actions == null ? null : (row) => _open(row.entry!, row.label),
-              ),
-              // The review, the answers and the listener's own entries (written in the scrapbook).
-              for (final (i, p) in paragraphs.indexed) ...[
-                if (i > 0)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
-                    child: DashedRule(),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
-                  child: AboutParagraphSection(
-                    paragraph: p,
-                    thinking: regenerating.contains(p.entry.ref),
-                    onLongPress: actions == null ? null : () => _open(p.entry, p.label),
-                  ),
+          child: AboutReveal(
+            generating: widget.generating,
+            placeholder: (_) => AboutWritingPlaceholder(credits: widget.credits, facts: widget.facts),
+            content: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AboutReceipt(
+                  rows: rows,
+                  credits: widget.credits,
+                  thinking: (entry) => regenerating.contains(entry.ref),
+                  onLongPress: actions == null ? null : (row) => _open(row.entry!, row.label),
                 ),
+                // Nothing at all to show (no credits, facts or answers): say so rather than a blank page.
+                if (_aboutHasNothing(rows, paragraphs, widget.credits))
+                  const Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: NowPlayingAboutTokens.paragraphInset,
+                      vertical: NowPlayingAboutTokens.paneStatusPadV,
+                    ),
+                    child: Align(alignment: AlignmentDirectional.topStart, child: AboutEmptyLine()),
+                  ),
+                // The review, the answers and the listener's own entries (written in the scrapbook).
+                for (final (i, p) in paragraphs.indexed) ...[
+                  if (i > 0)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
+                      child: DashedRule(),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
+                    child: AboutParagraphSection(
+                      paragraph: p,
+                      thinking: regenerating.contains(p.entry.ref),
+                      onLongPress: actions == null ? null : () => _open(p.entry, p.label),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+/// The expanded About page's footprint while the AI writes (Android `AboutWritingPlaceholder`).
+///
+/// Shows the real receipt when source rows/credits already exist, or a 4-line shimmering receipt
+/// card otherwise, followed by a 5-line shimmering review paragraph — all sharing one shimmer clock.
+class AboutWritingPlaceholder extends StatelessWidget {
+  const AboutWritingPlaceholder({super.key, this.credits, this.facts});
+
+  final LyricCredits? credits;
+  final AboutSourceFacts? facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = NowPlayingStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final sourceRows = aboutReceiptRows(const [], credits, facts, NowPlayingAboutLabels(strings));
+    final c = credits;
+    final knows = sourceRows.isNotEmpty || (c != null && (c.others.isNotEmpty || c.notices.isNotEmpty));
+    return AboutShimmerScope(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (knows)
+            AboutReceipt(rows: sourceRows, credits: credits)
+          else
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                color: colors.surfaceContainerLow,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(NowPlayingAboutTokens.receiptCorner)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: NowPlayingAboutTokens.receiptPadH,
+                  vertical: NowPlayingAboutTokens.receiptPadV,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < _writingReceiptLines; i++) ...[
+                      if (i > 0) const DashedRule(),
+                      _ReceiptLinePlaceholder(index: i),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: NowPlayingAboutTokens.paragraphInset,
+              vertical: NowPlayingAboutTokens.paragraphPadV,
+            ),
+            child: _ParagraphPlaceholder(lines: 5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The collapsed About's version of [AboutWritingPlaceholder]: no receipt card, 3 lines each.
+class _CollapsedWritingPlaceholder extends StatelessWidget {
+  const _CollapsedWritingPlaceholder({required this.rows});
+
+  final List<ReceiptRow> rows;
+
+  @override
+  Widget build(BuildContext context) => AboutShimmerScope(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (rows.isNotEmpty)
+          for (final (i, row) in rows.indexed) ...[
+            if (i > 0) const DashedRule(),
+            _ReceiptLine(label: row.label, value: row.value),
+          ]
+        else
+          for (var i = 0; i < _collapsedWritingLines; i++) ...[
+            if (i > 0) const DashedRule(),
+            _ReceiptLinePlaceholder(index: i),
+          ],
+        const Padding(
+          padding: EdgeInsets.only(top: CollapsedAboutMetrics.paragraphTop),
+          child: _ParagraphPlaceholder(lines: 3),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ReceiptLinePlaceholder extends StatelessWidget {
+  const _ReceiptLinePlaceholder({required this.index});
+
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = theme.colorScheme.tertiary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.receiptLinePadV),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: NowPlayingAboutTokens.receiptLabelWidth,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                top: NowPlayingAboutTokens.receiptLabelTop,
+                end: NowPlayingAboutTokens.receiptLabelGap,
+              ),
+              child: AboutPlaceholderLines(
+                lines: 1,
+                style: theme.textTheme.labelMedium,
+                color: ink,
+                lengths: [_placeholderLabelLengths[index % _placeholderLabelLengths.length]],
+              ),
+            ),
+          ),
+          Expanded(
+            child: AboutPlaceholderLines(
+              lines: 1,
+              style: theme.textTheme.bodyMedium,
+              color: ink,
+              lengths: [_placeholderValueLengths[index % _placeholderValueLengths.length]],
+              alignEnd: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ParagraphPlaceholder extends StatelessWidget {
+  const _ParagraphPlaceholder({required this.lines});
+
+  final int lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = theme.colorScheme.tertiary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AboutPlaceholderLines(lines: 1, style: theme.textTheme.labelLarge, color: ink, lengths: const [0.22]),
+        Padding(
+          padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
+          child: AboutPlaceholderLines(lines: lines, style: theme.textTheme.bodyMedium, color: ink),
+        ),
+      ],
+    );
+  }
+}
+
+const int _writingReceiptLines = 4;
+const int _collapsedWritingLines = 3;
+const List<double> _placeholderLabelLengths = [0.62, 0.5, 0.7, 0.55];
+const List<double> _placeholderValueLengths = [0.46, 0.6, 0.38, 0.52];
 
 /// The long-pressed row's sheet (AboutEntrySheet): its heading and the start
 /// of its text, then Manage in Scrapbook (when the song has an album page),

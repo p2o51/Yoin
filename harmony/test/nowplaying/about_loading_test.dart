@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/nowplaying/about_logic.dart';
 import 'package:yoin/nowplaying/about_widgets.dart';
-import 'package:yoin/nowplaying/note_logic.dart';
-import 'package:yoin/nowplaying/stage_tabs.dart';
+import 'package:yoin/ui/component/about_generating.dart';
 import 'package:yoin/ui/component/yoin_loading_indicator.dart';
 
 // About while the AI loads over what the lyrics and the server already say
@@ -65,10 +64,13 @@ void main() {
       expect(find.text('Folk'), findsOneWidget);
     });
 
-    testWidgets('should_keepTheCentredSearch_when_thereIsNothingToShow', (tester) async {
+    testWidgets('should_showPlaceholderLinesWithoutSpinner_when_thereIsNothingToShow', (tester) async {
       await pumpPane(tester, const AboutLoading());
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Searching for song info…'), findsOneWidget);
+      expect(find.byType(AboutWritingPlaceholder), findsOneWidget);
+      expect(find.byType(AboutPlaceholderLines), findsWidgets);
+      expect(find.text('Searching for song info…'), findsNothing);
+      expect(find.byType(YoinLoadingIndicator), findsNothing);
     });
   });
 
@@ -133,44 +135,6 @@ void main() {
       await tester.drag(find.byType(CollapsedAboutList), const Offset(0, -40));
       await tester.pump(const Duration(milliseconds: 500));
       expect(tester.takeException(), isNull);
-    });
-  });
-
-  group('tabs', () {
-    Future<void> pumpTabs(WidgetTester tester, {required bool busy, double detail = 0}) => tester.pumpWidget(
-      _app(
-        StageTabs(
-          selected: NowPlayingDetailPage.about,
-          detail: AlwaysStoppedAnimation(detail),
-          onSelect: (_) {},
-          aboutBusy: busy,
-        ),
-        size: const Size(412, 56),
-      ),
-    );
-
-    for (final (name, detail) in [('text tabs', 0.0), ('tab group', 1.0)]) {
-      testWidgets('should_openAnIndicatorBetweenAboutAndNote_when_aboutIsBusy ($name)', (tester) async {
-        await pumpTabs(tester, busy: false, detail: detail);
-        expect(find.byType(YoinLoadingIndicator), findsNothing);
-        await pumpTabs(tester, busy: true, detail: detail);
-        await tester.pump(const Duration(seconds: 1));
-        final indicator = tester.getCenter(find.byType(YoinLoadingIndicator));
-        expect(indicator.dx, greaterThan(tester.getCenter(find.text('About')).dx));
-        expect(indicator.dx, lessThan(tester.getCenter(find.text('Note')).dx));
-        await pumpTabs(tester, busy: false, detail: detail);
-        await tester.pump(const Duration(seconds: 2));
-        expect(find.byType(YoinLoadingIndicator), findsNothing);
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    testWidgets('should_pushTheNoteTabAlong_when_theTextTabsIndicatorOpens', (tester) async {
-      await pumpTabs(tester, busy: false);
-      final before = tester.getTopLeft(find.text('Note')).dx;
-      await pumpTabs(tester, busy: true);
-      await tester.pump(const Duration(seconds: 1));
-      expect(tester.getTopLeft(find.text('Note')).dx, greaterThan(before + 20));
     });
   });
 }

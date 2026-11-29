@@ -21,6 +21,7 @@ import '../offline/offline_strings.dart';
 import '../nowplaying/overlay_controller.dart';
 import '../nowplaying/player_snapshot.dart';
 import '../nowplaying/playhead_clock.dart';
+import '../nowplaying/rating_and_heart.dart';
 import '../nowplaying/transport.dart';
 import '../playback/play_mode.dart';
 import '../playback/playhead.dart';
@@ -598,6 +599,12 @@ class DemoNowPlaying extends StatelessWidget {
     this.focus = 0,
     this.noteAnchorsMs = const [],
     this.below,
+    this.rating,
+    this.ratingClear,
+    this.onRatingCommit,
+    this.onRatingClear,
+    this.starred = true,
+    this.onToggleFavorite,
   });
 
   final Track track;
@@ -615,6 +622,14 @@ class DemoNowPlaying extends StatelessWidget {
   /// What sits under the transport (the Write pill, notes).
   final Widget? below;
 
+  /// When [ratingClear] is supplied, draws the rating bar and heart/clear column beside the cover.
+  final double? rating;
+  final RatingClearTarget? ratingClear;
+  final ValueChanged<double>? onRatingCommit;
+  final VoidCallback? onRatingClear;
+  final bool starred;
+  final VoidCallback? onToggleFavorite;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -622,6 +637,7 @@ class DemoNowPlaying extends StatelessWidget {
     final f = focus.clamp(0.0, 1.0);
     final cover = TipSceneTokens.npCover + (TipSceneTokens.npFocusCover - TipSceneTokens.npCover) * f;
     final away = (1 - f).clamp(0.0, 1.0);
+    final clear = ratingClear;
     return ColoredBox(
       color: colors.surface,
       child: Padding(
@@ -629,14 +645,62 @@ class DemoNowPlaying extends StatelessWidget {
         child: Column(
           children: [
             SizedBox(height: TipSceneTokens.npTop * (1 - f) + TipSceneTokens.npFocusTop * f),
-            DemoTarget(
-              'cover',
-              child: GestureDetector(
-                onTap: onCoverTap,
-                onLongPress: onCoverLongPress,
-                child: CoverArt(cover: track.coverArt, size: cover, radius: ShapeTokens.nowPlayingCover),
+            if (clear == null)
+              DemoTarget(
+                'cover',
+                child: GestureDetector(
+                  onTap: onCoverTap,
+                  onLongPress: onCoverLongPress,
+                  child: CoverArt(cover: track.coverArt, size: cover, radius: ShapeTokens.nowPlayingCover),
+                ),
+              )
+            else
+              SizedBox(
+                height: cover,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    DemoTarget(
+                      'cover',
+                      child: GestureDetector(
+                        onTap: onCoverTap,
+                        onLongPress: onCoverLongPress,
+                        child: CoverArt(cover: track.coverArt, size: cover, radius: ShapeTokens.nowPlayingCover),
+                      ),
+                    ),
+                    const SizedBox(width: NowPlayingTokens.ratingGap),
+                    SizedBox(
+                      width: NowPlayingTokens.ratingBarWidth,
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: DemoTarget(
+                              'rating',
+                              child: RatingSlider(
+                                rating: rating,
+                                songKey: track.id.toString(),
+                                onCommit: onRatingCommit ?? (_) {},
+                                clearTarget: clear,
+                                onClear: onRatingClear,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: NowPlayingTokens.ratingToHeartGap),
+                          DemoTarget(
+                            'clear',
+                            child: RatingClearSlot(
+                              target: clear,
+                              starred: starred,
+                              child: FavoriteHeart(starred: starred, onToggle: onToggleFavorite ?? () {}),
+                            ),
+                          ),
+                          const SizedBox(height: NowPlayingTokens.heartBottomGap),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             SizedBox(height: TipSceneTokens.npTitleGap),
             Opacity(
               opacity: away,
