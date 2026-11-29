@@ -11,8 +11,11 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../data/albumlink/album_link_store.dart';
+import '../data/albumlink/album_links.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
+import '../detail/album_scrapbook.dart' show mapLinkedTracks;
 import '../detail/detail_cache.dart';
 import '../playback/local_ratings.dart';
 import 'memories_view_model.dart';
@@ -46,6 +49,7 @@ class AlbumScoreNotifier extends Notifier<AlbumScore> {
 
   final MediaId albumId;
   StreamSubscription<MemoryStoreChange>? _changes;
+  StreamSubscription<void>? _albumLinkChanges;
   int _generation = 0;
 
   @override
@@ -56,7 +60,21 @@ class AlbumScoreNotifier extends Notifier<AlbumScore> {
     _changes = store?.changes.listen((c) {
       if (c == MemoryStoreChange.albumRatings) _load(store, ref.read(localRatingsProvider));
     });
-    ref.onDispose(() => _changes?.cancel());
+    _albumLinkChanges?.cancel();
+    if (store != null) {
+      try {
+        _albumLinkChanges = AlbumLinkStore.shared(
+          ref.read(keyValueStoreProvider),
+          store.profileId,
+        ).changes.listen((_) => _load(store, ref.read(localRatingsProvider)));
+      } catch (_) {
+        _albumLinkChanges = null;
+      }
+    }
+    ref.onDispose(() {
+      _changes?.cancel();
+      _albumLinkChanges?.cancel();
+    });
     final previous = stateOrNull;
     scheduleMicrotask(() => _load(store, ratings));
     return previous ?? const AlbumScore();
@@ -65,15 +83,57 @@ class AlbumScoreNotifier extends Notifier<AlbumScore> {
   Future<void> _load(MemoryStore? store, Map<MediaId, LocalRating> ratings) async {
     final generation = ++_generation;
     final row = await store?.albumRating(albumId);
-    final album = ref.read(detailCacheProvider).cachedAlbum(albumId);
+    final cache = ref.read(detailCacheProvider);
+    final album = cache.cachedAlbum(albumId);
     if (!ref.mounted || generation != _generation) return;
+
+    double? albumRating = (row?.hasScore ?? false) ? row!.rating : null;
+    String? review = (row?.hasReview ?? false) ? row!.review : null;
+    int? reviewUpdatedAt = (row?.hasReview ?? false) ? row!.reviewUpdatedAt : null;
+
     final tracks = album?.tracks ?? const <Track>[];
-    final rated = [for (final t in tracks) ratings[t.id]?.rating];
+    final trackScore = <MediaId, double>{
+      for (final t in tracks) t.id: ?ratings[t.id]?.rating,
+    };
+
+    if (store != null) {
+      try {
+        final linkStore = AlbumLinkStore.shared(ref.read(keyValueStoreProvider), store.profileId);
+        final edges = await linkStore.edges(provider: albumId.provider);
+        final linkedRefs = AlbumLinks.linkedTo(edges, AlbumRef(albumId.provider, albumId.rawId));
+        for (final linkedRef in linkedRefs) {
+          final otherId = MediaId(linkedRef.provider, linkedRef.albumId);
+          final otherRow = await store.albumRating(otherId);
+          if (albumRating == null && (otherRow?.hasScore ?? false)) {
+            albumRating = otherRow!.rating;
+          }
+          if (review == null && (otherRow?.hasReview ?? false)) {
+            review = otherRow!.review;
+            reviewUpdatedAt = otherRow.reviewUpdatedAt;
+          }
+          if (tracks.isNotEmpty) {
+            final otherAlbum = cache.cachedAlbum(otherId);
+            if (otherAlbum != null) {
+              final map = mapLinkedTracks(tracks, otherAlbum.tracks);
+              for (final e in map.entries) {
+                final score = ratings[e.key]?.rating;
+                if (score != null) trackScore.putIfAbsent(e.value, () => score);
+              }
+            }
+          }
+        }
+      } catch (_) {
+        // Best-effort: linked copies don't break own score.
+      }
+    }
+    if (!ref.mounted || generation != _generation) return;
+
+    final rated = [for (final t in tracks) trackScore[t.id]];
     final scores = rated.whereType<double>().toList();
     state = AlbumScore(
-      albumRating: (row?.hasScore ?? false) ? row!.rating : null,
-      review: row?.review,
-      reviewUpdatedAt: (row?.hasReview ?? false) ? row!.reviewUpdatedAt : null,
+      albumRating: albumRating,
+      review: review ?? row?.review,
+      reviewUpdatedAt: reviewUpdatedAt,
       average: scores.isEmpty ? null : scores.reduce((a, b) => a + b) / scores.length,
       ratedTracks: [for (final r in rated) r != null],
     );

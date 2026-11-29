@@ -9,6 +9,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../playback/local_ratings.dart';
 import '../activity/activity.dart';
+import '../albumlink/album_links.dart';
 import '../model/model.dart';
 import 'memory_store.dart';
 
@@ -175,6 +176,7 @@ Future<List<AlbumMemoryCandidate>> buildAlbumMemoryCandidates(
   bool includeIneligible = false,
   bool withTrackSignals = false,
   Iterable<MediaId> alsoScan = const [],
+  List<AlbumLinkEdge> linkEdges = const [],
   int maxConcurrent = 4,
 }) async {
   final provider = inputs.provider;
@@ -247,13 +249,17 @@ Future<List<AlbumMemoryCandidate>> buildAlbumMemoryCandidates(
     }
   }
 
+  List<AlbumMemoryCandidate> dedupe(List<AlbumMemoryCandidate> list) => linkEdges.isEmpty
+      ? list
+      : AlbumLinks.distinctByGroup(list, linkEdges, (c) => AlbumRef(provider, c.albumId.rawId));
+
   await Future.wait([for (var w = 0; w < maxConcurrent; w++) worker()]);
   final sorted = built.whereType<AlbumMemoryCandidate>().toList();
   _stableSort(sorted, compareAlbumMemoryCandidates);
-  if (!includeIneligible) return sorted.where((c) => c.isMemoryEligible).take(limit).toList();
-  if (!withTrackSignals) return sorted;
+  if (!includeIneligible) return dedupe(sorted.where((c) => c.isMemoryEligible).toList()).take(limit).toList();
+  if (!withTrackSignals) return dedupe(sorted);
   final extras = trackSignalAlbums(inputs, exclude: {for (final s in scanned) s.rawId});
-  if (extras.isEmpty) return sorted;
+  if (extras.isEmpty) return dedupe(sorted);
   final extraSeeds = [
     for (final id in extras)
       () {
@@ -283,7 +289,7 @@ Future<List<AlbumMemoryCandidate>> buildAlbumMemoryCandidates(
   await Future.wait([for (var w = 0; w < maxConcurrent; w++) extraWorker()]);
   final extraSorted = builtExtras.whereType<AlbumMemoryCandidate>().toList();
   _stableSort(extraSorted, compareAlbumMemoryCandidates);
-  return [...sorted, ...extraSorted];
+  return dedupe([...sorted, ...extraSorted]);
 }
 
 /// Rediscover's extra albums ([buildAlbumMemoryCandidates] includeIneligible,

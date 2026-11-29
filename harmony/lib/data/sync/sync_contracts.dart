@@ -26,6 +26,9 @@ abstract final class SyncKinds {
   static const albumAbout = 'album_about';
   static const albumTitle = 'album_title';
   static const playlistBackup = 'playlist_backup';
+
+  /// Pairs of album ids the listener linked as one release (or dismissed / unlinked, 2026-11-29).
+  static const albumLink = 'album_link';
 }
 
 abstract final class SyncFormat {

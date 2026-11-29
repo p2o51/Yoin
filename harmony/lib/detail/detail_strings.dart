@@ -269,6 +269,54 @@ class DetailStrings {
   /// detail_unit_play (plurals).
   String unitPlay(int n) => zh ? '次' : (n == 1 ? 'play' : 'plays');
 
+  // Album links (strings_detail.xml detail_album_link_* / detail_menu_link_album / detail_menu_unlink_album).
+  String albumLinkHint(String records) =>
+      zh ? '你在另一个版本里有 $records' : 'You have $records on another version'; // detail_album_link_hint
+  String albumLinkNotes(int n) => zh ? '$n 条笔记' : (n == 1 ? '$n note' : '$n notes'); // detail_album_link_notes
+  String get albumLinkRating => zh ? '评分' : 'a rating'; // detail_album_link_rating
+  String albumLinkRatings(int n) =>
+      zh ? '$n 个评分' : (n == 1 ? '$n rating' : '$n ratings'); // detail_album_link_ratings
+  String albumLinkPlays(int n) => zh ? '$n 次播放' : (n == 1 ? '$n play' : '$n plays'); // detail_album_link_plays
+  String albumLinkAnd(String a, String b) => zh ? '$a和$b' : '$a and $b'; // detail_album_link_and
+  String get albumLinkListSeparator => zh ? '、' : ', '; // detail_album_link_list_separator
+  String get albumLinkAction => zh ? '链接起来' : 'Link them'; // detail_album_link_action
+  String get albumLinkDismiss => zh ? '不是同一张' : 'Not the same'; // detail_album_link_dismiss
+  String albumLinkedLine(String names) => zh
+      ? '也显示另一个版本「$names」里的记录'
+      : 'Also showing your records from another version, $names'; // detail_album_linked_line
+  String get menuLinkAlbum => zh ? '链接到…' : 'Link to…'; // detail_menu_link_album
+  String get menuUnlinkAlbum => zh ? '取消链接' : 'Unlink'; // detail_menu_unlink_album
+  String get albumLinkDone => zh
+      ? '已链接，两个版本都会显示你的记录。'
+      : 'Linked. Both versions show your records.'; // detail_album_link_done
+  String get albumUnlinkDone => zh ? '已取消链接' : 'Unlinked'; // detail_album_unlink_done
+  String get albumLinkPickerTitle => zh ? '链接到另一个版本' : 'Link to another version'; // detail_album_link_picker_title
+  String get albumLinkPickerBody => zh
+      ? '选一张你留过记录的专辑。两个版本会互相显示记录，原来的记录不会移动。'
+      : "Pick an album you left records on. Each version shows the other's records; nothing is moved."; // detail_album_link_picker_body
+  String get albumLinkPickerSearch => zh ? '搜索专辑或艺术家' : 'Search albums or artists'; // detail_album_link_picker_search
+  String get albumLinkPickerLikely => zh ? '可能是同一张' : 'Likely the same'; // detail_album_link_picker_likely
+  String get albumLinkPickerOthers => zh ? '其他专辑' : 'Other albums'; // detail_album_link_picker_others
+  String get albumLinkPickerEmpty =>
+      zh ? '你还没有在其他专辑上留过记录。' : 'No albums with your records yet.'; // detail_album_link_picker_empty
+  String get albumLinkPickerNoMatch => zh ? '没有符合的专辑。' : 'No matching albums.'; // detail_album_link_picker_no_match
+
+  /// What the listener left on a copy, as words: "3 notes and a rating" ([list] = false), "3 notes · a rating".
+  String albumLinkRecords({required int notes, required int ratings, required int plays, bool list = false}) {
+    final parts = <String>[
+      if (notes > 0) albumLinkNotes(notes),
+      if (ratings == 1) albumLinkRating,
+      if (ratings > 1) albumLinkRatings(ratings),
+      if (plays > 0) albumLinkPlays(plays),
+    ];
+    if (list) return parts.join(' · ');
+    return switch (parts.length) {
+      0 => '',
+      1 => parts.single,
+      _ => albumLinkAnd(parts.sublist(0, parts.length - 1).join(albumLinkListSeparator), parts.last),
+    };
+  }
+
   /// detail_scrap_cd_track / _rated / _liked / _plays and their combinations.
   String scrapCdTrack(int n, String title, {String? score, bool liked = false, int plays = 0}) {
     final parts = <String>[
