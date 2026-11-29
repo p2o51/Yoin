@@ -32,14 +32,16 @@ import '../notes/notes_strings.dart';
 import '../nowplaying/note_logic.dart' show formatNoteDate, formatNotePosition;
 import '../playback/playback_controller.dart';
 import '../theme/motion.dart';
-import '../nowplaying/about_widgets.dart' show ThinkingDots, markdownBoldSpan;
+import '../nowplaying/about_widgets.dart' show markdownBoldSpan;
 import '../data/ai/ai_settings.dart' show AiProvider, aiSettingsProvider;
 import '../ui/shapes/shape_path.dart';
 import '../theme/tokens.dart';
+import '../ui/component/about_generating.dart';
 import '../ui/component/artwork_image.dart';
 import '../ui/component/media_artwork.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/seam/seam.dart';
+import '../ui/component/spring_cross_fade.dart';
 import 'album_about_sheet.dart';
 import 'album_page_flight.dart';
 import 'album_scrapbook.dart';
@@ -389,6 +391,9 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
   /// An album sticky being written in place (the dashed sticky, a sticky tapped, or bare paper tapped).
   final _stickies = StickyEditing();
 
+  /// Keeps the album About card on the paper while it folds away after a failed first try.
+  final _aboutExit = ScrapAboutExit();
+
   @override
   void initState() {
     super.initState();
@@ -588,14 +593,15 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
 
   @override
   Widget build(BuildContext context) {
-    final pieces = ref.watch(albumScrapbookProvider(widget.album.id));
+    final rawPieces = ref.watch(albumScrapbookProvider(widget.album.id));
     // The sheet's AI work stays alive while the page is open; what it came to
     // is said here once the sheet has closed.
     ref.watch(albumScrapbookEditorProvider(widget.album.id));
     _events ??= ref.read(albumScrapbookEditorProvider(widget.album.id).notifier).events.listen(_onEvent);
     final bottomInset = MediaQuery.paddingOf(context).bottom;
     _flight = AlbumPageFlightScope.maybeOf(context)?..pageScrolling = _scrollingToFocus;
-    if (pieces == null) return const SizedBox.expand();
+    if (rawPieces == null) return const SizedBox.expand();
+    final pieces = _aboutExit.step(rawPieces);
     if (widget.focus?.value != null) _scheduleFocus();
     final reduce = MediaQuery.disableAnimationsOf(context);
     return ValueListenableBuilder<ScrapbookColors?>(
@@ -711,6 +717,11 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
       piece: piece,
       albumName: albumTitleWithoutVersion(widget.album.name, widget.album.version),
       onTap: _openAbout,
+      leaving: identical(piece, _aboutExit.leaving),
+      onLeft: () {
+        if (!mounted) return;
+        setState(_aboutExit.finish);
+      },
     ),
     ScrapNotYet() => _scrapFade(const _NotYet()),
     ScrapReceipt() => _scrapFade(_Receipt(piece: piece)),
