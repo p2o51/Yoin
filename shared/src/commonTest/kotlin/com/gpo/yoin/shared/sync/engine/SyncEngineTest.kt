@@ -484,6 +484,36 @@ class SyncEngineTest {
     }
 
     @Test
+    fun should_carryAlbumLinksAndTheirUnlink_when_thisEngineHasNoAlbumLinkAdapter() = runTest {
+        // A phone that syncs album links next to an engine that predates them: an unlink is a state, not a delete.
+        val withAlbumLinks: (FakeDomain) -> List<FakeAdapter> = { domain ->
+            standardAdapters(domain) + FakeAdapter(domain, SyncKinds.ALBUM_LINK, fields = listOf("state"))
+        }
+        val phone = device("dev-n", "Phone", 10_000, adapters = withAlbumLinks)
+        val links = phone.adapter(SyncKinds.ALBUM_LINK)
+        links.put(phone.profile, "spotify\u001Fal-1\u001Fal-2", 100, "state" to "linked")
+        links.put(phone.profile, "spotify\u001Fal-1\u001Fal-3", 100, "state" to "dismissed")
+        phone.cycle(drive)
+        links.put(phone.profile, "spotify\u001Fal-1\u001Fal-2", 200, "state" to "removed")
+        phone.cycle(drive)
+
+        val old = device("dev-a", "Older engine", 20_000)
+        old.cycle(drive)
+
+        val oldState = SnapshotCodec.decode(drive.file("dev-a")!!.bytes)
+        val carried = oldState.records.filter { it.kind == SyncKinds.ALBUM_LINK }
+        assertEquals(2, carried.size)
+        assertTrue(carried.none { it.deleted })
+
+        drive.remove("dev-n")
+        val tablet = device("dev-c", "Tablet", 30_000, adapters = withAlbumLinks)
+        tablet.cycle(drive)
+        val got = tablet.adapter(SyncKinds.ALBUM_LINK)
+        assertEquals("removed", got.value(tablet.profile, "spotify\u001Fal-1\u001Fal-2", "state"))
+        assertEquals("dismissed", got.value(tablet.profile, "spotify\u001Fal-1\u001Fal-3", "state"))
+    }
+
+    @Test
     fun should_pickSamePayloadOnAllDevices_when_sameVersionCarriesDifferentPayloads() = runTest {
         val a = device("dev-a", "Phone", 10_000)
         val b = device("dev-b", "Tablet", 20_000)

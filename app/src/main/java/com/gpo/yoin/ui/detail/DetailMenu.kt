@@ -58,6 +58,18 @@ class DetailMenu internal constructor(
     val onToggleLibrary: (() -> Unit)? = null,
     /** Download / Remove download ([rememberOfflineToggle]); null leaves the row out. */
     val offline: OfflineToggle? = null,
+    /** An album page's 链接到… / 取消链接 (album links, owner 2026-11-29); null leaves the rows out. */
+    val albumLink: DetailAlbumLink? = null,
+)
+
+/**
+ * An album page's link rows: 链接到… always (it opens the picker, [onLinkTo]), 取消链接 while [linked] ([onUnlink]).
+ */
+@Immutable
+data class DetailAlbumLink(
+    val linked: Boolean,
+    val onLinkTo: () -> Unit,
+    val onUnlink: () -> Unit,
 )
 
 /** [menu]'s rows, in the Play menu's own look. */
@@ -90,6 +102,12 @@ internal fun ColumnScope.DetailMenuRows(menu: DetailMenu, dismissMenu: () -> Uni
     }
     menu.offline?.let { offline ->
         PlayMenuItem(offline.label, offline.icon, dismissMenu, offline.onClick)
+    }
+    menu.albumLink?.let { link ->
+        PlayMenuItem(stringResource(R.string.detail_menu_link_album), YoinSymbols.Link, dismissMenu, link.onLinkTo)
+        if (link.linked) {
+            PlayMenuItem(stringResource(R.string.detail_menu_unlink_album), YoinSymbols.Close, dismissMenu, link.onUnlink)
+        }
     }
     val openIn = menu.onOpenIn
     if (menu.openInLabel != null && openIn != null) {
@@ -214,6 +232,7 @@ internal fun rememberDetailMenu(
     onToggleLibrary: () -> Unit = {},
     queueAvailable: Boolean = true,
     offline: OfflineToggle? = null,
+    albumLink: DetailAlbumLink? = null,
 ): DetailMenu {
     val context = LocalContext.current
     val resources = context.resources
@@ -224,7 +243,7 @@ internal fun rememberDetailMenu(
     val latestOnToggleLibrary by rememberUpdatedState(onToggleLibrary)
     val canAddToPlaylist = onAddToPlaylist != null &&
         Capability.PLAYLISTS_WRITE in container.repository.currentCapabilities()
-    return remember(container, link, provider, canAddToPlaylist, inLibrary, queueAvailable, offline) {
+    return remember(container, link, provider, canAddToPlaylist, inLibrary, queueAvailable, offline, albumLink) {
         fun queue(next: Boolean) {
             val source = container.profileManager.activeSource.value ?: return
             // The player reads and queues, not this composition: a rotation, or the
@@ -254,6 +273,7 @@ internal fun rememberDetailMenu(
             inLibrary = inLibrary,
             onToggleLibrary = inLibrary?.let { { latestOnToggleLibrary() } },
             offline = offline,
+            albumLink = albumLink,
         )
     }
 }

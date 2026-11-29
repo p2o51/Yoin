@@ -264,4 +264,33 @@
     <string name="detail_album_credit_first_released">首版</string>
     <string name="detail_album_credit_name_separator">、</string>
     <string name="detail_album_credit_time_place">%1$s，%2$s</string>
+
+    <!-- PROPOSED: needs Rebecca/Argon -->
+    <string name="detail_album_link_hint">你在另一个版本里有 %1$s</string>
+    <plurals name="detail_album_link_notes">
+        <item quantity="other">%d 条笔记</item>
+    </plurals>
+    <string name="detail_album_link_rating">评分</string>
+    <plurals name="detail_album_link_ratings">
+        <item quantity="other">%d 个评分</item>
+    </plurals>
+    <plurals name="detail_album_link_plays">
+        <item quantity="other">%d 次播放</item>
+    </plurals>
+    <string name="detail_album_link_and">%1$s和%2$s</string>
+    <string name="detail_album_link_list_separator">、</string>
+    <string name="detail_album_link_action">链接起来</string>
+    <string name="detail_album_link_dismiss">不是同一张</string>
+    <string name="detail_album_linked_line">也显示另一个版本「%1$s」里的记录</string>
+    <string name="detail_menu_link_album">链接到…</string>
+    <string name="detail_menu_unlink_album">取消链接</string>
+    <string name="detail_album_link_done">已链接，两个版本都会显示你的记录。</string>
+    <string name="detail_album_unlink_done">已取消链接</string>
+    <string name="detail_album_link_picker_title">链接到另一个版本</string>
+    <string name="detail_album_link_picker_body">选一张你留过记录的专辑。两个版本会互相显示记录，原来的记录不会移动。</string>
+    <string name="detail_album_link_picker_search">搜索专辑或艺术家</string>
+    <string name="detail_album_link_picker_likely">可能是同一张</string>
+    <string name="detail_album_link_picker_others">其他专辑</string>
+    <string name="detail_album_link_picker_empty">你还没有在其他专辑上留过记录。</string>
+    <string name="detail_album_link_picker_no_match">没有符合的专辑。</string>
 </resources>
