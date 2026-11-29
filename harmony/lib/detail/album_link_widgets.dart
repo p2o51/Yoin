@@ -229,7 +229,7 @@ class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTicker
         ? card
         : SizeTransition(
             sizeFactor: CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
-            alignment: Alignment.topCenter,
+            axisAlignment: -1.0,
             child: FadeTransition(opacity: _controller, child: card),
           );
     return Align(alignment: Alignment.topCenter, child: body);
