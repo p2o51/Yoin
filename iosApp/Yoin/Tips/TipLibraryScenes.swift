@@ -575,3 +575,246 @@ struct NameDemo: View {
         }
     }
 }
+
+// MARK: - Search by link
+
+/// Paste a music link into Search, press Enter, and watch the link morph smoothly into song and artist keywords.
+struct SearchByLinkDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var rewritten = false
+    @State private var progress: CGFloat = 0
+
+    private let url = "https://open.spotify.com/track/4uLU6hMC"
+    private let album = TipDemo.albums[0]
+
+    private func triggerRewrite() {
+        rewritten = true
+        progress = 0
+        withAnimation(Yoin.effects) { progress = 1 }
+    }
+
+    var body: some View {
+        let keyword = "\(album.title) \(album.artist)"
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            rewritten = false
+            progress = 0
+            try await DemoTiming.delay(800)
+            try await finger.moveTo("enterKey")
+            try await finger.tap { triggerRewrite() }
+            try await finger.lift()
+            try await DemoTiming.delay(2_600)
+        }) {
+            ZStack(alignment: .bottomTrailing) {
+                VStack(alignment: .leading, spacing: 12) {
+                    HStack(spacing: 12) {
+                        YoinIcon("search", size: 22).foregroundStyle(Yoin.inkVariant)
+                        SearchLinkRewriteText(fromQuery: url, toQuery: keyword, progress: progress, scheme: scheme)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(height: SearchView.fieldHeight)
+                    .labSearchGlass(scheme: scheme, in: .capsule)
+
+                    if rewritten {
+                        HStack(spacing: 12) {
+                            CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
+                                .frame(width: 48, height: 48)
+                                .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(album.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+                                Text(album.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                            }
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
+                        .transition(.opacity.animation(Yoin.effects))
+                    }
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, DemoPhoneMetrics.statusBar + 10)
+                .background(scheme.surfaceContainerLow)
+
+                Button { triggerRewrite() } label: {
+                    HStack(spacing: 6) {
+                        YoinIcon("search", size: 15)
+                        Text("↵").font(.gsf(14, .semibold))
+                    }
+                    .foregroundStyle(rewritten ? scheme.onPrimaryContainer : scheme.onSurface)
+                    .padding(.horizontal, 14).padding(.vertical, 10)
+                    .background(rewritten ? scheme.primaryContainer : scheme.surfaceBright,
+                                in: .rect(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .padding(.trailing, 20)
+                .padding(.bottom, 34)
+                .demoTarget("enterKey")
+            }
+        }
+    }
+}
+
+// MARK: - Open in Yoin
+
+/// Open in Yoin card over the shell bar: open a shared or copied music link in its matching account or search.
+struct OpenInYoinDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var hitMode = true
+
+    private let album = TipDemo.albums[0]
+
+    var body: some View {
+        let link = OpenInLink.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")
+        let target: OpenInTarget = hitMode ? .hit(profileId: "b", profileName: "Okto") : .found
+        let prompt = OpenInPrompt(
+            serial: hitMode ? 1 : 2,
+            link: link,
+            target: target,
+            metadata: MusicLinkMetadata(kind: .album, title: album.title, artist: album.artist),
+            resolved: true
+        )
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            hitMode = true
+            try await DemoTiming.delay(1_100)
+            try await finger.moveTo("openInCard", fx: 0.78, fy: 0.7)
+            try await finger.tap { withAnimation(Yoin.spatial) { hitMode.toggle() } }
+            try await finger.lift()
+            try await DemoTiming.delay(2_200)
+        }) {
+            ZStack(alignment: .bottom) {
+                DemoLibraryPage(scheme: scheme, searching: false)
+                OpenInCard(
+                    prompt: prompt,
+                    app: scheme,
+                    currentService: "Subsonic",
+                    onAccept: { withAnimation(Yoin.spatial) { hitMode.toggle() } },
+                    onPaste: { _ in },
+                    onDismiss: {}
+                )
+                .padding(.horizontal, 16)
+                .padding(.bottom, 92)
+                .demoTarget("openInCard")
+            }
+        }
+    }
+}
+
+// MARK: - Filter by release type
+
+/// Filter Library › Albums between All, Albums, Singles & EPs, and Compilations.
+struct LibraryKindFilterDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var filter: ReleaseMarks.Filter = .all
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            withAnimation(Yoin.spatial) { filter = .all }
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("kindRow", fx: 0.62)
+            try await finger.tap { withAnimation(Yoin.spatial) { filter = .singlesAndEps } }
+            try await DemoTiming.delay(1_400)
+            try await finger.moveTo("kindRow", fx: 0.14)
+            try await finger.tap { withAnimation(Yoin.spatial) { filter = .all } }
+            try await finger.lift()
+            try await DemoTiming.delay(1_000)
+        }) {
+            VStack(alignment: .leading, spacing: 12) {
+                SegmentChipRow(
+                    groups: [[ReleaseMarks.Filter.all, .albums, .singlesAndEps, .compilations]],
+                    selected: [filter],
+                    label: { $0.label },
+                    onTap: { next in withAnimation(Yoin.spatial) { filter = next } },
+                    scheme: scheme,
+                    style: .current,
+                    overContent: false
+                )
+                .padding(.horizontal, -16)
+                .demoTarget("kindRow")
+
+                let shown = TipDemo.albums.enumerated().filter { i, _ in
+                    switch filter {
+                    case .all: true
+                    case .albums: i % 2 == 0
+                    case .singlesAndEps: i == 1 || i == 4
+                    case .compilations: i == 3
+                    }
+                }.map(\.element)
+
+                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                    ForEach(shown) { album in
+                        VStack(alignment: .leading, spacing: 6) {
+                            CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
+                                .aspectRatio(1, contentMode: .fit)
+                                .clipShape(.rect(cornerRadius: Tokens.shape.COVER.cg, style: .continuous))
+                            Text(album.title).yoinRole(Tokens.type.titleSmall).lineLimit(1).foregroundStyle(scheme.onSurface)
+                        }
+                    }
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, DemoPhoneMetrics.statusBar + 16)
+            .background(scheme.surface)
+        }
+    }
+}
+
+// MARK: - Search your Memories
+
+/// Search finds your notes and Memories across accounts.
+struct MemorySearchDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var typed = 0
+
+    private let word = "light"
+    private let album = TipDemo.albums[4]
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { _ in
+            typed = 0
+            try await DemoTiming.delay(500)
+            for _ in word {
+                try await DemoTiming.delay(140)
+                typed += 1
+            }
+            try await DemoTiming.delay(2_800)
+        }) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    YoinIcon("search", size: 22).foregroundStyle(Yoin.inkVariant)
+                    Text(String(word.prefix(typed))).font(.gsf(16)).foregroundStyle(Yoin.ink)
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .frame(height: SearchView.fieldHeight)
+                .labSearchGlass(scheme: scheme, in: .capsule)
+
+                if typed == word.count {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 10) {
+                            CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
+                                .frame(width: 40, height: 40)
+                                .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(album.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onPrimaryContainer)
+                                Text("Late summer, the last light on the water").yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onPrimaryContainer.opacity(0.8))
+                            }
+                            Spacer()
+                        }
+                        .padding(12)
+                        .background(scheme.primaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
+                    }
+                    .transition(.opacity.animation(Yoin.effects))
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, DemoPhoneMetrics.statusBar + 12)
+            .background(scheme.surfaceContainerLow)
+        }
+    }
+}

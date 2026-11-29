@@ -44,6 +44,14 @@ class TipIllustration extends StatelessWidget {
 
 /// The demo phone for [tip].
 Widget tipDemo(HomeBubbleTip tip, bool playing) => switch (tip) {
+  HomeBubbleTip.shareCards => ShareCardsDemo(playing: playing),
+  HomeBubbleTip.longPressNote => LongPressNoteDemo(playing: playing),
+  HomeBubbleTip.albumArtistLink => AlbumArtistLinkDemo(playing: playing),
+  HomeBubbleTip.albumAbout => AlbumAboutDemo(playing: playing),
+  HomeBubbleTip.libraryKindFilter => LibraryKindFilterDemo(playing: playing),
+  HomeBubbleTip.memorySearch => MemorySearchDemo(playing: playing),
+  HomeBubbleTip.noteMentions => NoteMentionsDemo(playing: playing),
+  HomeBubbleTip.mentionedIn => MentionedInDemo(playing: playing),
   HomeBubbleTip.coverStamp => CoverStampDemo(playing: playing),
   HomeBubbleTip.removeFromPlaylist => RemoveFromPlaylistDemo(playing: playing),
   HomeBubbleTip.barScrollHide => BarScrollHideDemo(playing: playing),

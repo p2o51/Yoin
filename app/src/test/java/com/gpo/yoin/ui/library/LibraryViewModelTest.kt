@@ -2625,13 +2625,27 @@ class LibraryViewModelTest {
         val viewModel = LibraryViewModel(repository, musicLinkLookup = lookup)
         advanceUntilIdle()
 
-        viewModel.search("https://music.apple.com/us/album/after-hours/1499378108")
+        viewModel.submitSearch("https://music.apple.com/us/album/after-hours/1499378108")
         advanceUntilIdle()
 
         val state = viewModel.uiState.value as LibraryUiState.Content
         assertEquals("After Hours The Weeknd", state.searchQuery)
+        assertEquals(
+            SearchLinkRewrite(
+                id = 1L,
+                fromQuery = "https://music.apple.com/us/album/after-hours/1499378108",
+                toQuery = "After Hours The Weeknd",
+            ),
+            state.searchLinkRewrite,
+        )
         assertEquals(results, state.searchResults)
         coVerify(exactly = 1) { repository.searchCurrentLibrary("After Hours The Weeknd") }
+
+        // Echoing the rewritten keyword preserves the rewrite; typing a different query clears it.
+        viewModel.search("After Hours The Weeknd")
+        assertEquals(1L, (viewModel.uiState.value as LibraryUiState.Content).searchLinkRewrite?.id)
+        viewModel.search("After Hours")
+        assertEquals(null, (viewModel.uiState.value as LibraryUiState.Content).searchLinkRewrite)
     }
 
     @Test

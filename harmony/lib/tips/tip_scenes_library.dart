@@ -12,10 +12,12 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 import '../continueon/continue_on_card.dart';
 import '../continueon/continue_on_controller.dart';
 import '../continueon/continue_on_cursor.dart';
-import '../data/model/model.dart' show MediaId;
+import '../data/model/model.dart' show Album, MediaId;
+import '../data/release/release_marks.dart' show ReleaseKindFilter;
 import '../detail/detail_track_rows.dart' show PlaylistTrackRow, TrackCountLine;
 import '../detail/playback_projection.dart' show trackPlayStateProvider;
 import '../detail/playlist_row_presence.dart';
+import '../library/library_cells.dart' show AlbumGridCell, libraryCellExtent;
 import '../library/library_search.dart';
 import '../library/library_search_view.dart' show librarySearchFilterLabel;
 import '../library/library_strings.dart';
@@ -818,6 +820,380 @@ class _RemoveFromPlaylistDemoState extends State<RemoveFromPlaylistDemo> with De
               onRemoveFromPlaylist: () => put(() => _removed.add(_row)),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Filter albums by release kind: tap Singles & EPs, then All.
+class LibraryKindFilterDemo extends StatefulWidget {
+  const LibraryKindFilterDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<LibraryKindFilterDemo> createState() => _LibraryKindFilterDemoState();
+}
+
+class _LibraryKindFilterDemoState extends State<LibraryKindFilterDemo> with DemoSceneState {
+  ReleaseKindFilter _kind = ReleaseKindFilter.all;
+
+  Future<void> _script(DemoFinger f) async {
+    put(() => _kind = ReleaseKindFilter.all);
+    await f.wait(700);
+    await f.moveTo('kindFilterRow', fx: 0.65);
+    await f.tap(() => put(() => _kind = ReleaseKindFilter.singlesAndEps));
+    await f.wait(1100);
+    await f.moveTo('kindFilterRow', fx: 0.12);
+    await f.tap(() => put(() => _kind = ReleaseKindFilter.all));
+    await f.wait(1200);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final filtered = switch (_kind) {
+      ReleaseKindFilter.singlesAndEps => [demoLibraryAlbums[1], demoLibraryAlbums[3], demoLibraryAlbums[5]],
+      ReleaseKindFilter.compilations => [demoLibraryAlbums[2], demoLibraryAlbums[4]],
+      ReleaseKindFilter.albums => [demoLibraryAlbums[0], demoLibraryAlbums[4], demoLibraryAlbums[6]],
+      ReleaseKindFilter.all => demoLibraryAlbums,
+    };
+    const columns = 3;
+    final cellWidth =
+        (TipTokens.screenWidth - 2 * TipSceneTokens.pagePaddingH - LibraryTokens.gridGutterH * (columns - 1)) / columns;
+    return DemoPhone(
+      playing: widget.playing,
+      script: _script,
+      child: DemoLibraryPage(
+        showKindFilter: true,
+        kindFilter: _kind,
+        onKindFilter: (k) => put(() => _kind = k),
+        body: (_) => GridView.builder(
+          physics: const NeverScrollableScrollPhysics(),
+          padding: const EdgeInsets.fromLTRB(
+            TipSceneTokens.pagePaddingH,
+            TipSceneTokens.gridTop,
+            TipSceneTokens.pagePaddingH,
+            TipSceneTokens.gridBottom,
+          ),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            crossAxisSpacing: LibraryTokens.gridGutterH,
+            mainAxisSpacing: LibraryTokens.gridGutterV,
+            mainAxisExtent: libraryCellExtent(cellWidth, MediaQuery.textScalerOf(context)),
+          ),
+          itemCount: filtered.length,
+          itemBuilder: (context, i) => AlbumGridCell(album: filtered[i], onTap: () {}),
+        ),
+      ),
+    );
+  }
+}
+
+/// Memory search: select the Memories filter in search to show matching timestamped notes.
+class MemorySearchDemo extends StatefulWidget {
+  const MemorySearchDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<MemorySearchDemo> createState() => _MemorySearchDemoState();
+}
+
+class _MemorySearchDemoState extends State<MemorySearchDemo> with DemoSceneState {
+  LibrarySearchFilter _filter = LibrarySearchFilter.all;
+
+  Future<void> _script(DemoFinger f) async {
+    put(() => _filter = LibrarySearchFilter.all);
+    await f.wait(700);
+    await f.moveTo('memFilterChip');
+    await f.tap(() => put(() => _filter = LibrarySearchFilter.memories));
+    await f.wait(2200);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final strings = LibraryStrings.of(context);
+    final memoriesOnly = _filter == LibrarySearchFilter.memories;
+    return DemoPhone(
+      playing: widget.playing,
+      script: _script,
+      child: ColoredBox(
+        color: colors.surfaceContainerHigh,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(TipSceneTokens.pagePaddingH, TipSceneTokens.pageTop, TipSceneTokens.pagePaddingH, 16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHighest,
+                  borderRadius: BorderRadius.circular(24),
+                ),
+                child: Row(
+                  children: [
+                    Icon(YoinSymbols.search, size: 18, color: colors.onSurfaceVariant),
+                    const SizedBox(width: 10),
+                    Text('harbour', style: theme.textTheme.bodyLarge!.copyWith(color: colors.onSurface)),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  spacing: LibraryTokens.chipGap,
+                  children: [
+                    ExpressiveSegmentChip(
+                      label: librarySearchFilterLabel(strings, LibrarySearchFilter.all),
+                      selected: _filter == LibrarySearchFilter.all,
+                      onTap: () => put(() => _filter = LibrarySearchFilter.all),
+                    ),
+                    DemoTarget(
+                      'memFilterChip',
+                      child: ExpressiveSegmentChip(
+                        label: librarySearchFilterLabel(strings, LibrarySearchFilter.memories),
+                        selected: memoriesOnly,
+                        onTap: () => put(() => _filter = LibrarySearchFilter.memories),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: memoriesOnly ? colors.primaryContainer : colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      memoriesOnly ? '00:58 · Slow Light' : 'Harbour Lights · Mira Sol',
+                      style: theme.textTheme.labelMedium!.copyWith(
+                        color: memoriesOnly ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      memoriesOnly
+                          ? 'The guitar drops out right before the chorus'
+                          : 'Tap Memories to search notes & reviews',
+                      style: theme.textTheme.bodyMedium!.copyWith(
+                        color: memoriesOnly ? colors.onPrimaryContainer : colors.onSurface,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Note mentions: type @ to insert a song mention pill into a note.
+class NoteMentionsDemo extends StatefulWidget {
+  const NoteMentionsDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<NoteMentionsDemo> createState() => _NoteMentionsDemoState();
+}
+
+class _NoteMentionsDemoState extends State<NoteMentionsDemo> with DemoSceneState {
+  bool _picked = false;
+
+  Future<void> _script(DemoFinger f) async {
+    put(() => _picked = false);
+    await f.wait(700);
+    await f.moveTo('mentionSuggestion');
+    await f.tap(() => put(() => _picked = true));
+    await f.wait(2200);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final album = demoAlbums[0];
+    return DemoPhone(
+      playing: widget.playing,
+      script: _script,
+      child: ColoredBox(
+        color: colors.surface,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, TipSceneTokens.pageTop + 20, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainerHigh,
+                  borderRadius: BorderRadius.circular(18),
+                ),
+                child: Wrap(
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    Text('Reminds me of ', style: theme.textTheme.bodyLarge),
+                    if (_picked)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                        decoration: BoxDecoration(
+                          color: colors.primaryContainer,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${demoTrackTitles[0]} · ${album.artist}',
+                          style: theme.textTheme.labelMedium!.copyWith(color: colors.onPrimaryContainer),
+                        ),
+                      )
+                    else
+                      Text('@Slow', style: theme.textTheme.bodyLarge!.copyWith(color: colors.primary)),
+                  ],
+                ),
+              ),
+              if (!_picked) ...[
+                const SizedBox(height: 12),
+                DemoTarget(
+                  'mentionSuggestion',
+                  child: Material(
+                    color: colors.surfaceContainerLow,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => put(() => _picked = true),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            CoverArt(cover: album.coverRef, size: 36, radius: 8),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(demoTrackTitles[0], style: theme.textTheme.labelLarge),
+                                  Text(album.artist, style: theme.textTheme.bodySmall!.copyWith(color: colors.onSurfaceVariant)),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Mentioned in: tap a backlink row on an album's Scrapbook to open the source note.
+class MentionedInDemo extends StatefulWidget {
+  const MentionedInDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<MentionedInDemo> createState() => _MentionedInDemoState();
+}
+
+class _MentionedInDemoState extends State<MentionedInDemo> with DemoSceneState {
+  bool _opened = false;
+
+  Future<void> _script(DemoFinger f) async {
+    put(() => _opened = false);
+    await f.wait(700);
+    await f.moveTo('backlinkRow');
+    await f.tap(() => put(() => _opened = true));
+    await f.wait(2200);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final album = demoAlbums[0];
+    return DemoPhone(
+      playing: widget.playing,
+      script: _script,
+      child: ColoredBox(
+        color: colors.surface,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, TipSceneTokens.pageTop + 20, 20, 20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(album.name, style: theme.textTheme.headlineSmall),
+              const SizedBox(height: 16),
+              DemoTarget(
+                'backlinkRow',
+                child: Material(
+                  color: _opened ? colors.primaryContainer : colors.surfaceContainer,
+                  borderRadius: BorderRadius.circular(18),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    onTap: () => put(() => _opened = !_opened),
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Row(
+                        children: [
+                          CoverArt(cover: demoAlbums[1].coverRef, size: 40, radius: 8),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  demoAlbums[1].name,
+                                  style: theme.textTheme.labelLarge!.copyWith(
+                                    color: _opened ? colors.onPrimaryContainer : colors.onSurface,
+                                  ),
+                                ),
+                                Text(
+                                  'Mentions ${album.name} at 00:58',
+                                  style: theme.textTheme.bodySmall!.copyWith(
+                                    color: _opened ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (_opened) ...[
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: colors.surfaceContainerHigh,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    '00:58 · “Pairs right after ${album.name}.”',
+                    style: theme.textTheme.bodyMedium,
+                  ),
+                ),
+              ],
+            ],
+          ),
         ),
       ),
     );

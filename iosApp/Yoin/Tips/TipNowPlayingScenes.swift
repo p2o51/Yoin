@@ -1,4 +1,5 @@
 import SwiftUI
+import YoinShared
 
 /*
  * Now Playing on the demo phone (Android ui/tips/TipNowPlayingScenes.kt): the app's own player column
@@ -222,5 +223,333 @@ struct NoteMomentsDemo: View {
         withAnimation(.spring(duration: 0.3, bounce: 0)) { demo.scrub = nil }
         try await finger.lift()
         try await DemoTiming.delay(1_600)
+    }
+}
+
+// MARK: - Share cards
+
+/// Share as cards: tap tabs (Lyrics -> About -> Note) and colour tones on a compact preview sheet.
+struct ShareCardsDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var demo = TipDemo.nowPlaying()
+    @State private var tab: ShareTab = .lyrics
+    @State private var tone: ShareTone = .soft
+
+    private var album: Album { TipDemo.albums[0] }
+
+    private var render: ShareRender {
+        let labels = ShareStrings.aboutLabels()
+        let song = ShareSong(
+            songId: "tip-song",
+            title: TipDemo.trackTitles[0],
+            artist: album.artist,
+            coverArtUrl: nil,
+            albumName: album.title,
+            durationMs: Int64(TipDemo.songSec) * 1000
+        )
+        let lyrics = ShareLyrics(
+            lines: [
+                ShareLyricLine(startMs: KotlinLong(value: 60_000), text: TipDemo.lyrics[2].text, translation: nil),
+                ShareLyricLine(startMs: KotlinLong(value: 68_000), text: TipDemo.lyrics[3].text, translation: nil),
+            ],
+            passageStarts: [],
+            showTranslation: false
+        )
+        let about = ShareAbout(
+            credits: [
+                ShareCredit(label: labels.lyricist, value: album.artist, ai: false, fact: false),
+                ShareCredit(label: labels.year, value: "2024", ai: false, fact: true),
+            ],
+            heading: labels.review,
+            paragraph: "Recorded in one late session with tape delay across the final chorus."
+        )
+        let note = ShareNote(
+            noteId: "tip-note",
+            content: "The guitar drops out right before the chorus.",
+            positionMs: KotlinLong(value: 58_000),
+            createdAt: 1_784_390_400_000
+        )
+        return ShareRender(content: ShareCardContent(song: song, lyrics: lyrics, about: about, note: note),
+                           aiName: AiProviderName.current)
+    }
+
+    private var layout: ShareLayout {
+        switch tab {
+        case .lyrics: .lyricsposter
+        case .about: .aboutquote
+        case .note: .notetimeline
+        default: .lyricsposter
+        }
+    }
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            tab = .lyrics
+            tone = .soft
+            try await DemoTiming.delay(700)
+            try await finger.moveTo("shareTabAbout")
+            try await finger.tap {
+                withAnimation(Yoin.spatial) {
+                    tab = .about
+                    tone = .mist
+                }
+            }
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("shareTabNote")
+            try await finger.tap {
+                withAnimation(Yoin.spatial) {
+                    tab = .note
+                    tone = .paper
+                }
+            }
+            try await DemoTiming.delay(800)
+            try await finger.moveTo("shareToneVivid")
+            try await finger.tap {
+                withAnimation(Yoin.effects) { tone = .vivid }
+            }
+            try await DemoTiming.delay(1_800)
+        }) {
+            ZStack(alignment: .bottom) {
+                DemoNowPlaying(demo: demo, playing: playing)
+
+                VStack(spacing: 12) {
+                    HStack(spacing: 6) {
+                        tabPill(String(localized: "Lyrics"), target: "shareTabLyrics", selected: tab == .lyrics) {
+                            tab = .lyrics
+                            tone = .soft
+                        }
+                        tabPill(String(localized: "About"), target: "shareTabAbout", selected: tab == .about) {
+                            tab = .about
+                            tone = .mist
+                        }
+                        tabPill(String(localized: "Notes"), target: "shareTabNote", selected: tab == .note) {
+                            tab = .note
+                            tone = .paper
+                        }
+                    }
+
+                    ShareImage(render: render, layout: layout, format: .card, tone: tone, scheme: scheme)
+                        .scaleEffect(0.58, anchor: .top)
+                        .frame(width: ShareMetrics.cardWidth * 0.58, height: 175, alignment: .top)
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .animation(Yoin.effects, value: tab)
+                        .animation(Yoin.effects, value: tone)
+
+                    HStack(spacing: 10) {
+                        ForEach([ShareTone.soft, .mist, .vivid, .paper], id: \.name) { option in
+                            let colors = option.colors(scheme, role: layout.tab.role)
+                            Button {
+                                withAnimation(Yoin.effects) { tone = option }
+                            } label: {
+                                Circle()
+                                    .fill(colors.card)
+                                    .overlay {
+                                        if tone == option {
+                                            Circle().strokeBorder(scheme.primary, lineWidth: 2)
+                                        } else {
+                                            Circle().strokeBorder(scheme.outlineVariant, lineWidth: 1)
+                                        }
+                                    }
+                                    .frame(width: 24, height: 24)
+                            }
+                            .buttonStyle(.plain)
+                            .demoTarget(option == .vivid ? "shareToneVivid" : "shareTone_\(option.name)")
+                        }
+                    }
+                    .padding(.bottom, 6)
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, 16)
+                .padding(.bottom, 12)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(scheme.surfaceContainer)
+                )
+            }
+        }
+    }
+
+    private func tabPill(_ label: String, target: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            withAnimation(Yoin.spatial) { action() }
+        } label: {
+            Text(label)
+                .yoinRole(Tokens.type.labelMedium, weight: .semibold)
+                .foregroundStyle(selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 6)
+                .background(
+                    Capsule().fill(selected ? scheme.primaryContainer : scheme.surfaceContainerHigh)
+                )
+        }
+        .buttonStyle(.plain)
+        .demoTarget(target)
+    }
+}
+
+// MARK: - Long-press note
+
+/// Long-press a note in Now Playing to edit it, align its timestamp to now, or share it.
+struct LongPressNoteDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var demo = TipDemo.nowPlaying()
+    @State private var noteTime = "00:42"
+    @State private var editorOpen = false
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            noteTime = "00:42"
+            editorOpen = false
+            try await DemoTiming.delay(800)
+            try await finger.moveTo("npNoteCard")
+            try await finger.hold {
+                withAnimation(Yoin.spatial) { editorOpen = true }
+            }
+            try await finger.lift()
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("npNoteAlign")
+            try await finger.tap {
+                withAnimation(Yoin.spatial) {
+                    noteTime = "00:58"
+                    editorOpen = false
+                }
+            }
+            try await DemoTiming.delay(2_000)
+        }) {
+            ZStack(alignment: .bottom) {
+                DemoNowPlaying(demo: demo, playing: playing)
+
+                VStack(alignment: .leading, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(noteTime)
+                            .yoinRole(Tokens.type.labelMedium, weight: .semibold)
+                            .monospacedDigit()
+                            .foregroundStyle(scheme.onPrimaryContainer)
+                        Text("The guitar drops out right before the chorus")
+                            .yoinRole(Tokens.type.bodyMedium)
+                            .foregroundStyle(scheme.onPrimaryContainer)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(14)
+                    .background(
+                        RoundedRectangle(cornerRadius: 18, style: .continuous)
+                            .fill(scheme.primaryContainer)
+                    )
+                    .contentShape(.rect)
+                    .onLongPressGesture(minimumDuration: 0.4) {
+                        withAnimation(Yoin.spatial) { editorOpen = true }
+                    }
+                    .demoTarget("npNoteCard")
+
+                    if editorOpen {
+                        Button {
+                            withAnimation(Yoin.spatial) {
+                                noteTime = "00:58"
+                                editorOpen = false
+                            }
+                        } label: {
+                            HStack(spacing: 10) {
+                                YoinIcon("edit_note", size: 18)
+                                Text("00:58")
+                                    .yoinRole(Tokens.type.labelLarge, weight: .semibold)
+                                    .monospacedDigit()
+                            }
+                            .foregroundStyle(scheme.onSurface)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 10)
+                            .background(
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(scheme.surfaceContainerHigh)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .demoTarget("npNoteAlign")
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, 18)
+                .padding(.bottom, 22)
+                .frame(maxWidth: .infinity)
+                .background(
+                    RoundedRectangle(cornerRadius: 24, style: .continuous)
+                        .fill(scheme.surfaceContainer)
+                )
+            }
+        }
+    }
+}
+
+// MARK: - Sing mode
+
+/// Sing mode: tap the microphone in lyrics to turn down vocals and slide vocal volume.
+struct SingModeDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var demo = TipDemo.nowPlaying()
+    @State private var singActive = false
+    @State private var vocalPos: Float = SingGainCurve.defaultSlider
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            singActive = false
+            vocalPos = SingGainCurve.defaultSlider
+            try await DemoTiming.delay(800)
+            try await finger.moveTo("singMicBtn")
+            try await finger.tap {
+                withAnimation(Yoin.spatial) {
+                    singActive = true
+                    vocalPos = 0.25
+                }
+            }
+            try await DemoTiming.delay(2_200)
+        }) {
+            ZStack(alignment: .bottomLeading) {
+                LyricLinesView(
+                    lines: demo.lyrics.map(\.text),
+                    active: max(demo.activeLyric, 0),
+                    anchor: 0.36,
+                    primary: scheme.primary,
+                    onSurfaceVariant: scheme.onSurfaceVariant
+                )
+                .padding(.horizontal, 24)
+                .padding(.top, DemoPhoneMetrics.statusBar + 20)
+                .padding(.bottom, 88)
+
+                SingLyricsCapsuleKey(
+                    phase: singActive ? .active : .off,
+                    level: vocalPos,
+                    scheme: scheme,
+                    haptics: false,
+                    onToggle: {
+                        withAnimation(Yoin.spatial) {
+                            singActive.toggle()
+                            if singActive { vocalPos = 0.25 }
+                        }
+                    },
+                    onLevelChange: { vocalPos = $0 },
+                    onExit: {
+                        withAnimation(Yoin.spatial) { singActive = false }
+                    }
+                )
+                .demoTarget("singMicBtn")
+                .padding(.horizontal, 24)
+                .padding(.bottom, 22)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(scheme.surfaceContainerHigh)
+            .onChange(of: playing, initial: true) { _, on in demo.isPlaying = on }
+            .task(id: playing) {
+                guard playing else { return }
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(DemoNowPlaying.tickMs))
+                    demo.advance(by: Double(DemoNowPlaying.tickMs) / 1000)
+                }
+            }
+        }
     }
 }

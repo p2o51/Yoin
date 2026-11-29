@@ -49,4 +49,23 @@ class TipRegistryTest {
             assertTrue(tip in HomeBubbleTip.available(sdk = 26))
         }
     }
+
+    @Test
+    fun should_includeAllNineNovember29Tips_with_currentUpdatedDay() {
+        val added = listOf(
+            HomeBubbleTip.SearchByLink,
+            HomeBubbleTip.OpenInYoin,
+            HomeBubbleTip.AlbumLinks,
+            HomeBubbleTip.ShareCards,
+            HomeBubbleTip.LongPressNote,
+            HomeBubbleTip.AlbumArtistLink,
+            HomeBubbleTip.SingMode,
+            HomeBubbleTip.AlbumAbout,
+            HomeBubbleTip.LibraryKindFilter,
+        )
+        added.forEach { tip ->
+            assertEquals(LocalDate.of(2026, 11, 29), tip.updated)
+            assertTrue(tip in HomeBubbleTip.available(sdk = 26))
+        }
+    }
 }

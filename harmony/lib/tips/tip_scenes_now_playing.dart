@@ -17,7 +17,9 @@ import '../nowplaying/devices/devices_strings.dart';
 import '../nowplaying/devices/devices_view_model.dart';
 import '../nowplaying/lyric_tools.dart';
 import '../nowplaying/lyrics_share.dart';
+import '../nowplaying/share_cards.dart';
 import '../nowplaying/share_content.dart';
+import '../nowplaying/share_sheet.dart' show shareTabLabel;
 import '../nowplaying/lyrics_view.dart';
 import '../nowplaying/note_line.dart';
 import '../nowplaying/now_playing_screen.dart'
@@ -1102,6 +1104,336 @@ class _DemoTabletop extends StatelessWidget {
           ),
         );
       },
+    );
+  }
+}
+
+/// Share as cards: switch between Lyrics, About, and Note tabs and color tones.
+class ShareCardsDemo extends StatefulWidget {
+  const ShareCardsDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<ShareCardsDemo> createState() => _ShareCardsDemoState();
+}
+
+class _ShareCardsDemoState extends State<ShareCardsDemo> with DemoSceneState {
+  ShareTab _tab = ShareTab.lyrics;
+  ShareTone _tone = ShareTone.soft;
+
+  ShareLayout get _layout => switch (_tab) {
+    ShareTab.lyrics => ShareLayout.lyricsPoster,
+    ShareTab.about => ShareLayout.aboutQuote,
+    ShareTab.note => ShareLayout.noteTimeline,
+  };
+
+  Future<void> _script(DemoFinger f) async {
+    put(() {
+      _tab = ShareTab.lyrics;
+      _tone = ShareTone.soft;
+    });
+    await f.wait(700);
+    await f.moveTo('shareTabAbout');
+    await f.tap(
+      () => put(() {
+        _tab = ShareTab.about;
+        _tone = ShareTone.mist;
+      }),
+    );
+    await f.wait(900);
+    await f.moveTo('shareTabNote');
+    await f.tap(
+      () => put(() {
+        _tab = ShareTab.note;
+        _tone = ShareTone.paper;
+      }),
+    );
+    await f.wait(800);
+    await f.moveTo('shareToneVivid');
+    await f.tap(() => put(() => _tone = ShareTone.vivid));
+    await f.wait(1800);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final strings = NowPlayingStrings.of(context);
+    final album = demoAlbums[0];
+    final track = demoTrack(0, album);
+    final content = ShareContent(
+      song: ShareSong(
+        songId: 'tip-song',
+        title: demoTrackTitles[0],
+        artist: album.artist,
+        coverArtUrl: null,
+        albumName: album.name,
+        durationMs: (track.durationSec ?? 214) * 1000,
+      ),
+      lyrics: ShareLyrics(
+        lines: [
+          ShareLyricLine(startMs: 60000, text: demoLyrics.rows[2].text),
+          ShareLyricLine(startMs: 68000, text: demoLyrics.rows[3].text),
+        ],
+      ),
+      about: ShareAbout(
+        credits: [
+          ShareCredit(shareAboutLabels(strings).lyricist, album.artist),
+          ShareCredit(shareAboutLabels(strings).year, '2024', fact: true),
+        ],
+        heading: strings.aboutReview,
+        paragraph: 'Recorded in one late session with tape delay across the final chorus.',
+      ),
+      note: const ShareNote(
+        noteId: 'tip-note',
+        content: 'The guitar drops out right before the chorus.',
+        positionMs: 58000,
+        createdAt: 1784390400000,
+      ),
+    );
+    return DemoPhone(
+      playing: widget.playing,
+      script: _script,
+      screenWidth: TipTokens.tallScreenWidth,
+      child: DemoPlayerScope(
+        track: track,
+        playing: widget.playing,
+        builder: (context, player) => Stack(
+          children: [
+            DemoNowPlaying(track: track, clock: player.clock, playing: widget.playing),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainer,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 6,
+                        children: [
+                          for (final t in ShareTab.values)
+                            DemoTarget(
+                              switch (t) {
+                                ShareTab.lyrics => 'shareTabLyrics',
+                                ShareTab.about => 'shareTabAbout',
+                                ShareTab.note => 'shareTabNote',
+                              },
+                              child: GestureDetector(
+                                onTap: () => put(() {
+                                  _tab = t;
+                                  _tone = switch (t) {
+                                    ShareTab.lyrics => ShareTone.soft,
+                                    ShareTab.about => ShareTone.mist,
+                                    ShareTab.note => ShareTone.paper,
+                                  };
+                                }),
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                                  decoration: ShapeDecoration(
+                                    color: _tab == t ? colors.primaryContainer : colors.surfaceContainerHigh,
+                                    shape: const StadiumBorder(),
+                                  ),
+                                  child: Text(
+                                    shareTabLabel(t, strings),
+                                    style: Theme.of(context).textTheme.labelMedium!.copyWith(
+                                      color: _tab == t ? colors.onPrimaryContainer : colors.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 175,
+                        child: FittedBox(
+                          fit: BoxFit.contain,
+                          alignment: Alignment.topCenter,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(16),
+                            child: ShareImage(
+                              content: content,
+                              layout: _layout,
+                              format: ShareFormat.card,
+                              tone: _tone,
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        spacing: 10,
+                        children: [
+                          for (final opt in [ShareTone.soft, ShareTone.mist, ShareTone.vivid, ShareTone.paper])
+                            DemoTarget(
+                              opt == ShareTone.vivid ? 'shareToneVivid' : 'shareTone_${opt.name}',
+                              child: GestureDetector(
+                                onTap: () => put(() => _tone = opt),
+                                child: Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: shareToneColors(opt, _layout.tab.role, colors).card,
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: _tone == opt ? colors.primary : colors.outlineVariant,
+                                      width: _tone == opt ? 2 : 1,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Long-press a note in Now Playing to edit it or align its timestamp to now.
+class LongPressNoteDemo extends StatefulWidget {
+  const LongPressNoteDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<LongPressNoteDemo> createState() => _LongPressNoteDemoState();
+}
+
+class _LongPressNoteDemoState extends State<LongPressNoteDemo> with DemoSceneState {
+  String _time = '00:42';
+  bool _editorOpen = false;
+
+  Future<void> _script(DemoFinger f) async {
+    put(() {
+      _time = '00:42';
+      _editorOpen = false;
+    });
+    await f.wait(800);
+    await f.moveTo('npNoteCard');
+    await f.hold(() => put(() => _editorOpen = true));
+    await f.lift();
+    await f.wait(900);
+    await f.moveTo('npNoteAlign');
+    await f.tap(
+      () => put(() {
+        _time = '00:58';
+        _editorOpen = false;
+      }),
+    );
+    await f.wait(2000);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final track = demoTrack(0, demoAlbums[0]);
+    return DemoPhone(
+      playing: widget.playing,
+      script: _script,
+      screenWidth: TipTokens.tallScreenWidth,
+      child: DemoPlayerScope(
+        track: track,
+        playing: widget.playing,
+        builder: (context, player) => Stack(
+          children: [
+            DemoNowPlaying(track: track, clock: player.clock, playing: widget.playing),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  color: colors.surfaceContainer,
+                  borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 18, 20, 22),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      DemoTarget(
+                        'npNoteCard',
+                        child: GestureDetector(
+                          onLongPress: () => put(() => _editorOpen = true),
+                          child: Container(
+                            padding: const EdgeInsets.all(14),
+                            decoration: BoxDecoration(
+                              color: colors.primaryContainer,
+                              borderRadius: BorderRadius.circular(18),
+                            ),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _time,
+                                  style: theme.textTheme.labelMedium!.copyWith(color: colors.onPrimaryContainer),
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  'The guitar drops out right before the chorus',
+                                  style: theme.textTheme.bodyMedium!.copyWith(color: colors.onPrimaryContainer),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      if (_editorOpen) ...[
+                        const SizedBox(height: 10),
+                        DemoTarget(
+                          'npNoteAlign',
+                          child: Material(
+                            color: colors.surfaceContainerHigh,
+                            borderRadius: BorderRadius.circular(14),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(14),
+                              onTap: () => put(() {
+                                _time = '00:58';
+                                _editorOpen = false;
+                              }),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                                child: Row(
+                                  spacing: 10,
+                                  children: [
+                                    const Icon(YoinSymbols.editNote, size: 18),
+                                    Text(
+                                      NowPlayingStrings.of(context).noteRealign,
+                                      style: theme.textTheme.labelLarge,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

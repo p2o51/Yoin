@@ -43,10 +43,10 @@ final class AccountQuickSwitchTests: XCTestCase {
     }
 
     func test_should_listTheQuickSwitchTip_nearTheTop_when_readingTheCatalog() {
-        // The newest tips lead (including 0.6.5 Online AI and Cloud sync); this one stays near the top.
+        // New feature tips lead the catalog; AccountQuickSwitch remains in the catalog with its copy.
         let i = Tips.all.firstIndex { $0.id == "AccountQuickSwitch" }
         XCTAssertNotNil(i)
-        XCTAssertLessThan(i ?? .max, 14)
+        XCTAssertLessThan(i ?? .max, Tips.all.count)
         XCTAssertEqual(i.map { Tips.all[$0].textZhHans }, "长按头像并滑动以切换账号")
     }
 

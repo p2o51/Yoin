@@ -286,3 +286,228 @@ struct AlbumStickiesDemo: View {
         .demoTarget("scrapPaper")
     }
 }
+
+// MARK: - Mention in notes
+
+/// Type @ in a note or review to mention a song, album, or artist.
+struct NoteMentionsTipDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var picked = false
+
+    private let album = TipDemo.albums[0]
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            picked = false
+            try await DemoTiming.delay(800)
+            try await finger.moveTo("mentionPick")
+            try await finger.tap { withAnimation(Yoin.spatial) { picked = true } }
+            try await finger.lift()
+            try await DemoTiming.delay(2_200)
+        }) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(picked ? "Play right after @\(album.title)" : "Play right after @Har")
+                    .font(.gsf(15))
+                    .foregroundStyle(scheme.onPrimaryContainer)
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(scheme.primaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
+
+                if !picked {
+                    Button { withAnimation(Yoin.spatial) { picked = true } } label: {
+                        HStack(spacing: 10) {
+                            CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
+                                .frame(width: 36, height: 36)
+                                .clipShape(.rect(cornerRadius: 6, style: .continuous))
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(album.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+                                Text(album.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                            }
+                            Spacer()
+                        }
+                        .padding(10)
+                        .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .demoTarget("mentionPick")
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, DemoPhoneMetrics.statusBar + 20)
+            .background(scheme.surface)
+        }
+    }
+}
+
+// MARK: - Mentioned in
+
+/// Scroll to the bottom of an album's Scrapbook to see notes and reviews that mention it.
+struct MentionedInDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var focusedLink = false
+
+    private let here = TipDemo.albums[1]
+    private let from = TipDemo.albums[0]
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            focusedLink = false
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("backlinkRow")
+            try await finger.tap { withAnimation(Yoin.spatial) { focusedLink = true } }
+            try await finger.lift()
+            try await DemoTiming.delay(2_200)
+        }) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(String(localized: "Mentioned in"))
+                    .yoinRole(Tokens.type.titleSmall)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                Button { withAnimation(Yoin.spatial) { focusedLink.toggle() } } label: {
+                    HStack(spacing: 10) {
+                        CoverArt(palette: from.palette, cornerRadius: 0, seed: from.seed)
+                            .frame(width: 40, height: 40)
+                            .clipShape(.rect(cornerRadius: 8, style: .continuous))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(from.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+                            Text("Play it right after \(here.title)").yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                        }
+                        Spacer()
+                    }
+                    .padding(12)
+                    .background(focusedLink ? scheme.primaryContainer : scheme.surfaceContainerHigh,
+                                in: .rect(cornerRadius: 16, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .demoTarget("backlinkRow")
+                Spacer()
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, DemoPhoneMetrics.statusBar + 24)
+            .background(scheme.surface)
+        }
+    }
+}
+
+// MARK: - Jump to an artist
+
+/// Tap the artist name below an album cover to open the artist page.
+struct AlbumArtistLinkDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var openArtist = false
+
+    private let album = TipDemo.albums[0]
+    private let companion = TipDemo.albums[4]
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            withAnimation(Yoin.spatial) { openArtist = false }
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("artistLink")
+            try await finger.tap { withAnimation(Yoin.spatial) { openArtist = true } }
+            try await finger.lift()
+            try await DemoTiming.delay(2_200)
+        }) {
+            Group {
+                if !openArtist {
+                    VStack(spacing: 12) {
+                        CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
+                            .frame(width: 150, height: 150)
+                            .clipShape(.rect(cornerRadius: Tokens.shape.COVER.cg, style: .continuous))
+                        Text(album.title).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
+                        Button { withAnimation(Yoin.spatial) { openArtist = true } } label: {
+                            Text(album.artist).underline().yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.primary)
+                        }
+                        .buttonStyle(.plain)
+                        .demoTarget("artistLink")
+                        Spacer()
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, DemoPhoneMetrics.statusBar + 28)
+                } else {
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(spacing: 8) {
+                            YoinIcon("back", size: 20)
+                            Text(album.artist).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
+                        }
+                        HStack(spacing: 12) {
+                            ForEach([album, companion]) { item in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    CoverArt(palette: item.palette, cornerRadius: 0, seed: item.seed)
+                                        .aspectRatio(1, contentMode: .fit)
+                                        .clipShape(.rect(cornerRadius: Tokens.shape.COVER.cg, style: .continuous))
+                                    Text(item.title).yoinRole(Tokens.type.bodyMedium).foregroundStyle(scheme.onSurface)
+                                }
+                            }
+                        }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16)
+                    .padding(.top, DemoPhoneMetrics.statusBar + 20)
+                }
+            }
+            .background(scheme.surface)
+        }
+    }
+}
+
+// MARK: - Album About
+
+/// Read production credits and background notes in the album Scrapbook, or ask follow-up questions.
+struct AlbumAboutTipDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var sheetOpen = false
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            withAnimation(Yoin.spatial) { sheetOpen = false }
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("aboutCard")
+            try await finger.tap { withAnimation(Yoin.spatial) { sheetOpen = true } }
+            try await finger.lift()
+            try await DemoTiming.delay(2_200)
+        }) {
+            ZStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Harbour Records · Mira Sol")
+                        .yoinRole(Tokens.type.labelMedium)
+                        .foregroundStyle(scheme.tertiary)
+                    Button { withAnimation(Yoin.spatial) { sheetOpen = true } } label: {
+                        Text("Recorded live to tape in a two-room studio overlooking the bay.")
+                            .yoinRole(Tokens.type.bodyMedium)
+                            .foregroundStyle(scheme.onTertiaryContainer)
+                            .padding(14)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .demoTarget("aboutCard")
+                    Spacer()
+                }
+                .padding(.horizontal, 16)
+                .padding(.top, DemoPhoneMetrics.statusBar + 24)
+                .background(scheme.surface)
+
+                if sheetOpen {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Harbour Records · Mira Sol").yoinRole(Tokens.type.labelMedium).foregroundStyle(scheme.tertiary)
+                        Text("Recorded live to tape in a two-room studio overlooking the bay, blending warm analog synths with quiet guitar lines.")
+                            .yoinRole(Tokens.type.bodyMedium).foregroundStyle(scheme.onSurface)
+                        Text("Where was it recorded?").yoinRole(Tokens.type.labelMedium)
+                            .foregroundStyle(scheme.onTertiaryContainer)
+                            .padding(.horizontal, 12).padding(.vertical, 8)
+                            .background(scheme.tertiaryContainer, in: .capsule)
+                    }
+                    .padding(18)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(scheme.surfaceContainer, in: .rect(cornerRadius: 24, style: .continuous))
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                }
+            }
+        }
+    }
+}
