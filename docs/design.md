@@ -446,7 +446,7 @@ Memory 的核心单位是 album。候选由当前 active profile/provider 下的
 - **投播与外部扬声器**：Android 支持 Google Cast（**注意：Google Cast SDK 会作为播放能力一部分向 Google 发送匿名使用与性能统计**）与局域网 DLNA；iOS/macOS 使用 AirPlay；HarmonyOS 使用系统 `AVCastPickerHelper` 与 DLNA。
 - **空间音频（Spatial Audio）**：Android 通过 `SpatialAudio.kt` 以 `SPATIALIZATION_BEHAVIOR_AUTO` 将多声道交给系统 `Spatializer`（可在 `设置 › 播放音质` 开关并查看实际设备支持状态）；iOS 通过 `SpatialAudioMonitor` 监测输出通路。
 - **跨设备接力（Continue On / Handoff / 应用接续）**：完整协议与 TCP 暂停反控频道规范见 [continue-on.md](continue-on.md)。
-- **桌面与系统微件**：Glance `PlayWidget` / `MemoryWidget`（Android）、WidgetKit + ActivityKit 实时活动（iOS/macOS）、FormKit `PlayCard` / `MemoryCard` 1×2 / 2×2 / 2×4 服务卡片与下载 Live View（HarmonyOS）。
+- **桌面与系统微件**：「继续播放」（原「播放」）与「Memories」两个小组件，2026-11-23 提案、2026-11-29 owner 定稿的规则（去掉眉题、「从「专辑」继续播放」、1×2 / 1×4 只放专辑、Memories 去掉 4×1 / 2×1、2×2 保持现状、4×2 摘录与封面底边对齐）和各平台尺寸对应见 [platforms.md](platforms.md)「Widgets redesign」。Android 用 Glance，iOS 用 WidgetKit（主屏、待机显示、「继续播放」上锁屏，支持着色）+ ActivityKit 实时活动，HarmonyOS 用 FormKit 服务卡片（继续播放 1×2 / 2×2 / 2×4 / 4×4，Memories 2×2 / 2×4 / 4×4）与下载 Live View。
 - **跨源播放实验（2026-10-20）** — 目前仅有 DUMP 权限保护的 debug 原型，没有产品入口、歌单持久化或跨源输出承诺。优先验证 Apple Music → 受控 Subsonic 音源 → Apple Music；每项持有明确的来源账号，不切换浏览账号来交接。旧后端必须由新鲜原生状态确认停止后才能启动下游；不确定或超时即停止调度。MusicKit 的单项结束回调还包含 Stop / Skip，只有归属于本次队列、无主动中断且有真实曲尾进度的最终项终止，才映射 Media3 `STATE_ENDED`；循环播放不走此终态。首次起播与显式恢复位置分别确认。Spotify 先独立验证真实 MediaSession / 前台服务的连接寿命，WakeLock 只作限时对照，不用伪造播放状态保活。
 
 ### 🎤 跟唱（Sing）（2026-11-23，Android 先行；2026-11-24 本机路径改为边播边分离、改用 LiteRT，界面上线）

@@ -8,6 +8,8 @@ struct YoinApp: App {
     init() {
         YoinFont.selfCheck()
         PlayTrace.observeApp()
+        // A widget's play / pause / next may wake Yoin in the background (no window): it reaches the player here.
+        WidgetRequests.playback = { action in await AppModel.shared.performWidget(action) }
     }
 
     var body: some Scene {

@@ -1,7 +1,10 @@
-/// The Play service card (Android widget/PlayWidget.kt, the "Play" family):
-/// pick up recent listening from the home screen. Dart decides what it shows
-/// and fetches the covers; the ArkTS host (yoin/cards) writes them for the
-/// card and refreshes every placed card. Taps come back as [CardAction]s.
+/// The Jump Back In service card (接着听; Android widget/PlayWidget.kt, the
+/// 11-23 redesign): where the listener stopped — Play carries on there — and,
+/// while something plays, that song with pause and next; the larger sizes add
+/// recent listening. Dart decides what it shows and fetches the covers; the
+/// ArkTS host (yoin/cards) writes them for the card and refreshes every placed
+/// card, on play, pause and a song change only (never per tick). Taps and keys
+/// come back as [CardAction]s.
 library;
 
 import 'dart:async';
@@ -10,7 +13,7 @@ import 'dart:ui' as ui;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/painting.dart';
 import 'package:flutter/services.dart';
-import 'package:flutter/widgets.dart' show BuildContext, Navigator;
+import 'package:flutter/widgets.dart' show BuildContext, IconData, Navigator;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
@@ -39,8 +42,79 @@ const playCardLimit = 6;
 /// Cover edge requested for the card (Android loads 112dp at ~3x).
 const playCardCoverPx = 320;
 
-/// The card's play symbol, rendered once per theme (Android WidgetPlayButton: play_filled).
+/// The card's key symbols, rendered once per theme (play_filled, pause_filled, skip_next_filled).
 const playCardGlyphPx = 96;
+
+/// What the card leads with, before its covers are read (see [PlayCardHero]).
+typedef JumpHeroPick = ({
+  String state,
+  String title,
+  String subtitle,
+  String? from,
+  String entity,
+  String id,
+  bool canSkip,
+  CoverRef? cover,
+  CoverRef? albumCover,
+});
+
+/// Continue playing's hero (继续播放; the owner's 11-29 rules, docs/platforms.md
+/// "Widgets"): while a song plays (or is paused after playing this session) that
+/// song with pause / next; otherwise the song the restored queue stopped on,
+/// "From “album / playlist”"; with no queue, the newest of [chosen] from its
+/// start. [albumCover] is the song's album (the 1×2 shows albums only, never a
+/// playlist's cover). Null when there is nothing.
+JumpHeroPick? selectJumpHero(NowPlayingState s, List<ActivityEvent> chosen, {required bool playedThisSession}) {
+  final track = s.index >= 0 && s.index < s.queue.length ? s.queue[s.index] : null;
+  final (entity, id, name, by, cover) = switch (s.context) {
+    AlbumPlaybackContext(:final albumId, :final name, :final artist, :final cover) =>
+      ('album', albumId.toString(), name, artist ?? '', cover),
+    PlaylistPlaybackContext(:final playlistId, :final name, :final owner, :final cover) =>
+      ('playlist', playlistId.toString(), name, owner ?? '', cover),
+    _ => ('', '', '', '', null),
+  };
+  final firstAlbum = chosen.where((e) => e.entityType == ActivityEntityType.album).firstOrNull;
+  if (track != null && (s.playWhenReady || playedThisSession)) {
+    return (
+      state: s.playWhenReady ? 'playing' : 'paused',
+      title: track.title ?? '',
+      subtitle: [track.album, track.artist].whereType<String>().where((x) => x.isNotEmpty).join(' · '),
+      from: null,
+      entity: entity,
+      id: id,
+      canSkip: s.nextIndex >= 0,
+      cover: entity == 'playlist' ? (cover ?? track.coverArt) : (track.coverArt ?? cover),
+      albumCover: track.coverArt ?? (entity == 'album' ? cover : null),
+    );
+  }
+  if (s.queue.isNotEmpty && entity.isNotEmpty) {
+    return (
+      state: 'resume',
+      title: track?.title ?? name,
+      subtitle: track == null ? by : '',
+      from: track == null ? null : name,
+      entity: entity,
+      id: id,
+      canSkip: false,
+      cover: cover ?? track?.coverArt,
+      albumCover: track?.coverArt ?? (entity == 'album' ? cover : null),
+    );
+  }
+  if (chosen.isEmpty) return null;
+  final e = chosen.first;
+  final eCover = CoverRef.fromStorageKey(e.coverArtKey);
+  return (
+    state: 'resume',
+    title: e.title,
+    subtitle: e.subtitle,
+    from: null,
+    entity: e.entityType.name,
+    id: '',
+    canSkip: false,
+    cover: eCover,
+    albumCover: e.entityType == ActivityEntityType.album ? eCover : CoverRef.fromStorageKey(firstAlbum?.coverArtKey),
+  );
+}
 
 /// What the Play card lists: albums and playlists the account played, newest
 /// first, one row per entity (Android WidgetData.playItems: PLAYED and not an
@@ -143,9 +217,13 @@ final class PlayCardPublisher {
   StreamSubscription<List<ActivityEvent>>? _events;
   Timer? _debounce;
   String? _lastSignature;
-  Uint8List? _glyphLight;
-  Uint8List? _glyphDark;
+  Map<String, Uint8List>? _glyphs;
   int _generation = 0;
+
+  /// Play, pause and the song as the card last heard them; something played since Yoin started.
+  NowPlayingState _playback = NowPlayingState.idle;
+  bool _playedThisSession = false;
+  final Map<String, Uint8List?> _coverCache = {};
 
   /// The events last scheduled, and whether a cover was missing from the
   /// last publish: a failed cover asks again when failed artwork does
@@ -167,6 +245,11 @@ final class PlayCardPublisher {
       if (e is! MissingPluginException) debugPrint('cards: listen failed: $e');
     });
     _ref.listen<AsyncValue<ActivityLog?>>(activityLogProvider, (_, next) => _attach(next.value), fireImmediately: true);
+    try {
+      _ref.listen<NowPlayingState>(playbackControllerProvider, (_, next) => _onPlayback(next), fireImmediately: true);
+    } catch (e) {
+      debugPrint('cards: no playback: ${e.runtimeType}');
+    }
     // The Memory card shares the start (and this publisher's tap listener).
     _ref.read(memoryCardPublisherProvider);
   }
@@ -187,11 +270,25 @@ final class PlayCardPublisher {
     _events = log.watchRecent().listen(_schedule);
   }
 
-  void _schedule(List<ActivityEvent> events) {
+  /// Only play / pause, the song and where it plays from reach the card.
+  void _onPlayback(NowPlayingState next) {
+    final before = _playback;
+    _playback = next;
+    if (next.playWhenReady) _playedThisSession = true;
+    final current = next.index >= 0 && next.index < next.queue.length ? next.queue[next.index].id : null;
+    final was = before.index >= 0 && before.index < before.queue.length ? before.queue[before.index].id : null;
+    if (current == was && next.playWhenReady == before.playWhenReady && next.queue.isEmpty == before.queue.isEmpty &&
+        next.nextIndex == before.nextIndex && identical(next.context, before.context)) {
+      return;
+    }
+    _schedule(_lastEvents ?? const [], delay: const Duration(milliseconds: 250));
+  }
+
+  void _schedule(List<ActivityEvent> events, {Duration delay = const Duration(milliseconds: 800)}) {
     _lastEvents = events;
     _debounce?.cancel();
     // A burst of writes (play + visit) settles into one publish.
-    _debounce = Timer(const Duration(milliseconds: 800), () => _publish(events));
+    _debounce = Timer(delay, () => _publish(events));
   }
 
   Future<void> _publish(List<ActivityEvent> events) async {
@@ -203,13 +300,38 @@ final class PlayCardPublisher {
       source = null;
     }
     final chosen = source == null ? const <ActivityEvent>[] : selectPlayEvents(events);
-    final signature = [source?.provider, for (final e in chosen) '${e.entityKey}|${e.title}|${e.subtitle}|${e.coverArtKey}'].join('\n');
+    var hero = source == null ? null : selectJumpHero(_playback, chosen, playedThisSession: _playedThisSession);
+    if (hero != null && hero.id.isEmpty && chosen.isNotEmpty && hero.entity == chosen.first.entityType.name) {
+      hero = (
+        state: hero.state,
+        title: hero.title,
+        subtitle: hero.subtitle,
+        from: hero.from,
+        entity: hero.entity,
+        id: MediaId(source!.provider, chosen.first.entityId).toString(),
+        canSkip: hero.canSkip,
+        cover: hero.cover,
+        albumCover: hero.albumCover,
+      );
+    }
+    final heroKey = hero == null
+        ? null
+        : [hero.state, hero.title, hero.subtitle, hero.from, hero.id, hero.canSkip, hero.cover?.storageKey, hero.albumCover?.storageKey]
+            .join('|');
+    final signature = [
+      source?.provider,
+      ?heroKey,
+      for (final e in chosen) '${e.entityKey}|${e.title}|${e.subtitle}|${e.coverArtKey}',
+    ].join('\n');
     if (signature == _lastSignature) return;
 
     final covers = await Future.wait([for (final e in chosen) _cover(source!, e.coverArtKey)]);
+    final heroCover = hero?.cover == null ? null : await _coverOf(source!, hero!.cover!);
+    final albumCover = hero?.albumCover == null
+        ? null
+        : (hero!.albumCover == hero.cover ? heroCover : await _coverOf(source!, hero.albumCover!));
     if (generation != _generation) return; // a newer change is on its way
-    _glyphLight ??= await renderPlayGlyph(Brightness.light);
-    _glyphDark ??= await renderPlayGlyph(Brightness.dark);
+    _glyphs ??= await renderCardGlyphs();
     final items = [
       for (var i = 0; i < chosen.length; i++)
         PlayCardItem(
@@ -223,8 +345,21 @@ final class PlayCardPublisher {
     _coversMissing = [
       for (var i = 0; i < chosen.length; i++) chosen[i].coverArtKey != null && covers[i] == null,
     ].any((m) => m);
+    final published = hero == null
+        ? null
+        : PlayCardHero(
+            state: hero.state,
+            title: hero.title,
+            subtitle: hero.subtitle,
+            from: hero.from,
+            entity: hero.entity,
+            id: hero.id,
+            canSkip: hero.canSkip,
+            cover: heroCover,
+            albumCover: albumCover,
+          );
     try {
-      await _host.publishPlay(items, glyphLight: _glyphLight!, glyphDark: _glyphDark!);
+      await _host.publishPlay(items, hero: published, glyphs: _glyphs!);
       _lastSignature = signature;
     } on MissingPluginException {
       _lastSignature = signature;
@@ -236,9 +371,21 @@ final class PlayCardPublisher {
   Future<Uint8List?> _cover(MusicSource source, String? key) async {
     final ref = CoverRef.fromStorageKey(key);
     if (ref == null) return null;
+    return _coverOf(source, ref);
+  }
+
+  /// A cover's bytes, kept for the next publish (a pause republishes the same cover).
+  Future<Uint8List?> _coverOf(MusicSource source, CoverRef ref) async {
     final url = source.resolveCoverUrl(ref, size: playCardCoverPx);
     if (url == null) return null;
-    return _coverBytes(url);
+    final cached = _coverCache[url];
+    if (cached != null) return cached;
+    final bytes = await _coverBytes(url);
+    if (bytes != null) {
+      if (_coverCache.length > 24) _coverCache.remove(_coverCache.keys.first);
+      _coverCache[url] = bytes;
+    }
+    return bytes;
   }
 
   Future<void> _onAction(CardAction action) async {
@@ -260,6 +407,24 @@ final class PlayCardPublisher {
         }
       case CardPlay(:final entity, :final id):
         await _play(entity, id);
+      case CardToggle(:final entity, :final id):
+        final now = _nowPlaying();
+        if (now != null && now.index >= 0) {
+          await _ref.read(playbackControllerProvider.notifier).togglePlayPause();
+        } else {
+          await _play(entity, id);
+        }
+      case CardNext():
+        if (_nowPlaying() != null) await _ref.read(playbackControllerProvider.notifier).next();
+    }
+  }
+
+  /// The player's state; null where there is no player (tests without an engine).
+  NowPlayingState? _nowPlaying() {
+    try {
+      return _ref.read(playbackControllerProvider);
+    } catch (_) {
+      return null;
     }
   }
 
@@ -270,6 +435,20 @@ final class PlayCardPublisher {
   /// The play key (the card's `call`, Yoin left behind other apps): starts the
   /// album / playlist and, when it can't (Android WidgetPlayActivity), shows its page.
   Future<void> _play(String entity, String id) async {
+    // Where the listener stopped: the restored queue carries on at its song and second.
+    for (var i = 0; i < 20 && (_nowPlaying()?.index ?? 0) < 0 && (_nowPlaying()?.queue.isNotEmpty ?? false); i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    final now = _nowPlaying();
+    final sameSource = switch (now?.context) {
+      AlbumPlaybackContext(:final albumId) => albumId.toString() == id,
+      PlaylistPlaybackContext(:final playlistId) => playlistId.toString() == id,
+      _ => false,
+    };
+    if (now != null && now.index >= 0 && (sameSource || id.isEmpty)) {
+      if (!now.playWhenReady) await _ref.read(playbackControllerProvider.notifier).play();
+      return;
+    }
     final mediaId = MediaId.tryParse(id);
     if (mediaId == null) return;
     final generation = ++_playGeneration;
@@ -332,11 +511,26 @@ final class PlayCardPublisher {
   }
 }
 
+/// The card's keys as images, for each theme: play / pause in
+/// onTertiaryContainer (the pill, card_pill), next in onSurface (the quiet key).
+Future<Map<String, Uint8List>> renderCardGlyphs() async {
+  final out = <String, Uint8List>{};
+  for (final (theme, b) in [('Light', Brightness.light), ('Dark', Brightness.dark)]) {
+    final scheme = yoinExpressiveScheme(yoinSeed, b);
+    out['play$theme'] = await renderSymbolPng(YoinSymbols.playFilled, scheme.onTertiaryContainer);
+    out['pause$theme'] = await renderSymbolPng(YoinSymbols.pauseFilled, scheme.onTertiaryContainer);
+    out['next$theme'] = await renderSymbolPng(YoinSymbols.skipNextFilled, scheme.onSurface);
+  }
+  return out;
+}
+
 /// The Yoin `play_filled` symbol in [brightness]'s onPrimary, as PNG bytes
 /// (the card can't load Yoin's symbol font, so it gets the glyph as an image).
-Future<Uint8List> renderPlayGlyph(Brightness brightness, {int px = playCardGlyphPx}) async {
-  const icon = YoinSymbols.playFilled;
-  final color = yoinExpressiveScheme(yoinSeed, brightness).onPrimary;
+Future<Uint8List> renderPlayGlyph(Brightness brightness, {int px = playCardGlyphPx}) =>
+    renderSymbolPng(YoinSymbols.playFilled, yoinExpressiveScheme(yoinSeed, brightness).onPrimary, px: px);
+
+/// One Yoin Symbol in [color], as PNG bytes.
+Future<Uint8List> renderSymbolPng(IconData icon, Color color, {int px = playCardGlyphPx}) async {
   final recorder = ui.PictureRecorder();
   final canvas = Canvas(recorder);
   final painter = TextPainter(

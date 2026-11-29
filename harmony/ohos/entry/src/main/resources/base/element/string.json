@@ -14,11 +14,11 @@
     },
     {
       "name": "card_play_label",
-      "value": "Play"
+      "value": "Continue playing"
     },
     {
       "name": "card_play_description",
-      "value": "Recent listening"
+      "value": "Pick up where you left off; pause or skip while it plays"
     },
     {
       "name": "card_play_empty",
@@ -26,11 +26,11 @@
     },
     {
       "name": "card_memory_label",
-      "value": "Memory"
+      "value": "Memories"
     },
     {
       "name": "card_memory_description",
-      "value": "Your album memories"
+      "value": "One album memory a day; tap to show another"
     },
     {
       "name": "card_memory_empty",
@@ -39,6 +39,30 @@
     {
       "name": "permission_vibrate_reason",
       "value": "Used for touch feedback when tapping, dragging and rating"
+    },
+    {
+      "name": "card_play_from",
+      "value": "From “%s”"
+    },
+    {
+      "name": "card_play_recent",
+      "value": "Recently played"
+    },
+    {
+      "name": "card_play_word",
+      "value": "PLAY"
+    },
+    {
+      "name": "card_pause_word",
+      "value": "PAUSE"
+    },
+    {
+      "name": "card_memory_heard",
+      "value": "Heard %s"
+    },
+    {
+      "name": "card_memory_unrated",
+      "value": "Unrated"
     }
   ]
 }

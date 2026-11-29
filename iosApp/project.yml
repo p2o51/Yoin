@@ -208,7 +208,8 @@ targets:
             else FLAVOR=debug; TASK=assembleYoinSharedDebugXCFramework; fi
             cd "$SRCROOT/.." && ./gradlew --quiet ":shared:$TASK" > "$SRCROOT/build/yoin-shared-gradle.log" 2>&1
             ln -sfn "$FLAVOR" "$SRCROOT/../shared/build/XCFrameworks/current"
-  # Home screen widgets (Play, Memory): they only read the app's snapshot in the App Group.
+  # Widgets (Continue playing, Memories; Home Screen, StandBy, Lock Screen): they read the app's snapshot in the
+  # App Group; their play / pause / next keys run in the app (AudioPlaybackIntent, Widgets/WidgetIntents.swift).
   YoinWidgets:
     type: app-extension
     platform: iOS
@@ -280,6 +281,10 @@ targets:
     platform: iOS
     sources:
       - path: YoinTests
+      # The widgets' views, rendered into PNG sheets by WidgetRenderTests (WIDGET_RENDER_HARNESS below).
+      - path: YoinWidgets/YoinWidgets.swift
+      - path: YoinWidgets/ContinuePlayingWidgetView.swift
+      - path: YoinWidgets/MemoriesWidgetView.swift
     dependencies:
       - target: Yoin
       # Headers only: the app already links YoinShared statically.
@@ -290,6 +295,7 @@ targets:
       base:
         GENERATE_INFOPLIST_FILE: YES
         PRODUCT_BUNDLE_IDENTIFIER: com.gpo.yoin.tests
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: $(inherited) WIDGET_RENDER_HARNESS
   # The Home avatar's tap and hold (needs the demo Subsonic servers on :5021 and :5022): its own scheme,
   # not part of the Yoin scheme's unit tests.
   YoinUITests:

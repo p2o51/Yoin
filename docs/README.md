@@ -111,7 +111,7 @@ Apple and KMP specs under `iosApp/docs/`:
 
 All UI icons come from the sibling repository **`../yoin-symbols`** (`p2o51/yoin-symbols`):
 - Android compiles them directly via Gradle `includeBuild("../yoin-symbols")` as `com.gpo.yoin.symbols.YoinSymbols.*`.
-- Apple consumes generated SF Symbolsets (`iosApp/YoinWidgets/WidgetSymbols.xcassets/` and app symbol assets — see `iosApp/docs/symbols-ios.md`).
+- Apple consumes generated SF Symbolsets (app symbol assets — see `iosApp/docs/symbols-ios.md`; the widgets use SF Symbols, the owner-approved native style of 2026-11-23).
 - Never draw custom SVG/Vector paths for standard UI icons inside Yoin; add missing icons in `yoin-symbols` first.
 
 ---

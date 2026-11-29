@@ -16742,6 +16742,136 @@
           }
         }
       }
+    },
+    "Pick up where you left off; pause or skip while it plays.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从上次停下的地方继续播放；正在播放时可以暂停、切歌。"
+          }
+        }
+      }
+    },
+    "One of your album memories each day; tap Shuffle for another.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每天一张你的专辑回忆，点一下换一张。"
+          }
+        }
+      }
+    },
+    "From “%@”": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从「%@」继续播放"
+          }
+        }
+      }
+    },
+    "Next track": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下一首"
+          }
+        }
+      }
+    },
+    "Show Another": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换一张"
+          }
+        }
+      }
+    },
+    "Heard %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@听过"
+          }
+        }
+      }
+    },
+    "Not rated yet": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没评分"
+          }
+        }
+      }
+    },
+    "Score %@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "评分 %@"
+          }
+        }
+      }
+    },
+    "Late Night Mix": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "夜里慢慢听"
+          }
+        }
+      }
+    },
+    "Night walks in the rain": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "雨夜散步"
+          }
+        }
+      }
+    },
+    "The second side is the one I keep coming back to.": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "我总是回到第二面。"
+          }
+        }
+      }
+    },
+    "Late trains home": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回家的末班车"
+          }
+        }
+      }
+    },
+    "Continue playing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续播放"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -35,6 +35,18 @@
     {
       "name": "card_placeholder",
       "value": "#FF2A213D"
+    },
+    {
+      "name": "card_pill",
+      "value": "#FFCBFA94"
+    },
+    {
+      "name": "card_on_pill",
+      "value": "#FF3C610B"
+    },
+    {
+      "name": "card_key",
+      "value": "#FF2A213D"
     }
   ]
 }

@@ -71,11 +71,7 @@ final class _Host implements CardsHost {
   Future<void> publishMemory(List<MemoryCardItem> items) async {}
 
   @override
-  Future<void> publishPlay(
-    List<PlayCardItem> items, {
-    required Uint8List glyphLight,
-    required Uint8List glyphDark,
-  }) async {}
+  Future<void> publishPlay(List<PlayCardItem> items, {PlayCardHero? hero, required Map<String, Uint8List> glyphs}) async {}
 }
 
 /// The Play card's publisher with no account, listening to [host].
