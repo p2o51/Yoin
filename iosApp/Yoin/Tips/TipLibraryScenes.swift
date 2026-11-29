@@ -584,19 +584,26 @@ struct SearchByLinkDemo: View {
     var scheme: CoverScheme
     @State private var rewritten = false
     @State private var progress: CGFloat = 0
+    @State private var rewriteTask: Task<Void, Never>?
 
     private let url = "https://open.spotify.com/track/4uLU6hMC"
     private let album = TipDemo.albums[0]
 
     private func triggerRewrite() {
+        rewriteTask?.cancel()
         rewritten = true
         progress = 0
-        withAnimation(Yoin.effects) { progress = 1 }
+        rewriteTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            withAnimation(Yoin.effects) { progress = 1 }
+        }
     }
 
     var body: some View {
         let keyword = "\(album.title) \(album.artist)"
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            rewriteTask?.cancel()
             rewritten = false
             progress = 0
             try await DemoTiming.delay(800)

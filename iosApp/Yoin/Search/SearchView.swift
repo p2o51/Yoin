@@ -113,6 +113,8 @@ struct SearchView: View {
     @State private var rewriteProgress: CGFloat = 1
     @State private var rewriteSerial = 0
     @State private var linkResolveTask: Task<Void, Never>?
+    @State private var resolvingQuery: String?
+    @State private var immediateSearchQuery: String?
     @State private var rewriteAnimTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The open staging: false on the first frame, then true on the effects
@@ -234,27 +236,43 @@ struct SearchView: View {
         // Source search once typing pauses (300 ms); a scope change asks again. The ledger is local: its hits
         // land first (Android observeSearch), every account's whatever the scope.
         .task(id: "\(model.store.generation)|\(scope)|\(query)") {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
-            if let active = activeRewrite, query != active.from && query != active.to {
+            let currentQuery = query
+            let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let rq = resolvingQuery, rq != currentQuery {
+                linkResolveTask?.cancel()
+                resolvingQuery = nil
+            }
+            if let active = activeRewrite, currentQuery != active.from && currentQuery != active.to {
                 rewriteAnimTask?.cancel()
                 activeRewrite = nil
                 rewriteProgress = 1
             }
+            let skipDebounce = immediateSearchQuery == currentQuery
+            if skipDebounce { immediateSearchQuery = nil }
             if trimmed.isEmpty {
+                immediateSearchQuery = nil
                 linkResolveTask?.cancel()
+                resolvingQuery = nil
                 memories.clear()
                 if model.store.isReal { await model.store.runSearch("", scope: scope.store) }
                 return
             }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
+            if !skipDebounce {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+            }
             if OpenInLink.parse(trimmed) != nil {
-                await resolveMusicLink(query, allowEmbedded: false)
+                if resolvingQuery == currentQuery, let inFlight = linkResolveTask {
+                    await inFlight.value
+                } else {
+                    let task = startLinkResolve(currentQuery, allowEmbedded: false)
+                    await task?.value
+                }
                 return
             }
             memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
             guard model.store.isReal else { return }
-            await model.store.runSearch(query, scope: scope.store)
+            await model.store.runSearch(currentQuery, scope: scope.store)
         }
     }
 
@@ -413,9 +431,7 @@ struct SearchView: View {
                             .submitLabel(.search)
                             .opacity(activeRewrite == nil ? 1 : 0)
                             .onSubmit {
-                                let submitted = query
-                                linkResolveTask?.cancel()
-                                linkResolveTask = Task { await resolveMusicLink(submitted, allowEmbedded: true) }
+                                _ = startLinkResolve(query, allowEmbedded: true)
                             }
                         if let active = activeRewrite {
                             SearchLinkRewriteText(fromQuery: active.from, toQuery: active.to, progress: rewriteProgress, scheme: scheme)
@@ -932,6 +948,27 @@ struct SearchView: View {
         }
     }
 
+    @discardableResult
+    private func startLinkResolve(_ submitted: String, allowEmbedded: Bool) -> Task<Void, Never>? {
+        let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard OpenInLink.parse(trimmed) != nil || (allowEmbedded && OpenInLink.findFirst(submitted) != nil) else {
+            return nil
+        }
+        if resolvingQuery == submitted, let inFlight = linkResolveTask {
+            return inFlight
+        }
+        linkResolveTask?.cancel()
+        resolvingQuery = submitted
+        let task = Task { @MainActor in
+            await resolveMusicLink(submitted, allowEmbedded: allowEmbedded)
+            if resolvingQuery == submitted {
+                resolvingQuery = nil
+            }
+        }
+        linkResolveTask = task
+        return task
+    }
+
     private func resolveMusicLink(_ submitted: String, allowEmbedded: Bool) async {
         let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let parsed = OpenInLink.parse(trimmed) ?? (allowEmbedded ? OpenInLink.findFirst(submitted) : nil) else {
@@ -953,6 +990,7 @@ struct SearchView: View {
 
     private func playLinkRewrite(from: String, to: String) {
         rewriteAnimTask?.cancel()
+        immediateSearchQuery = to
         query = to
         guard !reduceMotion, from != to else {
             activeRewrite = nil
@@ -963,10 +1001,12 @@ struct SearchView: View {
         let id = rewriteSerial
         activeRewrite = (id: id, from: from, to: to)
         rewriteProgress = 0
-        withAnimation(Yoin.effects) {
-            rewriteProgress = 1
-        }
         rewriteAnimTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled, activeRewrite?.id == id else { return }
+            withAnimation(Yoin.effects) {
+                rewriteProgress = 1
+            }
             try? await Task.sleep(for: .milliseconds(Int(520 / LaunchConfig.animationSpeed)))
             guard !Task.isCancelled, activeRewrite?.id == id else { return }
             activeRewrite = nil

@@ -73,7 +73,7 @@ enum Tips {
             title: "Open in Yoin",
             text: "Share a link from another music app or copy it to open or search it in Yoin",
             titleZhHans: "在 Yoin 中打开",
-            textZhHans: "从其他音乐应用分享链接，或复制链接回 Yoin，可直接打开或切账号搜索"),
+            textZhHans: "从其他音乐应用分享链接，或复制链接回 Yoin，可直接打开或搜索"),
         Tip(id: "ShareCards", icon: "share", updated: "2026-11-29",
             title: "Share as cards",
             text: "Share lyrics, About, or notes with multiple layouts and color themes",
