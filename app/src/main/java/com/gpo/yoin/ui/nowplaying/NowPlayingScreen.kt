@@ -187,6 +187,7 @@ import com.gpo.yoin.ui.component.CastButton
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FavoriteGlyphIcon
+import com.gpo.yoin.ui.component.RatingClearTarget
 import com.gpo.yoin.ui.component.LyricsDisplay
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
@@ -280,6 +281,9 @@ fun NowPlayingScreen(
     onLyricsMessage: (String) -> Unit = {},
     // Once per press on the rating bar, with the value it lifts at (NowPlayingRatingBar).
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -634,6 +638,7 @@ fun NowPlayingScreen(
                     onApplyLyrics = glowApplyLyrics,
                     onLyricsMessage = onLyricsMessage,
                     onRatingChange = onRatingChange,
+                    onRatingClear = onRatingClear,
                     onToggleFavorite = onToggleFavorite,
                     onAddCurrentToLibrary = onAddCurrentToLibrary,
                     onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -995,6 +1000,9 @@ private fun PlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -1124,6 +1132,7 @@ private fun PlayingContent(
             onApplyLyrics = onApplyLyrics,
             onLyricsMessage = onLyricsMessage,
             onRatingChange = onRatingChange,
+            onRatingClear = onRatingClear,
             onToggleFavorite = onToggleFavorite,
             onAddCurrentToLibrary = onAddCurrentToLibrary,
             onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -1189,6 +1198,7 @@ private fun PlayingContent(
             onApplyLyrics = onApplyLyrics,
             onLyricsMessage = onLyricsMessage,
             onRatingChange = onRatingChange,
+            onRatingClear = onRatingClear,
             onToggleFavorite = onToggleFavorite,
             onAddCurrentToLibrary = onAddCurrentToLibrary,
             onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -1285,6 +1295,9 @@ private fun CompactPlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -1970,6 +1983,8 @@ private fun CompactPlayingContent(
                                         stageMode == NowPlayingStageMode.Expanded
                                     val showPortraitSingInRating = portraitSing?.isActive == true && !portraitLyricsSingVisible
                                     val showPortraitSingInFavorite = portraitSing?.isEnabled == true && !portraitLyricsSingVisible
+                                    // Hold the bar: the heart turns into the clear button (RatingClearSlot).
+                                    val ratingClear = remember(state.songId) { RatingClearTarget() }
                                     SingAwareRatingBarSlot(
                                         showSing = showPortraitSingInRating,
                                         sing = portraitSing,
@@ -1981,12 +1996,15 @@ private fun CompactPlayingContent(
                                             songId = state.songId,
                                             rating = state.rating,
                                             onRatingCommit = onRatingChange,
+                                            clear = ratingClear,
+                                            onRatingClear = onRatingClear,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
 
                                     Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
 
+                                    RatingClearSlot(target = ratingClear, starred = state.isStarred) {
                                     SingAwareFavoriteSlot(
                                         showSing = showPortraitSingInFavorite,
                                         sing = portraitSing,
@@ -2016,6 +2034,7 @@ private fun CompactPlayingContent(
                                                 )
                                             }
                                         }
+                                    }
                                     }
 
                                     // Room for the heart's tap-bounce (scales to
@@ -2610,6 +2629,9 @@ private fun TwoColumnPlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -2809,6 +2831,8 @@ private fun TwoColumnPlayingContent(
     // The standard rating column: the bar, the heart under it; it retreats in focus.
     val ratingColumn: @Composable (Modifier) -> Unit = { columnModifier ->
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = columnModifier) {
+            // Hold the bar: the heart turns into the clear button (RatingClearSlot).
+            val ratingClear = remember(state.songId) { RatingClearTarget() }
             SingAwareRatingBarSlot(
                 showSing = singInRating,
                 sing = sing,
@@ -2820,17 +2844,21 @@ private fun TwoColumnPlayingContent(
                     songId = state.songId,
                     rating = state.rating,
                     onRatingCommit = onRatingChange,
+                    clear = ratingClear,
+                    onRatingClear = onRatingClear,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            SingAwareFavoriteSlot(showSing = singInFavorite, sing = sing, isStarred = state.isStarred) {
-                TwoColumnFavoriteButtons(
-                    state = state,
-                    onToggleFavorite = onToggleFavorite,
-                    onAddCurrentToPlaylist = onAddCurrentToPlaylist,
-                    onAddCurrentToLibrary = onAddCurrentToLibrary,
-                )
+            Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
+            RatingClearSlot(target = ratingClear, starred = state.isStarred) {
+                SingAwareFavoriteSlot(showSing = singInFavorite, sing = sing, isStarred = state.isStarred) {
+                    TwoColumnFavoriteButtons(
+                        state = state,
+                        onToggleFavorite = onToggleFavorite,
+                        onAddCurrentToPlaylist = onAddCurrentToPlaylist,
+                        onAddCurrentToLibrary = onAddCurrentToLibrary,
+                    )
+                }
             }
             // Room for the heart's tap-bounce (scales to 1.25×).
             Spacer(modifier = Modifier.height(6.dp))

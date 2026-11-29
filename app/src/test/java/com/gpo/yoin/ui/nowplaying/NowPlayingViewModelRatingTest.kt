@@ -18,6 +18,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
@@ -96,6 +97,52 @@ class NowPlayingViewModelRatingTest {
         viewModel.setRating(song.id.toString(), 7.7f)
 
         verify(exactly = 0) { repository.setRating(any(), any()) }
+    }
+
+    @Test
+    fun should_clearTheRatingAndOfferUndo_when_theBarIsDroppedOnTheClearButton() = runTest {
+        val viewModel = viewModel()
+        val notices = mutableListOf<RatingCleared>()
+        val collecting = backgroundScope.launch { viewModel.ratingCleared.collect { notices += it } }
+        runCurrent()
+
+        viewModel.clearRating(song.id.toString(), was = 7.5f)
+        runCurrent()
+
+        // Not rated, not 0.0: the repository's clear, never setRating(0).
+        verify(exactly = 1) { repository.clearRating(song.id) }
+        verify(exactly = 0) { repository.setRating(any(), any()) }
+        assertEquals(listOf(RatingCleared(song.id, 7.5f)), notices)
+
+        viewModel.undoRatingClear(notices.single())
+        verify(exactly = 1) { repository.setRating(song.id, 7.5f) }
+        collecting.cancel()
+    }
+
+    @Test
+    fun should_clearWithoutUndo_when_nothingWasStoredYet() = runTest {
+        val viewModel = viewModel()
+        val notices = mutableListOf<RatingCleared>()
+        val collecting = backgroundScope.launch { viewModel.ratingCleared.collect { notices += it } }
+        runCurrent()
+
+        // A first score the same press committed may still be on its way: clear it anyway.
+        viewModel.clearRating(song.id.toString(), was = null)
+        runCurrent()
+
+        verify(exactly = 1) { repository.clearRating(song.id) }
+        assertEquals(emptyList<RatingCleared>(), notices)
+        collecting.cancel()
+    }
+
+    @Test
+    fun should_dropTheClear_when_playbackAdvancedToAnotherSong() = runTest {
+        val viewModel = viewModel()
+        playbackState.value = playing(track("tr-1117"))
+
+        viewModel.clearRating(song.id.toString(), was = 4f)
+
+        verify(exactly = 0) { repository.clearRating(any()) }
     }
 
     private fun TestScope.viewModel(): NowPlayingViewModel {

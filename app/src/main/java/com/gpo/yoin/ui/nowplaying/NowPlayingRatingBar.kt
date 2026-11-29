@@ -15,6 +15,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
+import com.gpo.yoin.ui.component.RatingClearTarget
 import com.gpo.yoin.ui.component.RatingSlider
 
 /**
@@ -28,10 +29,14 @@ import com.gpo.yoin.ui.component.RatingSlider
  * up, so the fill never flicks back to the old value in between.
  *
  * A song that was never rated (null [rating]) shows an empty bar with no
- * number; the first tap or drag gives it a score. There is no clear here:
- * only the album scrapbook takes a score back to "not rated".
+ * number; the first tap or drag gives it a score, and dragging to the bottom
+ * gives 0.0 — a score. "Not rated" comes back only through [clear]: while the
+ * bar is held the heart under it turns into a clear button, and a finger
+ * lifted on it calls [onRatingClear] (with the stored score it had) instead of writing a value (owner
+ * 2026-11-28). The bar then shows empty until the stored rating agrees.
  *
  * @param songId the playing song: a new one cancels the old press and drops its draft.
+ * @param clear the clear button's drop zone ([RatingClearSlot] under the bar); null: no clear.
  */
 @Composable
 internal fun NowPlayingRatingBar(
@@ -39,9 +44,15 @@ internal fun NowPlayingRatingBar(
     rating: Float?,
     onRatingCommit: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    orientation: Orientation = Orientation.Vertical
+    orientation: Orientation = Orientation.Vertical,
+    clear: RatingClearTarget? = null,
+    onRatingClear: (was: Float?) -> Unit = {},
 ) {
     var draft by remember(songId) { mutableStateOf<Float?>(null) }
+    // Cleared here and the stored rating hasn't caught up yet: the bar shows empty meanwhile.
+    var clearedDraft by remember(songId) { mutableStateOf(false) }
+    val latestOnRatingClear by rememberUpdatedState(onRatingClear)
+    val latestRating by rememberUpdatedState(rating)
     var held by remember(songId) { mutableStateOf(false) }
     val latestOnRatingCommit by rememberUpdatedState(onRatingCommit)
     // Action lights (ActionGlow.kt): a column up the bar while held, a band
@@ -59,16 +70,43 @@ internal fun NowPlayingRatingBar(
     // The stored rating moved — the commit landed, or a write from elsewhere:
     // it is what the bar shows again, unless a finger is on it.
     LaunchedEffect(songId, rating) {
-        if (!held) draft = null
+        if (!held) {
+            draft = null
+            clearedDraft = false
+        }
     }
     RatingSlider(
-        rating = draft ?: rating,
+        rating = when {
+            draft != null -> draft
+            clearedDraft -> null
+            else -> rating
+        },
         onRatingChange = { value ->
             draft = value
+            clearedDraft = false
             if (held && glowSignal != null && !glowBounds.rootBounds.isEmpty) glowSignal.glowHold = holdAt(value)
         },
         orientation = orientation,
         gestureKey = songId,
+        clearTarget = clear,
+        onClear = if (clear != null) {
+            {
+                // Lifted on the clear button (or TalkBack's "Clear rating"): the light drains, nothing is committed.
+                draft = null
+                clearedDraft = true
+                glowSignal?.glowHold = null
+                if (glowSignal != null && !glowBounds.rootBounds.isEmpty) {
+                    glowSignal.glow(
+                        ActionGlowKind.RatingClear,
+                        Rect(ratingPoint(glowBounds.rootBounds, 0f, vertical, rtl), 1f),
+                        value = 0f,
+                    )
+                }
+                latestOnRatingClear(latestRating)
+            }
+        } else {
+            null
+        },
         onInteractionChange = { active ->
             held = active
             if (active) {
@@ -85,7 +123,7 @@ internal fun NowPlayingRatingBar(
                 }
             }
         },
-        modifier = modifier.trackGlowBounds(glowBounds)
+        modifier = modifier.trackGlowBounds(glowBounds),
     )
     // A new song cancels the press without a lift (RatingSlider's gestureKey):
     // drop its light too, or the background would never come to rest.
