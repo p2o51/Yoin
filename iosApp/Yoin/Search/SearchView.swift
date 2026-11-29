@@ -244,13 +244,11 @@ struct SearchView: View {
             }
             try? await Task.sleep(for: .milliseconds(300))
             guard !Task.isCancelled else { return }
-            if OpenInLink.parse(trimmed) != nil {
-                if let inFlight = linkResolveTask, resolvingLinkQuery == currentQuery {
-                    if await inFlight.value { return }
-                } else {
-                    let task = startDirectLinkResolve(currentQuery, allowEmbedded: false)
-                    if let handled = await task?.value, handled { return }
-                }
+            if let inFlight = linkResolveTask, resolvingLinkQuery == currentQuery {
+                if await inFlight.value { return }
+            } else if OpenInLink.parse(trimmed) != nil {
+                let task = startDirectLinkResolve(currentQuery, allowEmbedded: false)
+                if let handled = await task?.value, handled { return }
             }
             memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
             guard model.store.isReal else { return }

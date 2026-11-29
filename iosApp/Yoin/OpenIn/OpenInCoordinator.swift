@@ -137,9 +137,10 @@ final class OpenInCoordinator {
         let ordered = profiles.filter { $0.id == currentProfileId } + profiles.filter { $0.id != currentProfileId }
         return ordered.map { profile in
             let routed = OpenInRouting.routeToProfile(link, profile: profile)
+            let name = profile.title.trimmingCharacters(in: .whitespacesAndNewlines)
             return OpenInAccountChoice(
                 profileId: profile.id,
-                displayName: profile.title,
+                displayName: name.isEmpty ? profile.service.name : name,
                 service: profile.service,
                 isCurrent: profile.id == currentProfileId,
                 directOpen: routed.isHit

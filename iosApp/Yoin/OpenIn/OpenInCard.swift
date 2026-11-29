@@ -122,8 +122,10 @@ struct OpenInCard: View {
                             YoinIcon(currentChoice.service.glyph, size: 15)
                                 .foregroundStyle(app.onSurfaceVariant)
                                 .accessibilityHidden(true)
+                            let accountName = currentChoice.displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                            let label = accountName.isEmpty ? currentChoice.service.name : accountName
                             let hint = hit ? String(localized: "Open") : String(localized: "Search")
-                            Text("\(currentChoice.displayName) · \(hint)")
+                            Text("\(label) · \(hint)")
                                 .yoinRole(Tokens.type.labelMedium)
                                 .foregroundStyle(app.onSurfaceVariant)
                                 .lineLimit(1)
@@ -232,15 +234,15 @@ struct OpenInCard: View {
 
     private var splitAcceptButton: some View {
         let primaryShape = UnevenRoundedRectangle(
-            cornerRadii: RectangleCornerRadii(topLeading: 18, bottomLeading: 18, bottomTrailing: 6, topTrailing: 6),
+            cornerRadii: RectangleCornerRadii(topLeading: 20, bottomLeading: 20, bottomTrailing: 6, topTrailing: 6),
             style: .continuous
         )
         let trailingShape = UnevenRoundedRectangle(
             cornerRadii: RectangleCornerRadii(
-                topLeading: menuOpen ? 18 : 6,
-                bottomLeading: menuOpen ? 18 : 6,
-                bottomTrailing: 18,
-                topTrailing: 18
+                topLeading: menuOpen ? 20 : 6,
+                bottomLeading: menuOpen ? 20 : 6,
+                bottomTrailing: 20,
+                topTrailing: 20
             ),
             style: .continuous
         )
@@ -249,21 +251,23 @@ struct OpenInCard: View {
                 Text(hit ? String(localized: "Open") : String(localized: "Search"))
                     .yoinRole(Tokens.type.labelLarge, weight: .semibold)
                     .foregroundStyle(app.onPrimary)
-                    .padding(.horizontal, 14)
-                    .frame(height: 36)
+                    .padding(.horizontal, 16)
+                    .frame(height: 40)
                     .background(app.primary, in: primaryShape)
-                    .contentShape(primaryShape)
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain).pointerHighlight()
             .accessibilityLabel(hit ? Text(String(localized: "Open")) : Text(String(localized: "Search on \(currentService)")))
 
             Button { menuOpen.toggle() } label: {
-                YoinIcon("chevron_down", size: 16)
+                YoinIcon("chevron_down", size: 18)
                     .rotationEffect(.degrees(menuOpen ? 180 : 0))
                     .foregroundStyle(app.onPrimary)
-                    .frame(width: 34, height: 36)
+                    .frame(width: 40, height: 40)
                     .background(app.primary, in: trailingShape)
-                    .contentShape(trailingShape)
+                    .frame(minWidth: 44, minHeight: 44)
+                    .contentShape(.rect)
             }
             .buttonStyle(.plain).pointerHighlight()
             .accessibilityLabel(String(localized: "More account options"))
