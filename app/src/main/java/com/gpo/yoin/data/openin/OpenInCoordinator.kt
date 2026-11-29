@@ -4,6 +4,7 @@ import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -37,6 +38,7 @@ data class OpenInPrompt(
     val metadata: MusicLinkMetadata? = null,
     val resolved: Boolean = !link.needsRedirectResolution,
     val accounts: List<OpenInAccountChoice> = emptyList(),
+    val fromShare: Boolean = false,
 ) {
     /** Listen for a song, Open for anything else (and for a short link whose target isn't known yet). */
     val listens: Boolean get() = link.kind == YoinMusicLinkKind.Track
@@ -85,7 +87,9 @@ class OpenInCoordinator(
      * Show the prompt for [link] (read off the clipboard). False when there is no account to open or search
      * it in (before the first one is added): nothing is shown, and the caller doesn't count it as offered.
      */
-    suspend fun offerClipboard(link: YoinMusicLink): Boolean {
+    suspend fun offerClipboard(link: YoinMusicLink): Boolean = showPrompt(link, fromShare = false)
+
+    private suspend fun showPrompt(link: YoinMusicLink, fromShare: Boolean): Boolean {
         val accounts = profiles()
         val activeId = activeProfileId()
         val target = OpenInRouting.route(link, accounts, activeId) ?: return false
@@ -94,6 +98,7 @@ class OpenInCoordinator(
             link = link,
             target = target,
             accounts = buildAccountChoices(link, accounts, target.profileId),
+            fromShare = fromShare,
         )
         _prompt.value = prompt
         promptJob?.cancel()
@@ -105,7 +110,13 @@ class OpenInCoordinator(
     private suspend fun fill(prompt: OpenInPrompt, initialProfiles: List<Profile>) {
         val resolved = lookup.resolve(prompt.link)
         val effectiveLink = resolved ?: prompt.link
-        val activeProfiles = runCatching { profiles() }.getOrDefault(initialProfiles)
+        val activeProfiles = try {
+            profiles()
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            initialProfiles
+        }
         updatePrompt(prompt.serial) { current ->
             val updatedTarget = OpenInRouting.route(effectiveLink, activeProfiles, current.target.profileId)
                 ?: current.target
@@ -145,15 +156,19 @@ class OpenInCoordinator(
         _prompt.update { current -> if (current?.serial == serial) change(current) else current }
     }
 
-    /** The prompt's primary Play button: execute on the prompt's default account. The card goes either way. */
+    /** The prompt's primary action button: execute on the prompt's default account. The card goes either way. */
     fun accept() {
         val prompt = _prompt.value ?: return
-        acceptProfile(prompt.target.profileId)
+        executePrompt(prompt, expectedProfileId = null)
     }
 
-    /** Execute the prompt against one explicit [profileId] (from the Play split button menu). */
+    /** Execute the prompt against one explicit [profileId] (from the split button menu). */
     fun acceptProfile(profileId: String) {
         val prompt = _prompt.value ?: return
+        executePrompt(prompt, expectedProfileId = profileId)
+    }
+
+    private fun executePrompt(prompt: OpenInPrompt, expectedProfileId: String?) {
         _prompt.value = null
         val pending = promptJob
         scope.launch {
@@ -161,10 +176,14 @@ class OpenInCoordinator(
             pending?.cancel()
             link ?: return@launch
             val available = profiles()
-            val chosen = available.firstOrNull { it.id == profileId }
-            val target = chosen?.let { OpenInRouting.routeToProfile(link, it) }
-                ?: OpenInRouting.route(link, available, activeProfileId())
-                ?: return@launch
+            val target = if (expectedProfileId != null) {
+                val chosen = available.firstOrNull { it.id == expectedProfileId } ?: return@launch
+                OpenInRouting.routeToProfile(link, chosen)
+            } else {
+                OpenInRouting.route(link, available, prompt.target.profileId)
+                    ?: OpenInRouting.route(link, available, activeProfileId())
+                    ?: return@launch
+            }
             requestChannel.send(
                 when (target) {
                     is OpenInTarget.Hit -> OpenInRequest.OpenHit(link, target)
@@ -180,24 +199,23 @@ class OpenInCoordinator(
     }
 
     /**
-     * Text shared to "Open in Yoin". Its first music link opens as a tapped prompt would, without a card: the
-     * user already said what they want. No link: Library search with the text.
+     * Text shared to "Open in Yoin". When it holds a music link, shows the same prompt card with account
+     * switcher so the user can open/search in any configured account; other text (or a dead short link with
+     * surrounding text) goes into Library search.
      */
     fun offerShared(text: String) {
         val trimmed = text.trim()
         if (trimmed.isEmpty()) return
         scope.launch {
             val found = YoinMusicLinkParser.findFirst(trimmed)
-            val link = found?.let { lookup.resolve(it) }
-            val request = when {
-                link == null -> searchRequest(trimmed, found)
-                else -> when (val target = OpenInRouting.route(link, profiles(), activeProfileId())) {
-                    is OpenInTarget.Hit -> OpenInRequest.OpenHit(link, target)
-                    is OpenInTarget.Found -> OpenInRequest.ShowResults(link, metadata = null, target = target)
-                    null -> null
+            if (found != null) {
+                val resolved = if (found.needsRedirectResolution) lookup.resolve(found) else found
+                if (resolved != null) {
+                    showPrompt(resolved, fromShare = true)
+                    return@launch
                 }
             }
-            request?.let { requestChannel.send(it) }
+            searchRequest(trimmed, found)?.let { requestChannel.send(it) }
         }
     }
 

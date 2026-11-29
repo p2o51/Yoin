@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,7 +17,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -37,14 +35,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalAccessibilityManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
@@ -63,6 +61,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.symbols.rememberExpandSymbolPainter
 import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -75,16 +74,16 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
 
 /**
- * The clipboard prompt (docs/open-in-yoin.md): a small card at the bottom of the shell, non-modal, on the
- * inverse surface the Continue On card and YoinSnackbar stand on. Two looks, kept visibly apart:
+ * The clipboard / share prompt (docs/open-in-yoin.md): a small card at the bottom of the shell, non-modal, on
+ * the inverse surface the Continue On card and YoinSnackbar stand on. Two looks, kept visibly apart:
  *
  * - a **hit** (default target profile is on the link's service): cover, title, artist, the service's name;
  * - a **found** link (default target profile is on another service): text only, "title · artist".
  *
- * Both carry an Expressive Play Split Button whose menu starts with "Play in [current account logo]" and lists
- * any other configured profiles so the user can directly open or search across accounts. Until the link's
- * title is read the card says "<service> link in clipboard". Auto-dismisses after a short timeout while its
- * menu is closed (longer under TalkBack).
+ * Both carry an Expressive "Open in Yoin" Split Button whose menu shows the default account and any other
+ * configured profiles so the user can directly open or search across accounts. Until the link's title is
+ * read the card says "<service> link in clipboard" (or "Shared <service> link"). Auto-dismisses after a short
+ * timeout while its menu is closed (longer under TalkBack).
  */
 @Composable
 fun OpenInCard(
@@ -192,16 +191,16 @@ private fun CardBody(
                     label = "openInLines",
                     modifier = Modifier.weight(1f),
                 ) { metadata ->
-                    Lines(hit = hit, metadata = metadata, serviceName = serviceName)
+                    Lines(hit = hit, fromShare = prompt.fromShare, metadata = metadata, serviceName = serviceName)
                 }
-                OpenInPlaySplitButton(
+                OpenInSplitButton(
                     hit = hit,
                     searchLabel = searchLabel,
                     menuOpen = menuOpen,
                     onMenuOpenChange = onMenuOpenChange,
                     currentChoice = currentChoice,
                     otherChoices = otherChoices,
-                    onPlayClick = {
+                    onOpenClick = {
                         haptics.performConfirm()
                         onAccept()
                     },
@@ -231,52 +230,48 @@ private fun CardBody(
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun OpenInPlaySplitButton(
+private fun OpenInSplitButton(
     hit: Boolean,
     searchLabel: String?,
     menuOpen: Boolean,
     onMenuOpenChange: (Boolean) -> Unit,
     currentChoice: OpenInAccountChoice,
     otherChoices: List<OpenInAccountChoice>,
-    onPlayClick: () -> Unit,
+    onOpenClick: () -> Unit,
     onSelectProfile: (String) -> Unit,
 ) {
     val buttonColors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.primary,
         contentColor = MaterialTheme.colorScheme.onPrimary,
     )
-    val playLabel = stringResource(R.string.cmp_play_label)
-    val playInLabel = stringResource(R.string.open_in_play_in)
-    val switchLabel = stringResource(R.string.open_in_switch_account)
-    val openLabel = stringResource(R.string.open_in_action_open)
-    val searchActionLabel = stringResource(R.string.open_in_action_search)
+    val openInYoinLabel = stringResource(R.string.open_in_share_label)
+    val currentAccountHeader = stringResource(R.string.open_in_current_account)
+    val otherAccountsHeader = stringResource(R.string.open_in_other_accounts)
+    val openLabel = stringResource(R.string.open_in_open)
+    val searchActionLabel = stringResource(R.string.open_in_search)
     Row(
         horizontalArrangement = Arrangement.spacedBy(SplitButtonDefaults.Spacing),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         SplitButtonDefaults.LeadingButton(
-            onClick = onPlayClick,
+            onClick = onOpenClick,
             colors = buttonColors,
             modifier = Modifier
                 .height(SPLIT_BUTTON_HEIGHT)
                 .handPointer()
                 .then(
                     if (!hit && searchLabel != null) {
-                        Modifier.semantics { contentDescription = searchLabel }
+                        // Preserve visible "Open in Yoin" as the accessible label (WCAG 2.5.3) while naming
+                        // the actual cross-service search target in the click action hint.
+                        Modifier.semantics { onClick(label = searchLabel, action = null) }
                     } else {
                         Modifier
                     },
                 ),
-            contentPadding = PaddingValues(horizontal = 12.dp),
+            contentPadding = PaddingValues(horizontal = 14.dp),
         ) {
-            Icon(
-                imageVector = YoinSymbols.PlayFilled,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp),
-            )
-            Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = playLabel,
+                text = openInYoinLabel,
                 style = MaterialTheme.typography.labelLarge,
                 maxLines = 1,
                 softWrap = false,
@@ -293,7 +288,7 @@ private fun OpenInPlaySplitButton(
             ) {
                 Icon(
                     painter = rememberExpandSymbolPainter(menuOpen),
-                    contentDescription = stringResource(R.string.cmp_play_cd_more),
+                    contentDescription = stringResource(R.string.open_in_cd_more_accounts),
                     modifier = Modifier.size(18.dp),
                 )
             }
@@ -302,72 +297,24 @@ private fun OpenInPlaySplitButton(
                 onDismissRequest = { onMenuOpenChange(false) },
                 shadowElevation = 0.dp,
             ) {
-                DropdownMenuItem(
-                    text = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = playInLabel,
-                                style = MaterialTheme.typography.labelLarge,
-                            )
-                            Icon(
-                                imageVector = providerLogo(currentChoice.provider),
-                                contentDescription = serviceName(currentChoice.provider),
-                                modifier = Modifier.size(18.dp),
-                            )
-                            currentChoice.displayName.takeIf(String::isNotBlank)?.let { name ->
-                                Text(
-                                    text = name,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    },
+                MenuSectionHeader(text = currentAccountHeader)
+                AccountChoiceMenuItem(
+                    account = currentChoice,
+                    serviceLabel = serviceName(currentChoice.provider),
+                    openLabel = openLabel,
+                    searchActionLabel = searchActionLabel,
                     onClick = { onSelectProfile(currentChoice.profileId) },
-                    modifier = Modifier.handPointer(),
                 )
                 if (otherChoices.isNotEmpty()) {
                     HorizontalDivider()
-                    Text(
-                        text = switchLabel,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                    )
+                    MenuSectionHeader(text = otherAccountsHeader)
                     otherChoices.forEach { account ->
-                        DropdownMenuItem(
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = providerLogo(account.provider),
-                                    contentDescription = serviceName(account.provider),
-                                    modifier = Modifier.size(18.dp),
-                                )
-                            },
-                            text = {
-                                Text(
-                                    text = account.displayName.ifBlank { serviceName(account.provider) },
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            },
-                            trailingIcon = {
-                                Text(
-                                    text = if (account.directOpen) openLabel else searchActionLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (account.directOpen) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurfaceVariant
-                                    },
-                                )
-                            },
+                        AccountChoiceMenuItem(
+                            account = account,
+                            serviceLabel = serviceName(account.provider),
+                            openLabel = openLabel,
+                            searchActionLabel = searchActionLabel,
                             onClick = { onSelectProfile(account.profileId) },
-                            modifier = Modifier.handPointer(),
                         )
                     }
                 }
@@ -375,6 +322,54 @@ private fun OpenInPlaySplitButton(
         }
     }
 }
+
+@Composable
+private fun MenuSectionHeader(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier
+            .padding(horizontal = 20.dp, vertical = 6.dp)
+            .semantics { heading() },
+    )
+}
+
+@Composable
+private fun AccountChoiceMenuItem(
+    account: OpenInAccountChoice,
+    serviceLabel: String,
+    openLabel: String,
+    searchActionLabel: String,
+    onClick: () -> Unit,
+) {
+    YoinDropdownMenuItem(
+        text = account.displayName.ifBlank { serviceLabel },
+        leadingIcon = {
+            Icon(
+                imageVector = providerLogo(account.provider),
+                contentDescription = serviceLabel,
+                modifier = Modifier.size(22.dp),
+            )
+        },
+        trailingIcon = {
+            Text(
+                text = if (account.directOpen) openLabel else searchActionLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (account.directOpen) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        },
+        onClick = onClick,
+        textStyle = MaterialTheme.typography.titleMedium,
+        contentPadding = MenuItemPadding,
+    )
+}
+
+private val MenuItemPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
 
 private fun providerLogo(provider: String?): ImageVector = when (provider) {
     MediaId.PROVIDER_SPOTIFY -> ProviderKind.SPOTIFY.serviceIdentity.glyph
@@ -385,8 +380,11 @@ private fun providerLogo(provider: String?): ImageVector = when (provider) {
 private val SPLIT_BUTTON_HEIGHT = 40.dp
 
 @Composable
-private fun Lines(hit: Boolean, metadata: MusicLinkMetadata?, serviceName: String) {
-    val fallback = stringResource(R.string.open_in_link_in_clipboard, serviceName)
+private fun Lines(hit: Boolean, fromShare: Boolean, metadata: MusicLinkMetadata?, serviceName: String) {
+    val fallback = stringResource(
+        if (fromShare) R.string.open_in_link_shared else R.string.open_in_link_in_clipboard,
+        serviceName,
+    )
     val title = metadata?.title?.takeIf(String::isNotBlank)
     val artist = metadata?.artist?.takeIf(String::isNotBlank)
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {

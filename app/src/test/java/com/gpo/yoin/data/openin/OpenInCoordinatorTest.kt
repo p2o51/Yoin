@@ -47,7 +47,7 @@ class OpenInCoordinatorTest {
         )
 
     @Test
-    fun should_showRichHitPrompt_when_userHasAnAccountOnTheLinksService() = runTest(UnconfinedTestDispatcher()) {
+    fun should_showRichHitPrompt_when_activeAccountMatchesLinkService() = runTest(UnconfinedTestDispatcher()) {
         val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)))
 
         assertTrue(openIn.offerClipboard(spotifyLink))
@@ -180,35 +180,70 @@ class OpenInCoordinatorTest {
     }
 
     @Test
-    fun should_openSharedLinkDirectly_when_activeAccountMatches() = runTest(UnconfinedTestDispatcher()) {
+    fun should_showPromptCardWithAccounts_when_sharedLinkMatchesActiveAccount() = runTest(UnconfinedTestDispatcher()) {
         val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("am", MediaId.PROVIDER_APPLE_MUSIC))
-        val openIn = coordinator(FakeLookup(), profiles, active = "am")
+        val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "am")
         val apple = YoinMusicLinkParser.parse("https://music.apple.com/us/album/after-hours/1499378108")!!
 
         openIn.requests.test {
             openIn.offerShared("After Hours on Apple Music ${apple.url}")
+            advanceUntilIdle()
+
+            val prompt = openIn.prompt.value!!
+            assertTrue(prompt.fromShare)
+            assertEquals(OpenInTarget.Hit("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC), prompt.target)
+            assertEquals(listOf("am", "nav"), prompt.accounts.map { it.profileId })
+            expectNoEvents()
+
+            openIn.accept()
             assertEquals(
                 OpenInRequest.OpenHit(apple, OpenInTarget.Hit("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC)),
                 awaitItem(),
             )
         }
-        assertNull(openIn.prompt.value)
     }
 
     @Test
-    fun should_showResultsForSharedLink_when_itIsFound() = runTest(UnconfinedTestDispatcher()) {
-        val openIn = coordinator(FakeLookup(), listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
+    fun should_switchAccountFromSharedLinkCard_when_anotherProfileIsPicked() = runTest(UnconfinedTestDispatcher()) {
+        val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
+        val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "nav")
 
         openIn.requests.test {
             openIn.offerShared("https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?si=1")
+            advanceUntilIdle()
+
+            val prompt = openIn.prompt.value!!
+            assertTrue(prompt.fromShare)
+            assertEquals(OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC), prompt.target)
+
+            openIn.acceptProfile("sp")
             assertEquals(
-                OpenInRequest.ShowResults(
+                OpenInRequest.OpenHit(
                     spotifyLink.copy(url = "https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b?si=1"),
-                    null,
-                    OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                    OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY),
                 ),
                 awaitItem(),
             )
+        }
+    }
+
+    @Test
+    fun should_notFallbackSilently_when_acceptProfileTargetsRemovedAccount() = runTest(UnconfinedTestDispatcher()) {
+        var currentProfiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
+        val openIn = OpenInCoordinator(
+            scope = backgroundScope,
+            lookup = FakeLookup(metadata = metadata),
+            profiles = { currentProfiles },
+            activeProfileId = { "nav" },
+        )
+        openIn.offerClipboard(spotifyLink)
+        advanceUntilIdle()
+
+        currentProfiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC))
+        openIn.requests.test {
+            openIn.acceptProfile("sp")
+            advanceUntilIdle()
+            expectNoEvents()
         }
     }
 

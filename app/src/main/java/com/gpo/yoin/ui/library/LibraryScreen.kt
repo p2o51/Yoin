@@ -444,6 +444,7 @@ fun LibraryScreen(
                 onSearchScopeSelected = viewModel::selectSearchScope,
                 onSearchFilterSelected = viewModel::selectSearchFilter,
                 onSearchQueryChanged = viewModel::search,
+                onSearchSubmitted = viewModel::submitSearch,
                 onClearSearch = viewModel::clearSearch,
                 onRetrySearch = viewModel::retrySearch,
                 onLoadMoreSearch = viewModel::loadMoreSearchResults,
@@ -501,6 +502,7 @@ fun LibraryContent(
     onSearchScopeSelected: (LibrarySearchScope) -> Unit = {},
     onSearchFilterSelected: (LibrarySearchFilter) -> Unit = {},
     onSearchQueryChanged: (String) -> Unit,
+    onSearchSubmitted: (String) -> Unit = onSearchQueryChanged,
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit = {},
     // A search type's next page, where the service has more (SearchResults.more).
@@ -626,6 +628,7 @@ fun LibraryContent(
                             onSearchScopeSelected = onSearchScopeSelected,
                             onSearchFilterSelected = onSearchFilterSelected,
                             onSearchQueryChanged = onSearchQueryChanged,
+                            onSearchSubmitted = onSearchSubmitted,
                             onClearSearch = onClearSearch,
                             onRetrySearch = onRetrySearch,
                             onLoadMoreSearch = onLoadMoreSearch,
@@ -676,6 +679,7 @@ private fun LibraryContentBody(
     onSearchScopeSelected: (LibrarySearchScope) -> Unit,
     onSearchFilterSelected: (LibrarySearchFilter) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onSearchSubmitted: (String) -> Unit = onSearchQueryChanged,
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit,
     onLoadMoreSearch: () -> Unit,
@@ -819,7 +823,7 @@ private fun LibraryContentBody(
         SearchBarDefaults.InputField(
             textFieldState = textFieldState,
             searchBarState = searchBarState,
-            onSearch = { onSearchQueryChanged(it) },
+            onSearch = { onSearchSubmitted(it) },
             placeholder = { Text(state.searchScope.placeholder()) },
             leadingIcon = {
                 if (expanded) {

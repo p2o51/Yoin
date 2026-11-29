@@ -17,11 +17,12 @@ import com.gpo.yoin.data.model.SearchResultType
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.openin.OpenInMatcher
+import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.data.search.MemorySearchSource
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
-import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.shared.search.MemorySearchMatches
 import com.gpo.yoin.shared.search.MemoryAttachment
 import com.gpo.yoin.data.model.Starred
@@ -50,8 +51,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -113,9 +116,9 @@ class LibraryViewModel(
     /** One-shot toasts for playlist mutations surfaced from Library tab. */
     val messages: SharedFlow<String> = _messages.asSharedFlow()
 
-    private val _searchNavigations = MutableSharedFlow<LibrarySearchNavigation>(extraBufferCapacity = 4)
+    private val _searchNavigations = Channel<LibrarySearchNavigation>(Channel.BUFFERED)
     /** One-shot navigations when a pasted music link resolves directly to a detail page. */
-    val searchNavigations: SharedFlow<LibrarySearchNavigation> = _searchNavigations.asSharedFlow()
+    val searchNavigations: Flow<LibrarySearchNavigation> = _searchNavigations.receiveAsFlow()
 
     val trackLibraryStates: StateFlow<Map<MediaId, LibraryMembership>> = repository.trackLibraryStates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
@@ -1316,7 +1319,39 @@ class LibraryViewModel(
                 )
             }
         }
+        val currentRequest = searchRequestFlow.value
+        if (currentRequest.query == query && currentRequest.scope == scope) return
         searchRequestFlow.value = LibrarySearchRequest(query, scope)
+    }
+
+    /**
+     * Runs [query] immediately when the user presses Enter / IME Search, bypassing typing debounce so
+     * pasted music links (or text containing a music link) are recognized right away.
+     */
+    fun submitSearch(query: String) {
+        val scope = (_uiState.value as? LibraryUiState.Content)
+            ?.searchScope
+            ?.let(::normaliseSearchScope)
+            ?: LibrarySearchScope.CurrentLibrary
+        updateContent {
+            if (searchQuery == query && (query.isBlank() || isSearching)) {
+                this
+            } else {
+                copy(
+                    searchQuery = query,
+                    searchResults = searchResults.takeIf { query.isNotBlank() },
+                    isSearching = query.isNotBlank(),
+                    searchError = null,
+                )
+            }
+        }
+        searchAttemptCounter += 1
+        searchRequestFlow.value = LibrarySearchRequest(
+            query = query,
+            scope = scope,
+            attempt = searchAttemptCounter,
+            immediate = true,
+        )
     }
 
     fun clearSearch() {
@@ -1408,7 +1443,7 @@ class LibraryViewModel(
     private fun observeSearch() {
         viewModelScope.launch {
             searchRequestFlow
-                .debounce(SEARCH_DEBOUNCE_MS)
+                .debounce { request -> if (request.immediate) 0L else SEARCH_DEBOUNCE_MS }
                 .distinctUntilChanged()
                 .collectLatest { request ->
                     val query = request.query
@@ -1501,8 +1536,10 @@ class LibraryViewModel(
 
     /**
      * Recognizes a Spotify or Apple Music URL pasted into Library Search:
-     * - Spotify link while searching Spotify: jumps directly to the album, artist, playlist, or track's album.
-     * - Apple Music link (or Spotify link outside Spotify): extracts readable metadata keywords and re-searches.
+     * - URL on the active search service (Spotify in Spotify Search, Apple Music in Apple Music Search):
+     *   jumps directly to the album, artist, playlist, or track's album.
+     * - Cross-service URL or fallback: extracts readable metadata keywords (or Apple Music URL slug offline)
+     *   and re-searches via CAS-guarded query replacement so concurrent typing or clearing is never overwritten.
      */
     private suspend fun handleMusicLinkSearch(
         query: String,
@@ -1510,7 +1547,9 @@ class LibraryViewModel(
         generation: Long,
         profileId: String?,
     ): Boolean {
-        val parsed = YoinMusicLinkParser.parse(query.trim()) ?: return false
+        val parsed = YoinMusicLinkParser.parse(query.trim())
+            ?: (if (request.immediate) YoinMusicLinkParser.findFirst(query) else null)
+            ?: return false
         val resolved = try {
             musicLinkLookup?.resolve(parsed)
         } catch (e: CancellationException) {
@@ -1521,16 +1560,20 @@ class LibraryViewModel(
         if (!isDataLoadCurrent(generation, profileId)) return true
 
         val effectiveScope = normaliseSearchScope(request.scope)
-        val spotifyContext = effectiveScope == LibrarySearchScope.SpotifyGlobal ||
-            (effectiveScope == LibrarySearchScope.CurrentLibrary &&
-                repository.currentProviderId() == MediaId.PROVIDER_SPOTIFY)
+        val searchProvider = when (effectiveScope) {
+            LibrarySearchScope.SpotifyGlobal -> MediaId.PROVIDER_SPOTIFY
+            LibrarySearchScope.AppleMusicGlobal -> MediaId.PROVIDER_APPLE_MUSIC
+            LibrarySearchScope.CurrentLibrary -> repository.currentProviderId()
+        }
+        val linkProvider = OpenInRouting.providerOf(resolved.service)
 
-        if (spotifyContext && resolved.service == YoinMusicLinkService.Spotify) {
-            val navigation = resolveSpotifySearchNavigation(resolved)
+        if (searchProvider == linkProvider) {
+            val navigation = resolveDirectSearchNavigation(linkProvider, resolved)
             if (!isDataLoadCurrent(generation, profileId)) return true
             if (navigation != null) {
-                clearSearch()
-                _searchNavigations.tryEmit(navigation)
+                if (clearSearchIfCurrent(query, effectiveScope)) {
+                    _searchNavigations.trySend(navigation)
+                }
                 return true
             }
         }
@@ -1543,43 +1586,83 @@ class LibraryViewModel(
             null
         }
         if (!isDataLoadCurrent(generation, profileId)) return true
-        val keyword = musicLinkSearchKeyword(metadata) ?: return false
-        updateContent {
-            if (searchQuery != query || searchScope != effectiveScope) {
-                this
-            } else {
-                copy(searchQuery = keyword, searchError = null)
-            }
+        val keyword = OpenInMatcher.searchKeyword(metadata) ?: OpenInMatcher.offlineKeywordFromLink(resolved)
+        if (keyword == null) {
+            return !isSearchQueryCurrent(query, effectiveScope)
         }
-        searchRequestFlow.value = LibrarySearchRequest(keyword, effectiveScope, request.attempt)
+        if (!replaceSearchQueryIfCurrent(query, effectiveScope, keyword)) return true
+        searchRequestFlow.value = LibrarySearchRequest(
+            query = keyword,
+            scope = effectiveScope,
+            attempt = request.attempt,
+            immediate = true,
+        )
         return true
     }
 
-    private suspend fun resolveSpotifySearchNavigation(link: YoinMusicLink): LibrarySearchNavigation? =
-        when (link.kind) {
-            YoinMusicLinkKind.Album -> LibrarySearchNavigation.OpenAlbum(MediaId.spotify(link.id))
-            YoinMusicLinkKind.Artist -> LibrarySearchNavigation.OpenArtist(MediaId.spotify(link.id))
-            YoinMusicLinkKind.Playlist -> LibrarySearchNavigation.OpenPlaylist(MediaId.spotify(link.id))
-            YoinMusicLinkKind.Track -> {
-                val track = try {
-                    repository.getTrack(MediaId.spotify(link.id))
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (_: Exception) {
-                    null
-                }
-                track?.albumId?.let(LibrarySearchNavigation::OpenAlbum)
+    private suspend fun resolveDirectSearchNavigation(
+        provider: String,
+        link: YoinMusicLink,
+    ): LibrarySearchNavigation? = when (link.kind) {
+        YoinMusicLinkKind.Album -> LibrarySearchNavigation.OpenAlbum(MediaId(provider, link.id))
+        YoinMusicLinkKind.Artist -> LibrarySearchNavigation.OpenArtist(MediaId(provider, link.id))
+        YoinMusicLinkKind.Playlist -> LibrarySearchNavigation.OpenPlaylist(MediaId(provider, link.id))
+        YoinMusicLinkKind.Track -> {
+            val track = try {
+                repository.getTrack(MediaId(provider, link.id))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                null
             }
-            YoinMusicLinkKind.ShortLink -> null
+            track?.albumId?.let(LibrarySearchNavigation::OpenAlbum)
         }
+        YoinMusicLinkKind.ShortLink -> null
+    }
 
-    private fun musicLinkSearchKeyword(metadata: MusicLinkMetadata?): String? {
-        metadata ?: return null
-        val parts = listOfNotNull(
-            metadata.title?.trim()?.takeIf(String::isNotEmpty),
-            metadata.artist?.trim()?.takeIf(String::isNotEmpty),
-        ).distinct()
-        return parts.takeIf { it.isNotEmpty() }?.joinToString(" ")
+    private fun isSearchQueryCurrent(expectedQuery: String, expectedScope: LibrarySearchScope): Boolean {
+        val current = _uiState.value as? LibraryUiState.Content ?: return false
+        return current.searchQuery == expectedQuery && normaliseSearchScope(current.searchScope) == expectedScope
+    }
+
+    private fun replaceSearchQueryIfCurrent(
+        expectedQuery: String,
+        expectedScope: LibrarySearchScope,
+        replacement: String,
+    ): Boolean {
+        while (true) {
+            val current = _uiState.value as? LibraryUiState.Content ?: return false
+            if (current.searchQuery != expectedQuery || normaliseSearchScope(current.searchScope) != expectedScope) {
+                return false
+            }
+            val next = current.copy(searchQuery = replacement, searchError = null)
+            if (_uiState.compareAndSet(current, next)) return true
+        }
+    }
+
+    private fun clearSearchIfCurrent(
+        expectedQuery: String,
+        expectedScope: LibrarySearchScope,
+    ): Boolean {
+        while (true) {
+            val current = _uiState.value as? LibraryUiState.Content ?: return false
+            if (current.searchQuery != expectedQuery || normaliseSearchScope(current.searchScope) != expectedScope) {
+                return false
+            }
+            val next = current.copy(
+                searchQuery = "",
+                searchResults = null,
+                isSearching = false,
+                searchError = null,
+                searchFilter = LibrarySearchFilter.All,
+                searchPaging = emptyMap(),
+            )
+            if (_uiState.compareAndSet(current, next)) {
+                searchRequestFlow.value = LibrarySearchRequest("", expectedScope)
+                searchMoreJob?.cancel()
+                return true
+            }
+        }
     }
 
     /** The ledger's hits for [query]; nothing when it can't be read (search goes on without them). */
@@ -2712,8 +2795,9 @@ private class LibrarySortSettings(
 private data class LibrarySearchRequest(
     val query: String,
     val scope: LibrarySearchScope,
-    /** Bumped by retry so an identical query/scope re-crosses the StateFlow's equality gate. */
+    /** Bumped by retry or explicit submit so an identical query/scope re-crosses the StateFlow's equality gate. */
     val attempt: Int = 0,
+    val immediate: Boolean = false,
 )
 
 private fun String.normaliseForSearch(): String = foldForLibrarySearch(trim())
