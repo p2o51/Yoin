@@ -168,6 +168,11 @@ private fun CardBody(
             directOpen = hit,
         )
     val otherChoices = prompt.accounts.filterNot { it.profileId == currentChoice.profileId }
+    val actionHint = stringResource(if (hit) R.string.open_in_open else R.string.open_in_search)
+    val accountSummary = listOfNotNull(
+        currentChoice.displayName.ifBlank { targetProvider?.let { serviceName(it) } },
+        actionHint,
+    ).joinToString(" · ")
     MaterialTheme(colorScheme = cardScheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
         Surface(
             modifier = modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -175,52 +180,87 @@ private fun CardBody(
             color = cardScheme.surface,
             contentColor = cardScheme.onSurface,
         ) {
-            Row(
-                modifier = Modifier.padding(start = 12.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Column(
+                modifier = Modifier.padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (hit) Cover(prompt.metadata?.artworkUrl, prompt.link.kind) else FoundMark()
-                AnimatedContent(
-                    targetState = prompt.metadata,
-                    transitionSpec = {
-                        YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                    },
-                    contentKey = { it != null },
-                    label = "openInLines",
-                    modifier = Modifier.weight(1f),
-                ) { metadata ->
-                    Lines(hit = hit, fromShare = prompt.fromShare, metadata = metadata, serviceName = serviceName)
-                }
-                OpenInSplitButton(
-                    hit = hit,
-                    searchLabel = searchLabel,
-                    menuOpen = menuOpen,
-                    onMenuOpenChange = onMenuOpenChange,
-                    currentChoice = currentChoice,
-                    otherChoices = otherChoices,
-                    onOpenClick = {
-                        haptics.performConfirm()
-                        onAccept()
-                    },
-                    onSelectProfile = { profileId ->
-                        onMenuOpenChange(false)
-                        haptics.performConfirm()
-                        onAcceptProfile(profileId)
-                    },
-                )
-                IconButton(
-                    onClick = {
-                        haptics.performClick()
-                        onDismiss()
-                    },
-                    modifier = Modifier.handPointer(),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Icon(
-                        imageVector = YoinSymbols.Close,
-                        contentDescription = stringResource(R.string.cmp_snackbar_dismiss),
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    if (hit) Cover(prompt.metadata?.artworkUrl, prompt.link.kind) else FoundMark()
+                    AnimatedContent(
+                        targetState = prompt.metadata,
+                        transitionSpec = {
+                            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                        },
+                        contentKey = { it != null },
+                        label = "openInLines",
+                        modifier = Modifier.weight(1f),
+                    ) { metadata ->
+                        Lines(hit = hit, fromShare = prompt.fromShare, metadata = metadata, serviceName = serviceName)
+                    }
+                    IconButton(
+                        onClick = {
+                            haptics.performClick()
+                            onDismiss()
+                        },
+                        modifier = Modifier.handPointer(),
+                    ) {
+                        Icon(
+                            imageVector = YoinSymbols.Close,
+                            contentDescription = stringResource(R.string.cmp_snackbar_dismiss),
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (currentChoice.provider.isNotEmpty()) {
+                            Icon(
+                                imageVector = providerLogo(currentChoice.provider),
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        if (accountSummary.isNotEmpty()) {
+                            Text(
+                                text = accountSummary,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    OpenInSplitButton(
+                        hit = hit,
+                        searchLabel = searchLabel,
+                        menuColorScheme = page,
+                        menuOpen = menuOpen,
+                        onMenuOpenChange = onMenuOpenChange,
+                        currentChoice = currentChoice,
+                        otherChoices = otherChoices,
+                        onOpenClick = {
+                            haptics.performConfirm()
+                            onAccept()
+                        },
+                        onSelectProfile = { profileId ->
+                            onMenuOpenChange(false)
+                            haptics.performConfirm()
+                            onAcceptProfile(profileId)
+                        },
                     )
                 }
             }
@@ -233,6 +273,7 @@ private fun CardBody(
 private fun OpenInSplitButton(
     hit: Boolean,
     searchLabel: String?,
+    menuColorScheme: androidx.compose.material3.ColorScheme,
     menuOpen: Boolean,
     onMenuOpenChange: (Boolean) -> Unit,
     currentChoice: OpenInAccountChoice,
@@ -292,30 +333,37 @@ private fun OpenInSplitButton(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            YoinDropdownMenu(
-                expanded = menuOpen,
-                onDismissRequest = { onMenuOpenChange(false) },
-                shadowElevation = 0.dp,
+            // DropdownMenu renders on the page's surface tokens rather than the card's inverted scheme.
+            MaterialTheme(
+                colorScheme = menuColorScheme,
+                typography = MaterialTheme.typography,
+                shapes = MaterialTheme.shapes,
             ) {
-                MenuSectionHeader(text = currentAccountHeader)
-                AccountChoiceMenuItem(
-                    account = currentChoice,
-                    serviceLabel = serviceName(currentChoice.provider),
-                    openLabel = openLabel,
-                    searchActionLabel = searchActionLabel,
-                    onClick = { onSelectProfile(currentChoice.profileId) },
-                )
-                if (otherChoices.isNotEmpty()) {
-                    HorizontalDivider()
-                    MenuSectionHeader(text = otherAccountsHeader)
-                    otherChoices.forEach { account ->
-                        AccountChoiceMenuItem(
-                            account = account,
-                            serviceLabel = serviceName(account.provider),
-                            openLabel = openLabel,
-                            searchActionLabel = searchActionLabel,
-                            onClick = { onSelectProfile(account.profileId) },
-                        )
+                YoinDropdownMenu(
+                    expanded = menuOpen,
+                    onDismissRequest = { onMenuOpenChange(false) },
+                    shadowElevation = 0.dp,
+                ) {
+                    MenuSectionHeader(text = currentAccountHeader)
+                    AccountChoiceMenuItem(
+                        account = currentChoice,
+                        serviceLabel = serviceName(currentChoice.provider),
+                        openLabel = openLabel,
+                        searchActionLabel = searchActionLabel,
+                        onClick = { onSelectProfile(currentChoice.profileId) },
+                    )
+                    if (otherChoices.isNotEmpty()) {
+                        HorizontalDivider()
+                        MenuSectionHeader(text = otherAccountsHeader)
+                        otherChoices.forEach { account ->
+                            AccountChoiceMenuItem(
+                                account = account,
+                                serviceLabel = serviceName(account.provider),
+                                openLabel = openLabel,
+                                searchActionLabel = searchActionLabel,
+                                onClick = { onSelectProfile(account.profileId) },
+                            )
+                        }
                     }
                 }
             }
