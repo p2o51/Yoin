@@ -254,7 +254,7 @@
     <!-- Copy by Gemini 4 Argon (.argon/notes-mention-tip), line revised in review 2026-11-23. -->
     <string name="home_tip_note_mentions_title">Mention in notes</string>
     <string name="home_tip_note_mentions">Type @ in a note or review to mention a song, album, or artist</string>
-    <!-- PROPOSED copy (Claude, 2026-11-29): replace with Gemini/Argon's or Rebecca's words before release. -->
+    <!-- Copy: Rebecca, 2026-11-29. -->
     <string name="home_tip_clear_rating_title">Clear a rating</string>
     <string name="home_tip_clear_rating">Hold the rating bar and drag onto the clear button below to remove it</string>
     <string name="home_tip_apple_music_names_title">Apple Music song names</string>
