@@ -12,7 +12,8 @@ void main() {
     expect(b.cover, 296);
     expect(b.topBar, 56);
     // The Lyrics | Note text tabs (30 + 4) take the list down to its two
-    // clean lines; the 2 dp still missing comes out of the controls' air.
+    // clean lines; the controls' slot carries the time labels' row under the
+    // wave (owner 2026-11-27, no width threshold) and gives its air first.
     expect(b.tabs, 30);
     expect(b.tabGap, 4);
     expect(b.controls, 146);
@@ -21,7 +22,7 @@ void main() {
     expect(b.lyrics, 126);
     expect(b.lyricFrame, LyricFrame.list);
     expect(b.heroOneLine, isFalse);
-    expect(b.labelsUnderWave, isFalse);
+    expect(b.labelsUnderWave, isTrue);
     expect(_sum(b), 828);
   });
 
@@ -30,11 +31,11 @@ void main() {
   });
 
   test('should_squeezeLowerGapsFirst_when_slightlyShort', () {
-    final b = resolveStageColumnBudget(width: 412, height: 790);
+    final b = resolveStageColumnBudget(width: 412, height: 812);
     expect(b.lyrics, greaterThanOrEqualTo(minLyricWindow(const StageMetrics()) - 1));
     expect(b.topBar, 56, reason: 'upper gaps wait until lower gaps are spent');
-    expect(b.controls, lessThan(148));
-    expect(_sum(b), closeTo(790, 0.01));
+    expect(b.controls, lessThan(168));
+    expect(_sum(b), closeTo(812, 0.01));
   });
 
   test('should_foldHeroThenLyrics_when_veryShort', () {
@@ -52,16 +53,16 @@ void main() {
     expect(b.lyrics, greaterThanOrEqualTo(0));
   });
 
-  test('should_dropTimeLabelsUnderWave_when_narrowerThan388', () {
+  test('should_dropTimeLabelsUnderWave_when_narrow', () {
     final b = resolveStageColumnBudget(width: 380, height: 828);
     expect(b.labelsUnderWave, isTrue);
     expect(b.controls, 168);
   });
 
-  test('should_keepTimeLabelsInline_when_mate70AirWidth', () {
-    // Mate 70 Air: 1320 px / 3.25 = 406 vp → a 358 vp transport, one row like Android.
-    final b = resolveStageColumnBudget(width: 406, height: 828);
-    expect(b.labelsUnderWave, isFalse);
+  test('should_keepTimeLabelsUnderTheWave_when_wideSingleColumn', () {
+    // Owner 2026-11-27: no 360 threshold — a 412 / 406 phone, the enlarged column, all under the wave.
+    expect(resolveStageColumnBudget(width: 406, height: 828).labelsUnderWave, isTrue);
+    expect(resolveStageColumnBudget(width: 412, height: 915).labelsUnderWave, isTrue);
   });
 
   test('should_holdOneLineFrame_when_withinHysteresis', () {

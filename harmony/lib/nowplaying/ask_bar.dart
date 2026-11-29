@@ -26,7 +26,13 @@ class AskGeminiBar extends StatefulWidget {
     required this.onCollapse,
     required this.onDismissError,
     this.asked = const [],
+    this.focusedHeight,
   });
+
+  /// The open card's height (AskGeminiBar(focusedHeight)): the two columns cap it at the room between
+  /// the page's foot and its top row, so it grows upward over the page and never past it. Null: the
+  /// single column's full card.
+  final double? focusedHeight;
 
   final AskBarState state;
   final ValueChanged<String> onSubmit;
@@ -56,8 +62,9 @@ class _AskGeminiBarState extends State<AskGeminiBar> with TickerProviderStateMix
   /// The keyboard has been up during this Focused spell (a hide after it collapses the bar).
   bool _imeOpened = false;
 
-  double get _targetHeight =>
-      widget.state is AskFocused ? NowPlayingAboutTokens.askFocusedHeight : NowPlayingAboutTokens.askIdleHeight;
+  double get _targetHeight => widget.state is AskFocused
+      ? (widget.focusedHeight ?? NowPlayingAboutTokens.askFocusedHeight)
+      : NowPlayingAboutTokens.askIdleHeight;
 
   @override
   void initState() {
@@ -195,9 +202,9 @@ class _AskGeminiBarState extends State<AskGeminiBar> with TickerProviderStateMix
     return OverflowBox(
       alignment: Alignment.topCenter,
       minHeight: 0,
-      maxHeight: NowPlayingAboutTokens.askFocusedHeight,
+      maxHeight: widget.focusedHeight ?? NowPlayingAboutTokens.askFocusedHeight,
       child: SizedBox(
-        height: NowPlayingAboutTokens.askFocusedHeight,
+        height: widget.focusedHeight ?? NowPlayingAboutTokens.askFocusedHeight,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.askPadV),
           child: Column(

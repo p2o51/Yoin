@@ -100,7 +100,6 @@ CASES=(
   "np-about-tab|still:6|-screen np -npTab about"
   "np-note-tab|still:6|-screen np -npTab note"
   "np-focus|rec:8|-screen np -npFocus YES"
-  "np-short-focus|still:6|-screen np-short -npShortFocus YES"
   "np-compose|still:7|-screen np -npCompose Bass_walks_up"
   "np-queue|still|-screen np-queue"
   "song-menu|still|-screen song-menu"

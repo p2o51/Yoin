@@ -32,15 +32,18 @@ struct LyricKeyRow: View {
     var keys: [LyricKey]
     var scheme: CoverScheme
     var size: CGFloat = 52
+    /// Each key's width on a tight row (shared `lyricsKeyFit`: never under 44); nil: square keys.
+    var keyWidth: CGFloat? = nil
+    var spacing: CGFloat = Self.gap
     @State private var pressed: Int?
     @Environment(\.colorScheme) private var colorScheme
 
     static let gap: CGFloat = 8
 
     var body: some View {
-        let widths = LyricsRules.keyWidths(count: keys.count, key: size) { $0 == pressed ? 1 : 0 }
+        let widths = LyricsRules.keyWidths(count: keys.count, key: keyWidth ?? size) { $0 == pressed ? 1 : 0 }
         GlassEffectContainer(spacing: 0) {
-            HStack(spacing: Self.gap) {
+            HStack(spacing: spacing) {
                 ForEach(Array(keys.enumerated()), id: \.element.id) { i, key in
                     keyButton(key, index: i, width: widths[i])
                 }
@@ -237,14 +240,6 @@ struct ExpandedLyricsList: View {
             }
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 4) {
-                        if let track = headerTrack {
-                            let headerScript = YoinCJKScript.detect(forLines: [track.title, track.artist],
-                                                                    fallback: lyricScript)
-                            header(track, script: headerScript).id(Self.headerRow)
-                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: {
-                                    offset.rows[Self.headerRow] = $0
-                                }
-                        }
                         ForEach(lines.indices, id: \.self) { i in
                             row(i, lyricScript: lyricScript, translationScript: translationScript).id(i)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { offset.rows[i] = $0 }
@@ -514,46 +509,9 @@ struct ExpandedLyricsList: View {
                                contentHeight: offset.contentHeight, seatShare: share)
     }
 
-    /// The title row's id: before the first line, as its index (-1) says (audit 11-15 #62, Android
-    /// LyricsFullscreenPane's header).
-    static let headerRow = -1
-
-    /// The song a timed list opens with a title row for (Android: the song and artist, lit before the
-    /// first line, a tap goes back to 0:00); nil for unsynced lyrics.
-    private var headerTrack: PlayableTrack? { synced ? model.player.currentTrack : nil }
-
-    /// The first row the list seats: the title row before the first line, when there is one.
-    private var firstSeat: Int { headerTrack != nil ? Self.headerRow : 0 }
-
-    /// Title over artist: lit while nothing is sung yet, never picked in Select, and a tap (outside Select)
-    /// goes back to the start and follows again.
-    private func header(_ track: PlayableTrack, script: YoinCJKScript) -> some View {
-        let lit = !selecting && active == Self.headerRow
-        let ink = lit ? scheme.primary : scheme.onSurfaceVariant
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(track.title)
-                .font(lit ? YoinFont.rounded(lineSize, semibold: true, script: script)
-                      : .gsf(lineSize, .medium, script: script))
-                .tracking(0)
-                .contentTransition(.identity)
-                .animation(Yoin.effects) { $0.foregroundStyle(ink) }
-            if !track.artist.isEmpty {
-                Text(track.artist)
-                    .font(.gsf(translationSize, lit ? .medium : .regular, script: script))
-                    .tracking(0)
-                    .contentTransition(.identity)
-                    .animation(Yoin.effects) { $0.foregroundStyle(ink.opacity(lit ? 0.82 : 0.7)) }
-            }
-        }
-        .animation(Yoin.spatial) { $0.scaleEffect(lit ? 1 : 0.96, anchor: .leading) }
-        .animation(Yoin.effects) { $0.opacity(lit ? 1 : selecting ? 0.42 : 0.62) }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Self.rowInset)
-        .padding(.vertical, 6)
-        .contentShape(.rect)
-        .onTapGesture { if !selecting { onTap(Self.headerRow) } }
-        .accessibilityAddTraits(.isHeader)
-    }
+    /// The first row the list seats. No title row any more (Android 2026-11-27: the expanded lyrics drop the
+    /// title card — every layout keeps the title and artist in view beside or under the page).
+    private var firstSeat: Int { 0 }
 
     @ViewBuilder
     private func row(_ i: Int, lyricScript: YoinCJKScript, translationScript: YoinCJKScript) -> some View {

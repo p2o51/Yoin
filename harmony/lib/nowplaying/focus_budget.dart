@@ -272,12 +272,7 @@ StageFocusPose? resolveStageFocus({
         shortWindowFocus(1, coverGives: false) ??
         shortWindowFocus(1, coverGives: true);
   }
-  var focus = solveFocus(rest.labelsUnderWave);
-  // The narrowed column can put the time labels under the wave: solve again with that row.
-  if (focus != null && !rest.labelsUnderWave && focus.cover < transportLabelsInlineMinWidth) {
-    focus = solveFocus(true);
-  }
-  return focus;
+  return solveFocus(rest.labelsUnderWave);
 }
 
 /// The single column's slots this frame: rest ⇄ focus by [f], then ⇄ the
@@ -290,8 +285,10 @@ StageSlots stageSlotsAt(StageColumnBudget rest, StageFocusPose? focus, {required
   final topBar = l(base(rest.topBar, focus?.top), _T.topBarNominal, t);
   final coverRow = l(base(rest.cover, focus?.cover), 0, t);
   final coverGap = l(base(rest.coverGap, focus?.coverGap), _T.coverGapMin, t);
-  final tabs = l(base(rest.tabs, focus == null ? null : 0), _T.expandedTabRow, t);
-  final tabGap = l(base(rest.tabGap, focus == null ? null : 0), _T.expandedTabGap, t);
+  // One-line windows carry the tabs in the top bar, expanded too: no tab group row.
+  final oneLine = rest.lyricFrame == LyricFrame.oneLine;
+  final tabs = l(base(rest.tabs, focus == null ? null : 0), oneLine ? 0 : _T.expandedTabRow, t);
+  final tabGap = l(base(rest.tabGap, focus == null ? null : 0), oneLine ? 0 : _T.expandedTabGap, t);
   final controls = l(base(rest.controls, focus?.controls), 0, t);
   final accessory = l(base(rest.accessory, focus?.bottom), _T.accessorySlotNominal, t);
   final hero = base(rest.hero, focus?.hero);

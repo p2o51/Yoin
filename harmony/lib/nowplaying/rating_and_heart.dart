@@ -7,6 +7,7 @@ import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import 'action_glow.dart';
 import 'haptics.dart';
+import 'now_playing_chrome.dart';
 import 'nowplaying_strings.dart';
 import 'transport_signal.dart';
 import '../ui/component/expressive/expressive_shapes.dart';
@@ -33,6 +34,9 @@ class _EagerVerticalDrag extends VerticalDragGestureRecognizer {
 /// spring; the number at the top crosses to onPrimary as the fill passes
 /// 80 %. Claims the pointer on down, shows a draft while held (tick per
 /// 0.1), and commits only on lift. Unrated draws an empty bar and no number.
+/// A bar shorter than NowPlayingChrome.ratingLabelMinVertical (196) shows its
+/// number only while held (owner 2026-11-27: a short bar printed 8.4 over its
+/// fill); it fades in and out on the effects spring.
 class RatingSlider extends StatefulWidget {
   const RatingSlider({super.key, required this.rating, required this.onCommit, required this.songKey});
 
@@ -53,6 +57,10 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
     spring: YoinSprings.defaultSpatial,
   );
   late final SpringValue _labelOnFill = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+
+  /// The number's visibility (1 shown): at rest only where the bar is long enough, always while held.
+  late final SpringValue _labelShown = SpringValue(vsync: this, initial: 1, spring: YoinSprings.defaultEffects);
+  double? _labelTarget;
   double? _draft;
   double? _committed;
 
@@ -103,6 +111,7 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
     _glowLetGo();
     _fill.dispose();
     _labelOnFill.dispose();
+    _labelShown.dispose();
     super.dispose();
   }
 
@@ -158,6 +167,23 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
     return LayoutBuilder(
       builder: (context, constraints) {
         final height = constraints.maxHeight;
+        final labelTarget = NowPlayingChrome.ratingLabelFits(height, vertical: true) || _draft != null ? 1.0 : 0.0;
+        if (labelTarget != _labelTarget) {
+          final first = _labelTarget == null;
+          _labelTarget = labelTarget;
+          if (first) {
+            _labelShown.snapTo(labelTarget);
+          } else {
+            WidgetsBinding.instance.addPostFrameCallback((_) {
+              if (!mounted) return;
+              if (MediaQuery.disableAnimationsOf(context)) {
+                _labelShown.snapTo(_labelTarget ?? 1);
+              } else {
+                _labelShown.animateTo(_labelTarget ?? 1);
+              }
+            });
+          }
+        }
         return Semantics(
           slider: true,
           value: shown == null ? strings.ratingUnrated : strings.ratingState(formatRating(shown)),
@@ -182,7 +208,7 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
             child: SizedBox(
               width: NowPlayingTokens.ratingBarWidth,
               child: AnimatedBuilder(
-                animation: Listenable.merge([_fill.animation, _labelOnFill.animation]),
+                animation: Listenable.merge([_fill.animation, _labelOnFill.animation, _labelShown.animation]),
                 builder: (context, _) {
                   final fill = _fill.value.clamp(0.0, 1.0);
                   return ClipPath(
@@ -206,7 +232,7 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
                             child: ConstrainedBox(
                               constraints: const BoxConstraints(minWidth: 36),
                               child: Opacity(
-                                opacity: shown == null ? 0 : 1,
+                                opacity: shown == null ? 0 : _labelShown.value.clamp(0.0, 1.0),
                                 child: Text(
                                   shown == null ? '' : formatRating(shown),
                                   textAlign: TextAlign.center,
