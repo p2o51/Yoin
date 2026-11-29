@@ -97,32 +97,42 @@ void main() {
       expect(find.text('Retry'), findsOneWidget);
     });
 
-    testWidgets('should_startAtTheTopAndFade_when_thePageIsTallerThanTheWindow', (tester) async {
+    testWidgets('should_startAtTheTopAndFadeBelow_when_theListIsTallerThanTheWindow', (tester) async {
       await pumpCompact(tester, const AboutReady([]), size: const Size(412, 60));
-      await tester.pump(const Duration(milliseconds: 500));
-      final frame = tester.renderObject<RenderAboutCarouselFrame>(find.byType(AboutCarouselFrame));
-      expect(frame.overflows, isTrue);
-      final top = tester.getTopLeft(find.byType(AboutCarouselFrame)).dy;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final list = find.byType(CollapsedAboutList);
+      final top = tester.getTopLeft(list).dy;
       // The first line sits at the window's top, not cut off above it.
       expect(tester.getTopLeft(find.text('Joni Mitchell')).dy, greaterThanOrEqualTo(top));
-      final page = find.descendant(of: find.byType(AboutCarouselFrame), matching: find.byType(Column)).first;
-      expect(tester.getTopLeft(page).dy, closeTo(top, 0.5));
-      // Clipped to the window and masked out over its bottom.
+      // More below: the bottom edge fades (the top doesn't, nothing is above).
       expect(tester.layers.whereType<ShaderMaskLayer>(), isNotEmpty);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('should_stayCentred_when_thePageFits', (tester) async {
+    testWidgets('should_stayCentredWithoutFades_when_theListFits', (tester) async {
       await pumpCompact(tester, const AboutReady([]), size: const Size(412, 400));
       await tester.pump(const Duration(milliseconds: 500));
-      final frame = tester.renderObject<RenderAboutCarouselFrame>(find.byType(AboutCarouselFrame));
-      expect(frame.overflows, isFalse);
-      final box = tester.getRect(find.byType(AboutCarouselFrame));
+      final box = tester.getRect(find.byType(CollapsedAboutList));
       final page = tester.getRect(
-        find.descendant(of: find.byType(AboutCarouselFrame), matching: find.byType(Column)).first,
+        find.descendant(of: find.byType(CollapsedAboutList), matching: find.byType(Column)).first,
       );
       expect(page.center.dy, closeTo(box.center.dy, 1));
       expect(tester.layers.whereType<ShaderMaskLayer>(), isEmpty);
+    });
+
+    testWidgets('should_scrollThroughEveryLineWithoutPaging_when_theListIsLong', (tester) async {
+      await pumpCompact(tester, const AboutReady([]), size: const Size(412, 60));
+      await tester.pump(const Duration(milliseconds: 500));
+      final lines = find.descendant(of: find.byType(CollapsedAboutList), matching: find.byType(Text));
+      final before = lines.evaluate().length;
+      // Seven seconds later nothing has paged away (no carousel).
+      await tester.pump(const Duration(seconds: 8));
+      expect(lines.evaluate().length, before);
+      await tester.drag(find.byType(CollapsedAboutList), const Offset(0, -40));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
     });
   });
 

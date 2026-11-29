@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import YoinShared
 
 /// Shared 24×24 Luminous geometry & cadence constants for the two approved Sing UI animations
 /// (`A + 1`, locked 2026-11-24 — 1:1 parity with Android `SingMotionGeometry`):
@@ -359,6 +360,8 @@ struct SingLyricsCapsuleKey: View {
     var failureTick: Int = 0
     var scheme: CoverScheme
     var keySize: CGFloat = 52
+    /// The most the open capsule may take on a tight row (shared `lyricsKeyFit`'s `capsuleMax`); nil: its own width.
+    var maxExpandedWidth: CGFloat? = nil
     var haptics: Bool = true
     var onToggle: () -> Void
     var onLevelChange: (Float) -> Void
@@ -377,8 +380,16 @@ struct SingLyricsCapsuleKey: View {
     private var isActive: Bool { phase == .active }
     private var isPreparing: Bool { phase == .preparing }
     private var capsuleExpanded: Bool { isActive && !holdExpand }
-    /// Exact flush width in Yoin's 364pt lyrics row (`4*52 + 4*8 + 124 = 364`), scaled for enlarged 44pt key.
-    private var expandedWidth: CGFloat { keySize >= 50 ? 124 : 108 }
+    /// The open capsule's natural width (shared `NowPlayingChrome.singCapsuleWidth`: 124 beside 52 keys, 108
+    /// beside smaller ones), narrowed to `maxExpandedWidth` on a tight row but never under a key.
+    private var expandedWidth: CGFloat {
+        let natural = Self.naturalExpandedWidth(keySize: keySize)
+        return maxExpandedWidth.map { max(keySize, min(natural, $0)) } ?? natural
+    }
+
+    static func naturalExpandedWidth(keySize: CGFloat) -> CGFloat {
+        CGFloat(NowPlayingChrome.shared.singCapsuleWidth(iconSize: Float(keySize)))
+    }
     private var cornerRadius: CGFloat { capsuleExpanded ? keySize / 2 : keySize * 0.31 }
 
     var body: some View {

@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 
 import '../ui/adaptive/yoin_window_info.dart';
+import 'now_playing_chrome.dart';
 
 /// How Now Playing lays itself out in the current window
 /// (NowPlayingPresentation.kt). ONE chain for every size: Closed → [panel] →
@@ -10,7 +11,7 @@ import '../ui/adaptive/yoin_window_info.dart';
 /// Compact, [enlarged] on Medium, [dualPane] on Wide. The panel's corner
 /// toggle switches Panel ⇄ Full; back steps Full → Panel → Closed.
 enum NowPlayingPresentation {
-  /// Handsets, short windows, panes < 600: the single column, full window.
+  /// Handsets and panes < 600 (480 tall or more): the single column, full window.
   phone,
 
   /// Medium or Wide and tall: the phone page in a phone-width panel sliding
@@ -23,7 +24,8 @@ enum NowPlayingPresentation {
   /// Wide (≥ 840) and tall, Full: the two-column player.
   dualPane,
 
-  /// A short, wide window (a landscape handset).
+  /// A window under 480 tall at any width (a phone on its side): the two-column player's dense form
+  /// (NowPlayingChrome.isDenseTwoColumn; owner 2026-11-27, PR 3 — no Expanded state, no wide / narrow cliff).
   landscape,
 
   /// Half folded on a horizontal hinge (kickstand): the display (cover, title,
@@ -53,9 +55,6 @@ abstract final class NowPlayingPanelTokens {
   static const double minContentWidth = 320;
   static const double minWidth = 360;
   static const double maxWidth = 420;
-
-  /// A short window at least this wide gets the landscape player.
-  static const double landscapeMinWidth = 560;
 
   /// The panel's shadow (PanelShadowElevation). Its start corners take the
   /// screen's corner (screenCornerRadiusProvider), as on Android.
@@ -92,9 +91,7 @@ NowPlayingPresentation resolveNowPlayingPresentation(
   double minContentWidth = _P.minContentWidth,
 }) {
   if (window.layoutMode == LayoutMode.tabletop) return NowPlayingPresentation.tabletop;
-  if (window.isCompactHeight) {
-    return window.width >= _P.landscapeMinWidth ? NowPlayingPresentation.landscape : NowPlayingPresentation.phone;
-  }
+  if (!window.isTabletop && NowPlayingChrome.isDenseTwoColumn(window.height)) return NowPlayingPresentation.landscape;
   final panel = canOpenNowPlayingPanel(window, minContentWidth: minContentWidth);
   return switch (window.layoutMode) {
     LayoutMode.compact => NowPlayingPresentation.phone,
@@ -150,7 +147,8 @@ final class NowPlayingFrame {
   int get hashCode => Object.hash(presentation, panelAvailable, windowWidth);
 }
 
-/// The enlarged phone column (tablet portrait 800 → 640; fold ≈ 530).
+/// The enlarged phone column (tablet portrait 800 → 640; fold ≈ 530). Its rating column stays 56
+/// (owner 2026-11-27: things in the card don't scale with the window).
 @immutable
 final class NowPlayingEnlargedSpec {
   const NowPlayingEnlargedSpec({required this.columnWidth, required this.ratingColumn, required this.controlSize});
@@ -178,7 +176,7 @@ NowPlayingEnlargedSpec nowPlayingEnlargedSpec(double windowWidth) {
   final scale = column / _P.phoneColumn;
   return NowPlayingEnlargedSpec(
     columnWidth: column,
-    ratingColumn: (56 + 80 * (scale - 1)).clamp(56.0, 104.0),
+    ratingColumn: NowPlayingChrome.ratingColumn,
     controlSize: scale >= 1.4 ? 60 : 56,
   );
 }

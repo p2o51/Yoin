@@ -31,7 +31,11 @@ typedef _N = NowPlayingNoteTokens;
 /// through [onNaturalHeight] (the slot springs to it); one field instance
 /// throughout, so the morph never drops focus.
 class NoteWriteBar extends StatefulWidget {
-  const NoteWriteBar({super.key, required this.notes, required this.clock, this.onNaturalHeight});
+  const NoteWriteBar({super.key, required this.notes, required this.clock, this.onNaturalHeight, this.inline = false});
+
+  /// The dense two columns (phone landscape): the keyboard leaves little height, so the open bar stays
+  /// one line with Save at its end (NoteWriteBar inline).
+  final bool inline;
 
   final NowPlayingNotes notes;
   final PlayheadClock clock;
@@ -115,6 +119,7 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
     final text = Theme.of(context).textTheme;
     final strings = NowPlayingStrings.of(context);
     final open = _notes.open;
+    final inline = widget.inline;
     final draft = _notes.draft;
     final hasWords = draft.text.trim().isNotEmpty;
     final canSave = draft.canSave;
@@ -124,8 +129,8 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
     final field = NoteMarkupField(
       controller: _notes.text,
       focusNode: _notes.focus,
-      minLines: open ? _N.barOpenMinLines : 1,
-      maxLines: open ? _N.barOpenMaxLines : 1,
+      minLines: open && !inline ? _N.barOpenMinLines : 1,
+      maxLines: open && !inline ? _N.barOpenMaxLines : 1,
       style: text.bodyLarge!.copyWith(color: colors.onSurface),
       cursorColor: colors.primary,
       mentionPopup: open,
@@ -151,7 +156,7 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Row(
-            crossAxisAlignment: open ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+            crossAxisAlignment: open && !inline ? CrossAxisAlignment.start : CrossAxisAlignment.center,
             children: [
               _StampChip(
                 open: open,
@@ -165,7 +170,7 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
                 child: Padding(
                   // The first line sits centred on the stamp.
                   padding: EdgeInsets.only(
-                    top: open
+                    top: open && !inline
                         ? ((_N.stampChipHeight - (text.bodyLarge!.fontSize! * (text.bodyLarge!.height ?? 1.25))) / 2)
                               .clamp(0.0, _N.stampChipHeight)
                         : 0,
@@ -176,6 +181,9 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
               if (!open) ...[
                 const SizedBox(width: _N.barItemGap),
                 Icon(YoinSymbols.edit, size: _N.barWriteGlyph, color: colors.onSurfaceVariant),
+              ] else if (inline) ...[
+                const SizedBox(width: _N.barItemGap),
+                _SavePill(enabled: canSave, label: strings.noteSave, onTap: _notes.save),
               ] else if (share != null)
                 // The open card's top-right corner, beside the first line: a note opened for editing and not yet
                 // changed offers Share there — never in the formatting row, whose tools keep their room.
@@ -193,7 +201,7 @@ class _NoteWriteBarState extends State<NoteWriteBar> with TickerProviderStateMix
                 ),
             ],
           ),
-          if (open)
+          if (open && !inline)
             Padding(
               padding: const EdgeInsetsDirectional.only(top: _N.barFooterGap, start: _N.barFooterInset),
               child: Row(
