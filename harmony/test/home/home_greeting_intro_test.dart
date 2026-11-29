@@ -8,7 +8,15 @@ Widget host({bool reduced = false}) => MaterialApp(
     data: MediaQueryData(disableAnimations: reduced),
     child: const Scaffold(
       body: Center(
-        child: HomeIntroTitle(greeting: Text('Good morning'), title: Text('Home')),
+        child: HomeIntro(
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              HomeIntroTitle(child: Text('Home')),
+              HomeIntroGreeting(child: Text('Good morning')),
+            ],
+          ),
+        ),
       ),
     ),
   ),
@@ -27,6 +35,22 @@ void main() {
     expect(find.byType(YoinMark), findsNothing);
     expect(HomeIntroLatch.running.value, isFalse);
     expect(find.text('Home'), findsOneWidget);
+  });
+
+  testWidgets('should_raiseTitleBeforeGreeting_when_coldStart', (tester) async {
+    double opacityOf(String text) => tester
+        .widgetList<Opacity>(find.ancestor(of: find.text(text), matching: find.byType(Opacity)))
+        .fold(1.0, (a, o) => a * o.opacity);
+    await tester.pumpWidget(host());
+    // The exit starts at 950 ms, "Home" 100 ms later, the greeting 80 ms after "Home".
+    await tester.pump(const Duration(milliseconds: 1000));
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.pump(const Duration(milliseconds: 40));
+    expect(opacityOf('Home'), greaterThan(0));
+    expect(opacityOf('Good morning'), 0);
+    await tester.pumpAndSettle();
+    expect(opacityOf('Home'), closeTo(1, 0.01));
+    expect(opacityOf('Good morning'), closeTo(1, 0.01));
   });
 
   testWidgets('should_notReplay_when_homeComesBack', (tester) async {

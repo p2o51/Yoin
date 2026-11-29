@@ -80,7 +80,8 @@ struct SubsonicMapping {
                          ?? SongFormat.codec(mime: s.contentType),
                      audio: s.audio.map(Self.audio),
                      // OpenSubsonic explicitStatus (Navidrome: ITUNESADVISORY), read by :shared.
-                     contentRating: ReleaseMarks.rating(s.contentRating))
+                     contentRating: ReleaseMarks.rating(s.contentRating),
+                     artistId: s.artistId.flatMap { $0.isEmpty ? nil : $0 })
     }
 
     static func audio(_ a: SongAudio) -> TrackAudio {
@@ -111,7 +112,9 @@ struct SubsonicMapping {
                      recordLabels: a.recordLabels,
                      releaseDate: a.releaseDate,
                      originalReleaseDate: a.originalReleaseDate,
-                     contentRating: ReleaseMarks.rating(a.contentRating))
+                     contentRating: ReleaseMarks.rating(a.contentRating),
+                     // OpenSubsonic `artists`: every credited album artist with its page (the header's chooser).
+                     artistCredits: a.artists.map { ArtistCredit(name: $0.name, id: $0.id) })
     }
 
     /// The album a loose song (playlist, search, random) belongs to, as far as

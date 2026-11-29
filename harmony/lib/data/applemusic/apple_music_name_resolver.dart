@@ -946,6 +946,7 @@ Album renamedAlbum(Album a, {required String name, String? artist, List<Track>? 
   recordLabels: a.recordLabels,
   originalReleaseDate: a.originalReleaseDate,
   contentRating: a.contentRating,
+  artistCredits: a.artistCredits,
 );
 
 /// [a] under another name; everything else kept.

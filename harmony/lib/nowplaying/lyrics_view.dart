@@ -17,6 +17,7 @@ import 'now_playing_view_model.dart';
 import 'nowplaying_strings.dart';
 import 'overlay_controller.dart';
 import 'playhead_clock.dart';
+import 'pull_down_handoff.dart';
 import 'transport_signal.dart';
 import 'up_next_timing.dart';
 
@@ -146,7 +147,12 @@ class LyricsView extends StatelessWidget {
     this.horizontalInset = 0,
     this.linesAbove = NowPlayingFocusTokens.linesAbove,
     this.showTranslation = false,
+    this.pullDown,
   });
+
+  /// The resting window's unsynced lyrics, scrolled to the top, hand a further pull to the player's
+  /// pull-down-to-close (the phone's resting column only).
+  final PullDownHandoff? pullDown;
 
   /// Full list: each line's translation shows under it (Android LyricsFullscreenPane).
   final bool showTranslation;
@@ -229,6 +235,7 @@ class LyricsView extends StatelessWidget {
         horizontalInset: horizontalInset,
         linesAbove: linesAbove,
         showTranslation: showTranslation && mode == LyricsListMode.full,
+        pullDown: mode == LyricsListMode.window ? pullDown : null,
       ),
     };
   }
@@ -251,8 +258,10 @@ class _LyricsList extends StatefulWidget {
     required this.horizontalInset,
     required this.linesAbove,
     required this.showTranslation,
+    this.pullDown,
   });
 
+  final PullDownHandoff? pullDown;
   final bool showTranslation;
   final LyricsListMode mode;
   final String songKey;
@@ -903,11 +912,14 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
             ? math.min(LyricsPaneMetrics.fade, viewport * LyricsPaneMetrics.fadeMaxShare)
             : (focusMode ? NowPlayingFocusTokens.fadeTop : LyricsPaneMetrics.windowFadeTop);
         final fadeBottom = full ? fadeTop : NowPlayingTokens.lyricsFadeBottom;
-        final list = NotificationListener<ScrollNotification>(
+        final pullDown = !full && !synced ? widget.pullDown : null;
+        Widget list = NotificationListener<ScrollNotification>(
           onNotification: _onScrollNotification,
           child: SingleChildScrollView(
             controller: _scroll,
-            physics: full || !synced ? const BouncingScrollPhysics() : const NeverScrollableScrollPhysics(),
+            physics: pullDown != null
+                ? PullDownHandoffPhysics(pullDown)
+                : (full || !synced ? const BouncingScrollPhysics() : const NeverScrollableScrollPhysics()),
             padding: padding,
             child: NotificationListener<SizeChangedLayoutNotification>(
               onNotification: _onContentResized,
@@ -932,6 +944,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
             ),
           ),
         );
+        if (pullDown != null) list = PullDownHandoffListener(handoff: pullDown, child: list);
         Widget masked(double band) {
           final mask = lyricsEdgeMask(
             viewport,
@@ -1383,12 +1396,15 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
         final s = _scale.value;
         final lit = Color.lerp(colors.onSurfaceVariant, colors.primary, _on.value.clamp(0.0, 1.0))!;
         final color = Color.lerp(lit, colors.onPrimaryContainer, _picked.value.clamp(0.0, 1.0))!;
-        final line = Text(widget.text, locale: widget.textLocale, style: style.copyWith(color: color));
+        final line = Text(
+          widget.text,
+          locale: widget.textLocale,
+          style: style.copyWith(color: color),
+        );
         // Focus prints the row through its dots, its translation too (inside
         // the row's own scale, as Android's layer).
-        Widget dotted(Widget row) => focusAnim == null
-            ? row
-            : LyricHalftone(radius: lyricDotRadius(_dots.value, focusAnim.value), child: row);
+        Widget dotted(Widget row) =>
+            focusAnim == null ? row : LyricHalftone(radius: lyricDotRadius(_dots.value, focusAnim.value), child: row);
         return Opacity(
           opacity: _alpha.value.clamp(0.0, 1.0),
           child: Transform(

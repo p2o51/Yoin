@@ -117,6 +117,9 @@ struct AMAlbum: Hashable, Sendable {
     var editorialNotes: String? = nil
     /// `contentRating` ("explicit" / "clean"); a library album without one takes its catalog album's.
     var contentRating: ExplicitRating? = nil
+    /// Each artist of the `artists` relationship, when there are several and the response names them ("JAY-Z
+    /// & Kanye West" is two pages; Android appleArtistCredits); a lone artist is [artistId].
+    var credits: [ArtistCredit] = []
 
     var rawId: String { catalogId ?? AppleMusicMapping.libraryPrefix + resourceId }
 }
@@ -374,7 +377,8 @@ enum AppleMusicMapping {
                 ?? editorialNotes(catalogAttributes?["editorialNotes"] as? AppleMusicJSON.Object),
             // A library album without its own rating takes its catalog album's, like the genre (Android).
             contentRating: ReleaseMarks.appleMusic(AppleMusicJSON.string(a, "contentRating"))
-                ?? ReleaseMarks.appleMusic(AppleMusicJSON.string(catalogAttributes, "contentRating")))
+                ?? ReleaseMarks.appleMusic(AppleMusicJSON.string(catalogAttributes, "contentRating")),
+            credits: credits(AppleMusicJSON.related(r, "artists")))
     }
 
     /// Apple's `editorialNotes` as plain text: `standard`, else `short`; nil when neither has words (the rule and
@@ -431,7 +435,8 @@ enum AppleMusicMapping {
               disc: s.disc,
               credits: s.credits,
               notStreamed: s.catalogUnavailable,
-              contentRating: s.contentRating)
+              contentRating: s.contentRating,
+              artistId: s.artistId)
     }
 
     static func album(_ a: AMAlbum) -> Album {
@@ -454,7 +459,8 @@ enum AppleMusicMapping {
                      recordLabels: a.recordLabel.map { [$0] } ?? [],
                      releaseDate: ReleaseDateISO.parse(a.releaseDate),
                      editorialNotes: a.editorialNotes,
-                     contentRating: a.contentRating)
+                     contentRating: a.contentRating,
+                     artistCredits: a.credits)
     }
 
     /// A loose song's album as far as the song knows it: no tracks, its own cover.

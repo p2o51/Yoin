@@ -392,7 +392,8 @@ struct HomeView: View {
         let rows = HomeGrid.rows(shown, pairs: edit.pairs, twoColumn: true)
         let layout = edit.shown
         let resize = edit.resize
-        let units = rows.map { layout.units(ofRow: $0) }
+        let lyricIntro = HomeGrid.lyricIntroPending
+        let units = rows.map { HomeGrid.shownUnits(layout.units(ofRow: $0), row: $0, lyricIntro: lyricIntro) }
         let heights = rows.enumerated().map { r, row in resize.liveHeight(row) ?? HomeGrid.height(units: units[r]) }
         let liveSpan = rows.lazy.compactMap { resize.liveSpan($0) }.first
         let enabled = layout.shownSections
@@ -408,7 +409,8 @@ struct HomeView: View {
                                     height: heights[r])
                 HomeEditBlock(edit: edit, section: section, index: i, covers: covers(section, feed),
                               count: shown.count,
-                              place: HomeGridPlace.of(section, rows: rows, enabledOrder: enabled, fullWidth: density.content, layout: layout)) {
+                              place: HomeGridPlace.of(section, rows: rows, enabledOrder: enabled, fullWidth: density.content, layout: layout,
+                                                      lyricIntro: lyricIntro)) {
                     sectionView(section, feed, cell)
                 }
             }
@@ -444,13 +446,14 @@ struct HomeView: View {
     }
 
     /// Jump Back In on the grid (Android JbiUnitSection): the title row, then [units] rows of covers (U − 44
-    /// square, two caption lines under), as many columns as fit, a signal card two columns wide lying beside its
-    /// copy. Cards past the last row wait for a larger count.
+    /// square, two caption lines under), as many columns as fit, and the few signal cards two columns wide (lying
+    /// beside their copy) that the shelf's budget allows: one at most in a half, covers around them
+    /// (HomeGridJbi.swift, Android homeGridJbiSeat). Cards past the last row wait for a larger count.
     private func gridJumpBackIn(_ feed: HomeFeed, _ cell: HomeCell, units: Int) -> some View {
         let cards = tabletJbiCards(feed)
         let columns = HomeGrid.columns(width: cell.width)
-        let slots = HomeGrid.pack(spans: cards.map { if case .signal = $0 { 2 } else { 1 } }, columns: columns,
-                                  rows: min(max(units, 1), 4))
+        let slots = HomeGrid.jbiSeat(signal: cards.map { if case .signal = $0 { true } else { false } }, columns: columns,
+                                     units: min(max(units, 1), 4), half: cell.half)
         let cover = HomeGrid.cover
         return VStack(alignment: .leading, spacing: 0) {
             HomeGridTitleRow(String(localized: "Jump Back In"))
@@ -652,6 +655,11 @@ struct HomeView: View {
     /// Today's on-device line for the slot when Labs' Home greeting is on and one was made (Android
     /// HomeGreetingTitle over HomeGreetingStore.cachedFor), else the static greeting.
     private var greeting: String {
+        #if DEBUG
+        // `-greetingDemo "…"`: a line standing in for today's (review shots of a long one wrapping; Android
+        // LocalHomeGreetingOverride).
+        if let demo = UserDefaults.standard.string(forKey: "greetingDemo") { return demo }
+        #endif
         let now = Date.now
         if LyricHighlightStore.shared.greetingsEnabled,
            let line = HomeGreetingStore.shared.text(at: now, profileId: model.profiles.active?.id) {
@@ -675,57 +683,56 @@ struct HomeView: View {
         SpotifyElsewhere.visible(spotifyElsewhere.shown, yoinPlaying: model.playback.isPlaying)
     }
 
+    /// One row (owner 2026-11-27, Android HomeContentHeader): "Home" on the left ("Edit Home" over it
+    /// through P), the greeting right-aligned beside the account button (HomeGreetingLine.swift), Spotify's
+    /// pill over the greeting for its 5 s. On a cold start the Yoin mark blooms at the title first.
     private var header: some View {
         HStack(alignment: .center, spacing: 2) {
-            VStack(alignment: .leading, spacing: 0) {
-                // titleMedium 16/24 and headlineMedium 28/36, both GSF Rounded Medium (ROND 100).
-                Text(greeting)
-                    .font(YoinFont.rounded(16, relativeTo: .subheadline))
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(height: 24)
-                    // A line made while Home is open fades in over the static one (effects spring).
-                    .contentTransition(.opacity)
-                    .animation(Yoin.effects, value: greeting)
-                    .opacity(intro.greeting)
-                    .offset(y: (1 - intro.greeting) * 12)
-                EditTitleSwap(edit: edit, scheme: scheme)
-                    .frame(height: 36)
-                    .opacity(intro.title)
-                    .offset(y: (1 - intro.title) * 16)
-                    // An easy way into Glass Lab on a real phone (besides the
-                    // three-finger long-press).
-                    .onLongPressGesture { withAnimation(Yoin.spatial) { GlassLab.shared.panelOpen = true } }
-            }
-            .lineLimit(1)
-            // A cold start: the mark blooms where the title will be, then gives way to it.
-            .overlay(alignment: .leading) {
-                if intro.markShown { HomeIntroMark(intro: intro, scheme: scheme) }
-            }
-            .onAppear { intro.play(reduceMotion: reduceMotion) }
-            // The bubble takes the title's place when it speaks.
-            .modifier(BubbleTitleShift(bubble: bubble))
-            // Where the title rests (outside the shift, so the bubble's own push doesn't move it).
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
-                let prev = bubble.titleFrame
-                let nearTop = scroll.scrolled < 60 || bubble.composed || prev == .zero
-                guard nearTop else { return }
-                if abs(prev.minX - rect.minX) > 0.5 || abs(prev.minY - rect.minY) > 0.5
-                    || abs(prev.width - rect.width) > 0.5 || abs(prev.height - rect.height) > 0.5 {
-                    bubble.titleFrame = rect
+            // headlineMedium 28/36, GSF Rounded Medium (ROND 100).
+            EditTitleSwap(edit: edit, scheme: scheme)
+                .frame(height: 36)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .opacity(intro.title)
+                .offset(y: (1 - intro.title) * 16)
+                // An easy way into Glass Lab on a real phone (besides the
+                // three-finger long-press).
+                .onLongPressGesture { withAnimation(Yoin.spatial) { GlassLab.shared.panelOpen = true } }
+                // A cold start: the mark blooms where the title will be, then gives way to it.
+                .overlay(alignment: .leading) {
+                    if intro.markShown { HomeIntroMark(intro: intro, scheme: scheme) }
+                }
+                .onAppear { intro.play(reduceMotion: reduceMotion) }
+                // The bubble takes the title's place when it speaks.
+                .modifier(BubbleTitleShift(bubble: bubble))
+                // Where the title rests (outside the shift, so the bubble's own push doesn't move it).
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                    let prev = bubble.titleFrame
+                    let nearTop = scroll.scrolled < 60 || bubble.composed || prev == .zero
+                    guard nearTop else { return }
+                    if abs(prev.minX - rect.minX) > 0.5 || abs(prev.minY - rect.minY) > 0.5
+                        || abs(prev.width - rect.width) > 0.5 || abs(prev.height - rect.height) > 0.5 {
+                        bubble.titleFrame = rect
+                    }
+                }
+                .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
+            // The span between the title and the account button: the greeting, and Spotify's pill over it.
+            ZStack(alignment: .trailing) {
+                HomeGreetingLine(text: greeting, edit: edit, bubble: bubble, intro: intro,
+                                 pillUp: spotifyElsewhereUp, scheme: scheme)
+                    .padding(.trailing, HomeGreetingMetrics.endGap)
+                if spotifyElsewhereUp, let e = spotifyElsewhere.shown {
+                    SpotifyElsewherePill(elsewhere: e, scheme: scheme) {
+                        spotifyElsewhere.dismiss()
+                        // Nothing plays in Yoin while it is up: the switch stops nothing. The Spotify
+                        // account picks up its own playback once in use (its watch, Web API first).
+                        if let p = model.profiles.profile(e.profileId) { model.quickSwitch(to: p) }
+                    }
+                    .opacity(Double(1 - smoothstep(0, 0.5, min(max(edit.progress, 0), 1))))
+                    .allowsHitTesting(edit.progress < 0.5)
                 }
             }
-            .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
-            Spacer(minLength: 0)
-            if spotifyElsewhereUp, let e = spotifyElsewhere.shown {
-                SpotifyElsewherePill(elsewhere: e, scheme: scheme) {
-                    spotifyElsewhere.dismiss()
-                    // Nothing plays in Yoin while it is up: the switch stops nothing. The Spotify
-                    // account picks up its own playback once in use (its watch, Web API first).
-                    if let p = model.profiles.profile(e.profileId) { model.quickSwitch(to: p) }
-                }
-                .opacity(Double(1 - smoothstep(0, 0.5, min(max(edit.progress, 0), 1))))
-                .allowsHitTesting(edit.progress < 0.5)
-            }
+            .frame(maxWidth: .infinity, alignment: .trailing)
             HeaderActions(edit: edit, scheme: scheme) {
                 // A short tap: the account card grows out of the avatar (Android HomeAccountSwitcher).
                 Button { if !AccountFan.shared.swallowsTap { openAccountCard() } } label: {

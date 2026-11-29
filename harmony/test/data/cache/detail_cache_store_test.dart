@@ -55,6 +55,19 @@ void main() {
       expect(back.tracks[1].userRating, 4);
     });
 
+    test('should_roundTripArtistCredits_when_encoded', () {
+      final a = Album(
+        id: MediaId.subsonic('al1'),
+        name: 'Kids See Ghosts',
+        artist: 'Kanye West',
+        artistCredits: [ArtistCredit('Kanye West', MediaId.subsonic('ar1')), const ArtistCredit('Kid Cudi', null)],
+      );
+      final back = DetailCacheJson.albumFrom(DetailCacheJson.album(a))!;
+      expect(back.artistCredits, a.artistCredits);
+      // A row from before the credits reads as none.
+      expect(DetailCacheJson.albumFrom({'id': 'subsonic:al1', 'n': 'X'})!.artistCredits, isEmpty);
+    });
+
     test('should_readNull_when_jsonNotARow', () {
       expect(DetailCacheJson.albumFrom({'n': 'no id'}), isNull);
       expect(DetailCacheJson.playlistFrom('x'), isNull);

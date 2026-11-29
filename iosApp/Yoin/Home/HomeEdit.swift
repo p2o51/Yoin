@@ -387,9 +387,14 @@ final class HomeEditController {
     @ObservationIgnored private var restTop: [Bool: CGFloat] = [:]
     @ObservationIgnored private var restGap: [Bool: CGFloat] = [:]
 
+    /// [s]'s block (the feed) or strip (the list) as last laid out, in that space.
+    func laidOutFrame(_ s: HomeSection, inList: Bool) -> CGRect? { inList ? listFrames[s] : frames[s] }
+
     /// The section's block, as laid out (nil: gone).
     func report(_ s: HomeSection, frame: CGRect?, inList: Bool = false, owner: UUID? = nil) {
         guard owns("block.\(s.id).\(inList)", frame, owner) else { return }
+        // A strip laid out for the first time: the fold's plates read it (a pinch held still re-draws them).
+        if inList, frame != nil, listFrames[s] == nil { list.stripsLaidOut += 1 }
         if inList { listFrames[s] = frame } else { frames[s] = frame }
     }
 
@@ -481,7 +486,7 @@ final class HomeEditController {
         let l = shown
         return rows.compactMap { row in
             guard let first = row.first else { return nil }
-            let h = HomeGrid.height(units: l.units(ofRow: row))
+            let h = HomeGrid.height(units: HomeGrid.shownUnits(l.units(ofRow: row), row: row, lyricIntro: HomeGrid.lyricIntroPending))
             defer { y += h + HomeGrid.feedSpacing }
             return (first, y, y + h)
         }
@@ -644,6 +649,8 @@ struct HomeEditBlock<Content: View>: View {
                 }
             }
             .modifier(SwayModifier(edit: edit, section: section, kick: edit.kickState(section)))
+            // The pinched list on its way in or out: the cards sink and fade under the strip (HomeEditList.swift).
+            .modifier(HomeFeedFold(edit: edit, section: section))
             // Where it lands stays at its laid-out place; the block follows the finger.
             .modifier(HomeDragFollow(drag: edit.drag, section: section, inList: false) {
                 HomeDropSlot(drag: edit.drag, section: section, inList: false, scheme: s).padding(.horizontal, -8).padding(.vertical, -6)
@@ -1174,7 +1181,9 @@ struct EditTitleSwap: View {
 /// the list switch, Undo or Add, and Done. (Android puts [Undo|Add][Done] in the bar and the switch where
 /// the settings gear was; iOS keeps the bar as it is and puts them where the account button was.) Undo
 /// shows while there is a step to undo, else Add while the tray holds a section (it scrolls the feed to the
-/// tray), else a dimmed Undo.
+/// tray), else a dimmed Undo. The actions hang over the account button's place without taking room of their
+/// own, so the header's row (the greeting beside the title, one row since 2026-11-27) keeps its layout through
+/// P instead of re-wrapping the greeting as it fades; they reach left into the space the greeting gives up.
 struct HeaderActions<Account: View>: View {
     var edit: HomeEditController
     var scheme: CoverScheme
@@ -1182,22 +1191,26 @@ struct HeaderActions<Account: View>: View {
 
     var body: some View {
         let p = min(max(edit.progress, 0), 1)
-        ZStack(alignment: .trailing) {
-            account()
-                .opacity(Double(1 - smoothstep(0, 0.5, p)))
-                .allowsHitTesting(p < 0.5)
-            if p > 0.01 {
-                HomeEditActions(edit: edit, scheme: scheme)
-                    .opacity(Double(smoothstep(0.5, 1, p)))
-                    .scaleEffect(0.9 + 0.1 * smoothstep(0.5, 1, p), anchor: .trailing)
-                    .allowsHitTesting(edit.isEditing)
-                    // Under the compact list, which carries its own.
-                    .accessibilityHidden(edit.list.on)
+        account()
+            .opacity(Double(1 - smoothstep(0, 0.5, p)))
+            .allowsHitTesting(p < 0.5)
+            .overlay(alignment: .trailing) {
+                if p > 0.01 {
+                    HomeEditActions(edit: edit, scheme: scheme)
+                        .fixedSize()
+                        .opacity(Double(smoothstep(0.5, 1, p)))
+                        .scaleEffect(0.9 + 0.1 * smoothstep(0.5, 1, p), anchor: .trailing)
+                        .allowsHitTesting(edit.isEditing)
+                        // Under the compact list, which carries its own.
+                        .accessibilityHidden(edit.list.on)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(HomeEditController.feedSpace)) } action: {
+                            edit.reportExcluded("header.editActions", frame: $0)
+                        }
+                }
             }
-        }
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(HomeEditController.feedSpace)) } action: {
-            edit.reportExcluded("header.actions", frame: $0)
-        }
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(HomeEditController.feedSpace)) } action: {
+                edit.reportExcluded("header.actions", frame: $0)
+            }
     }
 }
 
@@ -1351,6 +1364,14 @@ enum HomeEditScript {
         guard let edit else { return }
         edit.enter()
         try? await Task.sleep(for: .seconds(1.5))
+        // `edit`: edit mode at rest (the header's greeting gone, "Edit Home" and the actions in its place).
+        if shot == "edit" { return }
+        // `listmid`: a pinch held part of the way in, the blocks folding into their strips one after another.
+        if shot == "listmid" {
+            edit.list.pinchStart()
+            edit.list.pinchBy(0.76)
+            return
+        }
         let inList = shot.hasPrefix("list")
         if inList {
             edit.list.set(true)
