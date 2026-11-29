@@ -215,13 +215,67 @@ double memoryBubbleTitleCover({required double bodyLeft, required double? titleE
   return ((titleEnd - bodyLeft) / HomeTokens.headerTitleBreathing).clamp(0.0, 1.0);
 }
 
+/// Put around the header's greeting (the row's right end): it shares the span
+/// the bubble unrolls into, so it fades as the title does and comes back as
+/// the bubble flies away (Android `greetingAway`). Where the body ends clear of
+/// it (a wide window) it stays.
+class MemoryBubbleGreeting extends StatefulWidget {
+  const MemoryBubbleGreeting({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<MemoryBubbleGreeting> createState() => _MemoryBubbleGreetingState();
+}
+
+class _MemoryBubbleGreetingState extends State<MemoryBubbleGreeting> {
+  final GlobalKey _box = GlobalKey();
+
+  @override
+  Widget build(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<_MemoryBubbleScope>();
+    final child = KeyedSubtree(key: _box, child: widget.child);
+    if (scope == null) return child;
+    return AnimatedBuilder(
+      animation: scope.motion,
+      child: child,
+      builder: (context, child) {
+        final box = _box.currentContext?.findRenderObject() as RenderBox?;
+        return Opacity(opacity: scope.greetingAlpha(box).clamp(0.0, 1.0), child: child);
+      },
+    );
+  }
+}
+
+/// How far the greeting has given way to the bubble (0–1) at [unroll] and
+/// [flyAway]: with the title over the first 45 % of the unroll, back as it
+/// flies away (Android `MemoryBubbleController.greetingAway`).
+double memoryBubbleGreetingAway({required double unroll, required double flyAway}) =>
+    _smoothstep(0, 0.45, unroll.clamp(0.0, 1.0)) * (1 - flyAway.clamp(0.0, 1.0));
+
+/// How much of the greeting the body covers: 0 when the body ends before the
+/// greeting's start ([greetingStart]), 1 once it reaches a title breathing's
+/// width into it; a missing measure counts as covered.
+double memoryBubbleGreetingCover({required double bodyRight, required double? greetingStart}) {
+  if (greetingStart == null) return 1;
+  return ((bodyRight - greetingStart) / HomeTokens.headerTitleBreathing).clamp(0.0, 1.0);
+}
+
 class _MemoryBubbleScope extends InheritedWidget {
-  const _MemoryBubbleScope({required this.motion, required this.titleAlpha, required super.child});
+  const _MemoryBubbleScope({
+    required this.motion,
+    required this.titleAlpha,
+    required this.greetingAlpha,
+    required super.child,
+  });
 
   final Listenable motion;
 
   /// The title's opacity, given its box (last frame's layout; null = not laid out yet).
   final double Function(RenderBox? title) titleAlpha;
+
+  /// The greeting's opacity, given its box (as [titleAlpha]).
+  final double Function(RenderBox? greeting) greetingAlpha;
 
   @override
   bool updateShouldNotify(_MemoryBubbleScope oldWidget) => !identical(oldWidget.motion, motion);
@@ -646,6 +700,11 @@ class _HomeMemoryBubbleState extends ConsumerState<HomeMemoryBubble> with Ticker
         if (leave <= 0) return 1;
         return 1 - leave * _titleCover(title);
       },
+      greetingAlpha: (greeting) {
+        final leave = memoryBubbleGreetingAway(unroll: _unroll.value, flyAway: _fly.value) * _fade.value.clamp(0.0, 1.0);
+        if (leave <= 0) return 1;
+        return 1 - leave * _greetingCover(greeting);
+      },
       child: Stack(
         key: _stackKey,
         clipBehavior: Clip.none,
@@ -677,6 +736,17 @@ class _HomeMemoryBubbleState extends ConsumerState<HomeMemoryBubble> with Ticker
     if (g == null || title == null || stack == null || !title.attached || !title.hasSize || !stack.attached) return 1;
     final end = title.localToGlobal(Offset(title.size.width, 0), ancestor: stack).dx;
     return memoryBubbleTitleCover(bodyLeft: g.body.left, titleEnd: end);
+  }
+
+  /// 0..1: how much of the header's greeting the body lands on (1 = all of it, or unmeasured).
+  double _greetingCover(RenderBox? greeting) {
+    final g = _geometry;
+    final stack = _stackKey.currentContext?.findRenderObject() as RenderBox?;
+    if (g == null || greeting == null || stack == null || !greeting.attached || !greeting.hasSize || !stack.attached) {
+      return 1;
+    }
+    final start = greeting.localToGlobal(Offset.zero, ancestor: stack).dx;
+    return memoryBubbleGreetingCover(bodyRight: g.body.right, greetingStart: start);
   }
 
   Widget _layers(BuildContext context, MemoryBubbleGeometry g, ColorScheme colors) {

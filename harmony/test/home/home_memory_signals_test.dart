@@ -357,10 +357,12 @@ void main() {
 
     testWidgets('should_seatSignalsOnTheTemplate_when_tablet', (tester) async {
       final container = await memoryHome(tester, const Size(1280, 800));
-      expect(find.byType(JbiSignalCard), findsNWidgets(2));
+      // Two columns: Jump Back In is a half (Activities | Jump Back In), which seats one signal card at most,
+      // covers around it (homeGridJbiSeat, owner 2026-11-27).
+      expect(find.byType(JbiSignalCard), findsOneWidget);
       // Every card lies (2×1, owner 2026-11-14): the cover beside its copy, the
       // title under the cover — wider than tall, never a standing 1×2.
-      for (var i = 0; i < 2; i++) {
+      for (var i = 0; i < 1; i++) {
         final card = find.byType(JbiSignalCard).at(i);
         final rect = tester.getRect(card);
         expect(rect.width, greaterThan(rect.height));

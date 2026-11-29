@@ -2,8 +2,8 @@ import SwiftUI
 import YoinShared
 
 /*
- * Home on the demo phone (Android ui/tips/TipHomeScenes.kt): the header as Home lays it out (the greeting,
- * the real "Home" title, the account in use), Jump Back In's covers, and the idle bar's Home | Library
+ * Home on the demo phone (Android ui/tips/TipHomeScenes.kt): the header as Home lays it out (the real "Home"
+ * title, the greeting beside it, the account in use), Jump Back In's covers, and the idle bar's Home | Library
  * halves. A scene puts its own part in the header's corner or in place of the shelf.
  */
 
@@ -74,20 +74,17 @@ struct DemoHomePage<Action: View, Feed: View>: View {
         .environment(\.homeMargin, margin)
     }
 
-    /// HomeView.header's row.
+    /// HomeView.header's row: "Home" on the left, the greeting right-aligned beside the corner (one row).
     private var header: some View {
         HStack(alignment: .center, spacing: 2) {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(HomeView.greeting(at: .now))
-                    .font(YoinFont.rounded(16, relativeTo: .subheadline))
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(height: 24)
-                EditTitleSwap(edit: edit, scheme: scheme)
-                    .frame(height: 36)
-            }
-            .lineLimit(1)
-            .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
-            Spacer(minLength: 0)
+            EditTitleSwap(edit: edit, scheme: scheme)
+                .frame(height: 36)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
+            HomeGreetingLine(text: HomeView.greeting(at: .now), edit: edit, scheme: scheme)
+                .padding(.trailing, HomeGreetingMetrics.endGap)
+                .frame(maxWidth: .infinity, alignment: .trailing)
             action()
         }
         .frame(minHeight: 48)

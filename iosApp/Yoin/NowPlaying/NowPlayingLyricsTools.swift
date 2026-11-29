@@ -132,6 +132,27 @@ private struct LyricKeyPress: ButtonStyle {
 
 // MARK: - Expanded lyrics list (Android LyricsFullscreenPane)
 
+/// Leaf observer that reads the 4 Hz playback position and only writes `active`
+/// when the active lyric line index actually changes, isolating `ExpandedLyricsList`
+/// from 4×/sec full-list rebuilds.
+private struct ActiveLyricLineWatcher: View {
+    @Environment(AppModel.self) private var model
+    var loaded: NowPlayingData.LoadedLyrics
+    @Binding var active: Int
+
+    var body: some View {
+        let sec = model.player.currentTrack != nil
+            ? model.player.progress.positionSec
+            : Double(model.mockPlayback.positionSec)
+        let index = loaded.activeIndex(positionSec: sec)
+        Color.clear
+            .allowsHitTesting(false)
+            .onChange(of: index, initial: true) { _, now in
+                if now != active { active = now }
+            }
+    }
+}
+
 struct ExpandedLyricsList: View {
     var lines: [String]
     var times: [Int64]
@@ -150,6 +171,9 @@ struct ExpandedLyricsList: View {
     /// line prints through fine dots; the current line is solid, the next
     /// two stay readable.
     var halftone: Bool = false
+    /// The lines' size and their translations' (the phone's 24 / 16; iPad's two columns 28 / 18, option A).
+    var lineSize: CGFloat = 24
+    var translationSize: CGFloat = 16
     /// Two columns (Android LyricsFullscreenPane): the seat is read again from
     /// the window once it holds still after a resize — focus folds the tools
     /// away and the page grows — and the line glides to it.
@@ -163,11 +187,12 @@ struct ExpandedLyricsList: View {
     @Environment(AppModel.self) private var model
 
     var synced: Bool { loaded.synced }
-    /// The playhead's line (-1 = before the first line, or unsynced), as PlaybackPosition reads it.
-    private var active: Int {
-        let sec = model.player.currentTrack != nil ? model.player.progress.positionSec : Double(model.mockPlayback.positionSec)
-        return loaded.activeIndex(positionSec: sec)
-    }
+    /// The playhead's active line (-1 = before the first line, or unsynced).
+    /// Updated by `ActiveLyricLineWatcher` only when the line index actually changes so
+    /// the 4 Hz playback position tick never rebuilds the entire lyric list 4×/sec.
+    @State private var active: Int = -1
+    @State private var cachedLyricScript: YoinCJKScript? = nil
+    @State private var cachedTranslationScript: YoinCJKScript? = nil
 
     /// Where the list is right now (a box, so scrolling doesn't re-render the rows).
     @State private var offset = OffsetBox()
@@ -197,8 +222,8 @@ struct ExpandedLyricsList: View {
     @State private var position = ScrollPosition(idType: Int.self)
 
     var body: some View {
-        let lyricScript = YoinCJKScript.detect(forLines: lines)
-        let translationScript = YoinCJKScript.detect(forLines: translations.compactMap { $0 })
+        let lyricScript = cachedLyricScript ?? YoinCJKScript.detect(forLines: lines)
+        let translationScript = cachedTranslationScript ?? YoinCJKScript.detect(forLines: translations.compactMap { $0 })
         VStack(alignment: .leading, spacing: 0) {
             if selecting {
                 // Select mode's caption, in its own band above the list.
@@ -252,12 +277,21 @@ struct ExpandedLyricsList: View {
                     }
                 }
                 .mask(NowPlayingAboutView.fade(top: Self.fadeTop, bottom: Self.fadeBottom))
-                .onAppear { seat(animated: false) }
-                .onChange(of: lines) { _, _ in
+                .background { ActiveLyricLineWatcher(loaded: loaded, active: $active) }
+                .onAppear {
+                    cachedLyricScript = YoinCJKScript.detect(forLines: lines)
+                    cachedTranslationScript = YoinCJKScript.detect(forLines: translations.compactMap { $0 })
+                    seat(animated: false)
+                }
+                .onChange(of: lines) { _, newLines in
+                    cachedLyricScript = YoinCJKScript.detect(forLines: newLines)
                     offset.rows.removeAll(keepingCapacity: true)
                     seat(animated: false)
                 }
-                .onChange(of: translations) { _, _ in reseatForTranslations() }
+                .onChange(of: translations) { _, newTranslations in
+                    cachedTranslationScript = YoinCJKScript.detect(forLines: newTranslations.compactMap { $0 })
+                    reseatForTranslations()
+                }
                 .onChange(of: active) { _, line in
                     seat(animated: true)
                     onActiveLine?(line)
@@ -498,14 +532,14 @@ struct ExpandedLyricsList: View {
         let ink = lit ? scheme.primary : scheme.onSurfaceVariant
         return VStack(alignment: .leading, spacing: 2) {
             Text(track.title)
-                .font(lit ? YoinFont.rounded(24, semibold: true, script: script)
-                      : .gsf(24, .medium, script: script))
+                .font(lit ? YoinFont.rounded(lineSize, semibold: true, script: script)
+                      : .gsf(lineSize, .medium, script: script))
                 .tracking(0)
                 .contentTransition(.identity)
                 .animation(Yoin.effects) { $0.foregroundStyle(ink) }
             if !track.artist.isEmpty {
                 Text(track.artist)
-                    .font(.gsf(16, lit ? .medium : .regular, script: script))
+                    .font(.gsf(translationSize, lit ? .medium : .regular, script: script))
                     .tracking(0)
                     .contentTransition(.identity)
                     .animation(Yoin.effects) { $0.foregroundStyle(ink.opacity(lit ? 0.82 : 0.7)) }
@@ -544,15 +578,15 @@ struct ExpandedLyricsList: View {
         // static and variable CTFonts and drops CJK glyph runs mid-transition on iOS.
         VStack(alignment: .leading, spacing: 0) {
             Text(text.isEmpty ? " " : text)
-                .font(emphasized ? YoinFont.rounded(24, semibold: true, script: lyricScript)
-                      : .gsf(24, .medium, script: lyricScript))
+                .font(emphasized ? YoinFont.rounded(lineSize, semibold: true, script: lyricScript)
+                      : .gsf(lineSize, .medium, script: lyricScript))
                 .tracking(0)
                 .lineSpacing(4)
                 .contentTransition(.identity)
                 .animation(Yoin.effects) { $0.foregroundStyle(ink) }
             if let translation, !translation.isEmpty {
                 Text(translation)
-                    .font(.gsf(16, emphasized ? .medium : .regular, script: translationScript))
+                    .font(.gsf(translationSize, emphasized ? .medium : .regular, script: translationScript))
                     .tracking(0)
                     .contentTransition(.identity)
                     .animation(Yoin.effects) { $0.foregroundStyle(ink.opacity(emphasized ? 0.82 : 0.7)) }

@@ -130,4 +130,58 @@ void main() {
       expect(album.releaseType, ReleaseType.album);
     });
   });
+
+  group('album artists', () {
+    // Android AppleMusicSource.appleArtistCredits: several artists of the `artists` relationship with their
+    // names are each a page ("JAY-Z & Kanye West"); a lone artist is the album's artistId already.
+    Map<String, Object?> withArtists(List<Map<String, Object?>> artists) => {
+      ..._album('1440', name: 'Watch the Throne'),
+      'relationships': {
+        'artists': {'data': artists},
+      },
+    };
+
+    test('should_creditEachArtist_when_theRelationshipNamesSeveral', () {
+      final album = albumFrom(
+        withArtists([
+          {'id': '1', 'type': 'artists', 'attributes': {'name': 'JAY-Z'}},
+          {'id': '2', 'type': 'artists', 'attributes': {'name': ' Kanye West '}},
+        ]),
+      )!;
+      expect(album.artistId, MediaId(MediaId.providerAppleMusic, '1'));
+      expect(album.artistCredits, [
+        ArtistCredit('JAY-Z', MediaId(MediaId.providerAppleMusic, '1')),
+        ArtistCredit('Kanye West', MediaId(MediaId.providerAppleMusic, '2')),
+      ]);
+    });
+
+    test('should_creditNone_when_theAlbumHasOneArtist', () {
+      final album = albumFrom(
+        withArtists([
+          {'id': '1', 'type': 'artists', 'attributes': {'name': 'JAY-Z'}},
+        ]),
+      )!;
+      expect(album.artistCredits, isEmpty);
+    });
+
+    test('should_creditNone_when_theArtistsCameWithoutNames', () {
+      final album = albumFrom(
+        withArtists([
+          {'id': '1', 'type': 'artists'},
+          {'id': '2', 'type': 'artists', 'attributes': {'name': 'Kanye West'}},
+        ]),
+      )!;
+      expect(album.artistCredits, isEmpty);
+    });
+
+    test('should_keepTheCredits_when_theTracksAreAdded', () {
+      final album = albumFrom(
+        withArtists([
+          {'id': '1', 'type': 'artists', 'attributes': {'name': 'JAY-Z'}},
+          {'id': '2', 'type': 'artists', 'attributes': {'name': 'Kanye West'}},
+        ]),
+      )!;
+      expect(albumWithTracks(album, const []).artistCredits, hasLength(2));
+    });
+  });
 }

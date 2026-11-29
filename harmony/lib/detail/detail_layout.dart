@@ -47,15 +47,31 @@ DetailLayout resolveDetailLayout(YoinWindowInfo window, {bool hasShort = false, 
   };
 }
 
+/// The Album's Compact hero slot in the page for a [coverSide] cover (albumHeroSlotDp): the gap above the
+/// cover, the cover, the gap below.
+double albumHeroSlot(double coverSide) =>
+    DetailTokens.albumHeroCoverTopGap + coverSide + DetailTokens.albumHeroCoverBottomGap;
+
+/// The Album's Compact hero band, the box the resting butterfly is scaled and placed in, for the cover at
+/// [cover] (albumHeroBandPx): the cover plus half of DetailLayoutTokens.heroBand above and below, as wide
+/// as the page ([width]). Centred on the cover, so the butterfly keeps its place behind it as the cover
+/// moved up under the header (owner 2026-11-27).
+Rect albumHeroBand(Rect cover, double width) => Rect.fromLTWH(
+  0,
+  cover.top - DetailLayoutTokens.heroBand / 2,
+  width,
+  cover.height + DetailLayoutTokens.heroBand,
+);
+
 /// The Album's height breakpoint on Compact width (albumHeroFitsPortrait):
 /// whether a [width] × [height] container keeps the portrait hero. Not a
 /// size class: the hero grows with the width (0.74 × width, ≤ 300), so what
-/// decides is the height left once its band is taken. 390 × 844 keeps 499
-/// (portrait); a ~420 × 640 outer screen keeps ~284 (short).
+/// decides is the height left once the cover's slot ([albumHeroSlot]) is taken.
+/// 390 × 844 keeps 523 (portrait); a ~420 × 640 outer screen keeps ~308 (short).
 bool albumHeroFitsPortrait(double width, double height, {double fontScale = 1}) {
-  final band =
-      PullUpMath.heroCoverSide(width, fraction: DetailTokens.albumCoverWidthFraction, max: DetailTokens.albumCoverMax) +
-      DetailLayoutTokens.heroBand;
+  final band = albumHeroSlot(
+    PullUpMath.heroCoverSide(width, fraction: DetailTokens.albumCoverWidthFraction, max: DetailTokens.albumCoverMax),
+  );
   final needed = DetailLayoutTokens.portraitChromeReserve + DetailLayoutTokens.portraitTextReserve * fontScale;
   return height - band >= needed;
 }
