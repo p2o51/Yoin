@@ -169,20 +169,23 @@ struct AlbumAboutSheetBody: View {
 
     private var paragraphCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Group {
-                if (regenerating && !fromService) || paragraph == nil {
-                    ThinkingDots(color: scheme.onTertiaryContainer).padding(.vertical, 8)
-                        .transition(.opacity)
-                } else {
-                    Text(paragraph ?? "")
-                        .yoinRole(Tokens.type.bodyLarge)
+            // The card's shared motion (AboutGenerating.swift, Android PR #390): shimmering lines while the AI
+            // writes, then the paragraph draws itself in from the top; Regenerate runs the front back up.
+            AboutReveal(generating: (regenerating && !fromService) || paragraph == nil) {
+                AboutPlaceholderLines(lines: 5, color: scheme.onTertiaryContainer) { line in
+                    line.yoinRole(Tokens.type.bodyLarge)
                         .lineSpacing(YoinType.lineSpacing(size: Tokens.type.bodyLarge.size.cg,
                                                           lineHeight: Tokens.type.bodyLarge.size.cg * 1.6))
-                        .foregroundStyle(scheme.onTertiaryContainer)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
-                        .transition(.opacity)
                 }
+            } content: {
+                Text(paragraph ?? "")
+                    .yoinRole(Tokens.type.bodyLarge)
+                    .lineSpacing(YoinType.lineSpacing(size: Tokens.type.bodyLarge.size.cg,
+                                                      lineHeight: Tokens.type.bodyLarge.size.cg * 1.6))
+                    .foregroundStyle(scheme.onTertiaryContainer)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
             HStack(spacing: 0) {
                 if fromService {
