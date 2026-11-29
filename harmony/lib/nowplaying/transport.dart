@@ -31,9 +31,12 @@ enum TransportKey { none, play, next }
 }
 
 /// Both transport rows (PlaybackControls.kt): [PLAY|PAUSE][8][NEXT] …
-/// [play mode] over [PREVIOUS][elapsed][wave][-remaining]; labels drop
-/// under the wave when the row is narrower than transportLabelsInlineMinWidth
-/// (stage_budget.dart).
+/// [play mode] over [PREVIOUS][elapsed][wave][-remaining]. The time labels
+/// sit under the wave in every single column and beside it in the two-column
+/// forms ([labelsUnder]; NowPlayingChrome.timeLabelsBeside, no width
+/// threshold). [progressFirst] is the dense two columns' form (phone
+/// landscape): the progress row first with the times beside the wave, then
+/// one row of keys — PREVIOUS · PLAY|PAUSE · NEXT, the play mode at its end.
 class TransportControls extends StatefulWidget {
   const TransportControls({
     super.key,
@@ -56,7 +59,11 @@ class TransportControls extends StatefulWidget {
     this.atEase,
     this.controlSize = NowPlayingTokens.controlSize,
     this.beforePlayMode,
+    this.progressFirst = false,
   });
+
+  /// The dense two columns: the progress row over one row of keys ([denseTransportHeight]).
+  final bool progressFirst;
 
   /// The keys' height (and round keys' edge); the glyphs are half of it.
   /// The kickstand deck plays at 72 (TabletopTokens.controlSize).
@@ -188,8 +195,116 @@ class _TransportControlsState extends State<TransportControls> with TickerProvid
     );
   }
 
+  Widget _playNext(double size, {double? maxWidth}) => AnimatedBuilder(
+    animation: Listenable.merge([_playPress.animation, _nextPress.animation]),
+    builder: (context, _) => _PlayNextGroup(
+      controlSize: size,
+      maxWidth: maxWidth,
+      isPlaying: widget.isPlaying,
+      playPress: _playPress.value,
+      nextPress: _nextPress.value,
+      onPlayPause: widget.onPlayPause,
+      onNext: widget.onNext,
+      onPressed: _setPressed,
+    ),
+  );
+
+  Widget _playMode(double size) => ReportBounds(
+    probe: _playModeKey,
+    child: PlayModeButton(
+      height: size,
+      splitWidth: playModeNaturalWidth(size),
+      iconSize: size * 0.5,
+      mode: widget.playMode,
+      onSetPlayMode: widget.onSetPlayMode,
+      showSplitOnFullCycle: widget.showPlayModeSplitOnFullCycle,
+      onShowedSplit: widget.onShowedPlayModeSplit,
+      glowBounds: _playModeKey,
+    ),
+  );
+
+  Widget _previous(double size) => ReportBounds(
+    probe: _previousKey,
+    child: _RoundKey(
+      size: size,
+      icon: YoinSymbols.skipPreviousFilled,
+      semantics: NowPlayingStrings.of(context).cdSkipPrevious,
+      onTap: _onPrevious,
+    ),
+  );
+
+  Widget _wave() => WaveProgressBar(
+    clock: widget.clock,
+    isPlaying: widget.isWavePlaying,
+    durationMs: widget.durationMs,
+    visible: widget.waveVisible,
+    onSeek: widget.onSeek,
+    noteAnchorsMs: widget.noteAnchorsMs,
+  );
+
+  /// The dense form: the progress row (times beside the wave) over one row of keys; at ease the keys
+  /// step away and the progress row stays.
+  Widget _dense(BuildContext context) {
+    final size = widget.controlSize;
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: denseProgressRowHeight,
+            child: Row(
+              children: [
+                _away(_TimeLabel(clock: widget.clock, durationMs: widget.durationMs, remaining: false)),
+                const SizedBox(width: NowPlayingTokens.timeLabelGap),
+                Expanded(child: _wave()),
+                const SizedBox(width: NowPlayingTokens.timeLabelGap),
+                _away(_TimeLabel(clock: widget.clock, durationMs: widget.durationMs, remaining: true)),
+              ],
+            ),
+          ),
+          const SizedBox(height: NowPlayingTokens.controlRowGap),
+          _away(
+            SizedBox(
+              height: size,
+              child: LayoutBuilder(
+                builder: (context, row) => Row(
+                  children: [
+                    // The narrowest column (272) can't hold the PAUSE word at its full padding: PLAY's padding
+                    // gives first (fitPlaybackControls); only a transient (the play mode splitting) scales.
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerStart,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              _previous(size),
+                              const SizedBox(width: NowPlayingTokens.transportGap),
+                              _playNext(size, maxWidth: row.maxWidth - size * 2 - NowPlayingTokens.transportGap * 2),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: NowPlayingTokens.transportGap),
+                    _playMode(size),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    if (widget.progressFirst) return _dense(context);
     final size = widget.controlSize;
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
@@ -297,6 +412,13 @@ class _TransportControlsState extends State<TransportControls> with TickerProvid
   }
 }
 
+/// The dense form's progress row: the wave's 40 touch box (Android's is 36; Harmony's wave box is 40).
+const double denseProgressRowHeight = 40;
+
+/// The dense transport's height: the progress row, the gap, one row of [controlSize] keys.
+double denseTransportHeight(double controlSize) =>
+    denseProgressRowHeight + NowPlayingTokens.controlRowGap + controlSize;
+
 /// PLAY|PAUSE pill + NEXT. The pill's word box springs between the measured
 /// widths of PLAY and PAUSE (one spring); the word stretches in X from its
 /// leading edge: 1.10 held, 1.06 playing, 0.97 paused. Non-English locales
@@ -304,6 +426,7 @@ class _TransportControlsState extends State<TransportControls> with TickerProvid
 class _PlayNextGroup extends StatefulWidget {
   const _PlayNextGroup({
     this.controlSize = NowPlayingTokens.controlSize,
+    this.maxWidth,
     required this.isPlaying,
     required this.playPress,
     required this.nextPress,
@@ -313,6 +436,9 @@ class _PlayNextGroup extends StatefulWidget {
   });
 
   final double controlSize;
+
+  /// The most the group may take (the dense keys' row): PLAY's padding gives first (fitPlaybackControls).
+  final double? maxWidth;
   final bool isPlaying;
   final double playPress;
   final double nextPress;
@@ -393,7 +519,11 @@ class _PlayNextGroupState extends State<_PlayNextGroup> with TickerProviderState
     } else {
       _box.animateTo(measured);
     }
-    _pad.animateTo(playing ? 24 : 16);
+    final maxWidth = widget.maxWidth;
+    final padCap = maxWidth == null
+        ? double.infinity
+        : math.max(0.0, (maxWidth - NowPlayingTokens.transportGap - widget.controlSize - measured) / 2);
+    _pad.animateTo(math.min(playing ? 24.0 : 16.0, padCap));
     _stretch.spring = _held ? YoinSprings.standardFastSpatial : YoinSprings.standardDefaultSpatial;
     _stretch.animateTo(_held ? 1.10 : (playing ? 1.06 : 0.97));
     _glyph.animateTo(playing ? 1 : 0);

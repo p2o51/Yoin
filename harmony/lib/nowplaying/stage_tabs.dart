@@ -21,7 +21,6 @@ class StageTabs extends StatelessWidget {
     required this.selected,
     required this.detail,
     required this.onSelect,
-    this.tools,
     this.textOnly = false,
     this.aboutBusy = false,
   });
@@ -30,12 +29,8 @@ class StageTabs extends StatelessWidget {
   final Animation<double> detail;
   final ValueChanged<NowPlayingDetailPage> onSelect;
 
-  /// The lyric tools at the end of the text tabs (the enlarged phone at rest;
-  /// the 16:9 expanded page), vertically centred on the row.
-  final Widget? tools;
-
-  /// 16:9 (断点交接 §3.1): the expanded page keeps the TEXT tabs instead of
-  /// the tab group, with [tools] at the row's end.
+  /// The text tabs only, never the tab group (the two columns' tab row). The lyric tools never ride a
+  /// tab row (owner 2026-11-27): they live in the page's bottom row at every size.
   final bool textOnly;
 
   /// The AI is loading About over credits / facts already shown: a small
@@ -46,23 +41,10 @@ class StageTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     Widget textRow({required bool top}) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-      child: tools == null
-          ? Align(
-              alignment: top ? AlignmentDirectional.topStart : AlignmentDirectional.centerStart,
-              child: _TextTabs(selected: selected, onSelect: onSelect, busy: aboutBusy),
-            )
-          : Row(
-              children: [
-                _TextTabs(selected: selected, onSelect: onSelect, busy: aboutBusy),
-                // Four keys beside the tabs: a narrow row scales them down rather than overflow.
-                Expanded(
-                  child: Align(
-                    alignment: AlignmentDirectional.centerEnd,
-                    child: FittedBox(fit: BoxFit.scaleDown, child: tools),
-                  ),
-                ),
-              ],
-            ),
+      child: Align(
+        alignment: top ? AlignmentDirectional.topStart : AlignmentDirectional.centerStart,
+        child: NowPlayingTextTabs(selected: selected, onSelect: onSelect, busy: aboutBusy),
+      ),
     );
     if (textOnly) return ClipRect(child: textRow(top: false));
     return AnimatedBuilder(
@@ -109,12 +91,22 @@ String _label(NowPlayingStrings strings, NowPlayingDetailPage page) => switch (p
 /// CompactTextTabs: left-anchored labels, the selected one bold, full alpha
 /// and stretched × 1.08 from its leading edge; a press dips it to 0.92. While
 /// [busy], a small loading indicator opens from nothing before the Note tab.
-class _TextTabs extends StatelessWidget {
-  const _TextTabs({required this.selected, required this.onSelect, required this.busy});
+/// Also the top bar's tabs on one-line windows and the dense two columns' top
+/// row; there [reselect] lets the selected tab answer too (at rest a tap on
+/// Lyrics expands the Lyrics page).
+class NowPlayingTextTabs extends StatelessWidget {
+  const NowPlayingTextTabs({
+    super.key,
+    required this.selected,
+    required this.onSelect,
+    this.busy = false,
+    this.reselect = false,
+  });
 
   final NowPlayingDetailPage selected;
   final ValueChanged<NowPlayingDetailPage> onSelect;
   final bool busy;
+  final bool reselect;
 
   @override
   Widget build(BuildContext context) {
@@ -138,7 +130,7 @@ class _TextTabs extends StatelessWidget {
               label: _label(strings, page),
               selected: page == selected,
               onTap: () {
-                if (page == selected) return;
+                if (page == selected && !reselect) return;
                 YoinHaptics.tick();
                 onSelect(page);
               },
