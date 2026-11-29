@@ -107,6 +107,63 @@ struct FocusCoverDemo: View {
     }
 }
 
+// MARK: - Clear a rating
+
+/// Hold the rating bar: the heart under it turns into the clear button. Slide the score down to 0.0 and on, onto
+/// the button, and let go there: the bar is empty again — not rated, which is not 0.0 (Android RatingClearDemo).
+struct ClearRatingDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var demo = TipDemo.nowPlaying()
+
+    /// The score before it is cleared.
+    static let score: Double = 7.6
+
+    /// The score stepping down to 0.0 a frame at a time, as the bar does under a finger.
+    static func slide(_ demo: NowPlayingDemo, from score: Double, ms: Int) async throws {
+        let duration = Double(ms) / 1000 / LaunchConfig.animationSpeed
+        let start = ContinuousClock.now
+        while true {
+            let elapsed = (ContinuousClock.now - start).components
+            let t = min(1, (Double(elapsed.seconds) + Double(elapsed.attoseconds) / 1e18) / max(duration, 0.001))
+            demo.rating = ((score * (1 - t)) * 10).rounded() / 10
+            if t >= 1 { return }
+            try await Task.sleep(for: .milliseconds(17))
+        }
+    }
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            let clear = demo.ratingClear
+            clear.reset()
+            demo.rating = Self.score
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("rating", fy: 1 - Self.score / 10 + 0.04)
+            try await finger.pressAndHold()
+            // Held a beat: the heart turns into the clear button.
+            clear.arm()
+            try await DemoTiming.delay(500)
+            // The score slides down to 0.0 with the finger…
+            async let slid: Void = Self.slide(demo, from: Self.score, ms: 600)
+            try await finger.moveTo("rating", fy: 0.98)
+            try await slid
+            try await DemoTiming.delay(300)
+            // …and on, onto the button: the bar shows empty.
+            try await finger.moveTo("clearRating", fy: 0.4)
+            clear.over = true
+            try await DemoTiming.delay(900)
+            // Let go there: not rated.
+            withAnimation(Yoin.spatial) { demo.rating = nil }
+            clear.reset()
+            try await finger.release()
+            try await finger.lift()
+            try await DemoTiming.delay(2_200)
+        }) {
+            DemoNowPlaying(demo: demo, playing: playing)
+        }
+    }
+}
+
 // MARK: - Song options, Keep screen on
 
 /// Long-press the cover: the playing song's sheet; with [keepScreenOn], switch Keep screen on in it.

@@ -2,6 +2,26 @@
   "sourceLanguage": "en",
   "strings": {
     "": {},
+    "Clear rating": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "清除评分"
+          }
+        }
+      }
+    },
+    "Release here to clear the rating": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "松手即清除评分"
+          }
+        }
+      }
+    },
     "Couldn't open the artist": {
       "localizations": {
         "zh-Hans": {

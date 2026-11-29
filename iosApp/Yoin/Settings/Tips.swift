@@ -104,6 +104,13 @@ enum Tips {
             text: "Filter your Library by Albums, Singles & EPs, or Compilations",
             titleZhHans: "按类型筛选专辑",
             textZhHans: "在资料库专辑页顶部，可按专辑、单曲与 EP 或合辑筛选"),
+        // Clearing a rating (Android ClearRating, PR #395; RatingClear.swift): hold the Now Playing rating bar and
+        // drop it on the clear button the heart turns into. Rebecca's final lines.
+        Tip(id: "ClearRating", icon: "delete", updated: "2026-11-29",
+            title: "Clear a rating",
+            text: "Hold the rating bar and drag onto the clear button below to remove it",
+            titleZhHans: "清除评分",
+            textZhHans: "按住评分条，拖到下方清除图标上松手"),
         // Apple Music song names (Settings › Apple Music account › Song names).
         Tip(id: "AppleMusicSongNames", icon: "translate", updated: "2026-11-23",
             title: "Apple Music song names",

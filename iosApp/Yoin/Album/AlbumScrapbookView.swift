@@ -51,6 +51,7 @@ struct AlbumScrapbookView: View {
         Rectangle().fill(.white.opacity(0.01)).frame(height: height).allowsHitTesting(false)
     }
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     /// The ticket whose track sheet is open (Android ScrapSheetOpen).
     @State private var trackSheet: ScrapSheetOpen?
@@ -248,34 +249,35 @@ struct AlbumScrapbookView: View {
         }
     }
 
-    /// The About piece after the opening cluster (Android ScrapPiece.AlbumAbout): the paragraph card, the dots, the
-    /// newest question, or the ✦ circle.
+    /// The About piece after the opening cluster (Android ScrapPiece.AlbumAbout): the paragraph card (the shimmering
+    /// lines while it is first written, then the text drawing in, in the same card), the newest question, or the ✦
+    /// circle. Changing form crossfades with the height on the spatial spring (the paper's own animation).
     @ViewBuilder
     private func aboutPieceView(_ piece: AlbumAboutPiece) -> some View {
         let tiltValue = tilt("albumabout", Tilt.card)
-        switch piece {
-        case .paragraph(let text, let fromService, let asks):
-            AlbumAboutParagraphCard(text: text, fromService: fromService, hasQuestions: !asks.isEmpty,
-                                    albumName: album.title, scheme: s) { aboutSheetOpen = true }
+        switch piece.paperForm {
+        case .card:
+            // One card for writing and written, so the text reveals in place (AboutReveal), never a swap.
+            let text: String? = if case .paragraph(let t, _, _) = piece { t } else { nil }
+            let asks: [AlbumAboutAsk] = if case .paragraph(_, _, let a) = piece { a } else { [] }
+            AlbumAboutParagraphCard(text: text, fromService: piece.fromService, hasQuestions: !asks.isEmpty,
+                                    albumName: album.title, scheme: s) { if text != nil { aboutSheetOpen = true } }
                 .frame(maxWidth: AlbumAboutLayout.cardMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(layer(tiltValue, depth: 0.35))
-        case .pending:
-            AlbumAboutParagraphCard(text: nil, fromService: false, hasQuestions: false, albumName: album.title,
-                                    scheme: s) {}
-                .frame(maxWidth: AlbumAboutLayout.cardMaxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(layer(tiltValue, depth: 0.35))
-        case .questions(let asks):
+                .transition(.opacity)
+        case .ask:
             // No paragraph, but questions about the album: the newest as the Ask index card songs get.
-            if let ask = asks.first {
+            if case .questions(let asks) = piece, let ask = asks.first {
                 askIndexCard(question: ask.question, title: ask.title, answer: ask.answer, more: asks.count - 1,
                              tiltValue: tiltValue, subject: album.title) { aboutSheetOpen = true }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
             }
         case .empty:
             AlbumAboutEmptyMark(scheme: s) { aboutSheetOpen = true }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity)
         }
     }
 
@@ -328,9 +330,11 @@ struct AlbumScrapbookView: View {
                         .transition(.opacity)
                 }
                 // The album's About: after the opening, before the tracks (owner + Carbon 2026-11-25).
+                // A card the AI starts on while the page is open grows into the paper (the tickets under it move
+                // down); a first try that fails folds it away (the piece leaves the book). A cached one just shows.
                 if let piece {
                     aboutPieceView(piece)
-                        .transition(.opacity)
+                        .transition(piece == .pending ? AboutPresence.transition(reduceMotion: reduceMotion) : .opacity)
                 }
                 ForEach(Array(builtBlocks.enumerated()), id: \.offset) { i, b in
                     block(b, mirrored: (i + mirrorSeed).isMultiple(of: 2),

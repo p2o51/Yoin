@@ -63,6 +63,9 @@ struct NowPlayingView: View, Equatable {
     @State private var ratingHeld = LaunchConfig.baseScreen == "np-touch"
     /// The song a held rating gesture belongs to (set on touch-down).
     @State private var ratingTarget: PlayableTrack?
+    /// The rating column's clear button (RatingClear.swift): armed and over are read only by the bar and the
+    /// slot, never by this view's body.
+    @State private var ownRatingClear = RatingClearTarget()
     @State private var touching: Set<String> = []
     /// The progress bar is (or was last) the control touched.
     @State private var scrubbing = false
@@ -607,6 +610,7 @@ struct NowPlayingView: View, Equatable {
         }
         #if DEBUG
         .task { await NowPlayingDebugQueue.startIfRequested(model) }
+        .task { await runRatingClearDemo() }
         .task {
             guard !panel, NowPlayingStageLaunch.page != nil || NowPlayingStageLaunch.stage != nil
                     || NowPlayingStageLaunch.focusDemo
@@ -1219,9 +1223,12 @@ struct NowPlayingView: View, Equatable {
             }
             Spacer().frame(width: retreat ? 0 : Tokens.np.RATING_GAP.cg)
             VStack(spacing: 0) {
-                ZStack {
+                // The rating bar and its Sing form are one bar (ColumnBar.swift): turning Sing on slides the fill
+                // from the score to the vocal level and gives the number's slot to the microphone (Android PR #395).
+                SingRatingMorph(showSing: showSingInRatingColumn) {
                     RatingBar(value: ratingBinding, scheme: scheme, held: ratingHeld,
-                              gestureKey: engineTrack.map(NowPlayingData.key) ?? "mock", haptics: demo == nil) { down in
+                              gestureKey: engineTrack.map(NowPlayingData.key) ?? "mock", haptics: demo == nil,
+                              onHold: { down in
                         // One spring lifts and settles the bar (scale, glass, shadow).
                         withAnimation(Yoin.spatial) { ratingHeld = down }
                         touch("rating", down)
@@ -1235,56 +1242,58 @@ struct NowPlayingView: View, Equatable {
                             ratingTarget = nil
                             glowRatingCommitted(value)
                         } else {
+                            // Also a clear (onClear ran first): the bar's light drains away.
                             glowRatingCommitted(ratingBinding.wrappedValue)
                         }
-                    }
+                    }, clearTarget: ratingClear, onClear: clearRating)
                     .glowAnchor(.rating, glow)
+                    .demoTarget("rating")
                     .onChange(of: ratingBinding.wrappedValue) { _, v in glowRatingHold(v) }
                     // A podcast episode is no song: nothing to rate.
-                    .opacity(showSingInRatingColumn ? 0 : (isEpisode ? 0 : 1))
-                    .allowsHitTesting(!showSingInRatingColumn && !isEpisode)
+                    .opacity(isEpisode ? 0 : 1)
+                    .allowsHitTesting(!isEpisode)
                     .animation(Yoin.effects, value: isEpisode)
-
-                    if showSingInRatingColumn {
-                        SingVocalVerticalSlider(
-                            level: model.sing.sliderPosition,
-                            scheme: scheme,
-                            haptics: demo == nil,
-                            onLevelChange: { nextLevel in
-                                model.sing.setSliderPosition(nextLevel)
-                            },
-                            onExit: {
-                                model.sing.exit()
-                            }
-                        )
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity),
-                            removal: .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity)
-                        ))
-                    }
+                } sing: { arrived in
+                    SingVocalVerticalSlider(
+                        level: model.sing.sliderPosition,
+                        scheme: scheme,
+                        haptics: demo == nil,
+                        arrived: arrived,
+                        fromRating: ratingBinding.wrappedValue,
+                        onLevelChange: { nextLevel in
+                            model.sing.setSliderPosition(nextLevel)
+                        },
+                        onExit: {
+                            model.sing.exit()
+                        }
+                    )
                 }
                 .frame(width: Tokens.np.RATING_BAR_WIDTH.cg, height: max(0, cover - Tokens.np.RATING_BAR_INSET.cg))
 
                 Spacer().frame(height: Tokens.np.RATING_TO_HEART_GAP.cg)
 
-                SingAwareFavoriteSlot(
-                    showSing: showSingInFavoriteSlot,
-                    isPreparing: model.sing.isPreparing,
-                    isFavorite: isFavorite,
-                    isEpisode: isEpisode,
-                    heartKnown: heartKnown,
-                    scheme: scheme,
-                    haptics: demo == nil,
-                    onExit: { model.sing.exit() }
-                ) {
-                    // Nor to like; a Spotify song whose Liked Songs read hasn't answered shows its heart dimmed
-                    // and still, not an empty heart that would save it.
-                    heart
+                // Holding the rating bar turns the heart (or Sing's key) into the clear button (RatingClear.swift).
+                // Always the same target (an episode's or Sing's bar never arms it), so the slot keeps its structure
+                // and Sing's heart ⇄ microphone morph its state.
+                RatingClearSlot(target: ratingClear, starred: isFavorite, scheme: scheme) {
+                    SingAwareFavoriteSlot(
+                        showSing: showSingInFavoriteSlot,
+                        isPreparing: model.sing.isPreparing,
+                        isFavorite: isFavorite,
+                        isEpisode: isEpisode,
+                        heartKnown: heartKnown,
+                        scheme: scheme,
+                        haptics: demo == nil,
+                        onExit: { model.sing.exit() }
+                    ) {
+                        // Nor to like; a Spotify song whose Liked Songs read hasn't answered shows its heart dimmed
+                        // and still, not an empty heart that would save it.
+                        heart
+                    }
                 }
 
                 Spacer().frame(height: Tokens.np.HEART_BOTTOM_GAP.cg)
             }
-            .animation(Yoin.spatial, value: showSingInRatingColumn)
             // World: pressing the rating lifts the heart with it; their glass
             // shares one container, so the two shapes reach for each other.
             .background(alignment: .top) {
@@ -1293,7 +1302,7 @@ struct NowPlayingView: View, Equatable {
                                     bar: CGSize(width: Tokens.np.RATING_BAR_WIDTH.cg,
                                                 height: max(0, cover - Tokens.np.RATING_BAR_INSET.cg)),
                                     gap: Tokens.np.RATING_TO_HEART_GAP.cg, heart: Tokens.np.HEART_SIZE.cg,
-                                    heartTint: heartSurfaceTint)
+                                    heartTint: heartSurfaceTint, clear: ratingClear)
                 }
             }
             .frame(width: ratingColumn)
@@ -1350,6 +1359,39 @@ struct NowPlayingView: View, Equatable {
             return $rating
         }
         return Binding(get: { data.rating(t) }, set: { data.dragRating($0, ratingTarget ?? t) })
+    }
+
+    /// The rating column's clear button: the Tips demo phone's own, else this page's.
+    private var ratingClear: RatingClearTarget { demo?.ratingClear ?? ownRatingClear }
+
+    /// The finger lifted on the clear button (or VoiceOver's "Clear rating"): the song goes back to not rated
+    /// (never 0.0), the clear goes to the server and to cloud sync as a clear, and Undo puts the score back.
+    /// The song is the one the press went down on.
+    private func clearRating() {
+        let target = ratingTarget ?? engineTrack
+        ratingTarget = nil
+        guard let t = target else {
+            if let demo {
+                withAnimation(Yoin.spatial) { demo.rating = nil }
+            } else if let was = rating {
+                // The signed-out mock song (screenshots): its own score, with the same Undo.
+                withAnimation(Yoin.spatial) { rating = nil }
+                if !ratingHeld { glowRatingCommitted(nil) }
+                PlaylistActions.shared.show(String(localized: "Rating cleared"), action: .init(label: String(localized: "Undo")) {
+                    withAnimation(Yoin.spatial) { rating = was }
+                })
+            }
+            return
+        }
+        let client = model.session.client
+        let store = data
+        let was = withAnimation(Yoin.spatial) { store.clearRating(t, client: client) }
+        // Not from a press (VoiceOver): the light drains here; a press drains it on release.
+        if !ratingHeld { glowRatingCommitted(nil) }
+        guard let was else { return }
+        PlaylistActions.shared.show(String(localized: "Rating cleared"), action: .init(label: String(localized: "Undo")) {
+            withAnimation(Yoin.spatial) { store.restoreRating(was, t, client: client) }
+        })
     }
 
     /// The song changed under a held rating (auto-advance): Android cancels
@@ -1456,36 +1498,17 @@ struct NowPlayingView: View, Equatable {
     /// tertiaryContainer's on-color, as on Android.
     private var heartTinted: Bool { lab.style("heart").tintOn && !lab.neutralTint("heart") }
 
-    private var currentAboutBusy: Bool {
-        guard demo == nil else { return false }
-        let credits = engineTrack.flatMap { data.lyricCredits($0) }
-        switch aboutState(playback) {
-        case .searching(let facts), .pending(_, let facts):
-            return NowPlayingAboutView.hasSourceRows(facts: facts, credits: credits)
-        default:
-            return false
-        }
-    }
-
     // 4. Text tabs.
     // The pager's state is read here and handed to the ForEach as values: its row closure only
     // captures `self` otherwise, and NowPlayingView's `==` (inputs only, never its @State) let
     // SwiftUI keep the old rows, so the highlight stayed on the first tab it was drawn on.
+    // While the AI writes the About, its page holds its own footprint: no indicator in the tab row (Android PR #390).
     private var tabs: some View {
-        let busy = currentAboutBusy
         let position = pagerPosition
         let shown = shownTab
         return HStack(spacing: 0) {
             ForEach(NowPlayingDetailPage.allCases, id: \.self) { page in
                 let i = page.rawValue
-                if page == .note, busy {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(scheme.primary)
-                        .frame(width: 24, height: 18)
-                        .padding(.leading, 6)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                }
                 let on = shown == i
                 // How selected it reads follows the finger (1 on the page, 0 a page away).
                 let sel = NowPlayingPager.selection(of: i, at: position)
@@ -1498,10 +1521,9 @@ struct NowPlayingView: View, Equatable {
                 }
                 .buttonStyle(.plain).pointerHighlight()
                 .accessibilityAddTraits(on ? .isSelected : [])
-                .padding(.leading, i == 0 ? 0 : (page == .note && busy ? 6 : Tokens.np.TAB_GAP.cg))
+                .padding(.leading, i == 0 ? 0 : Tokens.np.TAB_GAP.cg)
             }
         }
-        .animation(Yoin.spatial, value: busy)
         .frame(height: Tokens.np.TAB_ROW_NOMINAL.cg, alignment: .top)
     }
 
@@ -1510,20 +1532,12 @@ struct NowPlayingView: View, Equatable {
     /// the selected one primary-tinted (label as on the pills), the others
     /// primaryContainer-tinted.
     private var expandedTabs: some View {
-        let busy = currentAboutBusy
         // As in `tabs`: the pager's state goes into the rows as values.
         let position = pagerPosition
         let shown = shownTab
         return GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 ForEach(NowPlayingDetailPage.allCases, id: \.self) { page in
-                    if page == .note, busy {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(scheme.primary)
-                            .frame(width: 28, height: NowPlayingExpanded.tabRow)
-                            .transition(.scale(scale: 0.4).combined(with: .opacity))
-                    }
                     let on = shown == page.rawValue
                     // The selected pill's tint passes to the next with the finger.
                     let sel = NowPlayingPager.selection(of: page.rawValue, at: position)
@@ -1557,7 +1571,6 @@ struct NowPlayingView: View, Equatable {
                 }
             }
         }
-        .animation(Yoin.spatial, value: busy)
     }
 
     /// The text tabs at rest, the button group expanded (Android StageTabs). The lyric tools never ride the
@@ -1944,6 +1957,27 @@ struct NowPlayingView: View, Equatable {
     }
 
     #if DEBUG
+    /// `-ratingClearDemo YES` (screenshots; `-ratingClearDemoStart <s>`, default 4): the rating bar's clear acted out
+    /// on the page's own clear button, as a finger would: held (the heart turns into the button), over the button
+    /// (it swells into the cookie, the bar previews empty), let go there (not rated, with Undo).
+    private func runRatingClearDemo() async {
+        guard demo == nil, UserDefaults.standard.bool(forKey: "ratingClearDemo") else { return }
+        let start = UserDefaults.standard.double(forKey: "ratingClearDemoStart")
+        try? await Task.sleep(for: .seconds(start > 0 ? start : 4))
+        // Only the page on screen (a resident, hidden one stays still).
+        guard open else { return }
+        let clear = ratingClear
+        withAnimation(Yoin.spatial) { ratingHeld = true }
+        clear.arm()
+        try? await Task.sleep(for: .seconds(1.6))
+        clear.over = true
+        try? await Task.sleep(for: .seconds(1.6))
+        clearRating()
+        withAnimation(Yoin.spatial) { ratingHeld = false }
+        glowRatingCommitted(nil)
+        clear.reset()
+    }
+
     /// `-shareDemo lyrics|about|note`: the sheet open on that tab over the demo song (screenshots).
     private func openShareDemo() {
         guard share == nil, let tab = ShareSheetDemo.tab, let render = ShareSheetDemo.render(album: playback.album)
@@ -3441,8 +3475,9 @@ struct NowPlayingView: View, Equatable {
 }
 
 /// Android RatingSlider: 48 dp capsule, primary fill from the bottom, number
-/// (titleLarge, tabular) at the top in onSurfaceVariant, onPrimary once the
-/// fill passes 80 % of the height.
+/// (titleLarge, tabular) at the top in onSurfaceVariant, onPrimary where the
+/// fill runs behind it. Its form is the shared column bar (ColumnBar.swift),
+/// which Sing's vocal bar also wears, so the two look the same in the column.
 ///
 /// iOS: held, the whole control reads as a glass slider (iOS 26 sliders):
 /// it lifts a touch larger into interactive glass, the fill drawn inset so
@@ -3452,8 +3487,12 @@ struct NowPlayingView: View, Equatable {
 /// Touch-down sets the score at the finger at once (Android RatingSlider)
 /// and the drag carries on from there. nil is "never rated": an empty bar
 /// with no number; the first touch rates it, the number fading / scaling in
-/// (effects) as the fill grows from nothing (spatial). There is no gesture
-/// back to unrated.
+/// (effects) as the fill grows from nothing (spatial). Dragging to the bottom
+/// gives 0.0, a score. Back to unrated is the clear button under the bar
+/// ([clearTarget], RatingClear.swift, Android PR #395): a press held 220 ms or
+/// dragged past slop arms it, over it the bar previews empty, and lifting
+/// there calls [onClear] instead of saving the value; VoiceOver gets the same
+/// clear as the "Clear rating" action.
 struct RatingBar: View {
     @Binding var value: Double?
     var scheme: CoverScheme
@@ -3467,6 +3506,11 @@ struct RatingBar: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Finger down / up.
     var onHold: (Bool) -> Void = { _ in }
+    /// The drop zone that takes the rating back to "not rated" (the clear button under the bar). nil: none.
+    var clearTarget: RatingClearTarget? = nil
+    /// Takes the rating back to "not rated" (the drop zone, and the accessibility action while there is a score).
+    /// Called before `onHold(false)`. nil: the bar offers no clear.
+    var onClear: (() -> Void)? = nil
 
     @State private var down = false
     @State private var downKey: String?
@@ -3474,18 +3518,18 @@ struct RatingBar: View {
     /// first position sets the baseline silently, each step crossed afterwards ticks).
     @State private var downValue: Double?
     @State private var lastStep: Double?
+    /// One per press, so a still press's arm timer only arms its own press.
+    @State private var pressID = 0
     /// A tick per 0.1 step crossed; a confirm when the release leaves a new score (Android ratingBloom).
     @State private var stepTicks = 0
     @State private var commits = 0
 
-    /// The number as the bar draws it, over the whole bar (so a mask in the bar's own frame lines up).
+    /// The number as the bar draws it.
     private func ratingLabel(_ label: String) -> some View {
         Text(label)
             .yoinRole(Tokens.type.titleLarge)
             .monospacedDigit()
             .frame(minWidth: 36)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// The bar's number: none while unrated, "10" at the top, else one decimal.
@@ -3494,26 +3538,26 @@ struct RatingBar: View {
         return value >= 10 ? "10" : String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
     }
 
+    /// Whether this bar offers the clear drop zone.
+    private var clears: Bool { clearTarget != nil && onClear != nil }
+
     var body: some View {
+        // Over the clear button the bar shows what lifting there leaves: nothing.
+        let over = clearTarget?.over ?? false
+        let shown = over ? nil : value
         GeometryReader { geo in
             let h = geo.size.height
-            let fraction = (value ?? 0) / 10
             let inset: CGFloat = held ? 4 : 0
-            let fillHeight = max(48 - inset * 2, (h - inset * 2) * fraction)
+            let fillHeight = ColumnBar.fillHeight(fraction: (shown ?? 0) / 10, length: h, inset: inset,
+                                                  cap: Tokens.np.RATING_BAR_WIDTH.cg)
             // A bar too short for its number to sit clear of the fill (shared `ratingLabelFits`: under 196
             // standing) shows it only while a finger sets it (owner 2026-11-27: 8.4 printed on the fill).
             let labelShown = NPChrome.ratingLabelFits(length: h, vertical: true) || down || held
             ZStack(alignment: .top) {
                 // Track: glass tinted with the container role, so the
                 // background shows through; the fill (the score) stays solid.
-                if GlassLab.shared.extra("liftInFlow") > 0.5 {
-                    // The glass and shadow live in the column (RatingHeartLift).
-                    RatingLift(lifted: held, scheme: scheme)
-                } else {
-                    Capsule().fill(.clear)
-                        .npGlass("ratingTrack", scheme: scheme, auto: scheme.surfaceVariant, held: held, in: Capsule())
-                }
-                if value == nil {
+                ColumnBarTrack(scheme: scheme, held: held)
+                if shown == nil {
                     // Unrated: the empty slot must still read as a bar. The
                     // rest tint sank into dark backgrounds (nearly invisible),
                     // so the empty track carries a tonal fill and an outline
@@ -3525,27 +3569,18 @@ struct RatingBar: View {
                         .transition(.opacity.animation(Yoin.effects))
                         .allowsHitTesting(false)
                 }
-                Capsule()
-                    // Held, the fill goes full strength (World rests it lower).
+                // Held, the fill goes full strength (World rests it lower). Unrated: no fill at all; rated, at least
+                // the 48 pt cap.
+                ColumnBarFillShape(height: shown == nil ? 0 : fillHeight, inset: inset)
                     .fill(scheme.primary.opacity(held ? 1 : GlassLab.shared.extra("ratingFill")))
-                    // Unrated: no fill at all; rated, at least the 48 pt cap.
-                    .frame(height: value == nil ? 0 : fillHeight)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(inset)
-                    .animation(Yoin.spatial, value: value == nil)
+                    .animation(Yoin.spatial, value: shown == nil)
                 // titleLarge (22/28) tabular, onSurfaceVariant over the track and onPrimary where the fill runs
                 // behind it, split along the fill's own edge. Crossing by the score alone (80 → 100 %, Android
                 // RatingSlider) left 8.6 on a short bar half covered by a fill the number didn't follow.
-                if let label = Self.label(value) {
-                    ZStack(alignment: .top) {
-                        ratingLabel(label).foregroundStyle(scheme.onSurfaceVariant)
-                        ratingLabel(label).foregroundStyle(scheme.onPrimary)
-                            .mask {
-                                Capsule()
-                                    .frame(height: fillHeight)
-                                    .frame(maxHeight: .infinity, alignment: .bottom)
-                                    .padding(inset)
-                            }
+                if let label = Self.label(shown) {
+                    ColumnBarLabel(fillHeight: fillHeight, inset: inset, trackInk: scheme.onSurfaceVariant,
+                                   fillInk: scheme.onPrimary) { ink in
+                        ratingLabel(label).foregroundStyle(ink)
                     }
                     .opacity(labelShown ? 1 : 0)
                     .animation(Yoin.effects, value: labelShown)
@@ -3553,6 +3588,10 @@ struct RatingBar: View {
                 }
             }
             .contentShape(.capsule)
+            // Where the bar is drawn, for the clear button's hit test (a plain field, never observed).
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                clearTarget?.barFrame = frame
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
@@ -3561,9 +3600,18 @@ struct RatingBar: View {
                             downKey = gestureKey
                             downValue = value
                             lastStep = nil
+                            pressID &+= 1
                             onHold(true)
+                            armAfterDelay(pressID)
                         }
-                        guard downKey == gestureKey else { return }
+                        guard downKey == gestureKey else {
+                            clearTarget?.reset()
+                            return
+                        }
+                        if clears, trackClear(v, size: geo.size) {
+                            // Over the button the value holds; the bar previews empty.
+                            return
+                        }
                         let raw = Double((1 - v.location.y / h) * 10)
                         let snapped = (min(10.0, max(0.0, raw)) * 10).rounded() / 10
                         if haptics, let lastStep, lastStep != snapped { stepTicks &+= 1 }
@@ -3572,22 +3620,67 @@ struct RatingBar: View {
                     }
                     .onEnded { _ in
                         let own = downKey == gestureKey
+                        let release = RatingClear.release(armed: clearTarget?.armed ?? false,
+                                                          over: clearTarget?.over ?? false)
                         down = false
                         downKey = nil
+                        pressID &+= 1
                         if own {
-                            if haptics, value != downValue { commits &+= 1 }
+                            if clears, release == .clear {
+                                // Lifted on the clear button: not rated, not the value under the finger.
+                                if haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                                onClear?()
+                            } else if haptics, value != downValue {
+                                commits &+= 1
+                            }
                             onHold(false)
                         }
+                        clearTarget?.reset()
                     }
             )
             .sensoryFeedback(.selection, trigger: stepTicks)
             .sensoryFeedback(.success, trigger: commits)
-            .animation(Yoin.spatialFast, value: value)
+            .animation(Yoin.spatialFast, value: shown)
         }
         .scaleEffect(held ? RatingLift.scale : 1)
         .accessibilityElement()
         .accessibilityLabel("Rating")
         .accessibilityValue(Self.label(value) ?? String(localized: "Not rated"))
+        .accessibilityActions {
+            // The drop zone is a drag: VoiceOver and Switch Control get the same clear as an action.
+            if let onClear, value != nil {
+                Button(String(localized: "Clear rating"), action: onClear)
+            }
+        }
+    }
+
+    /// A still press arms the clear button after a beat (a tap lifts before it does).
+    private func armAfterDelay(_ press: Int) {
+        guard clears, let target = clearTarget else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: RatingClear.armDelay)
+            guard pressID == press, down, downKey == gestureKey else { return }
+            target.arm()
+        }
+    }
+
+    /// Arms on a drag past slop, and tracks whether the finger is over the armed clear button (a haptic in and
+    /// out). True while it is over it.
+    private func trackClear(_ v: DragGesture.Value, size: CGSize) -> Bool {
+        guard let target = clearTarget else { return false }
+        let moved = hypot(v.location.x - v.startLocation.x, v.location.y - v.startLocation.y)
+        if RatingClear.arms(moved: moved, heldFor: 0) { target.arm() }
+        let onBar = v.location.x >= 0 && v.location.x <= size.width && v.location.y >= 0 && v.location.y <= size.height
+        let point = RatingClear.global(v.location, localSize: size, barFrame: target.barFrame)
+        let now = target.armed && RatingClear.hit(button: target.buttonFrame, point: point, onBar: onBar)
+        if now != target.over {
+            target.over = now
+            if haptics {
+                if now { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                else { UISelectionFeedbackGenerator().selectionChanged() }
+            }
+        }
+        return now
     }
 }
 
@@ -3628,6 +3721,8 @@ struct RatingHeartLift: View {
     var heart: CGFloat
     /// The heart's surface colour (liked: tertiary), kept inside its glass.
     var heartTint: Color
+    /// The column's clear button: while it is armed the heart has withdrawn into it, so its glass goes too.
+    var clear: RatingClearTarget? = nil
 
     /// Wider than the gap, so the two glasses merge while lifted.
     static let spacing: CGFloat = 24
@@ -3641,7 +3736,7 @@ struct RatingHeartLift: View {
             // Shadows under the glass: blurred shapes straight down.
             VStack(spacing: gap) {
                 Capsule().frame(width: bar.width, height: bar.height).scaleEffect(s)
-                Circle().frame(width: heart, height: heart).scaleEffect(s)
+                Circle().frame(width: heart, height: heart).scaleEffect(s).opacity((clear?.armed ?? false) ? 0 : 1)
             }
             .foregroundStyle(.black.opacity(st.shadowOpacity))
             .blur(radius: st.shadowRadius / 2)
@@ -3662,7 +3757,7 @@ struct RatingHeartLift: View {
                     .frame(width: bar.width, height: bar.height)
                     .scaleEffect(s)
                     ZStack {
-                        if lifted {
+                        if lifted && !(clear?.armed ?? false) {
                             Circle().fill(.clear)
                                 .yGlassEffect(.regular.tint(heartTint.opacity(0.8)).interactive(), solid: heartTint, in: .circle)
                                 .glassEffectTransition(.materialize)
