@@ -1,12 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Memory: album memories (score + time since last heard). Default 2×2; 2×1 strip up to the 4×4 timeline. -->
+<!-- Memories: one memory a day in its album's colour, Shuffle for another. Default 2×2 (transparent, as it shipped);
+     4×2 single memory, 4×4 with the timeline; no one-row sizes (owner, 2026-11-29). Picker: a generated preview on Android 15+
+     (MemoryWidget.providePreview), previewLayout on 12–14, previewImage before. The 6-hour period also turns the
+     day's memory over while the app is not running. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_memory_description"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_memories"
+    android:previewImage="@drawable/widget_preview_memories"
     android:minWidth="110dp"
     android:minHeight="110dp"
     android:minResizeWidth="110dp"
-    android:minResizeHeight="50dp"
+    android:minResizeHeight="110dp"
     android:targetCellWidth="2"
     android:targetCellHeight="2"
     android:maxResizeWidth="900dp"

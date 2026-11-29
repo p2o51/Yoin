@@ -7,9 +7,6 @@ import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.local.ActivityActionType
 import com.gpo.yoin.data.local.ActivityEntityType
 import com.gpo.yoin.data.local.ActivityEvent
-import com.gpo.yoin.data.memory.AlbumMemoryCandidate
-import com.gpo.yoin.data.memory.AlbumMemoryTitleSource
-import com.gpo.yoin.data.memory.memoryEligible
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import java.util.concurrent.TimeUnit
@@ -25,21 +22,6 @@ data class PlayItem(
     val title: String,
     val subtitle: String,
     val coverUrl: String?,
-)
-
-/** One album memory for the Memory widget, most recently heard first. */
-data class MemoryItem(
-    val sessionId: Long,
-    val albumId: MediaId,
-    val albumName: String,
-    val artistName: String?,
-    val coverUrl: String?,
-    /** Album rating, else the track average; null = unrated (no score anywhere). */
-    val score: Float?,
-    /** Last real play in Yoin (visits don't count); null = never played here. */
-    val lastHeardAt: Long?,
-    /** The generated (or the user's own) title, when there is one. */
-    val generatedTitle: String?,
 )
 
 internal val Context.yoinContainer: AppContainer
@@ -95,34 +77,6 @@ internal object WidgetData {
             title = title,
             subtitle = subtitle,
             coverUrl = cover,
-        )
-    }
-
-    suspend fun memoryItems(context: Context, limit: Int = 8): List<MemoryItem> {
-        val container = context.yoinContainer
-        if (!container.awaitActiveSource()) return emptyList()
-        val candidates = runCatching {
-            container.repository.getAlbumMemoryCandidates(limit = 48, includeIneligible = true).memoryEligible(48)
-        }.getOrDefault(emptyList())
-        return candidates
-            .sortedByDescending { it.lastPlayedFromHistoryAt ?: it.lastPlayedAt ?: it.firstPlayedAt ?: 0L }
-            .take(limit)
-            .map { it.toMemoryItem(container) }
-    }
-
-    private suspend fun AlbumMemoryCandidate.toMemoryItem(container: AppContainer): MemoryItem {
-        val title = runCatching { container.albumMemoryTitleResolver.resolve(this) }.getOrNull()
-            ?.takeIf { it.source != AlbumMemoryTitleSource.ALBUM }
-            ?.text
-        return MemoryItem(
-            sessionId = sessionId,
-            albumId = MediaId(provider, MediaId.storedRawId(provider, albumId)),
-            albumName = albumName,
-            artistName = artistName,
-            coverUrl = coverArtUrl,
-            score = albumRating?.takeIf { it > 0f } ?: averageSongRating,
-            lastHeardAt = lastPlayedFromHistoryAt,
-            generatedTitle = title,
         )
     }
 

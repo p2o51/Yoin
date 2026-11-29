@@ -47,6 +47,7 @@ internal object WidgetRefresher {
     @OptIn(FlowPreview::class)
     fun start(context: Context, container: AppContainer) {
         val app = context.applicationContext
+        WidgetThemeFollower.register(app)
         // One refresher per process, on the newest container.
         job?.cancel()
         job = scope.launch {
@@ -61,7 +62,10 @@ internal object WidgetRefresher {
                 container.musicConfigurationRevision.map { Unit },
             )
                 .debounce(REFRESH_DEBOUNCE_MS)
-                .collect { refreshPlaced(app) }
+                .collect {
+                    refreshPlaced(app)
+                    WidgetPreviews.publish(app)
+                }
         }
     }
 

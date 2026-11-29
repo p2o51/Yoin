@@ -1,12 +1,21 @@
 package com.gpo.yoin.widget
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
+import android.graphics.Paint
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.graphics.ColorUtils
+import androidx.core.graphics.createBitmap
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
@@ -15,13 +24,21 @@ import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.LocalContext
 import androidx.glance.LocalSize
+import androidx.glance.action.ActionParameters
+import androidx.glance.action.actionParametersOf
 import androidx.glance.action.clickable
 import androidx.glance.appwidget.GlanceAppWidget
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.SizeMode
+import androidx.glance.appwidget.action.ActionCallback
+import androidx.glance.appwidget.action.actionRunCallback
 import androidx.glance.appwidget.action.actionStartActivity
+import androidx.glance.appwidget.appWidgetBackground
 import androidx.glance.appwidget.provideContent
+import androidx.glance.appwidget.state.getAppWidgetState
+import androidx.glance.appwidget.state.updateAppWidgetState
 import androidx.glance.background
+import androidx.glance.currentState
 import androidx.glance.layout.Alignment
 import androidx.glance.layout.Box
 import androidx.glance.layout.Column
@@ -34,12 +51,27 @@ import androidx.glance.layout.height
 import androidx.glance.layout.padding
 import androidx.glance.layout.size
 import androidx.glance.layout.width
+import androidx.glance.semantics.contentDescription
+import androidx.glance.semantics.semantics
+import androidx.glance.state.PreferencesGlanceStateDefinition
+import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
+import androidx.glance.text.TextStyle
+import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.R
+import com.gpo.yoin.symbols.R as SymbolsR
+import com.gpo.yoin.ui.component.ScoreEmblemColors
+import com.gpo.yoin.ui.component.ScoreEmblemKind
+import com.gpo.yoin.ui.component.scoreEmblemBitmap
+import com.gpo.yoin.ui.component.scoreEmblemDescription
+import com.gpo.yoin.ui.component.toScoreEmblemScore
+import com.gpo.yoin.ui.memories.copy.MemorySentences
 import java.util.Locale
+import java.util.concurrent.TimeUnit
 import kotlin.math.min
-import kotlin.math.roundToInt
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 
 class MemoryWidgetReceiver : GlanceAppWidgetReceiver() {
@@ -47,149 +79,409 @@ class MemoryWidgetReceiver : GlanceAppWidgetReceiver() {
 }
 
 /**
- * Memory — your album memories. Score and time since you last heard it lead every size; album + artist join
- * from four cells. One memory wears its album's palette; the timeline (wide sizes) sits on the neutral surface,
- * every cover the same size, a Cookie12 score chip only when the album is rated.
+ * Memories — one memory at a time, in its album's own colour: the proposed title, the score as the app's
+ * ScoreEmblem, how long ago you heard it; larger sizes add an excerpt (whole sentences only), the 4×4 a timeline of
+ * recent memories. A new memory every day ([MemoryWidgetPick]) and Shuffle (换一张) for another, per widget,
+ * without opening the app. Nothing is ever drawn over a Spotify cover ([widgetCoverTakesOverlay]).
  */
 class MemoryWidget : GlanceAppWidget() {
     override val sizeMode: SizeMode = SizeMode.Exact
+    override val previewSizeMode = SizeMode.Responsive(WidgetSizes.all.toSet())
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val items = withTimeoutOrNull(WIDGET_DATA_TIMEOUT_MS) { WidgetData.memoryItems(context, limit = 12) }.orEmpty()
-        val bitmaps = WidgetBitmaps(context)
-        val sources = WidgetArt.loadAll(context, items.map { it.coverUrl }, bitmaps.px(128f))
-        val palettes = sources.map { WidgetArt.palette(it) }
-        val now = System.currentTimeMillis()
-        val lastHeard = items.map { context.lastHeardText(it.lastHeardAt, now) }
+        val pool = withTimeoutOrNull(WIDGET_DATA_TIMEOUT_MS) { MemoryWidgetPool.load(context) }
+        val prefs = runCatching { getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, id) }.getOrNull()
+        val start = prefs?.get(MemoryOffsetKey) ?: 0
+        val shown = MemoryShownCache(context, pool)
+        val initial = shown.get(start)
+        provideContent {
+            val offset = currentState(MemoryOffsetKey) ?: start
+            val current by produceState(initial, offset) { value = shown.get(offset) ?: value }
+            GlanceTheme {
+                MemoryContent(current)
+            }
+        }
+    }
+
+    override suspend fun providePreview(context: Context, widgetCategory: Int) {
+        val pool = withTimeoutOrNull(PREVIEW_DATA_TIMEOUT_MS) { MemoryWidgetPool.load(context) }
+        val shown = (if (pool != null) MemoryShownCache(context, pool).get(0) else null)
+            ?: MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList())
         provideContent {
             GlanceTheme {
-                MemoryContent(items, sources, palettes, lastHeard, bitmaps)
+                MemoryContent(shown)
             }
         }
     }
 }
 
-private const val STRIP_MAX_HEIGHT = 130
-private const val SQUARE_ASPECT = 1.45f
-private const val TWO_ROWS_MIN_HEIGHT = 290
+/** The widget's own offset into the day's order (Shuffle / a timeline tap), in its Glance state. */
+internal val MemoryOffsetKey = intPreferencesKey("memory_offset")
+
+/** Shuffle and a timeline tap: store the offset the tap asked for and redraw this widget only. */
+class MemoryOffsetAction : ActionCallback {
+    override suspend fun onAction(context: Context, glanceId: GlanceId, parameters: ActionParameters) {
+        val offset = parameters[OffsetParam] ?: return
+        updateAppWidgetState(context, glanceId) { prefs -> prefs[MemoryOffsetKey] = offset }
+        MemoryWidget().update(context, glanceId)
+    }
+
+    companion object {
+        val OffsetParam = ActionParameters.Key<Int>("memory_offset")
+    }
+}
+
+/** One memory as drawn: the data, its cover, its palette, and the timeline's covers. */
+internal class MemoryShown(
+    val ui: MemoryWidgetUi,
+    val cover: Bitmap?,
+    val palette: WidgetPalette,
+    val timeline: List<Bitmap?>,
+    val bitmaps: WidgetBitmaps,
+    val dark: Boolean,
+) {
+    companion object {
+        fun of(context: Context, ui: MemoryWidgetUi, cover: Bitmap?, timeline: List<Bitmap?>): MemoryShown {
+            val dark = (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+            return MemoryShown(ui, cover, WidgetArt.palette(cover), timeline, WidgetBitmaps(context), dark)
+        }
+    }
+}
+
+/** Loads a [MemoryShown] per offset once (every size of one update shares it). */
+private class MemoryShownCache(private val context: Context, private val pool: MemoryWidgetPool?) {
+    private val lock = Mutex()
+    private val shown = HashMap<Int, MemoryShown?>()
+    private var timeline: List<Bitmap?>? = null
+
+    suspend fun get(offset: Int): MemoryShown? = lock.withLock {
+        pool ?: return@withLock null
+        shown.getOrPut(offset) {
+            val ui = pool.ui(offset) ?: return@getOrPut null
+            val px = WidgetBitmaps(context).px(150f)
+            val cover = WidgetArt.loadAll(context, listOf(ui.card.coverUrl), px).first()
+            val covers = timeline ?: WidgetArt.loadAll(context, ui.timeline.map { it.coverUrl }, WidgetBitmaps(context).px(44f))
+                .also { timeline = it }
+            MemoryShown.of(context, ui, cover, covers)
+        }
+    }
+}
 
 @Composable
-private fun MemoryContent(items: List<MemoryItem>, sources: List<Bitmap?>, palettes: List<WidgetPalette>, lastHeard: List<String?>, bitmaps: WidgetBitmaps) {
-    val size = LocalSize.current
-    if (items.isEmpty()) {
+internal fun MemoryContent(shown: MemoryShown?) {
+    if (shown == null) {
         WidgetEmpty(R.string.widget_memory_empty)
         return
     }
-    when {
-        size.height.value < STRIP_MAX_HEIGHT -> MemoryStrip(size, items.first(), sources.first(), palettes.first(), lastHeard.first(), bitmaps)
-        size.width.value < size.height.value * SQUARE_ASPECT -> MemoryAnchor(size, items.first(), sources.first(), palettes.first(), lastHeard.first(), bitmaps)
-        else -> MemoryTimeline(size, items, sources, palettes, lastHeard, bitmaps)
+    val size = LocalSize.current
+    when (widgetSizeClass(size)) {
+        // No one-row Memories (owner, 2026-11-29); a launcher that squeezes it that low gets the 2×2.
+        WidgetSizeClass.StripCompact, WidgetSizeClass.Strip, WidgetSizeClass.Square -> MemoryAnchor(size, shown)
+        WidgetSizeClass.Wide -> MemoryWide(size, shown)
+        WidgetSizeClass.Large -> MemoryLarge(size, shown)
     }
 }
 
-/** One row: Clover lead holding the cover; score + time; album + artist from four cells. */
+// ── pieces ───────────────────────────────────────────────────────────────────────────────────────────────
+
+private class MemoryInk(val bg: ColorProvider, val ink: ColorProvider, val sub: ColorProvider, val button: ColorProvider)
+
+private fun WidgetPalette.ink(): MemoryInk = MemoryInk(
+    bg = dayNight(bgLight, bgDark),
+    ink = dayNight(inkLight, inkDark),
+    sub = dayNight(subLight, subDark),
+    button = dayNight(ColorUtils.setAlphaComponent(inkLight, 31), ColorUtils.setAlphaComponent(inkDark, 36)),
+)
+
+private fun serif(color: ColorProvider, size: Float): TextStyle =
+    TextStyle(color = color, fontSize = size.sp, fontWeight = FontWeight.Medium, fontFamily = FontFamily.Serif)
+
+/** "Heard 5 days ago" / "5 天前听过"; null when it was never played in Yoin. */
+internal fun Context.heardText(lastHeardAt: Long?, now: Long = System.currentTimeMillis()): String? {
+    lastHeardAt ?: return null
+    val days = TimeUnit.MILLISECONDS.toDays((now - lastHeardAt).coerceAtLeast(0))
+    val res = resources
+    return when {
+        days < 1 -> res.getString(R.string.widget_heard_today)
+        days < 31 -> res.getQuantityString(R.plurals.widget_heard_days, days.toInt(), days.toInt())
+        days < 365 -> (days / 30).toInt().coerceAtLeast(1).let { res.getQuantityString(R.plurals.widget_heard_months, it, it) }
+        else -> (days / 365).toInt().let { res.getQuantityString(R.plurals.widget_heard_years, it, it) }
+    }
+}
+
 @Composable
-private fun MemoryStrip(size: DpSize, item: MemoryItem, source: Bitmap?, palette: WidgetPalette, lastHeard: String?, bitmaps: WidgetBitmaps) {
+private fun MemoryEmblem(shown: MemoryShown, size: Dp, modifier: GlanceModifier = GlanceModifier) {
     val context = LocalContext.current
-    val h = min(size.height.value, 112f).dp
-    val cover = (h.value * 0.6f).coerceIn(44f, 68f).dp
-    val shape = WidgetShapes.Clover4Leaf
-    val lead = bitmaps.of("lead:clover:${h.value}") { WidgetArt.leadMask(shape, bitmaps.px(h.value)) }
-    val leadW = (lead.width / bitmaps.scale).dp
-    val bg = dayNight(palette.bgLight, palette.bgDark)
-    // The base is held in the light-page ink window; the same-hue soft anchor stays readable on the dark strip.
-    val accentInk = dayNight(palette.base, palette.inkDark)
-    val ink = dayNight(palette.inkLight, palette.inkDark)
-    val sub = dayNight(palette.subLight, palette.subDark)
-    val showAlbum = size.width.value >= 320f
-    Box(
-        modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(WidgetIntents.openMemory(context, item.sessionId))),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(modifier = GlanceModifier.fillMaxWidth().height(h)) {
-            Spacer(modifier = GlanceModifier.width(leadW * WidgetShapes.leadJoin(shape)))
-            Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().roundedBackground(bg, 24.dp)) {}
-        }
-        Image(
-            provider = ImageProvider(lead),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(bg),
-            modifier = GlanceModifier.size(leadW, h),
+    val card = shown.ui.card
+    val bitmaps = shown.bitmaps
+    val bitmap = bitmaps.of("emblem:${card.sessionId}:${size.value}:${shown.dark}") {
+        scoreEmblemBitmap(
+            context = context,
+            score = card.score?.toScoreEmblemScore(),
+            kind = card.scoreKind,
+            trackRated = card.trackRated,
+            colors = ScoreEmblemColors(Color(shown.palette.base), Color(shown.palette.accent)),
+            size = size,
+            pxPerDp = bitmaps.scale,
+            dark = shown.dark,
         )
-        Row(
-            modifier = GlanceModifier.fillMaxWidth().height(h).padding(start = ((leadW.value - cover.value) / 2f).coerceAtLeast(12f).dp, end = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Image(
-                provider = ImageProvider(bitmaps.of("cover:${item.sessionId}:${cover.value}") { WidgetArt.rounded(source, bitmaps.px(cover.value), bitmaps.px(4f).toFloat(), palette.base) }),
-                contentDescription = item.albumName,
-                modifier = GlanceModifier.size(cover),
-            )
-            Spacer(modifier = GlanceModifier.width(14.dp))
-            Column(modifier = if (showAlbum) GlanceModifier else GlanceModifier.defaultWeight()) {
-                val score = item.score
-                if (score != null) {
-                    Text(score.widgetScoreText(), maxLines = 1, style = widgetText(accentInk, 28.sp, FontWeight.Bold))
-                    if (lastHeard != null) Text(lastHeard, maxLines = 1, style = widgetText(accentInk, 12.sp, FontWeight.Medium))
-                } else {
-                    Text(lastHeard ?: item.albumName, maxLines = 2, style = widgetText(accentInk, 16.sp, FontWeight.Bold))
-                }
-            }
-            if (showAlbum) {
-                Spacer(modifier = GlanceModifier.width(18.dp))
-                Column(modifier = GlanceModifier.defaultWeight()) {
-                    Text(item.albumName, maxLines = 1, style = widgetText(ink, 15.sp, FontWeight.Medium))
-                    item.artistName?.takeIf { it.isNotBlank() }?.let {
-                        Text(it, maxLines = 1, style = widgetText(sub, 12.sp))
-                    }
-                }
-            }
+    }
+    Image(
+        provider = ImageProvider(bitmap),
+        contentDescription = scoreEmblemDescription(context, card.score?.toScoreEmblemScore(), card.scoreKind),
+        modifier = modifier.size(size),
+    )
+}
+
+@Composable
+private fun MemoryCover(shown: MemoryShown, size: Dp, modifier: GlanceModifier = GlanceModifier) {
+    val card = shown.ui.card
+    WidgetCover(shown.cover, size, "memory:${card.sessionId}", shown.bitmaps, card.albumName, modifier = modifier)
+}
+
+/** The cover with the emblem on its bottom-right corner — or, on a Spotify cover, the cover alone. */
+@Composable
+private fun MemoryCoverWithEmblem(shown: MemoryShown, cover: Dp, emblem: Dp, modifier: GlanceModifier = GlanceModifier) {
+    if (!shown.ui.card.coverTakesOverlay) {
+        MemoryCover(shown, cover, modifier)
+        return
+    }
+    val outX = emblem * 0.3f
+    val outY = emblem * 0.24f
+    Box(modifier = modifier.size(cover + outX, cover + outY)) {
+        MemoryCover(shown, cover)
+        Box(modifier = GlanceModifier.fillMaxSize().padding(start = cover + outX - emblem, top = cover + outY - emblem)) {
+            MemoryEmblem(shown, emblem)
         }
     }
 }
+
+@Composable
+private fun ShuffleKey(shown: MemoryShown, ink: MemoryInk, size: Dp) {
+    val context = LocalContext.current
+    WidgetRoundKey(
+        size = size,
+        icon = SymbolsR.drawable.ic_yoin_refresh,
+        color = ink.button,
+        iconColor = ink.ink,
+        description = context.getString(R.string.widget_cd_shuffle_memory),
+        modifier = GlanceModifier.clickable(
+            actionRunCallback<MemoryOffsetAction>(
+                actionParametersOf(MemoryOffsetAction.OffsetParam to MemoryWidgetPick.shuffled(shown.ui.offset)),
+            ),
+        ),
+    )
+}
+
+@Composable
+private fun TitleText(shown: MemoryShown, ink: MemoryInk, size: Float, lines: Int) {
+    val card = shown.ui.card
+    Text(
+        card.title,
+        maxLines = lines,
+        style = if (card.titled) serif(ink.ink, size) else widgetText(ink.ink, size.sp, FontWeight.Medium),
+    )
+}
+
+private fun MemoryCard.albumLine(): String = listOfNotNull(albumName.takeIf { titled }, artistName).joinToString(" · ")
+
+// ── layouts ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * 2×2 anchor: a big cover bottom-left, the Cookie12 score badge top-right biting its corner. Transparent, so the
- * square keeps clear of the launcher's corner clip ([widgetCornerClearance]).
+ * 2×2: transparent (owner decision kept) — a big cover bottom-left and the ScoreEmblem top-right, kept clear of the
+ * launcher's corner clip ([widgetCornerClearance]). The emblem bites the cover's corner, except on a Spotify cover,
+ * where both are smaller and apart ([MemoryAnchorLayout]).
  */
 @Composable
-private fun MemoryAnchor(size: DpSize, item: MemoryItem, source: Bitmap?, palette: WidgetPalette, lastHeard: String?, bitmaps: WidgetBitmaps) {
+private fun MemoryAnchor(size: DpSize, shown: MemoryShown) {
     val context = LocalContext.current
+    val card = shown.ui.card
     val s = (min(size.width.value, size.height.value) - 2 * widgetCornerClearance(context).value).dp
-    val u = s.value / 184f
-    val coverDp = (120 * u).dp
-    val badgeDp = (110 * u).dp
-    val title = item.generatedTitle ?: item.albumName
-    val score = item.score
-    val badge = bitmaps.of("badge:${item.sessionId}:${badgeDp.value}") {
-        memoryAnchorBadge(bitmaps.px(badgeDp.value), u * bitmaps.scale, palette, score, lastHeard, title)
-    }
+    val u = s.value / MemoryAnchorLayout.GRID
+    val layout = MemoryAnchorLayout.of(card.coverTakesOverlay)
     Box(
-        modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(WidgetIntents.openMemory(context, item.sessionId))),
+        modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
         contentAlignment = Alignment.Center,
     ) {
         Box(modifier = GlanceModifier.size(s)) {
-            Box(modifier = GlanceModifier.fillMaxSize().padding(top = (64 * u).dp)) {
-                Image(
-                    provider = ImageProvider(bitmaps.of("cover:${item.sessionId}:${coverDp.value}") { WidgetArt.rounded(source, bitmaps.px(coverDp.value), bitmaps.px(4f).toFloat(), palette.base) }),
-                    contentDescription = item.albumName,
-                    modifier = GlanceModifier.size(coverDp),
-                )
+            Box(modifier = GlanceModifier.fillMaxSize().padding(start = (layout.cover.left * u).dp, top = (layout.cover.top * u).dp)) {
+                MemoryCover(shown, (layout.cover.size * u).dp)
             }
-            Box(modifier = GlanceModifier.fillMaxSize().padding(start = (74 * u).dp)) {
-                Image(
-                    provider = ImageProvider(badge),
-                    contentDescription = listOfNotNull(score?.widgetScoreText(), lastHeard, title).joinToString(", "),
-                    modifier = GlanceModifier.size(badgeDp),
-                )
+            Box(modifier = GlanceModifier.fillMaxSize().padding(start = (layout.emblem.left * u).dp, top = (layout.emblem.top * u).dp)) {
+                MemoryEmblem(shown, (layout.emblem.size * u).dp)
             }
         }
     }
 }
 
+/** 4×2: one memory — cover (+ emblem), when you heard it, the title, the album, an excerpt; shuffle. */
+@Composable
+private fun MemoryWide(size: DpSize, shown: MemoryShown) {
+    val context = LocalContext.current
+    val card = shown.ui.card
+    val ink = shown.palette.ink()
+    val cover = (size.height.value - 48f).coerceIn(80f, 136f).dp
+    val textWidth = size.width.value - 32f - cover.value - (if (card.coverTakesOverlay) 15.6f else 0f) - 14f
+    // The words stop at the cover's bottom: the excerpt gets the lines left under the title (1–2 lines of 19sp,
+    // estimated by MemorySentences' weighting) and the album line.
+    val titleLines = if (MemorySentences.weightedLength(card.title) * 19f * 1.05f > textWidth) 2 else 1
+    val left = cover.value - 34f - titleLines * 25f - 17f
+    val excerpt = card.excerptFor(textWidth, 13f, (left / 17.5f).toInt().coerceIn(0, 3))
+    Box(
+        modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg)
+            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        // The words run from the cover's top to its bottom: the excerpt's last line sits on the cover's bottom edge
+        // (owner, 2026-11-29: 「和专辑下面对齐」).
+        Row(modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
+            MemoryCoverWithEmblem(shown, cover, emblem = 52.dp)
+            Spacer(modifier = GlanceModifier.width(14.dp))
+            Column(modifier = GlanceModifier.defaultWeight().height(cover)) {
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(context.heardText(card.lastHeardAt).orEmpty(), maxLines = 1, style = widgetText(ink.sub, 12.sp), modifier = GlanceModifier.defaultWeight())
+                    if (!card.coverTakesOverlay) {
+                        // A Spotify cover carries nothing: the emblem sits up here instead, as tall as the shuffle key.
+                        MemoryEmblem(shown, 34.dp)
+                        Spacer(modifier = GlanceModifier.width(8.dp))
+                    }
+                    ShuffleKey(shown, ink, 34.dp)
+                }
+                TitleText(shown, ink, 19f, 2)
+                val album = card.albumLine()
+                if (album.isNotBlank()) Text(album, maxLines = 1, style = widgetText(ink.sub, 12.sp))
+                Spacer(modifier = GlanceModifier.defaultWeight())
+                excerpt?.let { Text(it, maxLines = 3, style = widgetText(ink.ink, 13.sp)) }
+            }
+        }
+    }
+}
+
+/** 4×4: the memory large with its excerpt, and a timeline of recent memories (tap one to show it here). */
+@Composable
+private fun MemoryLarge(size: DpSize, shown: MemoryShown) {
+    val context = LocalContext.current
+    val card = shown.ui.card
+    val ink = shown.palette.ink()
+    val cover = min((size.width.value - 36f) * 0.48f, size.height.value * 0.42f).coerceIn(96f, 160f).dp
+    val open = actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))
+    Column(
+        modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg).padding(18.dp),
+    ) {
+        Row(modifier = GlanceModifier.fillMaxWidth()) {
+            MemoryCoverWithEmblem(shown, cover, emblem = 62.dp, modifier = GlanceModifier.clickable(open))
+            Spacer(modifier = GlanceModifier.width(12.dp))
+            Column(modifier = GlanceModifier.defaultWeight().clickable(open)) {
+                Row(modifier = GlanceModifier.fillMaxWidth()) {
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                    ShuffleKey(shown, ink, 36.dp)
+                }
+                Text(context.heardText(card.lastHeardAt).orEmpty(), maxLines = 1, style = widgetText(ink.sub, 12.sp))
+                TitleText(shown, ink, 18f, 4)
+                val album = card.albumLine()
+                if (album.isNotBlank()) Text(album, maxLines = 2, style = widgetText(ink.sub, 12.sp))
+                if (!card.coverTakesOverlay) {
+                    Spacer(modifier = GlanceModifier.height(8.dp))
+                    MemoryEmblem(shown, 46.dp)
+                }
+            }
+        }
+        card.excerptFor(size.width.value - 36f, 15f, 3)?.let {
+            Spacer(modifier = GlanceModifier.height(14.dp))
+            Text(it, maxLines = 3, style = widgetText(ink.ink, 15.sp), modifier = GlanceModifier.clickable(open))
+        }
+        Spacer(modifier = GlanceModifier.defaultWeight())
+        if (shown.ui.timeline.size > 1) MemoryTimeline(size, shown, ink)
+    }
+}
+
+@Composable
+private fun MemoryTimeline(size: DpSize, shown: MemoryShown, ink: MemoryInk) {
+    val context = LocalContext.current
+    val ui = shown.ui
+    val bitmaps = shown.bitmaps
+    val count = ui.timeline.size
+    val slot = ((size.width.value - 36f) / count).dp
+    val cover = (slot.value - 10f).coerceIn(28f, 48f).dp
+    val dot = bitmaps.of("dot") { WidgetArt.mask(WidgetShapes.Circle, bitmaps.px(8f)) }
+    val now = System.currentTimeMillis()
+    Box(modifier = GlanceModifier.fillMaxWidth()) {
+        Column(modifier = GlanceModifier.fillMaxWidth()) {
+            Spacer(modifier = GlanceModifier.height(cover + 9.dp))
+            Box(modifier = GlanceModifier.fillMaxWidth().height(2.dp).background(ink.sub)) {}
+        }
+        Row(modifier = GlanceModifier.fillMaxWidth()) {
+            ui.timeline.forEachIndexed { i, item ->
+                val current = item.orderIndex == ui.pickedIndex
+                val target = MemoryWidgetPick.offsetFor(item.orderIndex, ui.count, ui.epochDay)
+                Column(
+                    modifier = GlanceModifier.width(slot).clickable(
+                        actionRunCallback<MemoryOffsetAction>(actionParametersOf(MemoryOffsetAction.OffsetParam to target)),
+                    ).semantics { contentDescription = item.albumName },
+                ) {
+                    val bitmap = shown.timeline.getOrNull(i)
+                    if (bitmap != null) {
+                        Image(
+                            provider = ImageProvider(
+                                bitmaps.of("timeline:${item.sessionId}:${cover.value}:$current") {
+                                    val art = WidgetArt.rounded(bitmap, bitmaps.px(cover.value), bitmaps.px(4f).toFloat(), android.graphics.Color.GRAY)
+                                    if (current) art else art.faded(0.5f)
+                                },
+                            ),
+                            contentDescription = null,
+                            modifier = GlanceModifier.size(cover),
+                        )
+                    } else {
+                        Box(modifier = GlanceModifier.size(cover).widgetPanel(ink.button, 4.dp)) {}
+                    }
+                    Spacer(modifier = GlanceModifier.height(5.dp))
+                    Image(provider = ImageProvider(dot), contentDescription = null, colorFilter = ColorFilter.tint(if (current) ink.ink else ink.sub), modifier = GlanceModifier.size(8.dp))
+                    Spacer(modifier = GlanceModifier.height(4.dp))
+                    Text(
+                        context.lastHeardText(item.lastHeardAt, now).orEmpty(),
+                        maxLines = 2,
+                        style = widgetText(if (current) ink.ink else ink.sub, 10.sp, if (current) FontWeight.Medium else FontWeight.Normal),
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** [this] at [alpha] (RemoteViews images have no alpha of their own). */
+private fun Bitmap.faded(alpha: Float): Bitmap {
+    val out = createBitmap(width, height)
+    android.graphics.Canvas(out).drawBitmap(this, 0f, 0f, Paint().apply { this.alpha = (alpha * 255).toInt() })
+    return out
+}
+
+/** The picker's stand-in before there is any memory (Android 15+ generated preview). */
+internal object MemorySample {
+    fun ui(context: Context): MemoryWidgetUi = MemoryWidgetUi(
+        card = MemoryCard(
+            sessionId = 0L,
+            albumId = com.gpo.yoin.data.model.MediaId("preview", "memory"),
+            title = context.getString(R.string.widget_preview_memory_title),
+            titled = true,
+            albumName = context.getString(R.string.widget_preview_title),
+            artistName = context.getString(R.string.widget_preview_artist),
+            coverUrl = null,
+            score = 8.6f,
+            scoreKind = ScoreEmblemKind.Album,
+            trackRated = List(10) { it < 9 },
+            lastHeardAt = null,
+            excerpts = emptyList(),
+        ),
+        timeline = emptyList(),
+        count = 1,
+        epochDay = 0L,
+        offset = 0,
+    )
+}
+
 /**
- * The anchor's Cookie12 badge: the score in the middle (unrated: the time since), the time and the title running
- * round it. [unitPx] is one of the anchor's 184 units in px. The Tips demo draws its Memory widget with it too.
+ * The old 2×2 Cookie12 badge: the score in the middle (unrated: the time since), the time and the title running
+ * round it. The Tips demo still draws its Memory widget with it; the widget itself now wears the ScoreEmblem.
  */
 internal fun memoryAnchorBadge(
     sizePx: Int,
@@ -209,81 +501,3 @@ internal fun memoryAnchorBadge(
         .uppercase(Locale.getDefault()),
     ringSizePx = 8f * unitPx,
 )
-
-/** Wide: memories on a time axis, newest first; two straight rows when tall (both left → right). */
-@Composable
-private fun MemoryTimeline(size: DpSize, items: List<MemoryItem>, sources: List<Bitmap?>, palettes: List<WidgetPalette>, lastHeard: List<String?>, bitmaps: WidgetBitmaps) {
-    val context = LocalContext.current
-    val cover = 64.dp
-    val itemW = cover + 14.dp
-    val perRow = ((size.width.value - 32f + 12f) / (itemW.value + 12f)).toInt().coerceIn(2, 7)
-    val rows = if (size.height.value >= TWO_ROWS_MIN_HEIGHT) 2 else 1
-    val dot = bitmaps.of("dot") { WidgetArt.mask(WidgetShapes.Circle, bitmaps.px(8f)) }
-    Column(
-        modifier = GlanceModifier.fillMaxSize().roundedBackground(GlanceTheme.colors.widgetBackground, 32.dp).padding(16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        for (r in 0 until rows) {
-            val slice = items.drop(r * perRow).take(perRow)
-            if (slice.isEmpty()) break
-            if (r > 0) Spacer(modifier = GlanceModifier.height(20.dp))
-            Box(modifier = GlanceModifier.fillMaxWidth()) {
-                // The axis, through the ticks.
-                Column(modifier = GlanceModifier.fillMaxWidth()) {
-                    Spacer(modifier = GlanceModifier.height(cover + 12.dp + 8.dp + 3.dp))
-                    Box(modifier = GlanceModifier.fillMaxWidth().height(2.dp).background(GlanceTheme.colors.outline)) {}
-                }
-                Row(modifier = GlanceModifier.fillMaxWidth()) {
-                    slice.forEachIndexed { i, item ->
-                        val index = r * perRow + i
-                        if (i > 0) Spacer(modifier = GlanceModifier.defaultWeight())
-                        TimelineItem(item, sources[index], palettes[index], lastHeard[index], cover, itemW, dot, bitmaps)
-                    }
-                    if (slice.size < perRow) Spacer(modifier = GlanceModifier.defaultWeight())
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun TimelineItem(item: MemoryItem, source: Bitmap?, palette: WidgetPalette, lastHeard: String?, cover: Dp, itemW: Dp, dot: Bitmap, bitmaps: WidgetBitmaps) {
-    val context = LocalContext.current
-    val chip = 34.dp
-    Column(
-        modifier = GlanceModifier.width(itemW).clickable(actionStartActivity(WidgetIntents.openMemory(context, item.sessionId))),
-    ) {
-        Box(modifier = GlanceModifier.size(itemW, cover + 12.dp)) {
-            Box(modifier = GlanceModifier.fillMaxSize().padding(top = 12.dp)) {
-                Image(
-                    provider = ImageProvider(bitmaps.of("cover:${item.sessionId}:${cover.value}") { WidgetArt.rounded(source, bitmaps.px(cover.value), bitmaps.px(4f).toFloat(), palette.base) }),
-                    contentDescription = item.albumName,
-                    modifier = GlanceModifier.size(cover),
-                )
-            }
-            val score = item.score
-            if (score != null) {
-                Box(modifier = GlanceModifier.fillMaxSize().padding(start = itemW - chip)) {
-                    Image(
-                        provider = ImageProvider(
-                            bitmaps.of("chip:${item.sessionId}") {
-                                WidgetArt.cookieBadge(bitmaps.px(chip.value), palette.accent, palette.deep, score.widgetScoreText(), 13 * bitmaps.scale)
-                            },
-                        ),
-                        contentDescription = score.widgetScoreText(),
-                        modifier = GlanceModifier.size(chip),
-                    )
-                }
-            }
-        }
-        Spacer(modifier = GlanceModifier.height(8.dp))
-        Image(
-            provider = ImageProvider(dot),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(GlanceTheme.colors.onSurface),
-            modifier = GlanceModifier.size(8.dp),
-        )
-        Spacer(modifier = GlanceModifier.height(8.dp))
-        Text(lastHeard ?: "", maxLines = 2, style = widgetText(GlanceTheme.colors.onSurfaceVariant, 12.sp, FontWeight.Medium))
-    }
-}

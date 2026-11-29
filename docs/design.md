@@ -447,6 +447,15 @@ Memory 的核心单位是 album。候选由当前 active profile/provider 下的
 - **空间音频（Spatial Audio）**：Android 通过 `SpatialAudio.kt` 以 `SPATIALIZATION_BEHAVIOR_AUTO` 将多声道交给系统 `Spatializer`（可在 `设置 › 播放音质` 开关并查看实际设备支持状态）；iOS 通过 `SpatialAudioMonitor` 监测输出通路。
 - **跨设备接力（Continue On / Handoff / 应用接续）**：完整协议与 TCP 暂停反控频道规范见 [continue-on.md](continue-on.md)。
 - **桌面与系统微件**：Glance `PlayWidget` / `MemoryWidget`（Android）、WidgetKit + ActivityKit 实时活动（iOS/macOS）、FormKit `PlayCard` / `MemoryCard` 1×2 / 2×2 / 2×4 服务卡片与下载 Live View（HarmonyOS）。
+- **桌面微件重做（2026-11-23 方案，2026-11-29 owner 自己的意见定稿；Android 先行，iOS / 鸿蒙见 platforms.md 的差距）**：两个微件，「继续播放」和「Memories」。尺寸按 owner 的叫法：1×2 是小的横条（封面 + 播放并排），1×4 是长条，然后 2×2、4×2、4×4。
+  - **改名**：原来的「播放」（方案里一度叫「接着听 / Jump Back In」）改叫「继续播放 / Continue playing」。标题上面那行小标签（「接着听」）各尺寸都去掉。没在播放时，标题是停下的那首歌，下面一行「从「专辑或歌单」继续播放」；在播放或暂停时，标题是这首歌，下面是「专辑 · 艺人」。
+  - **继续播放**：点播放键从停下的那首、停下的位置接着放（`WidgetResumePoint`：暂停、换歌、停止播放时记下歌、在队列里的位置和进度；按歌的 id 在专辑 / 歌单 / 已赞歌曲里重新找到它，离结尾不到 5 秒就从下一首开始）。播放器里已经有歌时，变成暂停 / 播放和下一首（1×4 起有下一首）；Media3 / MusicKit 在后台直接发给媒体会话，不把 App 拉到前台；Spotify 的 App Remote 要一个启动中的 Yoin Activity，所以走看不见的 `WidgetPlayActivity`，冷启动续播也走它。只在播放、暂停、换歌时刷新，不跟进度条走。颜色跟壁纸（中性色）。
+  - **1×2 / 1×4 / 2×2（owner 的 3.png / 5.png / 4.png）**：底板是 MaterialShapes「Bun」（浅色 primaryContainer），横向加长时两端的圆瓣保持原样、中间那一列拉长，不压扁；封面（4dp 圆角方块）压在 Bun 上、顶边高出底板；播放键是 tertiaryContainer 的胶囊，比底板高度的一半稍高。英文写「PLAY」（播放中「PAUSE」），和 Now Playing 的播放胶囊同一规则：只有英文写字，其它语言一律显示 ▶ / ❚❚。1×2 胶囊在右；1×4 是歌名、「从「专辑」继续播放」，胶囊在右下压出底板的边；2×2 封面大、Bun 垫在封面左下、胶囊压在封面右上角。**1×2 和 1×4 只显示专辑**（歌单的形状接不上 Bun）：上次在歌单里听的，就显示那首歌所在的专辑；**2×2 是歌单时底板换成 Ghostish**。
+  - **4×2 / 4×4**：方案原型的结构不变（4×2 上下两段：上面是这首和按键，下面一排最近听过；4×4 大封面 + 按键，下面「最近听过」带标题），只去掉小标签、改名。
+  - **Memories**：一次一张，用这张专辑自己的颜色；拟题（宋体）、分数（App 的 ScoreEmblem，在微件里画成位图 `scoreEmblemBitmap`，深浅色切换时重画）、多久前听过。每天换一张（固定顺序里每天往后走一张，走完一轮才重复），点「换一张」换下一张，只改这个微件自己的序号，不打开 App。**4×1 和 2×1 删掉**（最小 2×2）。**2×2 暂时照旧**：透明构图、封面左下、徽记右上咬住封面一角，只是 Cookie12 徽章换成 ScoreEmblem（去掉环形小字）。**4×2** 是一张回忆：封面（+ 徽记）、多久前听过、拟题、专辑、一句摘录，摘录的最后一行和封面下沿对齐（owner：「和专辑下面对齐」）。**4×4** 照原型：大封面 + 徽记、拟题、摘录，底部一条时间轴（最近听过的 6 张），点哪张就在这个微件里换成哪张。摘录只用整句，从 Memories 的摘录候选里挑第一个放得下的，放不下就不显示，永远不出省略号。
+  - **Spotify 封面上不叠任何东西**（Spotify 的封面规则）：徽记挪到封面旁边（2×2 封面和徽记都小一点、分开；4×2 徽记放在「多久前听过」那一行；4×4 放在专辑行下面）。
+  - **外形与预览**：最外层圆角跟系统（`system_app_widget_background_radius`，Android 12 起），里面的分段用 8dp 接缝；透明的小尺寸离开启动器的圆角裁切。微件选择器里：Android 15 起是用你自己的数据生成的预览（`providePreview` + `setWidgetPreviews`，系统限频，最多一小时推一次，只在数据变了以后），Android 12–14 是静态 `previewLayout`（示例图，不带真实封面），更早的是 `previewImage`。
+  - 文案是草稿，Rebecca 定稿；「Memories」在中文里保持英文。
 - **跨源播放实验（2026-10-20）** — 目前仅有 DUMP 权限保护的 debug 原型，没有产品入口、歌单持久化或跨源输出承诺。优先验证 Apple Music → 受控 Subsonic 音源 → Apple Music；每项持有明确的来源账号，不切换浏览账号来交接。旧后端必须由新鲜原生状态确认停止后才能启动下游；不确定或超时即停止调度。MusicKit 的单项结束回调还包含 Stop / Skip，只有归属于本次队列、无主动中断且有真实曲尾进度的最终项终止，才映射 Media3 `STATE_ENDED`；循环播放不走此终态。首次起播与显式恢复位置分别确认。Spotify 先独立验证真实 MediaSession / 前台服务的连接寿命，WakeLock 只作限时对照，不用伪造播放状态保活。
 
 ### 🎤 跟唱（Sing）（2026-11-23，Android 先行；2026-11-24 本机路径改为边播边分离、改用 LiteRT，界面上线）

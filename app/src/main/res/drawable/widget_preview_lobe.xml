@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- One lobe of the static preview's Bun backing (two stacked lobes and a middle band make the Bun). -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
+    <solid android:color="@color/widget_preview_backing" />
+    <corners android:radius="200dp" />
+</shape>
