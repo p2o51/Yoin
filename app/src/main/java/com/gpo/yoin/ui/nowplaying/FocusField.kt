@@ -46,6 +46,8 @@ class CoverField(
      * the seeds dark focus's room takes its hues from ([darkRoomOf]).
      */
     val swatches: IntArray = IntArray(0),
+    /** The colours along the cover's bottom, left and right edges: what focus melts the cover into (FocusMelt.kt). */
+    val edges: CoverEdges = CoverEdges.fromGrid(grid, GridSize),
 ) {
     /** The cover's colour at ([u], [v]) in 0..1, nearest sample. */
     fun at(u: Float, v: Float): Int {
@@ -123,7 +125,7 @@ fun buildCoverField(pixels: IntArray, width: Int, height: Int, swatches: IntArra
         val w = bucketWeight[k]
         argb((bucketR[k] / w).roundToInt(), (bucketG[k] / w).roundToInt(), (bucketB[k] / w).roundToInt())
     }
-    return CoverField(grid, palette, accent, swatches)
+    return CoverField(grid, palette, accent, swatches, coverEdgesOf(pixels, width, height))
 }
 
 /**
@@ -392,7 +394,7 @@ internal const val SweepFront = 0.3f
  * auto-advance), the left after a skip back — and covering the room by the
  * end. This is the field the room travels to: main hues turned one step.
  */
-fun CoverField.journeyed(): CoverField = CoverField(grid, journeyOrder(palette, candidates = 3), accent, swatches)
+fun CoverField.journeyed(): CoverField = CoverField(grid, journeyOrder(palette, candidates = 3), accent, swatches, edges)
 
 /** [CoverField.journeyed] for a ready-made room palette (its fourth, the deep blend, stays put). */
 fun RoomPalette.journeyed(): RoomPalette = RoomPalette(journeyOrder(colors, candidates = 2), accent)
