@@ -671,11 +671,27 @@ internal fun Modifier.memoryBubbleTitle(controller: MemoryBubbleController?): Mo
  * How far the header's greeting has given way to the bubble (0–1), read in
  * draw: it shares the free span the bubble unrolls into, so it fades as the
  * title does and comes back as the bubble flies away. 0 with no controller.
+ *
+ * It starts with the mark, not the unroll: the mark blooming beside the title
+ * pushes the title right by its own width ([memoryBubbleTitle]), and a long
+ * greeting (or one wrapped on a phone) sits closer than that — the title ran
+ * over it at full ink (owner 2026-11-30). Gone before the title has used up
+ * the breathing room between them, back only once the title has slid back.
  */
 internal fun MemoryBubbleController?.greetingAway(): Float {
     if (this == null) return 0f
-    return smoothstep(0f, 0.45f, unroll.value) * (1f - flyAway.value)
+    val away = maxOf(smoothstep(0f, GreetingAwayByMarkIn, markIn.value), smoothstep(0f, 0.45f, unroll.value))
+    return away * (1f - smoothstep(GreetingBackFromFly, 1f, flyAway.value))
 }
+
+/**
+ * The title steps right by [BubbleMarkSize] + [BubbleMarkTitleGap] (56dp) over markIn; it keeps
+ * [HomeHeaderTitleBreathing] (24dp) from the greeting's span, so it can reach the nearest greeting from
+ * about 0.43 in. The greeting is gone by 0.35 in, and on the way back stays gone until the title has
+ * slid back inside that room (flying away, the title's step is ×(1 − fly): inside from 0.57).
+ */
+private const val GreetingAwayByMarkIn = 0.35f
+private const val GreetingBackFromFly = 0.6f
 
 /** Put on the header's spacer between the title and Settings: the bubble ends before it does. */
 internal fun Modifier.memoryBubbleFreeSpan(controller: MemoryBubbleController?): Modifier =

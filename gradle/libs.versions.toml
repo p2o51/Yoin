@@ -74,12 +74,26 @@ work = "2.11.2"
 junit = "4.13.2"
 turbine = "1.2.1"
 mockk = "1.14.11"
+# The Byte Buddy agent MockK 1.14.11 brings: loaded with -javaagent by app/build.gradle.kts (keep in step).
+byteBuddy = "1.18.2"
 coroutinesTest = "1.11.0"
 androidxTestCore = "1.7.0"
 # Instrumented tests on API 37 need these (older ones call the removed InputManager.getInstance)
 androidxTestRunner = "1.7.0"
 espresso = "3.7.0"
 robolectric = "4.17"
+
+# Wear OS watch app (:wear) — Compose for Wear OS Material 3 (Expressive), Tiles, and the Data Layer
+# that links it to the phone app (docs/wear.md).
+wearCompose = "1.7.2"
+wearToolingPreview = "1.0.0"
+# The watch's dictation (a quick note on the song page): RemoteInputIntentHelper.
+wearInput = "1.2.0"
+wearTiles = "1.6.2"
+wearProtolayout = "1.4.2"
+playServicesWearable = "20.0.1"
+# The tile's ListenableFuture from a coroutine (SuspendToFutureAdapter); the version Tiles 1.6 depends on.
+concurrentFutures = "1.3.0"
 
 # Code quality
 ktlint = "12.1.2"
@@ -156,6 +170,7 @@ retrofit-kotlinx-serialization = { group = "com.squareup.retrofit2", name = "con
 kotlinx-serialization-json = { group = "org.jetbrains.kotlinx", name = "kotlinx-serialization-json", version.ref = "kotlinxSerialization" }
 gson = { group = "com.google.code.gson", name = "gson", version.ref = "gson" }
 kotlinx-coroutines-core = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-core", version.ref = "kotlinxCoroutines" }
+kotlinx-coroutines-play-services = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-play-services", version.ref = "kotlinxCoroutines" }
 ktor-client-core = { group = "io.ktor", name = "ktor-client-core", version.ref = "ktor" }
 ktor-client-darwin = { group = "io.ktor", name = "ktor-client-darwin", version.ref = "ktor" }
 ktor-client-okhttp = { group = "io.ktor", name = "ktor-client-okhttp", version.ref = "ktor" }
@@ -177,6 +192,19 @@ glance-appwidget = { group = "androidx.glance", name = "glance-appwidget", versi
 glance-material3 = { group = "androidx.glance", name = "glance-material3", version.ref = "glance" }
 work-runtime-ktx = { group = "androidx.work", name = "work-runtime-ktx", version.ref = "work" }
 
+# Wear OS (:wear) and the phone's Data Layer bridge (app/…/wear/)
+wear-compose-material3 = { group = "androidx.wear.compose", name = "compose-material3", version.ref = "wearCompose" }
+wear-compose-foundation = { group = "androidx.wear.compose", name = "compose-foundation", version.ref = "wearCompose" }
+wear-compose-navigation = { group = "androidx.wear.compose", name = "compose-navigation", version.ref = "wearCompose" }
+wear-compose-ui-tooling = { group = "androidx.wear.compose", name = "compose-ui-tooling", version.ref = "wearCompose" }
+wear-input = { group = "androidx.wear", name = "wear-input", version.ref = "wearInput" }
+wear-tooling-preview = { group = "androidx.wear", name = "wear-tooling-preview", version.ref = "wearToolingPreview" }
+wear-tiles = { group = "androidx.wear.tiles", name = "tiles", version.ref = "wearTiles" }
+wear-protolayout = { group = "androidx.wear.protolayout", name = "protolayout", version.ref = "wearProtolayout" }
+wear-protolayout-material3 = { group = "androidx.wear.protolayout", name = "protolayout-material3", version.ref = "wearProtolayout" }
+androidx-concurrent-futures-ktx = { group = "androidx.concurrent", name = "concurrent-futures-ktx", version.ref = "concurrentFutures" }
+play-services-wearable = { group = "com.google.android.gms", name = "play-services-wearable", version.ref = "playServicesWearable" }
+
 # Core AndroidX
 core-ktx = { group = "androidx.core", name = "core-ktx", version = "1.19.1" }
 androidx-core-splashscreen = { group = "androidx.core", name = "core-splashscreen", version = "1.2.0" }
@@ -186,6 +214,7 @@ androidx-browser = { group = "androidx.browser", name = "browser", version = "1.
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 turbine = { group = "app.cash.turbine", name = "turbine", version.ref = "turbine" }
 mockk = { group = "io.mockk", name = "mockk", version.ref = "mockk" }
+byte-buddy-agent = { group = "net.bytebuddy", name = "byte-buddy-agent", version.ref = "byteBuddy" }
 okhttp-mockwebserver = { group = "com.squareup.okhttp3", name = "mockwebserver", version.ref = "okhttp" }
 coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutinesTest" }
 compose-ui-test-junit4 = { group = "androidx.compose.ui", name = "ui-test-junit4" }

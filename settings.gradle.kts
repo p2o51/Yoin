@@ -23,6 +23,8 @@ dependencyResolutionManagement {
 
 rootProject.name = "Yoin"
 include(":app")
+// Yoin on Wear OS (docs/wear.md): the watch companion, same applicationId as :app
+include(":wear")
 // Sing's LiteRT models, a Play AI Pack (on demand, per device group): see sing-model-pack/build.gradle.kts
 include(":sing-model-pack")
 include(":shared")

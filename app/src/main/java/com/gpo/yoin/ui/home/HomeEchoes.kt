@@ -36,6 +36,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -62,6 +64,9 @@ import com.gpo.yoin.shared.release.CoverBandItem
 import com.gpo.yoin.shared.release.YoinReleaseMarks
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ScoreEmblem
+import com.gpo.yoin.ui.component.bandLabelInk
+import com.gpo.yoin.ui.component.releaseLabelStyle
+import com.gpo.yoin.ui.component.releaseLabelText
 import com.gpo.yoin.ui.component.ScoreEmblemKind
 import com.gpo.yoin.ui.component.ScoreEmblemSurface
 import com.gpo.yoin.ui.component.elasticPress
@@ -812,20 +817,21 @@ private const val EchoCoverFraction = 0.72f
 /**
  * [text] on the backdrop's band above the cover, placed by the release marks' own rule (:shared
  * YoinReleaseMarks.coverBand: start at the cover's start edge, slide toward the shape's top-start lobe only as
- * far as it needs, left out rather than cut; [stickerRoom] kept free at the end for a score) and styled as the
- * release kind's plain label: no chip, a size under labelSmall, white or black faded off the shape's [shape]
- * colour.
+ * far as it needs, left out rather than cut; [stickerRoom] kept free at the end for a score) and set exactly as
+ * the release kind's plain label (CoverBandBadges): its type and runs (CJK a size down, one baseline), its ink
+ * off the shape's [shape] colour.
  */
 @Composable
 private fun EchoBandLabel(text: String, shape: Color, stickerRoom: Dp, modifier: Modifier = Modifier) {
-    val ink = if (shape.luminance() > 0.45f) Color.Black.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.86f)
+    val ink = bandLabelInk(shape)
+    val style = releaseLabelStyle()
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Layout(
         modifier = modifier,
         content = {
             Text(
-                text = text,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, letterSpacing = 0.sp),
+                text = releaseLabelText(text),
+                style = style,
                 color = ink,
                 maxLines = 1,
                 softWrap = false,
@@ -850,9 +856,16 @@ private fun EchoBandLabel(text: String, shape: Color, stickerRoom: Dp, modifier:
         )
         val placed = rule.placed.firstOrNull()
         val placeable = placed?.let { m.measure(Constraints()) }
+        // As the release kinds sit (CoverBandBadges): one baseline, the Latin capitals' middle on the band's.
+        val baseline = (rule.band + style.fontSize.toPx() * YoinReleaseMarks.capHeightEm) / 2f
         layout(w, h) {
             if (placed != null && placeable != null) {
-                val y = (rule.band - placeable.height) / 2
+                val first = placeable[FirstBaseline]
+                val y = if (first == AlignmentLine.Unspecified) {
+                    (rule.band - placeable.height) / 2
+                } else {
+                    (baseline - first).roundToInt()
+                }
                 placeable.place(if (rtl) w - placed.x - placeable.width else placed.x, y)
             }
         }

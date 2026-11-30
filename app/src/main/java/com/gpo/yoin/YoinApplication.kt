@@ -26,6 +26,7 @@ import com.gpo.yoin.ui.component.ArtworkNetworkRecovery
 import com.gpo.yoin.ui.component.ArtworkRetrySignal
 import com.gpo.yoin.ui.nowplaying.NowPlayingKeepScreenOn
 import com.gpo.yoin.ui.theme.ScreenCorners
+import com.gpo.yoin.wear.WearBridge
 import com.gpo.yoin.widget.WidgetRefresher
 
 class YoinApplication : Application(), SingletonImageLoader.Factory {
@@ -82,6 +83,7 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
             container.clearNeoDbPendingAfterRestore()
             WidgetRefresher.start(this, container)
             com.gpo.yoin.data.echoes.EchoesWork.start(this)
+            WearBridge.start(this, container)
             PlaylistBackupFollower.start(container)
             container.startBackgroundServices()
         }

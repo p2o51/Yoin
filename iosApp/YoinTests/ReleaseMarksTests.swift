@@ -138,6 +138,32 @@ final class ReleaseMarksTests: XCTestCase {
         }
     }
 
+    /// A tile's labels as one plain string ("EP · 全景声"), and the label's numbers (owner 2026-11-29).
+    func test_should_joinLabelsAsTheGoldenSays() {
+        for v in vectors("labelJoin") {
+            let labels = (v["labels"] as! [Any]).map { $0 as? String }
+            XCTAssertEqual(ReleaseMarks.joinLabels(labels), v["joined"] as? String, "\(v)")
+        }
+        XCTAssertEqual(ReleaseMarks.labelSeparator, " · ")
+        XCTAssertEqual(ReleaseMarks.labelTextSize, 10)
+        XCTAssertEqual(ReleaseMarks.labelLineHeight, 14)
+        XCTAssertEqual(ReleaseMarks.rowLabelAlpha, 0.78, accuracy: 1e-6)
+    }
+
+    func test_should_splitLabelRunsAsTheGoldenSays() {
+        for v in vectors("labelRuns") {
+            let expected: [ReleaseMarks.LabelRun] = (v["runs"] as! [[String: Any]]).map { r in
+                let t = r["text"] as! String
+                switch r["kind"] as! String {
+                case "Cjk": return .cjk(t)
+                case "Dot": return .dot(t)
+                default: return .latin(t)
+                }
+            }
+            XCTAssertEqual(ReleaseMarks.labelRuns(v["text"] as! String), expected, "\(v)")
+        }
+    }
+
     func test_should_sizeAndFitTheBadgeAsTheGoldenSays_when_inPoints() {
         for v in vectors("badgeFits") {
             let fits = ReleaseMarks.badgeFits(maxWidth: CGFloat(Self.int(v["maxWidth"])!),
