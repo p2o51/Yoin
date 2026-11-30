@@ -184,12 +184,12 @@ class NowPlayingTwoColumnTest {
 
     @Config(qualifiers = "w360dp-h640dp")
     @Test
-    fun should_keepOnlyTheAlbumName_when_theOneLineBarAlsoCarriesTheToggle() {
+    fun should_keepThePlayingFromLabelBesideTheToggle_when_theOneLineBarRests() {
         setPlayer(360, 640, NowPlayingPresentation.Panel, toggle = true, top = 24.dp, bottom = 24.dp)
-        assertEquals(0, rule.onAllNodesWithText(res.getString(R.string.np_from_album)).fetchSemanticsNodes().size)
+        // No tabs up here at rest any more (owner 2026-11-30): the label keeps its kind line beside the toggle.
+        assertEquals(0, tabBounds().size)
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_from_album)).fetchSemanticsNodes().isNotEmpty())
         assertTrue(rule.onAllNodesWithText("Glass Orchard").fetchSemanticsNodes().isNotEmpty())
-        // Its tabs are still there, beside the name.
-        assertTrue(tabBounds().size >= 3)
     }
 
     @Config(qualifiers = "w360dp-h640dp")
