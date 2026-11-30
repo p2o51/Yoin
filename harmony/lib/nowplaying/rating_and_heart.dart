@@ -490,41 +490,20 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
                   final textStyle = Theme.of(context).textTheme.titleLarge!.copyWith(
                     fontFeatures: const [FontFeature.tabularFigures()],
                   );
-                  Widget buildLabel(Color color) => Align(
-                    alignment: Alignment.topCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.only(top: 8),
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(minWidth: 36),
-                        child: Text(
-                          _lastLabel,
-                          textAlign: TextAlign.center,
-                          maxLines: 1,
-                          style: textStyle.copyWith(color: color),
-                        ),
-                      ),
+                  return CustomPaint(
+                    painter: _RatingBarPainter(
+                      fraction: fill,
+                      trackColor: colors.surfaceContainerHighest,
+                      fillColor: colors.primary,
+                      label: _lastLabel,
+                      labelAlpha: labelAlpha,
+                      labelStyle: textStyle,
+                      trackLabelColor: colors.onSurfaceVariant,
+                      fillLabelColor: colors.onPrimary,
+                      textDirection: Directionality.of(context),
+                      textScaler: MediaQuery.textScalerOf(context),
                     ),
-                  );
-                  return ClipPath(
-                    clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ColoredBox(color: colors.surfaceContainerHighest),
-                        if (fill > 0)
-                          CustomPaint(painter: _CapsuleFillPainter(fraction: fill, color: colors.primary)),
-                        if (labelAlpha > 0.001) ...[
-                          buildLabel(colors.onSurfaceVariant.withValues(alpha: labelAlpha)),
-                          if (fill > 0)
-                            ExcludeSemantics(
-                              child: ClipPath(
-                                clipper: _CapsuleFillClipper(fraction: fill),
-                                child: buildLabel(colors.onPrimary.withValues(alpha: labelAlpha)),
-                              ),
-                            ),
-                        ],
-                      ],
-                    ),
+                    child: const SizedBox.expand(),
                   );
                 },
               ),
@@ -536,6 +515,9 @@ class _RatingSliderState extends State<RatingSlider> with TickerProviderStateMix
   }
 }
 
+RRect _verticalTrackRRect(Size size) =>
+    RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(math.min(size.width, size.height) / 2));
+
 RRect _verticalFillRRect(Size size, double fraction) {
   final fillH = size.height * fraction.clamp(0.0, 1.0);
   final rect = Rect.fromLTWH(0, size.height - fillH, size.width, fillH);
@@ -543,35 +525,99 @@ RRect _verticalFillRRect(Size size, double fraction) {
   return RRect.fromRectAndRadius(rect, Radius.circular(radius));
 }
 
-class _CapsuleFillPainter extends CustomPainter {
-  const _CapsuleFillPainter({required this.fraction, required this.color});
+/// The vertical fill's capsule geometry, intersected with the stadium track when the fill is
+/// shorter than the bar's width (low ratings like 0.2), so no pixel ever extends outside the
+/// track even before GPU clipping.
+@visibleForTesting
+Path ratingVerticalFillPath(Size size, double fraction) {
+  final f = fraction.clamp(0.0, 1.0);
+  if (f <= 0 || size.isEmpty) return Path();
+  final fill = _verticalFillRRect(size, f);
+  final fillPath = Path()..addRRect(fill);
+  if (fill.height >= size.width) return fillPath;
+  final trackPath = Path()..addRRect(_verticalTrackRRect(size));
+  return Path.combine(PathOperation.intersect, trackPath, fillPath);
+}
+
+class _RatingBarPainter extends CustomPainter {
+  const _RatingBarPainter({
+    required this.fraction,
+    required this.trackColor,
+    required this.fillColor,
+    required this.label,
+    required this.labelAlpha,
+    required this.labelStyle,
+    required this.trackLabelColor,
+    required this.fillLabelColor,
+    required this.textDirection,
+    required this.textScaler,
+  });
 
   final double fraction;
-  final Color color;
+  final Color trackColor;
+  final Color fillColor;
+  final String label;
+  final double labelAlpha;
+  final TextStyle labelStyle;
+  final Color trackLabelColor;
+  final Color fillLabelColor;
+  final TextDirection textDirection;
+  final TextScaler textScaler;
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (fraction <= 0) return;
-    canvas.drawRRect(_verticalFillRRect(size, fraction), Paint()..color = color);
+    if (size.isEmpty) return;
+    final trackRRect = _verticalTrackRRect(size);
+    canvas.drawRRect(trackRRect, Paint()..color = trackColor);
+
+    final fillPath = ratingVerticalFillPath(size, fraction);
+    if (fraction > 0) {
+      canvas.drawPath(fillPath, Paint()..color = fillColor);
+    }
+
+    if (labelAlpha > 0.001 && label.isNotEmpty) {
+      TextPainter makeLabel(Color color) => TextPainter(
+        text: TextSpan(
+          text: label,
+          style: labelStyle.copyWith(color: color),
+        ),
+        textAlign: TextAlign.center,
+        textDirection: textDirection,
+        textScaler: textScaler,
+        maxLines: 1,
+      )..layout(minWidth: 36, maxWidth: size.width);
+
+      final trackTp = makeLabel(trackLabelColor.withValues(alpha: labelAlpha));
+      final offset = Offset((size.width - trackTp.width) / 2, 8);
+      trackTp.paint(canvas, offset);
+
+      final fillTop = size.height * (1 - fraction.clamp(0.0, 1.0));
+      if (fraction > 0 && fillTop < offset.dy + trackTp.height) {
+        final fillRRect = _verticalFillRRect(size, fraction);
+        canvas.save();
+        if (fillRRect.height >= size.width) {
+          canvas.clipRRect(fillRRect);
+        } else {
+          canvas.clipPath(fillPath);
+        }
+        makeLabel(fillLabelColor.withValues(alpha: labelAlpha)).paint(canvas, offset);
+        canvas.restore();
+      }
+    }
   }
 
   @override
-  bool shouldRepaint(_CapsuleFillPainter old) => old.fraction != fraction || old.color != color;
-}
-
-class _CapsuleFillClipper extends CustomClipper<Path> {
-  const _CapsuleFillClipper({required this.fraction});
-
-  final double fraction;
-
-  @override
-  Path getClip(Size size) {
-    if (fraction <= 0) return Path();
-    return Path()..addRRect(_verticalFillRRect(size, fraction));
-  }
-
-  @override
-  bool shouldReclip(_CapsuleFillClipper old) => old.fraction != fraction;
+  bool shouldRepaint(_RatingBarPainter old) =>
+      old.fraction != fraction ||
+      old.trackColor != trackColor ||
+      old.fillColor != fillColor ||
+      old.label != label ||
+      old.labelAlpha != labelAlpha ||
+      old.labelStyle != labelStyle ||
+      old.trackLabelColor != trackLabelColor ||
+      old.fillLabelColor != fillLabelColor ||
+      old.textDirection != textDirection ||
+      old.textScaler != textScaler;
 }
 
 /// The heart's place under the rating bar, with its clear-button morph (Android RatingClearSlot.kt).
