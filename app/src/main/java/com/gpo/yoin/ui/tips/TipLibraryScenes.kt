@@ -21,7 +21,20 @@ import com.gpo.yoin.shared.search.LedgerMark
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.openin.MusicLinkMetadata
+import com.gpo.yoin.data.openin.OpenInAccountChoice
+import com.gpo.yoin.data.openin.OpenInPrompt
+import com.gpo.yoin.data.openin.OpenInTarget
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import com.gpo.yoin.shared.release.ReleaseType
+import com.gpo.yoin.ui.library.SearchLinkRewriteText
+import com.gpo.yoin.ui.openin.OpenInCard
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
@@ -543,9 +556,26 @@ private fun BoxScope.DemoLibraryPage(
     underBar: @Composable BoxScope.() -> Unit = {},
     isRefreshing: Boolean = false,
     onRefresh: (() -> Unit)? = null,
+    initialTab: LibraryTab = LibraryTab.All,
+    withReleaseKinds: Boolean = false,
 ) {
-    val albums = demoLibraryAlbums()
-    var tab by remember { mutableStateOf(LibraryTab.All) }
+    val baseAlbums = demoLibraryAlbums()
+    val albums = remember(baseAlbums, withReleaseKinds) {
+        if (!withReleaseKinds) {
+            baseAlbums
+        } else {
+            val kinds = listOf(
+                ReleaseType.Album,
+                ReleaseType.EP,
+                ReleaseType.Single,
+                ReleaseType.Compilation,
+                ReleaseType.Album,
+                ReleaseType.EP,
+            )
+            baseAlbums.mapIndexed { i, album -> album.copy(releaseType = kinds[i % kinds.size]) }
+        }
+    }
+    var tab by remember(initialTab) { mutableStateOf(initialTab) }
     val state = remember(albums, tab, isRefreshing) {
         val items = buildList<LibraryItem> {
             albums.forEachIndexed { i, album ->
@@ -949,4 +979,252 @@ private fun memorySearchDemoPage(word: String, covers: List<String>): SearchPage
         attachments = attachments,
         activeProfileId = profile,
     )
+}
+
+/**
+ * Search by link: paste a music link into Library Search, tap Enter / Search, and watch the URL
+ * smoothly morph into the song and artist keywords with matching results appearing underneath.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SearchByLinkDemo(playing: Boolean) {
+    val linkUrl = "https://open.spotify.com/track/4uLU6hMC"
+    val keyword = "${DemoAlbums[0].name} ${DemoAlbums[0].artist}"
+    val morph = remember { Animatable(0f) }
+    var enterPressed by remember { mutableStateOf(false) }
+    var rewritten by remember { mutableStateOf(false) }
+    val covers = demoCoverUrls()
+    val page = remember(covers) { memorySearchDemoPage("Harbour", covers) }
+    val morphSpec = YoinMotion.slowEffectsSpec<Float>(YoinMotionRole.Expressive)
+
+    LaunchedEffect(rewritten) {
+        if (rewritten) {
+            morph.animateTo(1f, morphSpec)
+        } else {
+            morph.snapTo(0f)
+        }
+    }
+
+    DemoPhone(playing = playing, script = {
+        rewritten = false
+        enterPressed = false
+        delay(800)
+        moveTo("enterKey")
+        tap {
+            enterPressed = true
+            rewritten = true
+        }
+        delay(2_800)
+    }) {
+        Surface(color = SearchBarDefaults.colors().containerColor, modifier = Modifier.matchParentSize()) {
+            Column(modifier = Modifier.topBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(SearchBarDefaults.InputFieldHeight + 16.dp)
+                        .padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(imageVector = YoinSymbols.Back, contentDescription = null, modifier = Modifier.padding(12.dp))
+                    SearchLinkRewriteText(
+                        fromQuery = linkUrl,
+                        toQuery = keyword,
+                        progress = morph.value,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                    )
+                }
+                AnimatedVisibility(
+                    visible = rewritten && morph.value >= 0.7f,
+                    enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
+                    exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+                ) {
+                    SearchAllTiles(
+                        page = page,
+                        query = SearchQuery("Harbour"),
+                        providerName = null,
+                        listState = rememberLazyListState(),
+                        actions = MemorySearchDemoActions,
+                        coverArtUrlBuilder = null,
+                    )
+                }
+            }
+            // Keycap stand-in for keyboard Enter / Search button at the bottom right.
+            val scheme = MaterialTheme.colorScheme
+            val container by animateColorAsState(
+                if (enterPressed) scheme.primaryContainer else scheme.surfaceContainerHighest,
+                YoinMotion.fastEffectsSpec(),
+                label = "enterKeyBg",
+            )
+            val content by animateColorAsState(
+                if (enterPressed) scheme.onPrimaryContainer else scheme.onSurface,
+                YoinMotion.fastEffectsSpec(),
+                label = "enterKeyFg",
+            )
+            Surface(
+                onClick = { rewritten = !rewritten },
+                shape = MaterialTheme.shapes.small,
+                color = container,
+                contentColor = content,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 36.dp)
+                    .demoTarget("enterKey")
+                    .handPointer(),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Icon(imageVector = YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(text = "↵", style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Open in Yoin: a shared or copied music link surfaces an Open in Yoin card over the bar with a
+ * split button whose menu lets you open directly or search across any signed-in account.
+ */
+@Composable
+internal fun OpenInYoinDemo(playing: Boolean) {
+    val cover = demoCoverUrl(DemoAlbums[0])
+    val link = remember {
+        YoinMusicLinkParser.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")
+            ?: YoinMusicLink(
+                service = YoinMusicLinkService.Spotify,
+                kind = YoinMusicLinkKind.Album,
+                id = "4yP0hdKOZPNshxUOjY0cZj",
+                storefront = null,
+                url = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj",
+            )
+    }
+    val accounts = remember {
+        listOf(
+            OpenInAccountChoice("demo-b", "Okto", MediaId.PROVIDER_SPOTIFY, isCurrent = true, directOpen = true),
+            OpenInAccountChoice("demo-a", "Mira", MediaId.PROVIDER_SUBSONIC, isCurrent = false, directOpen = false),
+        )
+    }
+    var selectedAccountId by remember { mutableStateOf("demo-b") }
+    var menuOpen by remember { mutableStateOf(false) }
+    val selected = accounts.first { it.profileId == selectedAccountId }
+    val prompt = remember(link, selected, cover) {
+        OpenInPrompt(
+            serial = 1L,
+            link = link,
+            target = if (selected.directOpen) {
+                OpenInTarget.Hit(selected.profileId, selected.displayName, selected.provider)
+            } else {
+                OpenInTarget.Found(selected.profileId, selected.displayName, selected.provider)
+            },
+            metadata = MusicLinkMetadata(
+                kind = YoinMusicLinkKind.Album,
+                title = DemoAlbums[0].name,
+                artist = DemoAlbums[0].artist,
+                artworkUrl = cover,
+            ),
+            accounts = accounts,
+            fromShare = true,
+        )
+    }
+
+    DemoPhone(playing = playing, script = {
+        selectedAccountId = "demo-b"
+        menuOpen = false
+        delay(900)
+        moveTo("openInCard", fx = 0.86f, fy = 0.7f)
+        tap { menuOpen = true }
+        delay(800)
+        moveTo("openInAlt")
+        tap {
+            selectedAccountId = "demo-a"
+            menuOpen = false
+        }
+        delay(2_200)
+    }) {
+        DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
+        Column(
+            horizontalAlignment = Alignment.End,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 92.dp),
+        ) {
+            AnimatedVisibility(
+                visible = menuOpen,
+                enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    tonalElevation = 4.dp,
+                    modifier = Modifier.padding(end = 16.dp, bottom = 6.dp),
+                ) {
+                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                        accounts.forEach { account ->
+                            Surface(
+                                onClick = {
+                                    selectedAccountId = account.profileId
+                                    menuOpen = false
+                                },
+                                color = Color.Transparent,
+                                modifier = Modifier
+                                    .then(if (account.profileId == "demo-a") Modifier.demoTarget("openInAlt") else Modifier)
+                                    .handPointer(),
+                            ) {
+                                Text(
+                                    text = account.displayName,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (account.profileId == selectedAccountId) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            Box(modifier = Modifier.demoTarget("openInCard")) {
+                OpenInCard(
+                    prompt = prompt,
+                    onAccept = { menuOpen = !menuOpen },
+                    onDismiss = {},
+                    currentProvider = selected.provider,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Library kind filter: switch between All, Albums, Singles & EPs, and Compilations at the top of
+ * Library › Albums.
+ */
+@Composable
+internal fun LibraryKindFilterDemo(playing: Boolean) {
+    val gridState = rememberLazyGridState()
+    DemoPhone(playing = playing, script = {
+        gridState.scrollToItem(0)
+        delay(800)
+        moveTo("kindFilterRow", fx = 0.62f, fy = 0.5f)
+        tap {}
+        delay(1_400)
+        moveTo("kindFilterRow", fx = 0.14f, fy = 0.5f)
+        tap {}
+        delay(1_200)
+    }) {
+        DemoLibraryPage(
+            gridState = gridState,
+            onSearch = {},
+            initialTab = LibraryTab.Albums,
+            withReleaseKinds = true,
+        )
+    }
 }

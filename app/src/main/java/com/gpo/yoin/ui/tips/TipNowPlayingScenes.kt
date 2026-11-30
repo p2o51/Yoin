@@ -77,22 +77,49 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
+import com.gpo.yoin.player.sing.VocalLevel
+import com.gpo.yoin.shared.share.ShareTone
 import com.gpo.yoin.symbols.rememberFavoriteSymbolPainter
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.LyricsDisplay
+import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuQuickAction
 import com.gpo.yoin.ui.detail.TrackMenuRow
 import com.gpo.yoin.ui.detail.TrackMenuSheetBody
 import com.gpo.yoin.ui.detail.TrackMenuToggleRow
+import com.gpo.yoin.ui.nowplaying.AboutSharePick
 import com.gpo.yoin.ui.nowplaying.AlbumCover
 import com.gpo.yoin.ui.nowplaying.BottomPills
 import com.gpo.yoin.ui.nowplaying.CompactBottomHero
 import com.gpo.yoin.ui.nowplaying.FavoriteButton
+import com.gpo.yoin.ui.nowplaying.LocalShareLayoutStore
 import com.gpo.yoin.ui.nowplaying.LyricLine
+import com.gpo.yoin.ui.nowplaying.LyricsShareFormat
+import com.gpo.yoin.ui.nowplaying.LyricsSharePick
+import com.gpo.yoin.ui.nowplaying.NoteSharePick
 import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingRatingBar
 import com.gpo.yoin.ui.nowplaying.RatingClearSlot
+import com.gpo.yoin.ui.nowplaying.SaveStatus
+import com.gpo.yoin.ui.nowplaying.ShareContent
+import com.gpo.yoin.ui.nowplaying.ShareCredit
+import com.gpo.yoin.ui.nowplaying.ShareLayout
+import com.gpo.yoin.ui.nowplaying.ShareLayoutStore
+import com.gpo.yoin.ui.nowplaying.ShareSheetBody
+import com.gpo.yoin.ui.nowplaying.ShareSong
+import com.gpo.yoin.ui.nowplaying.ShareTab
+import com.gpo.yoin.ui.nowplaying.SingVocalSlider
+import com.gpo.yoin.ui.nowplaying.resolveLayout
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.FilledTonalIconToggleButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import com.gpo.yoin.ui.component.RatingClearArmDelayMs
 import com.gpo.yoin.ui.component.RatingClearTarget
 import com.gpo.yoin.ui.nowplaying.LyricFrame
@@ -1024,3 +1051,255 @@ private const val BarY = 0.79f
 private const val DemoDurationMs = 214_000L
 private const val DemoStartMs = 58_000L
 private const val PlayheadTickMs = 250L
+
+/**
+ * Share cards: switch between Lyrics, About, and Note tabs and try different layouts and color tones.
+ */
+@Composable
+internal fun ShareCardsDemo(playing: Boolean) {
+    val album = DemoAlbums[0]
+    val cover = demoCoverUrl(album)
+    val lyrics = demoLyrics()
+    val content = remember(cover, lyrics) {
+        ShareContent(
+            song = ShareSong(
+                songId = "tip-song",
+                title = DemoTrackTitles[0],
+                artist = album.artist,
+                coverArtUrl = cover,
+                albumName = album.name,
+                durationMs = DemoDurationMs,
+            ),
+            lyrics = LyricsSharePick(lines = lyrics.subList(1, 3), showTranslation = false),
+            about = AboutSharePick(
+                credits = listOf(ShareCredit(label = "Producer", value = album.artist, ai = false)), // i18n-allow: demo credit
+                heading = "About", // i18n-allow: demo heading
+                paragraph = "Recorded live to tape in a two-room studio overlooking the bay.", // i18n-allow: demo paragraph
+            ),
+            note = NoteSharePick(
+                noteId = "tip-note",
+                content = "The bass walks in right as the lights come on.", // i18n-allow: demo note
+                positionMs = DemoStartMs,
+                createdAt = 1_791_000_000_000L,
+            ),
+        )
+    }
+    var tab by remember { mutableStateOf(ShareTab.Lyrics) }
+    var layout by remember { mutableStateOf(ShareLayout.LyricsPoster) }
+    var tone by remember { mutableStateOf(ShareTone.Soft) }
+
+    DemoPhone(playing = playing, script = {
+        tab = ShareTab.Lyrics
+        layout = ShareLayout.LyricsPoster
+        tone = ShareTone.Soft
+        delay(900)
+        moveTo("shareSheet", fx = 0.5f, fy = 0.1f)
+        tap {
+            tab = ShareTab.About
+            layout = content.resolveLayout(ShareTab.About, null) ?: ShareLayout.AboutReceipt
+            tone = ShareTone.Paper
+        }
+        delay(1_200)
+        moveTo("shareSheet", fx = 0.78f, fy = 0.1f)
+        tap {
+            tab = ShareTab.Note
+            layout = content.resolveLayout(ShareTab.Note, null) ?: ShareLayout.NoteBig
+            tone = ShareTone.Soft
+        }
+        delay(1_600)
+    }) {
+        DemoNowPlaying(playing = playing, positionMs = { DemoStartMs })
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            tonalElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(top = SheetTopGap + 18.dp)
+                .demoTarget("shareSheet"),
+        ) {
+            Box(modifier = Modifier.padding(top = 14.dp)) {
+                CompositionLocalProvider(LocalShareLayoutStore provides ShareLayoutStore.InMemory()) {
+                    ShareSheetBody(
+                        content = content,
+                        tabs = content.tabs,
+                        tab = tab,
+                        layout = layout,
+                        format = LyricsShareFormat.Card,
+                        tone = tone,
+                        layers = remember { mutableMapOf() },
+                        wide = false,
+                        windowHeight = 640.dp,
+                        navBottom = 12.dp,
+                        title = "",
+                        canSave = true,
+                        saveStatus = SaveStatus.Idle,
+                        sharing = false,
+                        onTab = { next ->
+                            tab = next
+                            layout = content.resolveLayout(next, null) ?: layout
+                        },
+                        onLayout = { layout = it },
+                        onFormat = {},
+                        onTone = { tone = it },
+                        onSave = {},
+                        onShare = {},
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Long-press note: hold a note in Now Playing's Notes tab to edit it, align its timestamp to the
+ * current second, or share it as a card.
+ */
+@Composable
+internal fun LongPressNoteDemo(playing: Boolean) {
+    var noteTime by remember { mutableStateOf("00:42") } // i18n-allow: demo timestamp
+    var menuOpen by remember { mutableStateOf(false) }
+
+    DemoPhone(playing = playing, script = {
+        noteTime = "00:42" // i18n-allow: demo timestamp
+        menuOpen = false
+        delay(800)
+        moveTo("npNoteCard")
+        hold { menuOpen = true }
+        lift()
+        delay(900)
+        moveTo("npNoteAlign")
+        tap {
+            noteTime = "00:58" // i18n-allow: demo timestamp
+            menuOpen = false
+        }
+        delay(2_000)
+    }) {
+        DemoNowPlaying(playing = playing, positionMs = { DemoStartMs })
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            tonalElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                    shape = RoundedCornerShape(18.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .demoTarget("npNoteCard")
+                        .demoLongPress { menuOpen = true }
+                        .handPointer(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(text = noteTime, style = MaterialTheme.typography.labelMedium)
+                        Text(
+                            text = "The guitar drops out right before the chorus", // i18n-allow: demo note
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                }
+                AnimatedVisibility(visible = menuOpen) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Surface(
+                            onClick = {
+                                noteTime = "00:58" // i18n-allow: demo timestamp
+                                menuOpen = false
+                            },
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .demoTarget("npNoteAlign")
+                                .handPointer(),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            ) {
+                                Icon(imageVector = YoinSymbols.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Text(text = stringResource(R.string.np_note_realign), style = MaterialTheme.typography.labelLarge)
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+        }
+    }
+}
+
+/** Sing mode: tap the microphone button in full-screen lyrics and lower vocals with the vocal slider. */
+@Composable
+internal fun SingModeDemo(playing: Boolean) {
+    var singActive by remember { mutableStateOf(false) }
+    var vocalPos by remember { mutableFloatStateOf(0.85f) }
+    val position by rememberDemoPlayhead(playing)
+
+    DemoPhone(playing = playing, script = {
+        singActive = false
+        vocalPos = 0.85f
+        delay(800)
+        moveTo("singMicBtn")
+        tap {
+            singActive = true
+            vocalPos = 0.25f
+        }
+        delay(2_200)
+    }) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                .statusBarsPadding()
+                .padding(horizontal = 24.dp, vertical = 20.dp),
+        ) {
+            LyricsDisplay(
+                lyrics = demoLyrics(),
+                positionMs = { position },
+                visibleLines = 7,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(bottom = 84.dp),
+            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(bottom = 16.dp),
+            ) {
+                FilledTonalIconToggleButton(
+                    checked = singActive,
+                    onCheckedChange = { singActive = it },
+                    modifier = Modifier
+                        .size(48.dp)
+                        .demoTarget("singMicBtn")
+                        .handPointer(),
+                ) {
+                    Icon(imageVector = YoinSymbols.Mic, contentDescription = null)
+                }
+                AnimatedVisibility(visible = singActive) {
+                    SingVocalSlider(
+                        level = VocalLevel(vocalPos),
+                        onLevelChange = { vocalPos = it },
+                        orientation = Orientation.Horizontal,
+                        modifier = Modifier.width(156.dp),
+                    )
+                }
+            }
+        }
+    }
+}
