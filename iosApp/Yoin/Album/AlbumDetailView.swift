@@ -52,7 +52,14 @@ struct AlbumDetailView: View {
         let initialP: CGFloat = demo != nil ? 1
             : (["album-list", "playlist-list"].contains(LaunchConfig.screen) ? 1
             : LaunchConfig.screen == "album-mid" ? 0.42 : 0)
-        let initialPage: CGFloat = LaunchConfig.screen.hasPrefix("album-scrapbook") ? 1 : 0
+        // Opened to show a memory (a note's mention, Library search, View in Scrapbook, Now Playing's Manage): a
+        // scrapbook request waits for this album, so the page opens on the scrapbook itself. Sliding there from
+        // page 1 as the page arrived carried the hero, its blocks and the cover across the screen (Android
+        // ScrapbookFocusRequest.waitsFor, owner 2026-11-30: 「能不能直接到目的地」). A page already open still slides
+        // (`followScrapFocus`).
+        let opensOnScrapbook = demo == nil && playlist == nil
+            && ScrapbookFocusRequest.shared.waits(for: album.id, songIds: album.tracks.map(\.id))
+        let initialPage: CGFloat = LaunchConfig.screen.hasPrefix("album-scrapbook") || opensOnScrapbook ? 1 : 0
         _motion = State(initialValue: AlbumDetailMotionState(p: initialP, page: initialPage, forcedPageFrac: Self.forcedPageFrac))
         let ready = demo != nil || initialP > 0 || initialPage > 0
             || LaunchConfig.screen != "home" || ScrapbookFocusRequest.shared.pending != nil

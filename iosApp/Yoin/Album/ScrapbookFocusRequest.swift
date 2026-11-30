@@ -24,14 +24,18 @@ final class ScrapbookFocusRequest {
         /// The song's sheet opens (Now Playing's Manage); false: the page only scrolls to the song's
         /// piece and points it out (the song menu's View in Scrapbook, Android onViewInScrapbook).
         var openSheet = true
+        /// The album the asker opens for the song, when it knows it: that page opens on its scrapbook even before
+        /// its tracks are in (`waits`).
+        var albumId: MediaId? = nil
     }
 
     static let freshFor: TimeInterval = 10
 
     private(set) var pending: Pending?
 
-    func request(songId: MediaId, edit: SongAboutStore.Entry.Ref? = nil, openSheet: Bool = true, now: Date = Date()) {
-        pending = Pending(songId: songId, at: now, edit: edit, openSheet: openSheet || edit != nil)
+    func request(songId: MediaId, album: MediaId? = nil, edit: SongAboutStore.Entry.Ref? = nil, openSheet: Bool = true,
+                 now: Date = Date()) {
+        pending = Pending(songId: songId, at: now, edit: edit, openSheet: openSheet || edit != nil, albumId: album)
     }
 
     struct PendingAlbum: Equatable {
@@ -51,6 +55,16 @@ final class ScrapbookFocusRequest {
     func wantsAlbum(_ albumId: MediaId, now: Date = Date()) -> Bool {
         guard let request = pendingAlbum else { return false }
         return request.albumId == albumId && now.timeIntervalSince(request.at) <= Self.freshFor
+    }
+
+    /// Whether a fresh request is waiting for this album page as it opens (Android `waitsFor`): album-level for
+    /// `albumId`, or for a song asked for on `albumId` or listed in `songIds`. Only looks (safe in an init or a
+    /// body): the page's own paths still take it. A page that opens on such a request starts on its scrapbook
+    /// instead of sliding there from page 1 (owner 2026-11-30: 「能不能直接到目的地」); a page already open slides.
+    func waits(for albumId: MediaId, songIds: [MediaId], now: Date = Date()) -> Bool {
+        if wantsAlbum(albumId, now: now) { return true }
+        guard let request = pending, now.timeIntervalSince(request.at) <= Self.freshFor else { return false }
+        return request.albumId == albumId || songIds.contains(request.songId)
     }
 
     /// Takes the album-level request when it is for `albumId` and still fresh.
