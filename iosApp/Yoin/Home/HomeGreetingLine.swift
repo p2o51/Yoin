@@ -9,8 +9,9 @@ import SwiftUI
  *
  * It gives way to whatever shares the span between the title and the account button:
  * - edit mode: it fades with the header icons through P (gone by P .5); "Edit Home" overhangs into its place;
- * - the Memories bubble: it fades with the title as the bubble unrolls and comes back as it flies away
- *   (Android `greetingAway`; out of the island, as the title does — `BubbleTitleShift`);
+ * - the Memories bubble: it fades as the bubble's mark blooms beside the title (which pushes the title right) and
+ *   as the bubble unrolls, and comes back as it flies away (Android `greetingAway`; out of the island, as the
+ *   title does — `BubbleTitleShift`);
  * - Spotify's elsewhere pill: it steps aside on the effects spring for the pill's 5 s.
  * Its own view, so a frame of P or of the bubble re-renders the greeting alone.
  */
@@ -46,12 +47,18 @@ struct HomeGreetingLine: View {
         .allowsHitTesting(false)
     }
 
-    /// How far it has given way to the bubble (0–1): with the title (BubbleTitleShift), so out of the island
-    /// it fades as the bubble unrolls from the title's place and returns as it flies away; from the island
-    /// (Home steps down for it instead) it stays.
+    /// How far it has given way to the bubble (0–1), out of the island; from the island (Home steps down for it
+    /// instead, the title stays put) it stays.
+    ///
+    /// It starts with the mark, not the unroll (Android `greetingAway`, owner 2026-11-30: 「让位之后，它会挡到右边的
+    /// 问候文字」): the mark blooming beside the title pushes the title right by its own width (`BubbleTitleShift`),
+    /// and a long greeting (or one wrapped to two lines) sits closer than that — the title ran over it at full
+    /// ink. Gone before the title has used up the breathing room between them, back only once the title has slid
+    /// back inside it.
     static func bubbleAway(_ b: MemoryBubbleController) -> CGFloat {
-        let stay = b.cutout == nil ? 1 - b.flyAway : 0
-        return smoothstep(0, 0.45, b.unroll) * stay
+        guard b.cutout == nil else { return 0 }
+        let away = max(smoothstep(0, HomeGreetingMetrics.bubbleAwayByMarkIn, b.markIn), smoothstep(0, 0.45, b.unroll))
+        return away * (1 - smoothstep(HomeGreetingMetrics.bubbleBackFromFly, 1, b.flyAway))
     }
 }
 
@@ -62,6 +69,14 @@ enum HomeGreetingMetrics {
     static let endGap: CGFloat = 8
     /// Gone by this P, with the header icons (Android homeEditHeaderIcon's IconsOffAt).
     static let editGoneAt: CGFloat = 0.5
+    /// The title steps right by the bubble's mark + gap (44 + 12 = 56 pt) over markIn (`BubbleTitleShift`); it
+    /// keeps the breathing room (24) + the header row's spacing (2) = 26 pt from the greeting's span, so it can
+    /// reach the nearest greeting from markIn 26 / 56 ≈ 0.46. The greeting is gone by 0.35 (Android's value; its
+    /// own reach starts at 24 / 56 ≈ 0.43). Flying away, the step is ×(1 − fly): back inside that room from fly
+    /// 1 − 26 / 56 ≈ 0.54, and the greeting starts back at 0.6 (Android GreetingBackFromFly; its room is back
+    /// from 0.57).
+    static let bubbleAwayByMarkIn: CGFloat = 0.35
+    static let bubbleBackFromFly: CGFloat = 0.6
 }
 
 /// One text, laid out on the fewest lines it needs and, when that is more than one, as narrow as keeps that

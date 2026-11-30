@@ -35,9 +35,9 @@ extension AppModel {
             openInSearchAccount(target.profileId, subject: target.subject ?? album.title, gate: gate, anchor: anchor,
                                 provider: provider) { [weak self] in
                 leave()
-                self?.open(album)
                 // The scrapbook (page 2), at the song's piece when the note knows it (View in Scrapbook's way).
                 self?.focusScrapbook(album.id, song: songId)
+                self?.open(album)
             }
         }
     }
@@ -49,28 +49,27 @@ extension AppModel {
         openInSearchAccount(ledger.profileId, subject: ledger.name, gate: gate, anchor: anchor,
                             provider: ledger.provider) { [weak self] in
             leave()
-            self?.open(album)
             self?.focusScrapbook(album.id, song: nil)
+            self?.open(album)
         }
     }
 
     /// A returned album: holding a memory, it opens on its scrapbook (album page 2).
     func openSearchAlbum(_ album: Album, holdsMemory: Bool) {
-        open(album)
         if holdsMemory { focusScrapbook(album.id, song: nil) }
+        open(album)
     }
 
-    /// Asks the album page just opened for its scrapbook, at [song]'s piece when known. Asked once the page is up
-    /// (Search folding away while the page is pushed): a request already waiting as the page was pushed left it on
-    /// page 1 now and then (2026-11-25 simulator QA), the way View in Scrapbook asks a page already open.
+    /// Asks the album page about to open for its scrapbook, at [song]'s piece when known. Asked before the push, so
+    /// the page opens on its scrapbook (`ScrapbookFocusRequest.waits`, Android `waitsFor`, owner 2026-11-30:
+    /// 「能不能直接到目的地」). Until then it was asked 450 ms after the push and the page slid there from page 1;
+    /// the 2026-11-25 flake that delay worked around (a request waiting at the push left the page on page 1) can't
+    /// happen now that the page reads the request as it is made.
     private func focusScrapbook(_ album: MediaId, song: MediaId?) {
-        Task { @MainActor in
-            try? await Task.sleep(for: .milliseconds(Int(450 / LaunchConfig.animationSpeed)))
-            if let song {
-                ScrapbookFocusRequest.shared.request(songId: song, openSheet: false)
-            } else {
-                ScrapbookFocusRequest.shared.requestAlbum(album)
-            }
+        if let song {
+            ScrapbookFocusRequest.shared.request(songId: song, album: album, openSheet: false)
+        } else {
+            ScrapbookFocusRequest.shared.requestAlbum(album)
         }
     }
 

@@ -179,6 +179,14 @@ struct NowPlayingView: View, Equatable {
 
     /// The engine's song; nil = the mock snapshot (screenshots) as before.
     private var engineTrack: PlayableTrack? { demo == nil ? model.player.currentTrack : nil }
+    /// The playing song, its album and the albums that one is linked to (album links), in the account in use's
+    /// provider; nil when there is nothing to read (no song, no album, another provider's song).
+    private var linkedSongsKey: String? {
+        guard let t = engineTrack, let albumId = t.albumId, model.store.isReal, model.store.provider == t.provider
+        else { return nil }
+        let ids = AlbumLinkStore.shared.linkedTo(provider: t.provider, albumId: albumId)
+        return "\(NowPlayingData.key(t))|\(albumId)|\(ids.joined(separator: ","))"
+    }
     /// What the page shows: the engine's song (or the screenshots' mock); the demo phone's made-up one.
     private var playback: PlaybackSnapshot { demo?.snapshot ?? model.playback }
     private var data: NowPlayingData { .shared }
@@ -690,6 +698,17 @@ struct NowPlayingView: View, Equatable {
             guard demo == nil else { return }
             model.sing.onTrackChanged(engineTrack)
         }
+        // Album links: the playing song's score falls back to the same song's on a linked copy (Android
+        // LinkedSongRatings, owner 2026-11-30); which songs those are is read again when its links change.
+        .task(id: linkedSongsKey) {
+            guard let t = engineTrack, let albumId = t.albumId else { return }
+            let store = model.store
+            let ids = AlbumLinkStore.shared.linkedTo(provider: t.provider, albumId: albumId)
+            await data.resolveLinkedSongs(t, linkedAlbumIds: ids) { id in
+                if store.album(id)?.tracks.isEmpty ?? true { await store.loadAlbum(id) }
+                return store.album(id)?.tracks
+            }
+        }
         .onChange(of: about.askState) { _, s in
             // Android: back to idle (answered, or put away) empties the draft.
             if s == .idle { askDraft = "" }
@@ -929,8 +948,9 @@ struct NowPlayingView: View, Equatable {
         let pose = stage == .focus ? (budget.focus ?? budget.rest) : budget.rest
         let expanded = stage == .expanded
         // Option B by height alone (Android nowPlayingTabsInTopBar, owner 2026-11-27): only where the budget
-        // folds the resting lyrics to one line do Lyrics / About / Note ride the top bar's end, at rest and
-        // expanded; every taller column keeps the 52 pt button group when expanded.
+        // folds the resting lyrics to one line do Lyrics / About / Note ride the top bar's end, on the expanded
+        // page only (they come and go with the docked cover, owner 2026-11-30); every taller column keeps the
+        // 52 pt button group when expanded.
         let tabsInBar = NPChrome.tabsInTopBar(lyricOneLine: budget.rest.oneLineLyric)
         // The pager's target page (Android targetPage): the tabs and the
         // bar under the page switch half way through a swipe.
@@ -995,10 +1015,16 @@ struct NowPlayingView: View, Equatable {
                               // OneLineLyricRow: the 32 pt line centered in its slot.
                               ? Self.oneLineAnchor(clear)
                               : clear * Tokens.np.LYRICS_ANCHOR_FRACTION.cg, fadeTop: !oneLine, oneLine: oneLine)
+                // At rest, the one-line lyric sits midway between the cover's bottom edge and the PLAY row
+                // (owner 2026-11-30, Android a56df33e3): its slot starts the cover gap below the cover and ends
+                // on the transport, so it rises by half that gap. The stage spring carries it into Expanded
+                // (the window moves as one, so nothing of the line is clipped); focus keeps its slot centring.
+                .offset(y: oneLine && stage == .compact
+                        ? -Self.oneLineRestRise(coverGap: coverGap, tabs: tabsH, tabGap: tabGap) : 0)
                 .glowAnchor(.lyrics, glow)
                 // The small About window takes its own taps (its Settings /
                 // Retry buttons first, Android SongInfoDisplay in a tap-to-open box).
-                // The one-line row is always the lyrics (its tabs are in the top bar).
+                // The one-line row is always the lyrics (its tabs come with the expanded page, in the top bar).
                 let windowPage: NowPlayingDetailPage = stage == .focus || oneLine ? .lyrics : page
                 if !expanded && !unsyncedLyricsShown(windowPage, stage: stage) && !(windowPage == .about && stage == .compact) {
                     // The small window (and the focused line) open the page.
@@ -1066,7 +1092,9 @@ struct NowPlayingView: View, Equatable {
     // StageTopBar docked): the chevron turns to point back, the cover lands
     // in the 48 pt slot after it and the label steps 10 aside.
     /// `tabs`: the column whose resting lyrics fold to one line carries Lyrics / About / Note at the bar's
-    /// end (option B by height, Android `nowPlayingTabsInTopBar`), at rest and expanded.
+    /// end (option B by height, Android `nowPlayingTabsInTopBar`) while the page is expanded: they ride in and
+    /// out with the docked cover (owner 2026-11-30: at rest, up in the corner, they read odd; the 2026-11-27
+    /// rest-state tabs are gone).
     private func topBar(_ p: PlaybackSnapshot, docked: Bool, tabs: Bool = false) -> some View {
         HStack(spacing: 4) {
             // A glass circle (the transport's secondary glass), so it reads
@@ -1108,9 +1136,13 @@ struct NowPlayingView: View, Equatable {
             .padding(.horizontal, 4)
             .offset(x: docked ? 10 : 0)
             Spacer(minLength: 0)
-            if tabs {
-                topBarTabs(atRest: !docked)
+            // In the tree only while docked: hidden tabs take no taps. They fade in and rise 8 pt with the
+            // docked cover, in the stage change's own transaction (Yoin.stageSettle), and leave the same way
+            // (Android StageTopBar endTabs: alpha = detail progress, 8 dp rise).
+            if tabs && docked {
+                topBarTabs()
                     .layoutPriority(1)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
             }
             // The side panel's corner button: Full Now Playing (Android topBarAction).
             if demo != nil {
@@ -1127,27 +1159,18 @@ struct NowPlayingView: View, Equatable {
         .padding(.leading, 4)
     }
 
-    /// The text tabs at the top bar's end (Android CompactTextTabs in StageTopBar): at rest the one-line row
-    /// under the cover is the lyrics, so Lyrics reads selected and a tap on any tab opens that page; expanded,
-    /// they follow the pager. Each keeps a 44 pt touch target.
-    private func topBarTabs(atRest: Bool) -> some View {
+    /// The text tabs at the top bar's end (Android CompactTextTabs in StageTopBar), on the expanded page: they
+    /// follow the pager. Each keeps a 44 pt touch target.
+    private func topBarTabs() -> some View {
         let position = pagerPosition
-        let shown = atRest ? NowPlayingDetailPage.lyrics.rawValue : shownTab
+        let shown = shownTab
         return HStack(spacing: 0) {
             ForEach(NowPlayingDetailPage.allCases, id: \.self) { page in
                 let i = page.rawValue
                 let on = shown == i
-                let sel = atRest ? (on ? 1 : 0) : NowPlayingPager.selection(of: i, at: position)
+                let sel = NowPlayingPager.selection(of: i, at: position)
                 Button {
-                    if atRest {
-                        guard demo == nil else { return }
-                        withAnimation(Yoin.stageSettle) {
-                            tab = i
-                            stage = .expanded
-                        }
-                    } else {
-                        settlePager(on: i)
-                    }
+                    settlePager(on: i)
                 } label: {
                     Text(page.title)
                         .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : nil)
@@ -2152,7 +2175,7 @@ struct NowPlayingView: View, Equatable {
             case .compact where oneLine:
                 // The one-line row is not a pager page (Android: swipe only
                 // once the lyric page has room): it is the current lyric line,
-                // whatever tab the top bar's tabs were left on.
+                // whatever tab the expanded page was left on.
                 compactPage(p, page: .lyrics, clear: clear, under: under, anchor: anchor,
                             fadeTop: fadeTop, wraps: false, solo: false)
                     .transition(.opacity)
@@ -2264,8 +2287,15 @@ struct NowPlayingView: View, Equatable {
 
     /// OneLineLyricRow: the 32 pt line (bodyLarge + its pads) centered in
     /// its slot; the anchor is the line's top.
-    private static func oneLineAnchor(_ clear: CGFloat) -> CGFloat {
+    static func oneLineAnchor(_ clear: CGFloat) -> CGFloat {
         (clear - Tokens.type.bodyLarge.lineHeight.cg - 8) / 2 + 4
+    }
+
+    /// How far the resting one-line lyric rises out of its slot's centre: half of what lies between the cover's
+    /// bottom edge and the slot (the cover gap, and the tab row and its gap where a pose keeps them), so the
+    /// line sits midway between the cover and the PLAY row the slot ends on (Android: half the cover gap).
+    static func oneLineRestRise(coverGap: CGFloat, tabs: CGFloat, tabGap: CGFloat) -> CGFloat {
+        (coverGap + tabs + tabGap) / 2
     }
 
     /// Synced lines to show in focus (or the mock's list).
