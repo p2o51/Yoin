@@ -996,6 +996,12 @@ struct NowPlayingView: View, Equatable {
                               // OneLineLyricRow: the 32 pt line centered in its slot.
                               ? Self.oneLineAnchor(clear)
                               : clear * Tokens.np.LYRICS_ANCHOR_FRACTION.cg, fadeTop: !oneLine, oneLine: oneLine)
+                // At rest, the one-line lyric sits midway between the cover's bottom edge and the PLAY row
+                // (owner 2026-11-30, Android a56df33e3): its slot starts the cover gap below the cover and ends
+                // on the transport, so it rises by half that gap. The stage spring carries it into Expanded
+                // (the window moves as one, so nothing of the line is clipped); focus keeps its slot centring.
+                .offset(y: oneLine && stage == .compact
+                        ? -Self.oneLineRestRise(coverGap: coverGap, tabs: tabsH, tabGap: tabGap) : 0)
                 .glowAnchor(.lyrics, glow)
                 // The small About window takes its own taps (its Settings /
                 // Retry buttons first, Android SongInfoDisplay in a tap-to-open box).
@@ -2262,8 +2268,15 @@ struct NowPlayingView: View, Equatable {
 
     /// OneLineLyricRow: the 32 pt line (bodyLarge + its pads) centered in
     /// its slot; the anchor is the line's top.
-    private static func oneLineAnchor(_ clear: CGFloat) -> CGFloat {
+    static func oneLineAnchor(_ clear: CGFloat) -> CGFloat {
         (clear - Tokens.type.bodyLarge.lineHeight.cg - 8) / 2 + 4
+    }
+
+    /// How far the resting one-line lyric rises out of its slot's centre: half of what lies between the cover's
+    /// bottom edge and the slot (the cover gap, and the tab row and its gap where a pose keeps them), so the
+    /// line sits midway between the cover and the PLAY row the slot ends on (Android: half the cover gap).
+    static func oneLineRestRise(coverGap: CGFloat, tabs: CGFloat, tabGap: CGFloat) -> CGFloat {
+        (coverGap + tabs + tabGap) / 2
     }
 
     /// Synced lines to show in focus (or the mock's list).
