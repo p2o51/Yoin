@@ -461,7 +461,19 @@ private fun AlbumDetailContent(
     // an in-page state, not a place: back leaves the album from either page
     // (like the pulled-up list), so no back handler is added for it.
     val hasScrapbook = ALBUM_SECONDARY_PAGE_ENABLED && scrapbook != null
-    val pagerState = rememberPagerState(pageCount = { if (hasScrapbook) 2 else 1 })
+    // When this page opened: a note link's request is for the window it opens, not one already behind.
+    val pageOpenedAt = remember { android.os.SystemClock.elapsedRealtime() }
+    // Opened to show a memory (Home's Jump Back In, Library search, a note's link, "View in Scrapbook" from
+    // Now Playing): the page opens on the scrapbook itself. Sliding there from page 1 as the page arrived
+    // carried the hero, its blocks and the cover across the screen before they could fade (owner 2026-11-30:
+    // 「能不能直接到目的地」 / 「蝴蝶来不及变淡就往右移动」). A request for a page already open still slides.
+    val opensOnScrapbook = remember {
+        hasScrapbook && ScrapbookFocusRequest.waitsFor(content.albumId, content.songs.map { it.id }, pageOpenedAt)
+    }
+    val pagerState = rememberPagerState(
+        initialPage = if (opensOnScrapbook) 1 else 0,
+        pageCount = { if (hasScrapbook) 2 else 1 },
+    )
     val pagerScope = rememberCoroutineScope()
     // The scrapbook's emblem stamps once per album page (not per swipe back and forth).
     var scrapbookStamped by rememberSaveable(content.albumId) { mutableStateOf(false) }
@@ -479,8 +491,6 @@ private fun AlbumDetailContent(
     }
     // The same from Now Playing's sheet: it opened this album with a ScrapbookFocusRequest.
     val pendingFocus = ScrapbookFocusRequest.pending
-    // When this page opened: a note link's request is for the window it opens, not one already behind.
-    val pageOpenedAt = remember { android.os.SystemClock.elapsedRealtime() }
     LaunchedEffect(pendingFocus, hasScrapbook, content.songs) {
         if (pendingFocus == null || !hasScrapbook) return@LaunchedEffect
         ScrapbookFocusRequest.takeFor(content.songs.map { it.id }, pageOpenedAt)?.let { request ->
@@ -681,7 +691,11 @@ private fun AlbumDetailContent(
                 )
             }
         }
-        SideEffect { pageFlight = flight }
+        SideEffect {
+            pageFlight = flight
+            // The flight's start, for the scrapbook paper to keep its dots off the cover (AlbumPageFlight.coverInFlight).
+            flight?.coverFrom = { geometry()?.let { g -> albumBarCoverRect(g, coverNow(), progress().coerceIn(0f, 1f)) } }
+        }
         val docked by remember(barLayout) {
             derivedStateOf { barLayout != null && progress() > AlbumBarDockedThreshold && pageFraction() < 0.5f }
         }

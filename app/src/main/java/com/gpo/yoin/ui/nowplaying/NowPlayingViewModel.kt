@@ -14,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
+import com.gpo.yoin.data.album.LinkedSongRatings
 import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
@@ -66,6 +67,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -107,6 +109,7 @@ class NowPlayingViewModel(
     private val spatialAudio: StateFlow<SpatialAudioState> = MutableStateFlow(SpatialAudioState()),
     private val spotifyDeviceMemory: SpotifyDeviceMemory = SpotifyDeviceMemory.InMemory(),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
 ) : ViewModel() {
 
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList())
@@ -379,13 +382,21 @@ class NowPlayingViewModel(
         }
     }
 
-    private val ratingFlow = currentSongId.flatMapLatest { songId ->
-        if (songId != null) {
-            repository.getRating(songId).map { it?.rating }
-        } else {
-            flowOf(null)
+    // The song's own score; without one, the score it has on a copy its album is linked to (album links,
+    // owner 2026-11-30: 「歌曲评分没有链接」). A score given here lands on the playing song and wins.
+    private val ratingFlow = playbackManager.playbackState
+        .map { it.currentTrack }
+        .distinctUntilChanged { old, new -> old?.id == new?.id && old?.albumId == new?.albumId }
+        .flatMapLatest { track ->
+            if (track != null) {
+                combine(
+                    repository.getRating(track.id).map { it?.rating },
+                    linkedSongRatings.observe(track).onStart { emit(null) },
+                ) { own, linked -> own ?: linked }
+            } else {
+                flowOf(null)
+            }
         }
-    }
 
     // The heart: the repository's one favorite read for the playing track (the
     // user's write, Spotify's answer, the saved-tracks mirror, the track's own
@@ -1846,6 +1857,7 @@ class NowPlayingViewModel(
                 dlnaManager = container.dlnaManager,
                 spatialAudio = container.spatialAudio.state,
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
+                linkedSongRatings = container.linkedSongRatings,
             ) as T
     }
 }

@@ -1,0 +1,125 @@
+package com.gpo.yoin.wear.ui
+
+import android.app.RemoteInput
+import android.view.inputmethod.EditorInfo
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.ui.res.stringResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.TimeText
+import androidx.wear.compose.navigation.SwipeDismissableNavHost
+import androidx.wear.compose.navigation.composable
+import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
+import androidx.wear.input.RemoteInputIntentHelper
+import androidx.wear.input.wearableExtender
+import com.gpo.yoin.shared.wear.WearRatingSteps
+import com.gpo.yoin.wear.R
+import com.gpo.yoin.wear.ui.home.HomeActions
+import com.gpo.yoin.wear.ui.home.HomeScreen
+import com.gpo.yoin.wear.ui.library.ProfilesScreen
+import com.gpo.yoin.wear.ui.nowplaying.NowPlayingActions
+import com.gpo.yoin.wear.ui.rating.RatingScreen
+import com.gpo.yoin.wear.ui.theme.ScaledToLargeRound
+import com.gpo.yoin.wear.ui.theme.YoinWearTheme
+
+private const val HOME = "home"
+private const val RATING = "rating"
+private const val PROFILES = "profiles"
+private const val NOTE_KEY = "yoin_note"
+
+/**
+ * The watch app: Home (song / player / library pages) with rating mode and the account list over it, each its
+ * own destination so the system's swipe-to-dismiss leaves it like any Wear screen.
+ */
+@Composable
+fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
+    val state by viewModel.state.collectAsStateWithLifecycle()
+    val volume by viewModel.volume.collectAsStateWithLifecycle()
+    val navController = rememberSwipeDismissableNavController()
+    // Dictation for a quick note: the system's voice input (keyboard as its fallback). The note is anchored
+    // where the song was when the user started speaking.
+    val notePosition = remember { mutableStateOf<Long?>(null) }
+    val dictation = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        val text = result.data?.let(RemoteInput::getResultsFromIntent)?.getCharSequence(NOTE_KEY)?.toString()
+        if (!text.isNullOrBlank()) viewModel.addNote(text, notePosition.value)
+    }
+    val notePrompt = stringResource(R.string.wear_note_prompt)
+    ScaledToLargeRound {
+        YoinWearTheme(state.nowPlaying?.state?.seedArgb ?: state.continueCard?.item?.seedArgb) {
+            AppScaffold(timeText = { TimeText() }) {
+                SwipeDismissableNavHost(navController = navController, startDestination = HOME) {
+                    composable(HOME) {
+                        HomeScreen(
+                            state = state,
+                            volume = volume,
+                            actions = HomeActions(
+                                nowPlaying = NowPlayingActions(
+                                    onTogglePlaying = viewModel::togglePlaying,
+                                    onPrevious = viewModel::previous,
+                                    onNext = viewModel::next,
+                                    onRate = { navController.navigate(RATING) },
+                                    onToggleFavorite = viewModel::toggleFavorite,
+                                ),
+                                onAdjustVolume = viewModel::adjustVolume,
+                                onStartContinue = viewModel::startContinue,
+                                onStartLibraryItem = viewModel::startLibraryItem,
+                                onStartMemory = viewModel::startMemory,
+                                onAddNote = {
+                                    notePosition.value = viewModel.notePosition()
+                                    val input = RemoteInput.Builder(NOTE_KEY)
+                                        .setLabel(notePrompt)
+                                        .wearableExtender {
+                                            setEmojisAllowed(false)
+                                            setInputActionType(EditorInfo.IME_ACTION_DONE)
+                                        }
+                                        .build()
+                                    val intent = RemoteInputIntentHelper.createActionRemoteInputIntent()
+                                    RemoteInputIntentHelper.putRemoteInputsExtra(intent, listOf(input))
+                                    dictation.launch(intent)
+                                },
+                                onOpenProfiles = { navController.navigate(PROFILES) },
+                            ),
+                        )
+                    }
+                    composable(RATING) {
+                        val np = state.nowPlaying?.state
+                        // Rating mode is about the song it opened on: if that one is gone, leave without saving.
+                        val trackId = remember { np?.trackId }
+                        val sameSong = np != null && np.trackId == trackId
+                        LaunchedEffect(sameSong) { if (!sameSong) navController.popBackStack(HOME, inclusive = false) }
+                        if (np == null || !sameSong) return@composable
+                        YoinWearTheme(np.seedArgb) {
+                            RatingScreen(
+                                title = np.title,
+                                initialTenths = WearRatingSteps.tenthsOf(np.rating),
+                                onDone = { tenths ->
+                                    viewModel.setRating(trackId, tenths)
+                                    navController.popBackStack(HOME, inclusive = false)
+                                },
+                            )
+                        }
+                    }
+                    composable(PROFILES) {
+                        ProfilesScreen(
+                            profiles = state.profiles,
+                            switchingTo = state.switchingTo,
+                            connected = state.connected,
+                            onSwitch = { profile ->
+                                viewModel.switchProfile(profile.id) { switched ->
+                                    if (switched) navController.popBackStack(HOME, inclusive = false)
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

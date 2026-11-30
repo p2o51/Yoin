@@ -1387,7 +1387,8 @@ struct LibraryGridCellFace<Backdrop: View>: View {
             Spacer().frame(height: Tokens.library.COVER_TO_TITLE.cg)
             // AlbumCard / ArtistGridItem: titleSmall over bodySmall (12).
             if let album = item.album, !isArtist {
-                AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg) { name in
+                AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
+                                  plainTag: true) { name in
                     Text(name)
                         .lineLimit(1)
                         .yoinRole(Tokens.type.titleSmall)
