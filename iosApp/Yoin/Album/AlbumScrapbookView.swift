@@ -36,6 +36,9 @@ struct AlbumScrapbookView: View {
     var coverFlies = false
     /// Isolated pager motion state so 120Hz drags don't rebuild the scrapbook body.
     var motion: AlbumDetailMotionState? = nil
+    /// The hero's cover flying in under this page (`AlbumFlyingCover.inFlight`, in the album page's space): the
+    /// paper leaves it bare. Read while the paper draws only.
+    var coverHole: (() -> AlbumCoverHole?)? = nil
     /// Opens the album's rate + review sheet (the review clipping, the blank pen).
     var onEditReview: (() -> Void)? = nil
     /// The cover's resting rect in `space` and its tilt (the flight's target).
@@ -356,7 +359,9 @@ struct AlbumScrapbookView: View {
             .animation(Yoin.spatial, value: linked.map(\.albumId))
             .frame(minHeight: paperMinHeight, alignment: .top)
             .background {
-                DotPaper(color: s.outlineVariant.opacity(colorScheme == .dark ? 0.35 : 0.45))
+                // None of its dots on the hero's cover flying in under the page (Android dottedPaper's hole).
+                DotPaper(color: s.outlineVariant.opacity(colorScheme == .dark ? 0.35 : 0.45),
+                         hole: coverHole, holeSpace: AlbumDetailView.pageSpace)
                     .contentShape(.rect)
                     // A tap on bare paper starts an album note at the top (Android prototype scenario 5);
                     // the pieces take their own taps first.
@@ -1365,16 +1370,38 @@ struct ReceiptShape: Shape {
     }
 }
 
+/// The album cover as drawn over the scrapbook while it flies there: its frame (in `holeSpace`), its tilt about
+/// its centre (degrees) and its corner.
+struct AlbumCoverHole: Equatable {
+    var rect: CGRect
+    var tilt: Double
+    var corner: CGFloat
+}
+
 /// 16 pt tiles with a 1.2 pt dot at the centre.
+///
+/// [hole]: the album's hero cover flying in under the scrapbook (Android `dottedPaper(hole:)`, owner 2026-11-30).
+/// The cover flies under the pager (above it the pull-up's touches would land on it, and the page's emblem must
+/// stay over the landing cover), so the sliding-in paper printed its dots over the art; the paper now leaves the
+/// cover's current frame bare, in its own tilt. The page's pieces still draw over it. Read in this view's own
+/// body only, so the pager's frames re-render the paper alone, and only while the cover is in the air.
 struct DotPaper: View {
     var color: Color
+    var hole: (() -> AlbumCoverHole?)? = nil
+    /// The named space [hole]'s frame is in.
+    var holeSpace: String = ""
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let tile = Self.tileImage(color: color, scale: displayScale)
-        Rectangle()
+        let paper = Rectangle()
             .fill(ImagePaint(image: Image(uiImage: tile)))
             .padding(.horizontal, -16)
+        if let cover = hole?() {
+            paper.mask { DotPaperHole(cover: cover, space: holeSpace) }
+        } else {
+            paper
+        }
     }
 
     private struct TileKey: Hashable {
@@ -1824,4 +1851,26 @@ struct AlbumRateSheet: View {
 
     /// Review words a failed save left, per album, until the sheet opens again (this run).
     @MainActor static var unsaved: [MediaId: String] = [:]
+}
+
+/// The paper's mask while the cover flies over it: everything but the cover's frame (rounded as the cover is,
+/// turned by its tilt about its centre), placed from the cover's space into the paper's own.
+private struct DotPaperHole: View {
+    var cover: AlbumCoverHole
+    var space: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .named(space)).origin
+            let r = cover.rect.offsetBy(dx: -origin.x, dy: -origin.y)
+            Path { p in
+                p.addRect(CGRect(origin: .zero, size: geo.size))
+                let shape = RoundedRectangle(cornerRadius: cover.corner, style: .continuous)
+                    .path(in: CGRect(x: -r.width / 2, y: -r.height / 2, width: r.width, height: r.height))
+                p.addPath(shape, transform: CGAffineTransform(rotationAngle: cover.tilt * .pi / 180)
+                    .concatenating(CGAffineTransform(translationX: r.midX, y: r.midY)))
+            }
+            .fill(style: FillStyle(eoFill: true))
+        }
+    }
 }

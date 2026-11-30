@@ -314,7 +314,8 @@ struct AlbumDetailView: View {
                 }
                 .modifier(AlbumPage0OffsetModifier(motion: motion, width: w))
                 // Android z-order: the flying cover under the scrapbook page (its
-                // emblem and dots on top), the stamp over it; the header on top.
+                // emblem on top; the paper leaves the cover bare while it flies, DotPaper's
+                // hole), the stamp over it; the header on top.
                 AlbumFlyingCover(motion: motion,
                                  album: currentAlbum,
                                  w: w,
@@ -344,6 +345,14 @@ struct AlbumDetailView: View {
                                            coverInFlight: false,
                                            coverFlies: canFlyCover,
                                            motion: motion,
+                                           coverHole: canFlyCover ? { [motion = motion, cover = scrapCover,
+                                                                        tilt = scrapCoverTilt,
+                                                                        header = headerContent] in
+                                               AlbumFlyingCover.inFlight(
+                                                   motion: motion, w: w, side: side, headerContent: header,
+                                                   isPlaylist: false, reduceMotion: false,
+                                                   scrapCover: cover, scrapCoverTilt: tilt)
+                                           } : nil,
                                            onEditReview: { rating = true }) { rect, tilt in
                             scrapCover = rect
                             scrapCoverTilt = tilt
@@ -1888,7 +1897,12 @@ private struct AlbumFlyingCover: View {
     var scrapCoverTilt: Double
     var onTapStamp: () -> Void
 
-    var body: some View {
+    /// Where the cover is drawn now, in the page's space (`AlbumDetailView.pageSpace`): its frame, its tilt about
+    /// its centre (degrees) and its corner. The hero's middle or the pulled-up stamp, flown on toward the
+    /// scrapbook's cover as the pager turns (or slid off with page 1 when there is no target).
+    static func pose(motion: AlbumDetailMotionState, w: CGFloat, side: CGFloat, headerContent: CGFloat,
+                     isPlaylist: Bool, reduceMotion: Bool, scrapCover: CGRect?,
+                     scrapCoverTilt: Double) -> AlbumCoverHole {
         let e = AlbumDetailView.smooth(motion.p)
         let f = motion.pageFrac
         let heroRect = CGRect(x: (w - side) / 2, y: headerContent + AlbumDetailView.coverTopGap(isPlaylist: isPlaylist),
@@ -1907,20 +1921,43 @@ private struct AlbumFlyingCover: View {
         } else {
             r.offsetBy(dx: -f * w, dy: 0)
         }
+        return AlbumCoverHole(rect: flown, tilt: scrapCoverTilt * Double(toPage),
+                              corner: AlbumDetailView.lerp(Tokens.shape.HERO.cg, Tokens.shape.COVER.cg, e))
+    }
+
+    /// The cover while it flies between the pages (strictly between them, toward a scrapbook cover), else nil:
+    /// the scrapbook's paper keeps its dots off it (Android AlbumPageFlight.coverInFlight, owner 2026-11-30:
+    /// 「album第一页切换到第二页的时候刚开始点状纹理在album art的上方」). Reads only the pager's position until it
+    /// is in the air, so a pull-up never re-renders the paper.
+    static func inFlight(motion: AlbumDetailMotionState, w: CGFloat, side: CGFloat, headerContent: CGFloat,
+                         isPlaylist: Bool, reduceMotion: Bool, scrapCover: CGRect?,
+                         scrapCoverTilt: Double) -> AlbumCoverHole? {
+        guard !isPlaylist, !reduceMotion, scrapCover != nil else { return nil }
+        let f = motion.pageFrac
+        guard f > 0, f < 0.999 else { return nil }
+        return pose(motion: motion, w: w, side: side, headerContent: headerContent, isPlaylist: isPlaylist,
+                    reduceMotion: reduceMotion, scrapCover: scrapCover, scrapCoverTilt: scrapCoverTilt)
+    }
+
+    var body: some View {
+        let e = AlbumDetailView.smooth(motion.p)
+        let f = motion.pageFrac
+        let now = Self.pose(motion: motion, w: w, side: side, headerContent: headerContent, isPlaylist: isPlaylist,
+                            reduceMotion: reduceMotion, scrapCover: scrapCover, scrapCoverTilt: scrapCoverTilt)
+        let flown = now.rect
         let coverFlies = !isPlaylist && !reduceMotion && scrapCover != nil
         Button {
             if e > 0.5 { onTapStamp() }
         } label: {
             CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
                 .frame(width: flown.width, height: flown.height)
-                .clipShape(.rect(cornerRadius: AlbumDetailView.lerp(Tokens.shape.HERO.cg, Tokens.shape.COVER.cg, e),
-                                 style: .continuous))
+                .clipShape(.rect(cornerRadius: now.corner, style: .continuous))
                 .labCoverShadow()
         }
         .buttonStyle(.plain).pointerHighlight()
         .allowsHitTesting(e > 0.5 && f < 0.5)
         .accessibilityLabel("Show cover")
-        .rotationEffect(.degrees(scrapCoverTilt * Double(toPage)))
+        .rotationEffect(.degrees(now.tilt))
         .opacity(coverFlies && f >= 0.999 ? 0 : 1)
         .opacity(isOverview && f < 0.001 ? Double(AlbumDetailView.smooth(motion.listScroll / overviewSide, 0.4, 0.95)) : 1)
         .offset(x: flown.minX, y: flown.minY)
