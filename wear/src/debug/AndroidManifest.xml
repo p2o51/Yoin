@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Debug builds only: a test hook to stream from a local mock Subsonic server on an emulator with no paired phone
+     (docs/wear.md, "End-to-end on an emulator"). Only the shell (adb) or the system can send it (DUMP). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <receiver
+            android:name=".debug.DebugStreamReceiver"
+            android:exported="true"
+            android:permission="android.permission.DUMP">
+            <intent-filter>
+                <action android:name="com.gpo.yoin.wear.debug.STREAM_LOGIN" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>
