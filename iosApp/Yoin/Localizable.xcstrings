@@ -16493,35 +16493,24 @@
         }
       }
     },
-    "Choose a match": {
-      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
+    "QQ Music": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml.",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选择匹配结果"
+            "value": "QQ 音乐"
           }
         }
       }
     },
-    "Couldn't confirm an exact match. Here are the closest results on %@.": {
-      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
+    "NetEase Cloud Music": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml.",
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未能确认完全一致的结果，以下是在 %@ 中找到的相近内容。"
-          }
-        }
-      }
-    },
-    "No matching results found on %@.": {
-      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在 %@ 中未找到相关结果。"
+            "value": "网易云音乐"
           }
         }
       }

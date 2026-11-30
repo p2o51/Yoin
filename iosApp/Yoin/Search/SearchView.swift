@@ -273,10 +273,16 @@ struct SearchView: View {
         }
     }
 
-    /// Open in Yoin's shared text (no music link in it): the field opens holding it, taken once.
+    /// Open in Yoin's shared text or cross-service link keywords: the field opens holding it, taken once.
     private func takeStartQuery() {
         guard let start = model.searchStartQuery else { return }
         model.searchStartQuery = nil
+        if model.searchStartsOnCatalog {
+            let canSearchCatalog = !model.store.isReal || model.store.searchesCatalog
+            if canSearchCatalog { scope = .catalog }
+            model.searchStartsOnCatalog = false
+        }
+        immediateSearchQuery = start
         if query != start { query = start }
     }
 
@@ -1012,6 +1018,7 @@ struct SearchView: View {
                 let entry: PlaylistEntry? = switch service {
                 case .spotify: try? await model.store.spotify?.track(trackId)
                 case .appleMusic: await model.store.apple?.catalogEntry(trackId)
+                case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic: nil
                 }
                 if !Task.isCancelled, query == submitted, let entry {
                     let albumId = entry.album.id.rawId

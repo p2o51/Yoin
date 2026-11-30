@@ -258,11 +258,6 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity-alias>
-        <!-- Choose a match for a link from a service the user has no account on. Plain Activity: native
-             cross-Activity predictive back. -->
-        <activity
-            android:name=".ui.openin.OpenInResultsActivity"
-            android:exported="false" />
         <!-- The Spotoolfy recap (docs/spotoolfy-migration.md §6). Plain Activity: native cross-Activity
              predictive back to the landing or to Settings. -->
         <activity

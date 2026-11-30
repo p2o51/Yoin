@@ -49,14 +49,16 @@ sealed interface OpenInRequest {
     /** Open (or play) [link] on [target]'s account, switching to it first if another is in use. */
     data class OpenHit(val link: YoinMusicLink, val target: OpenInTarget.Hit) : OpenInRequest
 
-    /** Search [target]'s account for what [link] names and let the user choose ([metadata]: already read). */
-    data class ShowResults(
-        val link: YoinMusicLink,
-        val metadata: MusicLinkMetadata?,
+    /**
+     * Switch to [target]'s account (if another is in use) and open Yoin's Search under its catalog scope
+     * (Spotify / Apple Music, or server search for Subsonic) pre-filled with [query].
+     */
+    data class SearchTarget(
         val target: OpenInTarget.Found,
+        val query: String,
     ) : OpenInRequest
 
-    /** Shared text that holds no music link: Library search with it. */
+    /** Shared text that holds no music link: Search with it. */
     data class SearchLibrary(val query: String) : OpenInRequest
 }
 
@@ -184,12 +186,16 @@ class OpenInCoordinator(
                     ?: OpenInRouting.route(link, available, activeProfileId())
                     ?: return@launch
             }
-            requestChannel.send(
-                when (target) {
-                    is OpenInTarget.Hit -> OpenInRequest.OpenHit(link, target)
-                    is OpenInTarget.Found -> OpenInRequest.ShowResults(link, prompt.metadata, target)
-                },
-            )
+            when (target) {
+                is OpenInTarget.Hit -> requestChannel.send(OpenInRequest.OpenHit(link, target))
+                is OpenInTarget.Found -> {
+                    val metadata = prompt.metadata ?: lookup.metadata(link)
+                    val query = OpenInMatcher.searchKeyword(metadata)
+                        ?: OpenInMatcher.offlineKeywordFromLink(link)
+                        ?: ""
+                    requestChannel.send(OpenInRequest.SearchTarget(target, query))
+                }
+            }
         }
     }
 

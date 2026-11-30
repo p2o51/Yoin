@@ -100,7 +100,6 @@ import com.gpo.yoin.data.openin.OpenInHitAction
 import com.gpo.yoin.data.openin.OpenInRequest
 import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.ui.openin.OpenInCard
-import com.gpo.yoin.ui.openin.OpenInResultsActivity
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.repository.YoinRepository
@@ -764,16 +763,25 @@ private fun YoinShell(
         experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
     }
-    // Library search, empty (the shortcut) or already searching [query] (text shared to "Open in Yoin").
-    val openLibrarySearchFor: (String) -> Unit = { query ->
-        val scope = when (app.container.repository.currentProviderId()) {
+    // Library / catalog search, empty (the shortcut) or already searching [query] (shared text or cross-service link).
+    val openSearchFor: (String?, String) -> Unit = { provider, query ->
+        val scope = when (provider) {
             MediaId.PROVIDER_SPOTIFY -> LibrarySearchScope.SpotifyGlobal
             MediaId.PROVIDER_APPLE_MUSIC -> LibrarySearchScope.AppleMusicGlobal
             else -> LibrarySearchScope.CurrentLibrary
         }
+        if (showNowPlaying && !npPanel.panelOpen) {
+            nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
+            experienceSessionStore.setNowPlayingExpanded(false)
+        }
+        dismissMemoriesIfActive()
+        homeEdit.snapExit()
         libraryViewModel.openSearchShortcut(scope, query)
         experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
+    }
+    val openLibrarySearchFor: (String) -> Unit = { query ->
+        openSearchFor(app.container.repository.currentProviderId(), query)
     }
     val openLibrarySearch: () -> Unit = { openLibrarySearchFor("") }
     // Flip the bar to detail chrome the moment the tap lands — the nav→split
@@ -1170,7 +1178,7 @@ private fun YoinShell(
         }
     }
     val currentOpenInHit by rememberUpdatedState(openInHit)
-    val currentOpenLibrarySearchFor by rememberUpdatedState(openLibrarySearchFor)
+    val currentOpenSearchFor by rememberUpdatedState(openSearchFor)
     LaunchedEffect(openIn, lifecycleOwner) {
         // A share can start Yoin cold: the accounts are read first, so the account in use is known.
         app.container.profileStartupDone.first { it }
@@ -1179,22 +1187,20 @@ private fun YoinShell(
             openIn.requests.collect { request ->
                 when (request) {
                     is OpenInRequest.OpenHit -> currentOpenInHit(request)
-                    is OpenInRequest.ShowResults -> {
-                        val launchResults: () -> Unit = {
-                            shellContext.startActivity(
-                                OpenInResultsActivity.intent(shellContext, request.link.canonicalUrl, request.metadata),
-                            )
+                    is OpenInRequest.SearchTarget -> {
+                        val openSearch: () -> Unit = {
+                            currentOpenSearchFor(request.target.provider, request.query)
                         }
                         if (request.target.profileId == app.container.profileManager.activeProfileId.value) {
-                            launchResults()
+                            openSearch()
                         } else {
-                            accountSwitcher.switchTo(request.target.profileId, onLanded = launchResults)
+                            accountSwitcher.switchTo(request.target.profileId, onLanded = openSearch)
                         }
                     }
-                    is OpenInRequest.SearchLibrary -> {
-                        homeEdit.snapExit()
-                        currentOpenLibrarySearchFor(request.query)
-                    }
+                    is OpenInRequest.SearchLibrary -> currentOpenSearchFor(
+                        app.container.repository.currentProviderId(),
+                        request.query,
+                    )
                 }
             }
         }

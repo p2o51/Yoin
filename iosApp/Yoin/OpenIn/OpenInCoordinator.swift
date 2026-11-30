@@ -38,8 +38,8 @@ enum OpenInRequest: Equatable, Sendable {
     /// Open (or play) [link] on [profileId]'s account, switching to it first if another is in use.
     /// [metadata]: what was already read (an artist page's name before it loads).
     case openHit(OpenInLink, profileId: String, metadata: MusicLinkMetadata?)
-    /// Search [profileId]'s account for what [link] names and let the user choose.
-    case showResults(OpenInLink, profileId: String, service: Profile.Service, metadata: MusicLinkMetadata?)
+    /// Open Search on [profileId]'s account with [query] (Catalog on Spotify/Apple Music, Library on Subsonic).
+    case searchTarget(profileId: String, service: Profile.Service, query: String)
     /// Shared text that holds no music link: Library search with it.
     case searchLibrary(String)
 }
@@ -187,8 +187,18 @@ final class OpenInCoordinator {
             }
             guard let target else { return }
             switch target {
-            case .hit(let profileId, _, _): send(.openHit(link, profileId: profileId, metadata: card.metadata))
-            case .found(let profileId, _, let service): send(.showResults(link, profileId: profileId, service: service, metadata: card.metadata))
+            case .hit(let profileId, _, _):
+                send(.openHit(link, profileId: profileId, metadata: card.metadata))
+            case .found(let profileId, _, let service):
+                let metadata: MusicLinkMetadata? = if let cached = card.metadata {
+                    cached
+                } else {
+                    await lookup.metadata(link)
+                }
+                let query = OpenInMatcher.searchKeyword(metadata)
+                    ?? OpenInMatcher.offlineKeyword(for: link)
+                    ?? ""
+                send(.searchTarget(profileId: profileId, service: service, query: query))
             }
         }
     }

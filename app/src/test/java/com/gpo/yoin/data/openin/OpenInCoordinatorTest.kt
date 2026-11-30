@@ -115,7 +115,7 @@ class OpenInCoordinatorTest {
     }
 
     @Test
-    fun should_requestResultsOnChosenProfile_when_acceptProfileSwitchesAccount() = runTest(UnconfinedTestDispatcher()) {
+    fun should_searchTargetOnChosenProfile_when_acceptProfileSwitchesAccount() = runTest(UnconfinedTestDispatcher()) {
         val profiles = listOf(profile("sp", MediaId.PROVIDER_SPOTIFY), profile("nav", MediaId.PROVIDER_SUBSONIC))
         val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "sp")
         openIn.offerClipboard(spotifyLink)
@@ -124,10 +124,9 @@ class OpenInCoordinatorTest {
         openIn.requests.test {
             openIn.acceptProfile("nav")
             assertEquals(
-                OpenInRequest.ShowResults(
-                    spotifyLink,
-                    metadata,
+                OpenInRequest.SearchTarget(
                     OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                    "Blinding Lights The Weeknd",
                 ),
                 awaitItem(),
             )
@@ -151,7 +150,7 @@ class OpenInCoordinatorTest {
     }
 
     @Test
-    fun should_requestResultsNotPlayback_when_foundPromptIsAccepted() = runTest(UnconfinedTestDispatcher()) {
+    fun should_searchTargetNotPlayback_when_foundPromptIsAccepted() = runTest(UnconfinedTestDispatcher()) {
         val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
         openIn.offerClipboard(spotifyLink)
         advanceUntilIdle()
@@ -159,10 +158,47 @@ class OpenInCoordinatorTest {
         openIn.requests.test {
             openIn.accept()
             assertEquals(
-                OpenInRequest.ShowResults(
-                    spotifyLink,
-                    metadata,
+                OpenInRequest.SearchTarget(
                     OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                    "Blinding Lights The Weeknd",
+                ),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun should_searchCatalog_when_crossServiceLinkAcceptedOnSpotifyOrAppleMusic() = runTest(UnconfinedTestDispatcher()) {
+        val tidal = YoinMusicLinkParser.parse("https://tidal.com/browse/track/251380837")!!
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)))
+        openIn.offerClipboard(tidal)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    OpenInTarget.Found("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY),
+                    "Blinding Lights The Weeknd",
+                ),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun should_fallBackToUrlSlug_when_metadataIsMissingOnAccept() = runTest(UnconfinedTestDispatcher()) {
+        val qobuz = YoinMusicLinkParser.parse("https://open.qobuz.com/album/after-hours/0060250883329")!!
+        val openIn = coordinator(FakeLookup(metadata = null), listOf(profile("am", MediaId.PROVIDER_APPLE_MUSIC)))
+        openIn.offerClipboard(qobuz)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    OpenInTarget.Found("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC),
+                    "after hours",
                 ),
                 awaitItem(),
             )

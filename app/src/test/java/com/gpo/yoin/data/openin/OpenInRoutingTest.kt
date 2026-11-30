@@ -88,4 +88,22 @@ class OpenInRoutingTest {
     fun should_haveNoAction_when_shortLinkIsNotFollowedYet() {
         assertNull(OpenInRouting.hitAction(YoinMusicLinkParser.parse("https://spotify.link/ZbMi8QkTZDb")!!))
     }
+
+    @Test
+    fun should_routeSearchOnlyServicesToFoundEvenWhenSpotifyOrAppleAccountExists() {
+        val profiles = listOf(profile("sp", MediaId.PROVIDER_SPOTIFY), profile("am", MediaId.PROVIDER_APPLE_MUSIC))
+        val links = listOf(
+            "https://tidal.com/browse/track/251380837",
+            "https://open.qobuz.com/track/19512572",
+            "https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV",
+            "https://music.163.com/#/song?id=186016",
+            "https://music.amazon.com/albums/B0859G244V",
+            "https://music.line.me/webapp/track/mt0000000018a74c07",
+        ).map { YoinMusicLinkParser.parse(it)!! }
+
+        for (link in links) {
+            assertEquals(OpenInTarget.Found("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY), OpenInRouting.route(link, profiles, "sp"))
+            assertNull(OpenInRouting.hitAction(link))
+        }
+    }
 }

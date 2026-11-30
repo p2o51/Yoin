@@ -10,13 +10,13 @@ extension AppModel {
     }
 
     /// A hit opens or plays in the account on the link's service (switched to first), a found link opens
-    /// Choose a match, other shared text opens Search with it.
+    /// Search directly under Catalog (Spotify / Apple Music) or Library (Subsonic), other shared text opens Search.
     func handleOpenIn(_ request: OpenInRequest) {
         switch request {
         case let .openHit(link, profileId, metadata):
             Task { await openHit(link, profileId: profileId, metadata: metadata) }
-        case let .showResults(link, profileId, service, metadata):
-            Task { await openResults(link, profileId: profileId, service: service, metadata: metadata) }
+        case let .searchTarget(profileId, service, query):
+            Task { await openSearchTarget(profileId: profileId, service: service, query: query) }
         case .searchLibrary(let query):
             if npExpanded { setNowPlaying(expanded: false) }
             searchStartQuery = query
@@ -35,7 +35,7 @@ extension AppModel {
         if searchActive { withAnimation(Yoin.spatial) { searchActive = false } }
     }
 
-    private func openResults(_ link: OpenInLink, profileId: String, service: Profile.Service, metadata: MusicLinkMetadata?) async {
+    private func openSearchTarget(profileId: String, service: Profile.Service, query: String) async {
         let before = store.generation
         let switching = !profileId.isEmpty && profileId != profiles.activeId
         if switching {
@@ -50,8 +50,15 @@ extension AppModel {
                 return
             }
         }
-        stepAsideForOpenIn()
-        path.append(.openInResults(OpenInResultsRequest(link: link, metadata: metadata)))
+        if npExpanded { setNowPlaying(expanded: false) }
+        let catalog = service != .subsonic
+        searchStartQuery = query
+        if searchActive {
+            searchStartsOnCatalog = catalog
+            NotificationCenter.default.post(name: .yoinSearchStartQuery, object: nil)
+        } else {
+            openSearch(from: .bar, catalog: catalog)
+        }
     }
 
     private func openHit(_ link: OpenInLink, profileId: String, metadata: MusicLinkMetadata?) async {
@@ -76,6 +83,7 @@ extension AppModel {
             let entry: PlaylistEntry? = switch link.service {
             case .spotify: try? await store.spotify?.track(id)
             case .appleMusic: await store.apple?.catalogEntry(id)
+            case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic: nil
             }
             guard let entry else {
                 PlaylistActions.shared.show(String(localized: "Couldn't load this song here."))

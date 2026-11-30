@@ -151,6 +151,75 @@ class MusicLinkResolverTest {
         assertEquals("/v1/catalog/us/playlists/pl.f4d106fed2bd41149aaacabb233eb5eb", server.takeRequest().path)
     }
 
+    @Test
+    fun should_readPublicCrawlerMeta_forAmazonLineTidalAndQobuz() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """<html><head><meta property="og:title" content="アイドル – YOASOBI"/>""" +
+                    """<meta property="music:duration" content="213"/></head></html>""",
+            ),
+        )
+        val link = YoinMusicLinkParser.parse("https://music.amazon.co.jp/tracks/B0C1477R5V")!!
+
+        val metadata = resolver.metadata(link)
+
+        assertEquals(MusicLinkMetadata(YoinMusicLinkKind.Track, "アイドル", "YOASOBI", durationSec = 213), metadata)
+        val request = server.takeRequest()
+        assertEquals("Twitterbot/1.0", request.getHeader("User-Agent"))
+        assertEquals("/tracks/B0C1477R5V", request.path)
+    }
+
+    @Test
+    fun should_readQQMusicSongJson_usingMid() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"code":0,"data":[{"name":"晴天","title":"晴天","singer":[{"name":"周杰伦"}],"album":{"name":"叶惠美"},"interval":269}]}""",
+            ),
+        )
+        val link = YoinMusicLinkParser.parse("https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV")!!
+
+        val metadata = resolver.metadata(link)
+
+        assertEquals(MusicLinkMetadata(YoinMusicLinkKind.Track, "晴天", "周杰伦", album = "叶惠美", durationSec = 269), metadata)
+        val request = server.takeRequest()
+        assertEquals("https://y.qq.com/", request.getHeader("Referer"))
+        assertEquals(
+            "/v8/fcg-bin/fcg_play_single_song.fcg?songmid=0039MnYb0qxYhV&tpl=yqq_song_detail&format=json",
+            request.path,
+        )
+    }
+
+    @Test
+    fun should_readNetEaseSongJson_usingReferer() = runBlocking {
+        server.enqueue(
+            MockResponse().setBody(
+                """{"code":200,"songs":[{"name":"晴天","artists":[{"name":"周杰伦"}],"album":{"name":"叶惠美"},"duration":269000}]}""",
+            ),
+        )
+        val link = YoinMusicLinkParser.parse("https://music.163.com/#/song?id=186016")!!
+
+        val metadata = resolver.metadata(link)
+
+        assertEquals(MusicLinkMetadata(YoinMusicLinkKind.Track, "晴天", "周杰伦", album = "叶惠美", durationSec = 269), metadata)
+        val request = server.takeRequest()
+        assertEquals("https://music.163.com/", request.getHeader("Referer"))
+        assertEquals("/api/song/detail/?ids=[186016]", request.path)
+    }
+
+    @Test
+    fun should_followShortLinkAcrossServices_when_locationMatchesTarget() = runBlocking {
+        server.enqueue(
+            MockResponse().setResponseCode(302)
+                .setHeader("Location", "https://i.y.qq.com/v8/playsong.html?songmid=0039MnYb0qxYhV"),
+        )
+        val link = YoinMusicLinkParser.parse("https://c6.y.qq.com/base/fcgi-bin/u?__=abc123")!!
+
+        val resolved = resolver.resolve(link)
+
+        assertEquals(YoinMusicLinkKind.Track, resolved?.kind)
+        assertEquals("0039MnYb0qxYhV", resolved?.id)
+    }
+
     private companion object {
         // Trimmed from open.spotify.com/track/3n3Ppam7vgaVa1iaRUc9Lp, 2026-11-24.
         val SPOTIFY_TRACK_PAGE = """

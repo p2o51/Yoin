@@ -12,9 +12,12 @@
     <string name="open_in_other_accounts">其他账号</string>
     <string name="open_in_cd_more_accounts">更多账号选项</string>
 
-    <string name="open_in_results_title">选择匹配结果</string>
-    <string name="open_in_results_description">未能确认完全一致的结果，以下是在 %1$s 中找到的相近内容。</string>
-    <string name="open_in_results_empty">在 %1$s 中未找到相关结果。</string>
+    <string name="open_in_service_tidal">TIDAL</string>
+    <string name="open_in_service_qobuz">Qobuz</string>
+    <string name="open_in_service_qq_music">QQ 音乐</string>
+    <string name="open_in_service_netease">网易云音乐</string>
+    <string name="open_in_service_amazon">Amazon Music</string>
+    <string name="open_in_service_line">LINE MUSIC</string>
 
     <string name="settings_music_links_title">音乐链接</string>
     <string name="settings_music_links_summary_on">剪贴板识别已开启</string>

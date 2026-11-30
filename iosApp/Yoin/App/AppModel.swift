@@ -20,9 +20,6 @@ enum Route: Hashable {
     /// What others say on NeoDB about an album (Android NeoDbVoicesActivity, #192): from the rate sheet's
     /// NeoDB line and the memory diary.
     case neoDBVoices(Album)
-    /// Choose a match: a music link from a service the user has no account on, searched on the account in
-    /// use (Open in Yoin, docs/open-in-yoin.md; Android OpenInResultsActivity).
-    case openInResults(OpenInResultsRequest)
 }
 
 enum ShellSection: Hashable {
@@ -588,7 +585,7 @@ final class AppModel {
         case .album(let a): return a
         case .artist(let ref): return artistPage(ref).releases.first
         case .playlist(let id): return playlistInfo(id).asAlbum
-        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, .openInResults, nil: return nil
+        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, nil: return nil
         }
     }
 
@@ -981,7 +978,7 @@ final class AppModel {
             }
             if out.isEmpty { return page.mostPlayed }
             return Array(out.prefix(limit))
-        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, .openInResults, nil:
+        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, nil:
             return []
         }
     }

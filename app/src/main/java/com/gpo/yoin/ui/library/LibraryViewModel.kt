@@ -1571,7 +1571,7 @@ class LibraryViewModel(
         }
         val linkProvider = OpenInRouting.providerOf(resolved.service)
 
-        if (searchProvider == linkProvider) {
+        if (linkProvider != null && searchProvider == linkProvider) {
             val navigation = resolveDirectSearchNavigation(linkProvider, resolved)
             if (!isDataLoadCurrent(generation, profileId)) return true
             if (navigation != null) {
