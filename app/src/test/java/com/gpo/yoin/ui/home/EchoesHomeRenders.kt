@@ -202,10 +202,16 @@ class EchoesHomeRenders {
 
     private fun activities(): List<ActivityEvent> {
         val now = System.currentTimeMillis()
+        // Enough for Activities' two default units in two columns (three fill only the first unit row and leave
+        // the second empty, on main too: the box is 40 + 2 × 150 + 14dp whatever it holds).
         val rows = listOf(
             Triple(ActivityEntityType.ALBUM, "关不住", "伊能静"),
             Triple(ActivityEntityType.ARTIST, "Clairo", ""),
             Triple(ActivityEntityType.ALBUM, "Heaven or Las Vegas", "Cocteau Twins"),
+            Triple(ActivityEntityType.ALBUM, "Titanic Rising", "Weyes Blood"),
+            Triple(ActivityEntityType.ALBUM, "Charm", "Clairo"),
+            Triple(ActivityEntityType.ARTIST, "Halsey", ""),
+            Triple(ActivityEntityType.ALBUM, "夏 / 狂熱", "苏打绿"),
         )
         return rows.mapIndexed { i, (type, title, subtitle) ->
             ActivityEvent(
