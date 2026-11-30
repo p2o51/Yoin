@@ -91,11 +91,20 @@ final class ArtistDetailContent extends ArtistDetailState {
 
 /// Releases newest first (Android newestReleasesFirst): a list that came
 /// oldest-first (Navidrome) is reversed, then a stable sort by year
-/// descending puts undated releases last.
+/// descending puts undated releases last. Inside a year, a release with a
+/// month (and day) sorts by them, newest first, before the ones known only by
+/// the year: the explicit / clean twins collapse keeps each row in its place,
+/// so the list has to be in date order (tablet 2026-11-30).
 List<Album> newestReleasesFirst(List<Album> albums) {
   final dated = albums.where((a) => a.year != null).toList();
   var list = albums;
   if (dated.length >= 2 && dated.first.year! < dated.last.year!) list = albums.reversed.toList();
+  (int, int) monthDay(Album a) {
+    final d = a.parsedReleaseDate;
+    if (d == null || d.year != a.year) return (0, 0);
+    return (d.month ?? 0, d.day ?? 0);
+  }
+
   final indexed = list.indexed.toList()
     ..sort((a, b) {
       final ya = a.$2.year, yb = b.$2.year;
@@ -104,7 +113,13 @@ List<Album> newestReleasesFirst(List<Album> albums) {
         return a.$1.compareTo(b.$1);
       }
       final byYear = yb.compareTo(ya);
-      return byYear != 0 ? byYear : a.$1.compareTo(b.$1);
+      if (byYear != 0) return byYear;
+      final (ma, da) = monthDay(a.$2);
+      final (mb, db) = monthDay(b.$2);
+      final byMonth = mb.compareTo(ma);
+      if (byMonth != 0) return byMonth;
+      final byDay = db.compareTo(da);
+      return byDay != 0 ? byDay : a.$1.compareTo(b.$1);
     });
   return [for (final (_, a) in indexed) a];
 }

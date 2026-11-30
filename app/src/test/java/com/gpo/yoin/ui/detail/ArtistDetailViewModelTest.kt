@@ -5,6 +5,7 @@ import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.ReleaseDate
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.repository.ArtistListening
@@ -218,6 +219,37 @@ class ArtistDetailViewModelTest {
 
         assertEquals(
             listOf("subsonic:al-2024-a", "subsonic:al-2024-b", "subsonic:al-2019"),
+            content(viewModel).albums.map { it.id }
+        )
+    }
+
+    @Test
+    fun should_sortByTheDayInsideAYear_when_theSourceGivesFullDatesInNoOrder() = runTest {
+        // Apple Music's order on the owner's SZA page: dated releases of one year in no date order, one
+        // release known only by its year.
+        coEvery { repository.getArtist(any()) } returns artist().copy(
+            albums = listOf(
+                album("al-2025-12-30", year = 2025).copy(releaseDate = ReleaseDate(2025, 12, 30)),
+                album("al-2025-10-15", year = 2025).copy(releaseDate = ReleaseDate(2025, 10, 15)),
+                album("al-2025-only", year = 2025),
+                album("al-2025-02-08", year = 2025).copy(releaseDate = ReleaseDate(2025, 2, 8)),
+                album("al-2025-12-29", year = 2025).copy(releaseDate = ReleaseDate(2025, 12, 29)),
+                album("al-2024-12-20", year = 2024).copy(releaseDate = ReleaseDate(2024, 12, 20)),
+            )
+        )
+
+        val viewModel = viewModel()
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf(
+                "subsonic:al-2025-12-30",
+                "subsonic:al-2025-12-29",
+                "subsonic:al-2025-10-15",
+                "subsonic:al-2025-02-08",
+                "subsonic:al-2025-only",
+                "subsonic:al-2024-12-20"
+            ),
             content(viewModel).albums.map { it.id }
         )
     }

@@ -94,8 +94,9 @@ object YoinReleaseMarks {
     fun explicitTwins(a: AlbumCopy, b: AlbumCopy): Boolean = ExplicitTwins.areTwins(a, b)
 
     /**
-     * The indices of [releases] an artist's list shows, in order, one per explicit / clean pair: the rated, else
-     * the more played, else the clean one when [preferClean], else the explicit one ([ExplicitTwins.collapse]).
+     * The indices of [releases] an artist's list shows, ascending, one per explicit / clean pair, each kept copy in
+     * its own place: the rated, else the more played, else the clean one when [preferClean], else the explicit one
+     * ([ExplicitTwins.collapse]).
      */
     fun collapseExplicitTwins(releases: List<TwinCandidate>, preferClean: Boolean): List<Int> =
         ExplicitTwins.collapse(releases, preferClean)

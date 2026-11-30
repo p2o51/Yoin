@@ -152,10 +152,13 @@ internal object ReleaseTwinsGolden {
         val lanaC42 = copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42)
         val lanaE38 = copy("SOS Deluxe: LANA", E, date = "2024-12-20", tracks = 38)
         val lanaE42 = copy("SOS Deluxe: LANA", E, date = "2024-12-20", tracks = 42)
+        val boyInRed = single("BOY IN RED - Single", E, date = "2026-04-30")
+        val saturnReal = copy("Saturn - Single", null, date = "2024-02-22", tracks = 5, kind = "Single")
+        val amLive = copy("Apple Music Live: SZA", E, date = "2024-01-31", tracks = 20)
         val cases: List<Pair<List<JsonObject>, Boolean>> = listOf(
             emptyList<JsonObject>() to false,
             listOf(release(sos), release(ctrl)) to false,
-            // A pair: the explicit one unless the user wants clean; it takes the earlier place.
+            // A pair: the explicit one unless the user wants clean; it stays in its own place.
             listOf(release(lanaE), release(lanaC)) to false,
             listOf(release(lanaC), release(lanaE)) to false,
             listOf(release(lanaE), release(lanaC)) to true,
@@ -170,7 +173,7 @@ internal object ReleaseTwinsGolden {
             listOf(
                 release(lanaE), release(lanaC), release(girlE), release(girlC, plays = 2), release(saturn), release(sos),
             ) to false,
-            // Twins apart in the list: the kept one shows where the first stood.
+            // Twins apart in the list: the kept one stays where it stands.
             listOf(release(lanaC, plays = 1), release(saturn), release(lanaE)) to false,
             listOf(release(lanaE), release(saturn), release(lanaC)) to true,
             // A third copy has no partner left and stays.
@@ -184,14 +187,29 @@ internal object ReleaseTwinsGolden {
             listOf(
                 release(girlRealE), release(ptCruiser), release(lanaC42), release(girlRealC, plays = 1), release(lanaE38),
             ) to false,
-            // The three LANA editions: the explicit 42 and the clean 42 are one row (the explicit one, in the clean
-            // one's earlier place); the explicit 38 stays.
+            // The three LANA editions: the explicit 42 and the clean 42 are one row (the explicit one, in its own
+            // place); the explicit 38 stays.
             listOf(release(lanaC42), release(lanaE38), release(lanaE42)) to false,
             listOf(release(lanaC42), release(lanaE38), release(lanaE42)) to true,
             listOf(
                 release(girlRealE), release(ptCruiser), release(lanaC42), release(girlRealC), release(lanaE38),
                 release(lanaE42),
             ) to false,
+            // The owner's SZA page sorted newest first by date (tablet 11-30): the kept explicit 42-track LANA
+            // (2024-12-20) lands under 2024 beside the 38-track one, not in the clean copy's 2025 slot; the list
+            // stays in date order.
+            listOf(
+                release(boyInRed), release(girlRealE), release(girlRealC), release(ptCruiser), release(lanaC42),
+                release(lanaE42), release(lanaE38), release(saturnReal), release(amLive),
+            ) to false,
+            listOf(
+                release(boyInRed), release(girlRealE), release(girlRealC, plays = 2), release(ptCruiser),
+                release(lanaC42), release(lanaE42), release(lanaE38), release(saturnReal), release(amLive),
+            ) to false,
+            listOf(
+                release(boyInRed), release(girlRealE), release(girlRealC), release(ptCruiser), release(lanaC42),
+                release(lanaE42), release(lanaE38), release(saturnReal), release(amLive),
+            ) to true,
             // Unknown ratings never pair.
             listOf(release(copy("Ctrl", null)), release(copy("Ctrl", C))) to false,
         )
@@ -226,6 +244,7 @@ internal object ReleaseTwinsGolden {
                 )
             }
             val kept = YoinReleaseMarks.collapseExplicitTwins(releases, v.getValue("preferClean").jsonPrimitive.boolean)
+            check(kept.zipWithNext().all { (x, y) -> x < y }) { "collapse must keep list order for $v" }
             obj("kept" to JsonArray(kept.map(::JsonPrimitive)))
         }
         else -> error("unknown section $section")

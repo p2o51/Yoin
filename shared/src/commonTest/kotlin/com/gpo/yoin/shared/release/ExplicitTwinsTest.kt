@@ -105,4 +105,17 @@ class ExplicitTwinsTest {
         val list = listOf(release(lanaE), release(lanaC), release(girlE), release(girlC, plays = 1), release(saturn))
         assertEquals(listOf(0, 3, 4), ExplicitTwins.collapse(list, preferClean = false))
     }
+
+    @Test
+    fun should_keepTheKeptCopyInItsOwnPlace_when_theListIsSortedByDate() {
+        // Tablet 11-30: the explicit 42-track LANA (2024-12-20) kept over the clean one (2025-02-08) must stay
+        // under 2024, not take the clean copy's 2025 slot.
+        val c42 = copy("SOS Deluxe: LANA", ContentRating.Clean, "2025-02-08", 42)
+        val e42 = copy("SOS Deluxe: LANA", ContentRating.Explicit, "2024-12-20", 42)
+        val e38 = copy("SOS Deluxe: LANA", ContentRating.Explicit, "2024-12-20", 38)
+        val pt = copy("PT Cruiser - Single", ContentRating.Explicit, "2025-10-15", 1, kind = ReleaseType.Single)
+        val list = listOf(release(pt), release(c42), release(e42), release(e38))
+        assertEquals(listOf(0, 2, 3), ExplicitTwins.collapse(list, preferClean = false))
+        assertEquals(listOf(0, 1, 3), ExplicitTwins.collapse(list, preferClean = true))
+    }
 }

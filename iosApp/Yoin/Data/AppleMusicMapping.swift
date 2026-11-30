@@ -512,7 +512,11 @@ enum AppleMusicMapping {
 
     /// Releases newest first; Most Played = Apple's top songs (top 5).
     static func artistPage(_ a: AMArtist, albums: [Album], topSongs: [AMSong]) -> ArtistPage {
-        let releases = uniqueById(albums).sorted { ($0.year, $0.title) > ($1.year, $1.title) }
+        // Newest first by date (a day sorts before a bare year inside that year), then by title: the explicit /
+        // clean twins collapse keeps each row in its place, so the list must be in date order (tablet 11-30).
+        let releases = uniqueById(albums).sorted {
+            ($0.year, $0.releaseDate ?? "", $0.title) > ($1.year, $1.releaseDate ?? "", $1.title)
+        }
         return ArtistPage(id: MediaId(provider: provider, rawId: a.rawId), name: a.name, starred: false,
                           palette: a.artwork != nil ? palette(a.artwork, key: a.rawId)
                               : releases.first?.palette ?? palette(nil, key: a.rawId),

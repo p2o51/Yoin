@@ -138,9 +138,10 @@ void main() {
 
     test('should_listEachPairOnceAndDropTheSingleSuffix', () {
       final shown = [for (final i in explicitTwinsKept(releases)) releases[i]];
-      // "girl, get up." a day apart pairs; the 42-track LANA pair is one row (the explicit one, in the clean
-      // one's place) and the 38-track edition another.
-      expect(shown.map((a) => a.id.rawId), ['girl-e', 'pt', 'lana-e42', 'lana-e38', 'saturn', 'sos-e', 'ctrl-e']);
+      // "girl, get up." a day apart pairs; the 42-track LANA pair is one row (the explicit one, under its own
+      // 2024 beside the 38-track edition: tablet 11-30), and the years never go back up.
+      expect(shown.map((a) => a.id.rawId), ['girl-e', 'pt', 'lana-e38', 'lana-e42', 'saturn', 'sos-e', 'ctrl-e']);
+      expect(shown.map((a) => a.year), [2025, 2025, 2024, 2024, 2024, 2022, 2017]);
       expect(shown.map((a) => a.isExplicit), [true, true, true, true, false, true, true]);
       // The row's title (artist_detail_screen _ReleaseRow).
       expect(ReleaseMarks.nameWithoutKindSuffix(shown[0].name, shown[0].releaseType), 'girl, get up.');
@@ -159,7 +160,7 @@ void main() {
       final engagement = albumEngagement(plays, (_) => false);
       expect(engagement, {MediaId(MediaId.providerAppleMusic, 'girl-c'): (plays: 2, rated: false)});
       final shown = [for (final i in explicitTwinsKept(releases, engagement: engagement)) releases[i]];
-      expect(shown.map((a) => a.id.rawId).take(3), ['girl-c', 'pt', 'lana-e42']);
+      expect(shown.map((a) => a.id.rawId).take(4), ['girl-c', 'pt', 'lana-e38', 'lana-e42']);
     });
   });
 }

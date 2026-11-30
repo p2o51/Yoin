@@ -327,17 +327,27 @@ internal fun ArtistDetailViewModel.playArtist(container: AppContainer, shuffle: 
  * An artist's releases newest first, whatever order the provider lists them
  * in: Spotify sorts them, Subsonic and Apple Music pass the server's order on
  * (Navidrome lists an artist's albums oldest first, by date inside a year).
- * Only the year is known, so a list that reads oldest first (its first dated
- * release older than its last) is turned round before the sort: releases of
- * one year then come out newest first too. Any other list keeps its order
- * inside a year. A release without a year goes last.
+ * A list that reads oldest first (its first dated release older than its
+ * last) is turned round before the sort, so releases known only by their year
+ * come out newest first too. Inside a year, a release with a month (and day)
+ * sorts by them, newest first, before the ones known only by the year
+ * (owner's tablet 2026-11-30: Apple Music lists an artist's albums in no date
+ * order, and the explicit / clean twins collapse keeps each row in its place,
+ * so the list has to be in date order first). Releases that tie keep their
+ * order. A release without a year goes last.
  */
 internal fun List<Album>.newestReleasesFirst(): List<Album> {
     val years = mapNotNull { album -> album.releaseYear() }
     val listedOldestFirst = years.isNotEmpty() && years.first() < years.last()
-    return (if (listedOldestFirst) asReversed() else this)
-        .sortedByDescending { album -> album.releaseYear() ?: Int.MIN_VALUE }
+    return (if (listedOldestFirst) asReversed() else this).sortedWith(
+        compareByDescending<Album> { album -> album.releaseYear() ?: Int.MIN_VALUE }
+            .thenByDescending { album -> album.sameYearDate()?.month ?: 0 }
+            .thenByDescending { album -> album.sameYearDate()?.day ?: 0 },
+    )
 }
+
+/** The release date when it agrees with [Album.year] (a month and day only count inside that year). */
+private fun Album.sameYearDate() = releaseDate?.takeIf { it.year == releaseYear() }
 
 private fun Album.releaseYear(): Int? = year?.takeIf { it > 0 }
 

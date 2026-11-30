@@ -124,8 +124,8 @@ abstract final class ExplicitTwins {
     return a.copy.rating == wanted;
   }
 
-  /// The indices of [releases] to show, in list order, one per twin pair; the kept one takes the earlier
-  /// copy's place.
+  /// The indices of [releases] to show, in list order (ascending), one per twin pair; the kept one stays in its
+  /// own place, so a list sorted by date stays sorted.
   static List<int> collapse(List<TwinCandidate> releases, {required bool preferClean}) {
     final names = [for (final r in releases) twinName(r.copy.name)];
     final partner = List<int>.filled(releases.length, -1);
@@ -145,9 +145,11 @@ abstract final class ExplicitTwins {
       final p = partner[i];
       if (p == -1) {
         kept.add(i);
-      } else if (p > i) {
-        kept.add(prefers(releases[i], releases[p], preferClean: preferClean) ? i : p);
+        continue;
       }
+      final first = i < p ? i : p;
+      final second = i < p ? p : i;
+      if (i == (prefers(releases[first], releases[second], preferClean: preferClean) ? first : second)) kept.add(i);
     }
     return kept;
   }

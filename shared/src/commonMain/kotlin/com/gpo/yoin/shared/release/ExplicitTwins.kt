@@ -139,9 +139,11 @@ object ExplicitTwins {
     }
 
     /**
-     * The indices of [releases] to show, in list order, one per twin pair. Each copy pairs with the first later
-     * unpaired copy it is a twin of; the kept one ([prefers]) takes the earlier copy's place. A copy without a
-     * twin is kept as it is. With no twins the answer is every index.
+     * The indices of [releases] to show, in list order (ascending), one per twin pair. Each copy pairs with the
+     * first later unpaired copy it is a twin of; the kept one ([prefers]) stays in its own place, so a list sorted
+     * by date stays sorted (coordinator 2026-11-30: the explicit 42-track "SOS Deluxe: LANA", 2024-12-20, sat in
+     * the clean copy's 2025 slot and put a 2024 row above 2025's). A copy without a twin is kept as it is. With no
+     * twins the answer is every index.
      */
     fun collapse(releases: List<TwinCandidate>, preferClean: Boolean): List<Int> {
         val names = releases.map { twinName(it.copy.name) }
@@ -157,14 +159,12 @@ object ExplicitTwins {
                 }
             }
         }
-        val kept = ArrayList<Int>(releases.size)
-        for (i in releases.indices) {
+        return releases.indices.filter { i ->
             val p = partner[i]
-            when {
-                p == -1 -> kept += i
-                p > i -> kept += if (prefers(releases[i], releases[p], preferClean)) i else p
-            }
+            if (p == -1) return@filter true
+            val first = minOf(i, p)
+            val second = maxOf(i, p)
+            i == if (prefers(releases[first], releases[second], preferClean)) first else second
         }
-        return kept
     }
 }

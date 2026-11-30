@@ -76,13 +76,16 @@ class ArtistReleaseTwinsTest {
         advanceUntilIdle()
 
         val content = viewModel.uiState.value as ArtistDetailUiState.Content
-        // The explicit edition of each pair, in the newest-first order; the E stays on it. "girl, get up." is
-        // dated a day apart and listed apart; the 42-track "SOS Deluxe: LANA" pair (seven weeks apart) is one row
-        // in the clean copy's place, and the 38-track edition stays its own row.
+        // The explicit edition of each pair, newest first by date; the E stays on it. "girl, get up." is dated a
+        // day apart and listed apart; the 42-track "SOS Deluxe: LANA" pair (seven weeks apart) is one row, the
+        // explicit copy under its own 2024 beside the 38-track edition (tablet 11-30: not in the clean copy's
+        // 2025 slot).
         assertEquals(
-            listOf("girl-e", "pt-cruiser", "lana-e42", "lana-e38", "saturn", "sos-e", "shirt-e", "ctrl-e"),
+            listOf("girl-e", "pt-cruiser", "lana-e38", "lana-e42", "saturn", "sos-e", "shirt-e", "ctrl-e"),
             content.albums.map { MediaId.parse(it.id).rawId },
         )
+        // Year headers stay in order, and "Latest" (the first row) is the newest release.
+        assertEquals(listOf(2025, 2025, 2024, 2024, 2024, 2022, 2022, 2017), content.albums.map { it.year })
         assertEquals(listOf(true, true, true, true, false, true, true, true), content.albums.map { it.isExplicit })
         // The raw name stays the service's; the row drops " - Single" (ArtistReleaseRow).
         assertEquals("girl, get up. - Single", content.albums[0].name)
@@ -99,9 +102,9 @@ class ArtistReleaseTwinsTest {
         advanceUntilIdle()
 
         val content = viewModel.uiState.value as ArtistDetailUiState.Content
-        // The clean copy takes the explicit one's place (the earlier of the two).
+        // The clean copy is listed in its own place (2025-12-29), still the newest release.
         assertEquals(
-            listOf("girl-c", "pt-cruiser", "lana-e42", "lana-e38", "saturn", "sos-e", "shirt-e", "ctrl-e"),
+            listOf("girl-c", "pt-cruiser", "lana-e38", "lana-e42", "saturn", "sos-e", "shirt-e", "ctrl-e"),
             content.albums.map { MediaId.parse(it.id).rawId },
         )
         assertEquals(false, content.albums[0].isExplicit)
