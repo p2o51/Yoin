@@ -246,6 +246,7 @@ final class AppModel {
         #if DEBUG
         SongAboutDemo.launch(album: mock.album, track: mock.track)
         NoteMentionsDemo.seed()
+        NoteMentionsDemo.openIfRequested()
         #endif
         self.playbackSystem = PlaybackSystem.live()
         let sources = SourceSelection(subsonicSignedIn: false)
