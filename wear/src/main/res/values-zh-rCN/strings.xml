@@ -46,4 +46,24 @@
 
     <string name="wear_tile_continue_label">继续播放</string>
     <string name="wear_tile_open">打开</string>
+    <string name="wear_song_nothing">没有在播放</string>
+    <string name="wear_notes_empty">这首歌还没有笔记</string>
+    <plurals name="wear_notes_more">
+        <item quantity="other">手机上还有 %d 条</item>
+    </plurals>
+    <string name="wear_note_add">说一句</string>
+    <string name="wear_note_prompt">说一句</string>
+    <string name="wear_notice_note_saved">笔记已保存</string>
+
+    <string name="wear_cd_output">音量与输出</string>
+
+    <string name="wear_library_recent">最近播放</string>
+    <string name="wear_profiles_title">账号</string>
+    <string name="wear_profile_switch_title">切换到 %1$s？</string>
+    <string name="wear_profile_switch_body">手机上的播放会停止。</string>
+    <string name="wear_profile_switching">正在切换…</string>
+    <string name="wear_profile_unavailable">请在手机上设置</string>
+    <string name="wear_notice_switch_failed">无法切换账号</string>
+    <string name="wear_cd_accounts">账号，正在用 %1$s</string>
+    <string name="wear_library_label">资料库</string>
 </resources>

@@ -1,10 +1,17 @@
 package com.gpo.yoin.wear
 
+import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.player.ConnectionPhase
 import com.gpo.yoin.player.PlaybackState
+import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.wear.WearClock
+import com.gpo.yoin.shared.wear.WearNote
 import com.gpo.yoin.shared.wear.WearNowPlaying
+import com.gpo.yoin.shared.wear.WearProfile
+import com.gpo.yoin.shared.wear.WearProfiles
+import com.gpo.yoin.ui.settings.ProfileCard
 
 /** What the phone knows about the playing track beyond [PlaybackState]: its rating, heart and cover. */
 internal data class TrackExtras(
@@ -13,6 +20,8 @@ internal data class TrackExtras(
     val canFavorite: Boolean,
     val seedArgb: Int?,
     val coverKey: String?,
+    val notes: List<WearNote> = emptyList(),
+    val noteCount: Int = 0,
 )
 
 internal object WearSnapshots {
@@ -66,8 +75,39 @@ internal object WearSnapshots {
             maxVolume = volume.max,
             connecting = connecting,
             coverKey = extras?.coverKey,
+            notes = extras?.notes.orEmpty(),
+            noteCount = extras?.noteCount ?: 0,
         )
     }
+
+    /** The newest notes as plain text (light Markdown and mentions flattened), trimmed for the watch. */
+    fun notes(notes: List<SongNote>): List<WearNote> = notes
+        .sortedByDescending { it.createdAt }
+        .asSequence()
+        .map { note ->
+            WearNote(
+                text = NoteMarkup.plainText(note.content).trim().take(WearNote.MAX_CHARS),
+                positionMs = note.positionMs,
+                createdAtMs = note.createdAt,
+            )
+        }
+        .filter { it.text.isNotEmpty() }
+        .take(WearNote.MAX_SENT)
+        .toList()
+
+    /** The phone's account cards as the watch lists them. */
+    fun profiles(cards: List<ProfileCard>): WearProfiles = WearProfiles(
+        items = cards.filter { it.provider != ProviderKind.LOCAL }.map { card ->
+            WearProfile(
+                id = card.id,
+                title = card.title,
+                subtitle = card.subtitle,
+                provider = card.provider.key,
+                active = card.isActive,
+                available = card.unavailableReason == null,
+            )
+        },
+    )
 
     /**
      * Whether [next] is worth sending: anything but the running clock and the volume changed, or the

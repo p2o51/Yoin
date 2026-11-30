@@ -8,6 +8,8 @@ import com.gpo.yoin.shared.wear.WearCommand
 import com.gpo.yoin.shared.wear.WearCommandResult
 import com.gpo.yoin.shared.wear.WearEntity
 import com.gpo.yoin.shared.wear.WearError
+import com.gpo.yoin.ui.home.HomeSwitchOutcome
+import com.gpo.yoin.ui.home.switchFromHome
 import com.gpo.yoin.widget.EntityPlayback
 import com.gpo.yoin.widget.WidgetEntity
 import kotlinx.coroutines.Dispatchers
@@ -35,6 +37,7 @@ internal class WearCommandHandler(private val context: Context, private val cont
                 null
             }
             is WearCommand.Start -> start(command)
+            is WearCommand.SwitchProfile -> switchProfile(command.profileId)
             WearCommand.Refresh -> {
                 WearBridge.requestRefresh()
                 null
@@ -48,6 +51,15 @@ internal class WearCommandHandler(private val context: Context, private val cont
         if (WearSnapshots.shownTrack(state) == null) return WearError.NOTHING_PLAYING
         action()
         return null
+    }
+
+    /** Home's account-card path: ProfileManager stops playback, switches, and Home / Settings follow. */
+    private suspend fun switchProfile(profileId: String): WearError? {
+        if (container.profileManager.activeProfileId.value == profileId) return null
+        return when (container.profileManager.switchFromHome(profileId)) {
+            HomeSwitchOutcome.Landed -> null
+            HomeSwitchOutcome.Failed, HomeSwitchOutcome.TurnedAway -> WearError.SWITCH_FAILED
+        }
     }
 
     private suspend fun start(command: WearCommand.Start): WearError? {

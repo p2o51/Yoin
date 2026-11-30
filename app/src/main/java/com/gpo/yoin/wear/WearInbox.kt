@@ -9,6 +9,7 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.shared.wear.WearChange
 import com.gpo.yoin.shared.wear.WearJson
@@ -88,6 +89,28 @@ internal object WearInbox {
             } else {
                 repository.setRating(result.trackId, result.value)
             }
+            is Decision.Note -> {
+                val playing = withContext(Dispatchers.Main.immediate) {
+                    container.playbackManager.playbackState.value.let(WearSnapshots::shownTrack)
+                }?.takeIf { it.id == result.trackId }
+                // The song may have moved on: the note stays with the one it was dictated on, as the phone's
+                // note draft does, filed under the title and artist the watch sent.
+                val track = playing ?: Track(
+                    id = result.trackId,
+                    title = result.title,
+                    artist = result.artist,
+                    artistId = null,
+                    album = null,
+                    albumId = null,
+                    coverArt = null,
+                    durationSec = null,
+                    trackNumber = null,
+                    year = null,
+                    genre = null,
+                    userRating = null,
+                )
+                repository.addNote(track, result.text, result.positionMs)
+            }
             is Decision.Favorite -> withContext(Dispatchers.Main.immediate) {
                 val playing = container.playbackManager.playbackState.value.let(WearSnapshots::shownTrack)
                     ?.takeIf { it.id == result.trackId }
@@ -107,6 +130,14 @@ internal object WearInbox {
         data class Rate(val trackId: MediaId, val value: Float?) : Decision
 
         data class Favorite(val trackId: MediaId, val on: Boolean) : Decision
+
+        data class Note(
+            val trackId: MediaId,
+            val text: String,
+            val positionMs: Long?,
+            val title: String,
+            val artist: String,
+        ) : Decision
     }
 
     /**
@@ -142,6 +173,9 @@ internal object WearInbox {
             } else {
                 Decision.Skip("hearts")
             }
+            is WearChange.Note -> change.text.trim().takeIf { it.isNotEmpty() }
+                ?.let { Decision.Note(trackId, it, change.positionMs, change.title, change.artist) }
+                ?: Decision.Skip("empty note")
         }
     }
 

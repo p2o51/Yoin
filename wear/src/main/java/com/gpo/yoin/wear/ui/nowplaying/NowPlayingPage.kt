@@ -11,7 +11,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,6 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -39,7 +39,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
@@ -47,6 +46,7 @@ import androidx.wear.compose.material3.CircularProgressIndicator
 import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.IconButton
 import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.LevelIndicator
 import androidx.wear.compose.material3.LevelIndicatorDefaults
@@ -55,7 +55,6 @@ import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.Text
 import com.gpo.yoin.shared.wear.WearClock
 import com.gpo.yoin.shared.wear.WearNowPlaying
-import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.shared.wear.WearVolume
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.wear.R
@@ -63,26 +62,27 @@ import com.gpo.yoin.wear.data.NowPlayingCard
 import com.gpo.yoin.wear.data.PhoneStatus
 import com.gpo.yoin.wear.data.WearNotice
 import com.gpo.yoin.wear.ui.VolumeLevel
-import com.gpo.yoin.wear.ui.components.CoverGlow
-import com.gpo.yoin.wear.ui.components.InfoChip
-import com.gpo.yoin.wear.ui.components.ScoreEmblem
+import com.gpo.yoin.wear.ui.components.CoverBackdrop
 import com.gpo.yoin.wear.ui.components.StatusChip
 import com.gpo.yoin.wear.ui.components.outputIcon
 import kotlinx.coroutines.delay
 
-/** Callbacks of Now Playing; the crown (volume) is the host's, see [NowPlayingPage]'s `volumeShown`. */
+/** Callbacks of the playback page; the crown (volume) is the host's, see [NowPlayingPage]'s `volumeShown`. */
 class NowPlayingActions(
     val onTogglePlaying: () -> Unit = {},
     val onPrevious: () -> Unit = {},
     val onNext: () -> Unit = {},
     val onRate: () -> Unit = {},
     val onToggleFavorite: () -> Unit = {},
+    /** The output key: shows the volume (the crown turns it). */
+    val onShowVolume: () -> Unit = {},
 )
 
 /**
- * Now Playing on the watch (A′ mock 2 and 4): the output, title and artist, transport, the score emblem
- * (tap → rating mode) and the heart, the progress running round the edge. While the crown turns the volume
- * ([volumeShown]), the page steps back and the volume with its edge arc takes the middle (mock 4).
+ * The playback page (the middle of Home, where the app opens): laid out like Spotify's watch player — the
+ * cover full-bleed and dimmed, title and artist on top, previous / play-pause / next across the middle, the
+ * output (volume) and the heart under them, the progress round the edge. The score and notes are on the page
+ * above. While the crown turns the volume ([volumeShown]), the page steps back and the volume takes the middle.
  */
 @Composable
 fun NowPlayingPage(
@@ -100,47 +100,44 @@ fun NowPlayingPage(
     val pageAlpha by animateFloatAsState(
         if (volumeShown) 0.1f else 1f,
         spring(stiffness = Spring.StiffnessMediumLow),
-        label = "page"
+        label = "page",
     )
     val volumeAlpha by animateFloatAsState(
         if (volumeShown) 1f else 0f,
         spring(stiffness = Spring.StiffnessMediumLow),
-        label = "volume"
+        label = "volume",
     )
-    CoverGlow(tint = MaterialTheme.colorScheme.primaryDim, modifier = modifier) {
+    CoverBackdrop(card.cover, modifier) {
         ProgressRing(np, nowMs, Modifier.graphicsLayer { alpha = 1f - volumeAlpha })
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 14.dp, start = 22.dp, end = 22.dp)
+                .padding(top = 28.dp, start = 26.dp, end = 26.dp)
                 .graphicsLayer { alpha = pageAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) {
-                if (notice != null || !connected) {
-                    StatusChip(status, notice)
-                } else {
-                    InfoChip(
-                        icon = outputIcon(np.outputKind),
-                        text = np.outputName ?: stringResource(R.string.wear_output_phone),
-                    )
+            AnimatedContent(notice != null || !connected, label = "status") { problem ->
+                Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) {
+                    if (problem) {
+                        StatusChip(status, notice)
+                    } else {
+                        Text(
+                            text = np.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
             }
-            Spacer(Modifier.height(6.dp))
-            Text(
-                text = np.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Text(
                 text = np.artist.orEmpty(),
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = Color.White.copy(alpha = 0.78f),
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 textAlign = TextAlign.Center,
@@ -148,9 +145,9 @@ fun NowPlayingPage(
             )
             Spacer(Modifier.height(6.dp))
             Transport(np, connected, actions)
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                RatingEmblem(np, actions.onRate)
+            Spacer(Modifier.height(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutputKey(np, actions.onShowVolume)
                 if (np.canFavorite) Heart(np.favorite, actions.onToggleFavorite)
             }
         }
@@ -160,24 +157,21 @@ fun NowPlayingPage(
 
 @Composable
 private fun Transport(np: WearNowPlaying, connected: Boolean, actions: NowPlayingActions) {
-    val side = Modifier.size(44.dp)
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        FilledTonalIconButton(
-            onClick = actions.onPrevious,
-            enabled = connected,
-            modifier = side,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            Icon(YoinSymbols.SkipPreviousFilled, stringResource(R.string.wear_cd_previous), Modifier.size(22.dp))
+    // Previous / next as bare glyphs on the cover (Spotify's), the play key a light disc in the middle.
+    val bare = IconButtonDefaults.iconButtonColors(contentColor = Color.White)
+    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = actions.onPrevious, enabled = connected, modifier = Modifier.size(52.dp), colors = bare) {
+            Icon(YoinSymbols.SkipPreviousFilled, stringResource(R.string.wear_cd_previous), Modifier.size(34.dp))
         }
         FilledIconButton(
             onClick = actions.onTogglePlaying,
             enabled = connected,
-            modifier = Modifier.size(64.dp),
+            modifier = Modifier.size(68.dp),
             shapes = IconButtonDefaults.animatedShapes(),
+            colors = IconButtonDefaults.filledIconButtonColors(
+                containerColor = Color.White.copy(alpha = 0.92f),
+                contentColor = Color.Black,
+            ),
         ) {
             AnimatedContent(
                 targetState = when {
@@ -186,64 +180,53 @@ private fun Transport(np: WearNowPlaying, connected: Boolean, actions: NowPlayin
                     else -> PlayKey.Play
                 },
                 transitionSpec = {
-                    val enter = scaleIn(spring(stiffness = Spring.StiffnessMedium), initialScale = 0.6f) + fadeIn(spring())
+                    val pop = spring<Float>(stiffness = Spring.StiffnessMedium)
+                    val enter = scaleIn(pop, initialScale = 0.6f) + fadeIn(spring())
                     enter togetherWith
-                        (scaleOut(spring(stiffness = Spring.StiffnessMedium), targetScale = 0.6f) + fadeOut(spring()))
+                        (scaleOut(pop, targetScale = 0.6f) + fadeOut(spring()))
                 },
                 label = "playKey",
             ) { key ->
                 when (key) {
                     PlayKey.Connecting -> CircularProgressIndicator(
                         modifier = Modifier.size(28.dp),
-                        colors = ProgressIndicatorDefaults.colors(indicatorColor = MaterialTheme.colorScheme.onPrimary),
+                        colors = ProgressIndicatorDefaults.colors(indicatorColor = Color.Black),
                         strokeWidth = 3.dp,
                     )
                     PlayKey.Pause -> Icon(
                         YoinSymbols.PauseFilled,
                         stringResource(R.string.wear_cd_pause),
-                        Modifier.size(32.dp)
+                        Modifier.size(34.dp)
                     )
                     PlayKey.Play -> Icon(
                         YoinSymbols.PlayFilled,
                         stringResource(R.string.wear_cd_play),
-                        Modifier.size(32.dp)
+                        Modifier.size(34.dp)
                     )
                 }
             }
         }
-        FilledTonalIconButton(
-            onClick = actions.onNext,
-            enabled = connected,
-            modifier = side,
-            colors = IconButtonDefaults.filledTonalIconButtonColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-                contentColor = MaterialTheme.colorScheme.onSurface,
-            ),
-        ) {
-            Icon(YoinSymbols.SkipNextFilled, stringResource(R.string.wear_cd_next), Modifier.size(22.dp))
+        IconButton(onClick = actions.onNext, enabled = connected, modifier = Modifier.size(52.dp), colors = bare) {
+            Icon(YoinSymbols.SkipNextFilled, stringResource(R.string.wear_cd_next), Modifier.size(34.dp))
         }
     }
 }
 
 private enum class PlayKey { Connecting, Play, Pause }
 
+/** Where the phone plays (headphones, speaker, the phone): tap for the volume, the crown turns it. */
 @Composable
-private fun RatingEmblem(np: WearNowPlaying, onRate: () -> Unit) {
-    val tenths = WearRatingSteps.tenthsOf(np.rating)
-    val description = if (tenths < 0) {
-        stringResource(R.string.wear_cd_unrated)
-    } else {
-        stringResource(R.string.wear_cd_rating, WearRatingSteps.label(tenths))
+private fun OutputKey(np: WearNowPlaying, onShowVolume: () -> Unit) {
+    FilledTonalIconButton(
+        onClick = onShowVolume,
+        modifier = Modifier.size(40.dp),
+        colors = IconButtonDefaults.filledTonalIconButtonColors(
+            containerColor = Color.White.copy(alpha = 0.16f),
+            contentColor = Color.White,
+        ),
+    ) {
+        Icon(outputIcon(np.outputKind), stringResource(R.string.wear_cd_output), Modifier.size(20.dp))
     }
-    ScoreEmblem(
-        tenths = tenths,
-        size = 46.dp,
-        fontSize = 15.sp,
-        modifier = Modifier
-            .graphicsLayer { alpha = if (np.canRate) 1f else 0.38f }
-            .clickable(enabled = np.canRate, onClick = onRate)
-            .semantics { contentDescription = description },
-    )
 }
 
 @Composable
@@ -251,18 +234,14 @@ private fun Heart(favorite: Boolean, onToggle: () -> Unit) {
     val scale by animateFloatAsState(
         if (favorite) 1f else 0.92f,
         spring(dampingRatio = 0.45f, stiffness = Spring.StiffnessMedium),
-        label = "heart"
+        label = "heart",
     )
     FilledTonalIconButton(
         onClick = onToggle,
-        modifier = Modifier.size(44.dp),
+        modifier = Modifier.size(40.dp),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = if (favorite) {
-                MaterialTheme.colorScheme.tertiary
-            } else {
-                MaterialTheme.colorScheme.onSecondaryContainer
-            },
+            containerColor = if (favorite) MaterialTheme.colorScheme.tertiary else Color.White.copy(alpha = 0.16f),
+            contentColor = if (favorite) MaterialTheme.colorScheme.onTertiary else Color.White,
         ),
     ) {
         Icon(
@@ -271,7 +250,7 @@ private fun Heart(favorite: Boolean, onToggle: () -> Unit) {
                 if (favorite) R.string.wear_cd_remove_favorite else R.string.wear_cd_add_favorite
             ),
             modifier = Modifier
-                .size(22.dp)
+                .size(20.dp)
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale

@@ -16,10 +16,13 @@ import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearEntity
 import com.gpo.yoin.shared.wear.WearJson
+import com.gpo.yoin.shared.wear.WearLibrary
 import com.gpo.yoin.shared.wear.WearMemories
 import com.gpo.yoin.shared.wear.WearMemory
 import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearPaths
+import com.gpo.yoin.shared.wear.WearProfiles
+import com.gpo.yoin.ui.settings.profileCardsFlow
 import com.gpo.yoin.ui.theme.CoverSeedExtractor
 import com.gpo.yoin.widget.WidgetArt
 import com.gpo.yoin.widget.WidgetData
@@ -33,6 +36,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -110,6 +115,7 @@ internal object WearBridge {
         lastNowPlaying = null
         launch { publishNowPlaying(context, container, dataClient, audio) }
         launch { publishGlance(context, container, dataClient) }
+        launch { publishProfiles(container, dataClient) }
     }
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -169,13 +175,16 @@ internal object WearBridge {
             repository.observeFavoriteState(track),
             repository.capabilities,
             art,
-        ) { rating, favorite, capabilities, coverArt ->
+            repository.observeNotes(track.id),
+        ) { rating, favorite, capabilities, coverArt, notes ->
             TrackExtras(
                 rating = rating?.rating,
                 favorite = favorite.isStarred,
                 canFavorite = Capability.FAVORITES in capabilities,
                 seedArgb = coverArt?.seedArgb,
                 coverKey = coverArt?.key,
+                notes = WearSnapshots.notes(notes),
+                noteCount = notes.size,
             )
         }.distinctUntilChanged()
     }
@@ -208,31 +217,53 @@ internal object WearBridge {
         )
             .debounce(GLANCE_DEBOUNCE_MS)
             .collectLatest {
-                publishContinue(context, dataClient)
+                publishLibrary(context, dataClient)
                 publishMemories(context, dataClient)
             }
     }
 
-    private suspend fun publishContinue(context: Context, dataClient: DataClient) {
-        val item = WidgetData.playItems(context, limit = 4).firstOrNull { it.entity != WidgetEntity.ARTIST }
-        if (item == null) {
-            put(dataClient, WearPaths.CONTINUE, json = "", cover = null)
-            return
+    /** The phone's accounts for the watch's switcher: the same cards Home's account switcher shows. */
+    private suspend fun publishProfiles(container: AppContainer, dataClient: DataClient) {
+        profileCardsFlow(container)
+            .map { cards -> WearSnapshots.profiles(cards) }
+            .distinctUntilChanged()
+            .collectLatest { profiles ->
+                put(dataClient, WearPaths.PROFILES, WearJson.encodeToString(WearProfiles.serializer(), profiles), null)
+            }
+    }
+
+    private suspend fun publishLibrary(context: Context, dataClient: DataClient) {
+        val items = WidgetData.playItems(context, limit = LIBRARY_COUNT + 2)
+            .filter { it.entity != WidgetEntity.ARTIST }
+            .take(LIBRARY_COUNT)
+        // The first (Continue playing) gets the big cover; the list rows need only a small one.
+        val bitmaps = items.mapIndexed { index, item -> item to if (index == 0) GLANCE_COVER_PX else LIBRARY_COVER_PX }
+            .let { pairs ->
+                coroutineScope {
+                    pairs.map { (item, px) ->
+                        async { withTimeoutOrNull(COVER_TIMEOUT_MS) { WidgetArt.load(context, item.coverUrl, px) } }
+                    }.awaitAll()
+                }
+            }
+        val library = WearLibrary(
+            recents = items.mapIndexed { index, item ->
+                WearContinue(
+                    entity = if (item.entity == WidgetEntity.PLAYLIST) WearEntity.PLAYLIST else WearEntity.ALBUM,
+                    id = item.id.toString(),
+                    title = item.title,
+                    subtitle = item.subtitle.takeIf { it.isNotBlank() },
+                    seedArgb = runCatching { CoverSeedExtractor.extractSeedArgb(bitmaps[index]) }.getOrNull(),
+                )
+            },
+            publishedAtMs = System.currentTimeMillis(),
+        )
+        val request = PutDataMapRequest.create(WearPaths.LIBRARY).apply {
+            dataMap.putString(WearPaths.KEY_JSON, WearJson.encodeToString(WearLibrary.serializer(), library))
+            bitmaps.forEachIndexed { index, bitmap ->
+                bitmap?.toJpeg()?.let { dataMap.putAsset(WearPaths.coverKey(index), Asset.createFromBytes(it)) }
+            }
         }
-        val bitmap = withTimeoutOrNull(COVER_TIMEOUT_MS) { WidgetArt.load(context, item.coverUrl, GLANCE_COVER_PX) }
-        val payload = WearContinue(
-            entity = if (item.entity == WidgetEntity.PLAYLIST) WearEntity.PLAYLIST else WearEntity.ALBUM,
-            id = item.id.toString(),
-            title = item.title,
-            subtitle = item.subtitle.takeIf { it.isNotBlank() },
-            seedArgb = runCatching { CoverSeedExtractor.extractSeedArgb(bitmap) }.getOrNull(),
-        )
-        put(
-            dataClient,
-            WearPaths.CONTINUE,
-            WearJson.encodeToString(WearContinue.serializer(), payload),
-            bitmap?.toJpeg()
-        )
+        putRequest(dataClient, request)
     }
 
     private suspend fun publishMemories(context: Context, dataClient: DataClient) {
@@ -256,7 +287,7 @@ internal object WearBridge {
         val request = PutDataMapRequest.create(WearPaths.MEMORIES).apply {
             dataMap.putString(WearPaths.KEY_JSON, WearJson.encodeToString(WearMemories.serializer(), memories))
             bitmaps.forEachIndexed { index, bitmap ->
-                bitmap?.toJpeg()?.let { dataMap.putAsset(WearPaths.memoryCoverKey(index), Asset.createFromBytes(it)) }
+                bitmap?.toJpeg()?.let { dataMap.putAsset(WearPaths.coverKey(index), Asset.createFromBytes(it)) }
             }
         }
         putRequest(dataClient, request)
@@ -324,5 +355,7 @@ internal object WearBridge {
     private const val GLANCE_COVER_PX = 256
     private const val MEMORY_COVER_PX = 192
     private const val MEMORY_COUNT = 6
+    private const val LIBRARY_COUNT = 8
+    private const val LIBRARY_COVER_PX = 96
     private const val JPEG_QUALITY = 82
 }

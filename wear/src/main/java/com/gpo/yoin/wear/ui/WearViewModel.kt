@@ -4,11 +4,14 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.shared.wear.WearChange
+import com.gpo.yoin.shared.wear.WearClock
 import com.gpo.yoin.shared.wear.WearCommand
 import com.gpo.yoin.shared.wear.WearCommandResult
+import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearEntity
 import com.gpo.yoin.shared.wear.WearError
 import com.gpo.yoin.shared.wear.WearMemory
+import com.gpo.yoin.shared.wear.WearProfile
 import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.wear.data.ContinueCard
 import com.gpo.yoin.wear.data.MemoryCard
@@ -48,6 +51,7 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
     private val status = MutableStateFlow(PhoneStatus.CHECKING)
     private val overlay = MutableStateFlow(Overlay())
     private val starting = MutableStateFlow(false)
+    private val switchingTo = MutableStateFlow<String?>(null)
     private val notice = MutableStateFlow<WearNotice?>(null)
     private var noticeJob: Job? = null
 
@@ -60,8 +64,9 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
 
     private data class Published(
         val nowPlaying: NowPlayingCard? = null,
-        val continueCard: ContinueCard? = null,
+        val library: List<ContinueCard> = emptyList(),
         val memories: List<MemoryCard> = emptyList(),
+        val profiles: List<WearProfile> = emptyList(),
     )
 
     /** This watch's changes not yet in a published copy, per track. */
@@ -74,12 +79,19 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
 
     private data class Pending<T>(val value: T)
 
-    val state: StateFlow<WearUiState> = combine(published, status, overlay, starting, notice) { p, s, o, start, n ->
+    val state: StateFlow<WearUiState> = combine(
+        combine(published, status, overlay) { p, s, o -> Triple(p, s, o) },
+        starting,
+        notice,
+        switchingTo,
+    ) { (p, s, o), start, n, switching ->
         WearUiState(
             status = s,
             nowPlaying = p.nowPlaying?.let { card -> applyOverlay(card, o) },
-            continueCard = p.continueCard,
+            library = p.library,
             memories = p.memories,
+            profiles = p.profiles,
+            switchingTo = switching,
             starting = start,
             notice = n,
         )
@@ -100,7 +112,8 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
                             _volume.value = VolumeLevel(np.volume, np.maxVolume)
                         }
                     }
-                    is PhoneItem.Continue -> published.update { it.copy(continueCard = item.card) }
+                    is PhoneItem.Library -> published.update { it.copy(library = item.cards) }
+                    is PhoneItem.Profiles -> published.update { it.copy(profiles = item.items) }
                     is PhoneItem.Memories -> published.update { it.copy(memories = item.cards) }
                 }
             }
@@ -202,6 +215,47 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         start(WearCommand.Start(item.entity, item.id, item.title, item.subtitle))
     }
 
+    fun startLibraryItem(item: WearContinue) {
+        start(WearCommand.Start(item.entity, item.id, item.title, item.subtitle))
+    }
+
+    /**
+     * Switches Yoin on the phone to [profileId] (the user confirmed: it stops what plays). True when the phone
+     * says the account is in use.
+     */
+    fun switchProfile(profileId: String, onDone: (Boolean) -> Unit = {}) {
+        if (switchingTo.value != null) return
+        switchingTo.value = profileId
+        viewModelScope.launch {
+            try {
+                onDone(handle(link.send(WearCommand.SwitchProfile(profileId))))
+            } finally {
+                switchingTo.value = null
+            }
+        }
+    }
+
+    /** Where the playing song is now, to anchor a note at the moment dictation starts. */
+    fun notePosition(): Long? = state.value.nowPlaying?.state?.let {
+        WearClock.positionAt(
+            it,
+            System.currentTimeMillis()
+        )
+    }
+
+    /** A note dictated on the song page, filed for the phone like a rating (kept until it lands). */
+    fun addNote(text: String, positionMs: Long?) {
+        val np = state.value.nowPlaying?.state ?: return
+        val profileId = np.profileId ?: return
+        val trackId = np.trackId ?: return
+        val clean = text.trim().takeIf { it.isNotEmpty() } ?: return
+        if (!np.canRate) return
+        viewModelScope.launch {
+            val change = WearChange.Note(clean, positionMs, np.title, np.artist.orEmpty())
+            showNotice(if (link.write(profileId, trackId, change)) WearNotice.NOTE_SAVED else WearNotice.FAILED)
+        }
+    }
+
     fun startMemory(memory: WearMemory) {
         start(WearCommand.Start(WearEntity.ALBUM, memory.albumId, memory.albumName, memory.artistName))
     }
@@ -237,6 +291,7 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
                 WearError.NOTHING_PLAYING -> WearNotice.NOTHING_PLAYING
                 WearError.OPEN_PHONE -> WearNotice.OPEN_PHONE
                 WearError.NO_ACCOUNT -> WearNotice.NO_ACCOUNT
+                WearError.SWITCH_FAILED -> WearNotice.SWITCH_FAILED
                 WearError.UNSUPPORTED, null -> WearNotice.FAILED
             },
         )

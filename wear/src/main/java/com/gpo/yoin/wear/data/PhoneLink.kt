@@ -18,11 +18,13 @@ import com.google.android.gms.wearable.Wearable
 import com.gpo.yoin.shared.wear.WearChange
 import com.gpo.yoin.shared.wear.WearCommand
 import com.gpo.yoin.shared.wear.WearCommandResult
-import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearJson
+import com.gpo.yoin.shared.wear.WearLibrary
 import com.gpo.yoin.shared.wear.WearMemories
 import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearPaths
+import com.gpo.yoin.shared.wear.WearProfile
+import com.gpo.yoin.shared.wear.WearProfiles
 import com.gpo.yoin.shared.wear.WearWrite
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -41,7 +43,9 @@ import kotlinx.coroutines.withTimeout
 sealed interface PhoneItem {
     data class NowPlaying(val state: WearNowPlaying?, val cover: ImageBitmap?) : PhoneItem
 
-    data class Continue(val card: ContinueCard?) : PhoneItem
+    data class Library(val cards: List<ContinueCard>) : PhoneItem
+
+    data class Profiles(val items: List<WearProfile>) : PhoneItem
 
     data class Memories(val cards: List<MemoryCard>) : PhoneItem
 }
@@ -68,7 +72,7 @@ class PhoneLink(context: Context) {
             batches.trySend(events.map { it.freeze() })
         }
         dataClient.addListener(listener, Uri.parse("wear://*/yoin/"), DataClient.FILTER_PREFIX).await()
-        for (path in listOf(WearPaths.NOW_PLAYING, WearPaths.CONTINUE, WearPaths.MEMORIES)) {
+        for (path in listOf(WearPaths.NOW_PLAYING, WearPaths.LIBRARY, WearPaths.MEMORIES, WearPaths.PROFILES)) {
             val buffer = dataClient.getDataItems(Uri.parse("wear://*$path")).await()
             val items = try {
                 buffer.map { it.freeze() }
@@ -97,7 +101,8 @@ class PhoneLink(context: Context) {
 
     private fun empty(path: String): PhoneItem? = when (path) {
         WearPaths.NOW_PLAYING -> PhoneItem.NowPlaying(null, null)
-        WearPaths.CONTINUE -> PhoneItem.Continue(null)
+        WearPaths.LIBRARY -> PhoneItem.Library(emptyList())
+        WearPaths.PROFILES -> PhoneItem.Profiles(emptyList())
         WearPaths.MEMORIES -> PhoneItem.Memories(emptyList())
         else -> null
     }
@@ -113,13 +118,23 @@ class PhoneLink(context: Context) {
                         ?.let { WearJson.decodeFromString(WearNowPlaying.serializer(), it) }
                     PhoneItem.NowPlaying(state, map.image(WearPaths.KEY_COVER))
                 }
-                WearPaths.CONTINUE -> PhoneItem.Continue(
-                    json.takeIf { it.isNotBlank() }?.let {
-                        ContinueCard(
-                            WearJson.decodeFromString(WearContinue.serializer(), it),
-                            map.image(WearPaths.KEY_COVER)
-                        )
-                    },
+                WearPaths.LIBRARY -> {
+                    val library = json.takeIf { it.isNotBlank() }
+                        ?.let { WearJson.decodeFromString(WearLibrary.serializer(), it) }
+                        ?: WearLibrary()
+                    PhoneItem.Library(
+                        library.recents.mapIndexed { index, item ->
+                            ContinueCard(
+                                item,
+                                map.image(WearPaths.coverKey(index))
+                            )
+                        },
+                    )
+                }
+                WearPaths.PROFILES -> PhoneItem.Profiles(
+                    json.takeIf { it.isNotBlank() }
+                        ?.let { WearJson.decodeFromString(WearProfiles.serializer(), it).items }
+                        .orEmpty(),
                 )
                 WearPaths.MEMORIES -> {
                     val memories = json.takeIf { it.isNotBlank() }
@@ -127,7 +142,7 @@ class PhoneLink(context: Context) {
                         ?: WearMemories()
                     PhoneItem.Memories(
                         memories.items.mapIndexed { index, memory ->
-                            MemoryCard(memory, map.image(WearPaths.memoryCoverKey(index)))
+                            MemoryCard(memory, map.image(WearPaths.coverKey(index)))
                         },
                     )
                 }

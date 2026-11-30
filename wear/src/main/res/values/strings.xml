@@ -57,4 +57,28 @@
     <!-- Tile -->
     <string name="wear_tile_continue_label">Continue playing</string>
     <string name="wear_tile_open">Open</string>
+    <!-- Song page (top): the song's notes and its rating -->
+    <string name="wear_song_nothing">Nothing playing</string>
+    <string name="wear_notes_empty">No notes on this song yet</string>
+    <plurals name="wear_notes_more">
+        <item quantity="one">%d more on your phone</item>
+        <item quantity="other">%d more on your phone</item>
+    </plurals>
+    <string name="wear_note_add">Note</string>
+    <string name="wear_note_prompt">Say a note</string>
+    <string name="wear_notice_note_saved">Note saved</string>
+
+    <!-- Playback page -->
+    <string name="wear_cd_output">Volume and output</string>
+
+    <!-- Library page (bottom) and the account switcher -->
+    <string name="wear_library_recent">Recently played</string>
+    <string name="wear_profiles_title">Accounts</string>
+    <string name="wear_profile_switch_title">Switch to %1$s?</string>
+    <string name="wear_profile_switch_body">Playback on your phone stops.</string>
+    <string name="wear_profile_switching">Switching…</string>
+    <string name="wear_profile_unavailable">Set up on your phone</string>
+    <string name="wear_notice_switch_failed">Couldn\'t switch account</string>
+    <string name="wear_cd_accounts">Accounts, %1$s in use</string>
+    <string name="wear_library_label">Library</string>
 </resources>

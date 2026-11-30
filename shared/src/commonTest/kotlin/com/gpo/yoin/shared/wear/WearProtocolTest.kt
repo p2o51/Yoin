@@ -16,6 +16,7 @@ class WearProtocolTest {
             WearCommand.Previous,
             WearCommand.AdjustVolume(steps = -3),
             WearCommand.Start(WearEntity.ALBUM, "subsonic:al-1", "Titanic Rising", "Weyes Blood"),
+            WearCommand.SwitchProfile("p2"),
             WearCommand.Refresh,
         )
         commands.forEach { command ->
@@ -32,6 +33,17 @@ class WearProtocolTest {
             WearJson.encodeToString(WearWrite.serializer(), write)
         )
         assertEquals(WearChange.Rating(null), back.change)
+    }
+
+    @Test
+    fun should_roundTripANote_when_dictatedOnTheWatch() {
+        val write =
+            WearWrite("w2", "p1", "subsonic:1", WearChange.Note("像雾", 61_000, "Satellites", "The Meridians"), 9L)
+        val back = WearJson.decodeFromString(
+            WearWrite.serializer(),
+            WearJson.encodeToString(WearWrite.serializer(), write)
+        )
+        assertEquals(write, back)
     }
 
     @Test

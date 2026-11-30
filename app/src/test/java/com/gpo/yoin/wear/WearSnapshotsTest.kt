@@ -1,10 +1,13 @@
 package com.gpo.yoin.wear
 
+import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.player.ConnectionPhase
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.shared.wear.WearOutputKind
+import com.gpo.yoin.ui.settings.ProfileCard
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -108,5 +111,53 @@ class WearSnapshotsTest {
         val paused = snapshot(state.copy(isPlaying = false, playWhenReady = false), positionMs = 15_000, nowMs = 5_000)
         assertTrue(WearSnapshots.shouldPublish(first, paused))
         assertTrue(WearSnapshots.shouldPublish(null, first))
+    }
+
+    @Test
+    fun should_sendTheNewestNotesAsPlainText_when_theSongHasNotes() {
+        fun note(id: String, content: String, at: Long, position: Long? = null) = SongNote(
+            id = id,
+            profileId = "p1",
+            trackId = "tr-1",
+            content = content,
+            createdAt = at,
+            updatedAt = at,
+            title = "Satellites",
+            artist = "The Meridians",
+            positionMs = position,
+        )
+        val notes = WearSnapshots.notes(
+            listOf(
+                note("a", "old", 1),
+                note("b", "**bold** line", 5, position = 61_000),
+                note("c", "   ", 9),
+                note("d", "middle", 3),
+                note("e", "older", 2),
+            ),
+        )
+        assertEquals(listOf("bold line", "middle", "older"), notes.map { it.text })
+        assertEquals(61_000L, notes.first().positionMs)
+    }
+
+    @Test
+    fun should_listTheAccounts_withoutLocal_when_publishingProfiles() {
+        val cards = listOf(
+            ProfileCard(
+                "p1",
+                "Home server",
+                "music.example.net",
+                ProviderKind.SUBSONIC,
+                isActive = true,
+                title = "gpo"
+            ),
+            ProfileCard("p2", "Chen", null, ProviderKind.SPOTIFY, isActive = false, unavailableReason = "No Client ID"),
+            ProfileCard("p3", "Files", null, ProviderKind.LOCAL, isActive = false),
+        )
+        val profiles = WearSnapshots.profiles(cards).items
+        assertEquals(listOf("p1", "p2"), profiles.map { it.id })
+        assertEquals("gpo", profiles[0].title)
+        assertEquals("subsonic", profiles[0].provider)
+        assertTrue(profiles[0].active)
+        assertFalse(profiles[1].available)
     }
 }

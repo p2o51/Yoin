@@ -20,8 +20,8 @@ import androidx.wear.tiles.TileService
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import com.google.common.util.concurrent.ListenableFuture
-import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearJson
+import com.gpo.yoin.shared.wear.WearLibrary
 import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearPaths
 import com.gpo.yoin.wear.R
@@ -87,9 +87,9 @@ class ContinueTileService : TileService() {
             ?.let { runCatching { WearJson.decodeFromString(WearNowPlaying.serializer(), it) }.getOrNull() }
             ?.takeIf { it.trackId != null }
         if (nowPlaying != null) return nowPlaying.title
-        return json(WearPaths.CONTINUE)
-            ?.let { runCatching { WearJson.decodeFromString(WearContinue.serializer(), it) }.getOrNull() }
-            ?.title
+        return json(WearPaths.LIBRARY)
+            ?.let { runCatching { WearJson.decodeFromString(WearLibrary.serializer(), it) }.getOrNull() }
+            ?.recents?.firstOrNull()?.title
     }
 
     private companion object {

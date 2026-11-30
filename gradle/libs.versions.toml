@@ -85,6 +85,8 @@ robolectric = "4.17"
 # that links it to the phone app (docs/wear.md).
 wearCompose = "1.7.2"
 wearToolingPreview = "1.0.0"
+# The watch's dictation (a quick note on the song page): RemoteInputIntentHelper.
+wearInput = "1.2.0"
 wearTiles = "1.6.2"
 wearProtolayout = "1.4.2"
 playServicesWearable = "20.0.1"
@@ -192,6 +194,7 @@ wear-compose-material3 = { group = "androidx.wear.compose", name = "compose-mate
 wear-compose-foundation = { group = "androidx.wear.compose", name = "compose-foundation", version.ref = "wearCompose" }
 wear-compose-navigation = { group = "androidx.wear.compose", name = "compose-navigation", version.ref = "wearCompose" }
 wear-compose-ui-tooling = { group = "androidx.wear.compose", name = "compose-ui-tooling", version.ref = "wearCompose" }
+wear-input = { group = "androidx.wear", name = "wear-input", version.ref = "wearInput" }
 wear-tooling-preview = { group = "androidx.wear", name = "wear-tooling-preview", version.ref = "wearToolingPreview" }
 wear-tiles = { group = "androidx.wear.tiles", name = "tiles", version.ref = "wearTiles" }
 wear-protolayout = { group = "androidx.wear.protolayout", name = "protolayout", version.ref = "wearProtolayout" }

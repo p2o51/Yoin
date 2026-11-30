@@ -9,17 +9,18 @@ import kotlinx.serialization.json.Json
  * see docs/wear.md. Both ends are the same package and signing key, so these paths are private to Yoin.
  *
  * - The phone **publishes** state as data items (they persist on the watch, so the watch shows the last copy
- *   while the phone is away): [NOW_PLAYING], [CONTINUE], [MEMORIES]. Each holds one JSON string under
- *   [KEY_JSON] and its covers as assets ([KEY_COVER], [memoryCoverKey]).
+ *   while the phone is away): [NOW_PLAYING], [LIBRARY], [MEMORIES], [PROFILES]. Each holds one JSON string
+ *   under [KEY_JSON] and its covers as assets ([KEY_COVER], [coverKey]).
  * - The watch **asks** with a message request on [COMMAND] ([WearCommand] in, [WearCommandResult] back):
  *   transport and volume, which only make sense now — a missed one fails at once instead of firing later.
- * - The watch **writes** ratings and hearts as data items under [INBOX_PREFIX] ([WearWrite]): they must not
+ * - The watch **writes** ratings, hearts and notes as data items under [INBOX_PREFIX] ([WearWrite]): they must not
  *   get lost while the phone is away. The phone applies each once and deletes it (the delete is the receipt).
  */
 object WearPaths {
     const val NOW_PLAYING = "/yoin/now-playing"
-    const val CONTINUE = "/yoin/continue"
+    const val LIBRARY = "/yoin/library"
     const val MEMORIES = "/yoin/memories"
+    const val PROFILES = "/yoin/profiles"
     const val COMMAND = "/yoin/command"
     const val INBOX_PREFIX = "/yoin/inbox/"
 
@@ -30,7 +31,8 @@ object WearPaths {
     const val KEY_JSON = "json"
     const val KEY_COVER = "cover"
 
-    fun memoryCoverKey(index: Int): String = "cover_$index"
+    /** The cover of a list's [index]th item ([LIBRARY], [MEMORIES]). */
+    fun coverKey(index: Int): String = "cover_$index"
 
     fun inboxPath(writeId: String): String = INBOX_PREFIX + writeId
 }
@@ -83,9 +85,29 @@ data class WearNowPlaying(
     val connecting: Boolean = false,
     /** Changes whenever the cover asset does, so the watch decodes it only then. */
     val coverKey: String? = null,
+    /** The song's notes, newest first (at most [WearNote.MAX_SENT]); [noteCount] counts them all. */
+    val notes: List<WearNote> = emptyList(),
+    val noteCount: Int = 0,
 )
 
-/** What "Continue playing" resumes: the newest album or playlist played in Yoin (the Play widget's first). */
+/** A note on the playing song, as plain text (the phone's light Markdown and mentions flattened). */
+@Serializable
+data class WearNote(
+    val text: String,
+    /** Where in the song it was written; null for notes not anchored to a moment. */
+    val positionMs: Long? = null,
+    val createdAtMs: Long = 0L,
+) {
+    companion object {
+        const val MAX_SENT = 3
+        const val MAX_CHARS = 280
+    }
+}
+
+/**
+ * An album or playlist the watch can start on the phone: Continue playing (the newest one played in Yoin, the
+ * Play widget's first) and the Library page's recents.
+ */
 @Serializable
 data class WearContinue(
     /** [WearEntity.ALBUM] or [WearEntity.PLAYLIST]; an artist has no queue to resume. */
@@ -98,6 +120,28 @@ data class WearContinue(
 
 @Serializable
 enum class WearEntity { ALBUM, PLAYLIST }
+
+/** The Library page's recently played albums and playlists, newest first; the first is Continue playing. */
+@Serializable
+data class WearLibrary(val recents: List<WearContinue> = emptyList(), val publishedAtMs: Long = 0L)
+
+/** The phone's Yoin accounts, as its account switcher lists them. */
+@Serializable
+data class WearProfiles(val items: List<WearProfile> = emptyList())
+
+@Serializable
+data class WearProfile(
+    val id: String,
+    /** The name the phone's account card leads with (a Subsonic username, else the account's name). */
+    val title: String,
+    /** Where it lives (a Subsonic server's host), when the service has a "where". */
+    val subtitle: String? = null,
+    /** `subsonic` / `spotify` / `applemusic` ([com.gpo.yoin] MediaId providers). */
+    val provider: String,
+    val active: Boolean = false,
+    /** False when the phone can't switch to it as it stands (e.g. Spotify without a Client ID). */
+    val available: Boolean = true,
+)
 
 /** Album memories as the Memory widget lists them, most recently heard first. */
 @Serializable
@@ -145,6 +189,14 @@ sealed interface WearCommand {
     data class Start(val entity: WearEntity, val id: String, val title: String = "", val subtitle: String? = null) :
         WearCommand
 
+    /**
+     * Switch Yoin on the phone to another account — the phone's own account-card path, which stops what plays
+     * (the watch confirms first).
+     */
+    @Serializable
+    @SerialName("profile")
+    data class SwitchProfile(val profileId: String) : WearCommand
+
     /** Publish everything again (the watch app opened; its copy may be old). */
     @Serializable
     @SerialName("refresh")
@@ -171,11 +223,14 @@ enum class WearError {
     /** The phone has no account signed in, or a different one than the watch's copy is about. */
     NO_ACCOUNT,
 
+    /** The phone couldn't switch to that account (it didn't answer, or another switch was under way). */
+    SWITCH_FAILED,
+
     /** The watch sent something this phone build doesn't understand. */
     UNSUPPORTED,
 }
 
-/** A rating or heart written on the watch, kept as a data item under [WearPaths.INBOX_PREFIX] until applied. */
+/** A rating, heart or note written on the watch, kept as a data item under [WearPaths.INBOX_PREFIX] until applied. */
 @Serializable
 data class WearWrite(
     /** Unique per write: the data item's path and the phone's de-duplication key. */
@@ -198,4 +253,13 @@ sealed interface WearChange {
     @Serializable
     @SerialName("favorite")
     data class Favorite(val on: Boolean) : WearChange
+
+    /**
+     * A note dictated on the watch, anchored where the song was when the user started speaking (like the
+     * phone's note draft). [title] / [artist] file it when the song is no longer the one playing.
+     */
+    @Serializable
+    @SerialName("note")
+    data class Note(val text: String, val positionMs: Long? = null, val title: String = "", val artist: String = "") :
+        WearChange
 }

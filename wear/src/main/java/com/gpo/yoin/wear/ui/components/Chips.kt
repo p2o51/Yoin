@@ -72,6 +72,8 @@ fun noticeText(notice: WearNotice): String = stringResource(
         WearNotice.OPEN_PHONE -> R.string.wear_notice_open_phone
         WearNotice.NOTHING_PLAYING -> R.string.wear_notice_nothing_playing
         WearNotice.NO_ACCOUNT -> R.string.wear_notice_no_account
+        WearNotice.SWITCH_FAILED -> R.string.wear_notice_switch_failed
+        WearNotice.NOTE_SAVED -> R.string.wear_notice_note_saved
         WearNotice.FAILED -> R.string.wear_notice_failed
     },
 )
@@ -90,7 +92,11 @@ fun statusText(status: PhoneStatus): String? = when (status) {
 fun StatusChip(status: PhoneStatus, notice: WearNotice?, modifier: Modifier = Modifier, maxLines: Int = 1) {
     val text = notice?.let { noticeText(it) } ?: statusText(status) ?: return
     val offline = notice == null && status != PhoneStatus.CHECKING
-    val icon = if (offline) YoinSymbols.CloudOffline else YoinSymbols.Smartphone
+    val icon = when {
+        notice == WearNotice.NOTE_SAVED -> YoinSymbols.Check
+        offline -> YoinSymbols.CloudOffline
+        else -> YoinSymbols.Smartphone
+    }
     InfoChip(
         icon = icon,
         text = text,

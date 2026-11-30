@@ -16,6 +16,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
 import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.ScreenScaffold
@@ -24,8 +25,10 @@ import androidx.wear.compose.material3.TimeText
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearEntity
 import com.gpo.yoin.shared.wear.WearMemory
+import com.gpo.yoin.shared.wear.WearNote
 import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearOutputKind
+import com.gpo.yoin.shared.wear.WearProfile
 import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.wear.data.ContinueCard
 import com.gpo.yoin.wear.data.MemoryCard
@@ -35,9 +38,9 @@ import com.gpo.yoin.wear.data.WearNotice
 import com.gpo.yoin.wear.data.WearUiState
 import com.gpo.yoin.wear.ui.VolumeLevel
 import com.gpo.yoin.wear.ui.home.HomeActions
+import com.gpo.yoin.wear.ui.home.HomePages
 import com.gpo.yoin.wear.ui.home.HomeScreen
-import com.gpo.yoin.wear.ui.nowplaying.NowPlayingActions
-import com.gpo.yoin.wear.ui.nowplaying.NowPlayingPage
+import com.gpo.yoin.wear.ui.library.ProfilesScreen
 import com.gpo.yoin.wear.ui.rating.RatingScreen
 import com.gpo.yoin.wear.ui.theme.ScaledToLargeRound
 import com.gpo.yoin.wear.ui.theme.YoinWearTheme
@@ -64,113 +67,119 @@ class WearScreenshotTest {
     @get:Rule
     val compose = createComposeRule()
 
-    @Test fun home_continue_zh() = shot("1-home-continue", zh = true) { HomeContinue() }
+    @Test fun song_zh() = shot("0-song-note-rating", zh = true) { Home(playingState(), HomePages.SONG) }
 
-    @Test fun home_continue_en() = shot("1-home-continue", zh = false) { HomeContinue() }
+    @Test fun song_en() = shot("0-song-note-rating", zh = false) { Home(playingState(), HomePages.SONG) }
 
-    @Test fun now_playing_zh() = shot("2-now-playing", zh = true) { NowPlaying() }
-
-    @Test fun now_playing_en() = shot("2-now-playing", zh = false) { NowPlaying() }
-
-    @Test fun rating_zh() = shot("3-rating", zh = true) { Rating(86) }
-
-    @Test fun rating_en() = shot("3-rating", zh = false) { Rating(86) }
-
-    @Test fun rating_unrated_zh() = shot("3b-rating-unrated", zh = true) { Rating(WearRatingSteps.UNRATED) }
-
-    @Test fun volume_zh() = shot("4-volume", zh = true) { NowPlaying(volumeShown = true) }
-
-    @Test fun volume_en() = shot("4-volume", zh = false) { NowPlaying(volumeShown = true) }
-
-    @Test fun memory_zh() = shot("9-memory", zh = true) { HomeMemory() }
-
-    @Test fun memory_en() = shot("9-memory", zh = false) { HomeMemory() }
-
-    @Test fun now_playing_disconnected_zh() = shot("5-now-playing-disconnected", zh = true) {
-        NowPlaying(status = PhoneStatus.DISCONNECTED)
+    @Test fun song_no_notes_zh() = shot("0b-song-no-notes-unrated", zh = true) {
+        Home(playingState(np = playing.copy(notes = emptyList(), noteCount = 0, rating = null)), HomePages.SONG)
     }
 
-    @Test fun now_playing_apple_music_zh() = shot("6-now-playing-unrated-no-heart", zh = true) {
-        NowPlaying(np = applePlaying, cover = covers.north)
+    @Test fun player_zh() = shot("1-player", zh = true) { Home(playingState(), HomePages.PLAYER) }
+
+    @Test fun player_en() = shot("1-player", zh = false) { Home(playingState(), HomePages.PLAYER) }
+
+    @Test fun player_volume_zh() = shot("1b-player-volume", zh = true) {
+        Home(playingState(), HomePages.PLAYER, volumeShown = true)
     }
 
-    @Test fun home_open_phone_notice_zh() = shot("7-home-continue-open-phone", zh = true) {
-        HomeContinue(notice = WearNotice.OPEN_PHONE)
+    @Test fun player_disconnected_zh() = shot("1c-player-disconnected", zh = true) {
+        Home(playingState(status = PhoneStatus.DISCONNECTED), HomePages.PLAYER)
     }
 
-    @Test fun home_empty_zh() = shot("8-home-empty-no-phone-app", zh = true) {
-        Home(WearUiState(status = PhoneStatus.NO_PHONE_APP))
+    @Test fun player_apple_music_zh() = shot("1d-player-paused-no-heart", zh = true) {
+        Home(playingState(np = applePlaying, cover = covers.north), HomePages.PLAYER)
+    }
+
+    @Test fun continue_zh() = shot("1e-continue-playing", zh = true) { Home(idleState(), HomePages.PLAYER) }
+
+    @Test fun continue_en() = shot("1e-continue-playing", zh = false) { Home(idleState(), HomePages.PLAYER) }
+
+    @Test fun continue_open_phone_zh() = shot("1f-continue-open-phone", zh = true) {
+        Home(idleState(notice = WearNotice.OPEN_PHONE), HomePages.PLAYER)
+    }
+
+    @Test fun library_zh() = shot("2-library", zh = true) { Home(playingState(), HomePages.LIBRARY) }
+
+    @Test fun library_en() = shot("2-library", zh = false) { Home(playingState(), HomePages.LIBRARY) }
+
+    @Test fun library_memories_zh() = shot("2b-library-memories", zh = true) {
+        Home(playingState(), HomePages.LIBRARY, libraryAnchor = 7)
+    }
+
+    @Test fun profiles_zh() = shot("3-accounts", zh = true) { Profiles() }
+
+    @Test fun profiles_en() = shot("3-accounts", zh = false) { Profiles() }
+
+    @Test fun profiles_confirm_zh() = shot("3b-accounts-confirm-switch", zh = true) { Profiles(confirm = profiles[1]) }
+
+    @Test fun rating_zh() = shot("4-rating", zh = true) { Rating(86) }
+
+    @Test fun rating_en() = shot("4-rating", zh = false) { Rating(86) }
+
+    @Test fun rating_unrated_zh() = shot("4b-rating-unrated", zh = true) { Rating(WearRatingSteps.UNRATED) }
+
+    @Test fun home_empty_zh() = shot("5-empty-no-phone-app", zh = true) {
+        Home(WearUiState(status = PhoneStatus.NO_PHONE_APP), HomePages.PLAYER)
     }
 
     @Test
     @Config(qualifiers = "w192dp-h192dp-round-watch-xhdpi")
-    fun now_playing_small_zh() = shot("2s-now-playing-small-192dp", zh = true) { NowPlaying() }
+    fun player_small_zh() = shot("1s-player-small-192dp", zh = true) { Home(playingState(), HomePages.PLAYER) }
 
     @Test
     @Config(qualifiers = "w192dp-h192dp-round-watch-xhdpi")
-    fun home_continue_small_zh() = shot("1s-home-continue-small-192dp", zh = true) { HomeContinue() }
+    fun library_small_zh() = shot("2s-library-small-192dp", zh = true) { Home(playingState(), HomePages.LIBRARY) }
 
     // ── Scenes ────────────────────────────────────────────────────────
 
     @Composable
-    private fun Home(state: WearUiState, initialPage: Int = 0) {
+    private fun Home(state: WearUiState, page: Int, volumeShown: Boolean = false, libraryAnchor: Int = 0) {
         AppScaffold(timeText = { TimeText(timeSource = FixedTime) }) {
             HomeScreen(
                 state = state,
                 volume = VolumeLevel(9, 15),
                 actions = HomeActions(),
-                pagerState = rememberPagerState(initialPage = initialPage) { 1 + state.memories.size },
+                pagerState = rememberPagerState(initialPage = page) { HomePages.COUNT },
+                libraryState = rememberTransformingLazyColumnState(initialAnchorItemIndex = libraryAnchor),
                 crownEnabled = false,
+                volumeShownInitially = volumeShown,
                 nowMs = { NOW },
             )
         }
     }
 
-    @Composable
-    private fun HomeContinue(notice: WearNotice? = null) = Home(
-        WearUiState(
-            status = PhoneStatus.CONNECTED,
-            continueCard = ContinueCard(
-                WearContinue(
-                    WearEntity.ALBUM,
-                    "subsonic:al-north",
-                    "Northern Field Recordings",
-                    "Ada Vale",
-                    SEED_NORTH
-                ),
-                covers.north,
-            ),
-            memories = memories,
-            notice = notice,
-        ),
-    )
-
-    @Composable
-    private fun HomeMemory() = Home(
-        WearUiState(status = PhoneStatus.CONNECTED, memories = memories),
-        initialPage = 1,
-    )
-
-    @Composable
-    private fun NowPlaying(
+    private fun playingState(
         np: WearNowPlaying = playing,
         cover: ImageBitmap? = covers.glass,
         status: PhoneStatus = PhoneStatus.CONNECTED,
-        volumeShown: Boolean = false,
-    ) {
+    ) = WearUiState(
+        status = status,
+        nowPlaying = NowPlayingCard(np, cover),
+        library = library,
+        memories = memories,
+        profiles = profiles,
+    )
+
+    private fun idleState(notice: WearNotice? = null) = WearUiState(
+        status = PhoneStatus.CONNECTED,
+        library = library,
+        memories = memories,
+        profiles = profiles,
+        notice = notice,
+    )
+
+    @Composable
+    private fun Profiles(confirm: WearProfile? = null) {
         AppScaffold(timeText = { TimeText(timeSource = FixedTime) }) {
-            ScreenScaffold(timeText = {}) {
-                YoinWearTheme(np.seedArgb) {
-                    NowPlayingPage(
-                        card = NowPlayingCard(np, cover),
-                        status = status,
-                        notice = null,
-                        volume = VolumeLevel(9, 15),
-                        volumeShown = volumeShown,
-                        actions = NowPlayingActions(),
-                        nowMs = { NOW },
-                    )
-                }
+            YoinWearTheme(SEED_GLASS) {
+                ProfilesScreen(
+                    profiles = profiles,
+                    switchingTo = null,
+                    connected = true,
+                    onSwitch = {},
+                    confirmInitially = confirm,
+                )
             }
         }
     }
@@ -242,6 +251,11 @@ class WearScreenshotTest {
         outputName = "Pixel Buds Pro",
         volume = 9,
         maxVolume = 15,
+        notes = listOf(
+            WearNote("副歌进来那一下，像夜里突然看见卫星划过。", positionMs = 61_000, createdAtMs = NOW - DAY),
+            WearNote("bass line", positionMs = 12_000, createdAtMs = NOW - 3 * DAY),
+        ),
+        noteCount = 3,
     )
 
     /** Apple Music: the heart isn't Yoin's to set there; the song isn't rated yet. */
@@ -272,6 +286,36 @@ class WearScreenshotTest {
     }
 
     private val covers by lazy { DemoCovers() }
+
+    private val library by lazy {
+        listOf(
+            ContinueCard(
+                WearContinue(
+                    WearEntity.ALBUM,
+                    "subsonic:al-north",
+                    "Northern Field Recordings",
+                    "Ada Vale",
+                    SEED_NORTH
+                ),
+                covers.north,
+            ),
+            ContinueCard(
+                WearContinue(WearEntity.ALBUM, "subsonic:al-glass", "Glass Orchard", "The Meridians", SEED_GLASS),
+                covers.glass
+            ),
+            ContinueCard(
+                WearContinue(WearEntity.PLAYLIST, "subsonic:pl-rain", "雨天通勤", "demo", SEED_NORTH),
+                covers.yehang
+            ),
+            ContinueCard(WearContinue(WearEntity.ALBUM, "subsonic:al-paper", "纸飞机", "林间", SEED_PAPER), covers.paper),
+        )
+    }
+
+    private val profiles = listOf(
+        WearProfile("p1", "gpo", "music.example.net", "subsonic", active = true),
+        WearProfile("p2", "Chen", null, "spotify"),
+        WearProfile("p3", "Apple Music", null, "applemusic"),
+    )
 
     private class DemoCovers {
         /** Glass Orchard: the 6×6 dots and tiles. */

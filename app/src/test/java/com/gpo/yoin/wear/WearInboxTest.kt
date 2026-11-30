@@ -64,4 +64,23 @@ class WearInboxTest {
             ) is WearInbox.Decision.Skip,
         )
     }
+
+    @Test
+    fun should_fileTheNote_withItsMoment_when_dictatedOnTheWatch() = runTest {
+        val decision =
+            decide(
+                write(WearChange.Note("  像雾  ", positionMs = 61_000, title = "Satellites", artist = "The Meridians"))
+            )
+        assertEquals(
+            WearInbox.Decision.Note(
+                MediaId(MediaId.PROVIDER_SPOTIFY, "abc"),
+                "像雾",
+                61_000,
+                "Satellites",
+                "The Meridians"
+            ),
+            decision,
+        )
+        assertTrue(decide(write(WearChange.Note("   "))) is WearInbox.Decision.Skip)
+    }
 }

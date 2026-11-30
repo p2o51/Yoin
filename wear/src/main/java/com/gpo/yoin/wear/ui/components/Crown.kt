@@ -56,8 +56,22 @@ class CrownSteps(private val unitPx: Float) {
  */
 @Composable
 fun Modifier.crownSteps(focusRequester: FocusRequester, onSteps: (Int) -> Unit): Modifier {
-    val context = LocalContext.current
     val view = LocalView.current
+    return crownInput(focusRequester) { _, steps ->
+        if (steps != 0) {
+            view.stepTick()
+            onSteps(steps)
+        }
+    }
+}
+
+/**
+ * The crown for a screen that uses it in more than one way (Home: volume on the player, the list's scroll on
+ * the Library page): every turn as raw pixels and as whole [CrownSteps]. Focus as [crownSteps].
+ */
+@Composable
+fun Modifier.crownInput(focusRequester: FocusRequester, onTurn: (pixels: Float, steps: Int) -> Unit): Modifier {
+    val context = LocalContext.current
     val crown = remember(context) { CrownSteps(ViewConfiguration.get(context).scaledVerticalScrollFactor) }
     val lifecycle = LocalLifecycleOwner.current
     LaunchedEffect(focusRequester, lifecycle) {
@@ -65,11 +79,7 @@ fun Modifier.crownSteps(focusRequester: FocusRequester, onSteps: (Int) -> Unit):
     }
     return this
         .onRotaryScrollEvent { event ->
-            val steps = crown.steps(event.verticalScrollPixels)
-            if (steps != 0) {
-                view.stepTick()
-                onSteps(steps)
-            }
+            onTurn(event.verticalScrollPixels, crown.steps(event.verticalScrollPixels))
             true
         }
         .focusRequester(focusRequester)

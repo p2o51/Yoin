@@ -19,6 +19,6 @@ class WearDataListenerService : WearableListenerService() {
     }
 
     private companion object {
-        val TILE_PATHS = setOf(WearPaths.NOW_PLAYING, WearPaths.CONTINUE)
+        val TILE_PATHS = setOf(WearPaths.NOW_PLAYING, WearPaths.LIBRARY)
     }
 }
