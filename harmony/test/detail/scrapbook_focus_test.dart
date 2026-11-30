@@ -32,4 +32,14 @@ void main() {
     expect(r.takeFor([song], now: t0.add(ScrapbookFocusRequest.freshFor + const Duration(seconds: 1))), isNull);
     expect(r.takeFor([song], now: t0), isNull, reason: 'a stale request is dropped on the way');
   });
+
+  test('should_peekWithoutTaking_when_pageOpensForTheRequest', () {
+    final r = requests()..request(song, now: t0);
+    expect(r.waitsFor([MediaId.subsonic('al1'), song], now: t0.add(const Duration(seconds: 1))), isTrue);
+    expect(r.waitsFor([MediaId.subsonic('other')], now: t0), isFalse);
+    expect(r.waitsFor([song], now: t0.add(ScrapbookFocusRequest.freshFor + const Duration(seconds: 1))), isFalse);
+    // Only looked: the page still takes it.
+    expect(r.takeFor([song], now: t0)?.songId, song);
+    expect(r.waitsFor([song], now: t0), isFalse);
+  });
 }

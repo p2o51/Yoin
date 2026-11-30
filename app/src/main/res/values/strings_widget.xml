@@ -1,11 +1,11 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <!-- Home-screen widgets (Play / Memory). Labels only — no instructions (docs/handoff/ui-copy-audit-2026-10-08.md). -->
-    <string name="widget_play_label">Play</string>
-    <string name="widget_play_description">Recent listening</string>
+    <string name="widget_play_label">Continue playing</string>
+    <string name="widget_play_description">Play on from where you stopped; pause and skip while it plays</string>
     <string name="widget_play_empty">Nothing played yet</string>
-    <string name="widget_memory_label">Memory</string>
-    <string name="widget_memory_description">Your album memories</string>
+    <string name="widget_memory_label">Memories</string>
+    <string name="widget_memory_description">One of your album Memories a day; shuffle for another</string>
     <string name="widget_memory_empty">No memories yet</string>
     <string name="widget_last_heard_today">Today</string>
     <plurals name="widget_last_heard_days">

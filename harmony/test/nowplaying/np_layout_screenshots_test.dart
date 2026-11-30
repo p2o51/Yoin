@@ -23,6 +23,7 @@ import 'package:yoin/nowplaying/now_playing_screen.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/playback/playhead.dart';
 import 'package:yoin/theme/theme.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 
@@ -115,6 +116,7 @@ typedef _Window = ({Size size, EdgeInsets padding, Rect? hinge});
 const _windows = <String, _Window>{
   'phone-393x852': (size: Size(393, 852), padding: EdgeInsets.only(top: 36, bottom: 24), hinge: null),
   'phone-360x640': (size: Size(360, 640), padding: EdgeInsets.only(top: 24, bottom: 16), hinge: null),
+  'phone-475x751': (size: Size(475, 751), padding: EdgeInsets.only(top: 24, bottom: 16), hinge: null),
   'land-851x393': (size: Size(851, 393), padding: EdgeInsets.only(left: 36, bottom: 16), hinge: null),
   'land-568x320': (size: Size(568, 320), padding: EdgeInsets.only(left: 24, bottom: 12), hinge: null),
   'tabletop-400x880': (size: Size(400, 880), padding: EdgeInsets.only(top: 24), hinge: Rect.fromLTWH(0, 436, 400, 8)),
@@ -204,6 +206,10 @@ void main() {
     await settle();
     // Twenty seconds into the song, so the lyrics have a current line with lines above it.
     playback.emit(playback.state.copyWith(positionMs: 21000));
+    // The lyric index reads the playhead (the engine's sample), not the state.
+    ProviderScope.containerOf(tester.element(find.byType(NowPlayingScreen)))
+        .read(playheadProvider.notifier)
+        .update(Playhead(positionMs: 21000, sampledAtMs: DateTime.now().millisecondsSinceEpoch, durationMs: 269000));
     await settle(10);
     if (expanded) {
       controller.expandStage();

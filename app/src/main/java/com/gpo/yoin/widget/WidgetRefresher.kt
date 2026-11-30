@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.util.Log
 import androidx.glance.appwidget.GlanceAppWidgetManager
-import androidx.glance.appwidget.updateAll
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import com.gpo.yoin.AppContainer
@@ -47,6 +46,7 @@ internal object WidgetRefresher {
     @OptIn(FlowPreview::class)
     fun start(context: Context, container: AppContainer) {
         val app = context.applicationContext
+        WidgetThemeFollower.register(app)
         // One refresher per process, on the newest container.
         job?.cancel()
         job = scope.launch {
@@ -61,15 +61,19 @@ internal object WidgetRefresher {
                 container.musicConfigurationRevision.map { Unit },
             )
                 .debounce(REFRESH_DEBOUNCE_MS)
-                .collect { refreshPlaced(app) }
+                .collect {
+                    refreshPlaced(app)
+                    WidgetPreviews.publish(app)
+                }
         }
     }
 
     suspend fun refreshPlaced(context: Context) {
         val manager = GlanceAppWidgetManager(context)
         runCatching {
-            if (manager.getGlanceIds(PlayWidget::class.java).isNotEmpty()) PlayWidget().updateAll(context)
-            if (manager.getGlanceIds(MemoryWidget::class.java).isNotEmpty()) MemoryWidget().updateAll(context)
+            // reloadAll, not updateAll: a session still running reads its data again (WidgetReload).
+            if (manager.getGlanceIds(PlayWidget::class.java).isNotEmpty()) PlayWidget().reloadAll(context)
+            if (manager.getGlanceIds(MemoryWidget::class.java).isNotEmpty()) MemoryWidget().reloadAll(context)
         }
     }
 
