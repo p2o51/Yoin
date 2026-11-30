@@ -179,6 +179,14 @@ struct NowPlayingView: View, Equatable {
 
     /// The engine's song; nil = the mock snapshot (screenshots) as before.
     private var engineTrack: PlayableTrack? { demo == nil ? model.player.currentTrack : nil }
+    /// The playing song, its album and the albums that one is linked to (album links), in the account in use's
+    /// provider; nil when there is nothing to read (no song, no album, another provider's song).
+    private var linkedSongsKey: String? {
+        guard let t = engineTrack, let albumId = t.albumId, model.store.isReal, model.store.provider == t.provider
+        else { return nil }
+        let ids = AlbumLinkStore.shared.linkedTo(provider: t.provider, albumId: albumId)
+        return "\(NowPlayingData.key(t))|\(albumId)|\(ids.joined(separator: ","))"
+    }
     /// What the page shows: the engine's song (or the screenshots' mock); the demo phone's made-up one.
     private var playback: PlaybackSnapshot { demo?.snapshot ?? model.playback }
     private var data: NowPlayingData { .shared }
@@ -689,6 +697,17 @@ struct NowPlayingView: View, Equatable {
         .onChange(of: engineTrack?.id, initial: true) { _, _ in
             guard demo == nil else { return }
             model.sing.onTrackChanged(engineTrack)
+        }
+        // Album links: the playing song's score falls back to the same song's on a linked copy (Android
+        // LinkedSongRatings, owner 2026-11-30); which songs those are is read again when its links change.
+        .task(id: linkedSongsKey) {
+            guard let t = engineTrack, let albumId = t.albumId else { return }
+            let store = model.store
+            let ids = AlbumLinkStore.shared.linkedTo(provider: t.provider, albumId: albumId)
+            await data.resolveLinkedSongs(t, linkedAlbumIds: ids) { id in
+                if store.album(id)?.tracks.isEmpty ?? true { await store.loadAlbum(id) }
+                return store.album(id)?.tracks
+            }
         }
         .onChange(of: about.askState) { _, s in
             // Android: back to idle (answered, or put away) empties the draft.
