@@ -58,6 +58,13 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
   /// "View in Scrapbook": the song page 2 brings into view; cleared once it has.
   final _scrapbookFocus = ValueNotifier<ScrapbookFocus?>(null);
 
+  /// Opened to show a memory (Library search's memory hits, a note's mention, View / Manage in
+  /// Scrapbook): a fresh request for this album or one of its songs waits as the album first shows, and
+  /// the page opens on the scrapbook itself. Sliding there from page 1 carried the hero, its butterfly and
+  /// the cover across the screen as the page arrived (Android 721f131, owner 2026-11-30:
+  /// 「能不能直接到目的地」). Decided once; a request for a page already open still slides.
+  bool? _opensOnScrapbook;
+
   MediaId get albumId => widget.albumId;
 
   @override
@@ -212,6 +219,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     // In the detail column the page's sides are not screen edges: the blocks hug the cover whole
     // instead of bleeding off the sides (albumBarGeometry pageEdgesAreScreenEdges).
     final inColumn = DetailPane.isInColumn(context);
+    // Only looks: the page's ScrapbookFocusTaker still takes it, its openPage(1) then a no-op.
+    _opensOnScrapbook ??=
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        ref.read(scrapbookFocusRequestProvider.notifier).waitsFor([albumId, for (final t in tracks) t.id]);
     return ReshapeContent(
       coverUrl: coverUrl,
       fallbackIcon: YoinSymbols.album,
@@ -272,8 +283,24 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         ),
       ),
       // Page 2: the scrapbook of what the listener left on this album.
-      secondPage: (context, page) =>
+      opensOnSecondPage: _opensOnScrapbook!,
+      secondPage: (context, page) => Stack(
+        fit: StackFit.expand,
+        children: [
           AlbumScrapbookPage(album: state.album, coverUrl: coverUrl, page: page, focus: _scrapbookFocus),
+          // A page that opened on the scrapbook never builds page 1 (its takers): this one takes it.
+          Positioned(
+            left: 0,
+            top: 0,
+            child: Builder(
+              builder: (takerContext) => ScrapbookFocusTaker(
+                songIds: [albumId, for (final t in tracks) t.id],
+                onTake: (focus) => _viewInScrapbook(takerContext, focus),
+              ),
+            ),
+          ),
+        ],
+      ),
       heroBelow: (links) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
