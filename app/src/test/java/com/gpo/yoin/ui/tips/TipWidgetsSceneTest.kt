@@ -42,20 +42,20 @@ class TipWidgetsSceneTest {
         show()
 
         rule.onNodeWithText("Yoin").assertExists()
-        rule.onNodeWithText("Recent listening").assertDoesNotExist()
-        rule.onNodeWithText("Your album memories").assertDoesNotExist()
+        rule.onNodeWithText("Play on from where you stopped; pause and skip while it plays").assertDoesNotExist()
+        rule.onNodeWithText("One of your album Memories a day; shuffle for another").assertDoesNotExist()
     }
 
     @Test
-    fun should_listPlayAndMemory_when_theHomeScreenIsHeld() {
+    fun should_listContinuePlayingAndMemories_when_theHomeScreenIsHeld() {
         show()
 
         holdHomeScreen()
 
-        rule.onNodeWithText("Play").assertExists()
-        rule.onNodeWithText("Recent listening").assertExists()
-        rule.onNodeWithText("Memory").assertExists()
-        rule.onNodeWithText("Your album memories").assertExists()
+        rule.onNodeWithText("Continue playing").assertExists()
+        rule.onNodeWithText("Play on from where you stopped; pause and skip while it plays").assertExists()
+        rule.onNodeWithText("Memories").assertExists()
+        rule.onNodeWithText("One of your album Memories a day; shuffle for another").assertExists()
     }
 
     @Test
@@ -63,11 +63,11 @@ class TipWidgetsSceneTest {
         show()
         holdHomeScreen()
 
-        rule.onNodeWithText("Memory").performClick()
+        rule.onNodeWithText("Memories").performClick()
         rule.waitForIdle()
 
-        rule.onNodeWithText("Recent listening").assertDoesNotExist()
-        rule.onNodeWithText("Your album memories").assertDoesNotExist()
+        rule.onNodeWithText("Play on from where you stopped; pause and skip while it plays").assertDoesNotExist()
+        rule.onNodeWithText("One of your album Memories a day; shuffle for another").assertDoesNotExist()
     }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp")
@@ -77,7 +77,7 @@ class TipWidgetsSceneTest {
 
         holdHomeScreen()
 
-        rule.onNodeWithText("播放").assertExists()
+        rule.onNodeWithText("继续播放").assertExists()
         rule.onNodeWithText("Memories").assertExists()
     }
 }

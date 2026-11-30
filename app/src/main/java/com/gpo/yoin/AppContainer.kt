@@ -681,7 +681,10 @@ class AppContainer(private val context: Context) {
             dlnaManager = dlnaManager,
             spotifyClientIdProvider = { spotifyClientIdFlow.value },
             scrobbleReporter = scrobbleReporter,
-        )
+        ).also { playback ->
+            // The Continue playing widget follows the player (it never builds one by itself).
+            com.gpo.yoin.widget.WidgetNowPlaying.attach(context, playback) { repository.currentProfileId() }
+        }
     }
 
     /** Shared Gemini Nano client serialized via its internal mutex across all on-device features. */

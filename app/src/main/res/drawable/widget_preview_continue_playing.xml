@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Continue playing's picker image before Android 12 (previewImage): the 1×4's Bun backing, cover and pill. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android" android:width="300dp" android:height="76dp">
+    <item android:top="17dp" android:bottom="29dp" android:right="10dp" android:drawable="@drawable/widget_preview_lobe" />
+    <item android:top="46dp" android:right="10dp" android:drawable="@drawable/widget_preview_lobe" />
+    <item android:top="32dp" android:bottom="14dp" android:left="15dp" android:right="25dp" android:drawable="@drawable/widget_preview_band" />
+    <item android:width="64dp" android:height="64dp" android:left="16dp" android:gravity="top|start"
+        android:drawable="@drawable/widget_preview_cover" />
+    <item android:width="58dp" android:height="31dp" android:gravity="bottom|end" android:drawable="@drawable/widget_preview_pill" />
+</layer-list>

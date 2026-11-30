@@ -1,10 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="widget_play_label">播放</string>
-    <string name="widget_play_description">最近收听</string>
+    <string name="widget_play_label">继续播放</string>
+    <string name="widget_play_description">从上次停下的地方继续播放；正在播放时可以暂停、切歌</string>
     <string name="widget_play_empty">暂无播放记录</string>
     <string name="widget_memory_label">Memories</string>
-    <string name="widget_memory_description">你的专辑 Memories</string>
+    <string name="widget_memory_description">每天一张你的专辑 Memories，也可以换一张</string>
     <string name="widget_memory_empty">暂无 Memories</string>
     <string name="widget_last_heard_today">今天</string>
     <plurals name="widget_last_heard_days">
