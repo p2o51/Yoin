@@ -2246,8 +2246,16 @@ private fun CompactPlayingContent(
                                 // the text needs 32), focus included.
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
-                                    // Centred in the slot, not in the run-on below it.
-                                    .offset { IntOffset(0, -focusLyricOverflowPx / 2) }
+                                    // Centred in the slot, not in the run-on below it. At rest,
+                                    // centred between the cover's bottom edge and the transport's
+                                    // top (owner 2026-11-30): the slot starts a cover gap below the
+                                    // cover and ends right on the PLAY row, so it rises by half that
+                                    // gap. The gap's own spring carries it into Expanded, and focus
+                                    // keeps its slot centring.
+                                    .offset {
+                                        val rest = coverSpacerHeight.toPx() * (1f - immersiveProgress) / 2f
+                                        IntOffset(0, -focusLyricOverflowPx / 2 - rest.roundToInt())
+                                    }
                                     .fillMaxWidth()
                                     .heightIn(max = OneLineLyricRowHeight)
                                     .padding(horizontal = horizontalPadding)
@@ -4244,6 +4252,9 @@ private fun CompactTextTabs(
 /** Test tag of each Lyrics / About / Note text tab. */
 internal const val TextTabTag = "np_text_tab"
 
+/** The resting one-line lyric row (its text is centred in it). */
+internal const val OneLineLyricTag = "np_one_line_lyric"
+
 @Composable
 private fun CompactDetailPage(
     page: NowPlayingDetailPage,
@@ -4483,6 +4494,7 @@ internal fun OneLineLyricRow(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .testTag(OneLineLyricTag)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .pointerPressPreview(interaction)
             .noRippleClickable(interactionSource = interaction) {

@@ -125,6 +125,34 @@ class NowPlayingSingleColumnTest {
         }
     }
 
+    // ── The one-line lyric sits midway between the cover and the transport ──
+    // (owner 2026-11-30, the tablet at 1080×1920 / 480dpi = 360×640: 「歌词要在封面和播放键之间居中」)
+
+    @Config(qualifiers = "w360dp-h640dp")
+    @Test
+    fun should_centreTheOneLineLyric_when_a360x640PhoneRests() = assertOneLineCentred(360, 640)
+
+    @Config(qualifiers = "w475dp-h751dp")
+    @Test
+    fun should_centreTheOneLineLyric_when_a475x751PhoneRests() = assertOneLineCentred(475, 751)
+
+    @Config(qualifiers = "w411dp-h731dp")
+    @Test
+    fun should_centreTheOneLineLyric_when_a411x731PhoneRests() = assertOneLineCentred(411, 731)
+
+    private fun assertOneLineCentred(width: Int, height: Int) {
+        setPlayer(width, height, NowPlayingStageMode.Compact)
+        val cover = rule.onNodeWithTag(StageCoverTag, useUnmergedTree = true).getBoundsInRoot()
+        val line = rule.onNodeWithTag(OneLineLyricTag, useUnmergedTree = true).getBoundsInRoot()
+        val play = rule.onNodeWithTag(TransportPlayTag, useUnmergedTree = true).getBoundsInRoot()
+        // The row centres its text: compare the row's centre with the middle of the gap.
+        val centre = (line.top + line.bottom) / 2
+        val above = centre - cover.bottom
+        val below = play.top - centre
+        assertTrue("$width×$height: above $above, below $below", (above - below).value in -1.5f..1.5f)
+        assertTrue("$width×$height: no air above ($above)", above > 0.dp)
+    }
+
     // ── The collapsed About scrolls ───────────────────────────────────────
 
     @Config(qualifiers = "w393dp-h852dp")

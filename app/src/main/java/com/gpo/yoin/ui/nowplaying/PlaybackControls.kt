@@ -52,6 +52,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
@@ -305,6 +306,7 @@ internal fun PlaybackControls(
                         },
                         modifier = Modifier
                             .fillMaxHeight()
+                            .testTag(TransportPlayTag)
                             .onGloballyPositioned {
                                 val bounds = it.boundsInRoot()
                                 playCenter = bounds.center
@@ -1179,3 +1181,6 @@ private fun PlaybackControlsRepeatOnePreview() {
 private const val KeyPrevious = 0
 private const val KeyPlay = 1
 private const val KeyNext = 2
+
+/** The PLAY / PAUSE key (tests measure the one-line lyric against its top). */
+internal const val TransportPlayTag = "np_transport_play"

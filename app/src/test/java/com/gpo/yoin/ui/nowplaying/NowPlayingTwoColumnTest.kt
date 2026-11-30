@@ -192,6 +192,20 @@ class NowPlayingTwoColumnTest {
         assertTrue(rule.onAllNodesWithText("Glass Orchard").fetchSemanticsNodes().isNotEmpty())
     }
 
+    // The narrow side panel's resting one-line lyric: midway between the cover and the PLAY row (owner 2026-11-30).
+    @Config(qualifiers = "w360dp-h640dp")
+    @Test
+    fun should_centreTheOneLineLyric_when_theNarrowPanelRests() {
+        setPlayer(360, 640, NowPlayingPresentation.Panel, toggle = true, top = 24.dp, bottom = 24.dp)
+        val cover = rule.onNodeWithTag(StageCoverTag, useUnmergedTree = true).getBoundsInRoot()
+        val line = rule.onNodeWithTag(OneLineLyricTag, useUnmergedTree = true).getBoundsInRoot()
+        val play = rule.onNodeWithTag(TransportPlayTag, useUnmergedTree = true).getBoundsInRoot()
+        val centre = (line.top + line.bottom) / 2
+        val above = centre - cover.bottom
+        val below = play.top - centre
+        assertTrue("above $above, below $below", (above - below).value in -1.5f..1.5f)
+    }
+
     @Config(qualifiers = "w360dp-h640dp")
     @Test
     fun should_keepThePlayingFromLabel_when_theOneLineBarHasNoToggle() {
