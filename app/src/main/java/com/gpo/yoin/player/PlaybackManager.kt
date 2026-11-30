@@ -27,6 +27,7 @@ import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.player.dlna.DlnaDevice
 import com.gpo.yoin.player.dlna.DlnaManager
+import com.gpo.yoin.player.scrobble.PendingScrobble
 import com.gpo.yoin.player.scrobble.ScrobbleReporter
 import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
 import com.gpo.yoin.perf.YoinPerf
@@ -1388,6 +1389,14 @@ class PlaybackManager(
         scope.launch {
             _events.emit(PlaybackEvent.SpotifyActionRequired(failure = failure, message = message))
         }
+    }
+
+    /**
+     * A Subsonic play Yoin on the watch streamed and counted itself (docs/wear.md): the phone is the one that
+     * tells the server, through the same offline queue as its own plays, so a play counts once.
+     */
+    fun reportPlayedElsewhere(profileId: String, songId: String, startedAtMs: Long) {
+        scrobbleReporter?.submitPlayedElsewhere(PendingScrobble(profileId, songId, startedAtMs))
     }
 
     private fun publishPlaybackState(state: PlaybackState) {

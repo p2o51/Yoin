@@ -75,6 +75,7 @@ internal object WearSnapshots {
             maxVolume = volume.max,
             connecting = connecting,
             coverKey = extras?.coverKey,
+            albumId = track.albumId?.toString(),
             notes = extras?.notes.orEmpty(),
             noteCount = extras?.noteCount ?: 0,
         )
@@ -95,9 +96,13 @@ internal object WearSnapshots {
         .take(WearNote.MAX_SENT)
         .toList()
 
-    /** The phone's account cards as the watch lists them. */
-    fun profiles(cards: List<ProfileCard>): WearProfiles = WearProfiles(
+    /**
+     * The phone's account cards as the watch lists them. [loginStamps] holds the [WearLoginRules.stamp] of
+     * every Subsonic account whose credentials the phone can read: those the watch may stream itself (P2).
+     */
+    fun profiles(cards: List<ProfileCard>, loginStamps: Map<String, String> = emptyMap()): WearProfiles = WearProfiles(
         items = cards.filter { it.provider != ProviderKind.LOCAL }.map { card ->
+            val stamp = loginStamps[card.id]?.takeIf { card.provider == ProviderKind.SUBSONIC }
             WearProfile(
                 id = card.id,
                 title = card.title,
@@ -105,6 +110,8 @@ internal object WearSnapshots {
                 provider = card.provider.key,
                 active = card.isActive,
                 available = card.unavailableReason == null,
+                watchPlayable = stamp != null,
+                loginStamp = stamp,
             )
         },
     )

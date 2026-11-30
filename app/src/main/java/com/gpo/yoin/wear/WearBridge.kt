@@ -12,10 +12,13 @@ import com.google.android.gms.wearable.Wearable
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.profile.ProfileCredentials
+import com.gpo.yoin.data.profile.ProviderKind
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearEntity
 import com.gpo.yoin.shared.wear.WearJson
+import com.gpo.yoin.shared.wear.WearLoginRules
 import com.gpo.yoin.shared.wear.WearLibrary
 import com.gpo.yoin.shared.wear.WearMemories
 import com.gpo.yoin.shared.wear.WearMemory
@@ -225,7 +228,15 @@ internal object WearBridge {
     /** The phone's accounts for the watch's switcher: the same cards Home's account switcher shows. */
     private suspend fun publishProfiles(container: AppContainer, dataClient: DataClient) {
         profileCardsFlow(container)
-            .map { cards -> WearSnapshots.profiles(cards) }
+            .map { cards ->
+                // P2: the Subsonic accounts the watch may stream itself, by which sign-in (revocation: an account
+                // gone or signed in elsewhere changes this list, and the watch forgets its grant).
+                val stamps = cards.filter { it.provider == ProviderKind.SUBSONIC }.mapNotNull { card ->
+                    val credentials = container.profileManager.credentialsFor(card.id) as? ProfileCredentials.Subsonic
+                    credentials?.let { card.id to WearLoginRules.stamp(it.serverUrl, it.username) }
+                }.toMap()
+                WearSnapshots.profiles(cards, stamps)
+            }
             .distinctUntilChanged()
             .collectLatest { profiles ->
                 put(dataClient, WearPaths.PROFILES, WearJson.encodeToString(WearProfiles.serializer(), profiles), null)

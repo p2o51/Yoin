@@ -31,6 +31,13 @@ interface PlayHistoryDao {
     @Insert
     suspend fun insert(entry: PlayHistory)
 
+    /** Rows for this song at exactly [playedAt]: a play delivered twice (the watch's inbox) is filed once. */
+    @Query(
+        "SELECT COUNT(*) FROM play_history " +
+            "WHERE songId = :songId AND provider = :provider AND profileId = :profileId AND playedAt = :playedAt",
+    )
+    suspend fun countAt(songId: String, provider: String, profileId: String, playedAt: Long): Int
+
     /** Each album's last play for this profile (Library's Recents); albumless plays are left out. */
     @Query(
         "SELECT albumId, MAX(playedAt) AS lastPlayedAt FROM play_history " +
