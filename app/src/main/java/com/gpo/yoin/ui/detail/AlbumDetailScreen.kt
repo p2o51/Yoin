@@ -691,7 +691,11 @@ private fun AlbumDetailContent(
                 )
             }
         }
-        SideEffect { pageFlight = flight }
+        SideEffect {
+            pageFlight = flight
+            // The flight's start, for the scrapbook paper to keep its dots off the cover (AlbumPageFlight.coverInFlight).
+            flight?.coverFrom = { geometry()?.let { g -> albumBarCoverRect(g, coverNow(), progress().coerceIn(0f, 1f)) } }
+        }
         val docked by remember(barLayout) {
             derivedStateOf { barLayout != null && progress() > AlbumBarDockedThreshold && pageFraction() < 0.5f }
         }
