@@ -70,6 +70,7 @@ import com.gpo.yoin.ui.memories.copy.MemorySentences
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.min
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
@@ -89,14 +90,30 @@ class MemoryWidget : GlanceAppWidget() {
     override val previewSizeMode = SizeMode.Responsive(WidgetSizes.all.toSet())
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val pool = withTimeoutOrNull(WIDGET_DATA_TIMEOUT_MS) { MemoryWidgetPool.load(context) }
         val prefs = runCatching { getAppWidgetState<Preferences>(context, PreferencesGlanceStateDefinition, id) }.getOrNull()
         val start = prefs?.get(MemoryOffsetKey) ?: 0
-        val shown = MemoryShownCache(context, pool)
-        val initial = shown.get(start)
+        val startVersion = prefs?.get(WidgetDataVersionKey) ?: 0L
+        val initialCache = MemoryShownCache.load(context, WIDGET_DATA_TIMEOUT_MS)
+        val initial = initialCache?.get(start)
         provideContent {
+            // Read again on every reload (a new memory signal, a new play, another account) while this session
+            // runs (WidgetReload); a read that could not finish (null) keeps what is shown.
+            val reloaded = rememberWidgetData(initialCache, startVersion) { MemoryShownCache.load(context, WIDGET_DATA_TIMEOUT_MS) }
+            // A first read that could not finish — the source not up yet, a cold first scan — is not "no memories":
+            // try again while the session runs instead of saying so until the next refresh.
+            val cache by produceState(reloaded, reloaded) {
+                value = reloaded
+                repeat(MEMORY_RETRIES) {
+                    if (value != null) return@produceState
+                    delay(MEMORY_RETRY_DELAY_MS)
+                    value = MemoryShownCache.load(context, MEMORY_RETRY_TIMEOUT_MS)
+                }
+            }
             val offset = currentState(MemoryOffsetKey) ?: start
-            val current by produceState(initial, offset) { value = shown.get(offset) ?: value }
+            val current by produceState(initial, offset, cache) {
+                val loaded = cache
+                value = if (loaded != null) loaded.get(offset) else value
+            }
             GlanceTheme {
                 MemoryContent(current)
             }
@@ -104,8 +121,7 @@ class MemoryWidget : GlanceAppWidget() {
     }
 
     override suspend fun providePreview(context: Context, widgetCategory: Int) {
-        val pool = withTimeoutOrNull(PREVIEW_DATA_TIMEOUT_MS) { MemoryWidgetPool.load(context) }
-        val shown = (if (pool != null) MemoryShownCache(context, pool).get(0) else null)
+        val shown = MemoryShownCache.load(context, PREVIEW_DATA_TIMEOUT_MS)?.get(0)
             ?: MemoryShown.of(context, MemorySample.ui(context), cover = null, timeline = emptyList())
         provideContent {
             GlanceTheme {
@@ -149,13 +165,13 @@ internal class MemoryShown(
 }
 
 /** Loads a [MemoryShown] per offset once (every size of one update shares it). */
-private class MemoryShownCache(private val context: Context, private val pool: MemoryWidgetPool?) {
+private class MemoryShownCache(private val context: Context, private val pool: MemoryWidgetPool) {
     private val lock = Mutex()
     private val shown = HashMap<Int, MemoryShown?>()
     private var timeline: List<Bitmap?>? = null
 
+    /** Null when there are no memories ([MemoryWidgetPool.count] 0). */
     suspend fun get(offset: Int): MemoryShown? = lock.withLock {
-        pool ?: return@withLock null
         shown.getOrPut(offset) {
             val ui = pool.ui(offset) ?: return@getOrPut null
             val px = WidgetBitmaps(context).px(150f)
@@ -165,7 +181,17 @@ private class MemoryShownCache(private val context: Context, private val pool: M
             MemoryShown.of(context, ui, cover, covers)
         }
     }
+
+    companion object {
+        /** The pool read within [timeoutMs]; null when it could not be read (not: when it is empty). */
+        suspend fun load(context: Context, timeoutMs: Long): MemoryShownCache? =
+            withTimeoutOrNull(timeoutMs) { MemoryWidgetPool.load(context) }?.let { MemoryShownCache(context, it) }
+    }
 }
+
+private const val MEMORY_RETRIES = 2
+private const val MEMORY_RETRY_DELAY_MS = 8_000L
+private const val MEMORY_RETRY_TIMEOUT_MS = 20_000L
 
 @Composable
 internal fun MemoryContent(shown: MemoryShown?) {

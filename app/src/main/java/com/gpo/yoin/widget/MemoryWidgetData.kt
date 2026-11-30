@@ -167,13 +167,21 @@ internal class MemoryWidgetPool(
     companion object {
         const val TIMELINE_LIMIT = 6
 
+        /**
+         * The account in use's Memory pool — the same memories as its Memories deck (memory-eligible albums:
+         * AlbumMemoryCandidateBuilder). Empty ([count] 0) when it has none; null when it could not be read (no
+         * source yet, a failed read), which the widget does not take for "no memories".
+         */
         suspend fun load(context: Context, today: LocalDate = LocalDate.now()): MemoryWidgetPool? {
             val container = context.yoinContainer
             if (container.repository.awaitActiveSource(SOURCE_TIMEOUT_MS) == null) return null
-            val pool = runCatching {
-                container.repository.getAlbumMemoryCandidates(limit = POOL_LIMIT, includeIneligible = true).memoryEligible(POOL_LIMIT)
-            }.onFailure { if (it is CancellationException) throw it }.getOrDefault(emptyList())
-            if (pool.isEmpty()) return null
+            // The eligible candidates only: includeIneligible would also build Rediscover's extra seeds, never
+            // memories, and the first read on a cold album cache must not spend its time on them.
+            val pool = runCatching { container.repository.getAlbumMemoryCandidates(limit = POOL_LIMIT) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrNull()
+                ?.memoryEligible(POOL_LIMIT)
+                ?: return null
             return MemoryWidgetPool(context, MemoryWidgetPick.dailyOrder(pool) { it.sessionId }, today.toEpochDay())
         }
 

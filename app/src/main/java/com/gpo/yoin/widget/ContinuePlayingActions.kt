@@ -40,7 +40,7 @@ class WidgetTransportAction : ActionCallback {
             runCatching { context.startActivity(WidgetPlayIntents.transport(context, command)) }
                 .onFailure { Log.w(TAG, "No player to take $command", it) }
             // Draw what is true now (the player is gone: the resume state, whose key goes through the Activity).
-            runCatching { PlayWidget().update(context, glanceId) }
+            runCatching { PlayWidget().reload(context, glanceId) }
         }
     }
 

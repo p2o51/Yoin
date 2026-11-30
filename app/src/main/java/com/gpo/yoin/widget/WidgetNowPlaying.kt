@@ -123,7 +123,7 @@ internal object WidgetNowPlaying {
         runCatching {
             val manager = GlanceAppWidgetManager(context)
             val ids = manager.getGlanceIds(PlayWidget::class.java)
-            ids.forEach { PlayWidget().update(context, it) }
+            ids.forEach { PlayWidget().reload(context, it) }
         }.onFailure { Log.w(TAG, "Continue playing refresh failed", it) }
     }
 

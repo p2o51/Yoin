@@ -69,11 +69,13 @@ class PlayWidget : GlanceAppWidget() {
     override val previewSizeMode = SizeMode.Responsive(WidgetSizes.all.toSet())
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
-        val ui = withTimeoutOrNull(WIDGET_DATA_TIMEOUT_MS) { ContinuePlayingData.load(context) }
-        val art = ContinuePlayingArt.load(context, ui)
+        val startVersion = widgetDataVersion(context, id)
+        val initial = ContinuePlayingShown.load(context)
         provideContent {
+            // Read again on every reload (play / pause / a new song) while this session runs: WidgetReload.
+            val shown = rememberWidgetData(initial, startVersion) { ContinuePlayingShown.load(context) }
             GlanceTheme {
-                ContinuePlayingContent(ui, art)
+                ContinuePlayingContent(shown.ui, shown.art)
             }
         }
     }
@@ -92,6 +94,16 @@ class PlayWidget : GlanceAppWidget() {
 
 internal const val WIDGET_DATA_TIMEOUT_MS = 10_000L
 internal const val PREVIEW_DATA_TIMEOUT_MS = 4_000L
+
+/** What Continue playing draws: its data and their bitmaps, read together for each (re)load. */
+internal class ContinuePlayingShown(val ui: ContinuePlayingUi?, val art: ContinuePlayingArt) {
+    companion object {
+        suspend fun load(context: Context): ContinuePlayingShown {
+            val ui = withTimeoutOrNull(WIDGET_DATA_TIMEOUT_MS) { ContinuePlayingData.load(context) }
+            return ContinuePlayingShown(ui, ContinuePlayingArt.load(context, ui))
+        }
+    }
+}
 
 /** Continue playing's bitmaps, decoded once per update and shared by every size. */
 internal class ContinuePlayingArt(
