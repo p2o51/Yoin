@@ -221,6 +221,20 @@ void main() {
       expect(cleared, isTrue);
       handle.dispose();
     });
+
+    testWidgets('should_keepLowScoreFillInsideTrackWithoutNestedClipPath', (tester) async {
+      const size = Size(48, 240);
+      final lowPath = ratingVerticalFillPath(size, 0.02);
+      // Inside the bottom dome of the 48dp stadium track.
+      expect(lowPath.contains(const Offset(24, 238)), isTrue);
+      // Outside the stadium track's bottom corner radius (r = 24): must stay empty.
+      expect(lowPath.contains(const Offset(2, 238)), isFalse);
+      expect(lowPath.contains(const Offset(46, 238)), isFalse);
+
+      await tester.pumpWidget(buildColumn(rating: 0.2, onCommit: (_) {}, onClear: () {}));
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: find.byType(RatingSlider), matching: find.byType(ClipPath)), findsNothing);
+    });
   });
 
   group('NowPlayingViewModel rating clear and sync semantics', () {
