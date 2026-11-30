@@ -10,6 +10,7 @@ import 'package:yoin/data/source/music_source.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/player_snapshot.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/playback/local_ratings.dart';
 import 'package:yoin/playback/now_playing_state.dart';
 import 'package:yoin/playback/play_mode.dart';
 import 'package:yoin/playback/playback_context.dart';
@@ -217,6 +218,47 @@ void main() {
     await again.read(activeSourceProvider.future);
     await settle();
     expect((again.read(nowPlayingViewModelProvider) as NowPlayingContent).rating, 7.4);
+  });
+
+  // Android 3e141db: without its own score, the song shows the one it has on a linked album copy.
+  test('should_showLinkedCopysScoreAndRateThePlayingSong_when_ownScoreMissing', () async {
+    final values = InMemoryStore();
+    final repo = ProfileRepository(values, InMemoryStore());
+    await repo.add(
+      provider: MediaId.providerSubsonic,
+      displayName: 'Home',
+      credentials: const SubsonicCredentials(baseUrl: 'https://m.test', username: 'u', password: 'p'),
+    );
+    final rated = _RatingSource();
+    final playing = Track(id: MediaId.subsonic('t0'), title: 'Song 0', albumId: _albumId, durationSec: 200);
+    final copy = MediaId.subsonic('o0');
+    controller = NowPlayingFakeController(playingState([playing]));
+    c = ProviderContainer(
+      overrides: [
+        ...nowPlayingOverrides(controller: controller, source: rated),
+        keyValueStoreProvider.overrideWithValue(values),
+        profileRepositoryProvider.overrideWithValue(repo),
+        linkedSongCounterpartsProvider.overrideWith(
+          (ref, key) async => key.song == playing.id && key.album == _albumId ? [copy] : const [],
+        ),
+      ],
+    );
+    c.listen(nowPlayingViewModelProvider, (_, _) {});
+    await c.read(activeSourceProvider.future);
+    await settle();
+    final ratings = c.read(localRatingsProvider.notifier);
+    await ratings.setRating(copy, 8);
+    await settle();
+    expect((c.read(nowPlayingViewModelProvider) as NowPlayingContent).rating, 8, reason: 'the linked copy\'s');
+
+    // Nothing of its own to clear: no Undo, the linked score stays.
+    expect(await c.read(nowPlayingViewModelProvider.notifier).clearRating(), isNull);
+
+    await c.read(nowPlayingViewModelProvider.notifier).commitRating(6.5);
+    await settle();
+    expect((c.read(nowPlayingViewModelProvider) as NowPlayingContent).rating, 6.5, reason: 'its own wins');
+    expect(ratings.ratingOf(playing.id), 6.5, reason: 'lands on the playing song');
+    expect(ratings.ratingOf(copy), 8, reason: 'the copy keeps its own');
   });
 
   test('should_seekToFractionOfDuration_when_scrubbed', () async {

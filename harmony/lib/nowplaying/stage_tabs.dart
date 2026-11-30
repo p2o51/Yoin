@@ -82,20 +82,13 @@ String _label(NowPlayingStrings strings, NowPlayingDetailPage page) => switch (p
 
 /// CompactTextTabs: left-anchored labels, the selected one bold, full alpha
 /// and stretched × 1.08 from its leading edge; a press dips it to 0.92.
-/// Also the top bar's tabs on one-line windows and the dense two columns' top
-/// row; there [reselect] lets the selected tab answer too (at rest a tap on
-/// Lyrics expands the Lyrics page).
+/// Also the top bar's tabs on one-line windows (expanded only) and the dense
+/// two columns' top row.
 class NowPlayingTextTabs extends StatelessWidget {
-  const NowPlayingTextTabs({
-    super.key,
-    required this.selected,
-    required this.onSelect,
-    this.reselect = false,
-  });
+  const NowPlayingTextTabs({super.key, required this.selected, required this.onSelect});
 
   final NowPlayingDetailPage selected;
   final ValueChanged<NowPlayingDetailPage> onSelect;
-  final bool reselect;
 
   @override
   Widget build(BuildContext context) {
@@ -110,7 +103,7 @@ class NowPlayingTextTabs extends StatelessWidget {
             label: _label(strings, page),
             selected: page == selected,
             onTap: () {
-              if (page == selected && !reselect) return;
+              if (page == selected) return;
               YoinHaptics.tick();
               onSelect(page);
             },
