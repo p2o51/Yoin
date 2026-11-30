@@ -237,6 +237,11 @@ abstract final class NowPlayingTokens {
 
   static const double topBarNominal = 56;
   static const double topBarMin = 48;
+
+  /// One-line windows: the top bar's text tabs rise this far in with the docked cover (alpha = expand
+  /// progress) and sink as far out on collapse; below [topBarTabsShownFrom] they are not laid out at all.
+  static const double topBarTabsRise = 8;
+  static const double topBarTabsShownFrom = 0.01;
   static const double coverGapNominal = 16;
   static const double coverGapMin = 8;
   static const double tabRowNominal = 30;
