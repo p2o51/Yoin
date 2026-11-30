@@ -36,5 +36,25 @@ enum NoteMentionsDemo {
         AlbumNotesStore.shared.add(provider: "mock", albumId: "al12", content: "Play it after \(afterglow) on a long drive",
                                    albumName: "Lumen Field", artist: "Aster Bloom")
     }
+
+    /// `-scrapFocusDemo album|song|search` (QA of the album page opening on its scrapbook): from Home, a note's
+    /// mention of the mock album Neon Garden (al4), or of the song Lumen (al12-t1), is opened as a tap on it opens
+    /// it (`NoteMentions.navigate`: the scrapbook request, then the album page); `search` opens Neon Garden as
+    /// Library search's album holding a memory does. `-scrapFocusDelay <s>` (default 2).
+    static func openIfRequested() {
+        guard let mode = UserDefaults.standard.string(forKey: "scrapFocusDemo") else { return }
+        let delay = UserDefaults.standard.double(forKey: "scrapFocusDelay")
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(delay > 0 ? delay : 2))
+            if mode == "search", let album = MockLibrary.allAlbums.first(where: { $0.id.rawId == "al4" }) {
+                // Library search's album holding a memory (SearchNoteOpen.openSearchAlbum).
+                AppModel.shared.openSearchAlbum(album, holdsMemory: true)
+            } else if mode == "song" {
+                NoteMentions.navigate(.track(provider: "mock", id: "al12-t1", title: "Lumen", artist: "Aster Bloom"))
+            } else {
+                NoteMentions.navigate(.albumScrapbook(provider: "mock", id: "al4", title: "Neon Garden", artist: "Kaito Mori"))
+            }
+        }
+    }
 }
 #endif
