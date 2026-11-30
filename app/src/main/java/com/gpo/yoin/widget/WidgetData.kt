@@ -12,6 +12,7 @@ import com.gpo.yoin.data.memory.AlbumMemoryTitleSource
 import com.gpo.yoin.data.memory.memoryEligible
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.ui.component.albumDisplayName
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
@@ -95,7 +96,8 @@ internal object WidgetData {
         return PlayItem(
             entity = entity,
             id = MediaId(provider, rawId),
-            title = title,
+            // An Apple Music album without its " - EP" / " - Single", as Home's Jump Back In names it.
+            title = if (entity == WidgetEntity.ALBUM) albumDisplayName(title, provider) else title,
             subtitle = subtitle,
             coverUrl = cover,
         )

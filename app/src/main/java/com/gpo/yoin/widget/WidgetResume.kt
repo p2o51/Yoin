@@ -6,6 +6,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
+import com.gpo.yoin.ui.component.albumDisplayName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -43,7 +44,8 @@ internal data class WidgetResumePoint(
     /** The thing the idle widget names: the album or playlist, else the song's album, else the song. */
     val displayTitle: String
         get() = contextName?.takeIf { context != Kind.None && it.isNotBlank() }
-            ?: albumName?.takeIf(String::isNotBlank)
+            ?.let { if (context == Kind.Album) albumDisplayName(it, provider) else it }
+            ?: albumName?.takeIf(String::isNotBlank)?.let { albumDisplayName(it, provider) }
             ?: trackTitle.orEmpty()
 
     /** True when playing from here would not start at the very top of what [displayTitle] names. */

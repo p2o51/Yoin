@@ -150,6 +150,27 @@ class WidgetLogicTest {
     }
 
     @Test
+    fun should_dropAppleMusicsKindSuffix_when_namingTheAlbum() {
+        val apple = MediaId.PROVIDER_APPLE_MUSIC
+        val state = PlaybackState(currentTrack = track("a", apple, album = "Andromeda - Single"), isPlaying = true, connectionPhase = ConnectionPhase.Ready)
+        val live = ContinuePlayingData.build(from, WidgetLiveTrack.of(state, ActivityContext.None), null, emptyList()) { null }!!
+        assertEquals("Andromeda · Weyes Blood", live.lead.subtitle)
+
+        val stopped = point("a", 1, 30_000L).copy(
+            provider = apple,
+            contextName = "Andromeda - EP",
+            albumName = "Andromeda - EP",
+            trackTitle = null,
+        )
+        assertEquals("Andromeda", stopped.displayTitle)
+        val ui = ContinuePlayingData.build(from, null, stopped, emptyList()) { null }!!
+        assertEquals("从「Andromeda」继续播放", ui.lead.subtitle)
+
+        // Another service's album may really end in " - EP": kept.
+        assertEquals("Live - EP", point("b", 0, 0L).copy(context = WidgetResumePoint.Kind.None, albumName = "Live - EP", trackTitle = null).displayTitle)
+    }
+
+    @Test
     fun should_routeThroughTheHostActivity_when_spotifyPlays() {
         val state = PlaybackState(currentTrack = track("s", MediaId.PROVIDER_SPOTIFY), isPlaying = false, connectionPhase = ConnectionPhase.Ready)
         val ui = ContinuePlayingData.build(from, WidgetLiveTrack.of(state, ActivityContext.None), null, emptyList()) { null }!!

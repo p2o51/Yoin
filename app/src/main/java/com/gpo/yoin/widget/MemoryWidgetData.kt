@@ -7,6 +7,7 @@ import com.gpo.yoin.data.memory.AlbumMemoryTitleSource
 import com.gpo.yoin.data.memory.memoryEligible
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.component.ScoreEmblemKind
+import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.memories.composeAlbumMemoryCopy
 import com.gpo.yoin.ui.memories.copy.MemoryExcerpt
 import com.gpo.yoin.ui.memories.copy.MemoryProseLanguage
@@ -96,7 +97,7 @@ internal class MemoryWidgetPool(
         .sortedByDescending { (_, c) -> c.lastPlayedFromHistoryAt ?: c.lastPlayedAt ?: c.firstPlayedAt ?: 0L }
         .take(TIMELINE_LIMIT)
         .map { (index, c) ->
-            MemoryTimelineItem(c.sessionId, c.albumName, c.coverArtUrl, c.lastPlayedFromHistoryAt, index)
+            MemoryTimelineItem(c.sessionId, albumDisplayName(c.albumName, c.provider), c.coverArtUrl, c.lastPlayedFromHistoryAt, index)
         }
 
     suspend fun ui(offset: Int): MemoryWidgetUi? {
@@ -141,12 +142,18 @@ internal class MemoryWidgetPool(
                 MemoryExcerpt.candidates(copy.input, capped = true, today = copy.today).mapNotNull { c -> c.text }.distinct()
             }.getOrNull()
         }.orEmpty()
+        // An Apple Music album without its " - EP" / " - Single" (albumDisplayName), as Memories names it.
+        val albumName = albumDisplayName(
+            name = facts?.album?.name ?: candidate.albumName,
+            provider = candidate.provider,
+            type = facts?.album?.releaseType,
+        )
         return MemoryCard(
             sessionId = candidate.sessionId,
             albumId = albumId,
-            title = title ?: candidate.albumName,
+            title = title ?: albumName,
             titled = title != null,
-            albumName = facts?.album?.name ?: candidate.albumName,
+            albumName = albumName,
             artistName = (facts?.album?.artist ?: candidate.artistName)?.takeIf(String::isNotBlank),
             coverUrl = candidate.coverArtUrl,
             score = score,

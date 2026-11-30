@@ -6,6 +6,8 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.continueon.rawContextId
+import com.gpo.yoin.ui.component.albumDisplayName
+import com.gpo.yoin.ui.component.shownAlbum
 
 /** What Continue playing (继续播放) is showing. */
 internal enum class ContinuePlayingMode {
@@ -106,7 +108,7 @@ internal object ContinuePlayingData {
             val track = live.track
             val contextItem = recents.firstOrNull { it.matches(live.activityContext.contextId()) }
             val songCover = coverUrl(CoverRef.toStorageKey(track.coverArt))
-            val line = listOfNotNull(track.album, track.artist).filter(String::isNotBlank).joinToString(" · ")
+            val line = listOf(track.shownAlbum, track.artist.orEmpty()).filter(String::isNotBlank).joinToString(" · ")
             val playlist = contextItem?.entity == WidgetEntity.PLAYLIST
             val albumLead = ContinuePlayingLead(track.title.orEmpty(), line, songCover ?: contextItem?.coverUrl.takeUnless { playlist }, WidgetEntity.ALBUM)
             return ContinuePlayingUi(
@@ -126,7 +128,7 @@ internal object ContinuePlayingData {
                 ?.takeIf { point.context == WidgetResumePoint.Kind.Album || playlist }
             val song = point.trackTitle?.takeIf(String::isNotBlank) ?: point.displayTitle
             val songCover = coverUrl(point.coverKey)
-            val album = point.albumName?.takeIf(String::isNotBlank)
+            val album = point.albumName?.let { albumDisplayName(it, point.provider) }?.takeIf(String::isNotBlank)
             val albumLead = ContinuePlayingLead(
                 title = song,
                 subtitle = album?.let(from) ?: point.artistName.orEmpty(),
