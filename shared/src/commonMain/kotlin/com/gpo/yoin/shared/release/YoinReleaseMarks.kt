@@ -88,6 +88,18 @@ object YoinReleaseMarks {
     /** [name] without Apple Music's " - EP" / " - Single" for an EP / a single. */
     fun nameWithoutKindSuffix(name: String, type: ReleaseType?): String = ReleaseMarkRules.nameWithoutKindSuffix(name, type)
 
+    // ── explicit / clean twins ──────────────────────────────────────────────────────────────────────────
+
+    /** Whether [a] and [b] are one release's explicit and clean editions ([ExplicitTwins], golden release-twins.json). */
+    fun explicitTwins(a: AlbumCopy, b: AlbumCopy): Boolean = ExplicitTwins.areTwins(a, b)
+
+    /**
+     * The indices of [releases] an artist's list shows, in order, one per explicit / clean pair: the rated, else
+     * the more played, else the clean one when [preferClean], else the explicit one ([ExplicitTwins.collapse]).
+     */
+    fun collapseExplicitTwins(releases: List<TwinCandidate>, preferClean: Boolean): List<Int> =
+        ExplicitTwins.collapse(releases, preferClean)
+
     // ── Library's kind filter ───────────────────────────────────────────────────────────────────────────
 
     fun filterAccepts(filter: ReleaseKindFilter, type: ReleaseType?): Boolean = filter.accepts(type)

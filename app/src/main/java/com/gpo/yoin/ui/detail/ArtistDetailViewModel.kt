@@ -45,6 +45,13 @@ class ArtistDetailViewModel(
      */
     private var mostPlayedTracks: List<Track> = emptyList()
 
+    /** Every release the service listed, newest first, and its row; the page shows [keptReleases] of them. */
+    private var loadedReleases: List<Album> = emptyList()
+    private var releaseRows: List<ArtistAlbum> = emptyList()
+
+    /** The indices of [loadedReleases] the page lists: one per explicit / clean pair ([explicitTwinsKept]). */
+    private var keptReleases: List<Int> = emptyList()
+
     init {
         loadArtist()
         observeFollow()
@@ -83,27 +90,35 @@ class ArtistDetailViewModel(
                 // Newest first on every provider: the "Latest" tag, the year column,
                 // Play's queue and this preload all read this order.
                 val releases = artist.albums.newestReleasesFirst()
+                val rows = releases.map { album ->
+                    ArtistAlbum(
+                        id = album.id.toString(),
+                        name = album.name,
+                        coverArtUrl = album.coverArt?.let { repository.resolveCoverUrl(it, CoverSizes.rowPx) },
+                        year = album.year,
+                        songCount = album.songCount,
+                        releaseType = album.releaseType,
+                        version = album.version,
+                        isExplicit = album.isExplicit,
+                    )
+                }
+                loadedReleases = releases
+                releaseRows = rows
+                // One row per explicit / clean pair; which one is weighed again once the
+                // user's own plays and ratings are read (loadPersonal).
+                val kept = releases.explicitTwinsKept()
+                keptReleases = kept
+                val shown = kept.map(releases::get)
                 // Preload the newest releases so tapping a row opens instantly.
-                releases.take(6).forEach { album -> repository.prefetchAlbum(album.id) }
+                shown.take(6).forEach { album -> repository.prefetchAlbum(album.id) }
                 _uiState.value = ArtistDetailUiState.Content(
                     artistId = artist.id.toString(),
                     artistName = artist.name,
                     heroCoverArtUrl = artist.coverArt?.let { repository.resolveCoverUrl(it, CoverSizes.heroPx) },
-                    fallbackHeroCoverArtUrl = releases.firstOrNull()?.coverArt
+                    fallbackHeroCoverArtUrl = shown.firstOrNull()?.coverArt
                         ?.let { repository.resolveCoverUrl(it, CoverSizes.heroPx) },
                     isStarred = artist.isStarred,
-                    albums = releases.map { album ->
-                        ArtistAlbum(
-                            id = album.id.toString(),
-                            name = album.name,
-                            coverArtUrl = album.coverArt?.let { repository.resolveCoverUrl(it, CoverSizes.rowPx) },
-                            year = album.year,
-                            songCount = album.songCount,
-                            releaseType = album.releaseType,
-                            version = album.version,
-                            isExplicit = album.isExplicit,
-                        )
-                    },
+                    albums = kept.map(rows::get),
                 )
                 markPerfContent(artist.id.toString())
                 loadPersonal(artist)
@@ -167,9 +182,31 @@ class ArtistDetailViewModel(
                 },
             )
         } ?: ArtistListeningSummary(playCount = 0, mostPlayed = emptyList())
+        val kept = reweighTwins()
         (_uiState.value as? ArtistDetailUiState.Content)?.let { current ->
-            _uiState.value = current.copy(listening = summary)
+            _uiState.value = if (kept != null && current.artistId == artist.id.toString()) {
+                current.copy(listening = summary, albums = kept.map(releaseRows::get))
+            } else {
+                current.copy(listening = summary)
+            }
         }
+    }
+
+    /**
+     * Of each explicit / clean pair, the edition the user rated a song of or played more, from this
+     * profile's own plays and ratings ([YoinRepository.getAlbumEngagement]). The new indices when they
+     * differ from the ones shown, else null (also when there is no pair, or the read fails).
+     */
+    private suspend fun reweighTwins(): List<Int>? {
+        val releases = loadedReleases
+        if (keptReleases.size == releases.size) return null
+        val engagement = runCatching { repository.getAlbumEngagement(releases.twinCandidateIds()) }
+            .getOrNull() ?: return null
+        if (releases !== loadedReleases) return null
+        val kept = releases.explicitTwinsKept(engagement)
+        if (kept == keptReleases) return null
+        keptReleases = kept
+        return kept
     }
 
     /** The "Most Played" rows as a play queue, in row order. */

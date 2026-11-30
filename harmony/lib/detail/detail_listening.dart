@@ -199,7 +199,8 @@ class ArtistListeningNotifier extends _PlaysNotifier<ArtistListening> {
       await store.trackPlays(),
       artistId: content.artist.id,
       artistName: content.artist.name,
-      albumIds: content.releases.map((r) => r.id),
+      // Both editions of an explicit / clean pair: a play of the hidden one is still the artist's.
+      albumIds: content.allReleases.map((r) => r.id),
     );
   }
 }

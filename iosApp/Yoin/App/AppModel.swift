@@ -753,8 +753,38 @@ final class AppModel {
                               starred: false, palette: store.placeholderPalette(coverId: nil),
                               releases: [], mostPlayed: [])
         }
+        #if DEBUG
+        // `-screen artist -artistDemo twins`: an Apple Music artist listing explicit / clean twins and
+        // " - Single" names (SZA, owner 2026-11-27), for screenshots of the discography.
+        if UserDefaults.standard.string(forKey: "artistDemo") == "twins" { return Self.twinsDemoArtist }
+        #endif
         return MockLibrary.shared.artistPage(ref.name)
     }
+
+    #if DEBUG
+    private static let twinsDemoArtist: ArtistPage = {
+        func am(_ id: String, _ title: String, _ date: String, _ tracks: Int, single: Bool, _ rating: ExplicitRating)
+            -> Album {
+            AppleMusicMapping.album(AMAlbum(resourceId: id, isLibrary: false, catalogId: id, title: title, artist: "SZA",
+                                            releaseDate: date, trackCount: tracks, isSingle: single,
+                                            isCompilation: false, tracks: [], contentRating: rating))
+        }
+        let artist = AMArtist(resourceId: "605800394", isLibrary: false, catalogId: "605800394", name: "SZA",
+                              artwork: nil)
+        return AppleMusicMapping.artistPage(artist, albums: [
+            am("1", "SOS Deluxe: LANA", "2024-12-20", 15, single: false, .explicit),
+            am("2", "SOS Deluxe: LANA", "2024-12-20", 15, single: false, .clean),
+            am("3", "girl, get up. - Single", "2024-10-11", 1, single: true, .explicit),
+            am("4", "girl, get up. - Single", "2024-10-11", 1, single: true, .clean),
+            am("5", "Saturn - Single", "2024-02-22", 1, single: true, .explicit),
+            am("6", "SOS", "2022-12-09", 23, single: false, .explicit),
+            am("7", "Shirt - Single", "2022-10-28", 1, single: true, .explicit),
+            am("8", "Good Days - Single", "2020-12-25", 1, single: true, .explicit),
+            am("9", "Ctrl", "2017-06-09", 14, single: false, .explicit),
+            am("10", "Z - EP", "2014-04-08", 10, single: false, .explicit),
+        ], topSongs: [])
+    }()
+    #endif
 
     func playlistInfo(_ id: String) -> PlaylistInfo {
         guard store.isReal else { return MockLibrary.shared.playlist(id) }
@@ -940,7 +970,8 @@ final class AppModel {
             let page = artistPage(ref)
             let limit = store.provider == MediaRef.companion.PROVIDER_SUBSONIC ? Int.max : 100
             var out: [PlaylistEntry] = []
-            for release in page.releases where out.count < limit {
+            // One edition of an explicit / clean pair, as the page lists it.
+            for release in discography(page) where out.count < limit {
                 let full = await store.fullAlbum(release)
                 out += full.tracks.map { PlaylistEntry(album: full, track: $0) }
             }
