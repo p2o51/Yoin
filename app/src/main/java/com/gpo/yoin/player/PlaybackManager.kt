@@ -28,7 +28,7 @@ import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.player.dlna.DlnaDevice
 import com.gpo.yoin.player.dlna.DlnaManager
 import com.gpo.yoin.player.scrobble.ScrobbleReporter
-import com.gpo.yoin.player.scrobble.ScrobbleSnapshot
+import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
 import com.gpo.yoin.perf.YoinPerf
 import com.google.common.util.concurrent.FutureCallback
 import com.google.common.util.concurrent.Futures

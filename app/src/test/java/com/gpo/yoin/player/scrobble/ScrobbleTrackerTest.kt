@@ -1,5 +1,10 @@
 package com.gpo.yoin.player.scrobble
 
+import com.gpo.yoin.shared.scrobble.PlaybackReportState
+import com.gpo.yoin.shared.scrobble.ScrobbleEvent
+import com.gpo.yoin.shared.scrobble.ScrobbleRule
+import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
+import com.gpo.yoin.shared.scrobble.ScrobbleTracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue

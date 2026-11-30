@@ -1,10 +1,11 @@
-package com.gpo.yoin.player.scrobble
+package com.gpo.yoin.shared.scrobble
 
 import kotlin.math.abs
 
 /*
- * Play reporting ("scrobble") rules, kept free of android.* so they can move to the
- * KMP :shared module as they are and iOS (PlayerEngine.swift) can use the same ones.
+ * Play reporting ("scrobble") rules, free of android.*: the phone's ScrobbleReporter
+ * (app/…/player/scrobble) and the watch's play log (WearPlayLog, docs/wear.md) count
+ * plays with the same rule; iOS (PlayerEngine.swift) ports it.
  */
 
 /**
