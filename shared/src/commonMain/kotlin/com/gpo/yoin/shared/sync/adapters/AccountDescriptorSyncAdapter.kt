@@ -144,6 +144,7 @@ object SharedSyncAdapters {
         AlbumTitleSyncAdapter(domain),
         SongAboutSyncAdapter(domain),
         AlbumAboutSyncAdapter(domain),
+        AlbumLinkSyncAdapter(domain),
         HomeLayoutSyncAdapter(domain),
         PlaylistBackupSyncAdapter(domain),
         AccountDescriptorSyncAdapter(syncDb) { domain.profiles() },

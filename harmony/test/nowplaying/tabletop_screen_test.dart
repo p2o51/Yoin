@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/nowplaying/rating_and_heart.dart';
 import 'package:yoin/platform/posture/display_posture.dart';
 import 'package:yoin/playback/playback_context.dart';
 import 'package:yoin/shell/app_chrome.dart';
@@ -29,8 +30,9 @@ Widget _app(List<Override> overrides, DisplayPosture posture) => ProviderScope(
 
 final _album = AlbumPlaybackContext(albumId: MediaId.subsonic('al'), name: 'Album');
 
-Finder get _close => find.byKey(const ValueKey('np-tabletop-close'));
-Finder get _expand => find.byKey(const ValueKey('np-tabletop-expand-lyrics'));
+Finder get _hinge => find.byKey(const ValueKey('np-hinge'));
+Finder get _close => find.descendant(of: _hinge, matching: find.byTooltip('Close Now Playing'));
+Finder get _previous => find.bySemanticsLabel('Skip previous');
 
 Future<void> _settle(WidgetTester tester) async {
   // Marquees and the wave never settle: pump a fixed time.
@@ -57,14 +59,24 @@ void main() {
     await openOnKickstand(tester);
     expect(_close, findsOneWidget);
     expect(find.text('PLAYING FROM ALBUM'), findsOneWidget);
-    // The control deck sits below the crease, the display above it.
-    expect(tester.getRect(_expand).top, greaterThan(404));
-    expect(tester.getRect(find.text('Song 0')).bottom, lessThan(396));
-    expect(tester.getSize(_expand), const Size.square(TabletopTokens.controlSize));
+    // Above the crease: the top bar, the cover with its rating column, the title and the tabs over the page.
+    expect(tester.getRect(find.text('Song 0').first).bottom, lessThan(396));
+    for (final tab in ['Lyrics', 'About', 'Note']) {
+      expect(tester.getRect(find.text(tab).first).bottom, lessThan(396), reason: tab);
+    }
+    expect(find.byType(RatingSlider), findsOneWidget);
+    expect(find.byType(FavoriteHeart), findsOneWidget);
+    // Below it: the standard 56 controls (times beside the wave) and the page's action row.
+    expect(tester.getRect(_previous).top, greaterThan(404));
+    expect(tester.getSize(_previous), const Size.square(NowPlayingTokens.controlSize));
+    expect(find.byKey(const ValueKey('lyrics-tool-select')), findsOneWidget);
+    expect(tester.getRect(find.byKey(const ValueKey('lyrics-tool-select'))).top, greaterThan(404));
+    // The back arrow sits top-left, tinted like every top bar.
+    expect(tester.getRect(_close).left, lessThan(80));
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('should_fitDeckWithoutOverflow_when_flipPhoneIsHalfFolded', (tester) async {
+  testWidgets('should_fitWithoutOverflow_when_flipPhoneIsHalfFolded', (tester) async {
     // A flip phone on its kickstand: 400 × 880, the crease across the middle.
     tester.view.physicalSize = const Size(400, 880) * 2;
     tester.view.devicePixelRatio = 2;
@@ -76,20 +88,17 @@ void main() {
     await tester.tap(find.bySemanticsLabel(RegExp('Open player')));
     await _settle(tester);
     expect(_close, findsOneWidget);
-    expect(tester.getSize(_expand).width, lessThan(TabletopTokens.controlSize));
-    expect(tester.getRect(_expand).right, lessThanOrEqualTo(400));
-    expect(tester.takeException(), isNull, reason: 'the transport row never overflows');
+    expect(tester.getRect(_previous).top, greaterThan(444));
+    expect(tester.takeException(), isNull, reason: 'nothing overflows');
   });
 
-  testWidgets('should_shiftEmphasisToLyrics_when_expandToggled', (tester) async {
+  testWidgets('should_openAboutAndNote_when_tabsTappedAboveTheHinge', (tester) async {
     await openOnKickstand(tester);
-    double titleSize() => tester.widget<Text>(find.text('Song 0')).style!.fontSize!;
-    expect(titleSize(), TabletopTokens.titleSize);
-    expect(find.bySemanticsLabel('Expand lyrics'), findsOneWidget);
-    await tester.tap(_expand);
+    await tester.tap(find.text('Note').first);
     await _settle(tester);
-    expect(titleSize(), closeTo(TabletopTokens.titleSize - TabletopTokens.titleShrink, 0.05));
-    expect(find.bySemanticsLabel('Collapse lyrics'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await tester.tap(find.text('About').first);
+    await _settle(tester);
     expect(tester.takeException(), isNull);
   });
 

@@ -38,6 +38,7 @@ import androidx.room.RoomDatabase
         PlaylistBackup::class,
         LyricHighlight::class,
         AlbumAboutEntry::class,
+        AlbumLink::class,
         LibraryAlbumDate::class,
     ],
     version = LIBRARY_ALBUM_DATES_FROM + 1,
@@ -101,6 +102,8 @@ abstract class YoinDatabase : RoomDatabase() {
     abstract fun lyricHighlightDao(): LyricHighlightDao
 
     abstract fun noteMentionDao(): NoteMentionDao
+
+    abstract fun albumLinkDao(): AlbumLinkDao
 
     abstract fun libraryAlbumDateDao(): LibraryAlbumDateDao
 

@@ -17,39 +17,45 @@ class OpenInRoutingTest {
         Profile(id = id, provider = provider, displayName = "$provider $id", credentialsJson = "{}", createdAt = createdAt)
 
     @Test
-    fun should_hitTheLinksService_when_userHasAnAccountThere() {
+    fun should_preferActiveOrSoleProfile_when_routingDefaultTarget() {
         val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
 
-        val target = OpenInRouting.route(spotifyTrack, profiles, activeProfileId = "nav")
-
-        assertEquals(OpenInTarget.Hit("sp", "spotify sp"), target)
+        assertEquals(
+            OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+            OpenInRouting.route(spotifyTrack, profiles, activeProfileId = "nav"),
+        )
+        assertEquals(
+            OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY),
+            OpenInRouting.route(spotifyTrack, profiles, activeProfileId = "sp"),
+        )
+        assertEquals(
+            OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+            OpenInRouting.route(appleSong, listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)), activeProfileId = null),
+        )
+        assertNull(OpenInRouting.route(spotifyTrack, emptyList(), activeProfileId = null))
     }
 
     @Test
-    fun should_beFound_when_noAccountIsOnTheLinksService() {
-        val profiles = listOf(profile("nav", MediaId.PROVIDER_SUBSONIC), profile("sp", MediaId.PROVIDER_SPOTIFY))
+    fun should_routeExplicitProfile_when_switchingAccountsFromSplitButton() {
+        val nav = profile("nav", MediaId.PROVIDER_SUBSONIC)
+        val sp = profile("sp", MediaId.PROVIDER_SPOTIFY)
+        val am = profile("am", MediaId.PROVIDER_APPLE_MUSIC)
 
-        assertEquals(OpenInTarget.Found, OpenInRouting.route(appleSong, profiles, activeProfileId = "sp"))
-        assertEquals(OpenInTarget.Found, OpenInRouting.route(spotifyTrack, emptyList(), activeProfileId = null))
+        assertEquals(OpenInTarget.Hit("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY), OpenInRouting.routeToProfile(spotifyTrack, sp))
+        assertEquals(OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC), OpenInRouting.routeToProfile(spotifyTrack, nav))
+        assertEquals(OpenInTarget.Found("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC), OpenInRouting.routeToProfile(spotifyTrack, am))
+        assertEquals(OpenInTarget.Hit("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC), OpenInRouting.routeToProfile(appleSong, am))
     }
 
     @Test
-    fun should_sendEachLinkToItsOwnService_when_userHasBothSpotifyAndAppleMusic() {
-        val profiles = listOf(profile("sp", MediaId.PROVIDER_SPOTIFY), profile("am", MediaId.PROVIDER_APPLE_MUSIC))
-
-        assertEquals("am", (OpenInRouting.route(appleSong, profiles, "sp") as OpenInTarget.Hit).profileId)
-        assertEquals("sp", (OpenInRouting.route(spotifyTrack, profiles, "am") as OpenInTarget.Hit).profileId)
-    }
-
-    @Test
-    fun should_preferTheAccountInUse_when_severalAreOnTheService() {
+    fun should_fallBackToOldestProfile_when_activeProfileIsMissing() {
         val profiles = listOf(
             profile("sp-old", MediaId.PROVIDER_SPOTIFY, createdAt = 1),
             profile("sp-new", MediaId.PROVIDER_SPOTIFY, createdAt = 2),
         )
 
         assertEquals("sp-new", (OpenInRouting.route(spotifyTrack, profiles, "sp-new") as OpenInTarget.Hit).profileId)
-        assertEquals("sp-old", (OpenInRouting.route(spotifyTrack, profiles, "nav") as OpenInTarget.Hit).profileId)
+        assertEquals("sp-old", (OpenInRouting.route(spotifyTrack, profiles, "missing") as OpenInTarget.Hit).profileId)
     }
 
     @Test

@@ -145,6 +145,25 @@ sealed interface ScrapPiece {
         override val fullLine: Boolean get() = true
     }
 
+    /**
+     * The album-link hint (owner 2026-11-29: "首先是智能提醒"): this album holds nothing of the listener's, and
+     * another copy that looks like the same release does. A dashed card asking whether the records there are this
+     * one's: 链接起来 / 不是同一张. Right under the opening, at most one.
+     */
+    data class LinkHint(val hint: AlbumLinkHint, val tilt: Float = 0f) : ScrapPiece {
+        override val key: String get() = "linkhint"
+        override val fullLine: Boolean get() = true
+    }
+
+    /**
+     * The album is linked: one quiet line under the opening naming the other copies whose records the page also
+     * shows, so a score or note written elsewhere doesn't read as lost or duplicated.
+     */
+    data class Linked(val names: List<String>) : ScrapPiece {
+        override val key: String get() = "linked"
+        override val fullLine: Boolean get() = true
+    }
+
     /** Plays in Yoin, only for an album played here at least once. */
     data class Receipt(
         val header: String,
@@ -155,6 +174,21 @@ sealed interface ScrapPiece {
         override val fullLine: Boolean get() = true
     }
 }
+
+/**
+ * The other copy the link hint offers: its id (a [com.gpo.yoin.data.model.MediaId] string), how it reads, and what
+ * the listener left there (the hint's "3 条笔记和评分").
+ */
+@Immutable
+data class AlbumLinkHint(
+    val albumId: String,
+    val name: String,
+    val artist: String,
+    val year: Int?,
+    val notes: Int,
+    val ratings: Int,
+    val plays: Int,
+)
 
 /** One album note on the page: its row id, its words (stored Markdown) and its lean. */
 @Immutable
@@ -268,6 +302,12 @@ sealed interface ScrapEdit {
 
     /** Ask Gemini about the album from its About sheet. */
     data class AskAlbum(val question: String) : ScrapEdit
+
+    /** The link hint's 链接起来: link this album and [albumId] (album links, owner 2026-11-29). */
+    data class LinkAlbum(val albumId: String) : ScrapEdit
+
+    /** The link hint's 不是同一张: never suggest [albumId] for this album again. */
+    data class DismissLinkHint(val albumId: String) : ScrapEdit
 }
 
 /** The page's fixed rules (D3 §5). */
@@ -314,6 +354,9 @@ internal fun buildAlbumScrapbook(
     title: ScrapTitle? = null,
     // The AI is writing the album's About for the first time: its card holds the place with Gemini's dots.
     aboutPending: Boolean = false,
+    // Album links: the copy the hint offers (this album holds nothing yet), and the linked copies' names.
+    linkHint: AlbumLinkHint? = null,
+    linkedNames: List<String> = emptyList(),
 ): AlbumScrapbook {
     val seed = content.albumId
     fun tilt(key: String, set: FloatArray): Float = ScrapbookTilt.tilt(seed, key, set)
@@ -377,6 +420,8 @@ internal fun buildAlbumScrapbook(
             ai = data.albumAbout.credits,
         ),
     )
+    linkHint?.let { pieces += ScrapPiece.LinkHint(it, tilt = tilt("linkhint", ScrapbookRules.PaperTilts) / 2f) }
+    if (linkedNames.isNotEmpty()) pieces += ScrapPiece.Linked(linkedNames)
     // The service's own notes (Apple Music) before the AI's paragraph.
     val serviceNotes = content.editorialNotes?.trim()?.takeIf(String::isNotEmpty)
     val blurb = serviceNotes ?: data.albumAbout.blurb

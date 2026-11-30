@@ -171,7 +171,7 @@ final class TipDemoTests: XCTestCase {
             "EditHome", "CoverMenu", "SongMenu", "PlayModes", "KeepScreenOn", "MiniPlayerMenu", "NoteMoments",
             "LibrarySearch", "Labs", "Name", "VolumeLeveling", "PullForMemories", "MemoriesAllAccounts",
             "KeyboardShortcuts", "LibraryRefresh", "SpotifySpeakers", "HomeScreenWidgets", "ContinueOn",
-            "AiServices", "CloudSync",
+            "AiServices", "CloudSync", "ClearRating",
         ])
         for id in TipIllustration.scenes {
             // The catalog, not Tips.all: KeyboardShortcuts is left out on an iPhone.

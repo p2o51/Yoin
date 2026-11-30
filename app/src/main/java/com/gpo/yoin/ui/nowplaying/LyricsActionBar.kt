@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.core.animateDpAsState
@@ -215,31 +216,24 @@ internal fun LyricsActionBar(
     }
 }
 
-/** The lyric tools' keys, in their order on the row (Sing, when there, sits before them). */
-internal enum class LyricsKey { Search, Translate, Recenter, Select }
+/**
+ * The lyric tools' keys, in their order on the row (Sing, when there, sits before them). The rules live in
+ * :shared [NowPlayingChrome] (golden now-playing-chrome.json, replayed by iOS and HarmonyOS).
+ */
+internal typealias LyricsKey = NowPlayingChrome.LyricsKey
 
 /**
  * The keys a row [maxWidth] wide shows: all four while each still gets [LyricsKeyMinWidth] (or the
  * smaller [iconSize]) with the narrowest gaps and the Sing key at its own size; else Back to the current
  * line goes first, then Translate. Search and Select always stay.
  */
-internal fun lyricsVisibleKeys(maxWidth: Dp, iconSize: Dp, singSupported: Boolean): List<LyricsKey> {
-    val minKey = minOf(LyricsKeyMinWidth, iconSize)
-    val all = LyricsKey.entries.toList()
-    val dropOrder = listOf(LyricsKey.Recenter, LyricsKey.Translate)
-    var shown = all
-    for (drop in listOf(null) + dropOrder) {
-        if (drop != null) shown = shown - drop
-        val gaps = (shown.size - 1) + if (singSupported) 1 else 0
-        val needed = minKey * shown.size + LyricsKeyMinGap * gaps + if (singSupported) iconSize else 0.dp
-        if (needed <= maxWidth) return shown
-    }
-    return shown
-}
+internal fun lyricsVisibleKeys(maxWidth: Dp, iconSize: Dp, singSupported: Boolean): List<LyricsKey> =
+    NowPlayingChrome.lyricsVisibleKeys(maxWidth.value, iconSize.value, singSupported)
 
 /** How the row spends [maxWidth]: each key's width, the gap, and the most the open Sing capsule may take. */
 internal data class LyricsKeyFit(val keyWidth: Dp, val gap: Dp, val capsuleMax: Dp)
 
+/** The gaps give first, then the keys (never under [LyricsKeyMinWidth]), then the open capsule. */
 internal fun lyricsKeyFit(
     maxWidth: Dp,
     iconSize: Dp,
@@ -247,29 +241,8 @@ internal fun lyricsKeyFit(
     singSupported: Boolean,
     singExpanded: Boolean,
 ): LyricsKeyFit {
-    val minKey = minOf(LyricsKeyMinWidth, iconSize)
-    val desiredCapsule = singCapsuleWidth(iconSize)
-    val singSlot = when {
-        !singSupported -> 0.dp
-        singExpanded -> desiredCapsule
-        else -> iconSize
-    }
-    val gapCount = (keyCount - 1).coerceAtLeast(0) + if (singSupported) 1 else 0
-    val natural = iconSize * keyCount + LyricsKeyGap * gapCount + singSlot
-    if (maxWidth >= natural) return LyricsKeyFit(iconSize, LyricsKeyGap, desiredCapsule)
-    // The gaps give first…
-    val extraNeeded = natural - maxWidth
-    val gap = if (gapCount == 0) {
-        LyricsKeyGap
-    } else {
-        (LyricsKeyGap - extraNeeded / (gapCount * 2f)).coerceIn(LyricsKeyMinGap, LyricsKeyGap)
-    }
-    // …then the keys, down to their floor…
-    val roomForKeys = maxWidth - gap * gapCount - singSlot
-    val keyWidth = if (keyCount == 0) iconSize else (roomForKeys / keyCount.toFloat()).coerceIn(minKey, iconSize)
-    // …then the open capsule takes what is left (never less than a key).
-    val capsuleMax = (maxWidth - keyWidth * keyCount - gap * gapCount).coerceIn(iconSize, desiredCapsule)
-    return LyricsKeyFit(keyWidth, gap, capsuleMax)
+    val fit = NowPlayingChrome.lyricsKeyFit(maxWidth.value, iconSize.value, keyCount, singSupported, singExpanded)
+    return LyricsKeyFit(fit.keyWidth.dp, fit.gap.dp, fit.capsuleMax.dp)
 }
 
 /**
@@ -417,11 +390,10 @@ internal fun lyricsKeyWidths(count: Int, keyPx: Int, press: (Int) -> Float): Int
     return IntArray(count) { widths[it].roundToInt().coerceAtLeast(0) }
 }
 
-private val LyricsKeyGap = 8.dp
-private val LyricsKeyMinGap = 4.dp
+private val LyricsKeyGap = NowPlayingChrome.LYRICS_KEY_GAP.dp
 
 /** No lyric key narrows below this (adaptive-principles §6: touch targets never give way). */
-internal val LyricsKeyMinWidth = 44.dp
+internal val LyricsKeyMinWidth = NowPlayingChrome.LYRICS_KEY_MIN_WIDTH.dp
 
 /** M3 `ButtonGroupDefaults.ExpandedRatio`: how much of its width a pressed key gains. */
 private const val LyricsKeyExpandedRatio = 0.15f

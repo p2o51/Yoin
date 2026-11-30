@@ -111,6 +111,23 @@ class TrackRatingSyncAdapterTest {
     }
 
     @Test
+    fun should_carryTheClearToTheCloud_when_aScoreIsClearedLater() = runTest {
+        // A score, then Now Playing's clear button: the cleared row (rating null, newer) is what syncs —
+        // a bare 0 (not rated), never the "zero" mark of a 0.0 score, and never a delete.
+        dao.upsertTrackRating(local(rating = 7.5f, serverRating = 4, needsSync = false, updatedAt = 10L))
+        val scored = adapter.readAll("p1").single()
+        dao.upsertTrackRating(local(rating = null, serverRating = 0, needsSync = true, updatedAt = 20L))
+
+        val cleared = adapter.readAll("p1").single()
+
+        assertEquals(key, cleared.key)
+        assertEquals(20L, cleared.rowTs)
+        assertEquals(hashOf(adapter.project(rating(0f))), hashOf(cleared.projection))
+        assertFalse(hashOf(scored.projection) == hashOf(cleared.projection))
+        assertFalse(hashOf(adapter.project(zeroScore())) == hashOf(cleared.projection))
+    }
+
+    @Test
     fun should_projectBareZero_when_trackIsNotRated() = runTest {
         // A cleared row keeps the format's original "rating": 0, which older builds read as not rated.
         dao.upsertTrackRating(local(rating = null, serverRating = 0, needsSync = false, updatedAt = 10L))

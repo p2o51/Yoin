@@ -4,13 +4,12 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
 /*
- * 回响 / Echoes' release-date table (library_album_dates), on its own so its version is two numbers in one place:
- * PR #389 (album links) also adds a v39 on main. Whichever lands second renumbers its step to 39 → 40
- * ([LIBRARY_ALBUM_DATES_FROM] here, YoinDatabase's version, and the 39.json export renamed to 40.json).
+ * 回响 / Echoes' release-date table (library_album_dates), on its own so its version is one constant: v39 → v40,
+ * after PR #389's album links (v38 → v39). A later step renumbers by moving [LIBRARY_ALBUM_DATES_FROM].
  */
 
 /** The schema version this step starts from; the step ends at the next. */
-internal const val LIBRARY_ALBUM_DATES_FROM = 38
+internal const val LIBRARY_ALBUM_DATES_FROM = 39
 
 val MIGRATION_LIBRARY_ALBUM_DATES: Migration =
     object : Migration(LIBRARY_ALBUM_DATES_FROM, LIBRARY_ALBUM_DATES_FROM + 1) {

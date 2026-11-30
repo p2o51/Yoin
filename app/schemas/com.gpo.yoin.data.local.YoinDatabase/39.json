@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 39,
-    "identityHash": "a80402090213857282d7cba5c00ae4d2",
+    "identityHash": "6e57ba44f07ad62afccd449d3bb757a9",
     "entities": [
       {
         "tableName": "local_ratings",
@@ -2204,8 +2204,8 @@
         }
       },
       {
-        "tableName": "library_album_dates",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`profileId` TEXT NOT NULL, `provider` TEXT NOT NULL DEFAULT 'subsonic', `albumId` TEXT NOT NULL, `name` TEXT NOT NULL, `artist` TEXT NOT NULL, `coverKey` TEXT, `year` INTEGER NOT NULL, `month` INTEGER, `day` INTEGER, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `provider`, `albumId`))",
+        "tableName": "album_links",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`profileId` TEXT NOT NULL, `provider` TEXT NOT NULL, `albumIdA` TEXT NOT NULL, `albumIdB` TEXT NOT NULL, `state` TEXT NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`profileId`, `provider`, `albumIdA`, `albumIdB`))",
         "fields": [
           {
             "fieldPath": "profileId",
@@ -2217,47 +2217,25 @@
             "fieldPath": "provider",
             "columnName": "provider",
             "affinity": "TEXT",
-            "notNull": true,
-            "defaultValue": "'subsonic'"
+            "notNull": true
           },
           {
-            "fieldPath": "albumId",
-            "columnName": "albumId",
+            "fieldPath": "albumIdA",
+            "columnName": "albumIdA",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "name",
-            "columnName": "name",
+            "fieldPath": "albumIdB",
+            "columnName": "albumIdB",
             "affinity": "TEXT",
             "notNull": true
           },
           {
-            "fieldPath": "artist",
-            "columnName": "artist",
+            "fieldPath": "state",
+            "columnName": "state",
             "affinity": "TEXT",
             "notNull": true
-          },
-          {
-            "fieldPath": "coverKey",
-            "columnName": "coverKey",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "year",
-            "columnName": "year",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "month",
-            "columnName": "month",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "day",
-            "columnName": "day",
-            "affinity": "INTEGER"
           },
           {
             "fieldPath": "updatedAt",
@@ -2271,26 +2249,28 @@
           "columnNames": [
             "profileId",
             "provider",
-            "albumId"
+            "albumIdA",
+            "albumIdB"
           ]
         },
         "indices": [
           {
-            "name": "index_library_album_dates_month_day",
+            "name": "index_album_links_profileId_provider_albumIdB",
             "unique": false,
             "columnNames": [
-              "month",
-              "day"
+              "profileId",
+              "provider",
+              "albumIdB"
             ],
             "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_library_album_dates_month_day` ON `${TABLE_NAME}` (`month`, `day`)"
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_album_links_profileId_provider_albumIdB` ON `${TABLE_NAME}` (`profileId`, `provider`, `albumIdB`)"
           }
         ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'a80402090213857282d7cba5c00ae4d2')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '6e57ba44f07ad62afccd449d3bb757a9')"
     ]
   }
 }

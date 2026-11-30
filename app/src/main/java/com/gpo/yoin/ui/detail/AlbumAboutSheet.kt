@@ -1,12 +1,10 @@
 package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.component.aiString
-import androidx.compose.animation.AnimatedContent
 import com.gpo.yoin.ui.common.asString
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -69,6 +67,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.shared.albumabout.AlbumAboutAsk
 import com.gpo.yoin.shared.albumabout.AlbumCreditItem
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.AboutPlaceholderLines
+import com.gpo.yoin.ui.component.AboutReveal
 import com.gpo.yoin.ui.component.ThinkingDots
 import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
@@ -287,22 +287,25 @@ private fun AboutParagraph(
             .background(colors.about)
             .padding(16.dp),
     ) {
-        AnimatedContent(
-            targetState = regenerating || text == null,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "albumAboutParagraph",
-        ) { busy ->
-            if (busy) {
-                ThinkingDots(color = colors.onAbout, modifier = Modifier.padding(vertical = 8.dp))
-            } else {
-                Text(
-                    text = text.orEmpty(),
-                    style = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.6.em),
+        // The card's shared motion (AboutGenerating.kt): shimmering lines while the AI writes, then the
+        // paragraph draws itself in.
+        val paragraphStyle = MaterialTheme.typography.bodyLarge.copy(lineHeight = 1.6.em)
+        AboutReveal(
+            generating = regenerating || text == null,
+            placeholder = {
+                AboutPlaceholderLines(
+                    lines = 5,
+                    style = paragraphStyle,
                     color = colors.onAbout,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-            }
+            },
+        ) {
+            Text(
+                text = text.orEmpty(),
+                style = paragraphStyle,
+                color = colors.onAbout,
+            )
         }
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 10.dp),

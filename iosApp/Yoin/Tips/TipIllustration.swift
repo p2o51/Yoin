@@ -15,7 +15,7 @@ struct TipIllustration: View {
         "CoverMenu", "SongMenu", "PlayModes", "KeepScreenOn", "MiniPlayerMenu", "NoteMoments", "LibrarySearch", "Labs",
         "Name", "VolumeLeveling", "PullForMemories", "MemoriesAllAccounts", "KeyboardShortcuts", "LibraryRefresh",
         "SpotifySpeakers", "HomeScreenWidgets", "ContinueOn", "AiServices", "CloudSync", "AppleMusicSongNames", "ICloudSync",
-        "AlbumStickies",
+        "AlbumStickies", "ClearRating",
     ]
 
     static func has(_ id: String) -> Bool { scenes.contains(id) }
@@ -31,6 +31,7 @@ struct TipIllustration: View {
             // iPad and Mac: the tablet in two columns, with the drop beside; an iPhone's Home never has two.
             case "EditHome": EditHomeDemo(playing: playing, scheme: scheme, wide: Tips.largeScreen)
             case "FocusCover": FocusCoverDemo(playing: playing, scheme: scheme)
+            case "ClearRating": ClearRatingDemo(playing: playing, scheme: scheme)
             case "CoverMenu": CoverMenuDemo(playing: playing, scheme: scheme, keepScreenOn: false)
             case "SongMenu": SongMenuDemo(playing: playing, scheme: scheme)
             case "PlayModes": PlayModesDemo(playing: playing, scheme: scheme)

@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.handPointer
 import android.os.SystemClock
@@ -188,6 +187,7 @@ import com.gpo.yoin.ui.component.CastButton
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FavoriteGlyphIcon
+import com.gpo.yoin.ui.component.RatingClearTarget
 import com.gpo.yoin.ui.component.LyricsDisplay
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
@@ -281,6 +281,9 @@ fun NowPlayingScreen(
     onLyricsMessage: (String) -> Unit = {},
     // Once per press on the rating bar, with the value it lifts at (NowPlayingRatingBar).
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -635,6 +638,7 @@ fun NowPlayingScreen(
                     onApplyLyrics = glowApplyLyrics,
                     onLyricsMessage = onLyricsMessage,
                     onRatingChange = onRatingChange,
+                    onRatingClear = onRatingClear,
                     onToggleFavorite = onToggleFavorite,
                     onAddCurrentToLibrary = onAddCurrentToLibrary,
                     onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -996,6 +1000,9 @@ private fun PlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -1125,6 +1132,7 @@ private fun PlayingContent(
             onApplyLyrics = onApplyLyrics,
             onLyricsMessage = onLyricsMessage,
             onRatingChange = onRatingChange,
+            onRatingClear = onRatingClear,
             onToggleFavorite = onToggleFavorite,
             onAddCurrentToLibrary = onAddCurrentToLibrary,
             onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -1190,6 +1198,7 @@ private fun PlayingContent(
             onApplyLyrics = onApplyLyrics,
             onLyricsMessage = onLyricsMessage,
             onRatingChange = onRatingChange,
+            onRatingClear = onRatingClear,
             onToggleFavorite = onToggleFavorite,
             onAddCurrentToLibrary = onAddCurrentToLibrary,
             onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -1286,6 +1295,9 @@ private fun CompactPlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -1748,8 +1760,6 @@ private fun CompactPlayingContent(
                 onStageModeChange(NowPlayingStageMode.Expanded)
             }
         }
-        val aboutBusy = aboutUiState is AboutUiState.Loading &&
-            rememberAboutHasSourceRows(state.lyricCredits, state.spineFacts)
         val pageShare = rememberPageShares(state, aboutUiState, notesState)
 
         Column(
@@ -1792,7 +1802,6 @@ private fun CompactPlayingContent(
                         CompactTextTabs(
                             selected = topBarTabsSelected,
                             onSelect = onSelectTopBarTab,
-                            aboutBusy = aboutBusy,
                         )
                     }
                 } else {
@@ -1974,6 +1983,8 @@ private fun CompactPlayingContent(
                                         stageMode == NowPlayingStageMode.Expanded
                                     val showPortraitSingInRating = portraitSing?.isActive == true && !portraitLyricsSingVisible
                                     val showPortraitSingInFavorite = portraitSing?.isEnabled == true && !portraitLyricsSingVisible
+                                    // Hold the bar: the heart turns into the clear button (RatingClearSlot).
+                                    val ratingClear = remember(state.songId) { RatingClearTarget() }
                                     SingAwareRatingBarSlot(
                                         showSing = showPortraitSingInRating,
                                         sing = portraitSing,
@@ -1985,12 +1996,15 @@ private fun CompactPlayingContent(
                                             songId = state.songId,
                                             rating = state.rating,
                                             onRatingCommit = onRatingChange,
+                                            clear = ratingClear,
+                                            onRatingClear = onRatingClear,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
 
                                     Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
 
+                                    RatingClearSlot(target = ratingClear, starred = state.isStarred) {
                                     SingAwareFavoriteSlot(
                                         showSing = showPortraitSingInFavorite,
                                         sing = portraitSing,
@@ -2021,6 +2035,7 @@ private fun CompactPlayingContent(
                                             }
                                         }
                                     }
+                                    }
 
                                     // Room for the heart's tap-bounce (scales to
                                     // 1.25×) so its overflow isn't cut by the
@@ -2041,7 +2056,6 @@ private fun CompactPlayingContent(
                         // 16:9: the row folds away at rest; expanded, the tabs ride the top bar.
                         textOnly = lyricOneLine,
                         expandedInTopBar = tabsInTopBar,
-                        aboutBusy = aboutBusy,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding)
                             .dotDissolve { immersiveProgress },
@@ -2615,6 +2629,9 @@ private fun TwoColumnPlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -2814,6 +2831,8 @@ private fun TwoColumnPlayingContent(
     // The standard rating column: the bar, the heart under it; it retreats in focus.
     val ratingColumn: @Composable (Modifier) -> Unit = { columnModifier ->
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = columnModifier) {
+            // Hold the bar: the heart turns into the clear button (RatingClearSlot).
+            val ratingClear = remember(state.songId) { RatingClearTarget() }
             SingAwareRatingBarSlot(
                 showSing = singInRating,
                 sing = sing,
@@ -2825,17 +2844,21 @@ private fun TwoColumnPlayingContent(
                     songId = state.songId,
                     rating = state.rating,
                     onRatingCommit = onRatingChange,
+                    clear = ratingClear,
+                    onRatingClear = onRatingClear,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            SingAwareFavoriteSlot(showSing = singInFavorite, sing = sing, isStarred = state.isStarred) {
-                TwoColumnFavoriteButtons(
-                    state = state,
-                    onToggleFavorite = onToggleFavorite,
-                    onAddCurrentToPlaylist = onAddCurrentToPlaylist,
-                    onAddCurrentToLibrary = onAddCurrentToLibrary,
-                )
+            Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
+            RatingClearSlot(target = ratingClear, starred = state.isStarred) {
+                SingAwareFavoriteSlot(showSing = singInFavorite, sing = sing, isStarred = state.isStarred) {
+                    TwoColumnFavoriteButtons(
+                        state = state,
+                        onToggleFavorite = onToggleFavorite,
+                        onAddCurrentToPlaylist = onAddCurrentToPlaylist,
+                        onAddCurrentToLibrary = onAddCurrentToLibrary,
+                    )
+                }
             }
             // Room for the heart's tap-bounce (scales to 1.25×).
             Spacer(modifier = Modifier.height(6.dp))
@@ -4117,9 +4140,6 @@ internal fun StageTabs(
     // swapping to the big button group. The lyric tools never ride this row:
     // they live at the expanded page's foot on every size (owner 2026-11-27).
     textOnly: Boolean = false,
-    // Gemini is loading About over credits / facts already shown: a small
-    // indicator sits between the About and Note tabs (owner 2026-11-16).
-    aboutBusy: Boolean = false,
     // Option B: the expanded page's tabs ride the top bar's end, so this row only ever holds the resting
     // text tabs (and fades them as the page expands); there is no button group.
     expandedInTopBar: Boolean = false,
@@ -4138,7 +4158,7 @@ internal fun StageTabs(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompactTextTabs(selected = selected, onSelect = onSelect, aboutBusy = aboutBusy)
+                CompactTextTabs(selected = selected, onSelect = onSelect)
             }
             return@Box
         }
@@ -4155,14 +4175,13 @@ internal fun StageTabs(
                     },
                 verticalAlignment = Alignment.Top,
             ) {
-                CompactTextTabs(selected = selected, onSelect = onSelect, aboutBusy = aboutBusy)
+                CompactTextTabs(selected = selected, onSelect = onSelect)
             }
         }
         if (detailProgress > 0f && !expandedInTopBar) {
             FullscreenTabGroup(
                 selected = selected,
                 onSelect = onSelect,
-                aboutBusy = aboutBusy,
                 modifier = Modifier.graphicsLayer {
                     alpha = detailProgress
                     translationY = 8.dp.toPx() * (1f - detailProgress)
@@ -4177,41 +4196,16 @@ private fun CompactTextTabs(
     selected: NowPlayingDetailPage,
     onSelect: (NowPlayingDetailPage) -> Unit,
     modifier: Modifier = Modifier,
-    aboutBusy: Boolean = false,
 ) {
-    val busyProgress by animateFloatAsState(
-        targetValue = if (aboutBusy) 1f else 0f,
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-        label = "aboutBusy",
-    )
     val lyricsLabel = stringResource(R.string.np_text_tab_lyrics)
     val aboutLabel = stringResource(R.string.np_text_tab_about)
     val noteLabel = stringResource(R.string.np_text_tab_note)
     Row(
         modifier = modifier,
-        // Gaps are each tab's own start padding, so the About indicator can
-        // open from nothing without a spacer's gap popping in.
+        // Gaps are each tab's own start padding.
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NowPlayingDetailPage.entries.forEach { page ->
-            if (page == NowPlayingDetailPage.Note && busyProgress > 0f) {
-                Box(
-                    modifier = Modifier.width(CompactTabBusySlot * busyProgress.coerceAtLeast(0f)),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    YoinLoadingIndicator(
-                        size = CompactTabBusySize,
-                        modifier = Modifier
-                            .wrapContentSize(unbounded = true)
-                            .graphicsLayer {
-                                val p = busyProgress.coerceIn(0f, 1f)
-                                alpha = p
-                                scaleX = p
-                                scaleY = p
-                            },
-                    )
-                }
-            }
             val isSelected = page == selected
             // Same language as the title/artist rows: a left-anchored
             // text-width stretch (press dips, selection widens) instead of a
@@ -6092,5 +6086,3 @@ private val RunOnFadeStops = listOf(1f, 0.896f, 0.648f, 0.352f, 0.104f, 0f).map 
 private const val LyricsRevealWaitMs = 15_000L
 
 /** The compact text tabs' About-loading slot (indicator + its gap) and indicator size. */
-private val CompactTabBusySlot = 32.dp
-private val CompactTabBusySize = 20.dp

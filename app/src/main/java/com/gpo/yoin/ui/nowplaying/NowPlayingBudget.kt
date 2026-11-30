@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -627,7 +628,7 @@ fun resolveDualPaneBudget(
  * column is the cover with the rating column at its right over the controls (title row, progress
  * row, one row of keys), the right column the page. [leftWidth] is what the cover and its rating
  * column ask for, never less than the controls need ([DenseTransportMin]) and, short of that,
- * never more than [DenseLeftMaxShare] of the row or than leaves the page [DenseRightMin].
+ * never more than NowPlayingChrome.DENSE_LEFT_MAX_SHARE of the row or than leaves the page DENSE_RIGHT_MIN.
  */
 @Immutable
 data class DenseTwoColumn(
@@ -645,17 +646,14 @@ data class DenseTwoColumn(
  * (title row + progress row + keys), [controlsAtEase] the same without the keys.
  */
 fun resolveDenseTwoColumn(rowWidth: Dp, height: Dp, controls: Dp, controlsAtEase: Dp): DenseTwoColumn {
-    val coverRoom = (height - DenseCoverToControls - controls).coerceAtLeast(0.dp)
-    // The controls' room wins over the page's: their keys never shrink under 48dp.
-    val leftCap = maxOf(
-        minOf(rowWidth * DenseLeftMaxShare, rowWidth - DenseColumnGapToken - DenseRightMin),
-        DenseTransportMin,
+    // :shared NowPlayingChrome (golden now-playing-chrome.json, replayed by iOS and HarmonyOS).
+    val d = NowPlayingChrome.resolveDenseTwoColumn(rowWidth.value, height.value, controls.value, controlsAtEase.value)
+    return DenseTwoColumn(
+        leftWidth = d.leftWidth.dp,
+        restCover = d.restCover.dp,
+        focusCover = d.focusCover.dp,
+        easeCover = d.easeCover.dp,
     )
-    val left = (coverRoom + DualPaneRatingSide).coerceIn(DenseTransportMin, leftCap)
-    val rest = minOf(coverRoom, left - DualPaneRatingSide).coerceAtLeast(0.dp)
-    val focus = minOf(coverRoom, left).coerceAtLeast(rest)
-    val ease = minOf((height - DenseCoverToControls - controlsAtEase).coerceAtLeast(0.dp), left).coerceAtLeast(focus)
-    return DenseTwoColumn(leftWidth = left, restCover = rest, focusCover = focus, easeCover = ease)
 }
 
 // ── Shared ──────────────────────────────────────────────────────────────
@@ -800,14 +798,7 @@ private val WideColumnGapToken = 24.dp
 private val WideRightColumnMinToken = 320.dp
 
 /** Dense two columns: the least the controls take (a 320dp phone's column less its insets). */
-internal val DenseTransportMin = FocusMinColumn
+internal val DenseTransportMin = NowPlayingChrome.DENSE_TRANSPORT_MIN.dp
 
-/** Dense: the left column's widest share of the row, and the least the page keeps beside it. */
-private const val DenseLeftMaxShare = 0.46f
-private val DenseRightMin = 200.dp
-
-/** Dense: the gap between the columns (kept in step with NowPlayingScreen's DenseColumnGap). */
-private val DenseColumnGapToken = 20.dp
-
-/** Dense: the air between the cover and the title row. */
-private val DenseCoverToControls = 8.dp
+// The rest of the dense column's tokens (its widest share, the page's least, the column gap, the cover's air)
+// live with the rule in :shared NowPlayingChrome.

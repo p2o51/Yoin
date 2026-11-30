@@ -317,4 +317,43 @@
     <string name="detail_album_credit_name_separator">", "</string>
     <!-- The recording time, then the studio: "Jan 1975, Rainbow Studio". -->
     <string name="detail_album_credit_time_place">%1$s, %2$s</string>
+
+    <!-- PROPOSED: needs Rebecca/Argon -->
+    <!-- Album links (owner 2026-11-29): one release under two album ids. The scrapbook's dashed hint, the ▾ menu
+         rows and the 链接到… picker. -->
+    <!-- The hint's line; %1$s is what was left there, e.g. "3 notes and a rating". -->
+    <string name="detail_album_link_hint">You have %1$s on another version</string>
+    <plurals name="detail_album_link_notes">
+        <item quantity="one">%d note</item>
+        <item quantity="other">%d notes</item>
+    </plurals>
+    <!-- One score (the album's or a song's). -->
+    <string name="detail_album_link_rating">a rating</string>
+    <plurals name="detail_album_link_ratings">
+        <item quantity="one">%d rating</item>
+        <item quantity="other">%d ratings</item>
+    </plurals>
+    <plurals name="detail_album_link_plays">
+        <item quantity="one">%d play</item>
+        <item quantity="other">%d plays</item>
+    </plurals>
+    <!-- Joins the last two parts: "3 notes and a rating". -->
+    <string name="detail_album_link_and">%1$s and %2$s</string>
+    <!-- Between earlier parts (quoted to keep the space). -->
+    <string name="detail_album_link_list_separator">", "</string>
+    <string name="detail_album_link_action">Link them</string>
+    <string name="detail_album_link_dismiss">Not the same</string>
+    <!-- Under a linked album's scrapbook; %1$s is the other copy's name. -->
+    <string name="detail_album_linked_line">Also showing your records from another version, %1$s</string>
+    <string name="detail_menu_link_album">Link to…</string>
+    <string name="detail_menu_unlink_album">Unlink</string>
+    <string name="detail_album_link_done">Linked. Both versions show your records.</string>
+    <string name="detail_album_unlink_done">Unlinked</string>
+    <string name="detail_album_link_picker_title">Link to another version</string>
+    <string name="detail_album_link_picker_body">Pick an album you left records on. Each version shows the other\'s records; nothing is moved.</string>
+    <string name="detail_album_link_picker_search">Search albums or artists</string>
+    <string name="detail_album_link_picker_likely">Likely the same</string>
+    <string name="detail_album_link_picker_others">Other albums</string>
+    <string name="detail_album_link_picker_empty">No albums with your records yet.</string>
+    <string name="detail_album_link_picker_no_match">No matching albums.</string>
 </resources>

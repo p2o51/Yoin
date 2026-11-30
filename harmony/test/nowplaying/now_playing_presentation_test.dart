@@ -31,7 +31,10 @@ void main() {
 
   test('should_judgeHeightFirst_when_shortWindow', () {
     expect(resolveNowPlayingPresentation(w(900, 400), fullscreen: false), NowPlayingPresentation.landscape);
-    expect(resolveNowPlayingPresentation(w(500, 400), fullscreen: false), NowPlayingPresentation.phone);
+    // Under 480 tall at any width: the dense two columns (owner 2026-11-27, no 560 / 792 cliff).
+    expect(resolveNowPlayingPresentation(w(500, 400), fullscreen: false), NowPlayingPresentation.landscape);
+    expect(resolveNowPlayingPresentation(w(568, 320), fullscreen: false), NowPlayingPresentation.landscape);
+    expect(resolveNowPlayingPresentation(w(900, 480), fullscreen: false), isNot(NowPlayingPresentation.landscape));
     expect(resolveNowPlayingPresentation(w(390, 844), fullscreen: true), NowPlayingPresentation.phone);
   });
 
@@ -45,11 +48,11 @@ void main() {
   test('should_growEnlargedColumn_when_windowWidens', () {
     expect(
       nowPlayingEnlargedSpec(800),
-      const NowPlayingEnlargedSpec(columnWidth: 640, ratingColumn: 104, controlSize: 60),
+      const NowPlayingEnlargedSpec(columnWidth: 640, ratingColumn: 56, controlSize: 60),
     );
     final fold = nowPlayingEnlargedSpec(690);
     expect(fold.columnWidth, 530);
-    expect(fold.ratingColumn, closeTo(82, 0.01));
+    expect(fold.ratingColumn, 56, reason: "the rating column never grows with the column");
     expect(fold.controlSize, 56);
   });
 

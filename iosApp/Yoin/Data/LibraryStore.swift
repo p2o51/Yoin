@@ -1439,6 +1439,25 @@ final class LibraryStore {
 
     func album(_ id: String) -> Album? { albumDetails[id] }
 
+    /// The album as Yoin last kept it: in memory, else this account's disk copy; never the network (album links'
+    /// candidates weigh its date, track count and length, Android `getCachedAlbumFor`). Nothing is kept from the read.
+    func storedAlbum(_ id: String) async -> Album? {
+        if let kept = albumDetails[id] { return kept }
+        guard isReal, let codec else { return nil }
+        let gen = generation
+        guard let hit = await disk.read(DetailCacheDTO.Album.self, scope: diskScope, kind: .album, id: id),
+              gen == generation else { return nil }
+        return codec.album(hit.value)
+    }
+
+    /// An album's cover from its stored key (a Subsonic cover id, else the artwork URL) when no page of it is kept.
+    func palette(albumId: String, coverKey: String?) -> CoverPalette {
+        if let mapping, provider == MediaRef.companion.PROVIDER_SUBSONIC {
+            return mapping.palette(coverId: coverKey ?? albumId)
+        }
+        return AppleMusicMapping.palette(coverKey.flatMap(URL.init(string:)), key: albumId)
+    }
+
     func loadAlbum(_ id: String, force: Bool = false) async {
         await cachedLoad("album:\(id)", kind: .album, id: id, force: force, fresh: Self.detailFresh,
                          outdated: { (d: DetailCacheDTO.Album) in DetailCacheDTO.marksOutdated(d) },
@@ -2378,9 +2397,11 @@ final class LibraryStore {
     }
 
     /// The album's plays in Yoin; nil signed out (the mock pages keep their copy).
-    func albumHistory(_ album: Album) -> AlbumHistory? {
-        guard isReal, album.id.provider == provider else { return nil }
-        let id = album.id.rawId
+    func albumHistory(_ album: Album) -> AlbumHistory? { albumHistory(provider: album.id.provider, albumId: album.id.rawId) }
+
+    /// [albumId]'s plays in Yoin in the account in use (a linked copy's, added to the receipt).
+    func albumHistory(provider album: String, albumId id: String) -> AlbumHistory? {
+        guard isReal, album == provider else { return nil }
         let stats = history.albumStats(scope: historyScope, provider: provider, albumId: id)
         return AlbumHistory(playCount: stats?.playCount ?? 0, firstPlayedAt: stats?.firstPlayedAt,
                             lastPlayedAt: stats?.lastPlayedAt,
@@ -2401,6 +2422,7 @@ final class LibraryStore {
         let reviewed = Set(albumRecords.filter { !($0.review ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .map(\.albumId))
         let ratingTimes = ratings.updatedAt
+        let linkGroups = AlbumLinkStore.shared.canonicalIds(provider: provider)
         return HomeHistory.Inputs(
             now: history.nowMs,
             plays: history.plays(scope: historyScope, provider: provider),
@@ -2416,7 +2438,8 @@ final class LibraryStore {
                 .map(\.albumId),
             ratingWrittenAt: { ratingTimes[LocalRatings.key(provider: provider, songId: $0)] },
             albumWrittenAt: { albumWrites[$0] },
-            albumReviewed: { reviewed.contains($0) })
+            albumReviewed: { reviewed.contains($0) },
+            linkGroup: { linkGroups[$0] })
     }
 
     /// An album made from a play's snapshot, for one the app has no copy of.
