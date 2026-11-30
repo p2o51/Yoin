@@ -36,6 +36,38 @@ enum OpenInMatcher {
         TrackMatcher.shared.searchQuery(track: sourceTrack(m)) ?? m.title
     }
 
+    /// Readable keywords derived from [m] when a pasted URL is turned into a Search query (Android OpenInMatcher.searchKeyword).
+    static func searchKeyword(_ m: MusicLinkMetadata?) -> String? {
+        guard let m else { return nil }
+        let title = m.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let artist = m.artist?.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch m.kind {
+        case .track:
+            return searchQuery(m) ?? (title?.isEmpty == false ? title : nil)
+        case .album:
+            let parts = [title, artist].compactMap { $0?.isEmpty == false ? $0 : nil }
+            return parts.isEmpty ? nil : parts.joined(separator: " ")
+        case .artist, .playlist, .shortLink:
+            return title?.isEmpty == false ? title : nil
+        }
+    }
+
+    /// Offline keyword fallback from an Apple Music URL slug when metadata lookup yields nothing.
+    static func offlineKeyword(for link: OpenInLink) -> String? {
+        guard link.service == .appleMusic else { return nil }
+        let path = link.url.split(separator: "?", maxSplits: 1).first.map(String.init) ?? link.url
+        let clean = path.split(separator: "#", maxSplits: 1).first.map(String.init) ?? path
+        let segments = clean.split(separator: "/").map(String.init).filter { !$0.isEmpty }
+        let kindSegments: Set<String> = ["album", "song", "artist", "playlist"]
+        guard let kindIdx = segments.firstIndex(where: { kindSegments.contains($0.lowercased()) }) else { return nil }
+        let rest = Array(segments.dropFirst(kindIdx + 1))
+        guard rest.count >= 2 else { return nil }
+        let rawSlug = rest[rest.count - 2]
+        let decoded = rawSlug.removingPercentEncoding ?? rawSlug
+        let words = decoded.replacingOccurrences(of: "-", with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
+        return words.isEmpty ? nil : words
+    }
+
     static func titleQuery(_ m: MusicLinkMetadata) -> String? { TrackMatcher.shared.titleQuery(track: sourceTrack(m)) }
 
     /// [byIsrc]: the account's songs sharing the link's ISRC; [searched]: its title search. ISRC matches lead,

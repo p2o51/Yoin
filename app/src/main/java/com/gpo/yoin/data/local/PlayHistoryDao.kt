@@ -129,6 +129,21 @@ interface PlayHistoryDao {
         limit: Int,
     ): List<ArtistSongPlayAggregate>
 
+    /**
+     * This profile's plays per album among [albumIds] (raw ids): the artist page weighs an explicit
+     * release against its clean twin by them. Albums never played are left out.
+     */
+    @Query(
+        "SELECT albumId, COUNT(*) AS playCount FROM play_history " +
+            "WHERE profileId = :profileId AND provider = :provider AND albumId IN (:albumIds) " +
+            "GROUP BY albumId",
+    )
+    suspend fun getAlbumPlayCounts(
+        profileId: String,
+        provider: String,
+        albumIds: List<String>,
+    ): List<AlbumPlayCount>
+
     /** Total plays across the same artist match as [getArtistTopSongs]. */
     @Query(
         "SELECT COUNT(*) AS playCount " +
@@ -229,6 +244,11 @@ data class ArtistSongPlayAggregate(
     val durationMs: Long,
     val playCount: Int,
     val lastPlayedAt: Long,
+)
+
+data class AlbumPlayCount(
+    val albumId: String,
+    val playCount: Int,
 )
 
 data class SongPlayCount(

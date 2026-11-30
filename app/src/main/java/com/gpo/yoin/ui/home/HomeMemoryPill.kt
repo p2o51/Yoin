@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.handPointer
 import android.content.res.Resources
@@ -196,7 +197,7 @@ private fun pillLatestOf(candidate: AlbumMemoryCandidate): HomeMemoryPill.Latest
             candidate.provider,
             MediaId.storedRawId(candidate.provider, candidate.albumId),
         ),
-        albumName = candidate.albumName,
+        albumName = albumDisplayName(candidate.albumName, candidate.provider),
         artistName = candidate.artistName?.takeIf { it.isNotBlank() },
         coverArtUrl = candidate.coverArtUrl,
         coverKey = candidate.coverArtKey,

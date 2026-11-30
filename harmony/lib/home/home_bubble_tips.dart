@@ -23,6 +23,14 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 /// the [text]. [updated] is the day the tip last changed what it shows: a
 /// tip read before that comes back unread.
 enum HomeBubbleTip {
+  shareCards(YoinSymbols.share, (2026, 11, 29)),
+  longPressNote(YoinSymbols.editNote, (2026, 11, 29)),
+  albumArtistLink(YoinSymbols.person, (2026, 11, 29)),
+  albumAbout(YoinSymbols.sparkle, (2026, 11, 29)),
+  libraryKindFilter(YoinSymbols.album, (2026, 11, 29)),
+  memorySearch(YoinSymbols.search, (2026, 11, 29)),
+  noteMentions(YoinSymbols.at, (2026, 11, 29)),
+  mentionedIn(YoinSymbols.link, (2026, 11, 29)),
   clearRating(YoinSymbols.delete, (2026, 11, 29)),
   // No stamp symbol in Yoin Symbols yet: Image stands in for the cover.
   coverStamp(YoinSymbols.image, (2026, 11, 17)),
@@ -96,6 +104,14 @@ enum HomeBubbleTip {
   }
 
   String title({required bool zh}) => switch (this) {
+    shareCards => zh ? '把歌词、关于和笔记做成图片' : 'Share as cards',
+    longPressNote => zh ? '长按笔记编辑' : 'Edit a song note',
+    albumArtistLink => zh ? '轻点艺人名直达主页' : 'Jump to an artist',
+    albumAbout => zh ? '专辑「关于」' : 'Album About',
+    libraryKindFilter => zh ? '按类型筛选专辑' : 'Filter by release type',
+    memorySearch => zh ? '搜索笔记与 Memories' : 'Search your Memories',
+    noteMentions => zh ? '在笔记里 @ 提及' : 'Mention in notes',
+    mentionedIn => zh ? '顺着提及回到原点' : 'Follow mentions back',
     clearRating => zh ? '清除评分' : 'Clear a rating', // Rebecca 2026-11-29 (home_tip_clear_rating_title)
     coverStamp => zh ? '顶栏小封面' : 'Cover in the top bar', // Carbon 2026-11-17
     removeFromPlaylist => zh ? '从播放列表移除' : 'Remove from playlist', // Carbon 2026-11-17
@@ -141,6 +157,30 @@ enum HomeBubbleTip {
   /// What the bubble's reader and the tip's page say. [largeScreen] false (a device that can never lay Home out
   /// in two columns: a phone) leaves out what only large screens do (Rearrange Home's drop beside a section).
   String text({required bool zh, bool largeScreen = true}) => switch (this) {
+    shareCards =>
+      zh
+          ? '从歌词、关于或笔记发起分享，可切换多种版式与配色导出图片'
+          : 'Share lyrics, About, or notes with multiple layouts and color themes',
+    longPressNote =>
+      zh
+          ? '在正在播放的笔记页长按一条笔记，可直接编辑、对齐当前时间或删除'
+          : 'Long-press a note in Now Playing to edit it, align its timestamp, or remove it',
+    albumArtistLink =>
+      zh ? '在专辑页封面下方轻点艺人名，可直接进入艺人主页' : 'Tap the artist name on an album page to open their page',
+    albumAbout =>
+      zh
+          ? '在专辑剪贴簿查看制作署名与背景介绍，也可以就这张专辑继续提问'
+          : 'Read production credits and background notes in the album Scrapbook, or ask follow-up questions',
+    libraryKindFilter =>
+      zh ? '在资料库专辑页顶部，可按专辑、单曲与 EP 或合辑筛选' : 'Filter your Library by Albums, Singles & EPs, or Compilations',
+    memorySearch =>
+      zh ? '在资料库搜索关键词，可在全部笔记和 Memories 里匹配' : 'Search in Library to find matching song notes and Memories',
+    noteMentions =>
+      zh ? '写笔记或乐评时输入 @，提及歌曲、专辑或艺术家' : 'Type @ in a note or review to mention a song, album, or artist',
+    mentionedIn =>
+      zh
+          ? '在专辑剪贴簿底部「被提及」查看相关笔记，轻点即可跳回原文'
+          : 'Check Mentioned in at the bottom of an album Scrapbook to jump straight back to those notes',
     // Rebecca 2026-11-29 (home_tip_clear_rating).
     clearRating =>
       zh
@@ -179,9 +219,9 @@ enum HomeBubbleTip {
     // Carbon 2026-11-16.
     lyricsTools =>
       zh
-          ? '正在播放里展开歌词，底部可从 QQ 音乐、网易云、LRCLIB 等搜索并应用歌词、显示歌词源或 Gemini 翻译（再点隐藏），或点 ✓ 选词；播放 3 秒后按钮会收起，轻点重新显示'
+          ? '正在播放里展开歌词，底部可从 QQ 音乐、网易云、LRCLIB 等搜索并应用歌词、显示歌词源或翻译歌词（再点隐藏），或点 ✓ 选词；播放 3 秒后按钮会收起，轻点重新显示'
           : 'Expand Lyrics in Now Playing to search and apply lyrics from QQ Music, NetEase, LRCLIB, and more, show '
-                'source or Gemini translations (tap again to hide), or tap ✓ to select; while playing, the tools hide '
+                'source or translated lyrics (tap again to hide), or tap ✓ to select; while playing, the tools hide '
                 'after 3 s and return on a tap',
     // Carbon 2026-11-16.
     lyricsSelect =>

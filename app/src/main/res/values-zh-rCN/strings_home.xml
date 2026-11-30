@@ -232,7 +232,25 @@
     <string name="home_tip_note_moments">在正在播放写的笔记，会钉在那一秒</string>
     <string name="home_tip_note_mentions_title">在笔记里 @ 提及</string>
     <string name="home_tip_note_mentions">写笔记或乐评时输入 @，提及歌曲、专辑或艺术家</string>
-    <!-- 暂拟文案（Claude，2026-11-29）：发布前换成 Gemini/Argon 或 Rebecca 的定稿。 -->
+    <!-- 定稿文案（Rebecca，2026-11-29）。 -->
+    <string name="home_tip_search_by_link_title">粘贴链接直接搜</string>
+    <string name="home_tip_search_by_link">在搜索框粘贴音乐链接按回车，会自动换成歌名和艺人来搜</string>
+    <string name="home_tip_open_in_yoin_title">在 Yoin 中打开</string>
+    <string name="home_tip_open_in_yoin">从其他音乐应用分享链接，或复制链接回 Yoin，可直接打开或切账号搜索</string>
+    <string name="home_tip_album_links_title">链接同名专辑</string>
+    <string name="home_tip_album_links">在专辑菜单里点「链接到…」，把不同版本的同一张专辑连起来共享笔记与评分</string>
+    <string name="home_tip_share_cards_title">把歌词、关于和笔记做成图片</string>
+    <string name="home_tip_share_cards">从歌词、关于或笔记发起分享，可切换多种版式与配色导出图片</string>
+    <string name="home_tip_long_press_note_title">长按笔记编辑</string>
+    <string name="home_tip_long_press_note">在正在播放的笔记页长按一条笔记，可直接编辑、对齐当前时间或分享</string>
+    <string name="home_tip_album_artist_link_title">轻点艺人名直达主页</string>
+    <string name="home_tip_album_artist_link">在专辑页封面下方轻点艺人名，可直接进入艺人主页</string>
+    <string name="home_tip_sing_mode_title">唱歌模式</string>
+    <string name="home_tip_sing_mode">在正在播放的歌词栏点麦克风，可调低人声跟着唱</string>
+    <string name="home_tip_album_about_title">专辑「关于」</string>
+    <string name="home_tip_album_about">在专辑剪贴簿查看制作署名与背景介绍，也可以就这张专辑继续提问</string>
+    <string name="home_tip_library_kind_filter_title">按类型筛选专辑</string>
+    <string name="home_tip_library_kind_filter">在资料库专辑页顶部，可按专辑、单曲与 EP 或合辑筛选</string>
     <string name="home_tip_clear_rating_title">清除评分</string>
     <string name="home_tip_clear_rating">按住评分条，拖到下方清除图标上松手</string>
     <string name="home_tip_apple_music_names_title">Apple Music 歌曲名</string>
