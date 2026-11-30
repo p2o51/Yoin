@@ -72,7 +72,7 @@ class EchoesViewModel internal constructor(
     private suspend fun present(day: com.gpo.yoin.shared.echoes.EchoesDay): HomeEchoes {
         val copy = EchoesCopy.of(day, resources)
         val covers = EchoesCoverUrls(container)
-        val urls = copy.cards.mapNotNull { card ->
+        val urls = copy.all.mapNotNull { card ->
             covers.of(card.albumKey, card.coverKey, COVER_PX)?.let { card.key to it }
         }.toMap()
         return HomeEchoes(copy, urls, container.profileManager.activeProfileId.value)

@@ -149,7 +149,8 @@ fun HomeScreen(
     val buildCoverArtUrl by viewModel.coverArtUrlBuilder.collectAsState()
     val otherProfileItems by (otherProfiles?.items ?: NoOtherProfileItems).collectAsState()
     val madeForYouItems by (madeForYou?.items ?: NoMadeForYou).collectAsState()
-    val echoesOn = HomeSection.Echoes in homeLayout.enabledSections
+    // 回响 holds Rediscover's slot (its id).
+    val echoesOn = HomeSection.Rediscover in homeLayout.enabledSections
     val echoesDay by (echoes?.state?.takeIf { echoesOn } ?: NoEchoes).collectAsState()
     // Read again each time Home comes up after a while (daylist changes through the day).
     LifecycleStartEffect(madeForYou) {

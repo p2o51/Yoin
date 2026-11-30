@@ -36,13 +36,12 @@ class HomeLayoutTest {
                 HomeSection.LyricHighlight,
                 HomeSection.MemoryGrid,
                 HomeSection.MadeForYou,
-                HomeSection.Echoes,
             ),
             layout.sections.map { it.section },
         )
         // Your Playlists appends shown (asked for by name), not hidden-and-new.
-        assertEquals(listOf(false, true, false, false, true, true, true, true, true, true, false), layout.sections.map { it.enabled })
-        assertEquals(setOf(HomeSection.Rediscover, HomeSection.Echoes), layout.newSections)
+        assertEquals(listOf(false, true, false, false, true, true, true, true, true, true), layout.sections.map { it.enabled })
+        assertEquals(setOf(HomeSection.Rediscover), layout.newSections)
     }
 
     @Test
@@ -69,13 +68,12 @@ class HomeLayoutTest {
                 HomeSection.LyricHighlight,
                 HomeSection.MemoryGrid,
                 HomeSection.MadeForYou,
-                HomeSection.Echoes,
             ),
             layout.sections.map { it.section },
         )
-        assertEquals(listOf(false, true, true, false, true, true, true, true, true, true, false), layout.sections.map { it.enabled })
+        assertEquals(listOf(false, true, true, false, true, true, true, true, true, true), layout.sections.map { it.enabled })
         assertTrue(layout.retained.isEmpty())
-        assertEquals(setOf(HomeSection.Rediscover, HomeSection.Echoes), layout.newSections)
+        assertEquals(setOf(HomeSection.Rediscover), layout.newSections)
     }
 
     @Test
@@ -105,7 +103,6 @@ class HomeLayoutTest {
                 HomeSectionState(HomeSection.LyricHighlight, enabled = true),
                 HomeSectionState(HomeSection.MemoryGrid, enabled = true),
                 HomeSectionState(HomeSection.MadeForYou, enabled = true),
-                HomeSectionState(HomeSection.Echoes, enabled = false),
             ),
         )
         assertEquals(layout, HomeLayout.fromDocument(layout.toDocument()))
@@ -142,21 +139,10 @@ class HomeLayoutTest {
                 HomeSection.LyricHighlight,
                 HomeSection.MemoryGrid,
                 HomeSection.MadeForYou,
-                HomeSection.Echoes,
             ),
-            layout.sections.takeLast(8).map { it.section },
+            layout.sections.takeLast(7).map { it.section },
         )
-        // Off for everyone until turned on, but a never-customized layout appends nothing: nothing is "new" here
-        // (the app badges it from the hidden off-by-default section, unseenNewSectionsOf).
-        assertFalse(HomeSection.Echoes in layout.enabledSections)
         assertTrue(layout.newSections.isEmpty())
-    }
-
-    @Test
-    fun should_badgeEchoesNew_when_neverCustomizedAndStillHidden() {
-        assertEquals(setOf(HomeSection.Echoes), unseenNewSectionsOf(HomeLayout.Default, emptySet()))
-        assertTrue(unseenNewSectionsOf(HomeLayout.Default, setOf("echoes")).isEmpty())
-        assertTrue(unseenNewSectionsOf(HomeLayout.Default.withEnabled(HomeSection.Echoes, true), emptySet()).isEmpty())
     }
 
     @Test
@@ -167,8 +153,8 @@ class HomeLayoutTest {
             HomeSectionState(HomeSection.Rediscover, enabled = false),
             layout.sections.first { it.section == HomeSection.Rediscover },
         )
-        assertEquals(listOf(HomeSection.Rediscover, HomeSection.Echoes), layout.hiddenSections)
-        assertEquals(setOf(HomeSection.Rediscover, HomeSection.Echoes), layout.newSections)
+        assertEquals(listOf(HomeSection.Rediscover), layout.hiddenSections)
+        assertEquals(setOf(HomeSection.Rediscover), layout.newSections)
     }
 
     @Test
@@ -177,7 +163,7 @@ class HomeLayoutTest {
             legacyPrefs() + HomeSectionPref(id = "rediscover", enabled = false),
         )
 
-        assertFalse(HomeSection.Rediscover in layout.newSections)
+        assertTrue(layout.newSections.isEmpty())
         assertFalse(layout.sections.first { it.section == HomeSection.Rediscover }.enabled)
     }
 
@@ -201,12 +187,11 @@ class HomeLayoutTest {
                 HomeSection.LyricHighlight,
                 HomeSection.MemoryGrid,
                 HomeSection.MadeForYou,
-                HomeSection.Echoes,
             ),
-            layout.sections.takeLast(8).map { it.section },
+            layout.sections.takeLast(7).map { it.section },
         )
         assertTrue(layout.sections.first { it.section == HomeSection.Activities }.enabled)
-        assertEquals(setOf(HomeSection.Echoes), layout.newSections)
+        assertTrue(layout.newSections.isEmpty())
     }
 
     @Test
@@ -240,7 +225,7 @@ class HomeLayoutTest {
         )
 
         assertEquals(
-            listOf("activities", "jump_back_in", "recently_added", "rediscover", "recently_played", "your_playlists", "other_profiles", "lyric_highlight", "memory_grid", "made_for_you", "echoes", "your_tracks"),
+            listOf("activities", "jump_back_in", "recently_added", "rediscover", "recently_played", "your_playlists", "other_profiles", "lyric_highlight", "memory_grid", "made_for_you", "your_tracks"),
             HomeLayout.reconcile(prefs).toPrefs().map { it.id },
         )
     }
@@ -318,7 +303,6 @@ class HomeLayoutTest {
                 HomeSectionState(HomeSection.LyricHighlight, enabled = true),
                 HomeSectionState(HomeSection.MemoryGrid, enabled = true),
                 HomeSectionState(HomeSection.MadeForYou, enabled = true),
-                HomeSectionState(HomeSection.Echoes, enabled = false),
             ),
             moved.sections,
         )

@@ -54,6 +54,10 @@ enum class HomeSection(
     ),
 
     // Last, so existing users' default order is unchanged.
+    // Owner 2026-11-30: 回响 / Echoes (on this day in years past, com.gpo.yoin.shared.echoes) replaces 重温 in this
+    // slot. The id stays "rediscover" (ids are never renamed: every saved and synced layout keeps its place and
+    // switch), Android draws 回响 here, and a day with nothing on it shows Rediscover's picks under 回响's title.
+    // iOS and HarmonyOS still draw Rediscover here until they follow.
     Rediscover(
         id = "rediscover",
         title = "Rediscover",
@@ -126,18 +130,6 @@ enum class HomeSection(
         defaultEnabled = true,
         appendEnabled = true,
     ),
-
-    // Owner 2026-11-29 (「回响」): on this day in years past — what you wrote, albums in your library released on
-    // it, what you played on a year's day with nothing written. Android first. Off for everyone, never-customized
-    // layouts too: it waits in the tray badged "New" and the user turns it on; on, it shows only on days with
-    // something.
-    Echoes(
-        id = "echoes",
-        title = "Echoes",
-        supportingText = "This day in years past: what you wrote, and albums released on it",
-        defaultEnabled = false,
-        appendEnabled = false,
-    ),
     ;
 
     /**
@@ -168,7 +160,6 @@ enum class HomeSection(
             MadeForYou,
             Rediscover,
             OtherProfiles,
-            Echoes,
             -> 1..2
         }
 

@@ -25,14 +25,14 @@ internal val HomeSection.titleRes: Int
         HomeSection.Activities -> R.string.home_section_activities
         HomeSection.JumpBackIn -> R.string.home_section_jump_back_in
         HomeSection.RecentlyAdded -> R.string.home_section_recently_added
-        HomeSection.Rediscover -> R.string.home_section_rediscover
+        // The slot is 回响 / Echoes since 2026-11-30 (HomeEchoes.kt); its id stays "rediscover".
+        HomeSection.Rediscover -> R.string.echoes_name
         HomeSection.RecentlyPlayed -> R.string.home_section_recently_played
         HomeSection.YourPlaylists -> R.string.home_section_your_playlists
         HomeSection.OtherProfiles -> R.string.home_section_other_profiles
         HomeSection.LyricHighlight -> R.string.home_section_lyric_highlight
         HomeSection.MemoryGrid -> R.string.home_section_memory_grid
         HomeSection.MadeForYou -> R.string.home_section_made_for_you
-        HomeSection.Echoes -> R.string.echoes_name
     }
 
 @get:StringRes
@@ -41,14 +41,13 @@ internal val HomeSection.supportingRes: Int
         HomeSection.Activities -> R.string.home_section_activities_supporting
         HomeSection.JumpBackIn -> R.string.home_section_jump_back_in_supporting
         HomeSection.RecentlyAdded -> R.string.home_section_recently_added_supporting
-        HomeSection.Rediscover -> R.string.home_section_rediscover_supporting
+        HomeSection.Rediscover -> R.string.home_section_echoes_supporting
         HomeSection.RecentlyPlayed -> R.string.home_section_recently_played_supporting
         HomeSection.YourPlaylists -> R.string.home_section_your_playlists_supporting
         HomeSection.OtherProfiles -> R.string.home_section_other_profiles_supporting
         HomeSection.LyricHighlight -> R.string.home_section_lyric_highlight_supporting
         HomeSection.MemoryGrid -> R.string.home_section_memory_grid_supporting
         HomeSection.MadeForYou -> R.string.home_section_made_for_you_supporting
-        HomeSection.Echoes -> R.string.home_section_echoes_supporting
     }
 
 @get:StringRes
@@ -57,14 +56,13 @@ internal val HomeSection.placeholderRes: Int
         HomeSection.Activities -> R.string.home_placeholder_activities
         HomeSection.JumpBackIn -> R.string.home_placeholder_jump_back_in
         HomeSection.RecentlyAdded -> R.string.home_placeholder_recently_added
-        HomeSection.Rediscover -> R.string.home_placeholder_rediscover
+        HomeSection.Rediscover -> R.string.home_placeholder_echoes
         HomeSection.RecentlyPlayed -> R.string.home_placeholder_recently_played
         HomeSection.YourPlaylists -> R.string.home_placeholder_your_playlists
         HomeSection.OtherProfiles -> R.string.home_placeholder_other_profiles
         HomeSection.LyricHighlight -> R.string.home_placeholder_lyric_highlight
         HomeSection.MemoryGrid -> R.string.home_placeholder_memory_grid
         HomeSection.MadeForYou -> R.string.home_placeholder_made_for_you
-        HomeSection.Echoes -> R.string.home_placeholder_echoes
     }
 
 /** The remembered pairs that show at [order] ([com.gpo.yoin.shared.home.homeWidePairsAt]). Pure. */

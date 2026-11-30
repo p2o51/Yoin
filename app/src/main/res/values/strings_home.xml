@@ -28,7 +28,6 @@
     <string name="home_section_activities">Activities</string>
     <string name="home_section_jump_back_in">Jump Back In</string>
     <string name="home_section_recently_added">Recently Added</string>
-    <string name="home_section_rediscover">Rediscover</string>
     <string name="home_section_recently_played">Recently Played</string>
     <string name="home_section_your_playlists">Your Playlists</string>
     <string name="home_section_other_profiles">On Your Other Accounts</string>
@@ -39,7 +38,6 @@
     <string name="home_section_activities_supporting">Your recent plays and visits</string>
     <string name="home_section_jump_back_in_supporting">Albums, songs and playlists</string>
     <string name="home_section_recently_added_supporting">Added to your library this month</string>
-    <string name="home_section_rediscover_supporting">Albums and songs you rated or wrote about, not played in a while</string>
     <string name="home_section_recently_played_supporting">Albums you played lately, on any device</string>
     <string name="home_section_your_playlists_supporting">Playlists in your library</string>
     <string name="home_section_other_profiles_supporting">Albums and playlists your other accounts play most</string>
@@ -50,7 +48,6 @@
     <string name="home_placeholder_activities">No recent activity</string>
     <string name="home_placeholder_jump_back_in">Nothing to jump back into</string>
     <string name="home_placeholder_recently_added">Nothing added this month</string>
-    <string name="home_placeholder_rediscover">Nothing to rediscover yet</string>
     <string name="home_placeholder_recently_played">Nothing played lately</string>
     <string name="home_placeholder_your_playlists">No playlists in your library</string>
     <string name="home_placeholder_other_profiles">Nothing played on your other accounts lately</string>
@@ -108,10 +105,6 @@
         <item quantity="one">note</item>
         <item quantity="other">notes</item>
     </plurals>
-    <plurals name="home_unit_plays">
-        <item quantity="one">play</item>
-        <item quantity="other">plays</item>
-    </plurals>
 
     <string name="home_activity_type_album">Album</string>
     <string name="home_activity_type_artist">Artist</string>
@@ -168,7 +161,6 @@
     </plurals>
     <string name="home_rediscover_cd_your_rating">Your rating %1$s</string>
     <string name="home_rediscover_cd_track_average">Track average %1$s</string>
-    <string name="home_rediscover_play">Play</string>
     <string name="home_lyric_play_from_line">Play song</string>
     <string name="home_lyric_kind_heavy">On repeat</string>
     <string name="home_lyric_kind_rediscover">Been a while</string>

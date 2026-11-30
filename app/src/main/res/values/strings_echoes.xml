@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 回响 / Echoes (docs/design.md › 回响): Home's section (the widget follows). PROPOSED COPY (Claude, 2026-11-29):
+    <!-- 回响 / Echoes (docs/design.md › 回响): Home's section (the widget follows; Rediscover's slot since 2026-11-30). PROPOSED COPY (Claude, 2026-11-29):
          the owner named the feature; the rest awaits the owner's / Argon's wording. -->
     <string name="echoes_name">Echoes</string>
     <plurals name="echoes_years_ago">
@@ -18,10 +18,20 @@
     <string name="echoes_released_today">Released today</string>
     <string name="echoes_listened">Played that day</string>
     <plurals name="echoes_plays">
-        <item quantity="one">%d play</item>
-        <item quantity="other">%d plays</item>
+        <item quantity="one">%d play that day</item>
+        <item quantity="other">%d plays that day</item>
     </plurals>
+    <!-- The big card (direction A, owner 2026-11-30): its eyebrow, footer ("Note · 2025") and button; the date by
+         the title; the small heading over the row under the big card. -->
+    <plurals name="echoes_card_eyebrow">
+        <item quantity="one">%d year ago today · you wrote</item>
+        <item quantity="other">%d years ago today · you wrote</item>
+    </plurals>
+    <string name="echoes_card_footer">%1$s · %2$d</string>
+    <string name="echoes_open_album">Open album</string>
+    <string name="echoes_title_date_pattern">MMMM d</string>
+    <string name="echoes_also_today">Also today</string>
     <!-- Home's 回响 section in Edit Home (tray row, empty placeholder). -->
     <string name="home_section_echoes_supporting">This day in years past: what you wrote, and albums released on it</string>
-    <string name="home_placeholder_echoes">Shows on days with something from years past</string>
+    <string name="home_placeholder_echoes">Shows on days with something from years past, or albums to come back to</string>
 </resources>

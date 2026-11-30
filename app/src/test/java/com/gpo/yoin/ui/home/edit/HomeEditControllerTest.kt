@@ -132,8 +132,7 @@ class HomeEditControllerTest {
         assertEquals(HomeSection.RecentlyAdded, change.subject)
         assertEquals(HomeLayout.Default, change.previous)
         assertEquals(expected, change.next)
-        // RecentlyAdded, and 回响 (off until turned on).
-        assertEquals(2, h.controller.trayCount)
+        assertEquals(1, h.controller.trayCount)
         assertTrue(h.controller.canReset)
     }
 
@@ -305,14 +304,11 @@ class HomeEditControllerTest {
     @Test
     fun should_resolveLeftSlot_from_undoDepthAndTray() = runFrameClockTest { scope ->
         val h = Harness(scope)
-        // Every section shown (回响 included): nothing in the tray.
-        val allShown = HomeLayout.Default.withEnabled(HomeSection.Echoes, true)
-        h.controller.onVmLayout(allShown)
         h.controller.enter(null, lifted = false)
         assertEquals(BarEditLeftSlot.UndoDisabled, h.controller.leftSlot)
         h.controller.snapExit()
 
-        h.controller.onVmLayout(allShown.withEnabled(HomeSection.RecentlyAdded, false))
+        h.controller.onVmLayout(HomeLayout.Default.withEnabled(HomeSection.RecentlyAdded, false))
         h.controller.enter(null, lifted = false)
         assertEquals(BarEditLeftSlot.Add, h.controller.leftSlot)
 
@@ -344,7 +340,6 @@ class HomeEditControllerTest {
                 HomeSectionState(HomeSection.LyricHighlight, true),
                 HomeSectionState(HomeSection.MemoryGrid, true),
                 HomeSectionState(HomeSection.MadeForYou, true),
-                HomeSectionState(HomeSection.Echoes, false),
             ),
             h.controller.draft!!.sections,
         )
@@ -486,7 +481,6 @@ class HomeEditControllerTest {
     @Test
     fun should_onlyTouch_when_disabledUndoClicked() = runFrameClockTest { scope ->
         val h = Harness(scope)
-        h.controller.onVmLayout(HomeLayout.Default.withEnabled(HomeSection.Echoes, true))
         h.controller.enter(null, lifted = false)
         assertEquals(BarEditLeftSlot.UndoDisabled, h.controller.leftSlot)
         h.layer.events.clear()

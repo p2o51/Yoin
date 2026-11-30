@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- 回响（docs/design.md › 回响）：首页一栏（小组件之后再做）。拟稿（Claude，2026-11-29）：名字是 owner 定的，其余待 owner / Argon 定稿。 -->
+    <!-- 回响（docs/design.md › 回响）：首页一栏（小组件之后再做；2026-11-30 起占「重温」的位置）。拟稿（Claude，2026-11-29）：名字是 owner 定的，其余待 owner / Argon 定稿。 -->
     <string name="echoes_name">回响</string>
     <plurals name="echoes_years_ago">
         <item quantity="other">%d 年前</item>
@@ -14,8 +14,16 @@
     <string name="echoes_released_today">今天发行</string>
     <string name="echoes_listened">这天听了什么</string>
     <plurals name="echoes_plays">
-        <item quantity="other">听了 %d 次</item>
+        <item quantity="other">那天听了 %d 次</item>
     </plurals>
+    <!-- 大卡（方向 A，owner 2026-11-30）：眉题、页脚、按钮；标题旁的日期；大卡下面那一行的小标题。 -->
+    <plurals name="echoes_card_eyebrow">
+        <item quantity="other">%d 年前的今天 · 你写下</item>
+    </plurals>
+    <string name="echoes_card_footer">%1$s · %2$d 年</string>
+    <string name="echoes_open_album">打开专辑</string>
+    <string name="echoes_title_date_pattern">M 月 d 日</string>
+    <string name="echoes_also_today">也是今天</string>
     <string name="home_section_echoes_supporting">往年的今天：你写下的，和这天发行的专辑</string>
-    <string name="home_placeholder_echoes">往年今天有内容的日子才会出现</string>
+    <string name="home_placeholder_echoes">往年的今天有内容，或有久违的专辑时出现</string>
 </resources>

@@ -9,29 +9,43 @@ import com.gpo.yoin.shared.echoes.EchoPick
 import com.gpo.yoin.shared.echoes.EchoPickKind
 import com.gpo.yoin.shared.echoes.EchoWritingKind
 import com.gpo.yoin.shared.echoes.EchoesDay
+import com.gpo.yoin.shared.echoes.EchoesHomeMode
+import com.gpo.yoin.shared.echoes.YoinEchoes
 import java.util.Locale
 
 /**
- * One of 回响 / Echoes' things as worded on Home's row (and, later, the widget): the label on the shape, the
- * lines under it. Built from the day's [EchoPick]s; the rules that chose and ordered them
- * are :shared's.
+ * One of 回响 / Echoes' things as worded on Home (and, later, the widget): on the row, the label on the shape and
+ * the two lines under it; on a big card, its eyebrow, title, byline, words and footer. Built from the day's
+ * [EchoPick]s; the rules that chose, ordered and split them are :shared's.
  */
 data class EchoCard(
     /** Stable across reloads. */
     val key: String,
     val kind: EchoPickKind,
-    /** The line above the words: "1 year ago · Review · 8.6", "Released today · Turns 2". */
+    /** One line for TalkBack and the widget: "1 year ago · Review · 8.6", "Released today · Turns 2". */
     val label: String,
     /** On the shape above the cover, like a release kind: "Turns 2", "3 years ago". */
     val band: String,
-    /** [label] without its "N years ago" (where a year already heads it): "Review · 8.6", "Played that day". */
+    /** [label] without its "N years ago": "Review · 8.6", "Played that day". */
     val detail: String,
     /** A note's or review's words; null for the rest. */
     val words: String?,
     /** The song or the album. */
     val title: String,
-    /** The artist, then the year / where in the song. */
+    /** The row's line under the title: "Review · Weyes Blood", "Halsey · 2024", "12 plays that day". */
     val subtitle: String,
+    /** A big card's line over the title: "A year ago today · you wrote". */
+    val eyebrow: String,
+    /** A big card's line under the title: the artist, then the album for a song ("Clairo · Charm"). */
+    val byline: String,
+    /** A big card's footer: "Note · 2025". */
+    val footer: String,
+    /** A writing's score (merged into a note or review the same day, or a score on its own), 0–10. */
+    val score: Float?,
+    /** About a song (its note or score): the song's Circle, not the album's Bun. */
+    val song: Boolean,
+    /** `profileId|provider|songId` of a song's note or score: the album page brings that song into view. */
+    val songKey: String?,
     /** `profileId|provider|albumId`, for the cover and the tap. */
     val albumKey: String?,
     val coverKey: String?,
@@ -40,20 +54,45 @@ data class EchoCard(
 
     /** The album to open when it is in the account in use ([activeProfileId]); null otherwise. */
     fun openable(activeProfileId: String?): MediaId? = album?.takeIf { it.profileId == activeProfileId }?.mediaId
+
+    /** The song a writing is about, as the album page's song id (its scrapbook brings it into view). */
+    val songId: MediaId? get() = EchoAlbumRef.parse(songKey)?.mediaId
+
+    /** A writing (a note, a review, a score): it opens on the album's scrapbook page. */
+    val written: Boolean get() = kind == EchoPickKind.Writing
 }
 
-/** The whole day as worded, for one surface (Home's 回响 row). */
+/**
+ * The whole day as worded for Home's 回响: the big cards (the day's notes and reviews with words, in showing
+ * order) and the row of the rest, as :shared's [YoinEchoes.home] split them.
+ */
 data class EchoesCopy(
     val today: EchoDate,
-    /** The day's things in showing order. */
+    /** The day, for [mode] (Rediscover's fallback is the platform's). */
+    val day: EchoesDay,
+    /** The big cards, in showing order: a pager when there are several. */
     val cards: List<EchoCard>,
+    /** The rest of the day, in showing order. */
+    val row: List<EchoCard>,
 ) {
-    val isEmpty: Boolean get() = cards.isEmpty()
+    val isEmpty: Boolean get() = cards.isEmpty() && row.isEmpty()
+
+    /** Every card, big ones first. */
+    val all: List<EchoCard> get() = cards + row
+
+    /** The layout Home takes with [fallbackCount] Rediscover picks to fall back on. */
+    fun mode(fallbackCount: Int): EchoesHomeMode = YoinEchoes.home(day, YoinEchoes.HOME_MAX_CARDS, fallbackCount).mode
 
     companion object {
         fun of(day: EchoesDay, resources: Resources): EchoesCopy {
             val words = EchoesWords(resources)
-            return EchoesCopy(today = day.today, cards = day.picks.map(words::card))
+            val home = YoinEchoes.home(day, YoinEchoes.HOME_MAX_CARDS, 0)
+            return EchoesCopy(
+                today = day.today,
+                day = day,
+                cards = home.cards.map(words::card),
+                row = home.row.map(words::card),
+            )
         }
     }
 }
@@ -75,7 +114,8 @@ private class EchoesWords(private val res: Resources) {
             }
             val song = w.kind == EchoWritingKind.SongNote || w.kind == EchoWritingKind.TrackRating
             val title = (if (song) w.trackTitle else null)?.takeIf { it.isNotBlank() } ?: w.albumName.orEmpty()
-            val where = w.positionMs?.takeIf { song && it > 0 }?.let(::clock)
+            val artist = w.artist?.takeIf { it.isNotBlank() }
+            val album = w.albumName?.takeIf { song && it.isNotBlank() && it != title }
             EchoCard(
                 key = "w:${w.id}",
                 kind = pick.kind,
@@ -84,13 +124,21 @@ private class EchoesWords(private val res: Resources) {
                 detail = listOfNotNull(kind, w.score?.let(::score)).joinToString(sep),
                 words = w.text?.trim()?.takeIf { it.isNotEmpty() },
                 title = title,
-                subtitle = listOfNotNull(w.artist?.takeIf { it.isNotBlank() }, where).joinToString(sep),
+                subtitle = listOfNotNull(kind, artist).joinToString(sep),
+                eyebrow = res.getQuantityString(R.plurals.echoes_card_eyebrow, pick.years, pick.years),
+                byline = listOfNotNull(artist, album).joinToString(sep),
+                footer = res.getString(R.string.echoes_card_footer, kind, w.date.year),
+                score = w.score,
+                song = song,
+                songKey = w.songKey,
                 albumKey = w.albumKey,
                 coverKey = w.coverKey,
             )
         }
         EchoPickKind.Anniversary -> {
             val a = requireNotNull(pick.anniversary)
+            val byline = listOf(a.release.artist, a.release.released.year.toString()).filter { it.isNotBlank() }
+                .joinToString(sep)
             EchoCard(
                 key = "a:${a.release.albumKey}",
                 kind = pick.kind,
@@ -99,13 +147,20 @@ private class EchoesWords(private val res: Resources) {
                 detail = turns(a.years),
                 words = null,
                 title = a.release.albumName,
-                subtitle = listOf(a.release.artist, a.release.released.year.toString()).filter { it.isNotBlank() }.joinToString(sep),
+                subtitle = byline,
+                eyebrow = res.getString(R.string.echoes_released_today),
+                byline = byline,
+                footer = turns(a.years),
+                score = null,
+                song = false,
+                songKey = null,
                 albumKey = a.release.albumKey,
                 coverKey = a.release.coverKey,
             )
         }
         EchoPickKind.Listen -> {
             val l = requireNotNull(pick.listen)
+            val plays = res.getQuantityString(R.plurals.echoes_plays, l.plays, l.plays)
             EchoCard(
                 key = "l:${l.date.year}:${l.albumKey}",
                 kind = pick.kind,
@@ -114,8 +169,13 @@ private class EchoesWords(private val res: Resources) {
                 detail = res.getString(R.string.echoes_listened),
                 words = null,
                 title = l.albumName,
-                subtitle = listOf(l.artist, res.getQuantityString(R.plurals.echoes_plays, l.plays, l.plays))
-                    .filter { it.isNotBlank() }.joinToString(sep),
+                subtitle = plays,
+                eyebrow = res.getString(R.string.echoes_listened),
+                byline = l.artist,
+                footer = plays,
+                score = null,
+                song = false,
+                songKey = null,
                 albumKey = l.albumKey,
                 coverKey = l.coverKey,
             )
@@ -123,9 +183,4 @@ private class EchoesWords(private val res: Resources) {
     }
 
     private fun score(value: Float): String = String.format(Locale.US, "%.1f", Math.round(value * 10.0) / 10.0)
-
-    private fun clock(ms: Long): String {
-        val s = ms / 1000
-        return String.format(Locale.US, "%d:%02d", s / 60, s % 60)
-    }
 }

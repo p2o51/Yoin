@@ -46,12 +46,17 @@ object EchoesSamples {
     private fun release(cover: String, album: String, artist: String, year: Int, month: Int = 10, day: Int = 25) =
         EchoRelease("sample|sample|$cover", album, artist, "sample:$cover", EchoDate(year, month, day))
 
+    /** The proposal's day: three things written (a pager of three big cards) over the row of the rest. */
     fun day(zh: Boolean): EchoesDay = YoinEchoes.day(
         today = today,
         writings = listOf(
             writing(
                 "n1", EchoWritingKind.SongNote, 2025, "clairo", "Charm", "Clairo",
-                text = if (zh) "Slow Dance 副歌那段贝斯像在慢慢走路。" else "The bass in the Slow Dance chorus walks, slowly.",
+                text = if (zh) {
+                    "副歌那段贝斯像在慢慢走路，一步一步，不着急。听着听着，就想把这一天也走慢一点。"
+                } else {
+                    "The bass in the chorus walks, one slow step at a time. Listening, I wanted the whole day to walk that slowly too."
+                },
                 track = "Slow Dance", positionMs = 153_000,
             ),
             writing(
@@ -59,14 +64,27 @@ object EchoesSamples {
                 text = if (zh) "一张关于末日的专辑，却温柔得像一场很长的拥抱。" else "An album about the end of the world, gentle as a long embrace.",
             ),
             writing("s1", EchoWritingKind.AlbumRating, 2024, "weyes", "Titanic Rising", "Weyes Blood", score = 8.6f),
+            writing(
+                "n2", EchoWritingKind.AlbumNote, 2021, "sophie", "Oil of Every Pearl's Un-Insides", "SOPHIE",
+                text = if (zh) "第一次听到 Immaterial，整个人都亮了一下。" else "The first time Immaterial came on, everything lit up for a second.",
+            ),
         ),
-        releases = listOf(
-            release("halsey", "The Great Impersonator", "Halsey", 2024),
-            release("soda", "夏 / 狂熱", "苏打绿", 2009),
-            release("annie", "关不住", "伊能静", 2001),
-        ),
+        releases = anniversaries,
         listens = listOf(
             EchoListen(EchoDate(2023, 10, 25), "sample|sample|cocteau", "Heaven or Las Vegas", "Cocteau Twins", "sample:cocteau", 12, 0),
         ),
+    )
+
+    /** A day with nothing written in past years: only albums released on it (the row alone). */
+    fun anniversariesOnly(): EchoesDay = YoinEchoes.day(today = today, writings = emptyList(), releases = anniversaries, listens = emptyList())
+
+    /** A day with nothing at all (Home falls back to Rediscover's picks). */
+    fun empty(): EchoesDay = YoinEchoes.day(today = today, writings = emptyList(), releases = emptyList(), listens = emptyList())
+
+    private val anniversaries = listOf(
+        release("halsey", "The Great Impersonator", "Halsey", 2024),
+        release("soda", "夏 / 狂熱", "苏打绿", 2009),
+        release("annie", "关不住", "伊能静", 2001),
+        release("tuno", "南北", "Tuno", 2016),
     )
 }

@@ -327,7 +327,8 @@ internal fun HomeEditorialContent(
     onOtherProfileItemClick: (OtherProfileItem) -> Unit = {},
     // Spotify's Made For You playlists (HomeMadeForYou.kt); a tap opens the playlist.
     madeForYou: List<MadeForYouPlaylist> = emptyList(),
-    // 回响 / Echoes (HomeEchoes.kt): today's echoes; null while the section is off or not read yet.
+    // 回响 / Echoes (HomeEchoes.kt), in Rediscover's slot: today's echoes; null while the section is off or not
+    // read yet ([rediscover] is its fallback on a day with none).
     echoes: HomeEchoes? = null,
     // 「歌词一句」 (HomeLyricHighlight.kt): the line on show, whether this device has Gemini Nano at all
     // (without it the section is left out of the feed, edit mode and the tray), playing it, drawing another.
@@ -1189,18 +1190,43 @@ internal fun HomeEditorialContent(
                     },
                 )
 
-                // Only with something to bring back: an empty
-                // Rediscover is no information either.
-                HomeSection.Rediscover -> RediscoverSection(
-                    items = rediscover,
-                    frame = feedFrame,
+                // 回响 / Echoes holds Rediscover's slot (owner 2026-11-30): on this day in years past, or —
+                // a day with nothing — Rediscover's picks under its title; with neither it stays out.
+                // A writing opens its album on the scrapbook page (a song's note brought into view); an
+                // anniversary or a listened day opens the album; another account's writing opens All
+                // Memories (which switches with a confirmation).
+                HomeSection.Rediscover -> EchoesSection(
+                    echoes = echoes,
+                    fallback = rediscover,
                     nowMillis = rediscoverNowMillis,
                     extractBackdropColors = shouldExtractBackdropColors,
-                    scrollEnabled = !editing,
-                    onAlbumClick = { albumId, sharedTransitionKey ->
-                        onEntryClick(HomeEntryTarget.Album(albumId, sharedTransitionKey))
+                    onCardClick = { card ->
+                        val album = echoes?.let { card.openable(it.activeProfileId) }
+                        when {
+                            album != null -> {
+                                if (card.written) {
+                                    val song = card.songId
+                                    if (song != null) {
+                                        ScrapbookFocusRequest.request(song.toString())
+                                    } else {
+                                        ScrapbookFocusRequest.requestAlbum(album.toString())
+                                    }
+                                }
+                                onEntryClick(HomeEntryTarget.Album(album.toString(), null))
+                            }
+                            card.written -> onOpenMemoryLedger()
+                        }
                     },
-                    onSongClick = { song -> onEntryClick(HomeEntryTarget.SongTarget(song)) },
+                    onFallbackClick = { item ->
+                        val song = item.song
+                        if (song != null) {
+                            onEntryClick(HomeEntryTarget.SongTarget(song))
+                        } else {
+                            onEntryClick(HomeEntryTarget.Album(item.albumId.toString(), null))
+                        }
+                    },
+                    frame = feedFrame,
+                    scrollEnabled = !editing,
                     modifier = remember(firstReveal) {
                         Modifier
                             .fillMaxWidth()
@@ -1319,32 +1345,6 @@ internal fun HomeEditorialContent(
                             )
                     },
                 )
-
-                // 回响: on this day in years past. An album of the account in use opens; another
-                // account's writing opens All Memories (which switches with a confirmation).
-                HomeSection.Echoes -> echoes?.takeIf { !it.copy.isEmpty }?.let { day ->
-                    EchoesSection(
-                        echoes = day,
-                        extractBackdropColors = shouldExtractBackdropColors,
-                        onCardClick = { card ->
-                            val album = card.openable(day.activeProfileId)
-                            when {
-                                album != null -> onEntryClick(HomeEntryTarget.Album(album.toString(), null))
-                                card.kind == com.gpo.yoin.shared.echoes.EchoPickKind.Writing -> onOpenMemoryLedger()
-                            }
-                        },
-                        frame = feedFrame,
-                        shelfScrollEnabled = !editing,
-                        modifier = remember(firstReveal) {
-                            Modifier
-                                .fillMaxWidth()
-                                .stagedBeat(
-                                    progress = { firstReveal.payload },
-                                    rise = 16.dp,
-                                )
-                        },
-                    )
-                }
 
                 // Every memory on a grid; a tap opens All Memories.
                 HomeSection.MemoryGrid -> memoryLedger?.let { ledger ->
@@ -1466,7 +1466,7 @@ internal fun HomeEditorialContent(
                                 HomeSection.Activities -> true
                                 HomeSection.JumpBackIn -> widgetGrid.isNotEmpty()
                                 HomeSection.RecentlyAdded -> recentlyAddedTracks.isNotEmpty() || recentlyAddedAlbums.isNotEmpty()
-                                HomeSection.Rediscover -> rediscover.isNotEmpty()
+                                HomeSection.Rediscover -> homeEchoesHasContent(echoes, rediscover.size)
                                 HomeSection.RecentlyPlayed -> recentlyPlayed.isNotEmpty()
                                 HomeSection.YourPlaylists -> playlists.isNotEmpty()
                                 HomeSection.OtherProfiles -> otherProfileItems.isNotEmpty()
@@ -1474,7 +1474,6 @@ internal fun HomeEditorialContent(
                                     lyricIntro != null || lyricHighlights.isNotEmpty() || nanoTestLog.isNotEmpty()
                                 HomeSection.MemoryGrid -> memoryLedger?.isEmpty == false
                                 HomeSection.MadeForYou -> madeForYou.isNotEmpty()
-                                HomeSection.Echoes -> homeEchoesHasContent(echoes)
                             }
                         },
                         available = { section -> section != HomeSection.LyricHighlight || lyricHighlightAvailable },
@@ -2064,8 +2063,18 @@ private fun homeStripCovers(
                 stripCover(recentlyAddedTrackCoverUrl(track, buildCoverArtUrl), YoinArtworkShapes.Thumb)
             }
         }
-        HomeSection.Rediscover -> rediscover.take(count).map { item ->
-            stripCover(item.coverArtUrl, if (item.song != null) shapes.song else shapes.album)
+        // 回响 holds this slot: today's echoes, or Rediscover's picks on a day with none.
+        HomeSection.Rediscover -> {
+            val cards = echoes?.copy?.all.orEmpty()
+            if (cards.isNotEmpty()) {
+                cards.take(count).map { card ->
+                    stripCover(echoes?.coverUrls?.get(card.key), if (card.song) shapes.song else shapes.album)
+                }
+            } else {
+                rediscover.take(count).map { item ->
+                    stripCover(item.coverArtUrl, if (item.song != null) shapes.song else shapes.album)
+                }
+            }
         }
         HomeSection.RecentlyPlayed -> recentlyPlayed.take(count).map { album ->
             stripCover(resolveHomeCoverArtUrl(album.coverArt, buildCoverArtUrl), shapes.album)
@@ -2089,9 +2098,6 @@ private fun homeStripCovers(
             .take(count)
             .map { url -> stripCover(url, shapes.album) }
         HomeSection.MadeForYou -> madeForYou.take(count).map { stripCover(it.imageUrl, shapes.playlist) }
-        HomeSection.Echoes -> echoes?.copy?.cards.orEmpty().take(count).map { card ->
-            stripCover(echoes?.coverUrls?.get(card.key), shapes.album)
-        }
     }
 }
 
