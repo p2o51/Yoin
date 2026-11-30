@@ -12,6 +12,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.shared.release.YoinReleaseMarks
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -129,6 +130,45 @@ class CoverBandBadgesTest {
         listOf(e.getBoundsInRoot(), kind.getBoundsInRoot()).forEach { b ->
             assertTrue(b.left >= art.left && b.right <= art.right && b.bottom <= art.top + (art.bottom - art.top) * 0.28f + 0.5.dp)
         }
+    }
+
+    @Test
+    fun should_setKindAndVersionAsWords_inOrderBeforeTheE() {
+        rule.setContent {
+            YoinTheme {
+                Box(Modifier.testTag("art").size(160.dp)) {
+                    WidgetBackdropArtwork(
+                        model = null,
+                        kind = WidgetShapeKind.Album,
+                        contentDescription = "bomb",
+                        extractBackdropColors = false,
+                        modifier = Modifier.size(160.dp),
+                        version = "全景声",
+                        explicit = true,
+                        kindTag = "EP",
+                    )
+                }
+            }
+        }
+
+        val kind = rule.onNodeWithText("EP", useUnmergedTree = true).getBoundsInRoot()
+        val version = rule.onNodeWithText("全景声", useUnmergedTree = true).getBoundsInRoot()
+        val e = rule.onNodeWithTag(ExplicitBadgeTestTag, useUnmergedTree = true).getBoundsInRoot()
+        // "EP · 全景声": the dot and two gaps between the words, the E after them.
+        assertTrue("dot room", version.left - kind.right >= (YoinReleaseMarks.bandGapDp * 2).dp)
+        assertTrue("version before E", version.right <= e.left)
+        // Plain text: a 10sp line, not a padded chip.
+        assertTrue("no chip height", (kind.bottom - kind.top) <= YoinReleaseMarks.labelLineHeightSp.dp + 0.5.dp)
+    }
+
+    @Test
+    fun should_joinTheRowLabel_withAMiddleDot() {
+        rule.setContent {
+            YoinTheme { RowEndBadges(version = "全景声", explicit = true, kind = "EP") }
+        }
+
+        rule.onNodeWithText("EP · 全景声", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag(ExplicitBadgeTestTag, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

@@ -1,14 +1,19 @@
 package com.gpo.yoin.ui.component
 
-import androidx.compose.foundation.layout.padding
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.LayoutDirection
@@ -17,6 +22,8 @@ import androidx.compose.ui.unit.sp
 import com.gpo.yoin.shared.release.CoverBandItem
 import com.gpo.yoin.shared.release.CoverBandRole
 import com.gpo.yoin.shared.release.YoinReleaseMarks
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlin.math.roundToInt
 
 /*
@@ -30,6 +37,12 @@ import kotlin.math.roundToInt
  * height). The cover's top-end corner is the memory sticker's, so the row
  * stops short of it. A band too short for the tag keeps only the E; one too
  * short for the E shows nothing (TalkBack still reads the title's card).
+ *
+ * Owner 2026-11-29: the kind and the version are words, not tags — plain
+ * text with no chip, a size under labelSmall with no letter-spacing, in a
+ * shade of the shape (white, or black on a bright shape, faded; :shared's
+ * bandLabelInk keeps it at 3 : 1 or more), joined "EP · 全景声". The E stays
+ * the band's one solid block. The album page's header is unchanged.
  */
 
 /** Space kept free at the band's end for the memory sticker on the cover's top-end corner. */
@@ -44,6 +57,8 @@ internal fun CoverBandBadges(
     version: String?,
     explicit: Boolean,
     coverFraction: Float,
+    // The shape's colour under the band (the cover's palette base): the labels' ink is read off it.
+    bandColor: Color,
     modifier: Modifier = Modifier,
     // The cover's top-end corner holds a memory sticker: the row stops short of it.
     stickerRoom: Boolean = false,
@@ -54,105 +69,166 @@ internal fun CoverBandBadges(
     if (tag == null && kind == null && !explicit) return
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val badgeStyle = MaterialTheme.typography.labelSmall.copy(fontSize = BandBadgeTextSize)
-    // Slots: 0 kind, 1 version, 2 E — composed only when present, so map them by role.
-    val roles = buildList {
-        if (kind != null) add(Role.Kind)
-        if (tag != null) add(Role.Version)
-        if (explicit) add(Role.Explicit)
+    val labelStyle = releaseLabelStyle().copy(color = bandLabelInk(bandColor))
+    // Slots: kind, then the "·" and the version (the dot only after a kind), then the E — composed only
+    // when present, so map them by role.
+    val dotted = kind != null && tag != null
+    val slots = buildList {
+        if (kind != null) add(Slot.Kind)
+        if (dotted) add(Slot.Dot)
+        if (tag != null) add(Slot.Version)
+        if (explicit) add(Slot.Explicit)
     }
     Layout(
         modifier = modifier,
         content = {
-            if (kind != null) BandChip(kind)
-            if (tag != null) BandChip(tag)
-            // In the chips' surface colour, its E cut out to the shape's (the cover's) colour: on a
-            // palette-tinted shape the list's onSurfaceVariant square could sink into the tint.
+            if (kind != null) BandLabel(kind, labelStyle)
+            if (dotted) BandLabel(ReleaseLabelDot, labelStyle, Modifier.clearAndSetSemantics {})
+            if (tag != null) BandLabel(tag, labelStyle)
+            // In the page's surface colour, its E cut out to the shape's (the cover's) colour: on a
+            // palette-tinted shape the list's onSurfaceVariant square could sink into the tint. The one
+            // block on the band; the kind and the version are words beside it.
             if (explicit) ExplicitBadge(textStyle = badgeStyle, color = MaterialTheme.colorScheme.surface)
         },
     ) { measurables, constraints ->
         val w = constraints.maxWidth
         val h = constraints.maxHeight
         val band = (h * (1f - coverFraction)).roundToInt()
-        val byRole = roles.zip(measurables).toMap()
+        val bySlot = slots.zip(measurables).toMap()
+        val gap = BadgeGap.roundToPx()
+        // The dot and the gap after it travel with the version: "EP · 全景声" is the kind, then "· 全景声".
+        val dotRoom = bySlot[Slot.Dot]?.let { it.maxIntrinsicWidth(band) + gap } ?: 0
         // Each mark's natural size (intrinsics: a measurable is measured once, below, at the width the rule
         // gives it), then the rule — :shared's (golden release-marks.json), so HarmonyOS lays the band out the
         // same: start at the cover's start edge, slide toward the shape's top-start lobe only as far as the row
         // needs, stop as short of the shape's top-end curve; kept in the order E, kind, version (the version
         // may be cut, never below MinTagWidth; the others whole or left out).
-        fun item(role: Role) = byRole[role]?.let { m ->
+        fun item(slot: Slot, extra: Int = 0) = bySlot[slot]?.let { m ->
             val natural = m.maxIntrinsicWidth(band)
-            CoverBandItem(natural, m.maxIntrinsicHeight(natural))
+            CoverBandItem(natural + extra, m.maxIntrinsicHeight(natural))
         }
         val rule = YoinReleaseMarks.coverBand(
             width = w,
             height = h,
             coverFraction = coverFraction,
             stickerRoom = if (stickerRoom) StickerRoom.roundToPx() else 0,
-            gap = BadgeGap.roundToPx(),
+            gap = gap,
             minTagWidth = MinTagWidth.roundToPx(),
-            kind = item(Role.Kind),
-            version = item(Role.Version),
-            explicit = item(Role.Explicit),
+            kind = item(Slot.Kind),
+            version = item(Slot.Version, extra = dotRoom),
+            explicit = item(Slot.Explicit),
         )
-        val placed = rule.placed.map { p ->
-            val m = byRole.getValue(Role.valueOf(p.role.name))
-            p to m.measure(if (p.role == CoverBandRole.Version) Constraints(maxWidth = p.width) else Constraints())
+        val kindPlaced = rule.placed.any { it.role == CoverBandRole.Kind }
+        // (x, measured) per drawn piece.
+        val pieces = rule.placed.flatMap { p ->
+            when (p.role) {
+                CoverBandRole.Kind -> listOf(p.x to bySlot.getValue(Slot.Kind).measure(Constraints()))
+                CoverBandRole.Explicit -> listOf(p.x to bySlot.getValue(Slot.Explicit).measure(Constraints()))
+                CoverBandRole.Version -> {
+                    val version = bySlot.getValue(Slot.Version)
+                    val dot = bySlot[Slot.Dot]
+                    if (dot != null && kindPlaced) {
+                        listOf(
+                            p.x to dot.measure(Constraints()),
+                            p.x + dotRoom to version.measure(Constraints(maxWidth = (p.width - dotRoom).coerceAtLeast(0))),
+                        )
+                    } else {
+                        // No kind before it (dropped on a short band): the version alone, no leading dot.
+                        listOf(p.x to version.measure(Constraints(maxWidth = p.width)))
+                    }
+                }
+            }
         }
         layout(w, h) {
-            placed.forEach { (p, placeable) ->
+            pieces.forEach { (x, placeable) ->
                 val y = (rule.band - placeable.height) / 2
                 // Mirrored by hand: the cover sits bottom-end, so in RTL the band starts at the right.
-                placeable.place(if (rtl) w - p.x - placeable.width else p.x, y)
+                placeable.place(if (rtl) w - x - placeable.width else x, y)
             }
         }
     }
 }
 
-private enum class Role { Kind, Version, Explicit }
+private enum class Slot { Kind, Dot, Version, Explicit }
 
-/** A tag on the band: not the title's tonal tag (on the shape's tint it would vanish) — the page's own surface. */
+/**
+ * A label on the band: plain text, no chip (owner 2026-11-29). White, or black on a bright shape, at the
+ * shared rule's alpha ([bandLabelInk]), so it reads as a shade of the shape and stays apart from the solid E.
+ */
 @Composable
-private fun BandChip(text: String) {
-    Surface(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.surface,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    ) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.labelSmall,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
-        )
-    }
+private fun BandLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = style,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        modifier = modifier,
+    )
 }
 
 /** Below this a version tag is dropped rather than cut to an ellipsis. */
 private val MinTagWidth = YoinReleaseMarks.bandMinTagWidthDp.dp
 
 /**
- * A list row's kind tag ("EP", "Single"; coverKindTag), version tag and "E" at the row's end,
- * vertically centred, so the title stays clean and the row keeps its height. The version tag is
- * capped so it never squeezes the title.
+ * A list row's kind ("EP", "Single"; coverKindTag) and version as one plain label ("EP · 全景声"), then the
+ * "E", at the row's end, vertically centred, so the title stays clean and the row keeps its height. The label
+ * is capped so it never squeezes the title.
  */
 @Composable
 fun RowEndBadges(version: String?, explicit: Boolean, modifier: Modifier = Modifier, kind: String? = null) {
-    val tag = version?.trim()?.takeIf(String::isNotEmpty)
-    if (tag == null && kind == null && !explicit) return
+    val label = YoinReleaseMarks.joinLabels(listOfNotNull(kind, version))
+    if (label == null && !explicit) return
     androidx.compose.foundation.layout.Row(
         modifier = modifier,
         verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(BadgeGap),
     ) {
-        if (kind != null) AlbumVersionTag(version = kind)
-        if (tag != null) {
-            AlbumVersionTag(
-                version = tag,
-                modifier = Modifier.widthIn(max = 88.dp),
+        if (label != null) {
+            Text(
+                text = label,
+                style = releaseLabelStyle(),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = YoinReleaseMarks.rowLabelAlpha),
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = RowLabelMaxWidth),
             )
         }
         if (explicit) ExplicitBadge(textStyle = MaterialTheme.typography.labelSmall.copy(fontSize = BandBadgeTextSize))
     }
+}
+
+/** A row's label never grows past this. */
+private val RowLabelMaxWidth = 112.dp
+
+/** Between two labels drawn apart on the band; a list row's single label spells " · " out itself. */
+private const val ReleaseLabelDot = "·"
+
+/**
+ * The release labels' type (owner 2026-11-29): a size under labelSmall, Medium, no letter-spacing — a quiet
+ * word, not a tag.
+ */
+@Composable
+internal fun releaseLabelStyle(): TextStyle = MaterialTheme.typography.labelSmall.copy(
+    fontSize = YoinReleaseMarks.labelTextSp.sp,
+    lineHeight = YoinReleaseMarks.labelLineHeightSp.sp,
+    fontWeight = FontWeight.Medium,
+    letterSpacing = 0.sp,
+)
+
+/**
+ * The band labels' ink over [band]: :shared's rule (white at 80 % where that keeps 3 : 1, else black at 64 %),
+ * on the effects spring as the shape's own colour hands off from the theme's fallback to the cover's.
+ */
+@Composable
+internal fun bandLabelInk(band: Color): Color {
+    val ink = YoinReleaseMarks.bandLabelInk(band.copy(alpha = 1f).toArgb())
+    val target = (if (ink.light) Color.White else Color.Black).copy(alpha = ink.alpha)
+    val animated by animateColorAsState(
+        targetValue = target,
+        animationSpec = YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard),
+        label = "bandLabelInk",
+    )
+    return animated
 }

@@ -34,8 +34,9 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
 
     /// `-explicitDemo YES` (DEBUG, screenshots of Android PR #343's port): the first album an explicit EP with a
     /// version (Now Playing's song, the third, explicit too), the second a single, the fourth an explicit deluxe
-    /// album, the sixth a compilation, the ninth explicit, so Library's kind filter, the E after titles, the
-    /// header's real kind and Now Playing's artist-line tags all show on mock content.
+    /// album, the sixth a compilation in 全景声 (a name short enough for its version to fit on a phone's tile), the
+    /// ninth explicit, so Library's kind filter, the E after titles, the header's real kind, the tiles' version
+    /// labels and Now Playing's artist-line tags all show on mock content.
     private static func explicitDemo(_ albums: [Album]) -> [Album] {
         #if DEBUG
         guard UserDefaults.standard.bool(forKey: "explicitDemo") else { return albums }
@@ -49,6 +50,7 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
         a[3].version = "Deluxe"
         a[3].tracks[0].contentRating = .explicit
         a[5].kind = .compilation
+        a[5].version = "全景声"
         a[8].contentRating = .explicit
         return a
         #else

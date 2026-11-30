@@ -82,6 +82,17 @@ enum ReleaseMarks {
     /// The kind the album page's header names: the real one, Album when unknown.
     static func headerKind(_ kind: ReleaseKind?) -> ReleaseKind { self.kind(marks.headerKind(type: shared(kind))) ?? .album }
 
+    // MARK: Release labels
+
+    /// A tile's or a row's release labels (owner 2026-11-29: plain text, no chip): their size, line and ink alpha.
+    static var labelTextSize: CGFloat { CGFloat(marks.labelTextSp) }
+    static var labelLineHeight: CGFloat { CGFloat(marks.labelLineHeightSp) }
+    static var rowLabelAlpha: Double { Double(marks.rowLabelAlpha) }
+    static var labelSeparator: String { marks.labelSeparator }
+
+    /// Several labels as one string ("EP · 全景声"): blanks dropped, trimmed; nil when none is left.
+    static func joinLabels(_ labels: [String?]) -> String? { marks.joinLabels(labels: labels.compactMap { $0 }) }
+
     // MARK: Library's kind filter
 
     enum Filter: String, CaseIterable, Hashable, Sendable {

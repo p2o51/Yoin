@@ -138,6 +138,18 @@ final class ReleaseMarksTests: XCTestCase {
         }
     }
 
+    /// A tile's labels as one plain string ("EP · 全景声"), and the label's numbers (owner 2026-11-29).
+    func test_should_joinLabelsAsTheGoldenSays() {
+        for v in vectors("labelJoin") {
+            let labels = (v["labels"] as! [Any]).map { $0 as? String }
+            XCTAssertEqual(ReleaseMarks.joinLabels(labels), v["joined"] as? String, "\(v)")
+        }
+        XCTAssertEqual(ReleaseMarks.labelSeparator, " · ")
+        XCTAssertEqual(ReleaseMarks.labelTextSize, 10)
+        XCTAssertEqual(ReleaseMarks.labelLineHeight, 14)
+        XCTAssertEqual(ReleaseMarks.rowLabelAlpha, 0.78, accuracy: 1e-6)
+    }
+
     func test_should_sizeAndFitTheBadgeAsTheGoldenSays_when_inPoints() {
         for v in vectors("badgeFits") {
             let fits = ReleaseMarks.badgeFits(maxWidth: CGFloat(Self.int(v["maxWidth"])!),

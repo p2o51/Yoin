@@ -32,19 +32,20 @@ internal object ReleaseMarksGolden {
     val sections: List<String> = listOf(
         "appleMusicRating", "openSubsonicRating", "explicitFlag", "fromTracks", "tracklistComplete", "storage",
         "spotifyReleaseType", "subsonicReleaseType", "appleMusicReleaseType", "releaseTypeStorage", "kindSuffix",
-        "kindTag", "filterAccepts", "offeredFilters", "badgeFits", "badgeSize", "coverBand",
+        "kindTag", "filterAccepts", "offeredFilters", "badgeFits", "badgeSize", "coverBand", "labelJoin", "bandLabelInk",
     )
 
     const val ABOUT = "Golden vectors for the release marks (com.gpo.yoin.shared.release, Android PR #343): the " +
         "Explicit / Clean mark read from Apple Music, OpenSubsonic and Spotify (a release's from its tracks), the " +
         "release kind read from each service, Apple Music's \" - EP\" / \" - Single\" hidden where the kind is " +
         "shown, the album header's kind, Library's kind filter, the E's size, gap and whether it fits after a " +
-        "title, and the marks on a cover's band. Generated from :shared Kotlin through YoinReleaseMarks by " +
+        "title, the marks on a cover's band, and the plain release labels (joined with \" · \"; their ink on the band). Generated from :shared Kotlin through YoinReleaseMarks by " +
         "ReleaseMarksGoldenTest (androidHostTest); do not edit by hand. Every vector is its inputs followed by the " +
         "answer. Ratings, kinds and filters are their Kotlin names (null = unknown). fromTracks lists each " +
         "track's rating; YoinReleaseMarks.albumContentRating takes the same as counts. Fractional numbers are " +
         "32-bit floats written rounded to 6 decimals: compare within 1e-4. Sizes are the platform's pixels; " +
-        "badgeGap rounds half up (Kotlin roundToInt). coverBand x is from the band's start edge (mirror for RTL)."
+        "badgeGap rounds half up (Kotlin roundToInt). coverBand x is from the band's start edge (mirror for RTL). " +
+        "bandLabelInk's band is an opaque sRGB colour \"#RRGGBB\"; light = white ink, else black, at alpha."
 
     // ── inputs ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -151,6 +152,17 @@ internal object ReleaseMarksGolden {
             }
         },
         "coverBand" to coverBandInputs(),
+        "labelJoin" to listOf(
+            listOf("EP"), listOf("EP", "全景声"), listOf("EP", "Single", "全景声"), listOf(" EP ", "", "  ", "Live"),
+            listOf(), listOf("", " "), listOf("Single", null), listOf(null, "Dolby Atmos"),
+        ).map { obj("labels" to JsonArray(it.map(::str))) },
+        "bandLabelInk" to listOf(
+            // Cover-toned shapes (brown, ochre, red, blue, purple, navy; yellow, pale grey, green, cyan).
+            "#856B55", "#95743D", "#CD4732", "#506E99", "#784796", "#273353", "#E0C138", "#B08D8D", "#45A46F",
+            "#37B7CD",
+            // The no-palette fallback (secondaryContainer, light / dark), the sweep's tightest and the extremes.
+            "#D9E3F8", "#3B4858", "#509169", "#FFFFFF", "#000000", "#777777", "#FF0000", "#00FF00", "#0000FF",
+        ).map { obj("band" to JsonPrimitive(it)) },
     )
 
     private fun coverBandInputs(): List<JsonObject> {
@@ -270,6 +282,13 @@ internal object ReleaseMarksGolden {
                     ),
                 )
             }
+            "labelJoin" -> obj(
+                "joined" to str(ReleaseMarkRules.joinLabels(v.array("labels").map { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content })),
+            )
+            "bandLabelInk" -> {
+                val ink = m.bandLabelInk(v.string("band")!!.removePrefix("#").toInt(16))
+                obj("light" to JsonPrimitive(ink.light), "alpha" to num(ink.alpha), "contrast" to num(ink.contrast))
+            }
             else -> error("unknown section $section")
         }
     }
@@ -287,6 +306,13 @@ internal object ReleaseMarksGolden {
         "bandMinTagWidthDp" to num(YoinReleaseMarks.bandMinTagWidthDp),
         "bandGapDp" to num(YoinReleaseMarks.bandGapDp),
         "bandStickerRoomDp" to num(YoinReleaseMarks.bandStickerRoomDp),
+        "labelTextSp" to num(YoinReleaseMarks.labelTextSp),
+        "labelLineHeightSp" to num(YoinReleaseMarks.labelLineHeightSp),
+        "labelSeparator" to JsonPrimitive(YoinReleaseMarks.labelSeparator),
+        "bandLabelLightAlpha" to num(YoinReleaseMarks.bandLabelLightAlpha),
+        "bandLabelDarkAlpha" to num(YoinReleaseMarks.bandLabelDarkAlpha),
+        "bandLabelMinContrast" to num(YoinReleaseMarks.bandLabelMinContrast),
+        "rowLabelAlpha" to num(YoinReleaseMarks.rowLabelAlpha),
         "ratings" to strings(ContentRating.entries.map { it.name }),
         "releaseTypes" to strings(ReleaseType.entries.map { it.name }),
         "filters" to strings(ReleaseKindFilter.entries.map { it.name }),

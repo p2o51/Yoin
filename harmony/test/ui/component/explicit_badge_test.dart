@@ -87,7 +87,13 @@ void main() {
         _host(
           const SizedBox.square(
             dimension: 118,
-            child: CoverBandBadges(coverFraction: 0.72, kind: 'EP', version: 'Deluxe', explicit: true),
+            child: CoverBandBadges(
+              coverFraction: 0.72,
+              bandColor: Color(0xFF273353),
+              kind: 'EP',
+              version: 'Deluxe',
+              explicit: true,
+            ),
           ),
         ),
       );
@@ -101,10 +107,61 @@ void main() {
 
     testWidgets('should_drawNothing_when_thereIsNothingToMark', (tester) async {
       await tester.pumpWidget(
-        _host(const SizedBox.square(dimension: 118, child: CoverBandBadges(coverFraction: 0.72))),
+        _host(
+          const SizedBox.square(
+            dimension: 118,
+            child: CoverBandBadges(coverFraction: 0.72, bandColor: Color(0xFF273353)),
+          ),
+        ),
       );
       expect(find.byType(ExplicitSquare), findsNothing);
-      expect(find.byType(BandChip), findsNothing);
+      expect(find.byType(Text), findsNothing);
+    });
+
+    Widget band(Color color, {String? kind = 'EP', String? version = 'Deluxe'}) => _host(
+      SizedBox.square(
+        dimension: 118,
+        child: CoverBandBadges(coverFraction: 0.72, bandColor: color, kind: kind, version: version, explicit: true),
+      ),
+    );
+
+    testWidgets('should_joinTheKindAndTheVersionWithADot_when_bothFit', (tester) async {
+      await tester.pumpWidget(band(const Color(0xFF273353)));
+      final ep = tester.getRect(find.text('EP'));
+      final dot = tester.getRect(find.text('·'));
+      final version = tester.getRect(find.text('Deluxe'));
+      expect(dot.left, greaterThanOrEqualTo(ep.right));
+      expect(version.left, greaterThan(dot.right));
+    });
+
+    testWidgets('should_leaveTheDotOut_when_thereIsNoKind', (tester) async {
+      await tester.pumpWidget(band(const Color(0xFF273353), kind: null));
+      expect(find.text('Deluxe'), findsOneWidget);
+      expect(find.text('·'), findsNothing);
+    });
+
+    testWidgets('should_inkTheLabelsWhite_when_theShapeIsDark', (tester) async {
+      await tester.pumpWidget(band(const Color(0xFF273353)));
+      expect(tester.widget<Text>(find.text('EP')).style!.color, Colors.white.withValues(alpha: 0.8));
+    });
+
+    testWidgets('should_inkTheLabelsBlack_when_theShapeIsBright', (tester) async {
+      await tester.pumpWidget(band(const Color(0xFFE0C138)));
+      expect(tester.widget<Text>(find.text('Deluxe')).style!.color, Colors.black.withValues(alpha: 0.64));
+    });
+  });
+
+  group('RowEndBadges', () {
+    testWidgets('should_showOneJoinedLabel_when_kindAndVersion', (tester) async {
+      await tester.pumpWidget(_host(const RowEndBadges(kind: 'EP', version: ' 全景声 ', explicit: true)));
+      expect(find.text('EP · 全景声'), findsOneWidget);
+      expect(find.byType(ExplicitSquare), findsOneWidget);
+    });
+
+    testWidgets('should_drawNothing_when_thereIsNothingToMark', (tester) async {
+      await tester.pumpWidget(_host(const RowEndBadges(version: '  ')));
+      expect(find.byType(Text), findsNothing);
+      expect(find.byType(ExplicitSquare), findsNothing);
     });
   });
 

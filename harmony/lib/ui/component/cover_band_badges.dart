@@ -6,21 +6,50 @@
 /// and the title under the cover stays the name alone. The cover's top-end corner is the memory sticker's,
 /// so the row stops short of it. Where they go and which are left out on a short band is :shared's rule
 /// ([ReleaseMarks.coverBand]).
+///
+/// Owner 2026-11-29: the kind and the version are words, not tags — plain text with no chip, a size under
+/// labelSmall with no letter-spacing, in a shade of the shape (white, or black on a bright shape, faded;
+/// :shared's [ReleaseMarks.bandLabelInk] keeps it at 3 : 1 or more), joined "EP · 全景声". The E stays the
+/// band's one solid block. The album page's header and the title-trailing version tag are unchanged.
 library;
 
 import 'package:flutter/material.dart';
 
 import '../../data/release/release_marks.dart';
+import '../../theme/theme.dart';
 import '../../theme/tokens.dart';
 import 'explicit_badge.dart';
-import 'meta_line.dart' show AlbumVersionTag;
 
-/// The band over a [coverFraction] cover, filling the box it is given (lay it over the backdrop square).
-/// Nothing when there is no [kind], [version] or [explicit].
+/// Between two labels drawn apart on the band; a list row's single label spells " · " out itself.
+const String _dot = '·';
+
+/// The release labels' type (owner 2026-11-29): a size under labelSmall, Medium, no letter-spacing — a quiet
+/// word, not a tag (Android releaseLabelStyle).
+TextStyle releaseLabelStyle(BuildContext context) => Theme.of(context).textTheme.labelSmall!.copyWith(
+  fontSize: ReleaseMarks.labelTextSp,
+  height: ReleaseMarks.labelLineHeightSp / ReleaseMarks.labelTextSp,
+  fontWeight: FontWeight.w500,
+  letterSpacing: 0,
+  // The variable font's axes follow the size and the weight (opsz 10, wght 500).
+  fontVariations: gsf(ReleaseMarks.labelTextSp, weight: 500).fontVariations,
+);
+
+/// The band labels' ink over [band]: :shared's rule (white at 80 % where that keeps 3 : 1, else black at 64 %).
+/// [band] springs with the shape's own colour as it hands off from the theme's fallback to the cover's, and
+/// the ink follows it frame by frame.
+Color bandLabelInk(Color band) {
+  final ink = ReleaseMarks.bandLabelInk(band.toARGB32() & 0xFFFFFF);
+  return (ink.light ? Colors.white : Colors.black).withValues(alpha: ink.alpha);
+}
+
+/// The band over a [coverFraction] cover, filling the box it is given (lay it over the backdrop square), on a
+/// shape of [bandColor] (the cover's palette base, as the shape is painted). Nothing when there is no [kind],
+/// [version] or [explicit].
 class CoverBandBadges extends StatelessWidget {
   const CoverBandBadges({
     super.key,
     required this.coverFraction,
+    required this.bandColor,
     this.kind,
     this.version,
     this.explicit = false,
@@ -28,6 +57,9 @@ class CoverBandBadges extends StatelessWidget {
   });
 
   final double coverFraction;
+
+  /// The shape's colour under the band: the labels' ink is read off it.
+  final Color bandColor;
   final String? kind;
   final String? version;
   final bool explicit;
@@ -41,27 +73,28 @@ class CoverBandBadges extends StatelessWidget {
     final shownTag = tag == null || tag.isEmpty ? null : tag;
     if (shownTag == null && kind == null && !explicit) return const SizedBox.shrink();
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);
-    final chipStyle = theme.textTheme.labelSmall!.copyWith(color: colors.onSurfaceVariant);
+    final labelStyle = releaseLabelStyle(context).copyWith(color: bandLabelInk(bandColor));
     final badgeStyle = theme.textTheme.labelSmall!.copyWith(fontSize: ReleaseMarks.bandBadgeTextSp);
 
-    CoverBandItem chipItem(String text) {
+    (int, int) measure(String text) {
       final p = TextPainter(
-        text: TextSpan(text: text, style: chipStyle),
+        text: TextSpan(text: text, style: labelStyle),
         textDirection: direction,
         textScaler: scaler,
         maxLines: 1,
       )..layout();
-      final item = CoverBandItem(
-        (p.width + CoverBandTokens.chipPaddingH * 2).ceil(),
-        (p.height + CoverBandTokens.chipPaddingV * 2).ceil(),
-      );
+      final size = (p.width.ceil(), p.height.ceil());
       p.dispose();
-      return item;
+      return size;
     }
 
+    final gap = ReleaseMarks.bandGapDp.round();
+    final kindSize = kind == null ? null : measure(kind!);
+    final tagSize = shownTag == null ? null : measure(shownTag);
+    // The dot and the gap after it travel with the version: "EP · 全景声" is the kind, then "· 全景声".
+    final dotRoom = kind != null && shownTag != null ? measure(_dot).$1 + gap : 0;
     final side = ReleaseMarks.badgeSide(explicitTitleFontSize(context, badgeStyle)).ceil();
     return ExcludeSemantics(
       child: LayoutBuilder(
@@ -73,34 +106,52 @@ class CoverBandBadges extends StatelessWidget {
             height: h,
             coverFraction: coverFraction,
             stickerRoom: stickerRoom ? ReleaseMarks.bandStickerRoomDp.round() : 0,
-            gap: ReleaseMarks.bandGapDp.round(),
+            gap: gap,
             minTagWidth: ReleaseMarks.bandMinTagWidthDp.round(),
-            kind: kind == null ? null : chipItem(kind!),
-            version: shownTag == null ? null : chipItem(shownTag),
+            kind: kindSize == null ? null : CoverBandItem(kindSize.$1, kindSize.$2),
+            version: tagSize == null ? null : CoverBandItem(tagSize.$1 + dotRoom, tagSize.$2),
             explicit: explicit ? CoverBandItem(side, side) : null,
           );
+          final kindPlaced = rule.placed.any((p) => p.role == CoverBandRole.kind);
           final rtl = direction == TextDirection.rtl;
+
+          Widget at(int x, int width, int height, Widget child) => Positioned(
+            // Mirrored by hand: the cover sits bottom-end, so in RTL the band starts at the right.
+            left: (rtl ? w - x - width : x).toDouble(),
+            top: ((rule.band - height) ~/ 2).toDouble(),
+            width: width.toDouble(),
+            height: height.toDouble(),
+            child: child,
+          );
+
+          Widget label(String text) =>
+              Text(text, style: labelStyle, maxLines: 1, softWrap: false, overflow: TextOverflow.ellipsis);
+
           return Stack(
             clipBehavior: Clip.none,
             children: [
               for (final p in rule.placed)
-                Positioned(
-                  // Mirrored by hand: the cover sits bottom-end, so in RTL the band starts at the right.
-                  left: (rtl ? w - p.x - p.width : p.x).toDouble(),
-                  top: ((rule.band - p.height) ~/ 2).toDouble(),
-                  width: p.width.toDouble(),
-                  height: p.height.toDouble(),
-                  child: switch (p.role) {
-                    CoverBandRole.kind => BandChip(kind!, style: chipStyle),
-                    CoverBandRole.version => BandChip(shownTag!, style: chipStyle),
-                    // In the chips' surface colour, its E cut out to the shape's (the cover's) colour.
-                    CoverBandRole.explicit => ExplicitBadge(
-                      textStyle: badgeStyle,
-                      color: colors.surface,
-                      describe: false,
+                ...switch (p.role) {
+                  CoverBandRole.kind => [at(p.x, p.width, p.height, label(kind!))],
+                  // After a kind: the "·", then the version (cut by the rule's width when it is short). With
+                  // the kind dropped on a short band: the version alone, no leading dot.
+                  CoverBandRole.version when dotRoom > 0 && kindPlaced => [
+                    at(p.x, dotRoom - gap, p.height, label(_dot)),
+                    at(p.x + dotRoom, (p.width - dotRoom).clamp(0, p.width), p.height, label(shownTag!)),
+                  ],
+                  CoverBandRole.version => [at(p.x, p.width, p.height, label(shownTag!))],
+                  // In the page's surface colour, its E cut out to the shape's (the cover's) colour: on a
+                  // palette-tinted shape the list's onSurfaceVariant square could sink into the tint. The one
+                  // block on the band; the kind and the version are words beside it.
+                  CoverBandRole.explicit => [
+                    at(
+                      p.x,
+                      p.width,
+                      p.height,
+                      ExplicitBadge(textStyle: badgeStyle, color: theme.colorScheme.surface, describe: false),
                     ),
-                  },
-                ),
+                  ],
+                },
             ],
           );
         },
@@ -109,41 +160,10 @@ class CoverBandBadges extends StatelessWidget {
   }
 }
 
-/// A tag on the band: not the title's tonal tag (on the shape's tint it would vanish), the page's surface.
-class BandChip extends StatelessWidget {
-  const BandChip(this.text, {super.key, this.style});
-
-  final String text;
-  final TextStyle? style;
-
-  @override
-  Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: ShapeDecoration(
-        color: colors.surface,
-        shape: RoundedSuperellipseBorder(borderRadius: BorderRadius.circular(CoverBandTokens.chipRadius)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(
-          horizontal: CoverBandTokens.chipPaddingH,
-          vertical: CoverBandTokens.chipPaddingV,
-        ),
-        child: Text(
-          text,
-          maxLines: 1,
-          softWrap: false,
-          overflow: TextOverflow.ellipsis,
-          style: style ?? Theme.of(context).textTheme.labelSmall!.copyWith(color: colors.onSurfaceVariant),
-        ),
-      ),
-    );
-  }
-}
-
-/// A list row's kind tag ("EP", "Single"), version tag and "E" at the row's end, vertically centred, so
-/// the title stays the name alone and the row keeps its height (Android RowEndBadges). The version tag
-/// is capped so it never squeezes the title. Nothing when there is nothing to mark.
+/// A list row's kind ("EP", "Single") and version as one plain label ("EP · 全景声"), then the "E", at the
+/// row's end, vertically centred, so the title stays the name alone and the row keeps its height (Android
+/// RowEndBadges). The label is onSurfaceVariant, faded ([ReleaseMarks.rowLabelAlpha]), and capped
+/// ([CoverBandTokens.rowLabelMax]) so it never squeezes the title. Nothing when there is nothing to mark.
 class RowEndBadges extends StatelessWidget {
   const RowEndBadges({super.key, this.kind, this.version, this.explicit = false});
 
@@ -153,21 +173,28 @@ class RowEndBadges extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final tag = version?.trim();
-    final shownTag = tag == null || tag.isEmpty ? null : tag;
-    if (shownTag == null && kind == null && !explicit) return const SizedBox.shrink();
-    final labelSmall = Theme.of(context).textTheme.labelSmall!;
+    final label = ReleaseMarks.joinLabels([kind, version]);
+    if (label == null && !explicit) return const SizedBox.shrink();
+    final theme = Theme.of(context);
     return Row(
       mainAxisSize: MainAxisSize.min,
       spacing: ReleaseMarks.bandGapDp,
       children: [
-        if (kind != null) AlbumVersionTag(kind!),
-        if (shownTag != null)
+        if (label != null)
           ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: CoverBandTokens.rowVersionMax),
-            child: AlbumVersionTag(shownTag),
+            constraints: const BoxConstraints(maxWidth: CoverBandTokens.rowLabelMax),
+            child: Text(
+              label,
+              maxLines: 1,
+              softWrap: false,
+              overflow: TextOverflow.ellipsis,
+              style: releaseLabelStyle(context).copyWith(
+                color: theme.colorScheme.onSurfaceVariant.withValues(alpha: ReleaseMarks.rowLabelAlpha),
+              ),
+            ),
           ),
-        if (explicit) ExplicitBadge(textStyle: labelSmall.copyWith(fontSize: ReleaseMarks.bandBadgeTextSp)),
+        if (explicit)
+          ExplicitBadge(textStyle: theme.textTheme.labelSmall!.copyWith(fontSize: ReleaseMarks.bandBadgeTextSp)),
       ],
     );
   }

@@ -118,6 +118,15 @@ final class CoverBandLayout {
   final List<CoverBandPlaced> placed;
 }
 
+/// The ink of the plain labels on a cover's band ([ReleaseMarks.bandLabelInk]): white ([light]) or black at
+/// [alpha] over the band, which reads at [contrast] : 1 against it.
+final class BandLabelInk {
+  const BandLabelInk(this.light, this.alpha, this.contrast);
+  final bool light;
+  final double alpha;
+  final double contrast;
+}
+
 /// The pure rules behind the marks (Kotlin ReleaseMarkRules / YoinReleaseMarks).
 abstract final class ReleaseMarks {
   // ── the E's geometry (Android ExplicitBadge.kt) ────────────────────────────────────────────────────
@@ -249,6 +258,68 @@ abstract final class ReleaseMarks {
       _ => name,
     };
     return shown.trim().isEmpty ? name : shown;
+  }
+
+  // ── the release labels (owner 2026-11-29: plain text, not chips) ──────────────────────────────────
+
+  // A release's kind ("EP", "Single") and its version ("全景声") are words, not badges: plain text with no chip
+  // behind it, a size smaller than labelSmall and without its letter-spacing, fainter than the title's ink, so
+  // the solid "E" square beside them is the only block. Several labels read as one line, joined with " · ".
+
+  /// The labels' size (sp), Medium, no letter-spacing; line height [labelLineHeightSp].
+  static const double labelTextSp = 10;
+
+  static const double labelLineHeightSp = 14;
+
+  /// Between two labels ("EP · 全景声").
+  static const String labelSeparator = ' · ';
+
+  /// On the band: white at this alpha when that reads at [bandLabelMinContrast] on the shape's colour…
+  static const double bandLabelLightAlpha = 0.8;
+
+  /// …else black at this alpha (a darker shade of the shape's own colour).
+  static const double bandLabelDarkAlpha = 0.64;
+
+  /// The least contrast a label keeps against the band (small secondary text: WCAG's 3 : 1).
+  static const double bandLabelMinContrast = 3;
+
+  /// At a list row's end, on the page: onSurfaceVariant at this alpha.
+  static const double rowLabelAlpha = 0.78;
+
+  /// [labels] trimmed, the blank ones left out, joined with [labelSeparator]; null when none is left.
+  static String? joinLabels(List<String?> labels) {
+    final kept = [
+      for (final l in labels)
+        if (l != null && l.trim().isNotEmpty) l.trim(),
+    ];
+    return kept.isEmpty ? null : kept.join(labelSeparator);
+  }
+
+  /// The ink of the labels on a band of colour [bandRgb] (0xRRGGBB, opaque sRGB; any alpha byte is ignored):
+  /// white at [bandLabelLightAlpha] when that keeps [bandLabelMinContrast] against the band, else black at
+  /// [bandLabelDarkAlpha]. One of the two always keeps it (the least over the whole sRGB cube is 3.00 : 1, a mid
+  /// green under white). The cover-tinted shapes take white unless bright (yellow, cyan, pale grey); the
+  /// no-palette fallback (secondaryContainer) takes black in light and white in dark. Contrast is WCAG's, the
+  /// ink blended over the band in sRGB as the platforms draw it.
+  static BandLabelInk bandLabelInk(int bandRgb) {
+    final white = _blendedContrast(0xFFFFFF, _f(bandLabelLightAlpha), bandRgb);
+    if (white >= bandLabelMinContrast) return BandLabelInk(true, bandLabelLightAlpha, white);
+    return BandLabelInk(false, bandLabelDarkAlpha, _blendedContrast(0x000000, _f(bandLabelDarkAlpha), bandRgb));
+  }
+
+  /// WCAG contrast of [inkRgb] at [alpha] over [bandRgb] against [bandRgb].
+  static double _blendedContrast(int inkRgb, double alpha, int bandRgb) {
+    double channel(int rgb, int shift) => ((rgb >> shift) & 0xFF).toDouble();
+    double linear(double c) {
+      final s = c / 255.0;
+      return s <= 0.04045 ? s / 12.92 : math.pow((s + 0.055) / 1.055, 2.4).toDouble();
+    }
+
+    double luminance(double r, double g, double b) => 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b);
+    double mixed(int shift) => channel(inkRgb, shift) * alpha + channel(bandRgb, shift) * (1 - alpha);
+    final band = luminance(channel(bandRgb, 16), channel(bandRgb, 8), channel(bandRgb, 0));
+    final ink = luminance(mixed(16), mixed(8), mixed(0));
+    return (math.max(band, ink) + 0.05) / (math.min(band, ink) + 0.05);
   }
 
   // ── the cover's band (Android CoverBandBadges) ─────────────────────────────────────────────────────

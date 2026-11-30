@@ -27,6 +27,13 @@ object YoinReleaseMarks {
     const val bandMinTagWidthDp = ReleaseMarkRules.BAND_MIN_TAG_WIDTH_DP
     const val bandGapDp = ReleaseMarkRules.BAND_GAP_DP
     const val bandStickerRoomDp = ReleaseMarkRules.BAND_STICKER_ROOM_DP
+    const val labelTextSp = ReleaseMarkRules.LABEL_TEXT_SP
+    const val labelLineHeightSp = ReleaseMarkRules.LABEL_LINE_HEIGHT_SP
+    const val labelSeparator = ReleaseMarkRules.LABEL_SEPARATOR
+    const val bandLabelLightAlpha = ReleaseMarkRules.BAND_LABEL_LIGHT_ALPHA
+    const val bandLabelDarkAlpha = ReleaseMarkRules.BAND_LABEL_DARK_ALPHA
+    const val bandLabelMinContrast = ReleaseMarkRules.BAND_LABEL_MIN_CONTRAST
+    const val rowLabelAlpha = ReleaseMarkRules.ROW_LABEL_ALPHA
 
     // ── Explicit / Clean ────────────────────────────────────────────────────────────────────────────────
 
@@ -111,6 +118,14 @@ object YoinReleaseMarks {
     /** The title keeps at least half the box, or all of itself if shorter; else the badge is left out. */
     fun explicitBadgeFits(maxWidth: Int, titleRoom: Int, naturalTitle: Int): Boolean =
         ReleaseMarkRules.explicitBadgeFits(maxWidth, titleRoom, naturalTitle)
+
+    // ── the release labels ──────────────────────────────────────────────────────────────────────────────
+
+    /** See [ReleaseMarkRules.joinLabels]. */
+    fun joinLabels(labels: List<String>): String? = ReleaseMarkRules.joinLabels(labels)
+
+    /** See [ReleaseMarkRules.bandLabelInk]. */
+    fun bandLabelInk(bandArgb: Int): BandLabelInk = ReleaseMarkRules.bandLabelInk(bandArgb)
 
     // ── the cover's band ────────────────────────────────────────────────────────────────────────────────
 

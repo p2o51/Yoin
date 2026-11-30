@@ -1097,6 +1097,7 @@ internal fun WidgetBackdropArtwork(
             version = version,
             explicit = explicit,
             coverFraction = WidgetArtworkFraction,
+            bandColor = backdropColors.baseColor,
             stickerRoom = kind == WidgetShapeKind.Album && memoryMark != null,
             kind = kindTag,
             modifier = Modifier.matchParentSize(),

@@ -1,5 +1,6 @@
 package com.gpo.yoin.shared.release
 
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /*
@@ -114,6 +115,12 @@ data class CoverBandPlaced(val role: CoverBandRole, val x: Int, val y: Int, val 
 
 /** The marks the band shows, start to end (kind, version, E), and the band's height. */
 data class CoverBandLayout(val band: Int, val start: Int, val placed: List<CoverBandPlaced>)
+
+/**
+ * The ink of the plain labels on a cover's band ([ReleaseMarkRules.bandLabelInk]): white ([light]) or black at
+ * [alpha] over the band, which reads at [contrast] : 1 against it.
+ */
+data class BandLabelInk(val light: Boolean, val alpha: Float, val contrast: Float)
 
 /** The pure rules behind the marks; [YoinReleaseMarks] is their flat facade. */
 object ReleaseMarkRules {
@@ -238,6 +245,68 @@ object ReleaseMarkRules {
 
     /** Space kept free at the band's end (dp) for the memory sticker on the cover's top-end corner. */
     const val BAND_STICKER_ROOM_DP = 14f
+
+    // ── the release labels (owner 2026-11-29: plain text, not chips) ─────────────────────────────────────
+
+    /*
+     * A release's kind ("EP", "Single") and its version ("全景声") are words, not badges: plain text with no chip
+     * behind it, a size smaller than labelSmall and without its letter-spacing, fainter than the title's ink, so
+     * the solid "E" square beside them is the only block. Several labels read as one line, joined with " · ".
+     */
+
+    /** The labels' size (sp), Medium, no letter-spacing; line height [LABEL_LINE_HEIGHT_SP]. */
+    const val LABEL_TEXT_SP = 10f
+
+    const val LABEL_LINE_HEIGHT_SP = 14f
+
+    /** Between two labels ("EP · 全景声"). */
+    const val LABEL_SEPARATOR = " · "
+
+    /** On the band: white at this alpha when that reads at [BAND_LABEL_MIN_CONTRAST] on the shape's colour… */
+    const val BAND_LABEL_LIGHT_ALPHA = 0.8f
+
+    /** …else black at this alpha (a darker shade of the shape's own colour). */
+    const val BAND_LABEL_DARK_ALPHA = 0.64f
+
+    /** The least contrast a label keeps against the band (small secondary text: WCAG's 3 : 1). */
+    const val BAND_LABEL_MIN_CONTRAST = 3f
+
+    /** At a list row's end, on the page: onSurfaceVariant at this alpha. */
+    const val ROW_LABEL_ALPHA = 0.78f
+
+    /** [labels] trimmed, the blank ones left out, joined with [LABEL_SEPARATOR]; null when none is left. */
+    fun joinLabels(labels: List<String?>): String? =
+        labels.mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.takeIf { it.isNotEmpty() }?.joinToString(LABEL_SEPARATOR)
+
+    /**
+     * The ink of the labels on a band of colour [bandArgb] (opaque sRGB; its alpha is ignored): white at
+     * [BAND_LABEL_LIGHT_ALPHA] when that keeps [BAND_LABEL_MIN_CONTRAST] against the band, else black at
+     * [BAND_LABEL_DARK_ALPHA]. Swept over the whole sRGB cube, one of the two always keeps it (the least is
+     * 3.00 : 1, a mid green under white), so no colour needs a stronger ink. The cover-tinted shapes (HSL lightness
+     * 0.24–0.62) take white unless bright (yellow, cyan, pale grey); the no-palette fallback (secondaryContainer)
+     * takes black in light and white in dark. Contrast is WCAG's, the ink blended over the band in sRGB as the
+     * platforms draw it.
+     */
+    fun bandLabelInk(bandArgb: Int): BandLabelInk {
+        val white = blendedContrast(0xFFFFFF, BAND_LABEL_LIGHT_ALPHA, bandArgb)
+        if (white >= BAND_LABEL_MIN_CONTRAST) return BandLabelInk(true, BAND_LABEL_LIGHT_ALPHA, white.toFloat())
+        return BandLabelInk(false, BAND_LABEL_DARK_ALPHA, blendedContrast(0x000000, BAND_LABEL_DARK_ALPHA, bandArgb).toFloat())
+    }
+
+    /** WCAG contrast of [inkRgb] at [alpha] over [bandRgb] against [bandRgb]. */
+    private fun blendedContrast(inkRgb: Int, alpha: Float, bandRgb: Int): Double {
+        fun channel(rgb: Int, shift: Int) = ((rgb shr shift) and 0xFF).toDouble()
+        fun linear(c: Double): Double {
+            val s = c / 255.0
+            return if (s <= 0.04045) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+        }
+        fun luminance(r: Double, g: Double, b: Double) = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        val a = alpha.toDouble()
+        fun mixed(shift: Int) = channel(inkRgb, shift) * a + channel(bandRgb, shift) * (1 - a)
+        val band = luminance(channel(bandRgb, 16), channel(bandRgb, 8), channel(bandRgb, 0))
+        val ink = luminance(mixed(16), mixed(8), mixed(0))
+        return (maxOf(band, ink) + 0.05) / (minOf(band, ink) + 0.05)
+    }
 
     /**
      * The marks on the band of a [width] × [height] box whose cover sits in the bottom-end [coverFraction]: start-
