@@ -40,6 +40,8 @@ sealed interface LibraryUiState {
          * search failed" from "the search genuinely matched nothing".
          */
         val searchError: UiText? = null,
+        /** Non-null after a music link in [searchQuery] is replaced with readable keywords. */
+        val searchLinkRewrite: SearchLinkRewrite? = null,
         val searchScope: LibrarySearchScope = LibrarySearchScope.CurrentLibrary,
         val canSearchSpotifyCatalog: Boolean = false,
         val canSearchAppleMusicCatalog: Boolean = false,
@@ -173,5 +175,12 @@ sealed interface LibrarySearchNavigation {
     data class OpenArtist(val id: MediaId) : LibrarySearchNavigation
     data class OpenPlaylist(val id: MediaId) : LibrarySearchNavigation
 }
+
+/** Captures a music URL in Library Search morphing into its resolved keyword query. */
+data class SearchLinkRewrite(
+    val id: Long,
+    val fromQuery: String,
+    val toQuery: String,
+)
 
 data class LibraryActionFeedback(val message: String, val isError: Boolean = false)

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.component.albumDisplayName
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -1881,7 +1882,7 @@ class HomeViewModel(
         return HomeRediscoverItem(
             // MediaId never holds a blank id: an album-less song stands in for itself.
             albumId = track.albumId ?: track.id,
-            albumName = song.album,
+            albumName = albumDisplayName(song.album, track.id.provider),
             artistName = song.artist.takeIf(String::isNotBlank),
             coverArtUrl = coverArtUrl,
             score = pick.score,
@@ -2281,7 +2282,7 @@ class HomeViewModel(
         val card = HomeWidgetCard(
             stableId = "$MEMORY_CARD_PREFIX${candidate.provider}:$rawAlbumId",
             entityType = MemoryEntityType.ALBUM,
-            title = candidate.albumName,
+            title = albumDisplayName(candidate.albumName, candidate.provider),
             subtitle = subtitle,
             subtitleText = subtitleText,
             coverArtUrl = candidate.coverArtUrl,
@@ -2405,7 +2406,7 @@ class HomeViewModel(
         return HomeWidgetCard(
             stableId = "grid-album:$id",
             entityType = MemoryEntityType.ALBUM,
-            title = name,
+            title = albumDisplayName(name, id.provider, releaseType),
             subtitle = subtitle,
             subtitleText = subtitleText,
             coverArtUrl = coverArtUrl,
@@ -2839,7 +2840,7 @@ private fun toRediscoverItem(pick: RediscoverPick): HomeRediscoverItem? {
     if (rawAlbumId.isBlank() || candidate.provider.isBlank()) return null
     return HomeRediscoverItem(
         albumId = MediaId(candidate.provider, rawAlbumId),
-        albumName = candidate.albumName,
+        albumName = albumDisplayName(candidate.albumName, candidate.provider),
         artistName = candidate.artistName?.takeIf { it.isNotBlank() },
         coverArtUrl = candidate.coverArtUrl,
         coverKey = candidate.coverArtKey,

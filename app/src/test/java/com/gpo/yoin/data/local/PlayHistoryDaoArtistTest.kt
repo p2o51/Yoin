@@ -72,6 +72,23 @@ class PlayHistoryDaoArtistTest {
         assertEquals(0, stats.playCount)
     }
 
+    @Test
+    fun should_countPlaysPerAlbum_when_readingTheGivenAlbums() = runTest {
+        dao.insert(play(songId = "s1", albumId = "explicit"))
+        dao.insert(play(songId = "s2", albumId = "explicit"))
+        dao.insert(play(songId = "s3", albumId = "clean"))
+        dao.insert(play(songId = "s4", albumId = "other"))
+        dao.insert(play(songId = "s3", albumId = "clean", profileId = "profile-b"))
+        dao.insert(play(songId = "s3", albumId = "clean", provider = MediaId.PROVIDER_SPOTIFY))
+
+        val counts = dao.getAlbumPlayCounts("profile-a", MediaId.PROVIDER_SUBSONIC, listOf("explicit", "clean", "never"))
+
+        assertEquals(
+            mapOf("explicit" to 2, "clean" to 1),
+            counts.associate { it.albumId to it.playCount },
+        )
+    }
+
     private fun play(
         songId: String,
         albumId: String,

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.ui.component.shownAlbum
 import com.gpo.yoin.ui.component.aiProviderNameText
 import com.gpo.yoin.ui.component.transcodedFrom
 import com.gpo.yoin.ui.component.playingFormatTags
@@ -582,7 +583,7 @@ class NowPlayingViewModel(
             song != null -> NowPlayingUiState.Playing(
                 songTitle = song.title.orEmpty(),
                 artist = song.artist.orEmpty(),
-                albumName = song.album.orEmpty(),
+                albumName = song.shownAlbum,
                 coverArtUrl = repository.resolveCoverUrl(song.coverArt, com.gpo.yoin.data.model.CoverSizes.heroPx),
                 isPlaying = state.playWhenReady,
                 durationMs = state.duration,
@@ -637,7 +638,7 @@ class NowPlayingViewModel(
                 NowPlayingUiState.Launching(
                     songTitle = pending.title.orEmpty(),
                     artist = pending.artist.orEmpty(),
-                    albumName = pending.album.orEmpty(),
+                    albumName = pending.shownAlbum,
                     coverArtUrl = repository.resolveCoverUrl(pending.coverArt, com.gpo.yoin.data.model.CoverSizes.heroPx),
                     durationMs = pending.durationSec?.times(1_000L) ?: 0L,
                     hint = UiText.Res(R.string.np_msg_connecting_spotify),
