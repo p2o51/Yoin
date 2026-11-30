@@ -12,6 +12,7 @@ import com.gpo.yoin.data.album.AlbumLinkOption
 import com.gpo.yoin.data.album.AlbumLinkStore
 import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookLinked
+import com.gpo.yoin.data.album.toLinkTrack
 import com.gpo.yoin.data.album.AlbumScrapbookQuery
 import com.gpo.yoin.data.album.AlbumScrapbookSource
 import com.gpo.yoin.data.album.AlbumScrapbookTrackKey
@@ -37,7 +38,6 @@ import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.shared.albumlink.AlbumLinkEdge
 import com.gpo.yoin.shared.albumlink.AlbumLinkMatch
-import com.gpo.yoin.shared.albumlink.AlbumLinkTrack
 import com.gpo.yoin.shared.albumlink.AlbumLinks
 import com.gpo.yoin.shared.albumlink.AlbumRef
 import com.gpo.yoin.shared.release.AlbumCopy
@@ -1363,9 +1363,3 @@ internal fun ResolvedMemoryTitle.toScrapTitle(): ScrapTitle? =
 
 private data class ScrapAboutKeys(val title: String, val artist: String, val album: String)
 
-private fun Track.toLinkTrack() = AlbumLinkTrack(
-    id = id.toString(),
-    title = title.orEmpty(),
-    number = trackNumber,
-    disc = discNumber,
-)
