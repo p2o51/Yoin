@@ -98,12 +98,12 @@ class ArtistDiscographyRenders {
         }
     }
 
-    /** SZA's Apple Music releases as the artist's albums relationship lists them (two pairs of twins). */
+    /** SZA's Apple Music releases (US catalogue, 2026-11-30) in the order the owner's page listed them. */
     private fun sza(): List<Album> {
         fun am(id: String, name: String, rating: ContentRating?, date: ReleaseDate, tracks: Int, kind: ReleaseType) = Album(
             id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, id),
             name = name,
-            artist = "SZA",
+            artist = if (name.startsWith("girl")) "Doechii & SZA" else "SZA",
             artistId = null,
             coverArt = null,
             songCount = tracks,
@@ -115,16 +115,18 @@ class ArtistDiscographyRenders {
             contentRating = rating,
         )
         return listOf(
-            am("1", "SOS Deluxe: LANA", ContentRating.Explicit, ReleaseDate(2024, 12, 20), 15, ReleaseType.Album),
-            am("2", "SOS Deluxe: LANA", ContentRating.Clean, ReleaseDate(2024, 12, 20), 15, ReleaseType.Album),
-            am("3", "girl, get up. - Single", ContentRating.Explicit, ReleaseDate(2024, 10, 11), 1, ReleaseType.Single),
-            am("4", "girl, get up. - Single", ContentRating.Clean, ReleaseDate(2024, 10, 11), 1, ReleaseType.Single),
-            am("5", "Saturn - Single", ContentRating.Explicit, ReleaseDate(2024, 2, 22), 1, ReleaseType.Single),
-            am("6", "SOS", ContentRating.Explicit, ReleaseDate(2022, 12, 9), 23, ReleaseType.Album),
-            am("7", "Shirt - Single", ContentRating.Explicit, ReleaseDate(2022, 10, 28), 1, ReleaseType.Single),
-            am("8", "Good Days - Single", ContentRating.Explicit, ReleaseDate(2020, 12, 25), 1, ReleaseType.Single),
-            am("9", "Ctrl", ContentRating.Explicit, ReleaseDate(2017, 6, 9), 14, ReleaseType.Album),
-            am("10", "Z - EP", ContentRating.Explicit, ReleaseDate(2014, 4, 8), 10, ReleaseType.EP),
+            am("1", "girl, get up. - Single", ContentRating.Explicit, ReleaseDate(2025, 12, 30), 1, ReleaseType.Single),
+            am("2", "PT Cruiser - Single", ContentRating.Explicit, ReleaseDate(2025, 10, 15), 1, ReleaseType.Single),
+            am("3", "SOS Deluxe: LANA", ContentRating.Clean, ReleaseDate(2025, 2, 8), 42, ReleaseType.Album),
+            am("4", "girl, get up. - Single", ContentRating.Clean, ReleaseDate(2025, 12, 29), 1, ReleaseType.Single),
+            am("5", "SOS Deluxe: LANA", ContentRating.Explicit, ReleaseDate(2024, 12, 20), 38, ReleaseType.Album),
+            am("6", "Saturn - Single", null, ReleaseDate(2024, 2, 22), 5, ReleaseType.Single),
+            am("7", "SOS", ContentRating.Explicit, ReleaseDate(2022, 12, 9), 23, ReleaseType.Album),
+            am("8", "SOS", ContentRating.Clean, ReleaseDate(2022, 12, 9), 23, ReleaseType.Album),
+            am("9", "Shirt - Single", ContentRating.Explicit, ReleaseDate(2022, 10, 28), 1, ReleaseType.Single),
+            am("10", "Shirt - Single", ContentRating.Clean, ReleaseDate(2022, 10, 28), 1, ReleaseType.Single),
+            am("11", "Ctrl", ContentRating.Explicit, ReleaseDate(2017, 6, 9), 14, ReleaseType.Album),
+            am("12", "Ctrl", ContentRating.Clean, ReleaseDate(2017, 6, 9), 14, ReleaseType.Album),
         )
     }
 }

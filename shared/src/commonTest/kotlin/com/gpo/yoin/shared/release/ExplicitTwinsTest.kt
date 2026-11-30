@@ -43,11 +43,33 @@ class ExplicitTwinsTest {
 
     @Test
     fun should_notPair_when_anotherFieldDiffers() {
-        assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(releaseDate = "2024-12-21")))
+        assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(releaseDate = "2024-12-23")))
         assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(trackCount = 14)))
         assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(name = "SOS")))
         assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(artist = "Doechii")))
         assertFalse(ExplicitTwins.areTwins(girlE, girlC.copy(kind = ReleaseType.EP)))
+    }
+
+    @Test
+    fun should_pair_when_appleDatesTheCleanEditionADayOrTwoApart() {
+        // The owner's tablet: explicit 2025-12-30, clean 2025-12-29.
+        assertTrue(ExplicitTwins.areTwins(girlE.copy(releaseDate = "2025-12-30"), girlC.copy(releaseDate = "2025-12-29")))
+        assertTrue(ExplicitTwins.twinDates("2025-12-31", "2026-01-01"))
+        assertTrue(ExplicitTwins.twinDates("2024-02-28", "2024-03-01"))
+        assertFalse(ExplicitTwins.twinDates("2023-02-28", "2023-03-03"))
+        assertFalse(ExplicitTwins.twinDates("2024-06-28", "2024-06-25"))
+        // Without a full day on both, the shared precision decides, as before.
+        assertTrue(ExplicitTwins.twinDates("2025-12", "2025-12-30"))
+        assertFalse(ExplicitTwins.twinDates("2025-11", "2025-12-01"))
+    }
+
+    @Test
+    fun should_keepApart_when_theEditionsHaveDifferentTracklists() {
+        // SZA's "SOS Deluxe: LANA": explicit 38 tracks (2024-12-20) beside clean 42 tracks (2025-02-08).
+        val e38 = copy("SOS Deluxe: LANA", ContentRating.Explicit, "2024-12-20", 38)
+        val c42 = copy("SOS Deluxe: LANA", ContentRating.Clean, "2025-02-08", 42)
+        assertFalse(ExplicitTwins.areTwins(e38, c42))
+        assertFalse(ExplicitTwins.areTwins(e38.copy(trackCount = 42), c42))
     }
 
     @Test

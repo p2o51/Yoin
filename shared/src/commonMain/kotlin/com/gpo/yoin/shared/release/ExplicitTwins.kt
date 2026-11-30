@@ -7,20 +7,24 @@ package com.gpo.yoin.shared.release
 data class TwinCandidate(val copy: AlbumCopy, val plays: Int, val rated: Boolean)
 
 /**
- * Explicit / clean twins (owner 2026-11-27, Apple Music artist pages on the tablet: SZA's "SOS Deluxe: LANA" and
- * "girl, get up." each listed twice). A service lists a release's explicit and clean editions as two albums with
+ * Explicit / clean twins (owner 2026-11-27, Apple Music artist pages on the tablet: SZA's "girl, get up." listed
+ * twice, explicit and clean). A service lists a release's explicit and clean editions as two albums with
  * their own ids; the artist page shows one row for the pair.
  *
  * [AlbumDuplicates.likelySameRelease] keeps an explicit and a clean copy apart on purpose (two editions, each with
  * its own "E"); this is the narrower rule for a list that should show the release once. Two copies are twins when
  * all of these hold:
  * - one is rated [ContentRating.Explicit] and the other [ContentRating.Clean] (both must say; an unknown rating
- *   is never a twin, so Spotify's simplified album objects never pair);
+ *   is never a twin, so Spotify's simplified album objects never pair). Apple labels its clean editions: in the
+ *   survey under [DATE_SLACK_DAYS], 199 of the 200 same-named editions beside an explicit one were "clean" and one
+ *   was unrated, so pairing an unrated copy would win little and could hide a different release;
  * - the same name after [twinName] (as [AlbumDuplicates.normalizedName], without Apple Music's " - Single" /
  *   " - EP" and without a closing "(Clean)", "[Explicit]", "(Clean Version)", "(Edited)" … that only names the
  *   edition). A blank name never matches;
- * - the same release date down to the precision both give, as [AlbumDuplicates] (a date on one copy only doesn't
- *   match);
+ * - release dates within [DATE_SLACK_DAYS] days when both copies give a full day (Apple delivers the clean edition
+ *   a day or two either side of the explicit one: "girl, get up." is explicit on 2025-12-30 and clean on
+ *   2025-12-29); otherwise the same date down to the precision both give, as [AlbumDuplicates] (a date on one copy
+ *   only doesn't match);
  * - the same artist, kind and track count, when both know them.
  *
  * The length is not compared: a clean edit can run a few seconds shorter, and artist lists don't carry it.
@@ -30,6 +34,15 @@ data class TwinCandidate(val copy: AlbumCopy, val plays: Int, val rated: Boolean
  * its own "E" (or none), as on every album list.
  */
 object ExplicitTwins {
+
+    /**
+     * How many days apart two full release dates of one release's editions may be. Measured on the public iTunes
+     * catalogue (2026-11-30, US storefront, eight artists): of 199 explicit / clean pairs with the same name and
+     * track count, 171 share the day, 9 are a day apart and 2 two days apart (Apple's storefront / time-zone day
+     * boundary); the next ones are 3-7 days (3), weeks (5) or years (9) apart, which are later deliveries or
+     * placeholder dates and stay apart.
+     */
+    const val DATE_SLACK_DAYS = 2
 
     /** The edition words a closing bracket may hold ("(Clean)", "[Explicit Version]"); compared lower case. */
     private val editionWords = listOf("clean", "explicit", "edited")
@@ -43,10 +56,42 @@ object ExplicitTwins {
         val aArtist = a.artist?.let(AlbumDuplicates::normalizedName)?.takeIf(String::isNotEmpty)
         val bArtist = b.artist?.let(AlbumDuplicates::normalizedName)?.takeIf(String::isNotEmpty)
         if (aArtist != null && bArtist != null && aArtist != bArtist) return false
-        if (!AlbumDuplicates.sameDate(a.releaseDate, b.releaseDate)) return false
+        if (!twinDates(a.releaseDate, b.releaseDate)) return false
         if (a.kind != null && b.kind != null && a.kind != b.kind) return false
         if (a.trackCount != null && b.trackCount != null && a.trackCount != b.trackCount) return false
         return true
+    }
+
+    /**
+     * Whether two editions' release dates match: within [DATE_SLACK_DAYS] days when both give a full, valid day
+     * ("yyyy-mm-dd"), else [AlbumDuplicates.sameDate] (the same down to the precision both give).
+     */
+    fun twinDates(a: String?, b: String?): Boolean {
+        val x = epochDay(a)
+        val y = epochDay(b)
+        if (x != null && y != null) return kotlin.math.abs(x - y) <= DATE_SLACK_DAYS
+        return AlbumDuplicates.sameDate(a, b)
+    }
+
+    /** Days since 1970-01-01 of a full "yyyy-mm-dd" date (a real day, year 1 or later); null for anything else. */
+    private fun epochDay(date: String?): Int? {
+        val parts = date?.trim()?.split('-') ?: return null
+        if (parts.size != 3) return null
+        val (y, m, d) = parts.map { it.toIntOrNull() ?: return null }
+        if (y < 1 || m !in 1..12 || d < 1 || d > daysIn(y, m)) return null
+        // Howard Hinnant's days_from_civil, for years 1 and later.
+        val yy = if (m <= 2) y - 1 else y
+        val era = yy / 400
+        val yoe = yy - era * 400
+        val doy = (153 * (if (m > 2) m - 3 else m + 9) + 2) / 5 + d - 1
+        val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
+        return era * 146097 + doe - 719468
+    }
+
+    private fun daysIn(year: Int, month: Int): Int = when (month) {
+        2 -> if (year % 4 == 0 && (year % 100 != 0 || year % 400 == 0)) 29 else 28
+        4, 6, 9, 11 -> 30
+        else -> 31
     }
 
     /**

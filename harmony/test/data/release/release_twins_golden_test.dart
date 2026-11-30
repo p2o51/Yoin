@@ -59,7 +59,7 @@ void main() {
   List<_Json> vectors(String section) => (golden[section] as List).cast<_Json>();
 
   test('should_coverEverySection', () {
-    for (final s in ['twinName', 'areTwins', 'collapse']) {
+    for (final s in ['twinName', 'twinDates', 'areTwins', 'collapse']) {
       expect(vectors(s), isNotEmpty, reason: s);
     }
   });
@@ -67,6 +67,12 @@ void main() {
   test('should_nameEditionsAsKotlinDoes', () {
     for (final v in vectors('twinName')) {
       expect(ExplicitTwins.twinName(v['name'] as String), v['twinName'], reason: '$v');
+    }
+  });
+
+  test('should_matchDatesAsKotlinDoes', () {
+    for (final v in vectors('twinDates')) {
+      expect(ExplicitTwins.twinDates(v['a'] as String?, v['b'] as String?), v['match'], reason: '$v');
     }
   });
 
@@ -105,7 +111,7 @@ void main() {
   });
 
   group('the SZA page', () {
-    Album am(String id, String name, ContentRating rating, String date, int tracks, ReleaseType kind) => Album(
+    Album am(String id, String name, ContentRating? rating, String date, int tracks, ReleaseType kind) => Album(
       id: MediaId(MediaId.providerAppleMusic, id),
       name: name,
       artist: 'SZA',
@@ -115,24 +121,27 @@ void main() {
       releaseDate: date,
       contentRating: rating,
     );
-    final releases = [
-      am('lana-e', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 15, ReleaseType.album),
-      am('lana-c', 'SOS Deluxe: LANA', ContentRating.clean, '2024-12-20', 15, ReleaseType.album),
-      am('girl-e', 'girl, get up. - Single', ContentRating.explicit, '2024-10-11', 1, ReleaseType.single),
-      am('girl-c', 'girl, get up. - Single', ContentRating.clean, '2024-10-11', 1, ReleaseType.single),
-      am('sos', 'SOS', ContentRating.explicit, '2022-12-09', 23, ReleaseType.album),
-    ];
+    // SZA's Apple Music releases (US catalogue, 2026-11-30), in the order the owner's page listed them.
+    final releases = newestReleasesFirst([
+      am('girl-e', 'girl, get up. - Single', ContentRating.explicit, '2025-12-30', 1, ReleaseType.single),
+      am('pt', 'PT Cruiser - Single', ContentRating.explicit, '2025-10-15', 1, ReleaseType.single),
+      am('lana-c42', 'SOS Deluxe: LANA', ContentRating.clean, '2025-02-08', 42, ReleaseType.album),
+      am('girl-c', 'girl, get up. - Single', ContentRating.clean, '2025-12-29', 1, ReleaseType.single),
+      am('lana-e38', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 38, ReleaseType.album),
+      am('saturn', 'Saturn - Single', null, '2024-02-22', 5, ReleaseType.single),
+      am('sos-e', 'SOS', ContentRating.explicit, '2022-12-09', 23, ReleaseType.album),
+      am('sos-c', 'SOS', ContentRating.clean, '2022-12-09', 23, ReleaseType.album),
+      am('ctrl-e', 'Ctrl', ContentRating.explicit, '2017-06-09', 14, ReleaseType.album),
+      am('ctrl-c', 'Ctrl', ContentRating.clean, '2017-06-09', 14, ReleaseType.album),
+    ]);
 
     test('should_listEachPairOnceAndDropTheSingleSuffix', () {
       final shown = [for (final i in explicitTwinsKept(releases)) releases[i]];
-      expect(shown.map((a) => a.id.rawId), ['lana-e', 'girl-e', 'sos']);
-      expect(shown.map((a) => a.isExplicit), [true, true, true]);
+      // "girl, get up." a day apart pairs; the two LANA editions (38 / 42 tracks) stay two rows.
+      expect(shown.map((a) => a.id.rawId), ['girl-e', 'pt', 'lana-c42', 'lana-e38', 'saturn', 'sos-e', 'ctrl-e']);
+      expect(shown.map((a) => a.isExplicit), [true, true, false, true, false, true, true]);
       // The row's title (artist_detail_screen _ReleaseRow).
-      expect(shown.map((a) => ReleaseMarks.nameWithoutKindSuffix(a.name, a.releaseType)), [
-        'SOS Deluxe: LANA',
-        'girl, get up.',
-        'SOS',
-      ]);
+      expect(ReleaseMarks.nameWithoutKindSuffix(shown[0].name, shown[0].releaseType), 'girl, get up.');
     });
 
     test('should_keepTheCleanSingle_when_theUserPlayedIt', () {
@@ -148,7 +157,7 @@ void main() {
       final engagement = albumEngagement(plays, (_) => false);
       expect(engagement, {MediaId(MediaId.providerAppleMusic, 'girl-c'): (plays: 2, rated: false)});
       final shown = [for (final i in explicitTwinsKept(releases, engagement: engagement)) releases[i]];
-      expect(shown.map((a) => a.id.rawId), ['lana-e', 'girl-c', 'sos']);
+      expect(shown.map((a) => a.id.rawId).take(3), ['girl-c', 'pt', 'lana-c42']);
     });
   });
 }

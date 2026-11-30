@@ -24,10 +24,11 @@ internal object ReleaseTwinsGolden {
 
     const val FILE = "shared/src/commonTest/resources/golden/release-twins.json"
 
-    val sections: List<String> = listOf("twinName", "areTwins", "collapse")
+    val sections: List<String> = listOf("twinName", "twinDates", "areTwins", "collapse")
 
     const val ABOUT = "Golden vectors for the explicit / clean twins (com.gpo.yoin.shared.release.ExplicitTwins): " +
-        "the name two editions are compared by, whether two copies are one release's explicit and clean editions, " +
+        "the name two editions are compared by, whether their release dates match (within 2 days when both give a " +
+        "full day), whether two copies are one release's explicit and clean editions, " +
         "and which copies an artist's list keeps (the indices, in order). Generated from :shared Kotlin by " +
         "ReleaseTwinsGoldenTest (androidHostTest); do not edit by hand. Every vector is its inputs followed by the " +
         "answer. A copy is {name, artist, releaseDate, trackCount, durationSec, rating, kind} with null = unknown; " +
@@ -69,10 +70,28 @@ internal object ReleaseTwinsGolden {
             "  ＣＴＲＬ　(CLEAN) ", "Clean", "(Clean)", " - Single", "Single", "Live - EP - EP", "Ctrl (Clean) (Clean)",
             "Ctrl (Deluxe)", "Ctrl (Clean Bandit Remix)", "Ctrl(Clean)", "Ctrl – Single", "",
         ).map { obj("name" to JsonPrimitive(it)) },
+        "twinDates" to listOf(
+            "2025-12-30" to "2025-12-30", "2025-12-30" to "2025-12-29", "2024-01-26" to "2024-01-24",
+            "2024-06-28" to "2024-06-25", "2025-12-31" to "2026-01-01", "2024-02-28" to "2024-03-01",
+            "2023-02-28" to "2023-03-02", "2025-02-08" to "2024-12-20", "2025-12" to "2025-12-30",
+            "2025-11" to "2025-12-01", "2025" to "2025-12-30", "2025-02-30" to "2025-03-01",
+            "2025-12-30" to null, null to null, "0000" to null, " 2025-12-30 " to "2025-12-29",
+            "2025-12-30T08:00:00Z" to "2025-12-29",
+        ).map { (a, b) -> obj("a" to str(a), "b" to str(b)) },
         "areTwins" to listOf(
-            // SZA, the owner's two (Apple Music artist page, 11-27).
-            copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C),
+            // The owner's tablet, 11-27 (Apple Music, US catalogue): "girl, get up." explicit on 2025-12-30 and
+            // clean on 2025-12-29 (ids 1865239526 / 1865289044).
+            single("girl, get up. - Single", E, date = "2025-12-30") to single("girl, get up. - Single", C, date = "2025-12-29"),
+            // "SOS Deluxe: LANA": the explicit 38-track edition (2024-12-20, 1786643044) and the clean 42-track one
+            // (2025-02-08, 1796270264) are different tracklists; nor is the clean one the explicit 42-track
+            // edition's twin by date (2024-12-20, 1794644675: 50 days apart).
+            copy("SOS Deluxe: LANA", E, tracks = 38) to copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42),
+            copy("SOS Deluxe: LANA", E, tracks = 42) to copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42),
+            copy("SOS", E, date = "2022-12-09", tracks = 23) to copy("SOS", C, date = "2022-12-09", tracks = 23),
             single("girl, get up. - Single", E) to single("girl, get up. - Single", C),
+            // Two days apart still pair (The Kid LAROI "HEAVEN"); three don't.
+            single("HEAVEN - Single", E, date = "2024-01-26") to single("HEAVEN - Single", C, date = "2024-01-24"),
+            single("GIRLS - Single", E, date = "2024-06-28") to single("GIRLS - Single", C, date = "2024-06-25"),
             // Either order.
             copy("SOS Deluxe: LANA", C) to copy("SOS Deluxe: LANA", E),
             // Not twins: the same rating, or one unknown.
@@ -82,7 +101,8 @@ internal object ReleaseTwinsGolden {
             copy("SOS Deluxe: LANA", null) to copy("SOS Deluxe: LANA", null),
             // Not twins: another release (name, day, length of the tracklist, kind, artist).
             copy("SOS", E, date = "2022-12-09", tracks = 23) to copy("SOS Deluxe: LANA", C),
-            copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C, date = "2024-12-21"),
+            copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C, date = "2024-12-23"),
+            copy("SOS Deluxe: LANA", E, date = "2024-12") to copy("SOS Deluxe: LANA", C, date = "2024-12-21"),
             copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C, tracks = 14),
             single("Saturn", E) to copy("Saturn", C, date = "2024-10-11", tracks = 1, kind = "EP"),
             copy("Greatest Hits", E, artist = "SZA") to copy("Greatest Hits", C, artist = "Queen"),
@@ -116,6 +136,11 @@ internal object ReleaseTwinsGolden {
         val saturn = single("Saturn - Single", E, date = "2024-09-27")
         val sos = copy("SOS", E, date = "2022-12-09", tracks = 23)
         val ctrl = copy("Ctrl", null, date = "2017-06-09", tracks = 14)
+        val girlRealE = single("girl, get up. - Single", E, date = "2025-12-30")
+        val girlRealC = single("girl, get up. - Single", C, date = "2025-12-29")
+        val ptCruiser = single("PT Cruiser - Single", E, date = "2025-10-15")
+        val lanaC42 = copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42)
+        val lanaE38 = copy("SOS Deluxe: LANA", E, date = "2024-12-20", tracks = 38)
         val cases: List<Pair<List<JsonObject>, Boolean>> = listOf(
             emptyList<JsonObject>() to false,
             listOf(release(sos), release(ctrl)) to false,
@@ -140,6 +165,14 @@ internal object ReleaseTwinsGolden {
             // A third copy has no partner left and stays.
             listOf(release(lanaE), release(lanaC), release(lanaE)) to false,
             listOf(release(lanaE), release(lanaE), release(lanaC)) to false,
+            // The owner's SZA page, newest first: the two "girl, get up." copies a day apart with "PT Cruiser" and
+            // the clean "SOS Deluxe: LANA" between them; the LANA editions stay two rows.
+            listOf(
+                release(girlRealE), release(ptCruiser), release(lanaC42), release(girlRealC), release(lanaE38),
+            ) to false,
+            listOf(
+                release(girlRealE), release(ptCruiser), release(lanaC42), release(girlRealC, plays = 1), release(lanaE38),
+            ) to false,
             // Unknown ratings never pair.
             listOf(release(copy("Ctrl", null)), release(copy("Ctrl", C))) to false,
         )
@@ -152,6 +185,11 @@ internal object ReleaseTwinsGolden {
 
     fun outputs(section: String, v: JsonObject): JsonObject = when (section) {
         "twinName" -> obj("twinName" to JsonPrimitive(ExplicitTwins.twinName(v.string("name")!!)))
+        "twinDates" -> {
+            val same = ExplicitTwins.twinDates(v.string("a"), v.string("b"))
+            check(same == ExplicitTwins.twinDates(v.string("b"), v.string("a"))) { "twinDates is not symmetric for $v" }
+            obj("match" to JsonPrimitive(same))
+        }
         "areTwins" -> {
             val a = albumCopy(v.getValue("a").jsonObject)
             val b = albumCopy(v.getValue("b").jsonObject)

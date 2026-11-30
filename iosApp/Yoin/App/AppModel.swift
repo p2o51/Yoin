@@ -763,7 +763,8 @@ final class AppModel {
 
     #if DEBUG
     private static let twinsDemoArtist: ArtistPage = {
-        func am(_ id: String, _ title: String, _ date: String, _ tracks: Int, single: Bool, _ rating: ExplicitRating)
+        // SZA's Apple Music releases (US catalogue, 2026-11-30), as the owner's page listed them.
+        func am(_ id: String, _ title: String, _ date: String, _ tracks: Int, single: Bool, _ rating: ExplicitRating?)
             -> Album {
             AppleMusicMapping.album(AMAlbum(resourceId: id, isLibrary: false, catalogId: id, title: title, artist: "SZA",
                                             releaseDate: date, trackCount: tracks, isSingle: single,
@@ -772,16 +773,18 @@ final class AppModel {
         let artist = AMArtist(resourceId: "605800394", isLibrary: false, catalogId: "605800394", name: "SZA",
                               artwork: nil)
         return AppleMusicMapping.artistPage(artist, albums: [
-            am("1", "SOS Deluxe: LANA", "2024-12-20", 15, single: false, .explicit),
-            am("2", "SOS Deluxe: LANA", "2024-12-20", 15, single: false, .clean),
-            am("3", "girl, get up. - Single", "2024-10-11", 1, single: true, .explicit),
-            am("4", "girl, get up. - Single", "2024-10-11", 1, single: true, .clean),
-            am("5", "Saturn - Single", "2024-02-22", 1, single: true, .explicit),
-            am("6", "SOS", "2022-12-09", 23, single: false, .explicit),
-            am("7", "Shirt - Single", "2022-10-28", 1, single: true, .explicit),
-            am("8", "Good Days - Single", "2020-12-25", 1, single: true, .explicit),
-            am("9", "Ctrl", "2017-06-09", 14, single: false, .explicit),
-            am("10", "Z - EP", "2014-04-08", 10, single: false, .explicit),
+            am("1865239526", "girl, get up. - Single", "2025-12-30", 1, single: true, .explicit),
+            am("1840031100", "PT Cruiser - Single", "2025-10-15", 1, single: true, .explicit),
+            am("1796270264", "SOS Deluxe: LANA", "2025-02-08", 42, single: false, .clean),
+            am("1865289044", "girl, get up. - Single", "2025-12-29", 1, single: true, .clean),
+            am("1786643044", "SOS Deluxe: LANA", "2024-12-20", 38, single: false, .explicit),
+            am("1732348411", "Saturn - Single", "2024-02-22", 5, single: true, nil),
+            am("1657869377", "SOS", "2022-12-09", 23, single: false, .explicit),
+            am("1658650093", "SOS", "2022-12-09", 23, single: false, .clean),
+            am("1648735510", "Shirt - Single", "2022-10-28", 1, single: true, .explicit),
+            am("1648979398", "Shirt - Single", "2022-10-28", 1, single: true, .clean),
+            am("1239976329", "Ctrl", "2017-06-09", 14, single: false, .explicit),
+            am("1239977075", "Ctrl", "2017-06-09", 14, single: false, .clean),
         ], topSongs: [])
     }()
     #endif

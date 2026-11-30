@@ -1,5 +1,5 @@
-// Screenshots of an Apple Music artist's discography on HarmonyOS (owner 2026-11-27: SZA with Apple's
-// " - Single" names and explicit / clean twins), phone and tablet, light and dark, English and Chinese, with the
+// Screenshots of an Apple Music artist's discography on HarmonyOS (owner 2026-11-27: SZA, US catalogue 2026-11-30,
+// with Apple's " - Single" names and explicit / clean twins), phone and tablet, light and dark, English and Chinese, with the
 // app's fonts. Off by default:
 //
 //   flutter test test/detail/artist_discography_screenshots_test.dart \
@@ -31,7 +31,7 @@ const _cjkDir = String.fromEnvironment('YOIN_CJK_FONT_DIR');
 
 final _artistId = MediaId(MediaId.providerAppleMusic, '605800394');
 
-Album _am(String id, String name, ContentRating rating, String date, int tracks, ReleaseType kind) => Album(
+Album _am(String id, String name, ContentRating? rating, String date, int tracks, ReleaseType kind) => Album(
   id: MediaId(MediaId.providerAppleMusic, id),
   name: name,
   artist: 'SZA',
@@ -47,16 +47,18 @@ final _sza = ArtistDetail(
   id: _artistId,
   name: 'SZA',
   albums: [
-    _am('1', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 15, ReleaseType.album),
-    _am('2', 'SOS Deluxe: LANA', ContentRating.clean, '2024-12-20', 15, ReleaseType.album),
-    _am('3', 'girl, get up. - Single', ContentRating.explicit, '2024-10-11', 1, ReleaseType.single),
-    _am('4', 'girl, get up. - Single', ContentRating.clean, '2024-10-11', 1, ReleaseType.single),
-    _am('5', 'Saturn - Single', ContentRating.explicit, '2024-02-22', 1, ReleaseType.single),
-    _am('6', 'SOS', ContentRating.explicit, '2022-12-09', 23, ReleaseType.album),
-    _am('7', 'Shirt - Single', ContentRating.explicit, '2022-10-28', 1, ReleaseType.single),
-    _am('8', 'Good Days - Single', ContentRating.explicit, '2020-12-25', 1, ReleaseType.single),
-    _am('9', 'Ctrl', ContentRating.explicit, '2017-06-09', 14, ReleaseType.album),
-    _am('10', 'Z - EP', ContentRating.explicit, '2014-04-08', 10, ReleaseType.ep),
+    _am('1865239526', 'girl, get up. - Single', ContentRating.explicit, '2025-12-30', 1, ReleaseType.single),
+    _am('1840031100', 'PT Cruiser - Single', ContentRating.explicit, '2025-10-15', 1, ReleaseType.single),
+    _am('1796270264', 'SOS Deluxe: LANA', ContentRating.clean, '2025-02-08', 42, ReleaseType.album),
+    _am('1865289044', 'girl, get up. - Single', ContentRating.clean, '2025-12-29', 1, ReleaseType.single),
+    _am('1786643044', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 38, ReleaseType.album),
+    _am('1732348411', 'Saturn - Single', null, '2024-02-22', 5, ReleaseType.single),
+    _am('1657869377', 'SOS', ContentRating.explicit, '2022-12-09', 23, ReleaseType.album),
+    _am('1658650093', 'SOS', ContentRating.clean, '2022-12-09', 23, ReleaseType.album),
+    _am('1648735510', 'Shirt - Single', ContentRating.explicit, '2022-10-28', 1, ReleaseType.single),
+    _am('1648979398', 'Shirt - Single', ContentRating.clean, '2022-10-28', 1, ReleaseType.single),
+    _am('1239976329', 'Ctrl', ContentRating.explicit, '2017-06-09', 14, ReleaseType.album),
+    _am('1239977075', 'Ctrl', ContentRating.clean, '2017-06-09', 14, ReleaseType.album),
   ],
 );
 
@@ -73,7 +75,9 @@ Future<void> _loadFonts() async {
   await load('GoogleSansFlex', ['assets/fonts/GoogleSansFlex-Variable.ttf']);
   await load('packages/yoin_symbols/YoinSymbols', ['../../yoin-symbols/flutter/fonts/YoinSymbols.ttf']);
   final cjk = _cjkDir.isNotEmpty ? _cjkDir : '${Platform.environment['HOME']}/Library/Fonts';
-  await load('HarmonyOS Sans SC', [for (final w in ['Regular', 'Medium', 'Bold']) '$cjk/HarmonyOS_Sans_SC_$w.ttf']);
+  await load('HarmonyOS Sans SC', [
+    for (final w in ['Regular', 'Medium', 'Bold']) '$cjk/HarmonyOS_Sans_SC_$w.ttf',
+  ]);
 }
 
 Future<void> _settle(WidgetTester tester, {int frames = 25}) async {
