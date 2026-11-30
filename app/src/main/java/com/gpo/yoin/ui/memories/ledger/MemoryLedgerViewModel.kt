@@ -14,6 +14,7 @@ import com.gpo.yoin.data.memory.MemoryLedgerRows
 import com.gpo.yoin.data.memory.MemoryLedgerStats
 import com.gpo.yoin.data.memory.buildMemoryGrid
 import com.gpo.yoin.data.memory.buildMemoryLedger
+import com.gpo.yoin.data.memory.linkedLedgerKeys
 import com.gpo.yoin.data.memory.memoryLedgerStats
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
@@ -161,7 +162,9 @@ class MemoryLedgerViewModel internal constructor(
         val today = today()
         return MemoryLedgerState(
             entries = entries,
-            stats = memoryLedgerStats(entries),
+            stats = linkedLedgerKeys(dao.albumLinks()).let { linked ->
+                memoryLedgerStats(entries) { album -> linked[album.key] ?: album.key }
+            },
             grid = buildMemoryGrid(
                 entries = entries,
                 today = today,

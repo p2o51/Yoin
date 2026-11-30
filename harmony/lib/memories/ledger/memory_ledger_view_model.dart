@@ -26,6 +26,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../app/providers.dart';
 import '../../data/activity/activity.dart';
+import '../../data/albumlink/album_link_store.dart';
+import '../../data/albumlink/album_links.dart';
 import '../../data/memory/memory_grid.dart';
 import '../../data/memory/memory_ledger.dart';
 import '../../data/memory/memory_store.dart';
@@ -143,9 +145,13 @@ final class MemoryLedgerState {
     int firstDayOfWeek = DateTime.monday,
     List<LedgerProfile> profiles = const [],
     String? activeProfileId,
+    Map<String, String> linkedAlbumKeys = const {},
   }) => MemoryLedgerState(
     entries: entries,
-    stats: memoryLedgerStats(entries),
+    stats: memoryLedgerStats(
+      entries,
+      sameAlbum: linkedAlbumKeys.isEmpty ? null : (album) => linkedAlbumKeys[album.key] ?? album.key,
+    ),
     grid: buildMemoryGrid(entries, today: today, dayOf: dayOf, firstDayOfWeek: firstDayOfWeek),
     today: today,
     dayOf: dayOf,
@@ -169,6 +175,7 @@ const int memoryLedgerPlayedScan = 48;
 class MemoryLedgerViewModel extends AsyncNotifier<MemoryLedgerState> {
   final Map<String, StreamSubscription<MemoryStoreChange>> _changes = {};
   final Map<String, StreamSubscription<void>> _linkChanges = {};
+  final Map<String, StreamSubscription<void>> _albumLinkChanges = {};
   Timer? _debounce;
   late TrackAlbumLinker _linker;
 
@@ -211,6 +218,10 @@ class MemoryLedgerViewModel extends AsyncNotifier<MemoryLedgerState> {
         s.cancel();
       }
       _linkChanges.clear();
+      for (final s in _albumLinkChanges.values) {
+        s.cancel();
+      }
+      _albumLinkChanges.clear();
       _debounce?.cancel();
       _otherDetails.clear();
     });
@@ -238,10 +249,14 @@ class MemoryLedgerViewModel extends AsyncNotifier<MemoryLedgerState> {
     for (final id in [..._linkChanges.keys]) {
       if (!wanted.containsKey(id)) unawaited(_linkChanges.remove(id)!.cancel());
     }
+    for (final id in [..._albumLinkChanges.keys]) {
+      if (!wanted.containsKey(id)) unawaited(_albumLinkChanges.remove(id)!.cancel());
+    }
     final kv = ref.read(keyValueStoreProvider);
     for (final MapEntry(key: id, value: store) in wanted.entries) {
       _changes.putIfAbsent(id, () => store.changes.listen((_) => _scheduleReload()));
       _linkChanges.putIfAbsent(id, () => TrackAlbumLinkStore.shared(kv, id).changes.listen((_) => _scheduleReload()));
+      _albumLinkChanges.putIfAbsent(id, () => AlbumLinkStore.shared(kv, id).changes.listen((_) => _scheduleReload()));
     }
   }
 
@@ -350,6 +365,14 @@ class MemoryLedgerViewModel extends AsyncNotifier<MemoryLedgerState> {
       for (final a in accounts.others)
         if (withMemories.contains(a.profile.id)) a.profile,
     ];
+    final edgesByProfile = <String, List<AlbumLinkEdge>>{};
+    for (final s in stores) {
+      try {
+        edgesByProfile[s.profileId] = await AlbumLinkStore.shared(kv, s.profileId).edges();
+      } catch (_) {
+        // Best-effort.
+      }
+    }
     return MemoryLedgerState.of(
       entries,
       today: dayOf(now),
@@ -357,6 +380,7 @@ class MemoryLedgerViewModel extends AsyncNotifier<MemoryLedgerState> {
       firstDayOfWeek: firstDay,
       profiles: profiles,
       activeProfileId: store.profileId,
+      linkedAlbumKeys: linkedLedgerKeys(edgesByProfile),
     );
   }
 

@@ -810,16 +810,11 @@ abstract final class AlbumVersionTagTokens {
   static const double gap = 6;
 }
 
-/// The tags on a cover's backdrop band (component/CoverBandBadges.kt BandChip, Android PR #343): the page's
-/// surface, not the title's tonal tag, so they read on any cover's tint. The band's own geometry (gaps,
-/// insets, sticker room) is :shared's (lib/data/release/release_marks.dart).
+/// The release labels (component/CoverBandBadges.kt, owner 2026-11-29: plain text, no chip). Their type, ink
+/// and the band's own geometry (gaps, insets, sticker room) are :shared's (lib/data/release/release_marks.dart).
 abstract final class CoverBandTokens {
-  static const double chipRadius = 6;
-  static const double chipPaddingH = 5;
-  static const double chipPaddingV = 1;
-
-  /// A list row's version tag at its end never grows past this (RowEndBadges).
-  static const double rowVersionMax = 88;
+  /// A list row's label at its end ("EP · 全景声") never grows past this (RowEndBadges, RowLabelMaxWidth).
+  static const double rowLabelMax = 112;
 }
 
 /// Home's phone feed (HomeEditorialContent.kt, HomeRowPresets.kt, HomeWidgetGrid.kt, RediscoverSection.kt; iOS HomeView).

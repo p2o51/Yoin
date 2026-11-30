@@ -13,8 +13,6 @@ internal fun FullscreenTabGroup(
     selected: NowPlayingDetailPage,
     onSelect: (NowPlayingDetailPage) -> Unit,
     modifier: Modifier = Modifier,
-    /** Gemini is loading About over content already shown: an indicator between About and Note. */
-    aboutBusy: Boolean = false,
 ) {
     YoinTabGroup(
         labels = listOf(
@@ -25,8 +23,6 @@ internal fun FullscreenTabGroup(
         selectedIndex = Pages.indexOf(selected),
         onSelect = { index -> onSelect(Pages[index]) },
         modifier = modifier,
-        busyAfterIndex = Pages.indexOf(NowPlayingDetailPage.About),
-        busy = aboutBusy,
         // The tabs not chosen are neutral (owner 2026-11-26): in dark Expressive schemes primary and
         // primaryContainer are nearly one tone, so a primaryContainer tab read as chosen too.
         container = MaterialTheme.colorScheme.onSurface.copy(alpha = NeutralTabAlpha),

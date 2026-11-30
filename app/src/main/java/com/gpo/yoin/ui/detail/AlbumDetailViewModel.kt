@@ -8,10 +8,15 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
+import com.gpo.yoin.data.album.AlbumLinkOption
+import com.gpo.yoin.data.album.AlbumLinkStore
 import com.gpo.yoin.data.album.AlbumScrapbookData
+import com.gpo.yoin.data.album.AlbumScrapbookLinked
+import com.gpo.yoin.data.album.toLinkTrack
 import com.gpo.yoin.data.album.AlbumScrapbookQuery
 import com.gpo.yoin.data.album.AlbumScrapbookSource
 import com.gpo.yoin.data.album.AlbumScrapbookTrackKey
+import com.gpo.yoin.data.album.toAlbumCopy
 import com.gpo.yoin.data.local.AlbumRating
 import com.gpo.yoin.data.local.AlbumNote
 import com.gpo.yoin.data.local.SongNote
@@ -31,6 +36,11 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
 import com.gpo.yoin.perf.YoinPerf
+import com.gpo.yoin.shared.albumlink.AlbumLinkEdge
+import com.gpo.yoin.shared.albumlink.AlbumLinkMatch
+import com.gpo.yoin.shared.albumlink.AlbumLinks
+import com.gpo.yoin.shared.albumlink.AlbumRef
+import com.gpo.yoin.shared.release.AlbumCopy
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.FavoriteGlyph
@@ -61,7 +71,9 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.retryWhen
 import kotlinx.coroutines.flow.stateIn
@@ -82,6 +94,8 @@ class AlbumDetailViewModel(
     private val memoryTitleStore: AlbumMemoryTitleStore? = null,
     // Page 2's title, live, from the resolver Memories and Home share (user > AI; none over the album name).
     private val memoryTitles: (MediaId) -> Flow<ScrapTitle?> = { flowOf(null) },
+    // Album links (the scrapbook's hint, ▾ 链接到… / 取消链接); null where the host has none (previews, tests).
+    private val albumLinks: AlbumLinkStore? = null,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow<AlbumDetailUiState>(AlbumDetailUiState.Loading)
@@ -165,6 +179,107 @@ class AlbumDetailViewModel(
     /** Gemini's work in flight from page 2 (declared before [scrapbook], which reads it). */
     private val scrapGemini = MutableStateFlow(ScrapGemini())
 
+    // ---- album links (owner 2026-11-29: a smart hint first, then manual linking; :shared AlbumLinks)
+
+    /** This album as the link rules weigh it; null until it has loaded. */
+    private val linkSelf = MutableStateFlow<LinkSelf?>(null)
+
+    private class LinkSelf(val id: MediaId, val copy: AlbumCopy, val titles: List<String>) {
+        val ref = AlbumRef(id.provider, id.rawId)
+    }
+
+    /**
+     * The active account's pairs in this album's provider (live); null until first read, so page 2 waits for them
+     * rather than flashing the unlinked page (no store: nothing to wait for).
+     */
+    private val linkEdges = MutableStateFlow<List<AlbumLinkEdge>?>(if (albumLinks == null) emptyList() else null)
+
+    /** The albums with records the hint and the picker choose from; null until read. */
+    private val linkOptions = MutableStateFlow<List<AlbumLinkOption>?>(null)
+
+    /** This album's own score / review row (not a linked copy's): the hint asks only on an album without one. */
+    private val ownRating = MutableStateFlow<AlbumRating?>(null)
+
+    /** The linked copies' names, for the page's "also showing" line. */
+    private val linkedNames = MutableStateFlow<List<String>>(emptyList())
+
+    /** The copies this album is linked to. */
+    private val linkedIds: Flow<List<MediaId>> = combine(linkSelf, linkEdges.filterNotNull()) { self, edges ->
+        self?.let { AlbumLinks.linkedTo(edges, it.ref).map { ref -> MediaId(ref.provider, ref.albumId) } }.orEmpty()
+    }.distinctUntilChanged()
+
+    /** Whether the album is linked to another copy: ▾ adds 取消链接. */
+    val albumLinked: StateFlow<Boolean> = linkedIds.map { it.isNotEmpty() }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /** Whether ▾ offers 链接到… (an account and a loaded album). */
+    val canLinkAlbum: StateFlow<Boolean> = linkSelf.map { it != null && albumLinks != null }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
+    /**
+     * The hint (a dashed card on page 2): this album holds nothing of the listener's — no score, review, note,
+     * album note, question or play — it is linked to nothing, and another album with records looks like the same
+     * release ([AlbumLinks.suggest]: likely same, same name and artist, or the same songs). Null otherwise.
+     */
+    private val linkHint: Flow<AlbumLinkHint?> = combine(
+        linkSelf,
+        scrapbookData,
+        ownRating,
+        linkEdges,
+        linkOptions,
+    ) { self, data, own, edges, options ->
+        if (self == null || data == null || options == null || edges == null) return@combine null
+        val ownEmpty = !data.ownHasRecords && data.linked.isEmpty() &&
+            (own == null || (own.rating <= 0f && own.review.isNullOrBlank()))
+        if (!ownEmpty || AlbumLinks.linkedTo(edges, self.ref).isNotEmpty()) return@combine null
+        val pick = AlbumLinks.suggest(self.ref, self.copy, self.titles, options.map { it.candidate }, edges)
+            ?: return@combine null
+        val option = options.first { it.candidate.ref == pick.candidate.ref }
+        AlbumLinkHint(
+            albumId = option.id.toString(),
+            name = option.name,
+            artist = option.artist,
+            year = option.year,
+            notes = option.counts.notes,
+            ratings = option.counts.ratings,
+            plays = option.counts.plays,
+        )
+    }.distinctUntilChanged()
+
+    private val _linkPicker = MutableStateFlow<AlbumLinkPickerQuery?>(null)
+
+    /** The 链接到… picker; null while closed. */
+    val linkPicker: StateFlow<AlbumLinkPickerState?> = combine(
+        _linkPicker,
+        linkSelf,
+        linkEdges,
+        linkOptions,
+    ) { open, self, edgeRows, options ->
+        if (open == null || self == null) return@combine null
+        val edges = edgeRows.orEmpty()
+        if (options == null) return@combine AlbumLinkPickerState(query = open.query, loading = true)
+        val byRef = options.associateBy { it.candidate.ref }
+        val rows = AlbumLinks.pickerRows(self.ref, self.copy, self.titles, options.map { it.candidate }, edges, open.query)
+            .mapNotNull { pick ->
+                val option = byRef[pick.candidate.ref] ?: return@mapNotNull null
+                AlbumLinkPickerRow(
+                    albumId = option.id.toString(),
+                    name = option.name,
+                    artist = option.artist,
+                    year = option.year,
+                    coverUrl = option.coverKey?.let(CoverRef::fromStorageKey)
+                        ?.let { repository.resolveCoverUrl(it, com.gpo.yoin.data.model.CoverSizes.rowPx) },
+                    notes = option.counts.notes,
+                    ratings = option.counts.ratings,
+                    plays = option.counts.plays,
+                    likely = pick.match != AlbumLinkMatch.Other,
+                )
+            }
+        AlbumLinkPickerState(query = open.query, loading = false, rows = rows)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    private data class AlbumLinkPickerQuery(val query: String)
+
     /**
      * Page 2 (the scrapbook), rebuilt whenever the album content or its data moves. Pure
      * ([buildAlbumScrapbook]), so an unrelated Content change (a library check) rebuilds to an equal
@@ -176,8 +291,17 @@ class AlbumDetailViewModel(
         // Never holds page 2 back: no title until the resolver answers.
         (MediaId.parseOrNull(albumId)?.let(memoryTitles) ?: flowOf(null)).onStart { emit(null) },
         scrapGemini.map { it.albumAbout }.distinctUntilChanged(),
-    ) { content, data, title, aboutPending ->
-        buildAlbumScrapbook(content, data, clock(), title = title, aboutPending = aboutPending)
+        combine(linkHint.onStart { emit(null) }, linkedNames) { hint, names -> hint to names },
+    ) { content, data, title, aboutPending, (hint, names) ->
+        buildAlbumScrapbook(
+            content,
+            data,
+            clock(),
+            title = title,
+            aboutPending = aboutPending,
+            linkHint = hint,
+            linkedNames = names.takeIf { data.linked.isNotEmpty() }.orEmpty(),
+        )
     }
         .distinctUntilChanged()
         .map<AlbumScrapbook, AlbumScrapbookUiState> { book -> AlbumScrapbookUiState.Ready(book) }
@@ -298,27 +422,41 @@ class AlbumDetailViewModel(
                 // 别处（Memory / 以后的 NeoDB 拉取）改了评分 / 评论时，打开
                 // AlbumDetail 要看到最新值。pull-from-NeoDB 之后这条 flow 也会
                 // 自动刷到新结果。
+                // Album links: this album as the rules weigh it, and the account's pairs, live.
+                linkSelf.value = LinkSelf(
+                    id = album.id,
+                    copy = album.toAlbumCopy(),
+                    titles = album.tracks.mapNotNull { it.title?.takeIf(String::isNotBlank) },
+                )
+                albumLinks?.let { store ->
+                    launch { store.observeEdges(album.id.provider).collect { linkEdges.value = it } }
+                }
+
+                // 观察 album_ratings，把持久化状态 merge 回 Content —— 用户在
+                // 别处（Memory / 以后的 NeoDB 拉取）改了评分 / 评论时，打开
+                // AlbumDetail 要看到最新值。pull-from-NeoDB 之后这条 flow 也会
+                // 自动刷到新结果。A linked copy's score and review show where this album has none (new writes
+                // still go to this album: the rate sheet saves only what is typed here).
                 launch {
-                    repository.observeAlbumRating(parsedAlbumId).collect { rating ->
-                        ratingRow = rating
-                        val current = _uiState.value as? AlbumDetailUiState.Content
-                            ?: return@collect
-                        // 只在 review 没有未保存编辑时同步下游 review；
-                        // 保护用户当前正在输入的草稿不被覆盖。
-                        val nextReview = if (current.reviewHasUnsavedEdits) {
-                            current.userReview
-                        } else {
-                            rating?.review.orEmpty()
+                    combine(repository.observeAlbumRating(parsedAlbumId), linkedMarks()) { own, linked -> own to linked }
+                        .collect { (rating, linked) ->
+                            ratingRow = rating
+                            ownRating.value = rating
+                            val current = _uiState.value as? AlbumDetailUiState.Content
+                                ?: return@collect
+                            val ownReview = rating?.review?.takeIf(String::isNotBlank)
+                            val shownReview = ownReview ?: linked.review.orEmpty()
+                            // 只在 review 没有未保存编辑时同步下游 review；
+                            // 保护用户当前正在输入的草稿不被覆盖。
+                            val nextReview = if (current.reviewHasUnsavedEdits) current.userReview else shownReview
+                            _uiState.value = current.copy(
+                                userRating = rating?.rating?.takeIf { it > 0f } ?: linked.rating,
+                                userReview = nextReview,
+                                userReviewAt = if (ownReview != null) rating.reviewUpdatedAt else linked.reviewAt,
+                                reviewHasUnsavedEdits = current.reviewHasUnsavedEdits && nextReview != shownReview,
+                            )
+                            refreshNeoDbLine()
                         }
-                        _uiState.value = current.copy(
-                            userRating = rating?.rating?.takeIf { it > 0f },
-                            userReview = nextReview,
-                            userReviewAt = rating?.reviewUpdatedAt,
-                            reviewHasUnsavedEdits = current.reviewHasUnsavedEdits &&
-                                nextReview != rating?.review.orEmpty(),
-                        )
-                        refreshNeoDbLine()
-                    }
                 }
 
                 // 单曲均分、评过分的曲目、专辑级 last-play 和第二页的手帐都读同一条
@@ -335,7 +473,11 @@ class AlbumDetailViewModel(
                     },
                 )
                 launch {
-                    scrapbookSource.observe(query)
+                    // A linked copy is read like this album and laid onto its tracks (AlbumScrapbookLinked).
+                    linkedIds
+                        .mapLatest { ids -> ids.map { id -> linkedQuery(album, id) } }
+                        .onEach { linked -> linkedNames.value = linked.mapNotNull { it.albumName.takeIf(String::isNotBlank) } }
+                        .flatMapLatest { linked -> scrapbookSource.observe(query.copy(linked = linked)) }
                         .retryWhen { cause, attempt ->
                             // Page 2 must not sit in Loading on a failed read: with nothing read yet it
                             // shows the empty / sparse book; after a good read it keeps those values (page
@@ -354,6 +496,11 @@ class AlbumDetailViewModel(
                             mergeRatingSummary(data)
                         }
                 }
+                // The hint's candidates: read once this album turns out to hold nothing of the listener's.
+                launch {
+                    val first = scrapbookData.filterNotNull().first()
+                    if (!first.ownHasRecords) loadLinkOptions()
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Album load failed for $albumId", e)
                 _uiState.value = AlbumDetailUiState.Error(
@@ -362,6 +509,117 @@ class AlbumDetailViewModel(
                 )
             }
         }
+    }
+
+    // ---- album links
+
+    /** A linked copy as the scrapbook reads it: its tracks (cached path) and which of this album's each is. */
+    private suspend fun linkedQuery(album: Album, id: MediaId): AlbumScrapbookLinked {
+        val other = try {
+            repository.getAlbum(id)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (e: Exception) {
+            Log.w(TAG, "Couldn't read linked album $id", e)
+            null
+        }
+        val tracks = other?.tracks.orEmpty()
+        val map = AlbumLinks.mapTracks(
+            current = album.tracks.map { it.toLinkTrack() },
+            other = tracks.map { it.toLinkTrack() },
+        )
+        val byId = (album.tracks + tracks).associateBy { it.id.toString() }
+        return AlbumScrapbookLinked(
+            albumId = id,
+            albumName = other?.name.orEmpty(),
+            tracks = tracks.map { track ->
+                AlbumScrapbookTrackKey(id = track.id, title = track.title.orEmpty(), artist = track.artist.orEmpty())
+            },
+            trackMap = map.entries.mapNotNull { (from, to) ->
+                val a = byId[from]?.id ?: return@mapNotNull null
+                val b = byId[to]?.id ?: return@mapNotNull null
+                a to b
+            }.toMap(),
+        )
+    }
+
+    private class LinkedMarks(val rating: Float? = null, val review: String? = null, val reviewAt: Long? = null)
+
+    /** The linked copies' album score and review (the first copy that has each), live. */
+    private fun linkedMarks(): Flow<LinkedMarks> = linkedIds.flatMapLatest { ids ->
+        if (ids.isEmpty()) {
+            flowOf(LinkedMarks())
+        } else {
+            combine(ids.map(repository::observeAlbumRating)) { rows ->
+                val reviewed = rows.firstOrNull { !it?.review.isNullOrBlank() }
+                LinkedMarks(
+                    rating = rows.firstNotNullOfOrNull { row -> row?.rating?.takeIf { it > 0f } },
+                    review = reviewed?.review,
+                    reviewAt = reviewed?.reviewUpdatedAt,
+                )
+            }
+        }
+    }
+
+    private fun loadLinkOptions() {
+        val store = albumLinks ?: return
+        val provider = linkSelf.value?.id?.provider ?: return
+        viewModelScope.launch {
+            linkOptions.value = try {
+                store.options(provider)
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (e: Exception) {
+                Log.w(TAG, "Couldn't read the albums to link", e)
+                emptyList()
+            }
+        }
+    }
+
+    /** ▾ 链接到…: open the picker (its list is read fresh each time). */
+    fun openLinkPicker() {
+        if (albumLinks == null || linkSelf.value == null) return
+        _linkPicker.value = AlbumLinkPickerQuery("")
+        loadLinkOptions()
+    }
+
+    fun setLinkPickerQuery(query: String) {
+        _linkPicker.update { it?.copy(query = query) }
+    }
+
+    fun closeLinkPicker() {
+        _linkPicker.value = null
+    }
+
+    /** Link this album to [otherId] (a picker row, or the hint's 链接起来). */
+    fun linkTo(otherId: String) {
+        val store = albumLinks ?: return
+        val self = linkSelf.value?.id ?: return
+        val other = MediaId.parseOrNull(otherId) ?: return
+        _linkPicker.value = null
+        viewModelScope.launch {
+            runCatching { store.link(self, other) }
+                .onSuccess { _messages.tryEmit(UiText.Res(R.string.detail_album_link_done)) }
+                .onFailure { Log.w(TAG, "Couldn't link $self to $other", it) }
+        }
+    }
+
+    /** ▾ 取消链接: this album leaves its group (the other copies keep their own records, as always). */
+    fun unlinkAlbum() {
+        val store = albumLinks ?: return
+        val self = linkSelf.value?.id ?: return
+        viewModelScope.launch {
+            runCatching { store.unlink(self) }
+                .onSuccess { _messages.tryEmit(UiText.Res(R.string.detail_album_unlink_done)) }
+                .onFailure { Log.w(TAG, "Couldn't unlink $self", it) }
+        }
+    }
+
+    private fun dismissLinkHint(otherId: String) {
+        val store = albumLinks ?: return
+        val self = linkSelf.value?.id ?: return
+        val other = MediaId.parseOrNull(otherId) ?: return
+        viewModelScope.launch { runCatching { store.dismiss(self, other) } }
     }
 
     /**
@@ -761,6 +1019,8 @@ class AlbumDetailViewModel(
                     scrapWrite { repository.restoreAlbumNote(note) }
                 }
             }
+            is ScrapEdit.LinkAlbum -> linkTo(edit.albumId)
+            is ScrapEdit.DismissLinkHint -> dismissLinkHint(edit.albumId)
         }
     }
 
@@ -991,6 +1251,7 @@ class AlbumDetailViewModel(
                 playback = playback,
                 memoryTitleStore = container.albumMemoryTitleStore,
                 memoryTitles = { id -> container.albumMemoryTitleResolver.observe(id).map { it.toScrapTitle() } },
+                albumLinks = container.albumLinkStore,
             ) as T
     }
 
@@ -1101,3 +1362,4 @@ internal fun ResolvedMemoryTitle.toScrapTitle(): ScrapTitle? =
     }
 
 private data class ScrapAboutKeys(val title: String, val artist: String, val album: String)
+

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import android.content.res.Resources
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
@@ -271,7 +272,7 @@ internal fun NowPlayingSpine(
 ) {
     if (items.isEmpty()) return
     val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
-    val twoLineRoom = thickness >= lineHeight * 2 + SpineTwoLineAir
+    val twoLineRoom = NowPlayingChrome.spineTwoLineRoom(thickness.value, lineHeight.value)
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     var index by remember(songKey) { mutableIntStateOf(0) }
     val current = index.mod(items.size)
@@ -347,20 +348,8 @@ internal fun NowPlayingSpine(
 
 private data class SpineFrame(val songKey: String, val index: Int, val item: SpineItem)
 
-/** How a fact sits on the spine. */
-internal enum class SpineFit {
-    /** One line, whole. */
-    OneLine,
-
-    /** Two lines, whole: the label on the first, the value on the second (each fits its line). */
-    LabelOverValue,
-
-    /** Two lines, whole: longer than the spine, wrapping where it must. */
-    TwoLines,
-
-    /** One line that pans: two lines can't hold it, or the band is too thin for two. */
-    Pan,
-}
+/** How a fact sits on the spine (:shared [NowPlayingChrome.SpineFit]). */
+internal typealias SpineFit = NowPlayingChrome.SpineFit
 
 /**
  * How a fact [oneLineWidth] wide on one line sits on a spine [usable] long whose band does or doesn't have
@@ -373,12 +362,7 @@ internal fun spineFit(
     twoLineRoom: Boolean,
     twoLinesFit: Boolean,
     labelOverValueFits: Boolean = false,
-): SpineFit = when {
-    oneLineWidth <= usable -> SpineFit.OneLine
-    twoLineRoom && labelOverValueFits -> SpineFit.LabelOverValue
-    twoLineRoom && twoLinesFit -> SpineFit.TwoLines
-    else -> SpineFit.Pan
-}
+): SpineFit = NowPlayingChrome.spineFit(oneLineWidth, usable, twoLineRoom, twoLinesFit, labelOverValueFits)
 
 /**
  * One fact: the label quiet, the value in the line's ink. Inside the band's end fades; a longer fact wraps
@@ -467,9 +451,6 @@ private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, twoLineRoom: Bo
 
 /** Test tag of the spine's text. */
 internal const val SpineTextTag = "np_spine_text"
-
-/** A band holds two lines when it is two label lines and this much wider. */
-private val SpineTwoLineAir = 4.dp
 
 /** Labels from resources, remembered per configuration. */
 @Composable

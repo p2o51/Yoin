@@ -329,7 +329,9 @@ struct NowPlayingSpineView: View {
         let frame = Frame(songKey: songKey, index: current)
         ZStack {
             if count > 0 {
-                SpineLine(item: items[current], length: length, ink: ink, pan: !reduceMotion) { t in
+                SpineLine(item: items[current], length: length, ink: ink, pan: !reduceMotion,
+                          twoLineRoom: NPChrome.spineTwoLineRoom(thickness: band,
+                                                                 lineHeight: Tokens.type.labelLarge.lineHeight.cg)) { t in
                     panTime = t
                 }
                 .id(frame)
@@ -393,39 +395,80 @@ private struct SpineFade: View {
     }
 }
 
-/// One fact: the label quiet, the value in the line's ink; pans along the band when it is longer.
+/// One fact: the label quiet, the value in the line's ink. A fact longer than the spine takes two lines
+/// and stands still where the band holds two (owner 2026-11-27: the head of a long fact panned into the
+/// bottom fade) — the label over the value where each fits its line, else wrapped where it must (shared
+/// `spineFit`); only a fact two lines can't hold, or a band too thin for two, pans along its one line.
 private struct SpineLine: View {
     var item: SpineItem
     var length: CGFloat
     var ink: Color
     var pan: Bool
+    var twoLineRoom: Bool
     var onPanTime: (Double) -> Void
 
-    @State private var width: CGFloat = 0
+    /// The fact on one line, and its two-line forms laid out in the usable length (measured once per fact).
+    @State private var oneLine: CGSize = .zero
+    @State private var wrapped: CGFloat = 0
+    @State private var stacked: CGFloat = 0
     @State private var offset: CGFloat = 0
 
     var body: some View {
         let room = length - NowPlayingSpine.fadeEdge * 2
+        let width = oneLine.width
         let overflow = max(0, width - room)
-        text
-            .fixedSize()
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-            .offset(x: NowPlayingSpine.fadeEdge + offset)
-            .frame(width: length, alignment: .leading)
-            .frame(maxHeight: .infinity)
-            .task(id: PanKey(overflow: overflow, pan: pan)) {
-                offset = 0
-                guard pan, overflow > 0 else {
-                    onPanTime(0)
-                    return
-                }
-                let seconds = Double(overflow / NowPlayingSpine.panSpeed)
-                onPanTime(NowPlayingSpine.panDelay + seconds)
-                try? await Task.sleep(for: .seconds(NowPlayingSpine.panDelay / LaunchConfig.animationSpeed))
-                guard !Task.isCancelled else { return }
-                // A marquee: constant speed along the band, as Android's linear pan.
-                withAnimation(.linear(duration: seconds / LaunchConfig.animationSpeed)) { offset = -overflow }
+        // Two lines' height, with a point of slack for rounding.
+        let twoLines = oneLine.height * 2 + 1
+        let fit = NPChrome.spineFit(oneLineWidth: width, usable: max(0, room), twoLineRoom: twoLineRoom,
+                                    twoLinesFit: twoLineRoom && room > 0 && wrapped > 0 && wrapped <= twoLines,
+                                    labelOverValueFits: twoLineRoom && room > 0 && !item.label.isEmpty
+                                        && stacked > 0 && stacked <= twoLines)
+        let still = fit == .labelOverValue || fit == .twoLines
+        ZStack(alignment: .leading) {
+            if still {
+                (fit == .labelOverValue ? stackedText : text)
+                    .lineLimit(2)
+                    .frame(width: max(0, room), alignment: .leading)
+                    .offset(x: NowPlayingSpine.fadeEdge)
+            } else {
+                text
+                    .fixedSize()
+                    .offset(x: NowPlayingSpine.fadeEdge + offset)
             }
+        }
+        .frame(width: length, alignment: .leading)
+        .frame(maxHeight: .infinity)
+        .background {
+            // Measures only: the one-line fact, then the two forms wrapped in the usable length.
+            ZStack(alignment: .topLeading) {
+                text.fixedSize()
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { oneLine = $0 }
+                if twoLineRoom, room > 0 {
+                    text.frame(width: room, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wrapped = $0 }
+                    if !item.label.isEmpty {
+                        stackedText.frame(width: room, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { stacked = $0 }
+                    }
+                }
+            }
+            .frame(width: length, alignment: .topLeading)
+            .hidden()
+            .accessibilityHidden(true)
+        }
+        .task(id: PanKey(overflow: still ? 0 : overflow, pan: pan)) {
+            offset = 0
+            guard pan, !still, overflow > 0 else {
+                onPanTime(0)
+                return
+            }
+            let seconds = Double(overflow / NowPlayingSpine.panSpeed)
+            onPanTime(NowPlayingSpine.panDelay + seconds)
+            try? await Task.sleep(for: .seconds(NowPlayingSpine.panDelay / LaunchConfig.animationSpeed))
+            guard !Task.isCancelled else { return }
+            // A marquee: constant speed along the band, as Android's linear pan.
+            withAnimation(.linear(duration: seconds / LaunchConfig.animationSpeed)) { offset = -overflow }
+        }
     }
 
     private struct PanKey: Hashable {
@@ -433,14 +476,20 @@ private struct SpineLine: View {
         var pan: Bool
     }
 
-    private var text: Text {
+    /// The fact on one run: the label, two spaces, the value.
+    private var text: Text { fact(separator: "  ") }
+
+    /// The label over the value.
+    private var stackedText: Text { fact(separator: "\n") }
+
+    private func fact(separator: String) -> Text {
         let role = Tokens.type.labelLarge
         var value = AttributedString(item.value)
         value.foregroundColor = ink
         guard !item.label.isEmpty else {
             return Text(value).font(.gsf(role.size.cg, Font.Weight(gsf: role.weight))).tracking(role.letterSpacing.cg)
         }
-        var label = AttributedString(item.label + "  ")
+        var label = AttributedString(item.label + separator)
         label.foregroundColor = ink.opacity(0.6)
         label.font = .gsf(role.size.cg, .regular)
         return Text(label + value).font(.gsf(role.size.cg, Font.Weight(gsf: role.weight)))

@@ -1,5 +1,6 @@
 package com.gpo.yoin.shared.release
 
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /*
@@ -114,6 +115,18 @@ data class CoverBandPlaced(val role: CoverBandRole, val x: Int, val y: Int, val 
 
 /** The marks the band shows, start to end (kind, version, E), and the band's height. */
 data class CoverBandLayout(val band: Int, val start: Int, val placed: List<CoverBandPlaced>)
+
+/**
+ * The ink of the plain labels on a cover's band ([ReleaseMarkRules.bandLabelInk]): white ([light]) or black at
+ * [alpha] over the band, which reads at [contrast] : 1 against it.
+ */
+data class BandLabelInk(val light: Boolean, val alpha: Float, val contrast: Float)
+
+/** What a run of a release label is set as ([ReleaseMarkRules.labelRuns]). */
+enum class LabelRunKind { Latin, Cjk, Dot }
+
+/** One run of a release label: its [text] and how it is set ([kind]). */
+data class LabelRun(val text: String, val kind: LabelRunKind)
 
 /** The pure rules behind the marks; [YoinReleaseMarks] is their flat facade. */
 object ReleaseMarkRules {
@@ -238,6 +251,133 @@ object ReleaseMarkRules {
 
     /** Space kept free at the band's end (dp) for the memory sticker on the cover's top-end corner. */
     const val BAND_STICKER_ROOM_DP = 14f
+
+    // ── the release labels (owner 2026-11-29: plain text, not chips) ─────────────────────────────────────
+
+    /*
+     * A release's kind ("EP", "Single") and its version ("全景声") are words, not badges: plain text with no chip
+     * behind it, a size smaller than labelSmall and without its letter-spacing, fainter than the title's ink, so
+     * the solid "E" square beside them is the only block. Several labels read as one line, joined with " · ".
+     */
+
+    /** The labels' size (sp), Medium, no letter-spacing; line height [LABEL_LINE_HEIGHT_SP]. */
+    const val LABEL_TEXT_SP = 10f
+
+    const val LABEL_LINE_HEIGHT_SP = 14f
+
+    /** Between two labels ("EP · 全景声"). */
+    const val LABEL_SEPARATOR = " · "
+
+    /** On the band: white at this alpha when that reads at [BAND_LABEL_MIN_CONTRAST] on the shape's colour… */
+    const val BAND_LABEL_LIGHT_ALPHA = 0.8f
+
+    /** …else black at this alpha (a darker shade of the shape's own colour). */
+    const val BAND_LABEL_DARK_ALPHA = 0.64f
+
+    /** The least contrast a label keeps against the band (small secondary text: WCAG's 3 : 1). */
+    const val BAND_LABEL_MIN_CONTRAST = 3f
+
+    /** At a list row's end, on the page: onSurfaceVariant at this alpha. */
+    const val ROW_LABEL_ALPHA = 0.78f
+
+    /*
+     * Owner 2026-11-30 (PR #409): "EP · 全景声" read as two sizes on two lines. Google Sans Flex has no Han, so the
+     * CJK falls back to the system's CJK face, whose ideographs fill nearly the whole em (about 0.9) where the Latin
+     * capitals fill 0.716; set separately, each piece also centred its own line box, so the CJK sat lower. A label
+     * is therefore set on ONE baseline, its CJK runs a size down ([LABEL_CJK_SCALE]: the ideographs about as tall
+     * as the capitals, a touch taller since their strokes are lighter) and the "·" raised to the capitals' middle
+     * ([LABEL_DOT_RISE_EM]), and the run is centred on the band by the capitals' middle, not by its line box.
+     */
+
+    /** A label's CJK runs are set at this share of [LABEL_TEXT_SP]. */
+    const val LABEL_CJK_SCALE = 0.84f
+
+    /** A label's CJK runs sit this share of their own size above the shared baseline. */
+    const val LABEL_CJK_RISE_EM = 0.045f
+
+    /** The "·" between labels sits this share of [LABEL_TEXT_SP] above the shared baseline (GSF's middle dot is
+     * at its x-height's middle; this lifts it to the capitals' and the ideographs' middle). */
+    const val LABEL_DOT_RISE_EM = 0.07f
+
+    /** The middle dot between labels. */
+    const val LABEL_DOT = "·"
+
+    /**
+     * [text] in runs: CJK (Han, kana, Hangul, CJK punctuation and full-width forms), the label dot ([LABEL_DOT]),
+     * and the rest (Latin, digits, spaces). A space between two runs stays with the Latin side.
+     */
+    fun labelRuns(text: String): List<LabelRun> {
+        val runs = mutableListOf<LabelRun>()
+        val current = StringBuilder()
+        var kind: LabelRunKind? = null
+        var i = 0
+        while (i < text.length) {
+            val cp = codePointAt(text, i)
+            val len = if (cp > 0xFFFF) 2 else 1
+            val k = when {
+                text.startsWith(LABEL_DOT, i) -> LabelRunKind.Dot
+                isCjk(cp) -> LabelRunKind.Cjk
+                else -> LabelRunKind.Latin
+            }
+            if (k != kind || k == LabelRunKind.Dot) {
+                if (current.isNotEmpty()) runs += LabelRun(current.toString(), kind!!)
+                current.clear()
+                kind = k
+            }
+            current.append(text, i, i + len)
+            i += len
+        }
+        if (current.isNotEmpty()) runs += LabelRun(current.toString(), kind!!)
+        return runs
+    }
+
+    private fun codePointAt(s: String, i: Int): Int {
+        val hi = s[i]
+        if (hi.isHighSurrogate() && i + 1 < s.length && s[i + 1].isLowSurrogate()) {
+            return ((hi.code - 0xD800) shl 10) + (s[i + 1].code - 0xDC00) + 0x10000
+        }
+        return hi.code
+    }
+
+    private fun isCjk(cp: Int): Boolean =
+        cp in 0x1100..0x11FF || cp in 0x2E80..0x2FDF || cp in 0x3000..0x303F || cp in 0x3040..0x30FF ||
+            cp in 0x3100..0x31FF || cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF || cp in 0xA960..0xA97F ||
+            cp in 0xAC00..0xD7AF || cp in 0xF900..0xFAFF || cp in 0xFE30..0xFE4F || cp in 0xFF00..0xFFEF ||
+            cp in 0x20000..0x3134F
+
+    /** [labels] trimmed, the blank ones left out, joined with [LABEL_SEPARATOR]; null when none is left. */
+    fun joinLabels(labels: List<String?>): String? =
+        labels.mapNotNull { it?.trim()?.takeIf(String::isNotEmpty) }.takeIf { it.isNotEmpty() }?.joinToString(LABEL_SEPARATOR)
+
+    /**
+     * The ink of the labels on a band of colour [bandArgb] (opaque sRGB; its alpha is ignored): white at
+     * [BAND_LABEL_LIGHT_ALPHA] when that keeps [BAND_LABEL_MIN_CONTRAST] against the band, else black at
+     * [BAND_LABEL_DARK_ALPHA]. Swept over the whole sRGB cube, one of the two always keeps it (the least is
+     * 3.00 : 1, a mid green under white), so no colour needs a stronger ink. The cover-tinted shapes (HSL lightness
+     * 0.24–0.62) take white unless bright (yellow, cyan, pale grey); the no-palette fallback (secondaryContainer)
+     * takes black in light and white in dark. Contrast is WCAG's, the ink blended over the band in sRGB as the
+     * platforms draw it.
+     */
+    fun bandLabelInk(bandArgb: Int): BandLabelInk {
+        val white = blendedContrast(0xFFFFFF, BAND_LABEL_LIGHT_ALPHA, bandArgb)
+        if (white >= BAND_LABEL_MIN_CONTRAST) return BandLabelInk(true, BAND_LABEL_LIGHT_ALPHA, white.toFloat())
+        return BandLabelInk(false, BAND_LABEL_DARK_ALPHA, blendedContrast(0x000000, BAND_LABEL_DARK_ALPHA, bandArgb).toFloat())
+    }
+
+    /** WCAG contrast of [inkRgb] at [alpha] over [bandRgb] against [bandRgb]. */
+    private fun blendedContrast(inkRgb: Int, alpha: Float, bandRgb: Int): Double {
+        fun channel(rgb: Int, shift: Int) = ((rgb shr shift) and 0xFF).toDouble()
+        fun linear(c: Double): Double {
+            val s = c / 255.0
+            return if (s <= 0.04045) s / 12.92 else ((s + 0.055) / 1.055).pow(2.4)
+        }
+        fun luminance(r: Double, g: Double, b: Double) = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+        val a = alpha.toDouble()
+        fun mixed(shift: Int) = channel(inkRgb, shift) * a + channel(bandRgb, shift) * (1 - a)
+        val band = luminance(channel(bandRgb, 16), channel(bandRgb, 8), channel(bandRgb, 0))
+        val ink = luminance(mixed(16), mixed(8), mixed(0))
+        return (maxOf(band, ink) + 0.05) / (minOf(band, ink) + 0.05)
+    }
 
     /**
      * The marks on the band of a [width] × [height] box whose cover sits in the bottom-end [coverFraction]: start-

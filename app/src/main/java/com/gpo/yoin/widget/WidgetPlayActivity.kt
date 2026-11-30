@@ -4,15 +4,12 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
 import androidx.lifecycle.lifecycleScope
-import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
-import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.player.ConnectionPhase
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.player.continueon.rawContextId
-import com.gpo.yoin.player.playableQueue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -147,57 +144,13 @@ class WidgetPlayActivity : ComponentActivity() {
         )
     }
 
-    private suspend fun startPlayback(entity: WidgetEntity, id: MediaId): Boolean {
-        val container = yoinContainer
-        val repository = container.repository
-        val source = repository.awaitActiveSource(SOURCE_TIMEOUT_MS) ?: return false
-        val title = intent.getStringExtra(EXTRA_TITLE).orEmpty()
-        val subtitle = intent.getStringExtra(EXTRA_SUBTITLE)?.takeIf { it.isNotBlank() }
-        val (tracks: List<Track>, context: ActivityContext) = when (entity) {
-            WidgetEntity.ALBUM -> {
-                val album = runCatching { repository.getAlbum(id) }.getOrNull() ?: return false
-                album.tracks to ActivityContext.Album(
-                    albumId = id.toString(),
-                    albumName = album.name.ifBlank { title },
-                    artistName = album.artist ?: subtitle,
-                    artistId = album.artistId?.toString(),
-                    coverArtId = CoverRef.toStorageKey(album.coverArt),
-                )
-            }
-            WidgetEntity.PLAYLIST -> {
-                val playlist = runCatching { repository.getPlaylist(id) }.getOrNull() ?: return false
-                playlist.tracks to ActivityContext.Playlist(
-                    playlistId = id.toString(),
-                    playlistName = playlist.name.ifBlank { title },
-                    owner = playlist.owner?.takeIf { it.isNotBlank() },
-                    coverArtId = CoverRef.toStorageKey(playlist.coverArt),
-                )
-            }
-            WidgetEntity.ARTIST -> return false
-        }
-        if (tracks.isEmpty()) return false
-        val playback = container.playbackManager
-        // The widget picks no song: an Apple Music import first in line gives way to the next that plays, and
-        // that song is the one to wait for.
-        val wanted = playableQueue(tracks, startIndex = 0, explicitStart = false).let { it.tracks[it.startIndex].id }
-        playback.play(
-            tracks = tracks,
-            startIndex = 0,
-            source = source,
-            activityContext = context,
-            explicitStart = false
-        )
-        // Stay (invisibly) until the REQUESTED track plays — Spotify needs this Activity as its App Remote host
-        // meanwhile. Only states about that track count: something already playing (or an old error) must not
-        // end the wait before the request lands. An error or a timeout falls back to the detail page.
-        val outcome = withTimeoutOrNull(PLAY_TIMEOUT_MS) {
-            playback.playbackState.first { state ->
-                val aboutWanted = state.currentTrack?.id == wanted || state.pendingTrack?.id == wanted
-                aboutWanted && (state.isPlaying || state.connectionPhase == ConnectionPhase.Error)
-            }
-        }
-        return outcome != null && outcome.connectionPhase != ConnectionPhase.Error
-    }
+    private suspend fun startPlayback(entity: WidgetEntity, id: MediaId): Boolean = EntityPlayback.start(
+        container = yoinContainer,
+        entity = entity,
+        id = id,
+        title = intent.getStringExtra(EXTRA_TITLE).orEmpty(),
+        subtitle = intent.getStringExtra(EXTRA_SUBTITLE),
+    )
 
     private fun finishQuietly() {
         finish()

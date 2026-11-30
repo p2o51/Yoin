@@ -72,6 +72,27 @@ internal class AlbumPageFlight(
         return flies() && albumPageFlightLands(target, pageViewport)
     }
 
+    /**
+     * Where the cover leaves from right now, in content-box coordinates: the hero's middle, or the stamp when
+     * pulled up. Set by the album page (it holds the bar geometry); null before that is laid out.
+     */
+    var coverFrom: () -> Rect? = { null }
+
+    /**
+     * The flying cover's rect and tilt while it is in the air ([coverFlying], strictly between the pages), else
+     * null: the same path [AlbumFlyingCover] draws it on. Page 1's paper keeps its dots off it — the cover flies
+     * under the pager (its Surface would take the pull-up's touches), and the dots of the sliding-in page were
+     * printed over the art (owner 2026-11-30).
+     */
+    fun coverInFlight(): Pair<Rect, Float>? {
+        if (!coverFlying()) return null
+        val target = coverTarget ?: return null
+        val t = t()
+        if (t <= 0f || t >= 0.999f) return null
+        val from = coverFrom() ?: return null
+        return lerpRect(from, target, t) to coverTargetTilt * t
+    }
+
     /** Records the pager's box: the cover only flies to a target inside it ([coverFlying]). */
     fun recordViewport(coordinates: LayoutCoordinates) {
         val topLeft = coordinates.positionInRoot() - origin

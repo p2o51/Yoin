@@ -55,10 +55,12 @@
 | 专辑制作信息行（`Label` / `Producer` / `Mastering` / `Mix` / `Recorded` / `Source` / `First released`） | **`厂牌` / `制作` / `母带` / `混音` / `录制` / `原作` / `首版`** | 剪贴簿标题下一行（2026-11-25 owner + Carbon 拟定，**待 Rebecca / Argon 定稿**）；项间「 · 」，名字间中文「、」 |
 | `Review` / `Short comment` | **`评论`** / **`短评`** | 专辑长评（>360 字）与 NeoDB 短评（<=360 字） |
 | `Note` | **`笔记`** / **`手记`** | 带播放时间戳的单曲随手记与手记记录 |
+| `Continue playing`（手表首页、卡片）/ `Play` / `Done` / `Turn the crown to rate` / `Note`（听写一条） / `Accounts` | **`继续播放`** / **`播放`** / **`完成`** / **`转动表冠调分`** / **`说一句`** / **`账号`** | Yoin on Wear OS（[wear.md](../wear.md)，2026-11-30 Claude 暂拟，**待 Rebecca / Argon 定稿**）；手表上的 Memories 仍写 `Memories` |
 | `Volume leveling` | **`音量平衡`** | 设置中控制 Subsonic ReplayGain 的入口 |
 | `Screen corners` / `Scroll edge` | **`屏幕圆角`** / **`滚动边缘`** | `设置 › 外观` 下的视觉设置 |
 | `Continue On` | **跨设备接力** / **应用接续** / **Handoff** | Android 用「跨设备接力」/ Continue On，HarmonyOS 用「应用接续」，Apple 用「Handoff」 |
 | `Open in Yoin` / `Choose a match` / `Listen` | **`在 Yoin 中打开`** / **`选择匹配结果`** / **`收听`** | 分享入口、找到链接后的搜索结果页、剪贴板卡片按钮（Rebecca 2026-11-24，[open-in-yoin.md](../open-in-yoin.md)） |
+| `Link to…` / `Unlink` / `Link them` / `Not the same` / `another version` | **`链接到…`** / **`取消链接`** / **`链接起来`** / **`不是同一张`** / **`另一个版本`** | 专辑链接：同一张发行在几个专辑 id 下（剪贴簿的虚线提醒、专辑页 ▾ 菜单，2026-11-29 Claude 暂拟，**待 Rebecca / Argon 定稿**，[design.md](../design.md)「专辑链接」） |
 | Now Playing 引导句与功能提示 | **`音犹未尽？`** / **`歌词看看`** / **`背景看看`** / **`别人看看`** | 分别对应展开收尾引导、歌词、背景/关于、NeoDB 别人怎么说 |
 
 ---

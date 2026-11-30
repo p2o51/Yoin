@@ -20,7 +20,8 @@ const _goldenPath = '../shared/src/commonTest/resources/golden/release-marks.jso
 const _sections = [
   'appleMusicRating', 'openSubsonicRating', 'explicitFlag', 'fromTracks', 'tracklistComplete', 'storage', //
   'spotifyReleaseType', 'subsonicReleaseType', 'appleMusicReleaseType', 'kindSuffix', 'kindTag',
-  'filterAccepts', 'offeredFilters', 'badgeFits', 'badgeSize', 'coverBand',
+  'filterAccepts', 'offeredFilters', 'badgeFits', 'badgeSize', 'coverBand', 'labelJoin', 'bandLabelInk',
+  'labelRuns',
 ];
 
 typedef _Json = Map<String, dynamic>;
@@ -38,6 +39,7 @@ const _filters = {
   'SinglesAndEps': ReleaseKindFilter.singlesAndEps,
   'Compilations': ReleaseKindFilter.compilations,
 };
+const _runKinds = {'Latin': LabelRunKind.latin, 'Cjk': LabelRunKind.cjk, 'Dot': LabelRunKind.dot};
 const _roles = {'Kind': CoverBandRole.kind, 'Version': CoverBandRole.version, 'Explicit': CoverBandRole.explicit};
 
 String? _ratingName(ContentRating? r) => r == null ? null : _ratings.entries.firstWhere((e) => e.value == r).key;
@@ -65,6 +67,17 @@ void main() {
     expect(_d(c['bandMinTagWidthDp']), ReleaseMarks.bandMinTagWidthDp);
     expect(_d(c['bandGapDp']), ReleaseMarks.bandGapDp);
     expect(_d(c['bandStickerRoomDp']), ReleaseMarks.bandStickerRoomDp);
+    expect(_d(c['labelTextSp']), ReleaseMarks.labelTextSp);
+    expect(_d(c['labelLineHeightSp']), ReleaseMarks.labelLineHeightSp);
+    expect(c['labelSeparator'], ReleaseMarks.labelSeparator);
+    expect(_d(c['bandLabelLightAlpha']), closeTo(ReleaseMarks.bandLabelLightAlpha, near));
+    expect(_d(c['bandLabelDarkAlpha']), closeTo(ReleaseMarks.bandLabelDarkAlpha, near));
+    expect(_d(c['bandLabelMinContrast']), ReleaseMarks.bandLabelMinContrast);
+    expect(_d(c['rowLabelAlpha']), closeTo(ReleaseMarks.rowLabelAlpha, near));
+    expect(_d(c['labelCjkScale']), closeTo(ReleaseMarks.labelCjkScale, near));
+    expect(_d(c['labelCjkRiseEm']), closeTo(ReleaseMarks.labelCjkRiseEm, near));
+    expect(_d(c['labelDotRiseEm']), closeTo(ReleaseMarks.labelDotRiseEm, near));
+    expect(c['labelDot'], ReleaseMarks.labelDot);
     // The enums: the same members, in the same order, as Kotlin's.
     expect(c['ratings'], [for (final r in ContentRating.values) _ratingName(r)]);
     expect(c['releaseTypes'], [for (final t in ReleaseType.values) _typeName(t)]);
@@ -76,7 +89,7 @@ void main() {
       expect(golden[section], isA<List<dynamic>>(), reason: 'missing section $section');
     }
     final total = _sections.fold<int>(0, (n, s) => n + (golden[s] as List).length);
-    expect(total, 196);
+    expect(total, 238);
   });
 
   for (final section in _sections) {
@@ -205,6 +218,17 @@ void _check(String section, _Json v, String reason) {
         v['placed'],
         reason: reason,
       );
+    case 'labelJoin':
+      expect(ReleaseMarks.joinLabels((v['labels'] as List).cast<String?>()), v['joined'], reason: reason);
+    case 'bandLabelInk':
+      final ink = ReleaseMarks.bandLabelInk(int.parse((v['band'] as String).substring(1), radix: 16));
+      expect(ink.light, v['light'], reason: reason);
+      expect(ink.alpha, closeTo(_d(v['alpha']), 1e-6), reason: reason);
+      expect(ink.contrast, closeTo(_d(v['contrast']), 1e-4), reason: reason);
+    case 'labelRuns':
+      expect(ReleaseMarks.labelRuns(v['text'] as String), [
+        for (final r in (v['runs'] as List).cast<_Json>()) LabelRun(r['text'] as String, _runKinds[r['kind']]!),
+      ], reason: reason);
     default:
       fail('unknown section $section');
   }

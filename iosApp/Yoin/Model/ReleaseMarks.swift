@@ -82,6 +82,38 @@ enum ReleaseMarks {
     /// The kind the album page's header names: the real one, Album when unknown.
     static func headerKind(_ kind: ReleaseKind?) -> ReleaseKind { self.kind(marks.headerKind(type: shared(kind))) ?? .album }
 
+    // MARK: Release labels
+
+    /// A tile's or a row's release labels (owner 2026-11-29: plain text, no chip): their size, line and ink alpha.
+    static var labelTextSize: CGFloat { CGFloat(marks.labelTextSp) }
+    static var labelLineHeight: CGFloat { CGFloat(marks.labelLineHeightSp) }
+    static var rowLabelAlpha: Double { Double(marks.rowLabelAlpha) }
+    static var labelSeparator: String { marks.labelSeparator }
+
+    /// Several labels as one string ("EP · 全景声"): blanks dropped, trimmed; nil when none is left.
+    static func joinLabels(_ labels: [String?]) -> String? { marks.joinLabels(labels: labels.compactMap { $0 }) }
+
+    /// A label set as one line on one baseline (owner 2026-11-30, PR #409): GSF has no Han, so the CJK falls back to
+    /// PingFang, whose ideographs fill nearly the em; its runs are set a size down ([labelCjkScale]) and lifted a
+    /// touch, the "·" lifted to the capitals' middle — :shared's runs and factors, as Android and HarmonyOS set it.
+    enum LabelRun: Equatable {
+        case latin(String), cjk(String), dot(String)
+    }
+
+    static var labelCjkScale: CGFloat { CGFloat(marks.labelCjkScale) }
+    static var labelCjkRiseEm: CGFloat { CGFloat(marks.labelCjkRiseEm) }
+    static var labelDotRiseEm: CGFloat { CGFloat(marks.labelDotRiseEm) }
+
+    static func labelRuns(_ text: String) -> [LabelRun] {
+        marks.labelRuns(text: text).map { run in
+            switch run.kind {
+            case .cjk: .cjk(run.text)
+            case .dot: .dot(run.text)
+            default: .latin(run.text)
+            }
+        }
+    }
+
     // MARK: Library's kind filter
 
     enum Filter: String, CaseIterable, Hashable, Sendable {

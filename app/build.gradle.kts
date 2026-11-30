@@ -71,7 +71,7 @@ android {
         applicationId = "com.gpo.yoin"
         minSdk = 26
         targetSdk = 36
-        versionCode = 36
+        versionCode = 37
         versionName = "0.6.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -343,6 +343,10 @@ dependencies {
         // Declared by the 22.0.0 POM but referenced by no Play services class; sync has its own Task.await().
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-play-services")
     }
+    // Yoin on Wear OS: the Data Layer bridge (wear/) that publishes Now Playing and Memories to the watch and
+    // takes its transport, volume, rating and heart (docs/wear.md)
+    implementation(libs.play.services.wearable)
+    implementation(libs.kotlinx.coroutines.play.services)
     // Sign in with Google account sheet shown before the Drive consent (needs googleWebClientId)
     implementation(libs.androidx.credentials)
     implementation(libs.androidx.credentials.play.services.auth)
@@ -468,4 +472,26 @@ class RobolectricDepsArgument(
 
 tasks.withType<Test>().configureEach {
     jvmArgumentProviders.add(RobolectricDepsArgument(robolectricDeps.flatMap { it.output }))
+}
+
+// MockK's inline mocks need the Byte Buddy agent. It is loaded when the test JVM starts instead of being attached
+// to the running worker: a late self-attach waits on the worker's attach listener, and in a busy fork it timed
+// out ("target process … doesn't respond within 10500ms"), failing every MockK test of that fork (153 locally
+// once two test classes moved the fork boundaries). JDK 21+ also deprecates loading agents that way (JEP 451).
+val byteBuddyAgent = configurations.register("byteBuddyAgent") {
+    isCanBeConsumed = false
+    isTransitive = false
+}
+dependencies.add(byteBuddyAgent.name, libs.byte.buddy.agent)
+
+class JavaAgentArgument(
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    val agent: FileCollection
+) : CommandLineArgumentProvider {
+    override fun asArguments() = listOf("-javaagent:${agent.singleFile.absolutePath}")
+}
+
+tasks.withType<Test>().configureEach {
+    jvmArgumentProviders.add(JavaAgentArgument(files(byteBuddyAgent)))
 }

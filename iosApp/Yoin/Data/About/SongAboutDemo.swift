@@ -17,6 +17,28 @@ enum SongAboutDemo {
     static func launch(album: Album, track: Track) {
         guard let mode else { return }
         let title = track.title, artist = track.artist ?? album.artist, albumTitle = album.title
+        if mode == "reveal" {
+            key = SongAboutStore.key(title: title, artist: artist, album: albumTitle)
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(writingSeconds))
+                file(title: title, artist: artist, albumTitle: albumTitle, track: track)
+            }
+            return
+        }
+        file(title: title, artist: artist, albumTitle: albumTitle, track: track)
+    }
+
+    /// How long the demo AI writes (`-aboutDemoDelay <seconds>`, default 4).
+    static var writingSeconds: Double {
+        let v = UserDefaults.standard.double(forKey: "aboutDemoDelay")
+        return v > 0 ? v : 4
+    }
+
+    /// Whether the page should show the AI still writing (`reveal`, before its rows are filed).
+    static var writing: Bool { mode == "reveal" && (rows() ?? []).isEmpty }
+
+    private static func file(title: String, artist: String, albumTitle: String, track: Track) {
+        guard let mode else { return }
         let store = SongAboutStore.shared
         let language = GeminiSettings.normalizeLanguage(GeminiSettings.shared.targetLanguage)
         // The app in Chinese gets the rows in Chinese, so the on-device follow-ups (which must be Chinese there)

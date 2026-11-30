@@ -34,8 +34,9 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
 
     /// `-explicitDemo YES` (DEBUG, screenshots of Android PR #343's port): the first album an explicit EP with a
     /// version (Now Playing's song, the third, explicit too), the second a single, the fourth an explicit deluxe
-    /// album, the sixth a compilation, the ninth explicit, so Library's kind filter, the E after titles, the
-    /// header's real kind and Now Playing's artist-line tags all show on mock content.
+    /// album, the sixth a compilation in 全景声 (a name short enough for its version to fit on a phone's tile), the
+    /// ninth explicit, so Library's kind filter, the E after titles, the header's real kind, the tiles' version
+    /// labels and Now Playing's artist-line tags all show on mock content.
     private static func explicitDemo(_ albums: [Album]) -> [Album] {
         #if DEBUG
         guard UserDefaults.standard.bool(forKey: "explicitDemo") else { return albums }
@@ -49,6 +50,7 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
         a[3].version = "Deluxe"
         a[3].tracks[0].contentRating = .explicit
         a[5].kind = .compilation
+        a[5].version = "全景声"
         a[8].contentRating = .explicit
         return a
         #else
@@ -238,7 +240,12 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
         return PlaybackSnapshot(album: al, track: al.tracks[2], positionSec: 74, isPlaying: true,
                                 lyricLine: "The echo stays after the song is gone",
                                 nextLyricLine: "and I keep the light on in the hall",
+                                // A whole song's worth: iPad's two columns show the lyrics the column's full height.
                                 lyrics: [
+                                    "Streetlights hum a borrowed tune",
+                                    "the last bus leans into the rain",
+                                    "I count the windows still awake",
+                                    "and every one of them is yours",
                                     "Paper moon above the station",
                                     "Every train already left",
                                     "The echo stays after the song is gone",
@@ -247,7 +254,16 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
                                     "Hold the last note a little longer",
                                     "let it ring until the morning",
                                     "余韻だけが 部屋に残る",
+                                    "The radio forgets the words",
+                                    "but I remember how they rang",
+                                    "a chorus folded in my coat",
+                                    "carried home through empty streets",
+                                    "Paper moon, don't you go down",
+                                    "not until the record ends",
+                                    "The echo stays after the song is gone",
+                                    "and I keep the light on in the hall",
+                                    "余韻だけが 朝まで残る",
                                 ],
-                                activeLyric: 2)
+                                activeLyric: 6)
     }
 }

@@ -5,11 +5,14 @@
 library;
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../data/albumlink/album_link_store.dart';
+import '../data/albumlink/album_links.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
 import 'artist_detail_view_model.dart';
@@ -121,18 +124,51 @@ abstract class _PlaysNotifier<T> extends Notifier<T> {
   }
 }
 
-/// When the album was last played in Yoin (MAX(play_history.playedAt) for the
-/// album); null = never.
+/// When the album was last played in Yoin (MAX(play_history.playedAt) across the
+/// album and any copies linked to it); null = never.
 class AlbumLastPlayedNotifier extends _PlaysNotifier<int?> {
   AlbumLastPlayedNotifier(this.albumId);
 
   final MediaId albumId;
+  StreamSubscription<void>? _albumLinkChanges;
 
   @override
   int? get initial => null;
 
   @override
-  Future<int?> read(MemoryStore store) async => (await store.playsOf(albumId))?.lastPlayedAt;
+  void watchInputs() {
+    final store = ref.read(memoryStoreProvider).value;
+    _albumLinkChanges?.cancel();
+    if (store != null) {
+      try {
+        _albumLinkChanges = AlbumLinkStore.shared(
+          ref.read(keyValueStoreProvider),
+          store.profileId,
+        ).changes.listen((_) => _load(store));
+      } catch (_) {
+        _albumLinkChanges = null;
+      }
+    }
+    ref.onDispose(() => _albumLinkChanges?.cancel());
+  }
+
+  @override
+  Future<int?> read(MemoryStore store) async {
+    var latest = (await store.playsOf(albumId))?.lastPlayedAt;
+    try {
+      final edges = await AlbumLinkStore.shared(
+        ref.read(keyValueStoreProvider),
+        store.profileId,
+      ).edges(provider: albumId.provider);
+      for (final linkedRef in AlbumLinks.linkedTo(edges, AlbumRef(albumId.provider, albumId.rawId))) {
+        final at = (await store.playsOf(MediaId(linkedRef.provider, linkedRef.albumId)))?.lastPlayedAt;
+        if (at != null) latest = latest == null ? at : math.max(latest, at);
+      }
+    } catch (_) {
+      // Best-effort.
+    }
+    return latest;
+  }
 }
 
 final albumLastPlayedProvider = NotifierProvider.autoDispose.family<AlbumLastPlayedNotifier, int?, MediaId>(

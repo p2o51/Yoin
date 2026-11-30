@@ -31,4 +31,22 @@ class ScrapbookFocusRequestNewPageTest {
         ShadowSystemClock.advanceBy(Duration.ofMillis(100))
         assertTrue(ScrapbookFocusRequest.takeForAlbum("subsonic:al-1", pageOpenedAt = SystemClock.elapsedRealtime()))
     }
+
+    @Test
+    fun should_openOnTheScrapbook_when_aRequestWaitsForTheNewPage() {
+        ScrapbookFocusRequest.requestAlbum("subsonic:al-2")
+        val opened = SystemClock.elapsedRealtime()
+        // Only looks: the page's own effect still takes it.
+        assertTrue(ScrapbookFocusRequest.waitsFor("subsonic:al-2", emptyList(), opened))
+        assertFalse(ScrapbookFocusRequest.waitsFor("subsonic:al-3", emptyList(), opened))
+        assertTrue(ScrapbookFocusRequest.takeForAlbum("subsonic:al-2", opened))
+        assertFalse(ScrapbookFocusRequest.waitsFor("subsonic:al-2", emptyList(), opened))
+
+        ScrapbookFocusRequest.request("subsonic:t9")
+        assertTrue(ScrapbookFocusRequest.waitsFor("subsonic:al-4", listOf("subsonic:t9"), opened))
+        // Stale: no longer opens there.
+        ShadowSystemClock.advanceBy(Duration.ofSeconds(11))
+        assertFalse(ScrapbookFocusRequest.waitsFor("subsonic:al-4", listOf("subsonic:t9"), SystemClock.elapsedRealtime()))
+        assertNull(ScrapbookFocusRequest.takeFor(listOf("subsonic:t9")))
+    }
 }

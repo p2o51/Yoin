@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.tips
 
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
@@ -91,6 +92,9 @@ import com.gpo.yoin.ui.nowplaying.FavoriteButton
 import com.gpo.yoin.ui.nowplaying.LyricLine
 import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.nowplaying.NowPlayingRatingBar
+import com.gpo.yoin.ui.nowplaying.RatingClearSlot
+import com.gpo.yoin.ui.component.RatingClearArmDelayMs
+import com.gpo.yoin.ui.component.RatingClearTarget
 import com.gpo.yoin.ui.nowplaying.LyricFrame
 import com.gpo.yoin.ui.nowplaying.OneLineLyricRow
 import com.gpo.yoin.ui.nowplaying.OneLineLyricRowHeight
@@ -125,6 +129,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 
 /*
@@ -272,6 +277,58 @@ internal fun PlayModesDemo(playing: Boolean) {
 }
 
 /**
+ * Hold the rating bar: the heart under it turns into the clear button. Slide the score down to it
+ * and let go there: the bar is empty again — not rated, which is not 0.0 (RatingClearSlot).
+ */
+@Composable
+internal fun RatingClearDemo(playing: Boolean) {
+    var score by remember { mutableStateOf<Float?>(DemoClearScore) }
+    val clear = remember { RatingClearTarget() }
+    val position by rememberDemoPlayhead(playing)
+    DemoPhone(playing = playing, script = {
+        clear.reset()
+        score = DemoClearScore
+        delay(900)
+        moveTo("rating", fy = 1f - DemoClearScore / 10f + 0.04f)
+        press.animateTo(1f, tween(90))
+        // Held a beat: the heart turns into the clear button.
+        delay(RatingClearArmDelayMs)
+        clear.armed = true
+        delay(500)
+        // The score slides down to 0.0…
+        val bottom = at("rating", fy = 0.98f)
+        val slide = Animatable(0f)
+        coroutineScope {
+            launch { y.animateTo(bottom.y, tween(900)) }
+            slide.animateTo(1f, tween(900)) {
+                score = ((DemoClearScore * (1f - value)) * 10f).roundToInt() / 10f
+            }
+        }
+        delay(300)
+        // …and on, onto the button: the bar shows empty.
+        y.animateTo(at("clear", fy = 0.15f).y, tween(420))
+        clear.over = true
+        delay(900)
+        // Let go there: not rated.
+        score = null
+        clear.reset()
+        press.animateTo(0f, tween(120))
+        lift()
+        delay(2_200)
+    }) {
+        DemoNowPlaying(
+            playing = playing,
+            positionMs = { position },
+            rating = { score },
+            ratingClear = clear,
+        )
+    }
+}
+
+/** The clear demo's score before it is cleared. */
+private const val DemoClearScore = 7.6f
+
+/**
  * Write keeps the second it was tapped at as the note's anchor; scrubbing the
  * wave progress bar back across it, the bar catches there and its bubble reads
  * "Note" (WaveProgressBar's note anchors).
@@ -389,6 +446,8 @@ private fun DemoNowPlaying(
     focused: Boolean = false,
     onCoverClick: (() -> Unit)? = null,
     coverRoom: Boolean = false,
+    rating: (() -> Float?)? = null,
+    ratingClear: RatingClearTarget? = null,
 ) {
     // [coverRoom]: the screen in the cover's colours and the real Now Playing
     // background (its rest room, focus field and edge band), as the app has it.
@@ -410,6 +469,8 @@ private fun DemoNowPlaying(
             focused = focused,
             onCoverClick = onCoverClick,
             room = room,
+            rating = rating,
+            ratingClear = ratingClear,
         )
     }
 }
@@ -464,6 +525,9 @@ private fun DemoNowPlayingStage(
     focused: Boolean = false,
     onCoverClick: (() -> Unit)? = null,
     room: DemoCoverRoom?,
+    // The clear demo's own score (null: not rated) and its clear button; else the demo song's score.
+    rating: (() -> Float?)? = null,
+    ratingClear: RatingClearTarget? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     // Focus as Now Playing does it (PR #120): the column moves from the
@@ -707,12 +771,15 @@ private fun DemoNowPlayingStage(
                 ) {
                     NowPlayingRatingBar(
                         songId = state.songId,
-                        rating = state.rating,
+                        rating = if (rating != null) rating() else state.rating,
                         onRatingCommit = {},
-                        modifier = Modifier.weight(1f),
+                        clear = ratingClear,
+                        modifier = Modifier.weight(1f).demoTarget("rating"),
                     )
                     Spacer(modifier = Modifier.height(8.dp))
-                    FavoriteButton(isStarred = starred, onClick = { starred = !starred })
+                    RatingClearSlot(target = ratingClear, starred = starred, modifier = Modifier.demoTarget("clear")) {
+                        FavoriteButton(isStarred = starred, onClick = { starred = !starred })
+                    }
                     Spacer(modifier = Modifier.height(6.dp))
                 }
             }
@@ -742,6 +809,8 @@ private fun DemoNowPlayingStage(
                         onClaimIdleHint = { false },
                         modifier = Modifier
                             .align(Alignment.CenterStart)
+                            // Midway between the cover and the PLAY row, as the real column (owner 2026-11-30).
+                            .offset(y = -pose.coverGap / 2)
                             .fillMaxWidth()
                             .heightIn(max = OneLineLyricRowHeight),
                     )
