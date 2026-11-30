@@ -2179,10 +2179,12 @@ private fun HomeContentHeader(
                     .memoryBubbleFreeSpan(bubbleController),
                 contentAlignment = Alignment.CenterEnd,
             ) {
+                // Said once: it slides off to the right as the bubble's mark first comes out, and stays away.
                 HomeGreetingLine(
                     greeting = greeting,
                     editProgress = editProgress,
-                    away = { maxOf(bubbleController.greetingAway(), spotifyAway) },
+                    away = { spotifyAway },
+                    slide = rememberHomeGreetingSlide(bubbleController, greeting),
                     modifier = Modifier.padding(end = HomeGreetingEndGap),
                 )
                 HomeEditHeaderHint(progress = editProgress, visible = editHint, titleStyle = titleStyle)

@@ -144,6 +144,17 @@ internal fun idleBubbleSay(
  */
 internal val MemoryBubbleIdleRangeMs = 4_000L..5_000L
 
+/**
+ * …except the first time while Home's greeting is still up: the mark comes out about 3 s after the
+ * greeting and sends it away for good (owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）
+ * 就可以往右移动隐藏」), with the same ±0.5 s of pulse.
+ */
+internal val MemoryBubbleGreetingIdleRangeMs = 2_500L..3_500L
+
+/** The idle wait's range: about 3 s while the greeting is up, else the 4–5 s pulse. */
+internal fun memoryBubbleIdleRange(greetingUp: Boolean): LongRange =
+    if (greetingUp) MemoryBubbleGreetingIdleRangeMs else MemoryBubbleIdleRangeMs
+
 /** …holds what it said this long, then flies back into the arrow… */
 internal val MemoryBubbleChatterDwellRangeMs = 2_000L..3_000L
 
