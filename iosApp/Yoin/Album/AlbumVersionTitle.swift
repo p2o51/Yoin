@@ -85,12 +85,27 @@ struct ReleaseLabel: View {
     var scheme: CoverScheme
 
     var body: some View {
-        Text(verbatim: text)
+        Self.styled(text)
             .lineLimit(1)
             .truncationMode(.tail)
-            .font(.gsf(ReleaseMarks.labelTextSize, .medium))
             .tracking(0)
             .frame(minHeight: ReleaseMarks.labelLineHeight)
             .foregroundStyle(scheme.onSurfaceVariant.opacity(ReleaseMarks.rowLabelAlpha))
+    }
+
+    /// [text] on one baseline: Latin at the label size, CJK a size down and lifted, the "·" lifted (owner 2026-11-30:
+    /// "EP · 全景声" read as two sizes on two lines).
+    static func styled(_ text: String) -> Text {
+        let size = ReleaseMarks.labelTextSize
+        let cjk = size * ReleaseMarks.labelCjkScale
+        return ReleaseMarks.labelRuns(text).reduce(Text(verbatim: "")) { line, run in
+            switch run {
+            case .latin(let s): line + Text(verbatim: s).font(.gsf(size, .medium))
+            case .cjk(let s):
+                line + Text(verbatim: s).font(.gsf(cjk, .medium)).baselineOffset(cjk * ReleaseMarks.labelCjkRiseEm)
+            case .dot(let s):
+                line + Text(verbatim: s).font(.gsf(size, .medium)).baselineOffset(size * ReleaseMarks.labelDotRiseEm)
+            }
+        }
     }
 }

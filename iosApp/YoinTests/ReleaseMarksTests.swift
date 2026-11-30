@@ -150,6 +150,20 @@ final class ReleaseMarksTests: XCTestCase {
         XCTAssertEqual(ReleaseMarks.rowLabelAlpha, 0.78, accuracy: 1e-6)
     }
 
+    func test_should_splitLabelRunsAsTheGoldenSays() {
+        for v in vectors("labelRuns") {
+            let expected: [ReleaseMarks.LabelRun] = (v["runs"] as! [[String: Any]]).map { r in
+                let t = r["text"] as! String
+                switch r["kind"] as! String {
+                case "Cjk": return .cjk(t)
+                case "Dot": return .dot(t)
+                default: return .latin(t)
+                }
+            }
+            XCTAssertEqual(ReleaseMarks.labelRuns(v["text"] as! String), expected, "\(v)")
+        }
+    }
+
     func test_should_sizeAndFitTheBadgeAsTheGoldenSays_when_inPoints() {
         for v in vectors("badgeFits") {
             let fits = ReleaseMarks.badgeFits(maxWidth: CGFloat(Self.int(v["maxWidth"])!),

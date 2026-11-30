@@ -154,7 +154,8 @@ void main() {
   group('RowEndBadges', () {
     testWidgets('should_showOneJoinedLabel_when_kindAndVersion', (tester) async {
       await tester.pumpWidget(_host(const RowEndBadges(kind: 'EP', version: ' 全景声 ', explicit: true)));
-      expect(find.text('EP · 全景声'), findsOneWidget);
+      // One label, set as one line on one baseline (its runs are Texts of their own).
+      expect(find.byWidgetPredicate((w) => w is ReleaseLabel && w.text == 'EP · 全景声'), findsOneWidget);
       expect(find.byType(ExplicitSquare), findsOneWidget);
     });
 

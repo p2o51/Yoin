@@ -9,18 +9,28 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.AlignmentLine
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.BaselineShift
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.shared.release.CoverBandItem
 import com.gpo.yoin.shared.release.CoverBandRole
+import com.gpo.yoin.shared.release.LabelRunKind
 import com.gpo.yoin.shared.release.YoinReleaseMarks
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -83,7 +93,7 @@ internal fun CoverBandBadges(
         modifier = modifier,
         content = {
             if (kind != null) BandLabel(kind, labelStyle)
-            if (dotted) BandLabel(ReleaseLabelDot, labelStyle, Modifier.clearAndSetSemantics {})
+            if (dotted) BandLabel(YoinReleaseMarks.labelDot, labelStyle, Modifier.clearAndSetSemantics {})
             if (tag != null) BandLabel(tag, labelStyle)
             // In the page's surface colour, its E cut out to the shape's (the cover's) colour: on a
             // palette-tinted shape the list's onSurfaceVariant square could sink into the tint. The one
@@ -119,11 +129,12 @@ internal fun CoverBandBadges(
             explicit = item(Slot.Explicit),
         )
         val kindPlaced = rule.placed.any { it.role == CoverBandRole.Kind }
+        var e: Placeable? = null
         // (x, measured) per drawn piece.
         val pieces = rule.placed.flatMap { p ->
             when (p.role) {
                 CoverBandRole.Kind -> listOf(p.x to bySlot.getValue(Slot.Kind).measure(Constraints()))
-                CoverBandRole.Explicit -> listOf(p.x to bySlot.getValue(Slot.Explicit).measure(Constraints()))
+                CoverBandRole.Explicit -> listOf(p.x to bySlot.getValue(Slot.Explicit).measure(Constraints()).also { e = it })
                 CoverBandRole.Version -> {
                     val version = bySlot.getValue(Slot.Version)
                     val dot = bySlot[Slot.Dot]
@@ -139,9 +150,17 @@ internal fun CoverBandBadges(
                 }
             }
         }
+        // The words share one baseline, set so the capitals' middle is the band's middle (where the E's is): each
+        // centred in its own line box, a CJK word sat lower than a Latin one (owner 2026-11-30).
+        val baseline = (rule.band + labelCapHeight(labelStyle).toPx()) / 2f
         layout(w, h) {
             pieces.forEach { (x, placeable) ->
-                val y = (rule.band - placeable.height) / 2
+                val first = placeable[FirstBaseline]
+                val y = if (placeable === e || first == AlignmentLine.Unspecified) {
+                    (rule.band - placeable.height) / 2
+                } else {
+                    (baseline - first).roundToInt()
+                }
                 // Mirrored by hand: the cover sits bottom-end, so in RTL the band starts at the right.
                 placeable.place(if (rtl) w - x - placeable.width else x, y)
             }
@@ -158,7 +177,7 @@ private enum class Slot { Kind, Dot, Version, Explicit }
 @Composable
 private fun BandLabel(text: String, style: TextStyle, modifier: Modifier = Modifier) {
     Text(
-        text = text,
+        text = releaseLabelText(text),
         style = style,
         maxLines = 1,
         softWrap = false,
@@ -179,31 +198,41 @@ private val MinTagWidth = YoinReleaseMarks.bandMinTagWidthDp.dp
 fun RowEndBadges(version: String?, explicit: Boolean, modifier: Modifier = Modifier, kind: String? = null) {
     val label = YoinReleaseMarks.joinLabels(listOfNotNull(kind, version))
     if (label == null && !explicit) return
-    androidx.compose.foundation.layout.Row(
+    val style = releaseLabelStyle()
+    Layout(
         modifier = modifier,
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(BadgeGap),
-    ) {
-        if (label != null) {
-            Text(
-                text = label,
-                style = releaseLabelStyle(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = YoinReleaseMarks.rowLabelAlpha),
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.widthIn(max = RowLabelMaxWidth),
-            )
+        content = {
+            if (label != null) {
+                Text(
+                    text = releaseLabelText(label),
+                    style = style,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = YoinReleaseMarks.rowLabelAlpha),
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = RowLabelMaxWidth),
+                )
+            }
+            if (explicit) ExplicitBadge(textStyle = MaterialTheme.typography.labelSmall.copy(fontSize = BandBadgeTextSize))
+        },
+    ) { measurables, constraints ->
+        val loose = constraints.copy(minWidth = 0, minHeight = 0)
+        val text = if (label != null) measurables[0].measure(loose) else null
+        val badge = if (explicit) measurables.last().measure(loose) else null
+        val gap = if (text != null && badge != null) BadgeGap.roundToPx() else 0
+        val height = maxOf(text?.height ?: 0, badge?.height ?: 0)
+        val width = (text?.width ?: 0) + gap + (badge?.width ?: 0)
+        // The label's capitals and the E share one middle (the row's), as on the band.
+        val baseline = (height + labelCapHeight(style).toPx()) / 2f
+        layout(width, height) {
+            text?.placeRelative(0, (baseline - text[FirstBaseline]).roundToInt())
+            badge?.placeRelative(width - badge.width, (height - badge.height) / 2)
         }
-        if (explicit) ExplicitBadge(textStyle = MaterialTheme.typography.labelSmall.copy(fontSize = BandBadgeTextSize))
     }
 }
 
 /** A row's label never grows past this. */
 private val RowLabelMaxWidth = 112.dp
-
-/** Between two labels drawn apart on the band; a list row's single label spells " · " out itself. */
-private const val ReleaseLabelDot = "·"
 
 /**
  * The release labels' type (owner 2026-11-29): a size under labelSmall, Medium, no letter-spacing — a quiet
@@ -216,6 +245,31 @@ internal fun releaseLabelStyle(): TextStyle = MaterialTheme.typography.labelSmal
     fontWeight = FontWeight.Medium,
     letterSpacing = 0.sp,
 )
+
+/**
+ * [text] set as one line on one baseline (owner 2026-11-30): its CJK runs a size down so the ideographs stand
+ * about as tall as the Latin capitals (GSF has no Han; the fallback's fill the em), and the "·" lifted to the
+ * capitals' middle — :shared's runs and factors, as iOS and HarmonyOS set it.
+ */
+internal fun releaseLabelText(text: String): AnnotatedString = buildAnnotatedString {
+    YoinReleaseMarks.labelRuns(text).forEach { run ->
+        when (run.kind) {
+            LabelRunKind.Latin -> append(run.text)
+            LabelRunKind.Cjk -> withStyle(
+                SpanStyle(
+                    fontSize = (YoinReleaseMarks.labelTextSp * YoinReleaseMarks.labelCjkScale).sp,
+                    baselineShift = BaselineShift(YoinReleaseMarks.labelCjkRiseEm),
+                ),
+            ) { append(run.text) }
+            LabelRunKind.Dot -> withStyle(
+                SpanStyle(baselineShift = BaselineShift(YoinReleaseMarks.labelDotRiseEm)),
+            ) { append(run.text) }
+        }
+    }
+}
+
+/** The labels' Latin cap height (GSF), what a label is centred by. */
+private fun Density.labelCapHeight(style: TextStyle) = (style.fontSize.toPx() * YoinReleaseMarks.capHeightEm).toDp()
 
 /**
  * The band labels' ink over [band]: :shared's rule (white at 80 % where that keeps 3 : 1, else black at 64 %),

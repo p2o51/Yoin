@@ -34,6 +34,10 @@ object YoinReleaseMarks {
     const val bandLabelDarkAlpha = ReleaseMarkRules.BAND_LABEL_DARK_ALPHA
     const val bandLabelMinContrast = ReleaseMarkRules.BAND_LABEL_MIN_CONTRAST
     const val rowLabelAlpha = ReleaseMarkRules.ROW_LABEL_ALPHA
+    const val labelCjkScale = ReleaseMarkRules.LABEL_CJK_SCALE
+    const val labelCjkRiseEm = ReleaseMarkRules.LABEL_CJK_RISE_EM
+    const val labelDotRiseEm = ReleaseMarkRules.LABEL_DOT_RISE_EM
+    const val labelDot = ReleaseMarkRules.LABEL_DOT
 
     // ── Explicit / Clean ────────────────────────────────────────────────────────────────────────────────
 
@@ -123,6 +127,9 @@ object YoinReleaseMarks {
 
     /** See [ReleaseMarkRules.joinLabels]. */
     fun joinLabels(labels: List<String>): String? = ReleaseMarkRules.joinLabels(labels)
+
+    /** See [ReleaseMarkRules.labelRuns]. */
+    fun labelRuns(text: String): List<LabelRun> = ReleaseMarkRules.labelRuns(text)
 
     /** See [ReleaseMarkRules.bandLabelInk]. */
     fun bandLabelInk(bandArgb: Int): BandLabelInk = ReleaseMarkRules.bandLabelInk(bandArgb)

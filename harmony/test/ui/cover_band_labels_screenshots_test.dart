@@ -1,7 +1,7 @@
 // Screenshots of the release labels on a cover's band and at a list row's end (owner 2026-11-29: plain text,
 // not chips): BackdropCovers over shapes in a spread of real palette bases (dark navy, mid brown / red / blue,
 // the 3 : 1 borderline green, bright yellow, pale grey, and the no-palette fallback) wearing EP / Single /
-// EP + version / version + E / EP + E, then a few Library list rows' end marks. Phone-width sheet, light and
+// EP + version / Single + Live / version + E / EP + E, then a few Library list rows' end marks. Phone-width sheet, light and
 // dark, Chinese and English, with the app's fonts. Off by default:
 //
 //   flutter test test/ui/cover_band_labels_screenshots_test.dart \
@@ -85,7 +85,7 @@ Future<void> _capture(WidgetTester tester, GlobalKey boundary, String name) asyn
 }
 
 const _tile = 112.0;
-const _sheet = Size(8 * (_tile + 8) + 24, 1000);
+const _sheet = Size(8 * (_tile + 8) + 24, 1130);
 
 class _Sheet extends StatelessWidget {
   const _Sheet({required this.zh});
@@ -101,6 +101,7 @@ class _Sheet extends StatelessWidget {
       (ep, null, false),
       (single, null, false),
       (ep, atmos, false),
+      (single, 'Live', false),
       (null, atmos, true),
       (ep, null, true),
     ];

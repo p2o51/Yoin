@@ -127,6 +127,26 @@ final class BandLabelInk {
   final double contrast;
 }
 
+/// What a run of a release label is ([ReleaseMarks.labelRuns]): set at the label's size ([latin]), a size down
+/// and raised a touch ([cjk]), or the raised "·" between labels ([dot]).
+enum LabelRunKind { latin, cjk, dot }
+
+/// One run of a release label: its [text] and how it is set ([kind]).
+final class LabelRun {
+  const LabelRun(this.text, this.kind);
+  final String text;
+  final LabelRunKind kind;
+
+  @override
+  bool operator ==(Object other) => other is LabelRun && other.text == text && other.kind == kind;
+
+  @override
+  int get hashCode => Object.hash(text, kind);
+
+  @override
+  String toString() => 'LabelRun($text, ${kind.name})';
+}
+
 /// The pure rules behind the marks (Kotlin ReleaseMarkRules / YoinReleaseMarks).
 abstract final class ReleaseMarks {
   // ── the E's geometry (Android ExplicitBadge.kt) ────────────────────────────────────────────────────
@@ -285,6 +305,65 @@ abstract final class ReleaseMarks {
 
   /// At a list row's end, on the page: onSurfaceVariant at this alpha.
   static const double rowLabelAlpha = 0.78;
+
+  // Owner 2026-11-30 (PR #409): "EP · 全景声" read as two sizes on two lines. Google Sans Flex has no Han, so the
+  // CJK falls back to HarmonyOS Sans SC, whose ideographs fill nearly the whole em (about 0.9) where the Latin
+  // capitals fill 0.716; set separately, each piece also centred its own line box, so the CJK sat lower. A label
+  // is therefore set on ONE baseline, its CJK runs a size down ([labelCjkScale]: the ideographs about as tall as
+  // the capitals, a touch taller since their strokes are lighter) and the "·" raised to the capitals' middle
+  // ([labelDotRiseEm]), and the run is centred on the band by the capitals' middle, not by its line box.
+
+  /// A label's CJK runs are set at this share of [labelTextSp].
+  static const double labelCjkScale = 0.84;
+
+  /// A label's CJK runs sit this share of their own size above the shared baseline.
+  static const double labelCjkRiseEm = 0.045;
+
+  /// The "·" between labels sits this share of [labelTextSp] above the shared baseline (GSF's middle dot is at
+  /// its x-height's middle; this lifts it to the capitals' and the ideographs' middle).
+  static const double labelDotRiseEm = 0.07;
+
+  /// The middle dot between labels.
+  static const String labelDot = '·';
+
+  /// [text] in runs: CJK (Han, kana, Hangul, CJK punctuation and full-width forms), the label dot ([labelDot]),
+  /// and the rest (Latin, digits, spaces). A space between two runs stays with the Latin side. Read by code
+  /// point, so a supplementary-plane ideograph stays whole.
+  static List<LabelRun> labelRuns(String text) {
+    final runs = <LabelRun>[];
+    final current = StringBuffer();
+    LabelRunKind? kind;
+    for (final cp in text.runes) {
+      final k = cp == 0xB7
+          ? LabelRunKind.dot
+          : _isCjk(cp)
+          ? LabelRunKind.cjk
+          : LabelRunKind.latin;
+      if (k != kind || k == LabelRunKind.dot) {
+        if (current.isNotEmpty) runs.add(LabelRun(current.toString(), kind!));
+        current.clear();
+        kind = k;
+      }
+      current.writeCharCode(cp);
+    }
+    if (current.isNotEmpty) runs.add(LabelRun(current.toString(), kind!));
+    return runs;
+  }
+
+  static bool _isCjk(int cp) =>
+      (cp >= 0x1100 && cp <= 0x11FF) ||
+      (cp >= 0x2E80 && cp <= 0x2FDF) ||
+      (cp >= 0x3000 && cp <= 0x303F) ||
+      (cp >= 0x3040 && cp <= 0x30FF) ||
+      (cp >= 0x3100 && cp <= 0x31FF) ||
+      (cp >= 0x3400 && cp <= 0x4DBF) ||
+      (cp >= 0x4E00 && cp <= 0x9FFF) ||
+      (cp >= 0xA960 && cp <= 0xA97F) ||
+      (cp >= 0xAC00 && cp <= 0xD7AF) ||
+      (cp >= 0xF900 && cp <= 0xFAFF) ||
+      (cp >= 0xFE30 && cp <= 0xFE4F) ||
+      (cp >= 0xFF00 && cp <= 0xFFEF) ||
+      (cp >= 0x20000 && cp <= 0x3134F);
 
   /// [labels] trimmed, the blank ones left out, joined with [labelSeparator]; null when none is left.
   static String? joinLabels(List<String?> labels) {

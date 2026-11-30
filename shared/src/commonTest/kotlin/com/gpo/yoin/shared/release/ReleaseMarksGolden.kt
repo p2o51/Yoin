@@ -32,7 +32,7 @@ internal object ReleaseMarksGolden {
     val sections: List<String> = listOf(
         "appleMusicRating", "openSubsonicRating", "explicitFlag", "fromTracks", "tracklistComplete", "storage",
         "spotifyReleaseType", "subsonicReleaseType", "appleMusicReleaseType", "releaseTypeStorage", "kindSuffix",
-        "kindTag", "filterAccepts", "offeredFilters", "badgeFits", "badgeSize", "coverBand", "labelJoin", "bandLabelInk",
+        "kindTag", "filterAccepts", "offeredFilters", "badgeFits", "badgeSize", "coverBand", "labelJoin", "bandLabelInk", "labelRuns",
     )
 
     const val ABOUT = "Golden vectors for the release marks (com.gpo.yoin.shared.release, Android PR #343): the " +
@@ -45,7 +45,8 @@ internal object ReleaseMarksGolden {
         "track's rating; YoinReleaseMarks.albumContentRating takes the same as counts. Fractional numbers are " +
         "32-bit floats written rounded to 6 decimals: compare within 1e-4. Sizes are the platform's pixels; " +
         "badgeGap rounds half up (Kotlin roundToInt). coverBand x is from the band's start edge (mirror for RTL). " +
-        "bandLabelInk's band is an opaque sRGB colour \"#RRGGBB\"; light = white ink, else black, at alpha."
+        "bandLabelInk's band is an opaque sRGB colour \"#RRGGBB\"; light = white ink, else black, at alpha. " +
+        "labelRuns splits a label into Latin / Cjk / Dot runs (set on one baseline, Cjk at labelCjkScale)."
 
     // ── inputs ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -156,6 +157,10 @@ internal object ReleaseMarksGolden {
             listOf("EP"), listOf("EP", "全景声"), listOf("EP", "Single", "全景声"), listOf(" EP ", "", "  ", "Live"),
             listOf(), listOf("", " "), listOf("Single", null), listOf(null, "Dolby Atmos"),
         ).map { obj("labels" to JsonArray(it.map(::str))) },
+        "labelRuns" to listOf(
+            "EP", "单曲", "EP · 全景声", "单曲 · Live", "全景声", "Dolby Atmos", "2011 年重制版", "EP · Single · 全景声",
+            "シングル", "싱글 · EP", "Deluxe（豪华版）", "", "·", "A·B", "𠀋 Live",
+        ).map { obj("text" to JsonPrimitive(it)) },
         "bandLabelInk" to listOf(
             // Cover-toned shapes (brown, ochre, red, blue, purple, navy; yellow, pale grey, green, cyan).
             "#856B55", "#95743D", "#CD4732", "#506E99", "#784796", "#273353", "#E0C138", "#B08D8D", "#45A46F",
@@ -285,6 +290,11 @@ internal object ReleaseMarksGolden {
             "labelJoin" -> obj(
                 "joined" to str(ReleaseMarkRules.joinLabels(v.array("labels").map { (it as? JsonPrimitive)?.takeIf { p -> p !is JsonNull }?.content })),
             )
+            "labelRuns" -> obj(
+                "runs" to JsonArray(
+                    m.labelRuns(v.string("text")!!).map { obj("text" to JsonPrimitive(it.text), "kind" to JsonPrimitive(it.kind.name)) },
+                ),
+            )
             "bandLabelInk" -> {
                 val ink = m.bandLabelInk(v.string("band")!!.removePrefix("#").toInt(16))
                 obj("light" to JsonPrimitive(ink.light), "alpha" to num(ink.alpha), "contrast" to num(ink.contrast))
@@ -313,6 +323,10 @@ internal object ReleaseMarksGolden {
         "bandLabelDarkAlpha" to num(YoinReleaseMarks.bandLabelDarkAlpha),
         "bandLabelMinContrast" to num(YoinReleaseMarks.bandLabelMinContrast),
         "rowLabelAlpha" to num(YoinReleaseMarks.rowLabelAlpha),
+        "labelCjkScale" to num(YoinReleaseMarks.labelCjkScale),
+        "labelCjkRiseEm" to num(YoinReleaseMarks.labelCjkRiseEm),
+        "labelDotRiseEm" to num(YoinReleaseMarks.labelDotRiseEm),
+        "labelDot" to JsonPrimitive(YoinReleaseMarks.labelDot),
         "ratings" to strings(ContentRating.entries.map { it.name }),
         "releaseTypes" to strings(ReleaseType.entries.map { it.name }),
         "filters" to strings(ReleaseKindFilter.entries.map { it.name }),

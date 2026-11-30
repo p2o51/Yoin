@@ -122,6 +122,12 @@ data class CoverBandLayout(val band: Int, val start: Int, val placed: List<Cover
  */
 data class BandLabelInk(val light: Boolean, val alpha: Float, val contrast: Float)
 
+/** What a run of a release label is set as ([ReleaseMarkRules.labelRuns]). */
+enum class LabelRunKind { Latin, Cjk, Dot }
+
+/** One run of a release label: its [text] and how it is set ([kind]). */
+data class LabelRun(val text: String, val kind: LabelRunKind)
+
 /** The pure rules behind the marks; [YoinReleaseMarks] is their flat facade. */
 object ReleaseMarkRules {
 
@@ -273,6 +279,71 @@ object ReleaseMarkRules {
 
     /** At a list row's end, on the page: onSurfaceVariant at this alpha. */
     const val ROW_LABEL_ALPHA = 0.78f
+
+    /*
+     * Owner 2026-11-30 (PR #409): "EP · 全景声" read as two sizes on two lines. Google Sans Flex has no Han, so the
+     * CJK falls back to the system's CJK face, whose ideographs fill nearly the whole em (about 0.9) where the Latin
+     * capitals fill 0.716; set separately, each piece also centred its own line box, so the CJK sat lower. A label
+     * is therefore set on ONE baseline, its CJK runs a size down ([LABEL_CJK_SCALE]: the ideographs about as tall
+     * as the capitals, a touch taller since their strokes are lighter) and the "·" raised to the capitals' middle
+     * ([LABEL_DOT_RISE_EM]), and the run is centred on the band by the capitals' middle, not by its line box.
+     */
+
+    /** A label's CJK runs are set at this share of [LABEL_TEXT_SP]. */
+    const val LABEL_CJK_SCALE = 0.84f
+
+    /** A label's CJK runs sit this share of their own size above the shared baseline. */
+    const val LABEL_CJK_RISE_EM = 0.045f
+
+    /** The "·" between labels sits this share of [LABEL_TEXT_SP] above the shared baseline (GSF's middle dot is
+     * at its x-height's middle; this lifts it to the capitals' and the ideographs' middle). */
+    const val LABEL_DOT_RISE_EM = 0.07f
+
+    /** The middle dot between labels. */
+    const val LABEL_DOT = "·"
+
+    /**
+     * [text] in runs: CJK (Han, kana, Hangul, CJK punctuation and full-width forms), the label dot ([LABEL_DOT]),
+     * and the rest (Latin, digits, spaces). A space between two runs stays with the Latin side.
+     */
+    fun labelRuns(text: String): List<LabelRun> {
+        val runs = mutableListOf<LabelRun>()
+        val current = StringBuilder()
+        var kind: LabelRunKind? = null
+        var i = 0
+        while (i < text.length) {
+            val cp = codePointAt(text, i)
+            val len = if (cp > 0xFFFF) 2 else 1
+            val k = when {
+                text.startsWith(LABEL_DOT, i) -> LabelRunKind.Dot
+                isCjk(cp) -> LabelRunKind.Cjk
+                else -> LabelRunKind.Latin
+            }
+            if (k != kind || k == LabelRunKind.Dot) {
+                if (current.isNotEmpty()) runs += LabelRun(current.toString(), kind!!)
+                current.clear()
+                kind = k
+            }
+            current.append(text, i, i + len)
+            i += len
+        }
+        if (current.isNotEmpty()) runs += LabelRun(current.toString(), kind!!)
+        return runs
+    }
+
+    private fun codePointAt(s: String, i: Int): Int {
+        val hi = s[i]
+        if (hi.isHighSurrogate() && i + 1 < s.length && s[i + 1].isLowSurrogate()) {
+            return ((hi.code - 0xD800) shl 10) + (s[i + 1].code - 0xDC00) + 0x10000
+        }
+        return hi.code
+    }
+
+    private fun isCjk(cp: Int): Boolean =
+        cp in 0x1100..0x11FF || cp in 0x2E80..0x2FDF || cp in 0x3000..0x303F || cp in 0x3040..0x30FF ||
+            cp in 0x3100..0x31FF || cp in 0x3400..0x4DBF || cp in 0x4E00..0x9FFF || cp in 0xA960..0xA97F ||
+            cp in 0xAC00..0xD7AF || cp in 0xF900..0xFAFF || cp in 0xFE30..0xFE4F || cp in 0xFF00..0xFFEF ||
+            cp in 0x20000..0x3134F
 
     /** [labels] trimmed, the blank ones left out, joined with [LABEL_SEPARATOR]; null when none is left. */
     fun joinLabels(labels: List<String?>): String? =

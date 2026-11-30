@@ -5,8 +5,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getAlignmentLinePosition
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -159,6 +161,20 @@ class CoverBandBadgesTest {
         assertTrue("version before E", version.right <= e.left)
         // Plain text: a 10sp line, not a padded chip.
         assertTrue("no chip height", (kind.bottom - kind.top) <= YoinReleaseMarks.labelLineHeightSp.dp + 0.5.dp)
+        // One baseline for the Latin and the CJK word (owner 2026-11-30: they sat on two lines).
+        val kindBaseline = kind.top + rule.onNodeWithText("EP", useUnmergedTree = true).getAlignmentLinePosition(FirstBaseline)
+        val versionBaseline = version.top + rule.onNodeWithText("全景声", useUnmergedTree = true).getAlignmentLinePosition(FirstBaseline)
+        assertEquals(kindBaseline.value, versionBaseline.value, 0.5f)
+    }
+
+    @Test
+    fun should_setCjkRunsASizeDown_andLiftTheDot() {
+        val text = releaseLabelText("EP · 全景声")
+        assertEquals("EP · 全景声", text.text)
+        val cjk = text.spanStyles.single { text.text.substring(it.start, it.end) == "全景声" }.item
+        assertEquals(YoinReleaseMarks.labelTextSp * YoinReleaseMarks.labelCjkScale, cjk.fontSize.value, 0.01f)
+        val dot = text.spanStyles.single { text.text.substring(it.start, it.end) == "·" }.item
+        assertEquals(YoinReleaseMarks.labelDotRiseEm, dot.baselineShift!!.multiplier, 0.001f)
     }
 
     @Test

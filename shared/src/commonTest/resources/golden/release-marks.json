@@ -1,6 +1,6 @@
 {
-  "about": "Golden vectors for the release marks (com.gpo.yoin.shared.release, Android PR #343): the Explicit / Clean mark read from Apple Music, OpenSubsonic and Spotify (a release's from its tracks), the release kind read from each service, Apple Music's \" - EP\" / \" - Single\" hidden where the kind is shown, the album header's kind, Library's kind filter, the E's size, gap and whether it fits after a title, the marks on a cover's band, and the plain release labels (joined with \" · \"; their ink on the band). Generated from :shared Kotlin through YoinReleaseMarks by ReleaseMarksGoldenTest (androidHostTest); do not edit by hand. Every vector is its inputs followed by the answer. Ratings, kinds and filters are their Kotlin names (null = unknown). fromTracks lists each track's rating; YoinReleaseMarks.albumContentRating takes the same as counts. Fractional numbers are 32-bit floats written rounded to 6 decimals: compare within 1e-4. Sizes are the platform's pixels; badgeGap rounds half up (Kotlin roundToInt). coverBand x is from the band's start edge (mirror for RTL). bandLabelInk's band is an opaque sRGB colour \"#RRGGBB\"; light = white ink, else black, at alpha.",
-  "constants": {"capHeightEm":0.716,"xHeightEm":0.5115,"letterShare":0.58,"cornerShare":0.2,"minSideDp":9.0,"heroMaxSideDp":18.0,"gapDp":6.0,"bandBadgeTextSp":17.0,"bandInsetFraction":0.08,"bandMinTagWidthDp":40.0,"bandGapDp":4.0,"bandStickerRoomDp":14.0,"labelTextSp":10.0,"labelLineHeightSp":14.0,"labelSeparator":" · ","bandLabelLightAlpha":0.8,"bandLabelDarkAlpha":0.64,"bandLabelMinContrast":3.0,"rowLabelAlpha":0.78,"ratings":["Explicit","Clean"],"releaseTypes":["Album","EP","Single","Compilation"],"filters":["All","Albums","SinglesAndEps","Compilations"]},
+  "about": "Golden vectors for the release marks (com.gpo.yoin.shared.release, Android PR #343): the Explicit / Clean mark read from Apple Music, OpenSubsonic and Spotify (a release's from its tracks), the release kind read from each service, Apple Music's \" - EP\" / \" - Single\" hidden where the kind is shown, the album header's kind, Library's kind filter, the E's size, gap and whether it fits after a title, the marks on a cover's band, and the plain release labels (joined with \" · \"; their ink on the band). Generated from :shared Kotlin through YoinReleaseMarks by ReleaseMarksGoldenTest (androidHostTest); do not edit by hand. Every vector is its inputs followed by the answer. Ratings, kinds and filters are their Kotlin names (null = unknown). fromTracks lists each track's rating; YoinReleaseMarks.albumContentRating takes the same as counts. Fractional numbers are 32-bit floats written rounded to 6 decimals: compare within 1e-4. Sizes are the platform's pixels; badgeGap rounds half up (Kotlin roundToInt). coverBand x is from the band's start edge (mirror for RTL). bandLabelInk's band is an opaque sRGB colour \"#RRGGBB\"; light = white ink, else black, at alpha. labelRuns splits a label into Latin / Cjk / Dot runs (set on one baseline, Cjk at labelCjkScale).",
+  "constants": {"capHeightEm":0.716,"xHeightEm":0.5115,"letterShare":0.58,"cornerShare":0.2,"minSideDp":9.0,"heroMaxSideDp":18.0,"gapDp":6.0,"bandBadgeTextSp":17.0,"bandInsetFraction":0.08,"bandMinTagWidthDp":40.0,"bandGapDp":4.0,"bandStickerRoomDp":14.0,"labelTextSp":10.0,"labelLineHeightSp":14.0,"labelSeparator":" · ","bandLabelLightAlpha":0.8,"bandLabelDarkAlpha":0.64,"bandLabelMinContrast":3.0,"rowLabelAlpha":0.78,"labelCjkScale":0.84,"labelCjkRiseEm":0.045,"labelDotRiseEm":0.07,"labelDot":"·","ratings":["Explicit","Clean"],"releaseTypes":["Album","EP","Single","Compilation"],"filters":["All","Albums","SinglesAndEps","Compilations"]},
   "appleMusicRating": [
     {"value":"explicit","rating":"Explicit"},
     {"value":"clean","rating":"Clean"},
@@ -268,5 +268,22 @@
     {"band":"#FF0000","light":false,"alpha":0.64,"contrast":3.614578},
     {"band":"#00FF00","light":false,"alpha":0.64,"contrast":6.063542},
     {"band":"#0000FF","light":true,"alpha":0.8,"contrast":5.584542}
+  ],
+  "labelRuns": [
+    {"text":"EP","runs":[{"text":"EP","kind":"Latin"}]},
+    {"text":"单曲","runs":[{"text":"单曲","kind":"Cjk"}]},
+    {"text":"EP · 全景声","runs":[{"text":"EP ","kind":"Latin"},{"text":"·","kind":"Dot"},{"text":" ","kind":"Latin"},{"text":"全景声","kind":"Cjk"}]},
+    {"text":"单曲 · Live","runs":[{"text":"单曲","kind":"Cjk"},{"text":" ","kind":"Latin"},{"text":"·","kind":"Dot"},{"text":" Live","kind":"Latin"}]},
+    {"text":"全景声","runs":[{"text":"全景声","kind":"Cjk"}]},
+    {"text":"Dolby Atmos","runs":[{"text":"Dolby Atmos","kind":"Latin"}]},
+    {"text":"2011 年重制版","runs":[{"text":"2011 ","kind":"Latin"},{"text":"年重制版","kind":"Cjk"}]},
+    {"text":"EP · Single · 全景声","runs":[{"text":"EP ","kind":"Latin"},{"text":"·","kind":"Dot"},{"text":" Single ","kind":"Latin"},{"text":"·","kind":"Dot"},{"text":" ","kind":"Latin"},{"text":"全景声","kind":"Cjk"}]},
+    {"text":"シングル","runs":[{"text":"シングル","kind":"Cjk"}]},
+    {"text":"싱글 · EP","runs":[{"text":"싱글","kind":"Cjk"},{"text":" ","kind":"Latin"},{"text":"·","kind":"Dot"},{"text":" EP","kind":"Latin"}]},
+    {"text":"Deluxe（豪华版）","runs":[{"text":"Deluxe","kind":"Latin"},{"text":"（豪华版）","kind":"Cjk"}]},
+    {"text":"","runs":[]},
+    {"text":"·","runs":[{"text":"·","kind":"Dot"}]},
+    {"text":"A·B","runs":[{"text":"A","kind":"Latin"},{"text":"·","kind":"Dot"},{"text":"B","kind":"Latin"}]},
+    {"text":"𠀋 Live","runs":[{"text":"𠀋","kind":"Cjk"},{"text":" Live","kind":"Latin"}]}
   ]
 }
