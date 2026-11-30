@@ -19,12 +19,15 @@ import androidx.wear.compose.navigation.composable
 import androidx.wear.compose.navigation.rememberSwipeDismissableNavController
 import androidx.wear.input.RemoteInputIntentHelper
 import androidx.wear.input.wearableExtender
+import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.wear.R
 import com.gpo.yoin.wear.ui.home.HomeActions
 import com.gpo.yoin.wear.ui.home.HomeScreen
 import com.gpo.yoin.wear.ui.library.ProfilesScreen
 import com.gpo.yoin.wear.ui.nowplaying.NowPlayingActions
+import com.gpo.yoin.wear.ui.place.HeadsetScreen
+import com.gpo.yoin.wear.ui.place.PlaceScreen
 import com.gpo.yoin.wear.ui.rating.RatingScreen
 import com.gpo.yoin.wear.ui.theme.ScaledToLargeRound
 import com.gpo.yoin.wear.ui.theme.YoinWearTheme
@@ -32,11 +35,14 @@ import com.gpo.yoin.wear.ui.theme.YoinWearTheme
 private const val HOME = "home"
 private const val RATING = "rating"
 private const val PROFILES = "profiles"
+private const val PLACE = "place"
+private const val HEADSET = "headset"
 private const val NOTE_KEY = "yoin_note"
 
 /**
- * The watch app: Home (song / player / library pages) with rating mode and the account list over it, each its
- * own destination so the system's swipe-to-dismiss leaves it like any Wear screen.
+ * The watch app: Home (song / player / library pages) with rating mode, the account list and (P2) the
+ * play-location choice and the connect-headphones prompt over it, each its own destination so the system's
+ * swipe-to-dismiss leaves it like any Wear screen.
  */
 @Composable
 fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
@@ -51,6 +57,11 @@ fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
         if (!text.isNullOrBlank()) viewModel.addNote(text, notePosition.value)
     }
     val notePrompt = stringResource(R.string.wear_note_prompt)
+    // P2: a watch start with no headphones asks to connect some (Wear media guidelines), once per wait.
+    val waitingForHeadset = state.watch?.waitingForHeadset == true
+    LaunchedEffect(waitingForHeadset) {
+        if (waitingForHeadset && navController.currentDestination?.route != HEADSET) navController.navigate(HEADSET)
+    }
     ScaledToLargeRound {
         YoinWearTheme(state.nowPlaying?.state?.seedArgb ?: state.continueCard?.item?.seedArgb) {
             AppScaffold(timeText = { TimeText() }) {
@@ -66,7 +77,9 @@ fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
                                     onNext = viewModel::next,
                                     onRate = { navController.navigate(RATING) },
                                     onToggleFavorite = viewModel::toggleFavorite,
+                                    onChoosePlace = { navController.navigate(PLACE) },
                                 ),
+                                onChoosePlace = viewModel::choosePlace,
                                 onAdjustVolume = viewModel::adjustVolume,
                                 onStartContinue = viewModel::startContinue,
                                 onStartLibraryItem = viewModel::startLibraryItem,
@@ -105,6 +118,29 @@ fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
                                 },
                             )
                         }
+                    }
+                    composable(PLACE) {
+                        YoinWearTheme(state.nowPlaying?.state?.seedArgb) {
+                            PlaceScreen(
+                                state = state,
+                                onChoose = { place ->
+                                    viewModel.choosePlace(place)
+                                    navController.popBackStack(HOME, inclusive = false)
+                                },
+                                onChooseOutput = viewModel::chooseOutput,
+                            )
+                        }
+                    }
+                    composable(HEADSET) {
+                        // Headphones connected (it plays now), or the watch session ended: nothing left to ask.
+                        val waiting = state.watch?.waitingForHeadset == true
+                        LaunchedEffect(waiting) { if (!waiting) navController.popBackStack(HOME, inclusive = false) }
+                        HeadsetScreen(
+                            phoneReachable = state.connected,
+                            onConnect = viewModel::chooseOutput,
+                            onPlayOnPhone = { viewModel.choosePlace(WearPlace.PHONE) },
+                            onUseSpeaker = viewModel::allowSpeaker,
+                        )
                     }
                     composable(PROFILES) {
                         ProfilesScreen(

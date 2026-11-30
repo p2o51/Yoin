@@ -2,9 +2,11 @@ package com.gpo.yoin.wear.data
 
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
+import com.gpo.yoin.shared.wear.WatchReadiness
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearMemory
 import com.gpo.yoin.shared.wear.WearNowPlaying
+import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.shared.wear.WearProfile
 
 /** Whether the phone (and Yoin on it) can be reached right now. */
@@ -33,7 +35,44 @@ data class ContinueCard(val item: WearContinue, val cover: ImageBitmap?)
 data class MemoryCard(val memory: WearMemory, val cover: ImageBitmap?)
 
 /** A short message over the screen (a command the phone refused, or couldn't receive). */
-enum class WearNotice { PHONE_UNREACHABLE, OPEN_PHONE, NOTHING_PLAYING, NO_ACCOUNT, SWITCH_FAILED, NOTE_SAVED, FAILED }
+enum class WearNotice {
+    PHONE_UNREACHABLE,
+    OPEN_PHONE,
+    NOTHING_PLAYING,
+    NO_ACCOUNT,
+    SWITCH_FAILED,
+    NOTE_SAVED,
+    FAILED,
+
+    /** P2: the watch has no network to stream on. */
+    WATCH_OFFLINE,
+
+    /** P2: the watch isn't signed in yet and the phone is away (connect it once). */
+    WATCH_NEEDS_PHONE,
+
+    /** P2: the server refused the watch's sign-in and the phone couldn't renew it. */
+    WATCH_SIGNED_OUT,
+
+    /** P2: that album or playlist isn't on the server (or is empty). */
+    WATCH_NOT_FOUND,
+
+    /** P2: this song can't move to the watch (not a Subsonic song, or no album to load). */
+    WATCH_CANT_MOVE,
+}
+
+/** P2: what's wrong with the watch's own playback, shown on the player while it lasts. */
+enum class WatchProblem { OFFLINE, SIGNED_OUT, NOT_FOUND, FAILED }
+
+/** P2: the watch's own player, when it holds a session. */
+@Immutable
+data class WatchUi(
+    /** Waiting for headphones (no suitable output, the speaker not chosen): the prompt offers the switcher. */
+    val waitingForHeadset: Boolean = false,
+    /** The connected headphones' name; null when none (or unnamed). */
+    val headsetName: String? = null,
+    val headsetConnected: Boolean = false,
+    val problem: WatchProblem? = null,
+)
 
 /** Everything the watch's screens read. */
 @Immutable
@@ -51,7 +90,21 @@ data class WearUiState(
     /** A start (Continue playing, a memory's Play) is on its way to the phone. */
     val starting: Boolean = false,
     val notice: WearNotice? = null,
+    /** P2: whether the watch can stream the active account itself, and if not why. */
+    val readiness: WatchReadiness = WatchReadiness.UNSUPPORTED,
+    /** P2: whose song the player and song pages show — the watch's own while it holds a session. */
+    val playingOn: WearPlace = WearPlace.PHONE,
+    /** P2: where a start from the player's Continue, the Library or Memories plays (phone by default). */
+    val nextPlace: WearPlace = WearPlace.PHONE,
+    /** P2: the watch's own player; null while it holds nothing. */
+    val watch: WatchUi? = null,
+    /** P2: the watch's headphones, also while it plays nothing (the play-location screen names them). */
+    val headsetName: String? = null,
+    val headsetConnected: Boolean = false,
 ) {
+    /** P2: the play-location choice is offered (the active account can stream on the watch). */
+    val canChoosePlace: Boolean get() = readiness != WatchReadiness.UNSUPPORTED || playingOn == WearPlace.WATCH
+
     val connected: Boolean get() = status == PhoneStatus.CONNECTED
 
     /** What Continue playing resumes when the phone has nothing loaded. */

@@ -33,13 +33,16 @@ import androidx.wear.compose.material3.Text
 import com.gpo.yoin.shared.wear.WearAge
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearMemory
+import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.shared.wear.WearProfile
 import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.wear.R
 import com.gpo.yoin.wear.data.PhoneStatus
 import com.gpo.yoin.wear.data.WearUiState
+import com.gpo.yoin.wear.ui.components.PlaceToggle
 import com.gpo.yoin.wear.ui.components.StatusChip
+import com.gpo.yoin.wear.ui.components.watchUsable
 import com.gpo.yoin.wear.ui.components.serviceMark
 import com.gpo.yoin.wear.ui.theme.YoinWearSerif
 
@@ -58,8 +61,10 @@ fun LibraryPage(
     onStartMemory: (WearMemory) -> Unit,
     modifier: Modifier = Modifier,
     nowMs: Long = System.currentTimeMillis(),
+    onChoosePlace: (WearPlace) -> Unit = {},
 ) {
-    val connected = state.connected
+    // A start plays on the phone (it must be there) or, P2, on the watch (it needs only its own network).
+    val connected = state.connected || state.nextPlace == WearPlace.WATCH
     ScreenScaffold(scrollState = listState, modifier = modifier) { padding ->
         TransformingLazyColumn(state = listState, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
             item { ListHeader { Text(stringResource(R.string.wear_library_label)) } }
@@ -68,6 +73,13 @@ fun LibraryPage(
                     StatusChip(state.status, state.notice, maxLines = 2)
                 } else {
                     state.activeProfile?.let { AccountButton(it, state.profiles.size, onOpenProfiles) }
+                }
+            }
+            if (state.canChoosePlace) {
+                item {
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        PlaceToggle(state.nextPlace, onChoosePlace, watchUsable = state.readiness.watchUsable)
+                    }
                 }
             }
             if (state.library.isNotEmpty()) {
