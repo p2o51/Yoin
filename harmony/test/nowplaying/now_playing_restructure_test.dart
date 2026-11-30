@@ -7,6 +7,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/nowplaying/about_logic.dart';
 import 'package:yoin/nowplaying/about_widgets.dart';
+import 'package:yoin/nowplaying/lyric_idle_hint.dart';
 import 'package:yoin/nowplaying/lyrics_view.dart';
 import 'package:yoin/nowplaying/now_playing_chrome.dart';
 import 'package:yoin/nowplaying/now_playing_presentation.dart';
@@ -16,6 +17,7 @@ import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/nowplaying/rating_and_heart.dart';
 import 'package:yoin/nowplaying/stage_tabs.dart';
 import 'package:yoin/nowplaying/transport.dart';
+import 'package:yoin/playback/playhead.dart';
 import 'package:yoin/theme/tokens.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 
@@ -84,6 +86,30 @@ Future<void> _settle(WidgetTester tester) async {
 final _cover = find.byKey(const ValueKey('np-stage-cover'));
 final _previous = find.bySemanticsLabel('Skip previous');
 final _topBarTabs = find.byKey(const ValueKey('np-topbar-tabs'));
+final _play = find.byKey(const ValueKey('np-transport-play'));
+final _window = find.byKey(const ValueKey('np-lyrics-window'));
+
+/// The shown line's centre is as far under the cover as above PLAY, and its neighbours are drawn clear.
+void _expectOneLineCentred(WidgetTester tester, Size size, {String line = 'line 0'}) {
+  final tag = '${size.width.toInt()}×${size.height.toInt()}';
+  expect(find.byType(LyricIdleHint), findsOneWidget, reason: '$tag folds to one line');
+  expect(tester.widget<LyricIdleHint>(find.byType(LyricIdleHint)).enabled, isTrue, reason: '$tag folds to one line');
+  final cover = tester.getRect(_cover);
+  final shown = tester.getRect(find.descendant(of: _window, matching: find.text(line)));
+  final play = tester.getRect(_play.first);
+  final above = shown.center.dy - cover.bottom;
+  final below = play.top - shown.center.dy;
+  expect(above, greaterThan(0), reason: '$tag: air under the cover');
+  expect((above - below).abs(), lessThan(1.5), reason: '$tag: above $above, below $below');
+  // Alone: every other line in the window is drawn clear.
+  for (final other in ['line 1', 'line 4', 'line 6']) {
+    if (other == line) continue;
+    final found = find.descendant(of: _window, matching: find.text(other));
+    if (found.evaluate().isEmpty) continue;
+    final opacity = tester.widget<Opacity>(find.ancestor(of: found, matching: find.byType(Opacity)).first).opacity;
+    expect(opacity, 0, reason: '$tag: $other hidden');
+  }
+}
 
 void main() {
   group('dense two columns (phone landscape)', () {
@@ -161,17 +187,77 @@ void main() {
   });
 
   group('single column', () {
-    testWidgets('should_carryTheTabsInTheTopBar_when_theLyricsFoldToOneLine', (tester) async {
-      // 16:9: 360 × 640 folds the resting lyrics to one line.
-      final controller = await _pump(tester, const Size(360, 640), padding: const EdgeInsets.only(top: 24, bottom: 16));
-      expect(_topBarTabs, findsOneWidget);
-      // At rest Lyrics shows selected; tapping About expands to About.
-      await tester.tap(find.descendant(of: _topBarTabs, matching: find.text('About')));
+    // Android b0c575d / 5c2fe76 (owner 2026-11-30): the top bar's tabs come and go with the docked cover.
+    for (final size in const [Size(360, 640), Size(475, 751)]) {
+      testWidgets('should_bringTheTopBarTabsOnlyWithTheExpandedPage_when_${size.width.toInt()}x'
+          '${size.height.toInt()}FoldsToOneLine', (tester) async {
+        final controller = await _pump(tester, size, padding: const EdgeInsets.only(top: 24, bottom: 16));
+        expect(_topBarTabs, findsNothing, reason: 'none at rest');
+        controller.expandStage();
+        // Mid-way in: rising with the docked cover, not yet at full alpha.
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 48));
+        final rising = controller.detail.value;
+        expect(rising, inExclusiveRange(0.0, 1.0));
+        expect(_topBarTabs, findsOneWidget);
+        expect(
+          tester.widget<Opacity>(find.ancestor(of: _topBarTabs, matching: find.byType(Opacity)).first).opacity,
+          closeTo(rising, 0.02),
+        );
+        await _settle(tester);
+        expect(controller.stage, NowPlayingStage.expanded);
+        expect(_topBarTabs, findsOneWidget, reason: 'expanded: no 52 tab group');
+        await tester.tap(find.descendant(of: _topBarTabs, matching: find.text('About')));
+        await _settle(tester);
+        expect(find.byType(AboutPane), findsOneWidget);
+        // Collapsing takes them away; on the way out they take no taps.
+        controller.stepBackStage();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 32));
+        if (_topBarTabs.evaluate().isNotEmpty) {
+          expect(
+            tester
+                .widget<IgnorePointer>(find.ancestor(of: _topBarTabs, matching: find.byType(IgnorePointer)).first)
+                .ignoring,
+            isTrue,
+          );
+        }
+        await _settle(tester);
+        expect(controller.stage, NowPlayingStage.compact);
+        expect(_topBarTabs, findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    // Android a56df33 (owner 2026-11-30): the resting one-line lyric sits midway between the cover's
+    // bottom edge and the PLAY row's top edge, alone.
+    for (final size in const [Size(360, 640), Size(475, 751), Size(411, 731)]) {
+      testWidgets('should_centreTheOneLineLyric_when_a${size.width.toInt()}x${size.height.toInt()}PhoneRests', (
+        tester,
+      ) async {
+        final controller = await _pump(tester, size, padding: const EdgeInsets.only(top: 24, bottom: 16));
+        expect(controller.frame.presentation, NowPlayingPresentation.phone);
+        _expectOneLineCentred(tester, size);
+      });
+    }
+
+    testWidgets('should_centreTheOneLineLyric_when_theNarrowPanelRests', (tester) async {
+      final controller = await _pump(
+        tester,
+        const Size(1000, 600),
+        padding: const EdgeInsets.only(top: 24, bottom: 24),
+      );
+      expect(controller.frame.presentation, NowPlayingPresentation.panel);
+      _expectOneLineCentred(tester, const Size(1000, 600));
+    });
+
+    testWidgets('should_keepTheOneLineLyricCentred_when_theSongMovesOn', (tester) async {
+      await _pump(tester, const Size(475, 751), padding: const EdgeInsets.only(top: 24, bottom: 16));
+      ProviderScope.containerOf(tester.element(find.byType(NowPlayingScreen)))
+          .read(playheadProvider.notifier)
+          .update(Playhead(entryId: 'e0', positionMs: 21000, sampledAtMs: DateTime.now().millisecondsSinceEpoch));
       await _settle(tester);
-      expect(controller.stage, NowPlayingStage.expanded);
-      expect(_topBarTabs, findsOneWidget, reason: 'expanded too: no 52 tab group');
-      expect(find.byType(AboutPane), findsOneWidget);
-      expect(tester.takeException(), isNull);
+      _expectOneLineCentred(tester, const Size(475, 751), line: 'line 5');
     });
 
     testWidgets('should_keepTheTabGroup_when_aTallPhoneExpands', (tester) async {

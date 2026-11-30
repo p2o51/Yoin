@@ -409,8 +409,12 @@ VERIFIED CORRECT (no change needed)
 
 Pure rules: `lib/nowplaying/now_playing_chrome.dart`, a port of `:shared` `NowPlayingChrome.kt`, replayed against
 `shared/src/commonTest/resources/golden/now-playing-chrome.json` (`test/nowplaying/now_playing_chrome_golden_test.dart`).
-Single column: the text tabs ride the top bar only where the budget folds the resting lyrics to one line (at rest too;
-a tap expands to that page), every taller window keeps the 52 tab group when expanded; the lyric keys are Search ·
+Single column: the text tabs ride the top bar only where the budget folds the resting lyrics to one line, and only
+with the expanded page — they arrive with the docked cover (alpha = expand progress, 8dp rise) and leave with it on
+collapse, not laid out at rest and untappable unless expanded (owner 2026-11-30, Android b0c575d; the 2026-11-27 rest
+state is gone); the resting one-line lyric is the window list with only its current line drawn, seated in the window's
+middle, and the window rises by half the cover gap so the line sits midway between the cover's bottom edge and the PLAY
+row (Android a56df33; phone and narrow panel); every taller window keeps the 52 tab group when expanded; the lyric keys are Search ·
 Translate · Back to current line · Select (no Share key, no Sing on HarmonyOS), never under 44, Recenter then Translate
 hide first; the collapsed About is one scrollable receipt + full-paragraph column (no 7 s paging) whose pull past the
 top — like unsynced lyrics' — hands on to pull-down-to-close (`pull_down_handoff.dart`); expanded lyrics carry no title
