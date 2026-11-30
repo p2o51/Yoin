@@ -1745,8 +1745,9 @@ private fun CompactPlayingContent(
         val onSelectTab: (NowPlayingDetailPage) -> Unit = { page ->
             pagerScope.launch { pagerState.settleToPage(page.ordinal) }
         }
-        // The top bar's tabs (short windows). At rest they open the page they name; the one line under
-        // the cover is the lyrics, so Lyrics reads as the chosen one until the page has expanded.
+        // The top bar's tabs (short windows). They ride in and out with the docked cover; caught mid-collapse
+        // (the stage already at rest) a tap opens the page it names, and the one line under the cover is the
+        // lyrics, so Lyrics reads as the chosen one until the page has expanded.
         val topBarTabsSelected = if (stageMode == NowPlayingStageMode.Expanded || detailProgress > 0.5f) {
             tabsSelected
         } else {
@@ -1807,9 +1808,6 @@ private fun CompactPlayingContent(
                 } else {
                     null
                 },
-                // The one-line column has no tab row at rest: its tabs stay up here, so About and Note
-                // are one tap away there too (owner 2026-11-27).
-                endTabsAtRest = tabsInTopBar,
                 // Clean focus: the bar steps up and away; its slot keeps only
                 // a little air above the grown cover (owner 2026-11-03). The
                 // row keeps its touch height and the slot clips it.
@@ -3922,11 +3920,10 @@ internal fun StageTopBar(
     // the "playing from" slot beside the docked cover (0 → 1, read at draw
     // time). Null = never.
     trackTitleFraction: (() -> Float)? = null,
-    // Short windows (option B): the text tabs at the bar's end. Null: the tabs keep their row under the bar.
+    // Short windows (option B): the text tabs at the bar's end, arriving with the docked cover as the page
+    // expands and leaving with it as it collapses (owner 2026-11-30: at rest they read odd up there, so the
+    // 2026-11-27 rest-state tabs are gone). Null: the tabs keep their row under the bar.
     endTabs: (@Composable () -> Unit)? = null,
-    // The tabs stay in the bar at rest too (the one-line column's way to About and Note, owner 2026-11-27);
-    // false: they arrive with the docked cover as the page expands.
-    endTabsAtRest: Boolean = false,
 ) {
     val dockProgress = detailProgress
     val dockCoverAlpha = if (dockProgress >= 1f - HiddenLayerVisibilityThreshold) 1f else 0f
@@ -3993,9 +3990,6 @@ internal fun StageTopBar(
                 onAlbumClick = onAlbumClick,
                 onArtistClick = onArtistClick,
                 onPlaylistClick = onPlaylistClick,
-                // The tabs at rest AND a trailing control (the narrow side panel's toggle) leave the
-                // label a sliver: only the one centred name line stays (owner review of PR 2).
-                nameOnly = endTabs != null && endTabsAtRest && trailingAction != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = 1f - (trackTitleFraction?.invoke() ?: 0f) },
@@ -4035,16 +4029,12 @@ internal fun StageTopBar(
             }
         }
         // Composed only while shown: invisible tabs must not take taps.
-        if (endTabs != null && (endTabsAtRest || dockProgress > HiddenLayerVisibilityThreshold)) {
+        if (endTabs != null && dockProgress > HiddenLayerVisibilityThreshold) {
             Spacer(modifier = Modifier.width(12.dp))
             Box(
-                modifier = if (endTabsAtRest) {
-                    Modifier
-                } else {
-                    Modifier.graphicsLayer {
-                        alpha = dockProgress
-                        translationY = 8.dp.toPx() * (1f - dockProgress)
-                    }
+                modifier = Modifier.graphicsLayer {
+                    alpha = dockProgress
+                    translationY = 8.dp.toPx() * (1f - dockProgress)
                 },
             ) {
                 endTabs()

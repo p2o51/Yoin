@@ -107,35 +107,22 @@ class NowPlayingSingleColumnTest {
         assertTrue("Note tab at ${note.single().top}", note.single().bottom <= 32.dp + 56.dp + 0.5.dp)
     }
 
-    // ── The one-line column's way to About and Note ───────────────────────
+    // ── The one-line column's tabs leave with the docked cover ────────────
+    // (owner 2026-11-30: at rest the three tabs up in the corner read odd; 2026-11-27 had kept them there)
 
     @Config(qualifiers = "w475dp-h751dp")
     @Test
-    fun should_offerAboutAndNoteInTheTopBar_when_a475x751PhoneRests() = assertOneLineEntries(475, 751)
+    fun should_leaveTheTopBarTabs_when_a475x751PhoneRests() = assertNoTabsAtRest(475, 751)
 
     @Config(qualifiers = "w360dp-h640dp")
     @Test
-    fun should_offerAboutAndNoteInTheTopBar_when_a360x640PhoneRests() = assertOneLineEntries(360, 640)
+    fun should_leaveTheTopBarTabs_when_a360x640PhoneRests() = assertNoTabsAtRest(360, 640)
 
-    private fun assertOneLineEntries(width: Int, height: Int) {
-        val calls = mutableListOf<Any>()
-        setPlayer(
-            width,
-            height,
-            NowPlayingStageMode.Compact,
-            onStageModeChange = { calls += it },
-            onDetailPageChange = { calls += it },
-        )
+    private fun assertNoTabsAtRest(width: Int, height: Int) {
+        setPlayer(width, height, NowPlayingStageMode.Compact)
         for (id in listOf(R.string.np_text_tab_about, R.string.np_text_tab_note)) {
-            val tab = tabBounds(id)
-            assertEquals("${res.getString(id)} at rest", 1, tab.size)
-            val b = tab.single()
-            assertTrue("${res.getString(id)} at ${b.top}: not in the top bar", b.bottom <= 32.dp + 56.dp + 0.5.dp)
-            assertTrue("${res.getString(id)} off the window", b.right <= width.dp + 0.5.dp)
+            assertTrue("${res.getString(id)} at rest", tabBounds(id).isEmpty())
         }
-        rule.onNodeWithText(res.getString(R.string.np_text_tab_about)).performClick()
-        rule.mainClock.advanceTimeBy(500L)
-        assertEquals(listOf<Any>(NowPlayingDetailPage.About, NowPlayingStageMode.Expanded), calls)
     }
 
     // ── The collapsed About scrolls ───────────────────────────────────────
