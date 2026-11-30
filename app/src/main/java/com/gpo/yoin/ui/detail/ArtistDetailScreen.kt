@@ -579,7 +579,7 @@ private fun ArtistBody(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 40.dp),
+                        .padding(horizontal = ArtistDesktopSectionsInset),
                 ) {
                     // Arrives with the personal layer; widens in, carrying its
                     // 48dp gap, so the discography narrows with it instead of
@@ -616,7 +616,7 @@ private fun ArtistBody(
             } else {
                 val sections = Modifier
                     .then(if (landscape) Modifier.fillMaxWidth() else Modifier.yoinPageContentWidth())
-                    .padding(horizontal = 16.dp)
+                    .padding(horizontal = ArtistSectionsInset)
                 // Landscape shows Most Played beside the portrait already.
                 if (!landscape) {
                     // Arrives with the personal layer; grows in instead of popping.
@@ -770,19 +770,22 @@ private fun ArtistWideHero(
     desktop: Boolean = false,
     follow: (@Composable () -> Unit)? = null,
 ) {
-    val portraitSize = if (desktop) 220.dp else 180.dp
+    val geometry = artistWideHeroGeometry(desktop)
+    val portraitSize = geometry.portrait
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(
-                // The boards' portrait insets (ArtistFold 24, ArtistDesktop
-                // 64): with the matching ring reach below they keep the ring
-                // inside the pane — a split pane's edge clips it otherwise.
-                horizontal = if (desktop) 64.dp else 24.dp,
-                vertical = ArtistWideHeroGap,
+                // The ring's outer edge lines up with the section titles below
+                // and stays inside the pane (a split pane's edge clips it).
+                horizontal = geometry.inset,
+                vertical = geometry.vertical,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ArtistWideHeroGap),
+        // Measured from the portrait, so it has to clear the ring as well: at
+        // Wide the ring runs ~62dp past a 220dp portrait, more than the old
+        // fixed 56dp, and its right edge ran into the name (owner 2026-11-30).
+        horizontalArrangement = Arrangement.spacedBy(geometry.textGap),
     ) {
         Box(modifier = Modifier.size(portraitSize)) {
             // Centred on the portrait's own box (sized for itself, past the
@@ -793,7 +796,7 @@ private fun ArtistWideHero(
                 portraitSize = portraitSize,
                 rotationDegrees = ring.turn,
                 leaving = ring.leaving,
-                reach = if (desktop) ArtistRingWideReach else ArtistRingMediumReach,
+                reach = geometry.reach,
             )
             ArtistPortrait(heroUrl = heroUrl, artistName = content.artistName, modifier = Modifier.fillMaxSize())
         }
@@ -830,13 +833,60 @@ private const val ArtistRingDegreesPerPx = 0.06f
 // The ring has broken up into dots by the time the page has scrolled this far.
 private val ArtistRingDissolveDistance = 220.dp
 
+/**
+ * The >= Medium hero's measures: the [portrait] (220 Wide, 180 Medium), the
+ * ring's [reach] round it, and the room the ring needs. The ring runs
+ * [ringOverhang] past the portrait's edge (it is drawn past its box and turns
+ * with the scroll, so on every side; its dot sits inside the stroke). The row
+ * is set [inset] in so the ring's outer edge lines up with the section titles
+ * below (最常播放 / 作品列表: 48dp in at Wide, 24dp in the Medium column; owner
+ * 2026-11-30, the ring had run to ~2dp off the window's edge), and [vertical]
+ * keeps the ring [ArtistRingClearance] below the top of the page; the name
+ * column starts [textGap] after the portrait, at least [ArtistWideHeroGap] and
+ * always [ArtistRingClearance] past the ring.
+ */
+internal data class ArtistWideHeroGeometry(
+    val portrait: Dp,
+    val reach: Float,
+    val inset: Dp,
+    val vertical: Dp,
+    val textGap: Dp,
+) {
+    val ringOverhang: Dp get() = portrait * (reach - 0.5f)
+}
+
+internal fun artistWideHeroGeometry(desktop: Boolean): ArtistWideHeroGeometry {
+    val portrait = if (desktop) 220.dp else 180.dp
+    val reach = if (desktop) ArtistRingWideReach else ArtistRingMediumReach
+    val overhang = portrait * (reach - 0.5f)
+    // Where the section titles start: Wide's row inset (40) or Medium's column
+    // padding (16), plus the section header's own 8.
+    val sectionsStart = (if (desktop) ArtistDesktopSectionsInset else ArtistSectionsInset) + ArtistSectionTitleInset
+    return ArtistWideHeroGeometry(
+        portrait = portrait,
+        reach = reach,
+        inset = overhang + sectionsStart,
+        vertical = maxOf(ArtistWideHeroGap, overhang + ArtistRingClearance),
+        textGap = maxOf(ArtistWideHeroGap, overhang + ArtistRingClearance),
+    )
+}
+
 // >= Medium: the ring sits round a side portrait with the name column to its
-// right; at 0.78 × portrait the row's gap and vertical room keep it clear of
-// that text (Wide: 62dp past a 220dp portrait set 64dp in), and Medium's ring
-// (22dp past a 180dp portrait set 24dp in) stays inside the pane.
+// right. Wide's ring runs 62dp past a 220dp portrait, Medium's 22dp past a
+// 180dp one; [artistWideHeroGeometry] spaces the row around that.
 private const val ArtistRingWideReach = 0.78f
 private const val ArtistRingMediumReach = 0.62f
 private val ArtistWideHeroGap = 56.dp
+
+// Air between the ring's outer edge and the name / meta column, and between
+// the ring and the top of the page.
+private val ArtistRingClearance = 24.dp
+
+// The sections' side padding (Wide's Most Played | Discography row, Medium's
+// column) and the section header's own inset: where 最常播放 / 作品列表 start.
+private val ArtistDesktopSectionsInset = 40.dp
+private val ArtistSectionsInset = 16.dp
+private val ArtistSectionTitleInset = 8.dp
 
 @Composable
 private fun ArtistWideKind(albumCount: Int, span: String?) {
@@ -974,7 +1024,7 @@ private fun ArtistSectionHeader(title: String, trailing: String?, modifier: Modi
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp)
+            .padding(horizontal = ArtistSectionTitleInset)
             .seamFade(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
