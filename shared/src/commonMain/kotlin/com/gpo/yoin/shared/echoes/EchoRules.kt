@@ -19,6 +19,9 @@ package com.gpo.yoin.shared.echoes
  *   other years' best writings and the other anniversaries in turn, then the listened days, then each year's
  *   other writings.
  * - A day with nothing at all looks ahead: the next anniversary in the library (soonest, then by rank).
+ * - Home ([home], owner 2026-11-30): every note and review with words is a big card (up to a cap, in showing
+ *   order; several make a pager); the rest of the day is the row under them. Nothing written: the row alone.
+ *   Nothing at all: the platform's Rediscover picks fill the row, and without those the section hides.
  */
 internal object EchoRules {
 
@@ -182,5 +185,26 @@ internal object EchoRules {
                 .thenBy { it.release.albumName.lowercase() }
                 .thenBy { it.release.albumKey },
         )
+    }
+
+    /** A writing that gets a big card: a review or a note, with words. Scores alone stay in the row. */
+    fun isWritten(pick: EchoPick): Boolean {
+        val w = pick.writing ?: return false
+        if (pick.kind != EchoPickKind.Writing) return false
+        val worded = w.kind == EchoWritingKind.Review || w.kind == EchoWritingKind.AlbumNote || w.kind == EchoWritingKind.SongNote
+        return worded && !w.text.isNullOrBlank()
+    }
+
+    fun home(day: EchoesDay, maxCards: Int, fallbackCount: Int): EchoesHome {
+        val carded = day.picks.indices.filter { isWritten(day.picks[it]) }.take(maxCards.coerceAtLeast(0)).toSet()
+        val cards = carded.map { day.picks[it] }
+        val row = day.picks.filterIndexed { i, _ -> i !in carded }
+        val mode = when {
+            cards.isNotEmpty() -> EchoesHomeMode.Cards
+            row.isNotEmpty() -> EchoesHomeMode.Row
+            fallbackCount > 0 -> EchoesHomeMode.Fallback
+            else -> EchoesHomeMode.Hidden
+        }
+        return EchoesHome(mode, cards, row)
     }
 }

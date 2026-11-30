@@ -140,3 +140,23 @@ data class EchoesDay(
 ) {
     val isEmpty: Boolean get() = picks.isEmpty()
 }
+
+/**
+ * Which of its layouts Home's 回响 takes on a day (owner 2026-11-30, direction A; [EchoesHome]):
+ * [Cards] a big card for each written echo (a pager when there are several) over a row of the rest;
+ * [Row] only the row (nothing written on this day in past years: anniversaries, listened days, scores);
+ * [Fallback] nothing on this day at all, so the row shows the platform's Rediscover picks under 回响's title;
+ * [Hidden] not even those: the section stays out of the feed.
+ */
+@Serializable
+enum class EchoesHomeMode { Cards, Row, Fallback, Hidden }
+
+/** Home's 回响 for one day: its [mode], the big cards' picks and the row's, each in showing order. */
+@Serializable
+data class EchoesHome(
+    val mode: EchoesHomeMode,
+    /** The big cards (the pager's pages): the day's notes and reviews with words, at most the cap given. */
+    val cards: List<EchoPick>,
+    /** Everything else of the day: anniversaries, listened days, scores, writings past the cap. */
+    val row: List<EchoPick>,
+)

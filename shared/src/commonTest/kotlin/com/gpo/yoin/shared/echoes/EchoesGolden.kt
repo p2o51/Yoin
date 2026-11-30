@@ -29,6 +29,7 @@ internal object EchoesGolden {
 
     val sections: List<String> = listOf(
         "isLeapYear", "observedOn", "onThisDay", "queryDays", "anniversaryYears", "daysBetween", "day", "upcoming",
+        "home",
     )
 
     const val ABOUT = "Golden vectors for 回响 / Echoes (com.gpo.yoin.shared.echoes, Android first 2026-11-29): " +
@@ -38,7 +39,10 @@ internal object EchoesGolden {
         "29 echoes on February 29 in a leap year and on February 28 in a common year. Generated from :shared " +
         "Kotlin through YoinEchoes by EchoesGoldenTest (androidHostTest); do not edit by hand. Every vector is " +
         "its inputs followed by the answer; objects are the Kotlin classes' JSON (kotlinx.serialization, " +
-        "defaults and nulls written). Scores are 32-bit floats: compare within 1e-4."
+        "defaults and nulls written). Scores are 32-bit floats: compare within 1e-4. home (owner 2026-11-30): " +
+        "Home's layout for the day from YoinEchoes.day's answer, the big-card cap and how many Rediscover picks " +
+        "the platform has: notes and reviews with words are big cards, the rest is the row, an empty day falls " +
+        "back to Rediscover's picks or hides."
 
     private val json = Json {
         encodeDefaults = true
@@ -203,6 +207,29 @@ internal object EchoesGolden {
         d(2026, 11, 29) to emptyList(),
     )
 
+    private class HomeCase(val name: String, val scenario: Scenario, val maxCards: Int, val fallbackCount: Int)
+
+    private val scoresOnly = Scenario(
+        name = "",
+        today = d(2026, 7, 7),
+        writings = listOf(
+            writing("album-rating:s", EchoWritingKind.AlbumRating, d(2024, 7, 7), 1_000, "Scored", "A", score = 7.0f),
+            writing("track-rating:s", EchoWritingKind.TrackRating, d(2023, 7, 7), 2_000, "Scored", "A", song = "t", track = "Track", score = 9.0f),
+            writing("album-note:blank", EchoWritingKind.AlbumNote, d(2022, 7, 7), 3_000, "Blank", "B", text = "   "),
+        ),
+        releases = listOf(release("Ten", "C", d(2016, 7, 7))),
+    )
+
+    private val homeCases = listOf(
+        HomeCase("mock day: three written echoes are the cards, the rest the row", mock, YoinEchoes.HOME_MAX_CARDS, 3),
+        HomeCase("five writing years past a cap of 3: the other two join the row", scenarios[5], 3, 0),
+        HomeCase("only listened days: the row alone", scenarios[6], YoinEchoes.HOME_MAX_CARDS, 4),
+        HomeCase("scores and a blank note: no cards, the row", scoresOnly, YoinEchoes.HOME_MAX_CARDS, 2),
+        HomeCase("nothing on this day, Rediscover has picks: the fallback", scenarios[7], YoinEchoes.HOME_MAX_CARDS, 4),
+        HomeCase("nothing on this day and no Rediscover picks: hidden", scenarios[8], YoinEchoes.HOME_MAX_CARDS, 0),
+        HomeCase("a cap of 0: every writing in the row", mock, 0, 0),
+    )
+
     val inputs: Map<String, List<JsonObject>> = mapOf(
         "isLeapYear" to listOf(1900, 2000, 2023, 2024, 2100, 2400, 2028).map { obj("year" to JsonPrimitive(it)) },
         "observedOn" to listOf(
@@ -247,6 +274,17 @@ internal object EchoesGolden {
         "upcoming" to upcomingCases.map { (today, releases) ->
             obj("today" to json.encodeToJsonElement(today), "releases" to json.encodeToJsonElement(releases))
         },
+        "home" to homeCases.map { c ->
+            obj(
+                "name" to JsonPrimitive(c.name),
+                "today" to json.encodeToJsonElement(c.scenario.today),
+                "writings" to json.encodeToJsonElement(c.scenario.writings),
+                "releases" to json.encodeToJsonElement(c.scenario.releases),
+                "listens" to json.encodeToJsonElement(c.scenario.listens),
+                "maxCards" to JsonPrimitive(c.maxCards),
+                "fallbackCount" to JsonPrimitive(c.fallbackCount),
+            )
+        },
     )
 
     // ── outputs ─────────────────────────────────────────────────────────────────────────────────────────
@@ -283,6 +321,20 @@ internal object EchoesGolden {
                 YoinEchoes.upcoming(v.date("today"), json.decodeFromJsonElement(v.getValue("releases")))
                     ?.let { json.encodeToJsonElement(it) } ?: JsonNull
                 ),
+        )
+        "home" -> obj(
+            "home" to json.encodeToJsonElement(
+                YoinEchoes.home(
+                    YoinEchoes.day(
+                        v.date("today"),
+                        json.decodeFromJsonElement(v.getValue("writings")),
+                        json.decodeFromJsonElement(v.getValue("releases")),
+                        json.decodeFromJsonElement(v.getValue("listens")),
+                    ),
+                    v.getValue("maxCards").jsonPrimitive.int,
+                    v.getValue("fallbackCount").jsonPrimitive.int,
+                ),
+            ),
         )
         else -> error("unknown section $section")
     }

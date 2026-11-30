@@ -5,6 +5,7 @@ import com.gpo.yoin.shared.echoes.EchoListen
 import com.gpo.yoin.shared.echoes.EchoRelease
 import com.gpo.yoin.shared.echoes.EchoWriting
 import com.gpo.yoin.shared.echoes.EchoesDay
+import com.gpo.yoin.shared.echoes.EchoesHome
 import com.gpo.yoin.shared.echoes.YoinEchoes
 import java.io.File
 import java.time.ZoneId
@@ -41,6 +42,25 @@ class EchoesPinTest {
                 json.decodeFromJsonElement<List<EchoWriting>>(v.getValue("writings")),
                 json.decodeFromJsonElement<List<EchoRelease>>(v.getValue("releases")),
                 json.decodeFromJsonElement<List<EchoListen>>(v.getValue("listens")),
+            )
+            assertEquals(v.getValue("name").toString(), expected, actual)
+        }
+    }
+
+    @Test
+    fun should_answerEveryHomeVector_when_readThroughTheApp() {
+        golden.getValue("home").jsonArray.map { it.jsonObject }.forEach { v ->
+            val expected = json.decodeFromJsonElement<EchoesHome>(v.getValue("home"))
+            val day = YoinEchoes.day(
+                json.decodeFromJsonElement<EchoDate>(v.getValue("today")),
+                json.decodeFromJsonElement<List<EchoWriting>>(v.getValue("writings")),
+                json.decodeFromJsonElement<List<EchoRelease>>(v.getValue("releases")),
+                json.decodeFromJsonElement<List<EchoListen>>(v.getValue("listens")),
+            )
+            val actual = YoinEchoes.home(
+                day,
+                json.decodeFromJsonElement<Int>(v.getValue("maxCards")),
+                json.decodeFromJsonElement<Int>(v.getValue("fallbackCount")),
             )
             assertEquals(v.getValue("name").toString(), expected, actual)
         }

@@ -49,4 +49,14 @@ object YoinEchoes {
 
     /** The next anniversary after [today] in [releases]: the soonest, then the roundest, the oldest, by name. */
     fun upcoming(today: EchoDate, releases: List<EchoRelease>): EchoUpcoming? = EchoRules.upcoming(today, releases)
+
+    /** The most big cards Home's 回响 pages through ([home]'s cap); the day's other writings join the row. */
+    const val HOME_MAX_CARDS: Int = 5
+
+    /**
+     * Home's 回响 for [day] (owner 2026-11-30, direction A): the notes and reviews with words as big cards (at most
+     * [maxCards], in showing order: [HOME_MAX_CARDS] on every platform), the rest of the day as the row, and the
+     * [EchoesHomeMode]. [fallbackCount] is how many Rediscover picks the platform has for an empty day.
+     */
+    fun home(day: EchoesDay, maxCards: Int, fallbackCount: Int): EchoesHome = EchoRules.home(day, maxCards, fallbackCount)
 }
