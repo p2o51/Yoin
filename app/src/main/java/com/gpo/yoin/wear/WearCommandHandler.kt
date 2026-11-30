@@ -1,0 +1,77 @@
+package com.gpo.yoin.wear
+
+import android.content.Context
+import com.gpo.yoin.AppContainer
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.player.PlaybackState
+import com.gpo.yoin.shared.wear.WearCommand
+import com.gpo.yoin.shared.wear.WearCommandResult
+import com.gpo.yoin.shared.wear.WearEntity
+import com.gpo.yoin.shared.wear.WearError
+import com.gpo.yoin.ui.home.HomeSwitchOutcome
+import com.gpo.yoin.ui.home.switchFromHome
+import com.gpo.yoin.widget.EntityPlayback
+import com.gpo.yoin.widget.WidgetEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+/**
+ * Runs a watch command through [com.gpo.yoin.player.PlaybackManager] — the same calls Now Playing's buttons
+ * make, so Subsonic, Apple Music (MusicKit) and Spotify started from Yoin answer alike, with their connection
+ * states — and answers with the phone's media volume.
+ */
+internal class WearCommandHandler(private val context: Context, private val container: AppContainer) {
+
+    suspend fun handle(command: WearCommand): WearCommandResult = withContext(Dispatchers.Main.immediate) {
+        val audio = PhoneAudio(context)
+        val playback = container.playbackManager
+        val state = playback.playbackState.value
+        val error: WearError? = when (command) {
+            is WearCommand.SetPlaying -> whenLoaded(state) {
+                if (command.playing) playback.resume() else playback.pause()
+            }
+            WearCommand.Next -> whenLoaded(state) { playback.skipNext() }
+            WearCommand.Previous -> whenLoaded(state) { playback.skipPrevious() }
+            is WearCommand.AdjustVolume -> {
+                audio.adjust(command.steps)
+                null
+            }
+            is WearCommand.Start -> start(command)
+            is WearCommand.SwitchProfile -> switchProfile(command.profileId)
+            WearCommand.Refresh -> {
+                WearBridge.requestRefresh()
+                null
+            }
+        }
+        val volume = audio.volume()
+        WearCommandResult(ok = error == null, error = error, volume = volume.level, maxVolume = volume.max)
+    }
+
+    private inline fun whenLoaded(state: PlaybackState, action: () -> Unit): WearError? {
+        if (WearSnapshots.shownTrack(state) == null) return WearError.NOTHING_PLAYING
+        action()
+        return null
+    }
+
+    /** Home's account-card path: ProfileManager stops playback, switches, and Home / Settings follow. */
+    private suspend fun switchProfile(profileId: String): WearError? {
+        if (container.profileManager.activeProfileId.value == profileId) return null
+        return when (container.profileManager.switchFromHome(profileId)) {
+            HomeSwitchOutcome.Landed -> null
+            HomeSwitchOutcome.Failed, HomeSwitchOutcome.TurnedAway -> WearError.SWITCH_FAILED
+        }
+    }
+
+    private suspend fun start(command: WearCommand.Start): WearError? {
+        val id = MediaId.parseOrNull(command.id) ?: return WearError.UNSUPPORTED
+        if (container.repository.currentProfileId() == null) return WearError.NO_ACCOUNT
+        val entity = when (command.entity) {
+            WearEntity.ALBUM -> WidgetEntity.ALBUM
+            WearEntity.PLAYLIST -> WidgetEntity.PLAYLIST
+        }
+        // From the background a foreground-service start or Spotify's App Remote (it needs a Yoin Activity)
+        // can be refused: the watch then asks to open Yoin on the phone.
+        val started = EntityPlayback.start(container, entity, id, command.title, command.subtitle)
+        return if (started) null else WearError.OPEN_PHONE
+    }
+}
