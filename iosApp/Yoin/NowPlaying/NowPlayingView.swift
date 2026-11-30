@@ -929,8 +929,9 @@ struct NowPlayingView: View, Equatable {
         let pose = stage == .focus ? (budget.focus ?? budget.rest) : budget.rest
         let expanded = stage == .expanded
         // Option B by height alone (Android nowPlayingTabsInTopBar, owner 2026-11-27): only where the budget
-        // folds the resting lyrics to one line do Lyrics / About / Note ride the top bar's end, at rest and
-        // expanded; every taller column keeps the 52 pt button group when expanded.
+        // folds the resting lyrics to one line do Lyrics / About / Note ride the top bar's end, on the expanded
+        // page only (they come and go with the docked cover, owner 2026-11-30); every taller column keeps the
+        // 52 pt button group when expanded.
         let tabsInBar = NPChrome.tabsInTopBar(lyricOneLine: budget.rest.oneLineLyric)
         // The pager's target page (Android targetPage): the tabs and the
         // bar under the page switch half way through a swipe.
@@ -998,7 +999,7 @@ struct NowPlayingView: View, Equatable {
                 .glowAnchor(.lyrics, glow)
                 // The small About window takes its own taps (its Settings /
                 // Retry buttons first, Android SongInfoDisplay in a tap-to-open box).
-                // The one-line row is always the lyrics (its tabs are in the top bar).
+                // The one-line row is always the lyrics (its tabs come with the expanded page, in the top bar).
                 let windowPage: NowPlayingDetailPage = stage == .focus || oneLine ? .lyrics : page
                 if !expanded && !unsyncedLyricsShown(windowPage, stage: stage) && !(windowPage == .about && stage == .compact) {
                     // The small window (and the focused line) open the page.
@@ -1066,7 +1067,9 @@ struct NowPlayingView: View, Equatable {
     // StageTopBar docked): the chevron turns to point back, the cover lands
     // in the 48 pt slot after it and the label steps 10 aside.
     /// `tabs`: the column whose resting lyrics fold to one line carries Lyrics / About / Note at the bar's
-    /// end (option B by height, Android `nowPlayingTabsInTopBar`), at rest and expanded.
+    /// end (option B by height, Android `nowPlayingTabsInTopBar`) while the page is expanded: they ride in and
+    /// out with the docked cover (owner 2026-11-30: at rest, up in the corner, they read odd; the 2026-11-27
+    /// rest-state tabs are gone).
     private func topBar(_ p: PlaybackSnapshot, docked: Bool, tabs: Bool = false) -> some View {
         HStack(spacing: 4) {
             // A glass circle (the transport's secondary glass), so it reads
@@ -1108,9 +1111,13 @@ struct NowPlayingView: View, Equatable {
             .padding(.horizontal, 4)
             .offset(x: docked ? 10 : 0)
             Spacer(minLength: 0)
-            if tabs {
-                topBarTabs(atRest: !docked)
+            // In the tree only while docked: hidden tabs take no taps. They fade in and rise 8 pt with the
+            // docked cover, in the stage change's own transaction (Yoin.stageSettle), and leave the same way
+            // (Android StageTopBar endTabs: alpha = detail progress, 8 dp rise).
+            if tabs && docked {
+                topBarTabs()
                     .layoutPriority(1)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
             }
             // The side panel's corner button: Full Now Playing (Android topBarAction).
             if demo != nil {
@@ -1127,27 +1134,18 @@ struct NowPlayingView: View, Equatable {
         .padding(.leading, 4)
     }
 
-    /// The text tabs at the top bar's end (Android CompactTextTabs in StageTopBar): at rest the one-line row
-    /// under the cover is the lyrics, so Lyrics reads selected and a tap on any tab opens that page; expanded,
-    /// they follow the pager. Each keeps a 44 pt touch target.
-    private func topBarTabs(atRest: Bool) -> some View {
+    /// The text tabs at the top bar's end (Android CompactTextTabs in StageTopBar), on the expanded page: they
+    /// follow the pager. Each keeps a 44 pt touch target.
+    private func topBarTabs() -> some View {
         let position = pagerPosition
-        let shown = atRest ? NowPlayingDetailPage.lyrics.rawValue : shownTab
+        let shown = shownTab
         return HStack(spacing: 0) {
             ForEach(NowPlayingDetailPage.allCases, id: \.self) { page in
                 let i = page.rawValue
                 let on = shown == i
-                let sel = atRest ? (on ? 1 : 0) : NowPlayingPager.selection(of: i, at: position)
+                let sel = NowPlayingPager.selection(of: i, at: position)
                 Button {
-                    if atRest {
-                        guard demo == nil else { return }
-                        withAnimation(Yoin.stageSettle) {
-                            tab = i
-                            stage = .expanded
-                        }
-                    } else {
-                        settlePager(on: i)
-                    }
+                    settlePager(on: i)
                 } label: {
                     Text(page.title)
                         .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : nil)
@@ -2152,7 +2150,7 @@ struct NowPlayingView: View, Equatable {
             case .compact where oneLine:
                 // The one-line row is not a pager page (Android: swipe only
                 // once the lyric page has room): it is the current lyric line,
-                // whatever tab the top bar's tabs were left on.
+                // whatever tab the expanded page was left on.
                 compactPage(p, page: .lyrics, clear: clear, under: under, anchor: anchor,
                             fadeTop: fadeTop, wraps: false, solo: false)
                     .transition(.opacity)
