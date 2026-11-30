@@ -135,7 +135,7 @@ internal fun queueNextFromLabel(
     if (resources == null) {
         return when (context) {
             is ActivityContext.Album ->
-                "Next from: ${context.albumName}" // i18n-allow: QueueSectionsTest asserts this English
+                "Next from: ${context.shownAlbumName}" // i18n-allow: QueueSectionsTest asserts this English
             is ActivityContext.Playlist ->
                 "Next from: ${context.playlistName}" // i18n-allow: QueueSectionsTest asserts this English
             is ActivityContext.Artist ->
@@ -144,7 +144,7 @@ internal fun queueNextFromLabel(
         }
     }
     return when (context) {
-        is ActivityContext.Album -> resources.getString(R.string.cmp_queue_next_from_album, context.albumName)
+        is ActivityContext.Album -> resources.getString(R.string.cmp_queue_next_from_album, context.shownAlbumName)
         is ActivityContext.Playlist -> resources.getString(R.string.cmp_queue_next_from_playlist, context.playlistName)
         is ActivityContext.Artist -> resources.getString(R.string.cmp_queue_next_from_artist, context.artistName)
         else -> resources.getString(R.string.cmp_queue_next_up)
@@ -153,7 +153,7 @@ internal fun queueNextFromLabel(
 
 /** The header's name for what is playing; null without an album, playlist or artist. */
 internal fun queuePlayingFrom(context: ActivityContext): String? = when (context) {
-    is ActivityContext.Album -> context.albumName
+    is ActivityContext.Album -> context.shownAlbumName
     is ActivityContext.Playlist -> context.playlistName
     is ActivityContext.Artist -> context.artistName
     else -> null

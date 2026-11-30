@@ -6,6 +6,7 @@ import 'dart:math' as math;
 
 import '../data/activity/activity.dart';
 import '../data/model/model.dart';
+import '../data/release/release_marks.dart';
 import '../theme/tokens.dart';
 import 'home_feed_density.dart';
 import 'home_grid_pool_store.dart';
@@ -165,7 +166,10 @@ List<HomeActivityEntry> buildActivityEntries(List<ActivityEvent> events, {requir
             stableId: 'activity:${e.timestampMs}:${e.entityType.name}:${id.rawId}:${e.actionType.name}',
             entityType: e.entityType,
             entityKey: '${e.entityType.name}:${id.rawId}',
-            title: e.title,
+            // An Apple Music album's name without " - Single" / " - EP" (owner 2026-11-27; Android albumDisplayName).
+            title: e.entityType == ActivityEntityType.album && provider == MediaId.providerAppleMusic
+                ? ReleaseMarks.nameWithoutKindSuffix(e.title, ReleaseMarks.appleMusicReleaseType(e.title))
+                : e.title,
             subtitle: e.subtitle.isNotEmpty ? e.subtitle : null,
             timestampMs: e.timestampMs,
             cover: activityCover(e, provider),

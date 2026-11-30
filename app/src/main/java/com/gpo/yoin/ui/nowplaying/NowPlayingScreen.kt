@@ -1,4 +1,5 @@
 package com.gpo.yoin.ui.nowplaying
+import com.gpo.yoin.ui.component.shownAlbumName
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gpo.yoin.ui.component.pointerPressPreview
@@ -5364,7 +5365,7 @@ private fun PlayingFromLabel(
     when (activityContext) {
         is ActivityContext.Album -> {
             kindLabel = stringResource(R.string.np_from_album)
-            nameLabel = activityContext.albumName
+            nameLabel = activityContext.shownAlbumName
             clickAction = { onAlbumClick(activityContext.albumId) }
         }
         is ActivityContext.Playlist -> {

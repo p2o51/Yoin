@@ -89,6 +89,11 @@ class OnDeviceAiIntegrationTest {
             artistName: String,
             limit: Int,
         ): List<ArtistSongPlayAggregate> = emptyList()
+        override suspend fun getAlbumPlayCounts(
+            profileId: String,
+            provider: String,
+            albumIds: List<String>,
+        ): List<com.gpo.yoin.data.local.AlbumPlayCount> = emptyList()
         override suspend fun getArtistPlayStats(
             profileId: String,
             provider: String,

@@ -97,7 +97,7 @@ object AlbumDuplicates {
     }
 
     /** Dates down to the precision both give; neither dated matches, one dated does not. */
-    private fun sameDate(a: String?, b: String?): Boolean {
+    internal fun sameDate(a: String?, b: String?): Boolean {
         val x = dateParts(a)
         val y = dateParts(b)
         if (x == null || y == null) return x == null && y == null

@@ -139,7 +139,8 @@ AppleMusicSong? songFrom(AppleMusicJson resource) {
     title: text(attributes, 'name'),
     artist: text(attributes, 'artistName'),
     artistId: _relatedId(resource, 'artists') ?? (catalog == null ? null : _relatedId(catalog, 'artists')),
-    album: text(attributes, 'albumName'),
+    // Without Apple's " - Single" / " - EP" (owner 2026-11-27): the shared rule, the kind read from the suffix.
+    album: _albumNameShown(text(attributes, 'albumName')),
     albumId: _relatedId(resource, 'albums') ?? (catalog == null ? null : _relatedId(catalog, 'albums')),
     coverArt: attributes == null ? null : coverOf(attributes),
     durationSec: switch (_int(attributes?['durationInMillis'])) {
@@ -377,3 +378,8 @@ List<AppleMusicJson>? embeddedTracks(AppleMusicJson album) {
       .every((s) => s['attributes'] is Map && answers(s, 'albums') && answers(s, 'artists'));
   return complete ? entries : null;
 }
+
+/// A song's album name as rows and Now Playing show it: Apple's " - Single" / " - EP" dropped, the kind read from
+/// that suffix by the shared rule (Android albumDisplayName, iOS AppleMusicMapping.albumOf).
+String? _albumNameShown(String? name) =>
+    name == null ? null : ReleaseMarks.nameWithoutKindSuffix(name, ReleaseMarks.appleMusicReleaseType(name));

@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.ui.component.shownAlbum
 import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.handPointer
@@ -2051,7 +2052,7 @@ private fun SongsTabContent(
                     SongListItem(
                         title = song.title.orEmpty(),
                         artist = song.artist.orEmpty(),
-                        album = song.album.orEmpty(),
+                        album = song.shownAlbum,
                         durationSeconds = song.durationSec,
                         coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
                         // Known limit (Subsonic, read a page at a time): the queue is the rows read
@@ -2457,7 +2458,7 @@ private fun FavoritesTabContent(
                 SongListItem(
                     title = song.title.orEmpty(),
                     artist = song.artist.orEmpty(),
-                    album = song.album.orEmpty(),
+                    album = song.shownAlbum,
                     durationSeconds = song.durationSec,
                     coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
                     onClick = {
@@ -2996,7 +2997,7 @@ private fun SearchSongRow(
         SongListItem(
             title = song.title.orEmpty(),
             artist = song.artist.orEmpty(),
-            album = song.album.orEmpty(),
+            album = song.shownAlbum,
             durationSeconds = song.durationSec,
             coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
             onClick = onClick,
