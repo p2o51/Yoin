@@ -35,6 +35,9 @@ class SpotifyLibrarySyncCoordinator(
     private val rateLimitGate: SpotifyRateLimitGate,
     private val scope: CoroutineScope,
     private val clock: () -> Long = System::currentTimeMillis,
+    // Every saved album as this sync read it (回响 / Echoes keeps their full release dates); after the mirror's
+    // write, never failing the sync.
+    private val onAlbumsRead: suspend (profileId: String, albums: List<Album>) -> Unit = { _, _ -> },
 ) {
     private val mutex = Mutex()
     private val inFlight = mutableMapOf<String, Deferred<Result<Unit>>>()
@@ -384,6 +387,13 @@ class SpotifyLibrarySyncCoordinator(
             listedArtists[artistId]?.isStarred == true
         }
         rateLimitGate.clear(profileId)
+        try {
+            onAlbumsRead(profileId, albums)
+        } catch (cancellation: kotlinx.coroutines.CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            // The dates are a nicety beside the mirror: the next sync writes them again.
+        }
     }
 
     private suspend fun handleSyncFailure(profileId: String, error: Throwable): Result<Unit> {

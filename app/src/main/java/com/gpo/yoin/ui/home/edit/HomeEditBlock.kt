@@ -105,7 +105,6 @@ import com.gpo.yoin.ui.home.homeCellMorphBlock
 import com.gpo.yoin.ui.home.homeCellMorphContent
 import com.gpo.yoin.ui.home.homeGridBox
 import com.gpo.yoin.ui.home.HomeSectionTitle
-import com.gpo.yoin.ui.home.RediscoverPlaceholderText
 import com.gpo.yoin.ui.home.placeholderRes
 import com.gpo.yoin.ui.home.titleRes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
@@ -591,7 +590,8 @@ internal fun homeEditPlaceholderText(section: HomeSection, resources: Resources?
             HomeSection.Activities -> "No recent activity" // i18n-allow: HomeEditBlockTest asserts this English
             HomeSection.JumpBackIn -> "Nothing to jump back into" // i18n-allow: HomeEditBlockTest asserts this English
             HomeSection.RecentlyAdded -> "Nothing added this month" // i18n-allow: HomeEditBlockTest asserts this English
-            HomeSection.Rediscover -> RediscoverPlaceholderText // i18n-allow: HomeEditBlockTest asserts this English
+            // 回响 / Echoes holds this slot (HomeEchoes.kt).
+            HomeSection.Rediscover -> "Shows on days with something from years past, or albums to come back to" // i18n-allow: matches the English resource
             HomeSection.RecentlyPlayed -> "Nothing played lately" // i18n-allow: HomeEditBlockTest asserts this English
             HomeSection.YourPlaylists -> "No playlists in your library" // i18n-allow: HomeEditBlockTest asserts this English
             HomeSection.OtherProfiles -> "Nothing played on your other accounts lately" // i18n-allow: HomeEditBlockTest asserts this English

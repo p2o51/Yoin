@@ -3,15 +3,12 @@ package com.gpo.yoin.ui.home
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.memories.MemoryScoreKind
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.ZoneOffset
 import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** Rediscover's card copy: the away text, the eyebrow and the footnote. */
+/** Rediscover's copy (回响's fallback row since 2026-11-30): the away text, the eyebrow, the reason. */
 class RediscoverCopyTest {
 
     private val now = 1_800_000_000_000L
@@ -67,17 +64,14 @@ class RediscoverCopyTest {
 
         val reviewed = unscored.copy(hasReview = true, noteCount = 3, ratedTrackCount = 2)
         assertEquals("Reviewed", rediscoverReason(reviewed))
-        assertNull(rediscoverNoteCount(reviewed))
         assertEquals("7 months away", rediscoverEyebrow(reviewed, now))
 
         val notes = unscored.copy(noteCount = 3)
         assertEquals("3 notes", rediscoverReason(notes))
-        assertEquals(3, rediscoverNoteCount(notes))
         assertEquals("7 months away", rediscoverEyebrow(notes, now))
 
         val oneNote = unscored.copy(noteCount = 1)
         assertEquals("1 note", rediscoverReason(oneNote))
-        assertEquals(1, rediscoverNoteCount(oneNote))
         assertEquals("7 months away", rediscoverEyebrow(oneNote, now))
 
         assertEquals("2 tracks rated", rediscoverReason(unscored.copy(ratedTrackCount = 2)))
@@ -95,56 +89,11 @@ class RediscoverCopyTest {
     }
 
     @Test
-    fun should_pluralizePlays_when_formattingFootnote() {
-        val firstPlayed = LocalDate.of(2025, 11, 20).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
-
-        val many = rediscoverFootnote(firstPlayed, 23, ZoneOffset.UTC)
-        assertEquals("2025.11", many?.month)
-        assertEquals(23, many?.playCount)
-        assertEquals("plays", rediscoverPlayUnit(23))
-        val one = rediscoverFootnote(firstPlayed, 1, ZoneOffset.UTC)
-        assertEquals("2025.11", one?.month)
-        assertEquals(1, one?.playCount)
-        assertEquals("play", rediscoverPlayUnit(1))
-    }
-
-    @Test
-    fun should_useLocalMonth_when_firstPlayCrossesMidnight() {
-        // 2025-11-30 23:30 UTC is already December in Tokyo.
-        val firstPlayed = LocalDate.of(2025, 11, 30).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() +
-            (23 * 60 + 30) * 60 * 1000L
-
-        val footnote = rediscoverFootnote(firstPlayed, 4, ZoneId.of("Asia/Tokyo"))
-        assertEquals("2025.12", footnote?.month)
-        assertEquals(4, footnote?.playCount)
-    }
-
-    @Test
-    fun should_dropMissingHalves_when_historyIsPartial() {
-        val playsOnly = rediscoverFootnote(null, 5)
-        assertNull(playsOnly?.month)
-        assertEquals(5, playsOnly?.playCount)
-        assertEquals("plays", rediscoverPlayUnit(5))
-        assertNull(rediscoverFootnote(null, 0))
-    }
-
-    @Test
     fun should_leaveTheMemoryToTheSnippet_when_itemIsASong() {
         val noted = song(score = null).copy(noteCount = 3, noteSnippet = "kept")
 
         assertNull(rediscoverReason(noted))
         assertEquals("7 months away", rediscoverEyebrow(noted, now))
-    }
-
-    @Test
-    fun should_joinArtistAndAlbum_when_formattingSongSubtitle() {
-        assertEquals(RediscoverSongSubtitle("Ena", "Long Way Round"), rediscoverSongSubtitle(song(score = 8f)))
-        assertEquals(RediscoverSongSubtitle("Ena", null), rediscoverSongSubtitle(song(score = 8f).copy(albumName = "")))
-        assertEquals(
-            RediscoverSongSubtitle(null, "Long Way Round"),
-            rediscoverSongSubtitle(song(score = 8f).copy(artistName = null)),
-        )
-        assertNull(rediscoverSongSubtitle(song(score = 8f).copy(artistName = " ", albumName = "")))
     }
 
     @Test
@@ -156,14 +105,6 @@ class RediscoverCopyTest {
         assertEquals("Emotion", album.title)
         assertEquals("rediscover-song:subsonic:s1", song.shelfKey)
         assertEquals("rediscover:subsonic:a1", album.shelfKey)
-    }
-
-    @Test
-    fun should_mentionSongs_when_rediscoverPlaceholderShows() {
-        assertEquals(
-            "Nothing to rediscover yet",
-            RediscoverPlaceholderText,
-        )
     }
 
     private fun song(score: Float?) = HomeRediscoverItem(

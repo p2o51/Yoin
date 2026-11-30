@@ -305,7 +305,9 @@ private fun SectionGlyph(section: HomeSection, color: Color, modifier: Modifier 
                 box(3f, 24f, 14f, 2.5f, 0.35f, 1.2f)
             }
             HomeSection.Rediscover -> {
-                box(5f, 10f, 15f, 15f, 0.45f, 3f); box(14f, 12f, 15f, 15f, 1f, 3f)
+                // 回响 (this slot since 2026-11-30): the day's big card, the row under it.
+                box(4f, 6f, 26f, 13f, 0.9f, 3f)
+                for (c in 0..2) box(4f + c * 9.5f, 22f, 7f, 7f, 0.55f - c * 0.12f, 2f)
             }
             HomeSection.RecentlyPlayed -> {
                 for (c in 0..2) dot(8.5f + c * 9.5f, 17f, 4.3f, 0.9f - c * 0.25f)

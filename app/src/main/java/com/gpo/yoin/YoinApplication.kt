@@ -82,6 +82,7 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
         if (containerOverrideForTests == null) {
             container.clearNeoDbPendingAfterRestore()
             WidgetRefresher.start(this, container)
+            com.gpo.yoin.data.echoes.EchoesWork.start(this)
             WearBridge.start(this, container)
             PlaylistBackupFollower.start(container)
             container.startBackgroundServices()
