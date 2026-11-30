@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.ui.component.albumDisplayName
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.heightIn
 import android.text.format.DateFormat
@@ -950,6 +952,21 @@ private fun formatHomeMemoryDate(epochMillis: Long): String {
     return DateFormat.format(pattern, calendar).toString()
 }
 
+/**
+ * The card's title, an album's without Apple Music's " - Single" / " - EP": cards are built that way, and a
+ * Home snapshot written before they were still holds the service's name.
+ */
+private val HomeWidgetCard.shownTitle: String
+    get() {
+        if (entityType != MemoryEntityType.ALBUM) return title
+        val provider = when (val t = target) {
+            is HomeWidgetTarget.AlbumDetail -> MediaId.parseOrNull(t.albumId)?.provider
+            is HomeWidgetTarget.MemoryFocus -> t.albumId?.provider
+            else -> null
+        }
+        return albumDisplayName(title, provider)
+    }
+
 /** A cover's title + subtitle, flush — one text cluster (see [WidgetCoverBlock]). */
 @Composable
 private fun WidgetCoverCaption(card: HomeWidgetCard) {
@@ -962,7 +979,7 @@ private fun WidgetCoverCaption(card: HomeWidgetCard) {
         )
         // The version tag and the "E" sit on the cover's backdrop band (CoverBandBadges); the title is clean.
         AlbumVersionTitle(
-            name = albumNameWithoutVersion(card.title, card.version),
+            name = albumNameWithoutVersion(card.shownTitle, card.version),
             version = null,
             titleStyle = titleStyle,
             modifier = Modifier.seamFade(),

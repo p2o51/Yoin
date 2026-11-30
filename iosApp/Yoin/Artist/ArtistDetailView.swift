@@ -25,7 +25,8 @@ struct ArtistDetailView: View {
     private var isMock: Bool { page.id.provider == "mock" }
     private var artist: String { page.name }
     private var following: Bool { model.store.isStarred(artist: page) }
-    private var releases: [Album] { page.releases }
+    /// The discography: one row per explicit / clean pair ([AppModel.discography]).
+    private var releases: [Album] { model.discography(page) }
     private var hero: Album {
         releases.first ?? (isMock ? MockLibrary.allAlbums[0]
             : Album(id: page.id, title: "", artist: page.name, year: 0, palette: page.palette, tracks: []))
@@ -254,7 +255,8 @@ struct ArtistDetailView: View {
         }
         let store = model.store
         guard store.isReal, store.provider == page.id.provider else { return (0, []) }
-        let releaseIds = Set(releases.map(\.id.rawId))
+        // Every release the service listed, both editions of a twin included.
+        let releaseIds = Set(page.releases.map(\.id.rawId))
         let plays = store.history.plays(scope: store.historyScope, provider: store.provider).filter { p in
             p.albumId.map(releaseIds.contains) == true || (!artist.isEmpty && p.artist == artist)
         }

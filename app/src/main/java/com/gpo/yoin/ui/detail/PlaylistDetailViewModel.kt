@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.shownAlbum
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -376,7 +377,7 @@ class PlaylistDetailViewModel(
                 id = song.id.toString(),
                 title = song.title.orEmpty(),
                 artist = song.artist.orEmpty(),
-                album = song.album.orEmpty(),
+                album = song.shownAlbum,
                 duration = song.durationSec,
                 coverArtUrl = (song.coverArt
                     ?: song.albumId?.let { albumId -> CoverRef.SourceRelative(albumId.rawId) })?.let {

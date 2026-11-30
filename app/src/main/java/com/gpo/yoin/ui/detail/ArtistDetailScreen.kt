@@ -59,11 +59,13 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.AlbumVersionTitle
+import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.ui.component.BarExtraAction
 import com.gpo.yoin.ui.component.DetailErrorState
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
@@ -1137,9 +1139,12 @@ private fun ArtistReleaseRow(
                 )
             }
         }
+        // The kind is on the meta line (ReleaseMetaLine): the name without Apple Music's
+        // " - EP" / " - Single", as Library and the album page show it.
+        val name = nameWithoutKindSuffix(albumNameWithoutVersion(album.name, album.version), album.releaseType)
         ExpressiveMediaArtwork(
             model = album.coverArtUrl,
-            contentDescription = album.name,
+            contentDescription = name,
             modifier = Modifier
                 .size(56.dp)
                 .seamDissolve(),
@@ -1157,7 +1162,7 @@ private fun ArtistReleaseRow(
             verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
             AlbumVersionTitle(
-                name = album.name,
+                name = name,
                 version = album.version,
                 titleStyle = MaterialTheme.typography.titleMedium,
                 explicit = album.isExplicit,

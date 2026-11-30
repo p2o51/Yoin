@@ -152,6 +152,24 @@ class RediscoverSignalDaoTest {
     }
 
     @Test
+    fun should_nameTheRatedAlbumsAmongTheGivenIds_when_theArtistPageWeighsTwins() = runTest {
+        val links = database.trackAlbumLinkDao()
+        plays.insert(play("e1", albumId = "explicit", playedAt = 10L))
+        plays.insert(play("c1", albumId = "clean", playedAt = 20L))
+        links.upsert(link("c2", "clean"))
+        links.upsert(link("o1", "other"))
+        ratings.upsert(rating("c2", 0f, updatedAt = 100L))
+        ratings.upsert(rating("o1", 9f, updatedAt = 100L))
+        // A cleared rating, and another profile's: neither counts.
+        ratings.upsert(rating("e1", null, updatedAt = 100L))
+        ratings.upsert(rating("c1", 9f, updatedAt = 100L, profileId = "profile-b"))
+
+        val rated = ratings.getRatedAlbumIds(MediaId.PROVIDER_SUBSONIC, "profile-a", listOf("explicit", "clean"))
+
+        assertEquals(listOf("clean"), rated)
+    }
+
+    @Test
     fun should_listNotedTracksWithoutAlbum_when_enricherAsksForWork() = runTest {
         val links = database.trackAlbumLinkDao()
         plays.insert(play("played", albumId = "album-1", playedAt = 10L))
