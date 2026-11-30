@@ -428,21 +428,15 @@ class _ArtistWideHero extends StatelessWidget {
     final nameStyle = desktop ? theme.textTheme.displayMedium : theme.textTheme.headlineLarge;
     final count = content.releases.length;
     final span = content.activeSpan;
+    final geometry = ArtistWideHeroGeometry.of(desktop: desktop);
     final row = Padding(
       // The ring stays inside the page (a column's edge would clip it otherwise).
-      padding: EdgeInsets.symmetric(
-        horizontal: desktop ? DetailLayoutTokens.artistWideHeroInset : DetailLayoutTokens.artistMediumHeroInset,
-        vertical: DetailLayoutTokens.artistWideHeroGap,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: geometry.inset, vertical: geometry.vertical),
       child: Row(
         children: [
-          _SideRingPortrait(
-            portrait: desktop ? DetailLayoutTokens.artistWidePortrait : DetailLayoutTokens.artistMediumPortrait,
-            reach: desktop ? DetailLayoutTokens.artistWideRingReach : DetailLayoutTokens.artistMediumRingReach,
-            url: heroUrl,
-            scroll: scroll,
-          ),
-          const SizedBox(width: DetailLayoutTokens.artistWideHeroGap),
+          _SideRingPortrait(portrait: geometry.portrait, reach: geometry.reach, url: heroUrl, scroll: scroll),
+          // From the portrait, so it clears the ring too (Android artistWideHeroGeometry).
+          SizedBox(width: geometry.textGap),
           Expanded(
             child: SeamFade(
               fontSize: nameStyle?.fontSize ?? 36,
@@ -478,6 +472,38 @@ class _ArtistWideHero extends StatelessWidget {
       ),
     );
   }
+}
+
+/// The Medium / Wide hero's measures (Android `artistWideHeroGeometry`): the portrait (220 Wide, 180 Medium), the
+/// ring's reach, and the room the ring needs. The ring runs [ringOverhang] past the portrait's edge on every side
+/// (it turns with the scroll); the name column starts [textGap] after the portrait, at least the board's 56 and
+/// always [DetailLayoutTokens.artistRingTextClearance] past the ring, and [inset] / [vertical] keep the ring
+/// inside the pane and below the header (the boards' 64 / 24 and 56 where those already do).
+@immutable
+final class ArtistWideHeroGeometry {
+  const ArtistWideHeroGeometry._(this.portrait, this.reach, this.inset, this.vertical, this.textGap);
+
+  factory ArtistWideHeroGeometry.of({required bool desktop}) {
+    final portrait = desktop ? DetailLayoutTokens.artistWidePortrait : DetailLayoutTokens.artistMediumPortrait;
+    final reach = desktop ? DetailLayoutTokens.artistWideRingReach : DetailLayoutTokens.artistMediumRingReach;
+    final overhang = portrait * (reach - 0.5);
+    final board = desktop ? DetailLayoutTokens.artistWideHeroInset : DetailLayoutTokens.artistMediumHeroInset;
+    return ArtistWideHeroGeometry._(
+      portrait,
+      reach,
+      math.max(board, overhang),
+      math.max(DetailLayoutTokens.artistWideHeroGap, overhang),
+      math.max(DetailLayoutTokens.artistWideHeroGap, overhang + DetailLayoutTokens.artistRingTextClearance),
+    );
+  }
+
+  final double portrait;
+  final double reach;
+  final double inset;
+  final double vertical;
+  final double textGap;
+
+  double get ringOverhang => portrait * (reach - 0.5);
 }
 
 /// A ringed portrait beside the page's text (landscape, Medium, Wide): the

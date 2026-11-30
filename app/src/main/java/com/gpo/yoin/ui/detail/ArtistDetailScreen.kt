@@ -770,19 +770,23 @@ private fun ArtistWideHero(
     desktop: Boolean = false,
     follow: (@Composable () -> Unit)? = null,
 ) {
-    val portraitSize = if (desktop) 220.dp else 180.dp
+    val geometry = artistWideHeroGeometry(desktop)
+    val portraitSize = geometry.portrait
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(
                 // The boards' portrait insets (ArtistFold 24, ArtistDesktop
-                // 64): with the matching ring reach below they keep the ring
-                // inside the pane — a split pane's edge clips it otherwise.
-                horizontal = if (desktop) 64.dp else 24.dp,
-                vertical = ArtistWideHeroGap,
+                // 64), widened where the ring runs further past the portrait
+                // so it stays inside the pane: a split pane's edge clips it.
+                horizontal = geometry.inset,
+                vertical = geometry.vertical,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(ArtistWideHeroGap),
+        // Measured from the portrait, so it has to clear the ring as well: at
+        // Wide the ring runs ~62dp past a 220dp portrait, more than the old
+        // fixed 56dp, and its right edge ran into the name (owner 2026-11-30).
+        horizontalArrangement = Arrangement.spacedBy(geometry.textGap),
     ) {
         Box(modifier = Modifier.size(portraitSize)) {
             // Centred on the portrait's own box (sized for itself, past the
@@ -793,7 +797,7 @@ private fun ArtistWideHero(
                 portraitSize = portraitSize,
                 rotationDegrees = ring.turn,
                 leaving = ring.leaving,
-                reach = if (desktop) ArtistRingWideReach else ArtistRingMediumReach,
+                reach = geometry.reach,
             )
             ArtistPortrait(heroUrl = heroUrl, artistName = content.artistName, modifier = Modifier.fillMaxSize())
         }
@@ -830,13 +834,48 @@ private const val ArtistRingDegreesPerPx = 0.06f
 // The ring has broken up into dots by the time the page has scrolled this far.
 private val ArtistRingDissolveDistance = 220.dp
 
+/**
+ * The >= Medium hero's measures: the [portrait] (220 Wide, 180 Medium), the
+ * ring's [reach] round it, and the room the ring needs. The ring runs
+ * [ringOverhang] past the portrait's edge (it is drawn past its box and turns
+ * with the scroll, so on every side); the name column starts [textGap] after
+ * the portrait, at least [ArtistWideHeroGap] and always [ArtistRingTextClearance]
+ * past the ring, and the row's [inset] / [vertical] padding keep the ring
+ * inside the pane and below the header (the boards' 64 / 24 inset and 56 gap
+ * where those already do).
+ */
+internal data class ArtistWideHeroGeometry(
+    val portrait: Dp,
+    val reach: Float,
+    val inset: Dp,
+    val vertical: Dp,
+    val textGap: Dp,
+) {
+    val ringOverhang: Dp get() = portrait * (reach - 0.5f)
+}
+
+internal fun artistWideHeroGeometry(desktop: Boolean): ArtistWideHeroGeometry {
+    val portrait = if (desktop) 220.dp else 180.dp
+    val reach = if (desktop) ArtistRingWideReach else ArtistRingMediumReach
+    val overhang = portrait * (reach - 0.5f)
+    return ArtistWideHeroGeometry(
+        portrait = portrait,
+        reach = reach,
+        inset = maxOf(if (desktop) 64.dp else 24.dp, overhang),
+        vertical = maxOf(ArtistWideHeroGap, overhang),
+        textGap = maxOf(ArtistWideHeroGap, overhang + ArtistRingTextClearance),
+    )
+}
+
 // >= Medium: the ring sits round a side portrait with the name column to its
-// right; at 0.78 × portrait the row's gap and vertical room keep it clear of
-// that text (Wide: 62dp past a 220dp portrait set 64dp in), and Medium's ring
-// (22dp past a 180dp portrait set 24dp in) stays inside the pane.
+// right. Wide's ring runs 62dp past a 220dp portrait, Medium's 22dp past a
+// 180dp one; [artistWideHeroGeometry] spaces the row around that.
 private const val ArtistRingWideReach = 0.78f
 private const val ArtistRingMediumReach = 0.62f
 private val ArtistWideHeroGap = 56.dp
+
+// Air between the ring's outer edge and the name / meta column.
+private val ArtistRingTextClearance = 24.dp
 
 @Composable
 private fun ArtistWideKind(albumCount: Int, span: String?) {

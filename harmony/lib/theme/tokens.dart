@@ -765,6 +765,10 @@ abstract final class DetailLayoutTokens {
   static const double artistMediumHeroInset = 24;
   static const double artistWideHeroInset = 64;
   static const double artistWideHeroGap = 56;
+
+  /// Air between the Medium / Wide hero's ring and the name column (owner 2026-11-30: at Wide the ring, 61.6
+  /// past a 220 portrait, ran into the name 56 away). See [ArtistWideHeroGeometry].
+  static const double artistRingTextClearance = 24;
   static const double artistIdentityGap = 6;
   static const double artistFollowLabelGap = 4;
 
