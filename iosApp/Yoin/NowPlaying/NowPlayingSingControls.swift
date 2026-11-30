@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import YoinShared
 
 /// Shared 24×24 Luminous geometry & cadence constants for the two approved Sing UI animations
 /// (`A + 1`, locked 2026-11-24 — 1:1 parity with Android `SingMotionGeometry`):
@@ -359,6 +360,8 @@ struct SingLyricsCapsuleKey: View {
     var failureTick: Int = 0
     var scheme: CoverScheme
     var keySize: CGFloat = 52
+    /// The most the open capsule may take on a tight row (shared `lyricsKeyFit`'s `capsuleMax`); nil: its own width.
+    var maxExpandedWidth: CGFloat? = nil
     var haptics: Bool = true
     var onToggle: () -> Void
     var onLevelChange: (Float) -> Void
@@ -377,8 +380,16 @@ struct SingLyricsCapsuleKey: View {
     private var isActive: Bool { phase == .active }
     private var isPreparing: Bool { phase == .preparing }
     private var capsuleExpanded: Bool { isActive && !holdExpand }
-    /// Exact flush width in Yoin's 364pt lyrics row (`4*52 + 4*8 + 124 = 364`), scaled for enlarged 44pt key.
-    private var expandedWidth: CGFloat { keySize >= 50 ? 124 : 108 }
+    /// The open capsule's natural width (shared `NowPlayingChrome.singCapsuleWidth`: 124 beside 52 keys, 108
+    /// beside smaller ones), narrowed to `maxExpandedWidth` on a tight row but never under a key.
+    private var expandedWidth: CGFloat {
+        let natural = Self.naturalExpandedWidth(keySize: keySize)
+        return maxExpandedWidth.map { max(keySize, min(natural, $0)) } ?? natural
+    }
+
+    static func naturalExpandedWidth(keySize: CGFloat) -> CGFloat {
+        CGFloat(NowPlayingChrome.shared.singCapsuleWidth(iconSize: Float(keySize)))
+    }
     private var cornerRadius: CGFloat { capsuleExpanded ? keySize / 2 : keySize * 0.31 }
 
     var body: some View {
@@ -576,14 +587,88 @@ struct SingLyricsCapsuleKey: View {
     }
 }
 
-/// Compact Now Playing vertical vocal slider — morphs in-place from `RatingBar` (`48pt` wide Capsule).
-/// Zero percentage text; bottom `yoin.mic` icon with fill-clipped dual-tone contrast + default detent notch (~1/3).
-/// Dragging down to 0% stops cleanly at pure instrumental; dragging up past 100% in a single gesture
-/// overpulls elastically and exits Sing back to original vocals.
+/// The rating bar and its Sing form in the rating column: one bar in two forms (Android `SingAwareRatingBarSlot`,
+/// PR #395). The Sing form is mounted while it shows and while it morphs: turning Sing on mounts it at the rating's
+/// fill ([sing]'s `arrived` false), then lets it arrive on the spatial spring, so the same capsule fill glides from
+/// the score to the vocal level while the number gives its slot to the microphone; turning Sing off runs it back and
+/// unmounts it. Only three state writes per morph; the springs run in the fill's Shape and the opacities.
+struct SingRatingMorph<Rating: View, Sing: View>: View {
+    var showSing: Bool
+    @ViewBuilder var rating: () -> Rating
+    @ViewBuilder var sing: (_ arrived: Bool) -> Sing
+
+    @State private var mounted = false
+    @State private var arrived = false
+    @State private var token = 0
+
+    var body: some View {
+        ZStack {
+            rating()
+                // Gone by about two thirds of the glide, so the fill reads as one fill sliding, not two crossfading.
+                .modifier(SingRatingFade(progress: arrived ? 1 : 0))
+                .allowsHitTesting(!showSing)
+            if mounted {
+                sing(arrived)
+                    .allowsHitTesting(showSing)
+                    .transition(.identity)
+            }
+        }
+        .onAppear {
+            guard showSing else { return }
+            mounted = true
+            arrived = true
+        }
+        .onChange(of: showSing) { _, on in
+            token &+= 1
+            let mine = token
+            if on {
+                mounted = true
+                // One frame at the rating's fill, then the glide.
+                DispatchQueue.main.async {
+                    guard token == mine else { return }
+                    withAnimation(Yoin.spatial) { arrived = true }
+                }
+            } else {
+                withAnimation(Yoin.spatial, completionCriteria: .logicallyComplete) {
+                    arrived = false
+                } completion: {
+                    guard token == mine else { return }
+                    mounted = false
+                }
+            }
+        }
+    }
+}
+
+/// The rating form's fade as the Sing form arrives (Android: alpha 1 − 1.4 × morph).
+private struct SingRatingFade: ViewModifier, @preconcurrency Animatable {
+    var progress: CGFloat
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.opacity(Double(min(max(1 - progress * 1.6, 0), 1)))
+    }
+}
+
+/// The rating bar's Sing form (Android `SingVocalSlider`, PR #395: 「这两个东西应该是长得一模一样的」): drawn with
+/// the rating bar's own parts (ColumnBar.swift) — the same 48 pt track in the same slot, the same capsule fill from
+/// the bottom, and the microphone where the rating prints its number, split two-tone along the fill's edge the same
+/// way. Only Sing's own default-level detent notch is added. No percentage text.
+///
+/// [arrived] false draws it as the rating bar it comes from ([fromRating]'s fill, no microphone, no notch);
+/// `SingRatingMorph` flips it so the fill glides to the vocal level. Dragging down to 0 stops at pure instrumental;
+/// dragging up past 100 % in one gesture overpulls elastically and exits Sing back to the original vocals.
 struct SingVocalVerticalSlider: View {
     var level: Float
     var scheme: CoverScheme
     var haptics: Bool = true
+    var arrived: Bool = true
+    /// The score the rating bar showed (nil: not rated), where the fill starts and returns to.
+    var fromRating: Double? = nil
     var onLevelChange: (Float) -> Void
     var onExit: () -> Void = {}
 
@@ -592,54 +677,54 @@ struct SingVocalVerticalSlider: View {
     @State private var dragging = false
     @State private var wasInDetent = false
 
+    /// The detent notch keeps clear of the bar's rounded end on a short bar (Android SingDetentMinInset).
+    static let detentMinInset: CGFloat = 16
+
     var body: some View {
-        let clamped = CGFloat(max(0, min(1, level)))
+        let clamped = Double(max(0, min(1, level)))
         let detentFraction = CGFloat(SingGainCurve.defaultSlider)
         let inset: CGFloat = dragging && !GlassLab.solidSurfaces ? 4 : 0
         let fillOpacity = dragging ? 1.0 : GlassLab.shared.extra("ratingFill")
 
         GeometryReader { geo in
-            let w = geo.size.width
             let h = max(1, geo.size.height)
-            let innerW = max(0, w - inset * 2)
-            let innerH = max(0, h - inset * 2)
-            let fillHeight = max(0, min(innerH, innerH * clamped))
+            let vocal = ColumnBar.fillHeight(fraction: clamped, length: h, inset: inset, cap: nil)
+            // The rating bar's own fill (its 48 pt cap when rated, none when not).
+            let rated = fromRating.map {
+                ColumnBar.fillHeight(fraction: $0 / 10, length: h, inset: inset, cap: Tokens.np.RATING_BAR_WIDTH.cg)
+            } ?? 0
+            let fillHeight = arrived ? vocal : rated
 
-            ZStack(alignment: .bottom) {
-                // Match RatingBar 1:1 across Liquid Glass, World (liftInFlow), and Solid Surfaces.
-                if GlassLab.shared.extra("liftInFlow") > 0.5 {
-                    RatingLift(lifted: dragging, scheme: scheme)
-                } else {
-                    Capsule(style: .continuous)
-                        .fill(.clear)
-                        .npGlass("ratingTrack", scheme: scheme, auto: scheme.surfaceVariant, held: dragging, in: Capsule(style: .continuous))
+            ZStack(alignment: .top) {
+                ColumnBarTrack(scheme: scheme, held: dragging)
+
+                ColumnBarFillShape(height: fillHeight, inset: inset)
+                    .fill(scheme.primary.opacity(fillOpacity))
+                    .animation(dragging ? nil : Yoin.spatial, value: clamped)
+
+                // Sing's own mark: the default-level detent, a short line across the track.
+                Capsule()
+                    .fill(clamped >= Double(detentFraction) ? scheme.onPrimary.opacity(0.48) : scheme.onSurfaceVariant.opacity(0.34))
+                    .frame(width: 12, height: 2)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .offset(y: -max(Self.detentMinInset, (h - inset * 2) * detentFraction) - inset + 1)
+                    .opacity(arrived ? 1 : 0)
+                    .allowsHitTesting(false)
+
+                // The microphone where the rating prints its number, two-tone along the fill's edge.
+                ColumnBarLabel(fillHeight: fillHeight, inset: inset, trackInk: scheme.onSurfaceVariant,
+                               fillInk: scheme.onPrimary) { ink in
+                    YoinIcon("mic", size: 20)
+                        .foregroundStyle(ink)
+                        // The number's line box: the glyph's centre is the number's.
+                        .frame(width: ColumnBar.labelLine + 8, height: ColumnBar.labelLine)
                 }
-
-                // Flat-edged fill clipped cleanly inside the Capsule — disappears cleanly at 0% with zero bowl distortion.
-                ZStack(alignment: .bottom) {
-                    Rectangle()
-                        .fill(scheme.primary.opacity(fillOpacity))
-                        .frame(width: innerW, height: fillHeight)
-                        .animation(dragging ? nil : Yoin.spatial, value: clamped)
-
-                    // Subtle default detent notch (~34%)
-                    Capsule(style: .continuous)
-                        .fill(clamped >= detentFraction ? scheme.onPrimary.opacity(0.48) : scheme.onSurfaceVariant.opacity(0.34))
-                        .frame(width: 12, height: 2)
-                        .offset(y: -max(36, innerH * detentFraction))
-
-                    // Bottom mic glyph (dual-tone clipped along the flat live fill edge)
-                    bottomMic(color: scheme.onSurfaceVariant)
-                    bottomMic(color: scheme.onPrimary)
-                        .mask(alignment: .bottom) {
-                            Rectangle().frame(width: innerW, height: fillHeight)
-                        }
-                }
-                .frame(width: innerW, height: innerH, alignment: .bottom)
-                .clipShape(Capsule(style: .continuous))
-                .padding(inset)
+                .opacity(arrived ? 1 : 0)
+                .scaleEffect(arrived ? 1 : 0.72, anchor: .top)
+                .offset(y: arrived ? 0 : -12)
+                .allowsHitTesting(false)
             }
-            .contentShape(Capsule(style: .continuous))
+            .contentShape(Capsule())
             .offset(y: -overpull * 6)
             .scaleEffect(dragging ? RatingLift.scale : 1)
             .animation(Yoin.spatial, value: dragging)
@@ -686,13 +771,6 @@ struct SingVocalVerticalSlider: View {
             @unknown default: break
             }
         }
-    }
-
-    private func bottomMic(color: Color) -> some View {
-        YoinIcon("mic", size: 20)
-            .foregroundStyle(color)
-            .padding(.bottom, 12)
-            .allowsHitTesting(false)
     }
 }
 

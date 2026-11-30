@@ -755,6 +755,32 @@ final class NowPlayingData {
         let k = Self.key(t)
         guard let value = draftRating.removeValue(forKey: k) else { return }
         ratings.set(value, provider: t.provider, songId: t.id)
+        sendRating(t, client: client)
+    }
+
+    /// Back to not rated (the rating bar dropped on its clear button, or VoiceOver's "Clear rating"; Android
+    /// `clearRating`, PR #395): any held value is dropped, the row stays as "not rated" so cloud sync sends a clear
+    /// (the bare `rating: 0`, never a 0.0 or a delete), and Subsonic gets 0 stars. Returns the score it had, for
+    /// Undo; nil when there was none (nothing changes).
+    @discardableResult
+    func clearRating(_ t: PlayableTrack, client: SubsonicClient?) -> Double? {
+        draftRating[Self.key(t)] = nil
+        guard let was = ratings.rating(provider: t.provider, songId: t.id) else { return nil }
+        ratings.clear(provider: t.provider, songId: t.id)
+        sendRating(t, client: client)
+        return was
+    }
+
+    /// Undo of a clear: the score it had, stored and sent again.
+    func restoreRating(_ value: Double, _ t: PlayableTrack, client: SubsonicClient?) {
+        draftRating[Self.key(t)] = nil
+        ratings.set(value, provider: t.provider, songId: t.id)
+        sendRating(t, client: client)
+    }
+
+    /// The song's stored score (or its clear) to its Subsonic server through the outbox.
+    private func sendRating(_ t: PlayableTrack, client: SubsonicClient?) {
+        let k = Self.key(t)
         guard t.provider == MediaRef.companion.PROVIDER_SUBSONIC, let scope = AccountScope.shared.subsonic else { return }
         let entry = RatingOutbox.Entry(scope: scope, songId: t.id)
         outbox.mark(entry)

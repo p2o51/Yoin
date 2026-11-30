@@ -50,6 +50,10 @@ interface MemoryLedgerDao {
     @Query("SELECT * FROM album_memory_titles")
     suspend fun titles(): List<AlbumMemoryTitle>
 
+    /** Every account's live album links: a linked release counts as one album ([com.gpo.yoin.data.memory.memoryLedgerStats]). */
+    @Query("SELECT * FROM album_links WHERE state = 'linked'")
+    suspend fun albumLinks(): List<AlbumLink>
+
     /** The AI's titles for album memories, every account's: what search matches when the listener gave none. */
     @Query(
         "SELECT profileId, provider, entityId AS albumId, title FROM memory_copy_cache " +
@@ -76,6 +80,7 @@ interface MemoryLedgerDao {
             "(SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM local_ratings) + " +
             "(SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM album_memory_titles) + " +
             "(SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM track_album_links) + " +
+            "(SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM album_links) + " +
             "(SELECT COUNT(*) + IFNULL(MAX(playedAt), 0) FROM play_history)",
     )
     fun changes(): Flow<Long>

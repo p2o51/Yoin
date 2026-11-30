@@ -59,7 +59,7 @@ class MusicLinksPageTest {
             "Open in Yoin",
             "Choose \"Open in Yoin\" from the share menu in other apps to send a song or link straight to Yoin.",
             "Open or search across services",
-            "Links from a service you're signed into open directly; links from other services search in your current service.",
+            "Links open or search in your current service by default. You can switch to another account from the card's menu.",
         ).forEach { text -> rule.onNodeWithText(text).performScrollTo().assertIsDisplayed() }
     }
 
@@ -72,7 +72,7 @@ class MusicLinksPageTest {
             "在 Yoin 中打开",
             "在其他应用的分享菜单里选择「在 Yoin 中打开」，即可直接传入歌曲或链接。",
             "跨服务打开与搜索",
-            "已登录对应服务的链接会直接打开，未登录对应服务时会在你当前使用的服务中搜索。",
+            "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。",
         ).forEach { text -> rule.onNodeWithText(text).performScrollTo().assertIsDisplayed() }
     }
 

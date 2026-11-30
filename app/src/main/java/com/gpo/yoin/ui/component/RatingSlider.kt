@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.component
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.Orientation
@@ -29,19 +30,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.translate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.addOutline
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -62,11 +72,15 @@ import kotlin.math.roundToInt
  * Rating slider. Vertical (default): drag up to increase. Horizontal: drag
  * right to increase. The rating label is displayed inside the bar. Both
  * orientations share the exact same fill spring, label crossfade and rating
- * conversion — only the layout axis + gesture coordinate differ.
+ * conversion — only the layout axis + gesture coordinate differ. The bar's
+ * form (track, capsule fill, two-tone label slot) is the shared column bar
+ * ([columnBarTrack], [ColumnBarFill], [ColumnBarLabel]) that Sing's vocal bar
+ * also wears, so the two look the same in the rating column.
  *
  * @param rating current rating 0.0–10.0, or null when not rated: the bar is
  *   empty and shows no number (a 0.0 shows "0.0"). The first tap or drag
- *   sets a score through [onRatingChange], as on any other value.
+ *   sets a score through [onRatingChange], as on any other value. Dragging
+ *   past the bottom (start) end gives 0.0, a score — never "not rated".
  * @param onRatingChange called with the new rating (step 0.1)
  * @param orientation track axis; [Orientation.Vertical] fills from the bottom,
  *   [Orientation.Horizontal] fills from the start (left)
@@ -81,6 +95,14 @@ import kotlin.math.roundToInt
  *   for the new item. Fill and label animations keep their existing state.
  * @param unratedHint horizontal only: shown at the track's start while unrated,
  *   so an empty bar reads as a control. Fades out as a first score lands.
+ * @param clearTarget the drop zone that takes the rating back to "not rated"
+ *   (Now Playing's clear button under the bar, [RatingClearTarget]). A press
+ *   held [RatingClearArmDelayMs] or dragged past touch slop arms it; over the
+ *   zone the bar previews empty, and lifting there calls [onClear] instead of
+ *   writing a value. Null: no drop zone.
+ * @param onClear takes the rating back to "not rated" (the drop zone, and the
+ *   accessibility action "Clear rating" while the bar holds a score). Null:
+ *   the bar offers no clear.
  */
 @Composable
 fun RatingSlider(
@@ -92,19 +114,27 @@ fun RatingSlider(
     claimOnDown: Boolean = true,
     gestureKey: Any? = null,
     unratedHint: String? = null,
+    clearTarget: RatingClearTarget? = null,
+    onClear: (() -> Unit)? = null,
 ) {
     val isVertical = orientation == Orientation.Vertical
     val haptics = rememberYoinHaptics()
-    val label = ratingLabel(rating)
+    // Over the clear button the bar shows what lifting there leaves: nothing.
+    val shownRating = if (clearTarget?.over == true) null else rating
+    val label = ratingLabel(shownRating)
     val ratingState = label?.let { stringResource(R.string.cmp_rating_state, it) }
         ?: stringResource(R.string.cmp_rating_state_unrated)
+    val clearLabel = stringResource(R.string.cmp_rating_clear)
     // An item's gesture outlives recompositions: read the callers' latest
     // lambdas, not the first ones.
     val latestOnRatingChange by rememberUpdatedState(onRatingChange)
     val latestOnInteractionChange by rememberUpdatedState(onInteractionChange)
+    val latestOnClear by rememberUpdatedState(onClear)
     val latestGestureKey by rememberUpdatedState(gestureKey)
-    val animatedFraction by animateFloatAsState(
-        targetValue = ratingFillFraction(rating),
+    val latestClearTarget by rememberUpdatedState(clearTarget)
+    // A State, read in draw: the fill's spring redraws the bar without recomposing it.
+    val animatedFraction = animateFloatAsState(
+        targetValue = ratingFillFraction(shownRating),
         animationSpec = YoinMotion.spatialSpring(),
         label = "ratingFill",
     )
@@ -112,6 +142,8 @@ fun RatingSlider(
     // The track's length along its fill axis (height when vertical, width when
     // horizontal). One holder; the axis is selected at the gesture/measure sites.
     var trackDimensionPx by remember { mutableIntStateOf(1) }
+    // Where the bar is, for the drop zone's root-px hit test. Not state: only the gesture reads it.
+    val barCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
     // A finger on the bar: a short bar shows its number only then (below).
     var held by remember { mutableStateOf(false) }
     val density = LocalDensity.current
@@ -125,20 +157,28 @@ fun RatingSlider(
 
     Box(
         modifier = modifier
-            .then(if (isVertical) Modifier.width(48.dp) else Modifier.fillMaxWidth().height(48.dp))
-            .clip(YoinShapeTokens.Full)
-            .background(MaterialTheme.colorScheme.surfaceVariant)
+            .columnBarTrack(isVertical, MaterialTheme.colorScheme.surfaceVariant)
             .onSizeChanged {
                 trackDimensionPx = (if (isVertical) it.height else it.width).coerceAtLeast(1)
             }
+            .onGloballyPositioned { barCoordinates[0] = it }
             .semantics {
                 progressBarRangeInfo = ProgressBarRangeInfo(
-                    current = (rating ?: 0f).coerceIn(0f, 10f),
+                    current = (shownRating ?: 0f).coerceIn(0f, 10f),
                     range = 0f..10f,
                     // 0.1-step control: 99 discrete values between the endpoints.
                     steps = 99,
                 )
                 stateDescription = ratingState
+                // The drop zone is a drag: TalkBack and Switch Access get the same clear as an action.
+                if (onClear != null && rating != null) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(clearLabel) {
+                            latestOnClear?.invoke()
+                            true
+                        },
+                    )
+                }
             }
             // One gesture handler for both tap and drag. We set the rating on the
             // initial DOWN (so a plain tap always registers) and CONSUME the down
@@ -148,6 +188,7 @@ fun RatingSlider(
             // the slider's vertical drag; claiming the pointer here keeps the
             // gesture local so the slider is actually adjustable.
             .pointerInput(orientation, claimOnDown, gestureKey) {
+                val clearSlopPx = RatingClearSlop.toPx()
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     // The first position sets the baseline silently; each 0.1
@@ -162,6 +203,22 @@ fun RatingSlider(
                         latestOnRatingChange(snapped)
                     }
                     fun along(change: PointerInputChange): Float = if (isVertical) change.position.y else change.position.x
+                    // The drop zone this press arms (the latest one when it began).
+                    val target = latestClearTarget?.takeIf { latestOnClear != null }
+
+                    /** Whether the finger at [local] is over the armed drop zone; ticks in and out. */
+                    fun trackOver(local: Offset): Boolean {
+                        if (target == null || !target.armed) return false
+                        // On the bar is never the clear button: its bottom end is 0.0, a score.
+                        val onBar = local.x in 0f..size.width.toFloat() && local.y in 0f..size.height.toFloat()
+                        val coords = barCoordinates[0]?.takeIf { it.isAttached } ?: return false
+                        val now = !onBar && target.hit(coords.localToRoot(local), clearSlopPx)
+                        if (now != target.over) {
+                            target.over = now
+                            if (now) haptics.performThreshold() else haptics.performLightTick()
+                        }
+                        return now
+                    }
                     if (claimOnDown) {
                         down.consume()
                         held = true
@@ -192,22 +249,59 @@ fun RatingSlider(
                         held = true
                         latestOnInteractionChange(true)
                         applyAt(along(start))
+                        // Past slop already: the drag means it.
+                        target?.armed = true
                     }
+                    // Event times stand in for a clock (the test clock moves them too).
+                    var lastEventMs = down.uptimeMillis
                     try {
                         while (true) {
-                            val event = awaitPointerEvent()
+                            // Not armed yet: a still finger arms the drop zone after a beat.
+                            val armInMs = if (target != null && !target.armed) {
+                                down.uptimeMillis + RatingClearArmDelayMs - lastEventMs
+                            } else {
+                                null
+                            }
+                            val event = if (armInMs == null) {
+                                awaitPointerEvent()
+                            } else {
+                                withTimeoutOrNull(armInMs.coerceAtLeast(1L)) { awaitPointerEvent() }
+                            }
+                            if (event == null) {
+                                target?.armed = true
+                                lastEventMs = down.uptimeMillis + RatingClearArmDelayMs
+                                continue
+                            }
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            lastEventMs = change.uptimeMillis
+                            if (target != null && !target.armed &&
+                                (
+                                    (change.position - down.position).getDistance() > viewConfiguration.touchSlop ||
+                                        change.uptimeMillis - down.uptimeMillis >= RatingClearArmDelayMs
+                                    )
+                            ) {
+                                target.armed = true
+                            }
+                            val over = trackOver(change.position)
                             if (!change.pressed) {
-                                // UP may carry movement that had no preceding MOVE.
-                                applyAt(along(change))
                                 change.consume()
+                                if (over) {
+                                    // Lifted on the clear button: not rated, not the value under the finger.
+                                    haptics.performConfirm()
+                                    latestOnClear?.invoke()
+                                } else {
+                                    // UP may carry movement that had no preceding MOVE.
+                                    applyAt(along(change))
+                                }
                                 break
                             }
-                            applyAt(along(change))
+                            // Over the button the value holds; the bar previews empty.
+                            if (!over) applyAt(along(change))
                             change.consume()
                         }
                     } finally {
                         held = false
+                        target?.reset()
                         // A replaced item's pointer coroutine is cancelled after
                         // recomposition: the latest callback already belongs to
                         // the new item and must not receive the old press's commit.
@@ -217,18 +311,8 @@ fun RatingSlider(
             },
         contentAlignment = if (isVertical) Alignment.BottomCenter else Alignment.CenterStart,
     ) {
-        // Filled portion grows along the fill axis.
-        Box(
-            modifier = (
-                if (isVertical) {
-                    Modifier.fillMaxWidth().fillMaxHeight(animatedFraction)
-                } else {
-                    Modifier.fillMaxHeight().fillMaxWidth(animatedFraction)
-                }
-                )
-                .clip(YoinShapeTokens.Full)
-                .background(MaterialTheme.colorScheme.primary),
-        )
+        val fraction = { animatedFraction.value }
+        ColumnBarFill(fraction = fraction, isVertical = isVertical, color = MaterialTheme.colorScheme.primary)
 
         // Unrated: no number. The last one fades out (and a first score fades
         // in) on the effects spring instead of popping.
@@ -259,66 +343,118 @@ fun RatingSlider(
         // (80 → 100 %) left 8.6 on a short bar half covered by a fill the
         // number didn't follow.
         val shownLabel = label ?: lastLabel.value
-        val fillShape = YoinShapeTokens.Full
-        RatingLabel(
-            text = shownLabel,
-            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = labelAlpha),
+        ColumnBarLabel(
+            fraction = fraction,
             isVertical = isVertical,
-        )
-        RatingLabel(
-            text = shownLabel,
-            color = MaterialTheme.colorScheme.onPrimary.copy(alpha = labelAlpha),
-            isVertical = isVertical,
-            // The same number again: one is enough for TalkBack.
-            modifier = Modifier.clearAndSetSemantics {}.drawWithContent {
-                // Read in draw: the fill's spring redraws the split, no recomposition.
-                val fraction = animatedFraction.coerceIn(0f, 1f)
-                if (fraction <= 0f) return@drawWithContent
-                val fillSize = if (isVertical) {
-                    Size(size.width, size.height * fraction)
-                } else {
-                    Size(size.width * fraction, size.height)
-                }
-                val origin = when {
-                    isVertical -> Offset(0f, size.height - fillSize.height)
-                    layoutDirection == LayoutDirection.Rtl -> Offset(size.width - fillSize.width, 0f)
-                    else -> Offset.Zero
-                }
-                val path = Path().apply {
-                    addOutline(fillShape.createOutline(fillSize, layoutDirection, this@drawWithContent))
-                    translate(origin)
-                }
-                clipPath(path) { this@drawWithContent.drawContent() }
-            },
-        )
+            trackContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = labelAlpha),
+            fillContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = labelAlpha),
+        ) { color ->
+            Text(
+                text = shownLabel,
+                style = MaterialTheme.typography.titleLarge.withTabularFigures(),
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier.widthIn(min = 36.dp),
+            )
+        }
     }
 }
 
+// ── The column bar: one form for the rating bar and Sing's vocal bar ────────
+
 /**
- * The bar's number, laid out over the whole bar so both colored copies (and
- * the fill's clip) share the bar's own coordinates.
+ * The bar's thickness: 48dp across, the full length of its slot along. The rating bar and Sing's
+ * vocal bar (which takes its place in the rating column) are the same bar (owner 2026-11-28:
+ * 「这两个东西应该是长得一模一样的」): same track, capsule fill, label slot and two-tone split.
+ */
+internal val ColumnBarThickness = 48.dp
+
+/** The bar's track: [ColumnBarThickness] across (it fills the slot along), a full capsule in [color]. */
+internal fun Modifier.columnBarTrack(isVertical: Boolean, color: Color): Modifier =
+    then(if (isVertical) Modifier.width(ColumnBarThickness) else Modifier.fillMaxWidth().height(ColumnBarThickness))
+        .clip(YoinShapeTokens.Full)
+        .background(color)
+
+/**
+ * The bar's fill: a full capsule of its own, from the bottom (vertical) or the start (horizontal), at
+ * [fraction] (0..1) of the track. [fraction] is read in draw, so a spring moves the fill without
+ * recomposing; the track's clip trims the capsule's end where it is shorter than the bar is wide.
  */
 @Composable
-private fun BoxScope.RatingLabel(
-    text: String,
-    color: Color,
+internal fun BoxScope.ColumnBarFill(fraction: () -> Float, isVertical: Boolean, color: Color) {
+    Box(
+        modifier = Modifier
+            .matchParentSize()
+            .drawBehind {
+                val outline = columnBarFillOutline(fraction(), isVertical) ?: return@drawBehind
+                drawOutline(outline, color)
+            },
+    )
+}
+
+/**
+ * The bar's label slot (the rating's number, Sing's microphone): at the top of a standing bar, the end
+ * of a lying one, drawn twice — [trackContentColor] over the track, [fillContentColor] where the fill
+ * runs behind it, split along the fill's own edge.
+ */
+@Composable
+internal fun BoxScope.ColumnBarLabel(
+    fraction: () -> Float,
+    isVertical: Boolean,
+    trackContentColor: Color,
+    fillContentColor: Color,
+    content: @Composable (Color) -> Unit,
+) {
+    ColumnBarLabelLayer(isVertical) { content(trackContentColor) }
+    ColumnBarLabelLayer(
+        isVertical = isVertical,
+        // The same label again: one is enough for TalkBack.
+        modifier = Modifier.clearAndSetSemantics {}.drawWithContent {
+            // Read in draw: the fill's spring redraws the split, no recomposition.
+            val outline = columnBarFillOutline(fraction(), isVertical) ?: return@drawWithContent
+            val path = Path().apply { addOutline(outline) }
+            clipPath(path) { this@drawWithContent.drawContent() }
+        },
+    ) { content(fillContentColor) }
+}
+
+/** One copy of the label, laid out over the whole bar so both copies share the bar's coordinates. */
+@Composable
+private fun BoxScope.ColumnBarLabelLayer(
     isVertical: Boolean,
     modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.matchParentSize().then(modifier)) {
-        Text(
-            text = text,
-            style = MaterialTheme.typography.titleLarge.withTabularFigures(),
-            color = color,
-            maxLines = 1,
-            softWrap = false,
+        Box(
+            contentAlignment = Alignment.Center,
             modifier = Modifier
                 .align(if (isVertical) Alignment.TopCenter else Alignment.CenterEnd)
-                .widthIn(min = 36.dp)
                 .then(if (isVertical) Modifier.padding(top = 8.dp) else Modifier.padding(end = 12.dp)),
-        )
+        ) { content() }
     }
 }
+
+/** The fill's capsule in the bar's own coordinates at [fraction], or null when there is none. */
+private fun DrawScope.columnBarFillOutline(fraction: Float, isVertical: Boolean): Outline? {
+    val f = fraction.coerceIn(0f, 1f)
+    if (f <= 0f) return null
+    val fillSize = if (isVertical) Size(size.width, size.height * f) else Size(size.width * f, size.height)
+    val origin = when {
+        isVertical -> Offset(0f, size.height - fillSize.height)
+        layoutDirection == LayoutDirection.Rtl -> Offset(size.width - fillSize.width, 0f)
+        else -> Offset.Zero
+    }
+    return when (val outline = YoinShapeTokens.Full.createOutline(fillSize, layoutDirection, this)) {
+        is Outline.Rounded -> Outline.Rounded(outline.roundRect.translate(origin))
+        is Outline.Rectangle -> Outline.Rectangle(outline.rect.translate(origin))
+        is Outline.Generic -> Outline.Generic(Path().apply { addPath(outline.path, origin) })
+    }
+}
+
+/** How far around the clear button a finger still counts as on it. */
+private val RatingClearSlop = 12.dp
 
 /**
  * Whether a bar [length] long along its fill axis has room for its number at rest: at least
@@ -326,10 +462,11 @@ private fun BoxScope.RatingLabel(
  * number only while a finger is on them (the review's 8.4 printed over the fill, 2026-11-27).
  */
 internal fun ratingLabelFits(length: Dp, vertical: Boolean): Boolean =
-    length >= if (vertical) RatingLabelMinVertical else RatingLabelMinHorizontal
+    NowPlayingChrome.ratingLabelFits(length.value, vertical)
 
-internal val RatingLabelMinVertical = 196.dp
-internal val RatingLabelMinHorizontal = 120.dp
+// :shared NowPlayingChrome (golden now-playing-chrome.json, replayed by iOS and HarmonyOS).
+internal val RatingLabelMinVertical = NowPlayingChrome.RATING_LABEL_MIN_VERTICAL.dp
+internal val RatingLabelMinHorizontal = NowPlayingChrome.RATING_LABEL_MIN_HORIZONTAL.dp
 
 /**
  * Map a gesture coordinate to a 0..1 fill fraction. Vertical tracks fill from

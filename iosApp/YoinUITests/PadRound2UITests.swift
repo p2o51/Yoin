@@ -64,6 +64,35 @@ final class PadRound2UITests: XCTestCase {
         if lyricsTab.exists { XCTAssertLessThan(lyricsTab.frame.midY, w.minY + 140) }
     }
 
+    /// Owner 2026-11-28 on option A: the right column's lyrics larger, and running the column's full height (from
+    /// under the tabs to its foot) instead of a short block with empty bands above and below.
+    func test_should_fillTheLyricColumnWithLargerLines_when_fullNowPlayingLandscape() throws {
+        launch("np", .landscapeLeft)
+        let lit = app.staticTexts["The echo stays after the song is gone"].firstMatch
+        XCTAssertTrue(lit.waitForExistence(timeout: 20))
+        sleep(2)
+        shot("np-landscape-lyrics-column")
+        let w = window
+        try XCTSkipIf(w.width < w.height, "the simulator didn't turn")
+        // Larger than option A's first 28 (one line of 28 is ~36 tall; 33–37 is 42+), the sung line in the column's
+        // upper half (the seat, 40 % down the page).
+        XCTAssertGreaterThanOrEqual(lit.frame.height, 40)
+        XCTAssertGreaterThan(lit.frame.midY, w.minY + w.height * 0.25)
+        XCTAssertLessThan(lit.frame.midY, w.minY + w.height * 0.6)
+        // The column's lines (the right half): the first in view sits just under the tabs, the last near the foot.
+        let lines = ["Streetlights hum a borrowed tune", "the last bus leans into the rain", "I count the windows still awake",
+                     "and every one of them is yours", "Paper moon above the station", "Every train already left",
+                     "and I keep the light on in the hall", "in case the quiet wants to talk",
+                     "Hold the last note a little longer", "let it ring until the morning", "The radio forgets the words",
+                     "but I remember how they rang", "a chorus folded in my coat", "carried home through empty streets"]
+        let frames = lines.map { app.staticTexts[$0].firstMatch }.filter { $0.exists }.map { $0.frame }
+            .filter { $0.minX > w.midX - 120 && $0.minY >= w.minY && $0.maxY <= w.maxY }
+        let top = try XCTUnwrap(frames.map(\.minY).min())
+        let bottom = try XCTUnwrap(frames.map(\.maxY).max())
+        XCTAssertLessThan(top - w.minY, 220, "lines start just under the tabs")
+        XCTAssertGreaterThan(bottom, w.maxY - 220, "lines run down to the column's foot")
+    }
+
     func test_should_showThePosterColumn_when_fullNowPlayingPortrait() throws {
         launch("np", .portrait)
         let pause = app.buttons["Pause"].firstMatch

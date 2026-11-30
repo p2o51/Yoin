@@ -261,7 +261,7 @@ struct MusicLinksSettingsPage: View {
                                 app: app)
                         .background(row, in: CloudSyncView.segment(0, 2))
                     explanation("search", title: String(localized: "Open or search across services"),
-                                body: String(localized: "Links from a service you're signed into open directly; links from other services search in your current service."),
+                                body: String(localized: "Links open or search in your current service by default. You can switch to another account from the card's menu."),
                                 app: app)
                         .background(row, in: CloudSyncView.segment(1, 2))
                 }

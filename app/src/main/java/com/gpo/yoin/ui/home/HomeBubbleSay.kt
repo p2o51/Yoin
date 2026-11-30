@@ -49,6 +49,8 @@ internal enum class HomeBubbleTip(
     private val minSdk: Int = 0,
     @StringRes val oneColumnText: Int? = null,
 ) {
+    // Copy proposed by Claude, to be replaced by Gemini/Argon's or Rebecca's before release.
+    ClearRating(R.string.home_tip_clear_rating_title, R.string.home_tip_clear_rating, day(2026, 11, 29), { YoinSymbols.Delete }),
     AppleMusicSongNames(R.string.home_tip_apple_music_names_title, R.string.home_tip_apple_music_names, day(2026, 11, 23), { YoinSymbols.Translate }),
     NoteMentions(R.string.home_tip_note_mentions_title, R.string.home_tip_note_mentions, day(2026, 11, 23), { YoinSymbols.At }),
     AlbumStickies(R.string.home_tip_album_stickies_title, R.string.home_tip_album_stickies, day(2026, 11, 23), { YoinSymbols.Note }),

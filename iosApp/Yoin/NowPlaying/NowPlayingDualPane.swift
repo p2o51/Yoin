@@ -97,6 +97,8 @@ enum DualPaneBudget {
         var rest: Pose
         var focus: Pose?
         var focusOffered: Bool { focus != nil }
+        /// The right column's lyric type (from the rest pose, kept in focus).
+        var lyric: LyricType { DualPaneBudget.lyricType(rightColumn: rest.rightColumn, rowHeight: rowHeight) }
     }
 
     /// The centred content's widest, and the left column's share of it (option A).
@@ -122,25 +124,44 @@ enum DualPaneBudget {
     static let topBarHeight: CGFloat = 48
     static let accessoryHeight: CGFloat = 68
     static let rightColumnMin: CGFloat = 320
-    /// The right column's lyrics (option A: 26–30 on a tablet, the phone's 24 read as a footnote) and their
-    /// translations, at a measure of at most `lyricMeasure`.
-    static let lyricSize: CGFloat = 28
-    static let lyricTranslationSize: CGFloat = 18
+    /// The right column's lyrics, scaled to the column (owner 2026-11-28 on option A: 「右边歌词的字体应该大一点」 —
+    /// a fixed 28 read small on a 13" window): the smaller of the column's width / 18 and the row's height / 21,
+    /// held to 28…40 (13" landscape 37, 11" landscape 33), their translations at 0.62 of it, at a measure of at
+    /// most `lyricMeasure` (the column's text is 590–622 on the 11" and 13", so lines wrap at the column).
+    static let lyricSizeMin: CGFloat = 28
+    static let lyricSizeMax: CGFloat = 40
+    static let lyricWidthPerPoint: CGFloat = 18
+    static let lyricHeightPerPoint: CGFloat = 21
+    static let lyricTranslationShare: CGFloat = 0.62
     static let lyricMeasure: CGFloat = 600
+
+    /// The right column's lyric type: its lines, their translations.
+    struct LyricType: Equatable {
+        var size: CGFloat
+        var translation: CGFloat
+    }
+
+    /// Read from the REST pose: focus narrows the column, and a type that changed with it would reflow every line
+    /// in the middle of the cover's spring.
+    static func lyricType(rightColumn: CGFloat, rowHeight: CGFloat) -> LyricType {
+        let fit = min(rightColumn / lyricWidthPerPoint, rowHeight / lyricHeightPerPoint)
+        let size = min(max(fit, lyricSizeMin), lyricSizeMax).rounded(.down)
+        return LyricType(size: size, translation: (size * lyricTranslationShare).rounded())
+    }
     /// CoverFocusMaxScale, CoverFocusMinGrowth, CoverFocusMinGrowthFraction.
     static let focusMaxScale: CGFloat = 1.5
     static let focusMinGrowth: CGFloat = 40
     static let focusMinGrowthFraction: CGFloat = 0.12
-    /// PlaybackLabelsInlineMinWidth: below it the time labels drop under the wave.
-    static let labelsInlineMinWidth: CGFloat = 360
     /// FocusIdleMs: focus at ease after this long without a touch (Android PR #185).
     static let focusIdleSeconds: Double = 4
 
-    /// The transport (two control rows, the time labels under the wave when the block is narrow), the artist
-    /// (titleMedium) + 2 + the title's headlineMedium lines, at font scale 1.
+    /// The transport (two control rows; the time labels' row only where they sit under the wave, which two
+    /// columns never do: shared `timeLabelsBeside`, no width threshold), the artist (titleMedium) + 2 + the
+    /// title's headlineMedium lines, at font scale 1.
     static func metrics(controlSize: CGFloat, rowGap: CGFloat, labelLine: CGFloat, artistLine: CGFloat,
-                        titleLine: CGFloat, navBottom: CGFloat, slot: CGFloat = labelsInlineMinWidth) -> Metrics {
-        let transport = controlSize * 2 + rowGap + (slot >= labelsInlineMinWidth ? 0 : labelLine)
+                        titleLine: CGFloat, navBottom: CGFloat,
+                        labelsBeside: Bool = NPChrome.timeLabelsBeside(twoColumns: true)) -> Metrics {
+        let transport = controlSize * 2 + rowGap + (labelsBeside ? 0 : labelLine)
         let artist = artistLine + 2
         return Metrics(transport: transport, titleOneLine: artist + titleLine,
                        titleTwoLines: artist + titleLine * 2, navBottom: navBottom)
@@ -242,31 +263,60 @@ enum DualPaneBudget {
 }
 
 /// The two columns' Lyrics page for the demo song (signed out, `-screen np`): its lines in the expanded list's
-/// type at the two columns' size (DualPaneBudget.lyricSize), the playing one lit, a few lines above it.
+/// type at the column's size (`DualPaneBudget.lyricType`), the playing one lit and its centre at the list's seat
+/// (`ExpandedLyricsList.screenSeat` of the page), the others running from the top of the page to its foot under
+/// the same soft edges as the real list (owner 2026-11-28: the column was empty above and below its lines).
 struct WideDemoLyrics: View {
     var lines: [String]
     var active: Int
+    var type: DualPaneBudget.LyricType
     var primary: Color
     var ink: Color
 
     var body: some View {
-        let first = max(0, active - 2)
         let script = YoinCJKScript.detect(forLines: lines)
+        let pad = ExpandedLyricsList.rowPadding(lineSize: type.size)
         VStack(alignment: .leading, spacing: 4) {
-            ForEach(Array(lines.enumerated()).dropFirst(first), id: \.offset) { i, line in
+            ForEach(Array(lines.enumerated()), id: \.offset) { i, line in
                 let lit = i == active
                 let d = abs(i - active)
                 Text(line)
-                    .font(lit ? YoinFont.rounded(DualPaneBudget.lyricSize, semibold: true, script: script)
-                          : .gsf(DualPaneBudget.lyricSize, .medium, script: script))
+                    .font(lit ? YoinFont.rounded(type.size, semibold: true, script: script)
+                          : .gsf(type.size, .medium, script: script))
+                    .lineSpacing(4)
                     .foregroundStyle(lit ? primary : ink)
                     .opacity(lit ? 1 : d <= 1 ? 0.62 : d == 2 ? 0.5 : 0.4)
                     .scaleEffect(lit ? 1 : 0.96, anchor: .leading)
-                    .padding(.vertical, 6)
+                    .padding(.vertical, pad)
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .modifier(LyricSeatGuide(on: lit))
             }
         }
-        .padding(.top, 48)
-        .mask(NowPlayingAboutView.fade(top: ExpandedLyricsList.fadeTop, bottom: ExpandedLyricsList.fadeBottom))
+        .fixedSize(horizontal: false, vertical: true)
+        // The page's seat: the lit line's centre at screenSeat of the page; the stack overflows both ways.
+        .frame(minHeight: 0, maxHeight: .infinity, alignment: Alignment(horizontal: .leading, vertical: .lyricSeat))
+        .clipped()
+        .mask(NowPlayingAboutView.fade(top: ExpandedLyricsList.wideEdges.top,
+                                       bottom: ExpandedLyricsList.wideEdges.bottom))
     }
+}
+
+/// Only the lit line sets the stack's seat guide (a stack takes its children's explicit guides).
+private struct LyricSeatGuide: ViewModifier {
+    var on: Bool
+    func body(content: Content) -> some View {
+        if on {
+            content.alignmentGuide(.lyricSeat) { $0[VerticalAlignment.center] }
+        } else {
+            content
+        }
+    }
+}
+
+private extension VerticalAlignment {
+    /// The demo lyrics' seat: `ExpandedLyricsList.screenSeat` down the page.
+    enum LyricSeat: AlignmentID {
+        static func defaultValue(in d: ViewDimensions) -> CGFloat { d.height * ExpandedLyricsList.screenSeat }
+    }
+    static let lyricSeat = VerticalAlignment(LyricSeat.self)
 }

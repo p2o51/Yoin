@@ -4,8 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/nowplaying/about_logic.dart';
 import 'package:yoin/nowplaying/about_widgets.dart';
-import 'package:yoin/nowplaying/note_logic.dart';
-import 'package:yoin/nowplaying/stage_tabs.dart';
+import 'package:yoin/ui/component/about_generating.dart';
 import 'package:yoin/ui/component/yoin_loading_indicator.dart';
 
 // About while the AI loads over what the lyrics and the server already say
@@ -65,10 +64,13 @@ void main() {
       expect(find.text('Folk'), findsOneWidget);
     });
 
-    testWidgets('should_keepTheCentredSearch_when_thereIsNothingToShow', (tester) async {
+    testWidgets('should_showPlaceholderLinesWithoutSpinner_when_thereIsNothingToShow', (tester) async {
       await pumpPane(tester, const AboutLoading());
       await tester.pump(const Duration(milliseconds: 500));
-      expect(find.text('Searching for song info…'), findsOneWidget);
+      expect(find.byType(AboutWritingPlaceholder), findsOneWidget);
+      expect(find.byType(AboutPlaceholderLines), findsWidgets);
+      expect(find.text('Searching for song info…'), findsNothing);
+      expect(find.byType(YoinLoadingIndicator), findsNothing);
     });
   });
 
@@ -97,70 +99,42 @@ void main() {
       expect(find.text('Retry'), findsOneWidget);
     });
 
-    testWidgets('should_startAtTheTopAndFade_when_thePageIsTallerThanTheWindow', (tester) async {
+    testWidgets('should_startAtTheTopAndFadeBelow_when_theListIsTallerThanTheWindow', (tester) async {
       await pumpCompact(tester, const AboutReady([]), size: const Size(412, 60));
-      await tester.pump(const Duration(milliseconds: 500));
-      final frame = tester.renderObject<RenderAboutCarouselFrame>(find.byType(AboutCarouselFrame));
-      expect(frame.overflows, isTrue);
-      final top = tester.getTopLeft(find.byType(AboutCarouselFrame)).dy;
+      for (var i = 0; i < 10; i++) {
+        await tester.pump(const Duration(milliseconds: 50));
+      }
+      final list = find.byType(CollapsedAboutList);
+      final top = tester.getTopLeft(list).dy;
       // The first line sits at the window's top, not cut off above it.
       expect(tester.getTopLeft(find.text('Joni Mitchell')).dy, greaterThanOrEqualTo(top));
-      final page = find.descendant(of: find.byType(AboutCarouselFrame), matching: find.byType(Column)).first;
-      expect(tester.getTopLeft(page).dy, closeTo(top, 0.5));
-      // Clipped to the window and masked out over its bottom.
+      // More below: the bottom edge fades (the top doesn't, nothing is above).
       expect(tester.layers.whereType<ShaderMaskLayer>(), isNotEmpty);
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('should_stayCentred_when_thePageFits', (tester) async {
+    testWidgets('should_stayCentredWithoutFades_when_theListFits', (tester) async {
       await pumpCompact(tester, const AboutReady([]), size: const Size(412, 400));
       await tester.pump(const Duration(milliseconds: 500));
-      final frame = tester.renderObject<RenderAboutCarouselFrame>(find.byType(AboutCarouselFrame));
-      expect(frame.overflows, isFalse);
-      final box = tester.getRect(find.byType(AboutCarouselFrame));
+      final box = tester.getRect(find.byType(CollapsedAboutList));
       final page = tester.getRect(
-        find.descendant(of: find.byType(AboutCarouselFrame), matching: find.byType(Column)).first,
+        find.descendant(of: find.byType(CollapsedAboutList), matching: find.byType(Column)).first,
       );
       expect(page.center.dy, closeTo(box.center.dy, 1));
       expect(tester.layers.whereType<ShaderMaskLayer>(), isEmpty);
     });
-  });
 
-  group('tabs', () {
-    Future<void> pumpTabs(WidgetTester tester, {required bool busy, double detail = 0}) => tester.pumpWidget(
-      _app(
-        StageTabs(
-          selected: NowPlayingDetailPage.about,
-          detail: AlwaysStoppedAnimation(detail),
-          onSelect: (_) {},
-          aboutBusy: busy,
-        ),
-        size: const Size(412, 56),
-      ),
-    );
-
-    for (final (name, detail) in [('text tabs', 0.0), ('tab group', 1.0)]) {
-      testWidgets('should_openAnIndicatorBetweenAboutAndNote_when_aboutIsBusy ($name)', (tester) async {
-        await pumpTabs(tester, busy: false, detail: detail);
-        expect(find.byType(YoinLoadingIndicator), findsNothing);
-        await pumpTabs(tester, busy: true, detail: detail);
-        await tester.pump(const Duration(seconds: 1));
-        final indicator = tester.getCenter(find.byType(YoinLoadingIndicator));
-        expect(indicator.dx, greaterThan(tester.getCenter(find.text('About')).dx));
-        expect(indicator.dx, lessThan(tester.getCenter(find.text('Note')).dx));
-        await pumpTabs(tester, busy: false, detail: detail);
-        await tester.pump(const Duration(seconds: 2));
-        expect(find.byType(YoinLoadingIndicator), findsNothing);
-        expect(tester.takeException(), isNull);
-      });
-    }
-
-    testWidgets('should_pushTheNoteTabAlong_when_theTextTabsIndicatorOpens', (tester) async {
-      await pumpTabs(tester, busy: false);
-      final before = tester.getTopLeft(find.text('Note')).dx;
-      await pumpTabs(tester, busy: true);
-      await tester.pump(const Duration(seconds: 1));
-      expect(tester.getTopLeft(find.text('Note')).dx, greaterThan(before + 20));
+    testWidgets('should_scrollThroughEveryLineWithoutPaging_when_theListIsLong', (tester) async {
+      await pumpCompact(tester, const AboutReady([]), size: const Size(412, 60));
+      await tester.pump(const Duration(milliseconds: 500));
+      final lines = find.descendant(of: find.byType(CollapsedAboutList), matching: find.byType(Text));
+      final before = lines.evaluate().length;
+      // Seven seconds later nothing has paged away (no carousel).
+      await tester.pump(const Duration(seconds: 8));
+      expect(lines.evaluate().length, before);
+      await tester.drag(find.byType(CollapsedAboutList), const Offset(0, -40));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(tester.takeException(), isNull);
     });
   });
 }

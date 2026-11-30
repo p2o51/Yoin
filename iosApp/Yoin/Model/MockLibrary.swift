@@ -240,7 +240,12 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
         return PlaybackSnapshot(album: al, track: al.tracks[2], positionSec: 74, isPlaying: true,
                                 lyricLine: "The echo stays after the song is gone",
                                 nextLyricLine: "and I keep the light on in the hall",
+                                // A whole song's worth: iPad's two columns show the lyrics the column's full height.
                                 lyrics: [
+                                    "Streetlights hum a borrowed tune",
+                                    "the last bus leans into the rain",
+                                    "I count the windows still awake",
+                                    "and every one of them is yours",
                                     "Paper moon above the station",
                                     "Every train already left",
                                     "The echo stays after the song is gone",
@@ -249,7 +254,16 @@ struct MockLibrary: MusicLibrary, PlaybackSource {
                                     "Hold the last note a little longer",
                                     "let it ring until the morning",
                                     "余韻だけが 部屋に残る",
+                                    "The radio forgets the words",
+                                    "but I remember how they rang",
+                                    "a chorus folded in my coat",
+                                    "carried home through empty streets",
+                                    "Paper moon, don't you go down",
+                                    "not until the record ends",
+                                    "The echo stays after the song is gone",
+                                    "and I keep the light on in the hall",
+                                    "余韻だけが 朝まで残る",
                                 ],
-                                activeLyric: 2)
+                                activeLyric: 6)
     }
 }

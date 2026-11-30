@@ -107,6 +107,29 @@ final class SingSessionController {
         avOutputProvider()?.exitSingMode()
     }
 
+    #if DEBUG
+    /// Screenshots (`-singDemo on|toggle`): Sing's controls as if a song were being sung, no audio involved.
+    /// `on`: active from launch; `toggle`: off for 2.5 s, active for 4 s, then off again (the bar's morph both ways).
+    func runDemoIfRequested() {
+        guard let mode = UserDefaults.standard.string(forKey: "singDemo") else { return }
+        if mode == "on" {
+            demoActivate()
+            return
+        }
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2.5))
+            self?.demoActivate()
+            try? await Task.sleep(for: .seconds(4))
+            self?.exit()
+        }
+    }
+
+    func demoActivate() {
+        isEnabled = true
+        phase = .active
+    }
+    #endif
+
     func setSliderPosition(_ position: Float) {
         let clamped = max(0, min(1, position))
         sliderPosition = clamped

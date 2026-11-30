@@ -14,6 +14,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../data/albumlink/album_link_store.dart';
+import '../data/albumlink/album_links.dart';
 import '../data/memory/album_memory_candidate.dart';
 import '../data/memory/memory_copy_cache.dart';
 import '../data/memory/memory_store.dart';
@@ -275,25 +277,36 @@ class MemoriesViewModel extends Notifier<MemoriesUiState> {
     bool includeIneligible = false,
     List<MemoryEntry> shown = const [],
   }) async {
+    final kv = ref.read(keyValueStoreProvider);
+    Future<List<AlbumLinkEdge>> edgesFor(_Account a) async {
+      try {
+        return await AlbumLinkStore.shared(kv, a.inputs.profileId).edges(provider: a.inputs.provider);
+      } catch (_) {
+        return const <AlbumLinkEdge>[];
+      }
+    }
+
     final pools = await Future.wait([
       for (final a in accounts)
-        buildAlbumMemoryCandidates(
-          a.inputs,
-          loadAlbum: a.other?.album ?? _loadAlbum,
-          // Another account's pool is smaller (Android limit 24).
-          limit: a.isOwn ? memoryMaxCandidateScan : otherProfileMemoryLimit,
-          includeIneligible: includeIneligible,
-          alsoScan: [
-            for (final m in shown)
-              if ((m.otherProfile?.id ?? _profileId) == a.inputs.profileId) m.albumId,
-          ],
-        ).then<List<AlbumMemoryCandidate>>(
-          (pool) => pool,
-          onError: (Object e) {
-            if (a.isOwn) throw e;
+        () async {
+          try {
+            return await buildAlbumMemoryCandidates(
+              a.inputs,
+              loadAlbum: a.other?.album ?? _loadAlbum,
+              // Another account's pool is smaller (Android limit 24).
+              limit: a.isOwn ? memoryMaxCandidateScan : otherProfileMemoryLimit,
+              includeIneligible: includeIneligible,
+              linkEdges: await edgesFor(a),
+              alsoScan: [
+                for (final m in shown)
+                  if ((m.otherProfile?.id ?? _profileId) == a.inputs.profileId) m.albumId,
+              ],
+            );
+          } catch (e) {
+            if (a.isOwn) rethrow;
             return const <AlbumMemoryCandidate>[];
-          },
-        ),
+          }
+        }(),
     ]);
     return [for (final p in pools) ...p];
   }

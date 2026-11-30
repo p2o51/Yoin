@@ -44,6 +44,8 @@ final class NowPlayingDemo {
     var focused = false
     /// The song's score on the rating bar and its heart: the phone's own (a press there changes only these).
     var rating: Double?
+    /// The phone's own clear button under the rating bar (the clear tip's script arms it and moves over it).
+    let ratingClear = RatingClearTarget()
     var favorite: Bool
     /// The song's note moments (ms into it): the phone's own, written by its Write pill.
     var noteAnchorsMs: [Int64] = []
