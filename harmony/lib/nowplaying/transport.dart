@@ -543,6 +543,8 @@ class _PlayNextGroupState extends State<_PlayNextGroup> with TickerProviderState
           mainAxisSize: MainAxisSize.min,
           children: [
             _PressKey(
+              // Tests measure the one-line lyric against its top (Android TransportPlayTag).
+              key: const ValueKey('np-transport-play'),
               height: widget.controlSize,
               width: math.max(0.0, playW),
               color: colors.primary,
@@ -632,6 +634,7 @@ class _PlayNextGroupState extends State<_PlayNextGroup> with TickerProviderState
 /// morphs on press; the group's width exchange is the press response).
 class _PressKey extends StatelessWidget {
   const _PressKey({
+    super.key,
     this.height = NowPlayingTokens.controlSize,
     required this.width,
     required this.color,

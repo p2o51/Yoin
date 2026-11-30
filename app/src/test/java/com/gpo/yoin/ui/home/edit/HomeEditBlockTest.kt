@@ -239,9 +239,9 @@ class HomeEditBlockTest {
         // The placeholder stands in for the content.
         rule.onNodeWithText(BodyText).assertDoesNotExist()
         assertEquals("Nothing added this month", homeEditPlaceholderText(HomeSection.RecentlyAdded))
-        // No score bar any more: any album or song rated or written about comes back.
+        // The slot is 回响 / Echoes now (owner 2026-11-30): on this day in years past, Rediscover's picks behind it.
         assertEquals(
-            "Nothing to rediscover yet",
+            "Shows on days with something from years past, or albums to come back to",
             homeEditPlaceholderText(HomeSection.Rediscover),
         )
     }

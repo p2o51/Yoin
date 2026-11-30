@@ -36,6 +36,7 @@ final class ReshapeContent {
     this.backdrop,
     this.fallbackIcon = YoinSymbols.album,
     this.secondPage,
+    this.opensOnSecondPage = false,
     this.overviews,
     this.heroCoverTopGap = DetailTokens.albumCoverTopGap,
     this.heroCoverBottomGap = PullUpTokens.heroBand - DetailTokens.albumCoverTopGap,
@@ -65,6 +66,11 @@ final class ReshapeContent {
   /// (0 = overview, 1 = page 2). Page 2 is an in-page state, not a place:
   /// back leaves the page from either page, so no back handler is added.
   final Widget Function(BuildContext context, ValueListenable<double> page)? secondPage;
+
+  /// The page opened to show page 2 (a memory's scrapbook focus waiting at open): the pager starts
+  /// there instead of sliding over from page 1. Read once, when the page first has content; a page
+  /// already open still slides (Android AlbumDetailContent opensOnScrapbook, owner 2026-11-30).
+  final bool opensOnSecondPage;
 
   /// The layouts beyond the Compact pull-up (null: Compact in every window).
   final ReshapeOverviews? overviews;
@@ -201,7 +207,11 @@ class ReshapeDetailScaffold extends StatefulWidget {
 class _ReshapeDetailScaffoldState extends State<ReshapeDetailScaffold> with TickerProviderStateMixin {
   late final RevealController _reveal = RevealController(vsync: this);
   late final RevealScrollPhysics _physics = RevealScrollPhysics(_reveal);
-  final _pager = PageController();
+
+  /// Replaced once, before any pager is built, by one starting on page 2 when the first content
+  /// asks for it ([ReshapeContent.opensOnSecondPage]).
+  PageController _pager = PageController();
+  bool _pagerStarted = false;
 
   /// The pager's subtree, one element whichever layout builds it: a resize or
   /// rotation that changes the layout keeps the page shown (Android's hoisted pagerState).
@@ -244,9 +254,33 @@ class _ReshapeDetailScaffoldState extends State<ReshapeDetailScaffold> with Tick
     super.initState();
     // Created now: a lazy field first read in dispose() would build a ticker on a dead element.
     _staged;
-    _pager.addListener(() {
-      if (_pager.hasClients && _pager.position.haveDimensions) _page.value = _pager.page ?? 0;
-    });
+    _pager.addListener(_followPager);
+    _startPager();
+  }
+
+  @override
+  void didUpdateWidget(ReshapeDetailScaffold oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _startPager();
+  }
+
+  void _followPager() {
+    if (_pager.hasClients && _pager.position.haveDimensions) _page.value = _pager.page ?? 0;
+  }
+
+  /// With the first paged content: open on page 2 when it asks to (nothing has attached to the pager yet,
+  /// it is built with the content).
+  void _startPager() {
+    final content = widget.content;
+    if (_pagerStarted || content == null || content.secondPage == null) return;
+    _pagerStarted = true;
+    if (!content.opensOnSecondPage || _pager.hasClients) return;
+    _pager
+      ..removeListener(_followPager)
+      ..dispose();
+    _pager = PageController(initialPage: 1)..addListener(_followPager);
+    // The dots, the cover flight and page 2 read the position from the first frame.
+    _page.value = 1;
   }
 
   /// Starts the reveal once the page has content (not against a loading page).

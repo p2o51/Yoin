@@ -1262,7 +1262,12 @@ class _StageDelegate extends MultiChildLayoutDelegate {
     final lyrics = math.max(0.0, size.height - imeLift - lyricsTop - s.controls - heroH - accessoryH);
     // The resting window keeps the resting width (no re-wrap while focus narrows the column).
     layoutChild(_Slot.lyricsWindow, BoxConstraints.tight(Size(budget.stageWidth, lyrics)));
-    positionChild(_Slot.lyricsWindow, Offset(restX, lyricsTop));
+    // One line (its line seated in the window's middle): the window starts a cover gap under the cover
+    // and ends on the PLAY row, so at rest it rises by half that gap and the line sits midway between
+    // the cover's bottom edge and the transport's top (Android a56df33, owner 2026-11-30). The gap's
+    // own stage interpolation carries it into Expanded; toward focus the rise gives way.
+    final oneLineRise = budget.lyricFrame == LyricFrame.oneLine ? s.coverGap * (1 - f) / 2 : 0.0;
+    positionChild(_Slot.lyricsWindow, Offset(restX, lyricsTop - oneLineRise));
     if (hasChild(_Slot.lyricsFocus) && fp != null) {
       // Laid out at its focus width; at ease it runs on under the transport's first row.
       final runOn = atEase.value.clamp(0.0, 1.0) * (NowPlayingTokens.controlSize + NowPlayingTokens.controlRowGap);
@@ -1464,25 +1469,40 @@ class _Stage extends ConsumerWidget {
                 context0: state.context,
                 onContextTap: _contextTarget(state.context, controller),
                 // Only where the budget folds the resting lyrics to one line do the text tabs ride
-                // the top bar's end, at rest and expanded (NowPlayingChrome.tabsInTopBar; owner
-                // 2026-11-27). At rest Lyrics shows selected (the line under the cover is the
-                // lyrics) and a tap expands to the page it names.
+                // the top bar's end (NowPlayingChrome.tabsInTopBar), and only with the expanded page:
+                // they arrive with the docked cover as it expands (alpha = its progress, a short rise)
+                // and leave with it on collapse (owner 2026-11-30: at rest the three tabs up in the
+                // corner read odd; 2026-11-27 had kept them there). Not laid out while hidden, so the
+                // context label has the bar at rest; not tappable unless expanded.
                 trailing: [
                   if (NowPlayingChrome.tabsInTopBar(lyricOneLine: oneLine))
-                    ConstrainedBox(
-                      // The context label keeps a little room; a narrow bar scales the tabs down a touch.
-                      constraints: BoxConstraints(maxWidth: math.max(0.0, budget.stageWidth - _topBarTabsReserve)),
-                      child: FittedBox(
-                        fit: BoxFit.scaleDown,
-                        alignment: AlignmentDirectional.centerEnd,
-                        child: NowPlayingTextTabs(
-                          key: const ValueKey('np-topbar-tabs'),
-                          selected: expandedStage ? pageTarget : NowPlayingDetailPage.lyrics,
-                          reselect: !expandedStage,
-                          onSelect: (page) {
-                            onSelectPage(page);
-                            if (!expandedStage) controller.expandStage();
-                          },
+                    AnimatedBuilder(
+                      animation: detail,
+                      builder: (context, child) {
+                        final d = detail.value.clamp(0.0, 1.0);
+                        if (d < NowPlayingTokens.topBarTabsShownFrom) return const SizedBox.shrink();
+                        return IgnorePointer(
+                          ignoring: !expandedStage,
+                          child: Opacity(
+                            opacity: d,
+                            child: Transform.translate(
+                              offset: Offset(0, NowPlayingTokens.topBarTabsRise * (1 - d)),
+                              child: child,
+                            ),
+                          ),
+                        );
+                      },
+                      child: ConstrainedBox(
+                        // The context label keeps a little room; a narrow bar scales the tabs down a touch.
+                        constraints: BoxConstraints(maxWidth: math.max(0.0, budget.stageWidth - _topBarTabsReserve)),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: NowPlayingTextTabs(
+                            key: const ValueKey('np-topbar-tabs'),
+                            selected: pageTarget,
+                            onSelect: onSelectPage,
+                          ),
                         ),
                       ),
                     ),
@@ -1601,7 +1621,9 @@ class _Stage extends ConsumerWidget {
                       songKey: state.songKey,
                       clock: clock,
                       child: LyricsView(
+                        key: const ValueKey('np-lyrics-window'),
                         mode: LyricsListMode.window,
+                        oneLine: oneLine,
                         lyrics: state.lyrics,
                         songKey: state.songKey,
                         clock: clock,
