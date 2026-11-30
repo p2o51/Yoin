@@ -25,10 +25,9 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
-import com.gpo.yoin.ui.nowplaying.AboutCarousel
 import com.gpo.yoin.ui.nowplaying.AboutUiState
+import com.gpo.yoin.ui.nowplaying.CollapsedAboutList
 import com.gpo.yoin.ui.nowplaying.SpineSourceFacts
-import com.gpo.yoin.ui.nowplaying.aboutCarouselPages
 import com.gpo.yoin.ui.nowplaying.aboutParagraphs
 import com.gpo.yoin.ui.nowplaying.aboutReceiptRows
 import com.gpo.yoin.ui.nowplaying.resourceAboutLabels
@@ -38,9 +37,9 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 
 /**
- * Compact About used inside `NowPlayingScreen`'s middle pager (owner 2026-11-05): a carousel of the
- * fullscreen About's receipt lines (a few at a time) and its paragraphs, turning on its own; a tap
- * expands About (owner 2026-11-06). Gemini's state (loading, no key, an error) sits under it, or alone when there is nothing
+ * Compact About used inside `NowPlayingScreen`'s middle pager: the fullscreen About's receipt lines and
+ * its paragraphs in one column the finger scrolls (owner 2026-11-27, replacing the carousel that turned
+ * every 7 seconds); a tap expands About (owner 2026-11-06). Gemini's state (loading, no key, an error) sits under it, or alone when there is nothing
  * to show yet. Editing / asking happens in the fullscreen About pane; this surface is read-only.
  */
 @Composable
@@ -52,40 +51,56 @@ fun SongInfoDisplay(
     credits: LyricCredits? = null,
     /** What the Subsonic server says about the song; null on other providers. */
     facts: SpineSourceFacts? = null,
-    /** Starts the carousel over on a new song. */
+    /** Starts the list at the top on a new song. */
     songKey: String = "",
+    /** Off where the page is not the one on screen, so a hidden page never takes a drag. */
+    scrollEnabled: Boolean = true,
 ) {
     val resources = LocalContext.current.resources
     val entries = (aboutUiState as? AboutUiState.Ready)?.entries.orEmpty()
     val reviewLabel = stringResource(R.string.np_about_review)
-    val pages = remember(entries, credits, facts, resources, reviewLabel) {
-        aboutCarouselPages(
-            rows = aboutReceiptRows(entries, credits, facts, resourceAboutLabels(resources)),
-            paragraphs = aboutParagraphs(entries, reviewLabel),
-        )
+    val rows = remember(entries, credits, facts, resources) {
+        aboutReceiptRows(entries, credits, facts, resourceAboutLabels(resources))
     }
-    if (pages.isEmpty()) {
-        Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-            AboutStatus(aboutUiState, onRetry)
-        }
-        return
-    }
-    Column(modifier = modifier.fillMaxSize()) {
-        AboutCarousel(
-            pages = pages,
-            songKey = songKey,
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth(),
-        )
-        // Loading over content shows in the tab row (between About and Note), not under it.
-        if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
-            AboutStatus(aboutUiState, onRetry)
+    val paragraphs = remember(entries, reviewLabel) { aboutParagraphs(entries, reviewLabel) }
+    // While the AI writes, the list holds its own footprint (shimmering lines under whatever is already
+    // known) and the answer draws itself in (AboutReveal, owner 51 2026-11-28). The list and the status
+    // line (no key, an error, nothing known) crossfade.
+    val generating = aboutUiState is AboutUiState.Loading
+    val showList = generating || rows.isNotEmpty() || paragraphs.isNotEmpty()
+    AnimatedContent(
+        targetState = showList,
+        transitionSpec = {
+            YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard)
+        },
+        modifier = modifier.fillMaxSize(),
+        label = "songInfoList",
+    ) { list ->
+        if (!list) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                AboutStatus(aboutUiState, onRetry)
+            }
+        } else {
+            Column(modifier = Modifier.fillMaxSize()) {
+                CollapsedAboutList(
+                    rows = rows,
+                    paragraphs = paragraphs,
+                    songKey = songKey,
+                    scrollEnabled = scrollEnabled,
+                    generating = generating,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                )
+                if (aboutUiState is AboutUiState.ApiKeyMissing || aboutUiState is AboutUiState.Error) {
+                    AboutStatus(aboutUiState, onRetry)
+                }
+            }
         }
     }
 }
 
-/** Gemini's side of the compact About: tap to load, searching, no key, or the error with Retry. */
+/** Gemini's side of the compact About: tap to load, no key, or the error with Retry. */
 @Composable
 private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
     AnimatedContent(
@@ -101,15 +116,8 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
             is AboutUiState.Idle -> TextButton(onClick = onRetry, modifier = Modifier.handPointer()) {
                 Text(stringResource(R.string.cmp_song_info_tap_load))
             }
-            is AboutUiState.Loading -> Row(verticalAlignment = Alignment.CenterVertically) {
-                YoinLoadingIndicator(size = 32.dp)
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = stringResource(R.string.cmp_song_info_searching),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            // Loading is the list's own placeholder (CollapsedAboutList), never this line.
+            is AboutUiState.Loading -> Spacer(modifier = Modifier.width(0.dp))
             is AboutUiState.ApiKeyMissing -> {
                 val context = LocalContext.current
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -135,7 +143,12 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
                 )
                 TextButton(onClick = onRetry, modifier = Modifier.handPointer()) { Text(stringResource(R.string.cmp_song_info_retry)) }
             }
-            is AboutUiState.Ready -> Unit
+            // Ready with nothing in it: say so rather than leave the page blank.
+            is AboutUiState.Ready -> Text(
+                text = stringResource(R.string.detail_scrap_about_empty),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }

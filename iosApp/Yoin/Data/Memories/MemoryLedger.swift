@@ -1,4 +1,5 @@
 import Foundation
+import YoinShared
 
 /*
  * The memory ledger (Android data/memory/MemoryLedger.kt, MemoryGrid.kt, MemoryLedgerList.kt; #178 #186):
@@ -194,14 +195,30 @@ enum MemoryLedger {
         return out.sorted(by: newestFirst)
     }
 
+    /// Each linked album's ledger key → its group's canonical album's key (`YoinAlbumLinks.canonicalMap`), from every
+    /// account's live [links]; albums in no group are absent (Android `linkedLedgerKeys`).
+    static func linkedKeys(_ links: [AlbumLinkRecord]) -> [String: String] {
+        var out: [String: String] = [:]
+        let byAccount = Dictionary(grouping: links) { LedgerAccount(provider: $0.provider, scope: $0.scope) }
+        for (account, rows) in byAccount {
+            for (album, canonical) in YoinAlbumLinks.shared.canonicalMap(edges: rows.compactMap(\.edge)) {
+                out["\(account.key)|\(album.albumId)"] = "\(account.key)|\(canonical.albumId)"
+            }
+        }
+        return out
+    }
+
     static func newestFirst(_ a: LedgerEntry, _ b: LedgerEntry) -> Bool {
         a.at != b.at ? a.at > b.at : a.id < b.id
     }
 
-    static func stats(_ entries: [LedgerEntry]) -> LedgerStats {
+    /// [sameAlbum] names the album an entry's album counts as: a linked copy counts as its group's album (album links,
+    /// owner 2026-11-29: one release under two ids is one album; Android `memoryLedgerStats(sameAlbum)`), so it maps
+    /// each album to its group's key ([linkedKeys]); by default every album is its own.
+    static func stats(_ entries: [LedgerEntry], sameAlbum: (LedgerAlbum) -> String = { $0.key }) -> LedgerStats {
         let writings = entries.filter { $0.kind == .songNote || $0.kind == .review }
         return LedgerStats(
-            albums: Set(entries.compactMap { $0.album?.key }).count,
+            albums: Set(entries.compactMap { $0.album.map(sameAlbum) }).count,
             writings: writings.count,
             characters: writings.reduce(0) { $0 + ($1.text?.count ?? 0) },
             ratedTracks: entries.filter { $0.kind == .trackRating }.count,

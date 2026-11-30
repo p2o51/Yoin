@@ -32,15 +32,18 @@ struct LyricKeyRow: View {
     var keys: [LyricKey]
     var scheme: CoverScheme
     var size: CGFloat = 52
+    /// Each key's width on a tight row (shared `lyricsKeyFit`: never under 44); nil: square keys.
+    var keyWidth: CGFloat? = nil
+    var spacing: CGFloat = Self.gap
     @State private var pressed: Int?
     @Environment(\.colorScheme) private var colorScheme
 
     static let gap: CGFloat = 8
 
     var body: some View {
-        let widths = LyricsRules.keyWidths(count: keys.count, key: size) { $0 == pressed ? 1 : 0 }
+        let widths = LyricsRules.keyWidths(count: keys.count, key: keyWidth ?? size) { $0 == pressed ? 1 : 0 }
         GlassEffectContainer(spacing: 0) {
-            HStack(spacing: Self.gap) {
+            HStack(spacing: spacing) {
                 ForEach(Array(keys.enumerated()), id: \.element.id) { i, key in
                     keyButton(key, index: i, width: widths[i])
                 }
@@ -132,6 +135,27 @@ private struct LyricKeyPress: ButtonStyle {
 
 // MARK: - Expanded lyrics list (Android LyricsFullscreenPane)
 
+/// Leaf observer that reads the 4 Hz playback position and only writes `active`
+/// when the active lyric line index actually changes, isolating `ExpandedLyricsList`
+/// from 4×/sec full-list rebuilds.
+private struct ActiveLyricLineWatcher: View {
+    @Environment(AppModel.self) private var model
+    var loaded: NowPlayingData.LoadedLyrics
+    @Binding var active: Int
+
+    var body: some View {
+        let sec = model.player.currentTrack != nil
+            ? model.player.progress.positionSec
+            : Double(model.mockPlayback.positionSec)
+        let index = loaded.activeIndex(positionSec: sec)
+        Color.clear
+            .allowsHitTesting(false)
+            .onChange(of: index, initial: true) { _, now in
+                if now != active { active = now }
+            }
+    }
+}
+
 struct ExpandedLyricsList: View {
     var lines: [String]
     var times: [Int64]
@@ -150,6 +174,15 @@ struct ExpandedLyricsList: View {
     /// line prints through fine dots; the current line is solid, the next
     /// two stay readable.
     var halftone: Bool = false
+    /// The lines' size and their translations' (the phone's 24 / 16; iPad's two columns scale with the column,
+    /// `DualPaneBudget.lyricType`: 37 / 23 on a 13" landscape window, 33 / 20 on an 11").
+    var lineSize: CGFloat = 24
+    var translationSize: CGFloat = 16
+    /// The soft edges the list fades into (and the seat keeps the sung line between).
+    var edges: Edges = .standard
+    /// Room under the last line (the phone's 96); the two columns leave enough for the last line to reach
+    /// the seat, as Apple Music's lyrics do, instead of the list ending in a band at the column's foot.
+    var tailRoom: CGFloat = 96
     /// Two columns (Android LyricsFullscreenPane): the seat is read again from
     /// the window once it holds still after a resize — focus folds the tools
     /// away and the page grows — and the line glides to it.
@@ -160,14 +193,29 @@ struct ExpandedLyricsList: View {
     /// Android LyricsRowInset: rows reach this far past the page edge.
     static let rowInset: CGFloat = 12
 
+    /// The list's top and bottom fades.
+    struct Edges: Equatable {
+        var top: CGFloat
+        var bottom: CGFloat
+        /// The window's top fade (the mask) and bottom fade (LyricsEdgeFade).
+        static let standard = Edges(top: fadeTop, bottom: fadeBottom)
+    }
+    /// The two columns' list runs the column's full height (from under the tabs to the tools), so it fades
+    /// over a reading line at each end instead of the phone's thin 16 at the top.
+    static let wideEdges = Edges(top: 48, bottom: 96)
+
+    /// A row's vertical padding: the phone's 6 at 24, growing with the type so larger lines keep their air.
+    static func rowPadding(lineSize: CGFloat) -> CGFloat { max(6, (lineSize / 4).rounded()) }
+
     @Environment(AppModel.self) private var model
 
     var synced: Bool { loaded.synced }
-    /// The playhead's line (-1 = before the first line, or unsynced), as PlaybackPosition reads it.
-    private var active: Int {
-        let sec = model.player.currentTrack != nil ? model.player.progress.positionSec : Double(model.mockPlayback.positionSec)
-        return loaded.activeIndex(positionSec: sec)
-    }
+    /// The playhead's active line (-1 = before the first line, or unsynced).
+    /// Updated by `ActiveLyricLineWatcher` only when the line index actually changes so
+    /// the 4 Hz playback position tick never rebuilds the entire lyric list 4×/sec.
+    @State private var active: Int = -1
+    @State private var cachedLyricScript: YoinCJKScript? = nil
+    @State private var cachedTranslationScript: YoinCJKScript? = nil
 
     /// Where the list is right now (a box, so scrolling doesn't re-render the rows).
     @State private var offset = OffsetBox()
@@ -189,16 +237,16 @@ struct ExpandedLyricsList: View {
         var seating: Task<Void, Never>?
     }
     /// The window's top fade (the mask) and bottom fade (LyricsEdgeFade).
-    static let fadeTop: CGFloat = 16
-    static let fadeBottom: CGFloat = 64
+    nonisolated static let fadeTop: CGFloat = 16
+    nonisolated static let fadeBottom: CGFloat = 64
     nonisolated static let contentSpace = "expandedLyricsContent"
     /// Scrolled through its binding: a ScrollViewReader scroll asked for after the user's own
     /// scroll was dropped (the key greyed out, the list stayed put).
     @State private var position = ScrollPosition(idType: Int.self)
 
     var body: some View {
-        let lyricScript = YoinCJKScript.detect(forLines: lines)
-        let translationScript = YoinCJKScript.detect(forLines: translations.compactMap { $0 })
+        let lyricScript = cachedLyricScript ?? YoinCJKScript.detect(forLines: lines)
+        let translationScript = cachedTranslationScript ?? YoinCJKScript.detect(forLines: translations.compactMap { $0 })
         VStack(alignment: .leading, spacing: 0) {
             if selecting {
                 // Select mode's caption, in its own band above the list.
@@ -212,19 +260,11 @@ struct ExpandedLyricsList: View {
             }
                 ScrollView(.vertical, showsIndicators: false) {
                     VStack(alignment: .leading, spacing: 4) {
-                        if let track = headerTrack {
-                            let headerScript = YoinCJKScript.detect(forLines: [track.title, track.artist],
-                                                                    fallback: lyricScript)
-                            header(track, script: headerScript).id(Self.headerRow)
-                                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: {
-                                    offset.rows[Self.headerRow] = $0
-                                }
-                        }
                         ForEach(lines.indices, id: \.self) { i in
                             row(i, lyricScript: lyricScript, translationScript: translationScript).id(i)
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.contentSpace)) } action: { offset.rows[i] = $0 }
                         }
-                        Color.clear.frame(height: 96)
+                        Color.clear.frame(height: tailRoom)
                     }
                     .scrollTargetLayout()
                     .padding(.top, 48)
@@ -251,13 +291,22 @@ struct ExpandedLyricsList: View {
                         onUserScroll()
                     }
                 }
-                .mask(NowPlayingAboutView.fade(top: Self.fadeTop, bottom: Self.fadeBottom))
-                .onAppear { seat(animated: false) }
-                .onChange(of: lines) { _, _ in
+                .mask(NowPlayingAboutView.fade(top: edges.top, bottom: edges.bottom))
+                .background { ActiveLyricLineWatcher(loaded: loaded, active: $active) }
+                .onAppear {
+                    cachedLyricScript = YoinCJKScript.detect(forLines: lines)
+                    cachedTranslationScript = YoinCJKScript.detect(forLines: translations.compactMap { $0 })
+                    seat(animated: false)
+                }
+                .onChange(of: lines) { _, newLines in
+                    cachedLyricScript = YoinCJKScript.detect(forLines: newLines)
                     offset.rows.removeAll(keepingCapacity: true)
                     seat(animated: false)
                 }
-                .onChange(of: translations) { _, _ in reseatForTranslations() }
+                .onChange(of: translations) { _, newTranslations in
+                    cachedTranslationScript = YoinCJKScript.detect(forLines: newTranslations.compactMap { $0 })
+                    reseatForTranslations()
+                }
                 .onChange(of: active) { _, line in
                     seat(animated: true)
                     onActiveLine?(line)
@@ -283,7 +332,7 @@ struct ExpandedLyricsList: View {
         guard follow, active >= firstSeat, active < lines.count else { return }
         let target = active
         let currentShare = Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
-                                                   screen: Self.screenHeight, stepped: false)
+                                                   screen: Self.screenHeight, stepped: false, edges: edges)
         offset.settledSeatFraction = currentShare
         offset.seatWindowTop = offset.windowTop
         guard animated else {
@@ -297,7 +346,7 @@ struct ExpandedLyricsList: View {
             try? await Task.sleep(for: .milliseconds(34))
             guard !Task.isCancelled else { return }
             let nextShare = Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
-                                                    screen: Self.screenHeight, stepped: false)
+                                                    screen: Self.screenHeight, stepped: false, edges: edges)
             offset.settledSeatFraction = nextShare
             offset.seatWindowTop = offset.windowTop
             withAnimation(Yoin.spatial) {
@@ -330,20 +379,20 @@ struct ExpandedLyricsList: View {
         offset.seating = Task { @MainActor in
             try? await Task.sleep(for: Self.seatSettle)
             guard !Task.isCancelled, follow else { return }
-            let band = offset.viewport - Self.fadeTop - Self.fadeBottom
+            let band = offset.viewport - edges.top - edges.bottom
             let row = offset.rows[active]
             let rowStillClear = row.map {
                 let topInViewport = $0.minY - offset.y
                 let bottomInViewport = topInViewport + $0.height
-                return topInViewport >= Self.fadeTop && bottomInViewport <= offset.viewport - Self.fadeBottom
+                return topInViewport >= edges.top && bottomInViewport <= offset.viewport - edges.bottom
             } ?? false
             if rowStillClear, let prevTop = offset.seatWindowTop, abs(offset.windowTop - prevTop) < 1 {
                 return
             }
             let next = Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
-                                               screen: Self.screenHeight, stepped: false)
+                                               screen: Self.screenHeight, stepped: false, edges: edges)
             let actual: CGFloat? = if let row, band > 0, offset.settledSeatFraction != nil {
-                (row.minY - offset.y + row.height / 2 - Self.fadeTop) / band
+                (row.minY - offset.y + row.height / 2 - edges.top) / band
             } else {
                 nil
             }
@@ -367,10 +416,10 @@ struct ExpandedLyricsList: View {
     /// screen's top. Held between [seatMinFraction] and the band's middle; stepped to 2 % when `stepped`
     /// is true (Android lyricsScreenSeatFraction).
     static func screenSeatFraction(windowTop: CGFloat, window: CGFloat, screen: CGFloat,
-                                   stepped: Bool = true) -> CGFloat {
-        let band = window - fadeTop - fadeBottom
+                                   stepped: Bool = true, edges: Edges = .standard) -> CGFloat {
+        let band = window - edges.top - edges.bottom
         guard band > 0, screen > 0 else { return 0.5 }
-        let raw = (screen * screenSeat - windowTop - fadeTop) / band
+        let raw = (screen * screenSeat - windowTop - edges.top) / band
         let held = min(max(raw, seatMinFraction), 0.5)
         return stepped ? (held * 50).rounded() / 50 : held
     }
@@ -400,10 +449,10 @@ struct ExpandedLyricsList: View {
 
     /// Pure target content offset for seating row `i` at `seatShare` inside the clean band between edge fades.
     static func seatOffset(for i: Int, rows: [Int: CGRect], viewport: CGFloat, contentHeight: CGFloat,
-                           seatShare: CGFloat) -> CGFloat? {
+                           seatShare: CGFloat, edges: Edges = .standard) -> CGFloat? {
         guard let row = rows[i], viewport > 0 else { return nil }
-        let bandTop = fadeTop
-        let bandBottom = max(bandTop, viewport - fadeBottom)
+        let bandTop = edges.top
+        let bandBottom = max(bandTop, viewport - edges.bottom)
         let rowTop = row.height >= bandBottom - bandTop
             ? bandTop
             : min(max(bandTop + (bandBottom - bandTop) * seatShare - row.height / 2, bandTop), bandBottom - row.height)
@@ -423,12 +472,14 @@ struct ExpandedLyricsList: View {
         rows: [Int: CGRect],
         viewport: CGFloat,
         contentHeight: CGFloat,
-        seatShare: CGFloat
+        seatShare: CGFloat,
+        edges: Edges = .standard
     ) -> CGFloat? {
         guard viewport > 0 else { return nil }
         if follow {
             guard active >= firstSeat, active < lineCount else { return nil }
-            return seatOffset(for: active, rows: rows, viewport: viewport, contentHeight: contentHeight, seatShare: seatShare)
+            return seatOffset(for: active, rows: rows, viewport: viewport, contentHeight: contentHeight, seatShare: seatShare,
+                              edges: edges)
         }
         guard let anchor, let row = rows[anchor.row] else { return nil }
         let maxY = max(0, contentHeight - viewport)
@@ -438,7 +489,7 @@ struct ExpandedLyricsList: View {
     /// Re-seats after translations toggle on/off so expanding or collapsing lines above the active row
     /// never pushes the highlighted line out of view (while `lyricsFollow` stays true and Recenter stays disabled).
     private func reseatForTranslations() {
-        let anchor = Self.viewportAnchor(rows: offset.rows, contentOffsetY: offset.y)
+        let anchor = Self.viewportAnchor(rows: offset.rows, contentOffsetY: offset.y, fadeTop: edges.top)
         let target = active
         let keepFollowing = follow
         offset.seating?.cancel()
@@ -447,7 +498,7 @@ struct ExpandedLyricsList: View {
             try? await Task.sleep(for: .milliseconds(50))
             guard !Task.isCancelled else { return }
             let nextShare = Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
-                                                    screen: Self.screenHeight, stepped: false)
+                                                    screen: Self.screenHeight, stepped: false, edges: edges)
             if let y = Self.translationReseatOffset(
                 follow: keepFollowing,
                 active: target,
@@ -457,7 +508,8 @@ struct ExpandedLyricsList: View {
                 rows: offset.rows,
                 viewport: offset.viewport,
                 contentHeight: offset.contentHeight,
-                seatShare: nextShare
+                seatShare: nextShare,
+                edges: edges
             ) {
                 if keepFollowing {
                     offset.settledSeatFraction = nextShare
@@ -475,51 +527,14 @@ struct ExpandedLyricsList: View {
     /// The content offset that seats row [i]; nil before it has been laid out.
     private func seatY(_ i: Int, seatShare: CGFloat? = nil) -> CGFloat? {
         let share = seatShare ?? Self.screenSeatFraction(windowTop: offset.windowTop, window: offset.viewport,
-                                                         screen: Self.screenHeight)
+                                                         screen: Self.screenHeight, edges: edges)
         return Self.seatOffset(for: i, rows: offset.rows, viewport: offset.viewport,
-                               contentHeight: offset.contentHeight, seatShare: share)
+                               contentHeight: offset.contentHeight, seatShare: share, edges: edges)
     }
 
-    /// The title row's id: before the first line, as its index (-1) says (audit 11-15 #62, Android
-    /// LyricsFullscreenPane's header).
-    static let headerRow = -1
-
-    /// The song a timed list opens with a title row for (Android: the song and artist, lit before the
-    /// first line, a tap goes back to 0:00); nil for unsynced lyrics.
-    private var headerTrack: PlayableTrack? { synced ? model.player.currentTrack : nil }
-
-    /// The first row the list seats: the title row before the first line, when there is one.
-    private var firstSeat: Int { headerTrack != nil ? Self.headerRow : 0 }
-
-    /// Title over artist: lit while nothing is sung yet, never picked in Select, and a tap (outside Select)
-    /// goes back to the start and follows again.
-    private func header(_ track: PlayableTrack, script: YoinCJKScript) -> some View {
-        let lit = !selecting && active == Self.headerRow
-        let ink = lit ? scheme.primary : scheme.onSurfaceVariant
-        return VStack(alignment: .leading, spacing: 2) {
-            Text(track.title)
-                .font(lit ? YoinFont.rounded(24, semibold: true, script: script)
-                      : .gsf(24, .medium, script: script))
-                .tracking(0)
-                .contentTransition(.identity)
-                .animation(Yoin.effects) { $0.foregroundStyle(ink) }
-            if !track.artist.isEmpty {
-                Text(track.artist)
-                    .font(.gsf(16, lit ? .medium : .regular, script: script))
-                    .tracking(0)
-                    .contentTransition(.identity)
-                    .animation(Yoin.effects) { $0.foregroundStyle(ink.opacity(lit ? 0.82 : 0.7)) }
-            }
-        }
-        .animation(Yoin.spatial) { $0.scaleEffect(lit ? 1 : 0.96, anchor: .leading) }
-        .animation(Yoin.effects) { $0.opacity(lit ? 1 : selecting ? 0.42 : 0.62) }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.horizontal, Self.rowInset)
-        .padding(.vertical, 6)
-        .contentShape(.rect)
-        .onTapGesture { if !selecting { onTap(Self.headerRow) } }
-        .accessibilityAddTraits(.isHeader)
-    }
+    /// The first row the list seats. No title row any more (Android 2026-11-27: the expanded lyrics drop the
+    /// title card — every layout keeps the title and artist in view beside or under the page).
+    private var firstSeat: Int { 0 }
 
     @ViewBuilder
     private func row(_ i: Int, lyricScript: YoinCJKScript, translationScript: YoinCJKScript) -> some View {
@@ -544,15 +559,15 @@ struct ExpandedLyricsList: View {
         // static and variable CTFonts and drops CJK glyph runs mid-transition on iOS.
         VStack(alignment: .leading, spacing: 0) {
             Text(text.isEmpty ? " " : text)
-                .font(emphasized ? YoinFont.rounded(24, semibold: true, script: lyricScript)
-                      : .gsf(24, .medium, script: lyricScript))
+                .font(emphasized ? YoinFont.rounded(lineSize, semibold: true, script: lyricScript)
+                      : .gsf(lineSize, .medium, script: lyricScript))
                 .tracking(0)
                 .lineSpacing(4)
                 .contentTransition(.identity)
                 .animation(Yoin.effects) { $0.foregroundStyle(ink) }
             if let translation, !translation.isEmpty {
                 Text(translation)
-                    .font(.gsf(16, emphasized ? .medium : .regular, script: translationScript))
+                    .font(.gsf(translationSize, emphasized ? .medium : .regular, script: translationScript))
                     .tracking(0)
                     .contentTransition(.identity)
                     .animation(Yoin.effects) { $0.foregroundStyle(ink.opacity(emphasized ? 0.82 : 0.7)) }
@@ -567,7 +582,7 @@ struct ExpandedLyricsList: View {
         .animation(Yoin.effects) { $0.opacity(alpha) }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, Self.rowInset)
-        .padding(.vertical, 6)
+        .padding(.vertical, Self.rowPadding(lineSize: lineSize))
         .background {
             UnevenRoundedRectangle(topLeadingRadius: runTop ? 16 : 4, bottomLeadingRadius: runBottom ? 16 : 4,
                                    bottomTrailingRadius: runBottom ? 16 : 4, topTrailingRadius: runTop ? 16 : 4,

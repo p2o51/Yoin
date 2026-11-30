@@ -11,6 +11,7 @@ import '../data/model/model.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/component/audio_format_tags.dart' show codecLabel;
+import 'now_playing_chrome.dart';
 
 // The spine (书脊, NowPlayingSpine.kt, owner 2026-11-03): the band between a
 // height-capped cover and the rating bar on short windows. It reads the song
@@ -320,6 +321,11 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
     final item = items[current];
     final reduced = _reduced;
     final key = '${widget.songKey}/$_index';
+    return LayoutBuilder(builder: (context, band) => _build(context, band.maxWidth, item, key, reduced));
+  }
+
+  /// [thickness]: the band across (two lines fit where it holds two, NowPlayingChrome.spineTwoLineRoom).
+  Widget _build(BuildContext context, double thickness, SpineItem item, String key, bool reduced) {
     return RawGestureDetector(
       behavior: HitTestBehavior.opaque,
       gestures: {
@@ -377,6 +383,7 @@ class _NowPlayingSpineState extends State<NowPlayingSpine> with TickerProviderSt
                       key: ValueKey(frameKey),
                       item: shown,
                       length: widget.length,
+                      thickness: thickness,
                       pan: !reduced,
                       onPanMs: entering ? _onPanMs : null,
                     ),
@@ -440,14 +447,27 @@ class _FadeEnds extends StatelessWidget {
   );
 }
 
-/// One fact: the label quiet, the value in the line's ink; pans along the
-/// band when it is longer (after [NowPlayingEffectTokens.spinePanDelayMs], at
+/// One fact: the label quiet, the value in the line's ink. Longer than the
+/// band, it sits still on two lines where the band holds two (label over
+/// value when each fits its line, else wrapped), so its head never slides
+/// into the fade (owner 2026-11-27, NowPlayingChrome.spineFit); otherwise it
+/// pans along the band (after [NowPlayingEffectTokens.spinePanDelayMs], at
 /// [NowPlayingEffectTokens.spinePanSpeed] dp/s).
 class _SpineLine extends StatefulWidget {
-  const _SpineLine({super.key, required this.item, required this.length, required this.pan, this.onPanMs});
+  const _SpineLine({
+    super.key,
+    required this.item,
+    required this.length,
+    required this.thickness,
+    required this.pan,
+    this.onPanMs,
+  });
 
   final SpineItem item;
   final double length;
+
+  /// The band across (the room for a second line).
+  final double thickness;
   final bool pan;
   final ValueChanged<int>? onPanMs;
 
@@ -469,6 +489,7 @@ class _SpineLineState extends State<_SpineLine> with SingleTickerProviderStateMi
 
   void _measure(double textWidth) {
     final overflow = math.max(0.0, textWidth - (widget.length - _T.spineFadeEdge * 2));
+    // A still two-line fact measures 0: no pan.
     if (overflow == _overflow) return;
     _overflow = overflow;
     _delay?.cancel();
@@ -507,17 +528,69 @@ class _SpineLineState extends State<_SpineLine> with SingleTickerProviderStateMi
       ],
       style: style.copyWith(color: ink),
     );
-    final painter = TextPainter(
-      text: span,
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
+    final direction = Directionality.of(context);
+    final scaler = MediaQuery.textScalerOf(context);
+    TextPainter measure(InlineSpan text, {int maxLines = 1, double maxWidth = double.infinity}) =>
+        TextPainter(text: text, textDirection: direction, textScaler: scaler, maxLines: maxLines)
+          ..layout(maxWidth: maxWidth);
+    final painter = measure(span);
     final textWidth = painter.width;
+    final lineHeight = painter.height;
     painter.dispose();
+    final usable = math.max(0.0, widget.length - _T.spineFadeEdge * 2);
+    final twoLineRoom = NowPlayingChrome.spineTwoLineRoom(widget.thickness, lineHeight);
+    var labelOverValue = false;
+    var twoLines = false;
+    if (textWidth > usable && twoLineRoom) {
+      final valueStyle = style.copyWith(color: ink);
+      final labelStyle = valueStyle.copyWith(color: ink.withValues(alpha: 0.6), fontWeight: FontWeight.w400);
+      if (widget.item.label.isNotEmpty) {
+        final label = measure(TextSpan(text: widget.item.label, style: labelStyle));
+        final value = measure(TextSpan(text: widget.item.value, style: valueStyle));
+        labelOverValue = label.width <= usable && value.width <= usable;
+        label.dispose();
+        value.dispose();
+      }
+      final wrapped = measure(span, maxLines: 2, maxWidth: usable);
+      twoLines = !wrapped.didExceedMaxLines;
+      wrapped.dispose();
+    }
+    final fit = NowPlayingChrome.spineFit(
+      textWidth,
+      usable,
+      twoLineRoom: twoLineRoom,
+      twoLinesFit: twoLines,
+      labelOverValueFits: labelOverValue,
+    );
+    final still = fit == SpineFit.labelOverValue || fit == SpineFit.twoLines;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _measure(textWidth);
+      if (mounted) _measure(still ? 0 : textWidth);
     });
+    if (still) {
+      // Two lines, whole and still: the head never slides into the fade.
+      final Widget lines = fit == SpineFit.labelOverValue
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  widget.item.label,
+                  maxLines: 1,
+                  softWrap: false,
+                  style: style.copyWith(color: ink.withValues(alpha: 0.6), fontWeight: FontWeight.w400),
+                ),
+                Text(widget.item.value, maxLines: 1, softWrap: false, style: style.copyWith(color: ink)),
+              ],
+            )
+          : Text.rich(span, maxLines: 2);
+      return SizedBox(
+        width: widget.length,
+        child: Padding(
+          padding: const EdgeInsetsDirectional.only(start: _T.spineFadeEdge, end: _T.spineFadeEdge),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: lines),
+        ),
+      );
+    }
     return SizedBox(
       width: widget.length,
       child: AnimatedBuilder(

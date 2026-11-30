@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/activity/activity.dart';
+import '../data/model/album_artist_links.dart';
 import '../data/model/model.dart';
 import '../ui/component/error_diagnostics.dart';
 import 'detail_cache.dart';
@@ -42,6 +43,11 @@ final class AlbumDetailContent extends AlbumDetailState {
   /// songs.size when loaded, else the server's songCount.
   int get trackCount => tracks.isNotEmpty ? tracks.length : (album.songCount ?? 0);
   int get totalDurationSec => tracks.fold(0, (sum, t) => sum + (t.durationSec ?? 0));
+
+  /// The artist pages the header's artist name opens ([albumArtistLinks]): one opens at a tap, several
+  /// offer a choice; empty, the name is plain text. The first is the bar's Go to artist (Android
+  /// AlbumDetailUiState.Content.artistLinks / artistId). Each has an id.
+  List<ArtistCredit> get artistLinks => albumArtistLinks(album);
 
   /// More than one distinct disc number.
   bool get isMultiDisc => tracks.map((t) => t.discNumber).whereType<int>().toSet().length > 1;

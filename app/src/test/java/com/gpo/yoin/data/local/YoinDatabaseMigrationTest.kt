@@ -89,6 +89,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -196,6 +197,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -286,6 +288,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -361,6 +364,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -460,6 +464,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -565,6 +570,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -647,6 +653,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -724,6 +731,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -802,6 +810,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -904,6 +913,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1025,6 +1035,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1101,6 +1112,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1183,6 +1195,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1283,6 +1296,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1355,6 +1369,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1429,6 +1444,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1483,6 +1499,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1553,6 +1570,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1635,6 +1653,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -1706,6 +1725,7 @@ class YoinDatabaseMigrationTest {
                 AppContainer.MIGRATION_35_36,
                 AppContainer.MIGRATION_36_37,
                 AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
             )
             .allowMainThreadQueries()
             .build()
@@ -2039,7 +2059,13 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_34_35, AppContainer.MIGRATION_35_36, AppContainer.MIGRATION_36_37, AppContainer.MIGRATION_37_38)
+            .addMigrations(
+                AppContainer.MIGRATION_34_35,
+                AppContainer.MIGRATION_35_36,
+                AppContainer.MIGRATION_36_37,
+                AppContainer.MIGRATION_37_38,
+                AppContainer.MIGRATION_38_39,
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -2090,7 +2116,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_35_36, AppContainer.MIGRATION_36_37, AppContainer.MIGRATION_37_38)
+            .addMigrations(AppContainer.MIGRATION_35_36, AppContainer.MIGRATION_36_37, AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39)
             .allowMainThreadQueries()
             .build()
 
@@ -2160,7 +2186,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_36_37, AppContainer.MIGRATION_37_38)
+            .addMigrations(AppContainer.MIGRATION_36_37, AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39)
             .allowMainThreadQueries()
             .build()
 
@@ -2242,7 +2268,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_37_38)
+            .addMigrations(AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39)
             .allowMainThreadQueries()
             .build()
 
@@ -2337,13 +2363,95 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_37_38)
+            .addMigrations(AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39)
             .allowMainThreadQueries()
             .build()
         val album = requireNotNull(migrated.spotifyLibraryCacheDao().getAlbum("p1", "al-1"))
         assertEquals(null, album.contentRating)
         assertEquals(null, album.releaseType)
-        assertEquals(38, migrated.openHelper.readableDatabase.version)
+        assertEquals(39, migrated.openHelper.readableDatabase.version)
+
+        migrated.close()
+    }
+
+    /**
+     * From the v38 schema exactly as shipped (`app/schemas/.../38.json`): MIGRATION_38_39 adds `album_links`, which
+     * Room then validates against v39, and leaves every record table as it was (a link is a layer over the records).
+     */
+    @Test
+    fun should_addAlbumLinksAndKeepRecords_when_migrating_38_to_39() = runTest {
+        val schema = org.json.JSONObject(
+            java.io.File("schemas/com.gpo.yoin.data.local.YoinDatabase/38.json").readText(),
+        ).getJSONObject("database")
+        assertEquals(38, schema.getInt("version"))
+        val entities = schema.getJSONArray("entities")
+        val tables = (0 until entities.length()).map { entities.getJSONObject(it).getString("tableName") }
+        assertTrue("album_links is new in v39", "album_links" !in tables)
+        val helper = FrameworkSQLiteOpenHelperFactory().create(
+            SupportSQLiteOpenHelper.Configuration.builder(context)
+                .name(dbName)
+                .callback(
+                    object : SupportSQLiteOpenHelper.Callback(38) {
+                        override fun onCreate(db: SupportSQLiteDatabase) {
+                            for (i in 0 until entities.length()) {
+                                val entity = entities.getJSONObject(i)
+                                val table = entity.getString("tableName")
+                                db.execSQL(entity.getString("createSql").replace("\${TABLE_NAME}", table))
+                                val indices = entity.optJSONArray("indices") ?: continue
+                                for (j in 0 until indices.length()) {
+                                    db.execSQL(
+                                        indices.getJSONObject(j).getString("createSql")
+                                            .replace("\${TABLE_NAME}", table),
+                                    )
+                                }
+                            }
+                            schema.optJSONArray("views")?.let { views ->
+                                for (i in 0 until views.length()) {
+                                    val view = views.getJSONObject(i)
+                                    db.execSQL(
+                                        view.getString("createSql")
+                                            .replace("\${VIEW_NAME}", view.getString("viewName")),
+                                    )
+                                }
+                            }
+                            db.execSQL(
+                                "INSERT INTO album_ratings (profileId, albumId, provider, rating, review, " +
+                                    "neoDbReviewUuid, ratingNeedsSync, reviewNeedsSync, updatedAt, reviewUpdatedAt) " +
+                                    "VALUES ('p1', 'al-1', 'spotify', 8.5, 'Kept', NULL, 0, 0, 10, 10)",
+                            )
+                            db.execSQL(
+                                "INSERT INTO album_notes (id, profileId, albumId, provider, content, createdAt, " +
+                                    "updatedAt, albumName, artist) VALUES ('n1', 'p1', 'al-1', 'spotify', 'Sticky', 1, 2, " +
+                                    "'Lover', 'Taylor Swift')",
+                            )
+                        }
+
+                        override fun onUpgrade(
+                            db: SupportSQLiteDatabase,
+                            oldVersion: Int,
+                            newVersion: Int,
+                        ) = Unit
+                    },
+                )
+                .build(),
+        )
+        helper.writableDatabase.close()
+        helper.close()
+
+        val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
+            .addMigrations(AppContainer.MIGRATION_38_39)
+            .allowMainThreadQueries()
+            .build()
+        assertEquals(39, migrated.openHelper.readableDatabase.version)
+        val links = migrated.albumLinkDao()
+        assertEquals(emptyList<AlbumLink>(), links.forAccount("p1", "spotify"))
+        links.upsert(listOf(AlbumLink("p1", "spotify", "al-1", "al-2", "linked", 20)))
+        links.upsert(listOf(AlbumLink("p1", "spotify", "al-1", "al-2", "removed", 30)))
+        assertEquals(listOf(AlbumLink("p1", "spotify", "al-1", "al-2", "removed", 30)), links.forAccount("p1", "spotify"))
+        assertEquals(emptyList<AlbumLink>(), links.allLinked())
+        // The records the link sits on are untouched.
+        assertEquals(8.5f, requireNotNull(migrated.albumRatingDao().get("al-1", "spotify", "p1")).rating)
+        assertEquals(listOf("al-1"), links.notedAlbums("p1", "spotify").map { it.albumId })
 
         migrated.close()
     }

@@ -162,7 +162,10 @@ struct NowPlayingBudget: Sendable {
         func f(_ v: Double) -> Float { Float(v) }
         return StageColumnMetrics(
             tabText: f(t.labelLarge.lineHeight),
-            transport: f(n.CONTROL_SIZE * 2 + n.CONTROL_ROW_GAP),
+            // The single column's time labels sit on their own row under the wave (shared
+            // `timeLabelsBeside(false)`, owner 2026-11-27): the transport counts it at every width.
+            transport: f(n.CONTROL_SIZE * 2 + n.CONTROL_ROW_GAP
+                         + (NPChrome.timeLabelsBeside(twoColumns: false) ? 0 : t.labelLarge.lineHeight)),
             hero: f(t.titleMedium.lineHeight + n.HERO_LINE_GAP + t.displaySmall.lineHeight),
             heroOneLine: f(t.displaySmall.lineHeight),
             pills: f(n.PILL_HEIGHT),
@@ -243,40 +246,6 @@ struct NowPlayingBudget: Sendable {
                     hero: CGFloat(r.hero), pills: CGFloat(r.accessory), lyricWindow: window,
                     oneLineLyric: oneLine, preview: r.lyricFrame == LyricFrame.preview,
                     slack: max(0, height - CGFloat(r.total)) + (slot - window))
-    }
-
-    /// Android short focus (NowPlayingScreen.kt, owner 2026-10-30): where the
-    /// regular focus can't grow the cover, a tap still focuses it. The
-    /// rating column, heart and big title fold away, PREVIOUS rises into the
-    /// top transport row and the progress bar takes its own 36 pt row; the
-    /// freed height goes to the cover, centred. The current lyric line stays.
-    struct ShortFocus: Equatable {
-        var cover: CGFloat
-        var transport: CGFloat
-        /// What the column has left once the cover is capped by the width.
-        var slack: CGFloat
-    }
-
-    /// Android ShortFocusProgressRowHeight.
-    static let shortFocusProgressRow: CGFloat = 36
-    /// Android ShortFocusMinGrowth: offered only where the cover grows by this.
-    static let shortFocusMinGrowth: CGFloat = 24
-
-    /// Android shortFocusControlsHeight: PAUSE's row, the gap, the bar's row.
-    static var shortFocusTransport: CGFloat {
-        Tokens.np.CONTROL_SIZE.cg + Tokens.np.CONTROL_ROW_GAP.cg + shortFocusProgressRow
-    }
-
-    /// nil where the regular focus is offered or the cover wouldn't grow by
-    /// 24 pt. `columnWidth` = the stage minus its side padding.
-    func shortFocus(columnWidth: CGFloat) -> ShortFocus? {
-        guard focus == nil, rest.cover > 0 else { return nil }
-        let transport = Self.shortFocusTransport
-        let freed = max(0, rest.hero + rest.transport - transport)
-        let cover = min(rest.cover + freed, columnWidth)
-        guard cover - rest.cover >= Self.shortFocusMinGrowth else { return nil }
-        return ShortFocus(cover: cover, transport: transport,
-                          slack: rest.slack + freed - (cover - rest.cover))
     }
 }
 
@@ -478,9 +447,8 @@ enum NowPlayingStageLaunch {
 
     static var focusDemo: Bool { UserDefaults.standard.bool(forKey: "npFocusDemo") }
 
-    /// `-npShortFocus YES`: Android's short focus (where the regular focus
-    /// isn't offered, e.g. `-screen np-short`).
-    static var shortFocus: Bool { UserDefaults.standard.bool(forKey: "npShortFocus") }
+    /// `-npAsk YES`: open the Ask field once the page is up (screenshots of the quick questions).
+    static var ask: Bool { UserDefaults.standard.bool(forKey: "npAsk") }
 
     static var stage: NowPlayingStage? {
         if UserDefaults.standard.bool(forKey: "npFocus") { return .focus }

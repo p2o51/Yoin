@@ -39,12 +39,28 @@ import kotlinx.coroutines.flow.map
  * editAlbumNoteById (ScrapEdit.NewAlbumNote / AlbumNoteText).
  */
 
-/** What the scrapbook asks about: the album and its tracks in album order. */
+/** What the scrapbook asks about: the album and its tracks in album order, and the copies linked to it. */
 data class AlbumScrapbookQuery(
     val albumId: MediaId,
     val albumName: String,
     val tracks: List<AlbumScrapbookTrackKey>,
+    /** Album links (owner 2026-11-29): other copies of this release whose records this page shows too. */
+    val linked: List<AlbumScrapbookLinked> = emptyList(),
 )
+
+/**
+ * A copy linked to the album (AlbumLinkStore): its id, name and tracks (the scrapbook reads its records like its
+ * own) and [trackMap], which of this album's tracks each of its tracks is (:shared AlbumLinks.mapTracks). A track
+ * the map doesn't place keeps its records on its own copy only.
+ */
+data class AlbumScrapbookLinked(
+    val albumId: MediaId,
+    val albumName: String,
+    val tracks: List<AlbumScrapbookTrackKey>,
+    val trackMap: Map<MediaId, MediaId>,
+) {
+    fun asQuery() = AlbumScrapbookQuery(albumId = albumId, albumName = albumName, tracks = tracks)
+}
 
 /** One track as the About table knows it: its id plus the display title / artist its rows were keyed by. */
 data class AlbumScrapbookTrackKey(
@@ -73,6 +89,13 @@ data class AlbumScrapbookData(
     val albumNotes: List<AlbumScrapbookAlbumNote> = emptyList(),
     /** The album's own About (credits line + editorial card), per album identity. */
     val albumAbout: AlbumAboutContent = AlbumAboutContent.None,
+    /**
+     * This album itself (before any linked copy) holds something of the listener's: a score, a note, an album
+     * note, a question asked or a play. The link hint only asks on an album without.
+     */
+    val ownHasRecords: Boolean = false,
+    /** The linked copies whose records are merged in ([mergeLinkedScrapbook]); empty when unlinked. */
+    val linked: List<MediaId> = emptyList(),
 ) {
     companion object {
         val Empty = AlbumScrapbookData()
@@ -180,7 +203,14 @@ class RoomAlbumScrapbookSource(
         activeProfileId
             .distinctUntilChanged()
             .flatMapLatest { profileId ->
-                if (profileId.isNullOrBlank()) flowOf(AlbumScrapbookData.Empty) else observeFor(profileId, query)
+                when {
+                    profileId.isNullOrBlank() -> flowOf(AlbumScrapbookData.Empty)
+                    query.linked.isEmpty() -> observeFor(profileId, query)
+                    // Each linked copy is read like the album itself, then laid onto its tracks.
+                    else -> combine(
+                        listOf(observeFor(profileId, query)) + query.linked.map { observeFor(profileId, it.asQuery()) },
+                    ) { reads -> mergeLinkedScrapbook(reads.first(), query.linked.zip(reads.drop(1))) }
+                }
             }
             .distinctUntilChanged()
 
@@ -251,9 +281,86 @@ class RoomAlbumScrapbookSource(
                 albumNote = note,
                 albumNotes = notes,
                 albumAbout = album,
-            )
+            ).let { own -> own.copy(ownHasRecords = own.hasListenerRecords()) }
         }
     }
+}
+
+/**
+ * Anything of the listener's own here: a score, a note, an album note, a question asked (about a track or the
+ * album) or a play. The AI's own About (credits, paragraph, a track's facts) is not the listener's.
+ */
+internal fun AlbumScrapbookData.hasListenerRecords(): Boolean =
+    ratings.isNotEmpty() ||
+        notes.values.any { it.isNotEmpty() } ||
+        albumNotes.isNotEmpty() ||
+        albumNote != null ||
+        about.values.any { it.asks.isNotEmpty() } ||
+        albumAbout.asks.isNotEmpty() ||
+        plays.count > 0 ||
+        playCounts.values.any { it > 0 }
+
+/**
+ * [own] with the linked copies' records laid on (album links, owner 2026-11-29): each copy's track scores, notes,
+ * About and plays on this album's tracks through its [AlbumScrapbookLinked.trackMap] (a score or About this album
+ * already has wins; notes and plays add up), its album notes beside this album's (oldest first), its plays in the
+ * receipt, its album About and Memory titles where this album has none. Nothing is written: the merge is only
+ * what the page shows. [AlbumScrapbookData.ownHasRecords] stays [own]'s.
+ */
+fun mergeLinkedScrapbook(
+    own: AlbumScrapbookData,
+    linked: List<Pair<AlbumScrapbookLinked, AlbumScrapbookData>>,
+): AlbumScrapbookData {
+    if (linked.isEmpty()) return own
+    val ratings = own.ratings.toMutableMap()
+    val notes = own.notes.mapValues { it.value.toMutableList() }.toMutableMap()
+    val about = own.about.toMutableMap()
+    val playCounts = own.playCounts.toMutableMap()
+    val albumNotes = own.albumNotes.toMutableList()
+    var plays = own.plays
+    var albumAbout = own.albumAbout
+    var memoryTitle = own.memoryTitle
+    var memoryTitleUser = own.memoryTitleUser
+    linked.forEach { (link, data) ->
+        fun here(id: MediaId): MediaId? = link.trackMap[id]
+        data.ratings.forEach { (id, score) -> here(id)?.let { ratings.putIfAbsent(it, score) } }
+        data.notes.forEach { (id, list) ->
+            val target = here(id) ?: return@forEach
+            val into = notes.getOrPut(target) { mutableListOf() }
+            list.forEach { note -> if (into.none { it.id == note.id }) into += note }
+        }
+        data.about.forEach { (id, entry) -> here(id)?.let { about.putIfAbsent(it, entry) } }
+        data.playCounts.forEach { (id, count) -> here(id)?.let { playCounts[it] = (playCounts[it] ?: 0) + count } }
+        data.albumNotes.forEach { note -> if (albumNotes.none { it.id == note.id }) albumNotes += note }
+        plays = plays.plus(data.plays)
+        if (albumAbout == AlbumAboutContent.None) albumAbout = data.albumAbout
+        memoryTitle = memoryTitle ?: data.memoryTitle
+        memoryTitleUser = memoryTitleUser ?: data.memoryTitleUser
+    }
+    val sortedNotes = albumNotes.sortedWith(compareBy({ it.createdAt }, { it.id }))
+    return own.copy(
+        ratings = ratings,
+        notes = notes.mapValues { (_, list) -> list.timelineOrder() },
+        about = about,
+        playCounts = playCounts,
+        plays = plays,
+        albumNotes = sortedNotes,
+        albumNote = sortedNotes.maxByOrNull { it.updatedAt } ?: own.albumNote,
+        albumAbout = albumAbout,
+        memoryTitle = memoryTitle,
+        memoryTitleUser = memoryTitleUser,
+        linked = linked.map { it.first.albumId },
+    )
+}
+
+private fun AlbumScrapbookPlays.plus(other: AlbumScrapbookPlays): AlbumScrapbookPlays {
+    if (other.count <= 0) return this
+    if (count <= 0) return other
+    return AlbumScrapbookPlays(
+        count = count + other.count,
+        firstPlayedAt = listOfNotNull(firstPlayedAt, other.firstPlayedAt).minOrNull(),
+        lastPlayedAt = listOfNotNull(lastPlayedAt, other.lastPlayedAt).maxOrNull(),
+    )
 }
 
 /** The album's non-blank notes, oldest first ([rows] come in the DAO's createdAt order). */

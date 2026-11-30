@@ -20,9 +20,9 @@ import '../data/albumabout/album_about_models.dart';
 import '../data/albumabout/album_credits.dart';
 import '../data/model/model.dart';
 import '../nowplaying/about_widgets.dart' show ThinkingDots, markdownBoldSpan;
-import '../settings/ai_settings_screen.dart' show AiSpringSwap;
 import '../settings/settings_components.dart' show SpringReveal;
 import '../shell/bar_suppression.dart';
+import '../ui/component/about_generating.dart';
 import '../ui/component/meta_line.dart' show albumTitleWithoutVersion;
 import 'album_scrapbook.dart';
 import 'album_scrapbook_editor.dart';
@@ -429,6 +429,7 @@ class _AboutParagraph extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final paragraphStyle = theme.textTheme.bodyLarge?.copyWith(height: 1.6, color: colors.onAbout);
     return Padding(
       padding: const EdgeInsets.only(top: AlbumAboutSheetMetrics.sectionGap),
       child: DecoratedBox(
@@ -441,17 +442,10 @@ class _AboutParagraph extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              AiSpringSwap(
-                childKey: busy,
-                child: busy
-                    ? Align(
-                        alignment: AlignmentDirectional.centerStart,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 8),
-                          child: ThinkingDots(color: colors.onAbout),
-                        ),
-                      )
-                    : Text(text ?? '', style: theme.textTheme.bodyLarge?.copyWith(height: 1.6, color: colors.onAbout)),
+              AboutReveal(
+                generating: busy,
+                placeholder: (_) => AboutPlaceholderLines(lines: 5, style: paragraphStyle, color: colors.onAbout),
+                content: (_) => Text(text ?? '', style: paragraphStyle),
               ),
               Padding(
                 padding: const EdgeInsets.only(top: 10),

@@ -7,18 +7,29 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
 
 /**
- * Where a music link goes (docs/open-in-yoin.md, owner 2026-11-24): by the user's accounts, not only the one
- * in use. A link belongs to its service; an account on that service is a [Hit] and the link opens there (Yoin
- * switches to it first when another account is in use). No account on that service: the link was only
- * [Found], and its title is searched on the account in use, the results ranked for the user to choose. A
- * found link never plays by itself, however close the match.
+ * Where a music link goes (docs/open-in-yoin.md): by default it stays on the user's current account (or their
+ * sole account when only one is configured). An account on the link's service is a [Hit] (opened directly);
+ * any other account is [Found] (its title is searched there for the user to choose). Switching to another
+ * account from the prompt's Play menu uses [OpenInRouting.routeToProfile] for that account.
  */
 sealed interface OpenInTarget {
-    /** [profileId] is on the link's service: open the item itself there. */
-    data class Hit(val profileId: String, val profileName: String) : OpenInTarget
+    val profileId: String
+    val profileName: String
+    val provider: String
 
-    /** No account on the link's service: search the account in use. */
-    data object Found : OpenInTarget
+    /** [profileId] is on the link's service: open the item itself there. */
+    data class Hit(
+        override val profileId: String,
+        override val profileName: String,
+        override val provider: String = "",
+    ) : OpenInTarget
+
+    /** [profileId] is on another service: search it there. */
+    data class Found(
+        override val profileId: String,
+        override val profileName: String,
+        override val provider: String = "",
+    ) : OpenInTarget
 }
 
 /** What a [OpenInTarget.Hit] does with the item, by [MediaId] on the link's own service. */
@@ -40,17 +51,27 @@ object OpenInRouting {
     }
 
     /**
-     * [link]'s target among [profiles]. Of several accounts on its service, the one in use wins, else the
-     * oldest (the first one added), so the same link always lands on the same account.
+     * Default target for [link] among [profiles]: the account in use ([activeProfileId]) when present, else
+     * the oldest configured profile (or null when no profile is configured). When that profile is on the
+     * link's service it is a [OpenInTarget.Hit]; otherwise it is [OpenInTarget.Found] on that profile.
      */
-    fun route(link: YoinMusicLink, profiles: List<Profile>, activeProfileId: String?): OpenInTarget {
-        val provider = providerOf(link.service)
-        val owners = profiles.filter { it.provider == provider }
-        val owner = owners.firstOrNull { it.id == activeProfileId }
-            ?: owners.minWithOrNull(compareBy<Profile> { it.createdAt }.thenBy { it.id })
-            ?: return OpenInTarget.Found
-        return OpenInTarget.Hit(owner.id, owner.displayName)
+    fun route(link: YoinMusicLink, profiles: List<Profile>, activeProfileId: String?): OpenInTarget? {
+        val target = defaultProfile(profiles, activeProfileId) ?: return null
+        return routeToProfile(link, target)
     }
+
+    /** Route [link] to one explicit [profile]: direct [OpenInTarget.Hit] on matching service, else [OpenInTarget.Found]. */
+    fun routeToProfile(link: YoinMusicLink, profile: Profile): OpenInTarget =
+        if (profile.provider == providerOf(link.service)) {
+            OpenInTarget.Hit(profile.id, profile.displayName, profile.provider)
+        } else {
+            OpenInTarget.Found(profile.id, profile.displayName, profile.provider)
+        }
+
+    /** The default account among [profiles]: [activeProfileId] when present, else the oldest added. */
+    fun defaultProfile(profiles: List<Profile>, activeProfileId: String?): Profile? =
+        profiles.firstOrNull { it.id == activeProfileId }
+            ?: profiles.minWithOrNull(compareBy<Profile> { it.createdAt }.thenBy { it.id })
 
     /** What opening [link] on its own service does; null for a short link not yet followed. */
     fun hitAction(link: YoinMusicLink): OpenInHitAction? {

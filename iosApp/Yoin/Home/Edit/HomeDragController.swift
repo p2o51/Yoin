@@ -21,7 +21,8 @@ protocol HomeDragHost: AnyObject {
     var pairs: [(HomeSection, HomeSection)]? { get }
     var contentLeft: CGFloat { get }
     var contentWidth: CGFloat { get }
-    /// Between the status tide and the bar: the 72 pt at each end scroll a held block.
+    /// Between the status tide and the bar: the 96 pt at each end (at most a quarter of it, :shared's
+    /// `dragEdgeBand`) scroll a held block.
     var scrollArea: (top: CGFloat, bottom: CGFloat) { get }
     /// Scrolls by [dy] (+ = toward the end) and answers what it moved (0 at either end).
     func scrollBy(_ dy: CGFloat) -> CGFloat

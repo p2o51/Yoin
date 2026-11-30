@@ -40,12 +40,13 @@ struct YoinCommands: Commands {
             Button(p.shuffle ? "Shuffle Off" : "Shuffle On") { p.setShuffle(!p.shuffle) }
                 .keyboardShortcut("s", modifiers: [.command, .option])
                 .disabled(idle)
-            Menu("Repeat") {
-                Button("All") { p.setRepeat(.all) }
-                Button("One") { p.setRepeat(.one) }
-                Button("Off") { p.setRepeat(.off) }
+            // ⌘R steps repeat on as the play-mode button's repeat does (all → one → off → all), named for the
+            // mode it turns on, as Shuffle On / Off is (Spotify's ⌘R; iPad round 2, owner 2026-11-27).
+            Button(KeyboardShortcutsMenu.repeatTitle(next: p.shownRepeatMode.next)) {
+                p.setShownRepeat(p.shownRepeatMode.next)
             }
-            .disabled(idle)
+                .keyboardShortcut("r", modifiers: .command)
+                .disabled(idle)
             Divider()
             Button("Like") {
                 if let t = p.currentTrack {
@@ -57,18 +58,23 @@ struct YoinCommands: Commands {
             Button("Now Playing") { model.toggleNowPlayingFromKeyboard() }
                 .keyboardShortcut("p", modifiers: [.command, .shift])
                 .disabled(idle)
+            // ⌘F is Search (iPadOS / macOS "find"); Focus Cover takes ⌥⌘F (owner 2026-11-27).
             Button("Focus Cover") { model.toggleFocusFromKeyboard() }
-                .keyboardShortcut("f", modifiers: .command)
+                .keyboardShortcut("f", modifiers: [.command, .option])
                 .disabled(idle)
             Button("Lyrics") { model.toggleLyricsFromKeyboard() }
                 .keyboardShortcut("l", modifiers: .command)
                 .disabled(idle)
+            // Up Next's ⌥⌘U (Apple Music on the Mac): the queue pops over from Now Playing's Queue.
+            Button("Queue") { model.toggleQueueFromKeyboard() }
+                .keyboardShortcut("u", modifiers: [.command, .option])
+                .disabled(idle)
             Divider()
             Button("Search") { model.openSearch(from: .bar) }
-                .keyboardShortcut("k", modifiers: .command)
+                .keyboardShortcut("f", modifiers: .command)
             Button("Back") { model.backFromKeyboard() }
                 .keyboardShortcut("[", modifiers: .command)
-            Button("Dismiss") { model.backFromKeyboard() }
+            Button("Dismiss") { model.escapeFromKeyboard() }
                 .keyboardShortcut(.escape, modifiers: [])
             Button("Settings") { model.openSettings() }
                 .keyboardShortcut(",", modifiers: .command)
@@ -78,13 +84,80 @@ struct YoinCommands: Commands {
                 .keyboardShortcut("1", modifiers: .command)
             Button("Library") { model.select(.library) }
                 .keyboardShortcut("2", modifiers: .command)
-            Button("All Memories") { model.path.append(.allMemories) }
+            Button("All Memories") { model.openAllMemoriesFromKeyboard() }
                 .keyboardShortcut("3", modifiers: .command)
         }
     }
 }
 
+/// The Controls menu's titles that follow the player.
+enum KeyboardShortcutsMenu {
+    /// ⌘R's title: the repeat mode it turns on.
+    static func repeatTitle(next: RepeatMode) -> LocalizedStringKey {
+        switch next {
+        case .all: "Repeat All"
+        case .one: "Repeat One"
+        case .off: "Repeat Off"
+        }
+    }
+}
+
+/// What Esc does (iPad keyboard, the iPad app on a Mac). A field with the keyboard is left alone while the
+/// input method is composing (Esc there cancels the candidates: Chinese, Japanese), and is only left (the
+/// keyboard put away) when it isn't; the page closes on the next Esc. Before, Esc in Search's field with
+/// pinyin candidates up closed Search.
+enum KeyboardEscape: Equatable {
+    case none, endEditing, back
+
+    static func action(textInput: Bool, composing: Bool) -> KeyboardEscape {
+        if composing { return .none }
+        return textInput ? .endEditing : .back
+    }
+
+    /// The path ⌘3 leads to: All Memories once, never a second copy on top of itself. A page under it in
+    /// the column stays; one opened on top of it closes back to it; two-pane Settings (it covers the
+    /// window) closes first.
+    static func allMemoriesPath(_ path: [Route]) -> [Route] {
+        var base = path
+        if let settings = base.firstIndex(of: .settings) { base = Array(base[..<settings]) }
+        if let at = base.firstIndex(of: .allMemories) { return Array(base[...at]) }
+        return base + [.allMemories]
+    }
+}
+
 extension AppModel {
+    /// Esc (KeyboardEscape).
+    func escapeFromKeyboard() {
+        switch KeyboardEscape.action(textInput: TextInputFocus.currentResponderIsTextInput(),
+                                     composing: TextInputFocus.currentResponderIsComposing()) {
+        case .none: break
+        case .endEditing: Self.dismissKeyboard()
+        case .back: backFromKeyboard()
+        }
+    }
+
+    /// ⌘3: All Memories, idempotent (it used to push another copy on every press).
+    func openAllMemoriesFromKeyboard() {
+        let next = KeyboardEscape.allMemoriesPath(path)
+        guard next != path else { return }
+        if searchActive { withAnimation(Yoin.spatial) { searchActive = false } }
+        path = next
+    }
+
+    /// ⌥⌘U: the queue, over Now Playing's Queue (a popover on iPad); Now Playing opens first when it is closed
+    /// (the panel where it fits). Again: the queue closes.
+    func toggleQueueFromKeyboard() {
+        if queueSheetOpen { queueSheetOpen = false; return }
+        guard player.currentTrack != nil else { return }
+        if npExpanded || (isPad && npPanel) { queueSheetOpen = true; return }
+        if isPad { openNowPlayingOnPad() } else { setNowPlaying(expanded: true) }
+        Task { @MainActor in
+            // Once the player is up and its Queue is on screen.
+            try? await Task.sleep(for: .seconds(0.6 / max(LaunchConfig.animationSpeed, 0.05)))
+            if npExpanded || (isPad && npPanel) { queueSheetOpen = true }
+        }
+    }
+
     /// ⌘⇧P: Now Playing opens (the iPad panel when there is room) or closes.
     func toggleNowPlayingFromKeyboard() {
         if npExpanded { setNowPlaying(expanded: false); return }

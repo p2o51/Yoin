@@ -155,9 +155,18 @@ struct NowPlayingAboutView: View {
     @State private var allCredits = false
     @State private var compactBoxHeight: CGFloat = 0
     @State private var compactContentHeight: CGFloat = 0
+    /// The collapsed About's scroll: which ends still have more beyond them (flips only, never per frame).
+    @State private var compactMore = CompactMore()
+    @State private var compactPosition = ScrollPosition(edge: .top)
 
-    /// Bottom fade of a compact About page taller than its window (`add8a63f5`).
-    static let compactOverflowFade: CGFloat = 40
+    /// The collapsed About's edge fades, only while there is more beyond that edge (Android
+    /// `CollapsedAboutFade`, `verticalEdgeFadeOnScroll`).
+    static let compactOverflowFade: CGFloat = 24
+
+    struct CompactMore: Equatable {
+        var above = false
+        var below = false
+    }
 
     /// Whether lyric credits or server facts already yield displayable rows before AI answers (`5145074a9`).
     static func hasSourceRows(facts: SongFacts?, credits: SongCredits?) -> Bool {
@@ -173,7 +182,14 @@ struct NowPlayingAboutView: View {
     /// The state as shown (DEBUG `-aboutDemo`: the mock song's demo rows).
     private var shown: NowPlayingData.AboutState {
         #if DEBUG
+        // `-aboutDemo empty`: ready with nothing to show (no credits, facts or answers).
+        if SongAboutDemo.mode == "empty", case .ready(var facts) = state {
+            facts.facts = []
+            return .ready(facts)
+        }
         if case .gemini = state { return state }
+        // `-aboutDemo reveal`: the AI still writing, until the demo files its rows.
+        if SongAboutDemo.writing { return .searching(nil) }
         if let rows = SongAboutDemo.rows(), !rows.isEmpty { return .gemini(rows, nil) }
         #endif
         return state
@@ -182,42 +198,32 @@ struct NowPlayingAboutView: View {
     var body: some View {
         let state = shown
         ZStack(alignment: .topLeading) {
-            switch state {
-            case .loading:
-                Text("Loading")
-                    .yoinRole(Tokens.type.bodyMedium)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-                    .transition(.opacity)
-            case .ready(let facts):
-                list(Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits))
-                    .transition(.opacity)
-            case .searching(let facts):
-                let sourceRows = Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits)
-                if !sourceRows.isEmpty {
-                    list(sourceRows).transition(.opacity)
-                } else {
-                    searching.transition(.opacity)
-                }
-            case .pending(let song, let facts):
-                let sourceRows = Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits)
-                Group {
-                    if !sourceRows.isEmpty {
-                        list(sourceRows)
-                    } else {
-                        searching
+            if let about = AboutBody.of(state, expanded: expanded, credits: credits) {
+                // Asking, asked and answered are one view (Android `AboutBody`, PR #390): while the AI writes, the
+                // page holds its own footprint (what is already known, real; the rest as shimmering lines) and its
+                // answer draws itself in over it — a reveal, not a crossfade of the page. No "Searching…" line.
+                list(about.items, generating: about.generating, source: about.source)
+                    .task(id: about.ask?.key) {
+                        guard let song = about.ask else { return }
+                        await SongAboutLoader.shared.ensure(title: song.title, artist: song.artist, album: song.album)
                     }
+                    .transition(.opacity)
+            } else {
+                switch state {
+                case .loading:
+                    Text("Loading")
+                        .yoinRole(Tokens.type.bodyMedium)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+                        .transition(.opacity)
+                case .noKey(let facts):
+                    list(Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits), header: AnyView(noKey))
+                        .transition(.opacity)
+                case .failed(let message, let song):
+                    failed(message, song).transition(.opacity)
+                case .ready, .searching, .pending, .gemini:
+                    EmptyView()
                 }
-                .task(id: song.key) { await SongAboutLoader.shared.ensure(title: song.title, artist: song.artist, album: song.album) }
-                .transition(.opacity)
-            case .gemini(let entries, let facts):
-                list(Self.rows(entries: entries, facts: facts, expanded: expanded, credits: credits))
-                    .transition(.opacity)
-            case .noKey(let facts):
-                list(Self.rows(entries: [], facts: facts, expanded: expanded, credits: credits), header: AnyView(noKey))
-                    .transition(.opacity)
-            case .failed(let message, let song):
-                failed(message, song).transition(.opacity)
             }
         }
         .animation(Yoin.effects, value: state)
@@ -250,21 +256,95 @@ struct NowPlayingAboutView: View {
 
     // MARK: States
 
-    /// Android: the loading indicator over "Searching for song info…";
-    /// start-aligned in the small window, centred expanded.
-    private var searching: some View {
-        VStack(alignment: expanded ? .center : .leading, spacing: 8) {
-            ProgressView()
-                .tint(scheme.primary)
-                .controlSize(expanded ? .large : .regular)
-            Text("Searching for song info…")
-                .yoinRole(Tokens.type.bodyMedium)
-                .foregroundStyle(scheme.onSurfaceVariant)
+    /// What the page shows for asking, asked and answered (one view, so the answer reveals in place).
+    struct AboutBody {
+        /// The rows once written (or, while writing, what is already known: they become the content's first rows).
+        var items: [Item]
+        /// The AI is writing the About.
+        var generating: Bool
+        /// While writing: the rows already known (the lyrics' credits, the server's facts), shown for real above the
+        /// shimmering lines.
+        var source: [Item]
+        /// A key is saved and nothing is cached: ask now.
+        var ask: AboutSong?
+
+        @MainActor
+        static func of(_ state: NowPlayingData.AboutState, expanded: Bool, credits: SongCredits?) -> AboutBody? {
+            switch state {
+            case .ready(let facts):
+                return AboutBody(items: rows(entries: [], facts: facts, expanded: expanded, credits: credits),
+                                 generating: false, source: [], ask: nil)
+            case .gemini(let entries, let facts):
+                return AboutBody(items: rows(entries: entries, facts: facts, expanded: expanded, credits: credits),
+                                 generating: false, source: [], ask: nil)
+            case .searching(let facts):
+                let known = rows(entries: [], facts: facts, expanded: expanded, credits: credits)
+                return AboutBody(items: known, generating: true, source: known, ask: nil)
+            case .pending(let song, let facts):
+                let known = rows(entries: [], facts: facts, expanded: expanded, credits: credits)
+                return AboutBody(items: known, generating: true, source: known, ask: song)
+            case .loading, .noKey, .failed:
+                return nil
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: expanded ? .infinity : nil,
-               alignment: expanded ? .center : .leading)
-        .frame(minHeight: 96)
     }
+
+    /// Nothing at all to show (no credits, facts or answers): a line that says so, in both sizes (Android
+    /// 2026-11-27, `detail_scrap_about_empty`), instead of a blank page that reads as stuck.
+    private func isEmptyPage(_ items: [Item]) -> Bool {
+        items.isEmpty && (credits?.others.isEmpty ?? true) && (credits?.notices.isEmpty ?? true)
+    }
+
+    private var emptyLine: some View {
+        Text("Nothing about this song yet.")
+            .yoinRole(expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
+            .foregroundStyle(scheme.onSurfaceVariant)
+            .padding(.horizontal, expanded ? 4 : 0)
+            .padding(.vertical, expanded ? 12 : 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The page while the AI writes it (Android `AboutWritingPlaceholder` / `CollapsedWritingPlaceholder`): what is
+    /// already known is real; with nothing known, the label-over-value rows as shimmering lines; then a paragraph's
+    /// worth of lines where the review will be. All in the generated text's tertiary, every line where the final page
+    /// puts it (no "Searching for song info…" line, no tab-row indicator: PR #390 review).
+    @ViewBuilder
+    private func writingPlaceholder(_ source: [Item]) -> some View {
+        let ink = scheme.tertiary
+        VStack(alignment: .leading, spacing: 0) {
+            if source.isEmpty {
+                ForEach(0..<(expanded ? 4 : 3), id: \.self) { i in
+                    VStack(alignment: .leading, spacing: expanded ? 2 : 0) {
+                        AboutPlaceholderLines(lines: 1, color: ink, lengths: [Self.placeholderLabelLengths[i % 4]]) {
+                            $0.yoinRole(expanded ? Tokens.type.titleMedium : Tokens.type.labelMedium)
+                        }
+                        AboutPlaceholderLines(lines: 1, color: ink, lengths: [Self.placeholderValueLengths[i % 4]]) {
+                            $0.yoinRole(expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
+                        }
+                    }
+                    .padding(.vertical, expanded ? 8 : 3)
+                }
+            } else {
+                ForEach(source) { item in itemView(item) }
+                if expanded, let credits { creditsFoot(credits) }
+            }
+            // Where the review will be: its heading, then the paragraph.
+            VStack(alignment: .leading, spacing: expanded ? 2 : 0) {
+                AboutPlaceholderLines(lines: 1, color: ink, lengths: [0.22]) {
+                    $0.yoinRole(expanded ? Tokens.type.titleMedium : Tokens.type.labelMedium)
+                }
+                AboutPlaceholderLines(lines: expanded ? 5 : 3, color: ink) {
+                    $0.yoinRole(expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
+                }
+            }
+            .padding(.vertical, expanded ? 8 : 3)
+            .padding(.top, expanded ? 6 : 8)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private static let placeholderLabelLengths: [CGFloat] = [0.3, 0.24, 0.34, 0.27]
+    private static let placeholderValueLengths: [CGFloat] = [0.62, 0.48, 0.7, 0.55]
 
     /// Android ApiKeyMissing: "No <service> API key" (the AI service in use) and a Settings button.
     private var noKey: some View {
@@ -397,14 +477,15 @@ struct NowPlayingAboutView: View {
     }
 
     @ViewBuilder
-    private func list(_ items: [Item], header: AnyView? = nil) -> some View {
-        // The receipt ends where the review starts: the lyrics' other credits and notices go there.
-        let cut = items.firstIndex { !$0.receipt } ?? items.count
+    private func list(_ items: [Item], header: AnyView? = nil, generating: Bool = false, source: [Item] = []) -> some View {
         let inner = VStack(alignment: .leading, spacing: 0) {
             if let header { header }
-            ForEach(items[..<cut]) { item in itemView(item) }
-            if expanded, let credits { creditsFoot(credits) }
-            ForEach(items[cut...]) { item in itemView(item) }
+            // The reveal sits inside the scroll view: what it masks is plain SwiftUI.
+            AboutReveal(generating: generating) {
+                writingPlaceholder(source)
+            } content: {
+                written(items)
+            }
         }
         if expanded {
             let column = VStack(alignment: .leading, spacing: 0) {
@@ -416,49 +497,77 @@ struct NowPlayingAboutView: View {
             ScrollView(.vertical, showsIndicators: false) { column }
                 .mask(Self.fade(top: 0, bottom: 64))
         } else {
+            // The collapsed About (owner 2026-11-27, Android CollapsedAboutList): one column the finger scrolls
+            // directly, the whole paragraph, no auto paging. Content that fits sits centred; content that
+            // doesn't starts at the top, and each end fades only while there is more beyond it. A tap still
+            // opens the page (the window's own tap); sideways drags stay the pager's.
             let overflows = Self.compactOverflows(containerHeight: compactBoxHeight, contentHeight: compactContentHeight)
             let column = inner
                 .fixedSize(horizontal: false, vertical: true)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { compactContentHeight = $0 }
                 .frame(maxWidth: .infinity, minHeight: overflows || compactBoxHeight <= 0 ? nil : compactBoxHeight,
                        alignment: overflows ? .topLeading : .center)
+            let more = overflows ? compactMore : CompactMore()
             ScrollView(.vertical, showsIndicators: false) { column }
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { compactBoxHeight = $0 }
-                .scrollDisabled(true)
+                .scrollPosition($compactPosition)
+                .scrollDisabled(!overflows)
+                .scrollBounceBehavior(.basedOnSize, axes: .vertical)
+                .onScrollGeometryChange(for: CompactMore.self) { g in
+                    let y = g.contentOffset.y + g.contentInsets.top
+                    let end = g.contentSize.height - g.containerSize.height + g.contentInsets.top + g.contentInsets.bottom
+                    return CompactMore(above: y > 0.5, below: y < end - 0.5)
+                } action: { _, now in compactMore = now }
                 .mask {
-                    if overflows {
-                        Self.fade(top: 0, bottom: Self.compactOverflowFade)
-                    } else {
-                        Color.white
-                    }
+                    Self.fade(top: more.above ? Self.compactOverflowFade : 0,
+                              bottom: more.below ? Self.compactOverflowFade : 0)
                 }
+                .animation(Yoin.effects, value: more)
+                // A new song (or new rows) starts at the top.
+                .onChange(of: state) { compactPosition.scrollTo(edge: .top) }
+        }
+    }
+
+    /// The written page: the receipt rows, the lyrics' other credits and notices where the receipt ends, then the
+    /// review and the asks; or the line that says there is nothing yet.
+    @ViewBuilder
+    private func written(_ items: [Item]) -> some View {
+        if isEmptyPage(items) {
+            emptyLine
+        } else {
+            // The receipt ends where the review starts: the lyrics' other credits and notices go there.
+            let cut = items.firstIndex { !$0.receipt } ?? items.count
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(items[..<cut]) { item in itemView(item) }
+                if expanded, let credits { creditsFoot(credits) }
+                ForEach(items[cut...]) { item in itemView(item) }
+            }
         }
     }
 
     /// One row: the label in primary over the value.
     private func itemView(_ item: Item) -> some View {
         let thinking = item.entry.map { loader.regenerating.contains($0.ref) } ?? false
+        let valueRole = expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium
         return VStack(alignment: .leading, spacing: expanded ? 2 : 0) {
             Text(item.label)
                 .yoinRole(expanded ? Tokens.type.titleMedium : Tokens.type.labelMedium)
                 .foregroundStyle(scheme.primary)
-            // Gemini is writing this row again: dots in place of the old text.
-            if thinking {
-                ThinkingDots(color: scheme.primary)
-                    .padding(.top, 10).padding(.bottom, 6)
-                    .transition(.opacity)
-            } else {
+            // The AI is writing this row again: its lines shimmer in place, then the new value draws in.
+            AboutReveal(generating: thinking) {
+                AboutPlaceholderLines(lines: item.receipt ? 1 : 3, color: scheme.tertiary,
+                                      lengths: item.receipt ? [0.55] : nil) { $0.yoinRole(valueRole) }
+            } content: {
                 Text(Self.markdown(item.value))
-                    .yoinRole(expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
+                    .yoinRole(valueRole)
                     .foregroundStyle(scheme.onSurface)
                     .fixedSize(horizontal: false, vertical: true)
-                    .transition(.opacity)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, expanded ? 8 : 3)
         .padding(.top, item.gapAbove)
-        .animation(Yoin.effects, value: thinking)
         .contentShape(.rect)
         .modifier(RowMenu(entry: expanded ? item.entry : nil, label: item.label) { target in
             pressed += 1

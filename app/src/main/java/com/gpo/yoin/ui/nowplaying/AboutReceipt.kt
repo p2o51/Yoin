@@ -4,31 +4,31 @@ import com.gpo.yoin.ui.theme.YoinContainerShapes
 import androidx.compose.ui.draw.clip
 import com.gpo.yoin.ui.component.handPointer
 import android.content.res.Resources
-import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateContentSize
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.platform.testTag
+import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -40,7 +40,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.onLongClick
@@ -53,12 +52,12 @@ import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredit
 import com.gpo.yoin.data.model.LyricCreditRole
 import com.gpo.yoin.data.model.LyricCredits
-import com.gpo.yoin.ui.component.ThinkingDots
-import com.gpo.yoin.ui.component.edgeFade
+import com.gpo.yoin.ui.component.AboutPlaceholderLines
+import com.gpo.yoin.ui.component.AboutReveal
+import com.gpo.yoin.ui.component.ProvideAboutShimmer
+import androidx.compose.ui.platform.LocalResources
 import com.gpo.yoin.ui.component.markdownBoldAnnotatedString
 import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
-import kotlinx.coroutines.delay
 
 /*
  * Now Playing's About, reorganised (owner 2026-11-05): the short facts read like a receipt, one line each
@@ -329,17 +328,28 @@ private fun ReceiptLine(
                 .width(ReceiptLabelWidth)
                 .padding(top = 2.dp, end = 12.dp),
         )
-        if (thinking) {
-            Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                ThinkingDots(color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 6.dp))
-            }
-        } else {
+        // Written again by the AI: the value's line shimmers in place, then the new value draws in.
+        AboutReveal(
+            generating = thinking,
+            placeholder = {
+                AboutPlaceholderLines(
+                    lines = 1,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    lengths = floatArrayOf(0.55f),
+                    alignEnd = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            contentAlignment = Alignment.TopEnd,
+            modifier = Modifier.weight(1f),
+        ) {
             Text(
                 text = markdownBoldAnnotatedString(value),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurface,
                 textAlign = TextAlign.End,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.fillMaxWidth(),
             )
         }
     }
@@ -397,12 +407,18 @@ internal fun AboutParagraphSection(
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.primary,
         )
-        if (thinking) {
-            ThinkingDots(
-                color = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.padding(top = 10.dp, bottom = 6.dp),
-            )
-        } else {
+        // Written again by the AI: shimmering lines in its place, then the new text draws in.
+        AboutReveal(
+            generating = thinking,
+            placeholder = {
+                AboutPlaceholderLines(
+                    lines = 3,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.tertiary,
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                )
+            },
+        ) {
             Text(
                 text = markdownBoldAnnotatedString(paragraph.text),
                 style = MaterialTheme.typography.bodyMedium,
@@ -431,93 +447,77 @@ private fun Modifier.longPressable(label: String, onLongPress: (() -> Unit)?): M
 private val ReceiptLabelWidth = 96.dp
 
 // ---------------------------------------------------------------------------
-// The collapsed carousel.
+// The collapsed About.
 // ---------------------------------------------------------------------------
 
-/** One page of the collapsed About: a few receipt lines, or one paragraph. */
-@Immutable
-internal sealed interface AboutCarouselPage {
-    data class Lines(val rows: List<ReceiptRow>) : AboutCarouselPage
-    data class Paragraph(val paragraph: AboutParagraph) : AboutCarouselPage
-}
-
-internal fun aboutCarouselPages(rows: List<ReceiptRow>, paragraphs: List<AboutParagraph>): List<AboutCarouselPage> =
-    rows.chunked(CarouselLinesPerPage).map(AboutCarouselPage::Lines) +
-        paragraphs.map(AboutCarouselPage::Paragraph)
-
-private const val CarouselLinesPerPage = 3
-private const val CarouselDwellMs = 7_000L
+/** Test tag of the collapsed About's scrolling column. */
+internal const val CollapsedAboutTag = "np_collapsed_about"
 
 /**
- * The collapsed About: [pages] one at a time, turning on their own. No page indicator, and it takes no
- * tap of its own: a tap falls through to the pager page, which expands About (owner 2026-11-06).
- * [songKey] starts it over on a new song.
+ * The collapsed About (owner 2026-11-27, replacing the 7-second carousel: "reading it is tiring, I have to
+ * wait"): the receipt lines and then the paragraphs, one column the finger scrolls directly. Content that
+ * fits sits centred in the window; content that doesn't starts at the top, and each end fades only while
+ * there is more beyond it. [scrollEnabled] is off wherever the page is not the one on screen (expanded
+ * over it, or under the one-line lyric), so a hidden page never takes a drag.
+ *
+ * It takes no tap of its own: a tap falls through to the pager page, which expands About (owner
+ * 2026-11-06). A drag that reaches its top edge hands on to the player's pull-down-to-close through nested
+ * scroll (NowPlayingOverlayHost); sideways drags stay the pager's. [songKey] starts it at the top on a new
+ * song.
  */
 @Composable
-internal fun AboutCarousel(
-    pages: List<AboutCarouselPage>,
+internal fun CollapsedAboutList(
+    rows: List<ReceiptRow>,
+    paragraphs: List<AboutParagraph>,
     songKey: String,
     modifier: Modifier = Modifier,
+    scrollEnabled: Boolean = true,
+    /** The AI is writing the About: its footprint shimmers under whatever is already known, then draws in. */
+    generating: Boolean = false,
 ) {
-    if (pages.isEmpty()) return
-    var index by remember(songKey) { mutableIntStateOf(0) }
-    val current = index.mod(pages.size)
-    LaunchedEffect(songKey, current, pages.size) {
-        if (pages.size < 2) return@LaunchedEffect
-        delay(CarouselDwellMs)
-        index += 1
-    }
-    Box(modifier = modifier) {
-        AnimatedContent(
-            targetState = current,
-            transitionSpec = {
-                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            modifier = Modifier.fillMaxSize(),
-            label = "aboutCarousel",
-        ) { shown ->
-            // A page taller than the window (a long credits line) starts at
-            // the top and fades out downward instead of being cut at both
-            // ends (owner 2026-11-16); a page that fits stays centred.
-            var boxHeight by remember { mutableIntStateOf(0) }
-            var pageHeight by remember { mutableIntStateOf(0) }
-            val overflows = boxHeight > 0 && pageHeight > boxHeight
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .onSizeChanged { boxHeight = it.height }
-                    .then(if (overflows) Modifier.edgeFade(bottom = CarouselOverflowFade) else Modifier),
-                contentAlignment = if (overflows) Alignment.TopStart else Alignment.CenterStart,
+    if (rows.isEmpty() && paragraphs.isEmpty() && !generating) return
+    val scroll = remember(songKey) { ScrollState(initial = 0) }
+    Box(modifier = modifier, contentAlignment = Alignment.CenterStart) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalEdgeFadeOnScroll(
+                    state = scroll,
+                    top = CollapsedAboutFade,
+                    bottom = CollapsedAboutFade,
+                    maxFraction = 0.25f,
+                )
+                .verticalScroll(scroll, enabled = scrollEnabled)
+                .testTag(CollapsedAboutTag),
+        ) {
+            AboutReveal(
+                generating = generating,
+                placeholder = { CollapsedWritingPlaceholder(rows) },
             ) {
-                val pageModifier = Modifier
-                    .wrapContentHeight(align = Alignment.Top, unbounded = true)
-                    .onSizeChanged { pageHeight = it.height }
-                when (val page = pages.getOrNull(shown)) {
-                    is AboutCarouselPage.Lines -> Column(modifier = pageModifier) {
-                        page.rows.forEachIndexed { i, row ->
-                            if (i > 0) DashedRule()
-                            ReceiptLine(label = row.label, value = row.value)
+                Column {
+                    rows.forEachIndexed { i, row ->
+                        if (i > 0) DashedRule()
+                        ReceiptLine(label = row.label, value = row.value)
+                    }
+                    paragraphs.forEachIndexed { i, paragraph ->
+                        Column(modifier = Modifier.padding(top = if (i == 0 && rows.isEmpty()) 0.dp else 12.dp)) {
+                            Text(
+                                text = paragraph.label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                            Text(
+                                text = markdownBoldAnnotatedString(paragraph.text),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(top = 6.dp),
+                            )
                         }
                     }
-                    is AboutCarouselPage.Paragraph -> Column(modifier = pageModifier) {
-                        Text(
-                            text = page.paragraph.label,
-                            style = MaterialTheme.typography.labelLarge,
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                        Text(
-                            text = markdownBoldAnnotatedString(page.paragraph.text),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 6,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                    }
-                    null -> Unit
                 }
             }
+            // The last line clears the bottom fade once scrolled to the end.
+            Spacer(modifier = Modifier.height(4.dp))
         }
     }
 }
@@ -525,8 +525,8 @@ internal fun AboutCarousel(
 /**
  * Whether About already has something to show before Gemini answers: the
  * lyrics' credits or the server's facts. While Gemini loads over such a
- * page, the wait shows as a small indicator in the tab row (between About
- * and Note) instead of replacing or trailing the content (owner 2026-11-16).
+ * page those rows stay real and only the paragraph shimmers
+ * (AboutWritingPlaceholder; the tab row's indicator went with PR #390).
  */
 @androidx.compose.runtime.Composable
 internal fun rememberAboutHasSourceRows(credits: LyricCredits?, facts: SpineSourceFacts?): Boolean {
@@ -536,5 +536,122 @@ internal fun rememberAboutHasSourceRows(credits: LyricCredits?, facts: SpineSour
     }
 }
 
-/** Bottom fade of a compact About page taller than its window. */
-private val CarouselOverflowFade = 40.dp
+/** The collapsed About's edge fades (only while there is more beyond the edge). */
+private val CollapsedAboutFade = 24.dp
+
+// ---------------------------------------------------------------------------
+// While the AI writes (owner 51, 2026-11-28; the shared spec in AboutGenerating.kt).
+// ---------------------------------------------------------------------------
+
+/**
+ * The About page while the AI writes it: the page's own shape instead of a spinner in a void. What is
+ * already known (the lyrics' credits, the server's facts) is the real receipt; with nothing known, the
+ * receipt as shimmering lines. Under it a paragraph's worth of lines, where the review will be. In the
+ * generated text's tertiary. Nothing else: every line sits where the final page puts it (owner 51, PR #390
+ * review: no "Searching for song info…" line above it, and no indicator in the tab row).
+ */
+@Composable
+internal fun AboutWritingPlaceholder(
+    credits: LyricCredits?,
+    facts: SpineSourceFacts?,
+    modifier: Modifier = Modifier,
+) {
+    val resources = LocalResources.current
+    val sourceRows = remember(credits, facts, resources) {
+        aboutReceiptRows(emptyList(), credits, facts, resourceAboutLabels(resources))
+    }
+    val knows = sourceRows.isNotEmpty() || !credits?.others.isNullOrEmpty() || !credits?.notices.isNullOrEmpty()
+    ProvideAboutShimmer {
+        Column(modifier = modifier.fillMaxWidth()) {
+            if (knows) {
+                AboutReceipt(rows = sourceRows, credits = credits)
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
+                        repeat(WritingReceiptLines) { i ->
+                            if (i > 0) DashedRule()
+                            ReceiptLinePlaceholder(i)
+                        }
+                    }
+                }
+            }
+            ParagraphPlaceholder(lines = 5, modifier = Modifier.padding(horizontal = 4.dp, vertical = 14.dp))
+        }
+    }
+}
+
+/** The collapsed About's version of [AboutWritingPlaceholder]: the same, without the receipt's card. */
+@Composable
+private fun CollapsedWritingPlaceholder(rows: List<ReceiptRow>) {
+    ProvideAboutShimmer {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            if (rows.isNotEmpty()) {
+                rows.forEachIndexed { i, row ->
+                    if (i > 0) DashedRule()
+                    ReceiptLine(label = row.label, value = row.value)
+                }
+            } else {
+                repeat(CollapsedWritingLines) { i ->
+                    if (i > 0) DashedRule()
+                    ReceiptLinePlaceholder(i)
+                }
+            }
+            ParagraphPlaceholder(lines = 3, modifier = Modifier.padding(top = 12.dp))
+        }
+    }
+}
+
+/** One receipt line as shimmering lines: a short label, a value against the end edge. */
+@Composable
+private fun ReceiptLinePlaceholder(index: Int) {
+    val ink = MaterialTheme.colorScheme.tertiary
+    Row(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+        AboutPlaceholderLines(
+            lines = 1,
+            style = MaterialTheme.typography.labelMedium,
+            color = ink,
+            lengths = floatArrayOf(PlaceholderLabelLengths[index % PlaceholderLabelLengths.size]),
+            modifier = Modifier
+                .width(ReceiptLabelWidth)
+                .padding(top = 2.dp, end = 12.dp),
+        )
+        AboutPlaceholderLines(
+            lines = 1,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ink,
+            lengths = floatArrayOf(PlaceholderValueLengths[index % PlaceholderValueLengths.size]),
+            alignEnd = true,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+/** A paragraph as shimmering lines: a short heading, then [lines] lines of body text. */
+@Composable
+private fun ParagraphPlaceholder(lines: Int, modifier: Modifier = Modifier) {
+    val ink = MaterialTheme.colorScheme.tertiary
+    Column(modifier = modifier.fillMaxWidth()) {
+        AboutPlaceholderLines(
+            lines = 1,
+            style = MaterialTheme.typography.labelLarge,
+            color = ink,
+            lengths = floatArrayOf(0.22f),
+            modifier = Modifier.fillMaxWidth(),
+        )
+        AboutPlaceholderLines(
+            lines = lines,
+            style = MaterialTheme.typography.bodyMedium,
+            color = ink,
+            modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        )
+    }
+}
+
+private const val WritingReceiptLines = 4
+private const val CollapsedWritingLines = 3
+private val PlaceholderLabelLengths = floatArrayOf(0.62f, 0.5f, 0.7f, 0.55f)
+private val PlaceholderValueLengths = floatArrayOf(0.46f, 0.6f, 0.38f, 0.52f)

@@ -10,7 +10,9 @@ import YoinShared
 /// - `apple`: Apple Music's own notes as the paragraph, the AI's credits only.
 /// - `empty`: asked, and the AI knew nothing (the dashed ✦ circle).
 /// - `questions`: no paragraph, two questions (the Ask card).
-/// - `pending`: the card while the About is first written (the AI's dots).
+/// - `pending`: the card while the About is first written (the shimmering lines).
+/// - `reveal`: nothing for 1.5 s, then the card grows in while the AI writes (4 s, `-aboutDemoDelay`), then the text draws itself in.
+/// - `fail`: the card grows in while the AI writes (4 s), then folds away (a failed first try stores nothing).
 /// - `none`: the label and dates only (the line from the service alone, no piece: a failure leaves nothing).
 ///
 /// `-albumAboutSheet YES` also opens the About sheet once the page settles. Words follow the app's language
@@ -74,6 +76,17 @@ enum AlbumAboutDemo {
             askTwo(album, store: store, language: language)
         case "pending":
             AlbumAboutLoader.shared.demoWriting(album)
+        case "reveal", "fail":
+            let reveal = mode == "reveal"
+            Task { @MainActor in
+                try? await Task.sleep(for: .seconds(1.5))
+                AlbumAboutLoader.shared.demoWriting(album)
+                try? await Task.sleep(for: .seconds(SongAboutDemo.writingSeconds))
+                if reveal {
+                    store.saveCanonical(album: album, credits: credits, blurb: blurb, language: language, now: Date())
+                }
+                AlbumAboutLoader.shared.demoDoneWriting(album)
+            }
         default:
             break
         }

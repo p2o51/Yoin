@@ -86,6 +86,9 @@ enum HomeHistory {
         var albumWrittenAt: (String) -> Int64? = { _ in nil }
         /// The album has a non-blank review here (AlbumMemoryStore).
         var albumReviewed: (String) -> Bool = { _ in false }
+        /// Album links: a linked album's group (its canonical album's raw id, `YoinAlbumLinks.canonicalMap`); nil for
+        /// an album in no group. Memories, Rediscover and the widget keep one album per group.
+        var linkGroup: (String) -> String? = { _ in nil }
     }
 
     // MARK: Memories
@@ -166,13 +169,22 @@ enum HomeHistory {
                                    lastPlayedAt: s?.lastPlayedAt, isMemoryEligible: eligible,
                                    hasAlbumReview: reviewed))
         }
-        return out.sorted { a, b in
+        let sorted = out.sorted { a, b in
             if a.coverage != b.coverage { return a.coverage > b.coverage }
             if a.noteCount != b.noteCount { return a.noteCount > b.noteCount }
             let ta = a.lastPlayedAt ?? a.firstPlayedAt ?? 0, tb = b.lastPlayedAt ?? b.firstPlayedAt ?? 0
             if ta != tb { return ta > tb }
             return a.albumId < b.albumId
         }
+        return distinctByLinkGroup(sorted, group: x.linkGroup)
+    }
+
+    /// One memory per linked group (album links, owner 2026-11-29: a release under two ids is one album in Memories
+    /// and Rediscover; Android `withoutLinkedCopies` = :shared `AlbumLinks.distinctByGroup`): the first, strongest,
+    /// copy of each stays, the others' are dropped. Albums in no group all stay.
+    static func distinctByLinkGroup(_ memories: [AlbumMemory], group: (String) -> String?) -> [AlbumMemory] {
+        var seen = Set<String>()
+        return memories.filter { m in seen.insert(group(m.albumId) ?? m.albumId).inserted }
     }
 
     /// `albumMemoryMarkOf`: album rating, else the track average, else notes.

@@ -217,6 +217,24 @@ final class LyricsToolsTests: XCTestCase {
         XCTAssertEqual(ExpandedLyricsList.screenSeatFraction(windowTop: 0, window: 400, screen: 0), 0.5, accuracy: 0.001)
     }
 
+    /// The two columns' list (owner 2026-11-28): soft 48 / 96 edges, the seat kept between them, rows with more air.
+    @MainActor
+    func test_should_seatBetweenTheWideEdges_when_twoColumns() {
+        let wide = ExpandedLyricsList.wideEdges
+        // 13" landscape: the page 96 below the window's top, 840 tall: (0.4·1032 − 96 − 48) / (840 − 144) ≈ 0.386.
+        XCTAssertEqual(ExpandedLyricsList.screenSeatFraction(windowTop: 96, window: 840, screen: 1032, stepped: false,
+                                                             edges: wide), 0.386, accuracy: 0.001)
+        // A row seated at 0.5 sits mid-band, between the edges.
+        let rows = [0: CGRect(x: 0, y: 1000, width: 500, height: 60)]
+        let y = ExpandedLyricsList.seatOffset(for: 0, rows: rows, viewport: 840, contentHeight: 3000, seatShare: 0.5,
+                                              edges: wide)
+        let seatedTop: CGFloat = 48 + (840 - 48 - 96) * 0.5 - 30
+        XCTAssertEqual(y, 1000 - seatedTop)
+        XCTAssertEqual(ExpandedLyricsList.rowPadding(lineSize: 24), 6)
+        XCTAssertEqual(ExpandedLyricsList.rowPadding(lineSize: 37), 9)
+        XCTAssertEqual(ExpandedLyricsList.rowPadding(lineSize: 16), 6)
+    }
+
     // MARK: CJK fallback script & CoreText cascade (Bug 3)
 
     func test_should_preferAppLocalizationOverJapaneseSystemLanguage_when_resolvingAppDefaultScript() {

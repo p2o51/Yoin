@@ -158,7 +158,9 @@ class NowPlayingBudgetTest {
     fun should_keepEnlargedTabletUnchanged_when_800x1212() {
         val spec = nowPlayingEnlargedSpec(800.dp)
         val rest = resolveStageColumnBudget(800.dp, 1212.dp, column(transport = 124.dp), enlarged = spec).rest
-        assertDp(524.dp, rest.cover)
+        // The 640dp column less its margins, the 12dp gap and the 56dp rating column (owner 2026-11-27:
+        // no longer the 104dp one, so the cover takes the 48dp back).
+        assertDp(572.dp, rest.cover)
         assertEquals(0f, rest.lower)
         assertEquals(0f, rest.upper)
     }
@@ -231,17 +233,16 @@ class NowPlayingBudgetTest {
     }
 
     @Test
-    fun should_makeRoomForTheTimeLabels_when_focusNarrowsTheColumn() {
-        // Fold inner panel: the rest column keeps the time labels inline;
-        // focus narrows it under 360dp, so they drop under the wave and the
-        // transport slot grows by their row instead of covering the title.
-        val metrics = column().copy(labelLine = 20.dp)
-        val inline = resolveStageColumnBudget(475.dp, 800.dp, column())
-        val budget = resolveStageColumnBudget(475.dp, 800.dp, metrics)
+    fun should_keepTheTransportSlot_when_focusNarrowsTheColumn() {
+        // Owner 2026-11-27: the single column's time labels sit under the wave at
+        // every width (their row is part of the transport metric), so focus
+        // narrowing the column below 360dp no longer grows the transport slot.
+        val budget = resolveStageColumnBudget(475.dp, 800.dp, column())
         val focus = nn(budget.focus)
         assertTrue(focus.cover < 360.dp)
-        assertTrue(focus.controls >= 116.dp + 20.dp)
-        assertTrue(focus.controls >= nn(inline.focus).controls + 20.dp - 0.5.dp)
+        // No label row joins the slot: at most the resting one (focus may spend its air).
+        assertTrue("focus ${focus.controls} over rest ${budget.rest.controls}", focus.controls <= budget.rest.controls + 0.5.dp)
+        assertTrue(focus.controls >= 116.dp)
         assertDp(800.dp, focus.total)
     }
 
@@ -272,10 +273,6 @@ class NowPlayingBudgetTest {
             assertDp(focus.controls, budget.focusLyricOverflow)
             assertDp(h.dp, focus.total)
         }
-        // The labels' row doesn't apply: the progress bar has its own full-width row.
-        val labelled = nn(resolveStageColumnBudget(475.dp, 690.dp, column().copy(labelLine = 20.dp)).focus)
-        assertDp(96.dp, labelled.controls)
-        assertDp(690.dp, labelled.total)
         // Shorter still: the folded transport frees enough that the cover
         // still keeps its size.
         for (h in listOf(480, 520)) {
@@ -377,63 +374,51 @@ class NowPlayingBudgetTest {
         assertEquals(DualPaneStackWidth, budget.rest.slot)
     }
 
-    // ── Landscape ───────────────────────────────────────────────────────
+    // ── Dense two columns (phone landscape, PR 3) ────────────────────────
+
+    // A 28dp title row + 4 + the 36dp progress row + 4 + 48dp keys; at ease the keys fold away.
+    private val denseControls = 28.dp + 4.dp + 36.dp + 4.dp + 48.dp
+    private val denseAtEase = 28.dp + 4.dp + 36.dp
 
     @Test
-    fun should_fillHeightWithCover_when_ordinaryPhoneLandscape() {
-        // 915×412 window → about 867×348 of content.
-        val layout = resolveLandscapeLayout(width = 867.dp, height = 348.dp, labelLine = 20.dp)
-        assertEquals(false, layout.stacked)
-        assertDp(348.dp, layout.restCover)
-        assertDp(348.dp, layout.focusCover)
-        // The rating column stands at the cover's right; focus hands its room to the column.
-        assertDp(348.dp + 56.dp + 12.dp + 28.dp, layout.restColumnX)
-        assertDp(348.dp + 28.dp, layout.focusColumnX)
+    fun should_shareOneRule_when_landscapeAtEveryWidth() {
+        // Owner 2026-11-27: no 792dp cliff. The four phones on their side (frame less the 16dp
+        // sides, 8dp top / bottom and the bars) all lay out the same way: cover + rating column
+        // over the controls on the left, the page on the right.
+        val windows = listOf(883.dp to 356.dp, 819.dp to 337.dp, 708.dp to 304.dp, 536.dp to 264.dp)
+        for ((width, height) in windows) {
+            val dense = resolveDenseTwoColumn(width, height, denseControls, denseAtEase)
+            // The controls always fit their column…
+            assertTrue("$width: left ${dense.leftWidth}", dense.leftWidth >= DenseTransportMin - 0.5.dp)
+            // …the cover and its rating column fit beside each other in it…
+            assertTrue(dense.restCover + DualPaneRatingSide <= dense.leftWidth + 0.5.dp)
+            // …the cover sits above the controls inside the height…
+            assertTrue(dense.restCover + 8.dp + denseControls <= height + 0.5.dp)
+            // …and the page keeps its room.
+            assertTrue("$width: page ${width - 20.dp - dense.leftWidth}", width - 20.dp - dense.leftWidth >= 200.dp - 0.5.dp)
+        }
     }
 
     @Test
-    fun should_keepStackInsideFrame_when_shortNarrowLandscape() {
-        // 568×320 less the frame padding and system bars; a 20dp label line.
-        val height = 248.dp
-        val layout = resolveLandscapeLayout(width = 520.dp, height = height, labelLine = 20.dp)
-        assertTrue(layout.stacked)
-        val stack = layout.restCover + LandscapeCoverToTransport + layout.restTransport +
-            LandscapeTransportToTitle + LandscapeTitleRow
-        assertTrue("stack $stack over $height", stack <= height + 0.5.dp)
-        assertTrue(layout.focusCover <= layout.leftWidth)
+    fun should_growTheCover_when_focusLeftAtEase() {
+        val dense = resolveDenseTwoColumn(883.dp, 356.dp, denseControls, denseAtEase)
+        // Height-led: the cover takes what the controls leave, the rating column at its side.
+        assertDp(356.dp - 8.dp - denseControls, dense.restCover)
+        assertDp(dense.restCover + DualPaneRatingSide, dense.leftWidth)
+        // Focus: the rating steps away, the cover keeps the height; at ease the keys fold away
+        // and the cover grows into their row (never past the column).
+        assertTrue(dense.focusCover >= dense.restCover)
+        assertTrue("ease ${dense.easeCover}", dense.easeCover > dense.focusCover)
+        assertTrue(dense.easeCover <= dense.leftWidth + 0.5.dp)
     }
 
     @Test
-    fun should_stackTransportUnderCover_when_narrowLandscape() {
-        // Fold outer screen on its side: 750×475 → about 702×411 of content.
-        val layout = resolveLandscapeLayout(width = 702.dp, height = 411.dp, labelLine = 20.dp)
-        assertEquals(true, layout.stacked)
-        // Cover + gap + transport + gap + title fill the height.
-        assertDp(
-            411.dp,
-            layout.restCover + 10.dp + layout.restTransport + 4.dp + 36.dp,
-        )
-        assertDp(maxOf(layout.restCover + 56.dp + 12.dp, 300.dp), layout.leftWidth)
-        // Expanded: the rating drops under the cover, the column narrows to it.
-        assertDp(layout.restCover + 28.dp, layout.expandedColumnX)
-        // Focus never outgrows the left column.
-        assertTrue(layout.focusCover <= layout.leftWidth)
-    }
-
-    @Test
-    fun should_keepTransportRoom_when_shortWideStackedLandscape() {
-        // 16:9 phone on its side: 732×412 → about 684×300 of content. The
-        // cover alone is ~180 wide; the transport and title still get 300.
-        val layout = resolveLandscapeLayout(width = 684.dp, height = 300.dp, labelLine = 20.dp)
-        assertTrue(layout.stacked)
-        assertDp(300.dp, layout.leftWidth)
-        assertTrue(layout.restCover + 56.dp + 12.dp < layout.leftWidth)
-        assertDp(300.dp + 28.dp, layout.restColumnX)
-        // Expanded still narrows the left column to the cover.
-        assertDp(layout.restCover + 28.dp, layout.expandedColumnX)
-        val stack = layout.restCover + LandscapeCoverToTransport + layout.restTransport +
-            LandscapeTransportToTitle + LandscapeTitleRow
-        assertTrue("stack $stack over 300", stack <= 300.dp + 0.5.dp)
+    fun should_keepTheControlsWhole_when_theCoverIsSmall() {
+        // 568 with side navigation: the cover alone would leave the controls a ~200dp column.
+        val dense = resolveDenseTwoColumn(488.dp, 264.dp, denseControls, denseAtEase)
+        assertDp(DenseTransportMin, dense.leftWidth)
+        assertTrue(dense.restCover + DualPaneRatingSide <= dense.leftWidth)
+        assertTrue(488.dp - 20.dp - dense.leftWidth >= 196.dp)
     }
 
     @Test

@@ -16,9 +16,10 @@ import '../home/home_bubble_tips.dart' show homeTipLargeScreen;
 import '../home/home_edit.dart' show HomeEditPlate;
 import '../home/home_feed_density.dart' show FeedFrameClass, HomeFeedDensity;
 import '../home/home_lyric_count_handle.dart';
-import '../home/home_metrics.dart' show HomeEditMetrics;
+import '../home/home_header.dart' show HomeGreetingText, homeGreetingStyle, homeTitleStyle;
+import '../home/home_metrics.dart' show HomeEditMetrics, HomeHeaderMetrics;
 import '../home/home_section.dart' show HomeSection;
-import '../home/home_selection.dart' show homeFeedFrame;
+import '../home/home_selection.dart' show homeDayPartAt, homeFeedFrame;
 import '../home/home_strings.dart';
 import '../home/lyric_highlight_section.dart';
 import '../home/lyric_highlight_view_model.dart' show HomeLyricHighlight, lyricCardsFor;
@@ -108,7 +109,8 @@ class _DemoSection extends StatelessWidget {
   }
 }
 
-/// Home's top: the page's name and the account's avatar.
+/// Home's top, one row as the real header (HomeHeader, owner 2026-11-27): the page's name on the left, the
+/// greeting right-aligned beside the account's avatar.
 class _DemoHomeHeader extends StatelessWidget {
   const _DemoHomeHeader({required this.avatar});
 
@@ -116,7 +118,8 @@ class _DemoHomeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final strings = HomeStrings.of(context);
     return Padding(
       padding: const EdgeInsets.fromLTRB(
         TipSceneTokens.pagePaddingH,
@@ -126,10 +129,21 @@ class _DemoHomeHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
+          Padding(
+            padding: const EdgeInsetsDirectional.only(end: HomeTokens.headerTitleBreathing),
+            child: Text(strings.title, style: homeTitleStyle(colors), maxLines: 1, softWrap: false),
+          ),
           Expanded(
-            child: Text(
-              HomeStrings.of(context).title,
-              style: theme.textTheme.headlineMedium!.copyWith(color: theme.colorScheme.onSurface),
+            child: Align(
+              alignment: AlignmentDirectional.centerEnd,
+              heightFactor: 1,
+              child: Padding(
+                padding: const EdgeInsetsDirectional.only(end: HomeHeaderMetrics.greetingEndGap),
+                child: HomeGreetingText(
+                  text: strings.greeting(homeDayPartAt(DateTime.now().hour)),
+                  style: homeGreetingStyle(colors),
+                ),
+              ),
             ),
           ),
           avatar,

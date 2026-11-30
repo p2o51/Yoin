@@ -26,7 +26,9 @@ struct HomeView: View {
     /// How far the window runs past Home's frame (status bar above, bottom bar below): Memories covers it.
     @State private var pageBleed = EdgeInsets()
     /// The header avatar's target in the window: the account card grows out of it.
-    @State private var accountFrame: CGRect = .zero
+    /// Kept in a non-observed box so global-frame updates during scroll never invalidate `HomeView.body`.
+    @State private var accountFrameBox = FrameBox()
+    private final class FrameBox { var rect: CGRect = .zero }
     #if DEBUG
     /// The live Home's avatar target for `-accountCardOpen`: the hook runs on the first Home, which launch
     /// rebuilds, so that instance's own `accountFrame` stays .zero (the card would grow out of the corner).
@@ -132,7 +134,10 @@ struct HomeView: View {
             if abs(top - pageBleed.top) > 0.5 || abs(bottom - pageBleed.bottom) > 0.5 {
                 pageBleed = EdgeInsets(top: top, leading: 0, bottom: bottom, trailing: 0)
             }
-            memories.containerHeight = frame.height + top + bottom
+            let nextHeight = frame.height + top + bottom
+            if abs(nextHeight - memories.containerHeight) > 0.5 {
+                memories.containerHeight = nextHeight
+            }
         }
         .environment(\.homeScheme, scheme)
         .environment(\.homeEdit, edit)
@@ -161,6 +166,9 @@ struct HomeView: View {
         }
         // One look each time the app opens or comes back; none outlives leaving or a switch.
         .task { spotifyElsewhere.look(model) }
+        #if DEBUG
+        .task { await OnDeviceAIDemo.runGreetingIfRequested(model) }
+        #endif
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { spotifyElsewhere.look(model) } else if phase == .background { spotifyElsewhere.reset() }
             // Off to the background: a drag rolls back, then edit mode closes (design.md 退出).
@@ -264,7 +272,7 @@ struct HomeView: View {
 
     private func openAccountCard() {
         let edit = edit
-        model.openAccountCard(avatarTarget: accountFrame, reduced: reduceMotion) { edit.enter() }
+        model.openAccountCard(avatarTarget: accountFrameBox.rect, reduced: reduceMotion) { edit.enter() }
     }
 
     private var feedScroll: some View {
@@ -384,7 +392,8 @@ struct HomeView: View {
         let rows = HomeGrid.rows(shown, pairs: edit.pairs, twoColumn: true)
         let layout = edit.shown
         let resize = edit.resize
-        let units = rows.map { layout.units(ofRow: $0) }
+        let lyricIntro = HomeGrid.lyricIntroPending
+        let units = rows.map { HomeGrid.shownUnits(layout.units(ofRow: $0), row: $0, lyricIntro: lyricIntro) }
         let heights = rows.enumerated().map { r, row in resize.liveHeight(row) ?? HomeGrid.height(units: units[r]) }
         let liveSpan = rows.lazy.compactMap { resize.liveSpan($0) }.first
         let enabled = layout.shownSections
@@ -400,7 +409,8 @@ struct HomeView: View {
                                     height: heights[r])
                 HomeEditBlock(edit: edit, section: section, index: i, covers: covers(section, feed),
                               count: shown.count,
-                              place: HomeGridPlace.of(section, rows: rows, enabledOrder: enabled, fullWidth: density.content, layout: layout)) {
+                              place: HomeGridPlace.of(section, rows: rows, enabledOrder: enabled, fullWidth: density.content, layout: layout,
+                                                      lyricIntro: lyricIntro)) {
                     sectionView(section, feed, cell)
                 }
             }
@@ -436,13 +446,14 @@ struct HomeView: View {
     }
 
     /// Jump Back In on the grid (Android JbiUnitSection): the title row, then [units] rows of covers (U − 44
-    /// square, two caption lines under), as many columns as fit, a signal card two columns wide lying beside its
-    /// copy. Cards past the last row wait for a larger count.
+    /// square, two caption lines under), as many columns as fit, and the few signal cards two columns wide (lying
+    /// beside their copy) that the shelf's budget allows: one at most in a half, covers around them
+    /// (HomeGridJbi.swift, Android homeGridJbiSeat). Cards past the last row wait for a larger count.
     private func gridJumpBackIn(_ feed: HomeFeed, _ cell: HomeCell, units: Int) -> some View {
         let cards = tabletJbiCards(feed)
         let columns = HomeGrid.columns(width: cell.width)
-        let slots = HomeGrid.pack(spans: cards.map { if case .signal = $0 { 2 } else { 1 } }, columns: columns,
-                                  rows: min(max(units, 1), 4))
+        let slots = HomeGrid.jbiSeat(signal: cards.map { if case .signal = $0 { true } else { false } }, columns: columns,
+                                     units: min(max(units, 1), 4), half: cell.half)
         let cover = HomeGrid.cover
         return VStack(alignment: .leading, spacing: 0) {
             HomeGridTitleRow(String(localized: "Jump Back In"))
@@ -581,13 +592,13 @@ struct HomeView: View {
                 Text(s.placeholder).homeType(Tokens.type.bodyMedium).foregroundStyle(scheme.onSurfaceVariant)
             }
             .frame(maxWidth: .infinity, minHeight: 72, alignment: .topLeading)
-            .homeGridBox(cell.units, height: cell.height)
+            .homeGridBox(cell.units, height: cell.height, half: cell.half)
         } else if let units = cell.units {
             // Two columns: the section's own layout on the grid, exactly its row's units tall (HomeFeedRows.swift).
             gridSection(s, feed, cell, units: units)
                 .environment(\.homeGridCell, cell)
                 .environment(\.homeMargin, cell.bleed)
-                .homeGridBox(units, height: cell.height)
+                .homeGridBox(units, height: cell.height, half: cell.half)
         } else {
             switch s {
             case .activities: activities(feed.activities, preset: edit.rowsOf(.activities), cell)
@@ -641,13 +652,29 @@ struct HomeView: View {
 
     // MARK: Header (HomeGreetingTitle.kt)
 
-    private var greeting: String { Self.greeting(at: .now) }
+    /// Today's on-device line for the slot when Labs' Home greeting is on and one was made (Android
+    /// HomeGreetingTitle over HomeGreetingStore.cachedFor), else the static greeting.
+    private var greeting: String {
+        #if DEBUG
+        // `-greetingDemo "…"`: a line standing in for today's (review shots of a long one wrapping; Android
+        // LocalHomeGreetingOverride).
+        if let demo = UserDefaults.standard.string(forKey: "greetingDemo") { return demo }
+        #endif
+        let now = Date.now
+        if LyricHighlightStore.shared.greetingsEnabled,
+           let line = HomeGreetingStore.shared.text(at: now, profileId: model.profiles.active?.id) {
+            return line
+        }
+        return Self.greeting(at: now)
+    }
 
-    /// The header's greeting at [date] (the tip page's demo Home says it too).
+    /// The header's static greeting at [date] (the tip page's demo Home says it too): 5–11 morning, 11–13 noon
+    /// (中午好; "Good afternoon" in English), 13–18 afternoon, the rest evening (Android home_greeting_*).
     static func greeting(at date: Date) -> String {
         switch Calendar.current.component(.hour, from: date) {
         case 5..<11: String(localized: "Good morning")
-        case 11..<18: String(localized: "Good afternoon")
+        case 11..<13: String(localized: "home.greeting.noon", defaultValue: "Good afternoon")
+        case 13..<18: String(localized: "Good afternoon")
         default: String(localized: "Good evening")
         }
     }
@@ -656,46 +683,56 @@ struct HomeView: View {
         SpotifyElsewhere.visible(spotifyElsewhere.shown, yoinPlaying: model.playback.isPlaying)
     }
 
+    /// One row (owner 2026-11-27, Android HomeContentHeader): "Home" on the left ("Edit Home" over it
+    /// through P), the greeting right-aligned beside the account button (HomeGreetingLine.swift), Spotify's
+    /// pill over the greeting for its 5 s. On a cold start the Yoin mark blooms at the title first.
     private var header: some View {
         HStack(alignment: .center, spacing: 2) {
-            VStack(alignment: .leading, spacing: 0) {
-                // titleMedium 16/24 and headlineMedium 28/36, both GSF Rounded Medium (ROND 100).
-                Text(greeting)
-                    .font(YoinFont.rounded(16, relativeTo: .subheadline))
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(height: 24)
-                    .opacity(intro.greeting)
-                    .offset(y: (1 - intro.greeting) * 12)
-                EditTitleSwap(edit: edit, scheme: scheme)
-                    .frame(height: 36)
-                    .opacity(intro.title)
-                    .offset(y: (1 - intro.title) * 16)
-                    // An easy way into Glass Lab on a real phone (besides the
-                    // three-finger long-press).
-                    .onLongPressGesture { withAnimation(Yoin.spatial) { GlassLab.shared.panelOpen = true } }
-            }
-            .lineLimit(1)
-            // A cold start: the mark blooms where the title will be, then gives way to it.
-            .overlay(alignment: .leading) {
-                if intro.markShown { HomeIntroMark(intro: intro, scheme: scheme) }
-            }
-            .onAppear { intro.play(reduceMotion: reduceMotion) }
-            // The bubble takes the title's place when it speaks.
-            .modifier(BubbleTitleShift(bubble: bubble))
-            // Where the title rests (outside the shift, so the bubble's own push doesn't move it).
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bubble.titleFrame = $0 }
-            .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
-            Spacer(minLength: 0)
-            if spotifyElsewhereUp, let e = spotifyElsewhere.shown {
-                SpotifyElsewherePill(elsewhere: e, scheme: scheme) {
-                    spotifyElsewhere.dismiss()
-                    // Nothing plays in Yoin while it is up: the switch stops nothing. The Spotify
-                    // account picks up its own playback once in use (its watch, Web API first).
-                    if let p = model.profiles.profile(e.profileId) { model.quickSwitch(to: p) }
+            // headlineMedium 28/36, GSF Rounded Medium (ROND 100).
+            EditTitleSwap(edit: edit, scheme: scheme)
+                .frame(height: 36)
+                .lineLimit(1)
+                .fixedSize(horizontal: true, vertical: false)
+                .opacity(intro.title)
+                .offset(y: (1 - intro.title) * 16)
+                // An easy way into Glass Lab on a real phone (besides the
+                // three-finger long-press).
+                .onLongPressGesture { withAnimation(Yoin.spatial) { GlassLab.shared.panelOpen = true } }
+                // A cold start: the mark blooms where the title will be, then gives way to it.
+                .overlay(alignment: .leading) {
+                    if intro.markShown { HomeIntroMark(intro: intro, scheme: scheme) }
                 }
-                .opacity(Double(1 - smoothstep(0, 0.5, min(max(edit.progress, 0), 1))))
-                .allowsHitTesting(edit.progress < 0.5)
+                .onAppear { intro.play(reduceMotion: reduceMotion) }
+                // The bubble takes the title's place when it speaks.
+                .modifier(BubbleTitleShift(bubble: bubble))
+                // Where the title rests (outside the shift, so the bubble's own push doesn't move it).
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rect in
+                    let prev = bubble.titleFrame
+                    let nearTop = scroll.scrolled < 60 || bubble.composed || prev == .zero
+                    guard nearTop else { return }
+                    if abs(prev.minX - rect.minX) > 0.5 || abs(prev.minY - rect.minY) > 0.5
+                        || abs(prev.width - rect.width) > 0.5 || abs(prev.height - rect.height) > 0.5 {
+                        bubble.titleFrame = rect
+                    }
+                }
+                .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
+            // The span between the title and the account button: the greeting, and Spotify's pill over it.
+            ZStack(alignment: .trailing) {
+                HomeGreetingLine(text: greeting, edit: edit, bubble: bubble, intro: intro,
+                                 pillUp: spotifyElsewhereUp, scheme: scheme)
+                    .padding(.trailing, HomeGreetingMetrics.endGap)
+                if spotifyElsewhereUp, let e = spotifyElsewhere.shown {
+                    SpotifyElsewherePill(elsewhere: e, scheme: scheme) {
+                        spotifyElsewhere.dismiss()
+                        // Nothing plays in Yoin while it is up: the switch stops nothing. The Spotify
+                        // account picks up its own playback once in use (its watch, Web API first).
+                        if let p = model.profiles.profile(e.profileId) { model.quickSwitch(to: p) }
+                    }
+                    .opacity(Double(1 - smoothstep(0, 0.5, min(max(edit.progress, 0), 1))))
+                    .allowsHitTesting(edit.progress < 0.5)
+                }
             }
+            .frame(maxWidth: .infinity, alignment: .trailing)
             HeaderActions(edit: edit, scheme: scheme) {
                 // A short tap: the account card grows out of the avatar (Android HomeAccountSwitcher).
                 Button { if !AccountFan.shared.swallowsTap { openAccountCard() } } label: {
@@ -711,7 +748,7 @@ struct HomeView: View {
                 }
                 .buttonStyle(.plain).pointerHighlight()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
-                    accountFrame = $0
+                    accountFrameBox.rect = $0
                     #if DEBUG
                     Self.liveAccountFrame = $0
                     #endif
@@ -721,7 +758,9 @@ struct HomeView: View {
                 // Hold and slide onto another account (Android #162).
                 .accountQuickSwitch(accounts: model.quickSwitchAccounts, shapes: model.profiles.avatarShapes) { model.quickSwitch(to: $0) }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { bubble.freeEnd = $0 }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { x in
+                if abs(bubble.freeEnd - x) > 0.5 { bubble.freeEnd = x }
+            }
         }
         .frame(minHeight: 48)
         .padding(.top, 12)

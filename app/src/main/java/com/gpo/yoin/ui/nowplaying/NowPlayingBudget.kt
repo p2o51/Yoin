@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.shared.nowplaying.NowPlayingChrome
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -102,9 +103,6 @@ data class StageColumnMetrics(
      * progress bar on its own row. Null = the window keeps both rows.
      */
     val compactTransport: Dp? = null,
-    /** The time-label row the transport gains when its column narrows below [labelsInlineMin]. */
-    val labelLine: Dp = 0.dp,
-    val labelsInlineMin: Dp = 360.dp,
 )
 
 /** Resting / focus geometry of the single column. Every slot is exact: they sum to the height. */
@@ -179,18 +177,14 @@ fun resolveStageColumnBudget(
     } else {
         (stageMaxWidth - ColumnPadding * 2 - RatingGap - ratingColumn).coerceAtLeast(0.dp)
     }
-    val tabsWithTools = enlarged != null
-
     // Slots: nominal = the designed value (or content + min air when the
     // font is larger), min = content + min air.
     val topBar = NpGap(TopBarNominal, TopBarMin)
     val coverGap = NpGap(CoverGapNominal, CoverGapMin)
-    val tabs = if (tabsWithTools) {
-        NpGap(EnlargedToolTabRow, EnlargedToolTabRow)
-    } else {
-        NpGap(maxOf(TabRowNominal, metrics.tabText + TabRowAir), metrics.tabText)
-    }
-    val tabGap = if (tabsWithTools) NpGap(TabGapNominal, 0.dp) else NpGap(TabGapNominal, TabGapNominal)
+    // Every column's resting row holds the text tabs alone (the lyric keys live at the expanded
+    // page's foot since 2026-11-27), so the enlarged column keeps the same text-tab height too.
+    val tabs = NpGap(maxOf(TabRowNominal, metrics.tabText + TabRowAir), metrics.tabText)
+    val tabGap = NpGap(TabGapNominal, TabGapNominal)
     val controlsDesigned = ControlsSlotNominal + ((enlarged?.controlSize ?: 56.dp) - 56.dp) * 2
     val controls = slot(controlsDesigned, metrics.transport, ControlsAirMin)
     // The identity block: artist over title, or — when the window is short
@@ -307,15 +301,10 @@ fun resolveStageColumnBudget(
         rest.cover * CoverFocusMaxScale,
     )
     val focusBottom = NpGap(FocusBottomNominal, FocusBottomMin)
-    // [labelRow]: the time labels drop under the wave when focus narrows
-    // the column below [StageColumnMetrics.labelsInlineMin].
-    fun solveFocus(labelRow: Dp, hero: NpGap): StageColumnPose? {
-        val focusControls = if (labelRow > 0.dp) {
-            NpGap(controls.nominal + labelRow, controls.min + labelRow)
-        } else {
-            controls
-        }
-        val focusLower = listOf(focusControls, hero, focusBottom)
+    // The single column's time labels sit under the wave at rest and in
+    // focus alike (owner 2026-11-27), already in [StageColumnMetrics.transport].
+    fun solveFocus(hero: NpGap): StageColumnPose? {
+        val focusLower = listOf(controls, hero, focusBottom)
         val focusUpper = listOf(coverGap)
         val focusNominal = nominalSum(focusLower) + nominalSum(focusUpper)
         val focusFixedMin = focusNominal - slackOf(focusLower) - slackOf(focusUpper)
@@ -345,7 +334,7 @@ fun resolveStageColumnBudget(
                 focusUpper,
             )
             val cg = coverGap.at(squeeze.upper)
-            val ctl = focusControls.at(squeeze.lower)
+            val ctl = controls.at(squeeze.lower)
             val hr = hero.at(squeeze.lower)
             val bottom = focusBottom.at(squeeze.lower)
             val lyric = (height - top - cover - cg - ctl - hr - bottom).coerceAtLeast(0.dp)
@@ -447,15 +436,9 @@ fun resolveStageColumnBudget(
             ?: shortWindowFocus(1, hero, coverGives = false)
             ?: shortWindowFocus(1, hero)
     } else {
-        solveFocus(0.dp, hero)
+        solveFocus(hero)
     }
-    var focus = focusWith(hero)
-    val restLabelsInline = stageWidth - ColumnPadding * 2 >= metrics.labelsInlineMin
-    if (!shortWindow && focus != null && restLabelsInline &&
-        focus.cover < metrics.labelsInlineMin
-    ) {
-        focus = solveFocus(metrics.labelLine, hero)
-    }
+    val focus = focusWith(hero)
     val compactFocus = shortWindow && focus != null
     return StageColumnBudget(
         stageWidth = stageWidth,
@@ -637,103 +620,39 @@ fun resolveDualPaneBudget(
     }
 }
 
-// ── Landscape ───────────────────────────────────────────────────────────
+// ── Dense two columns ──────────────────────────────────────────────────
 
 /**
- * The landscape handset's frame (LandscapeNP, owner 2026-11-06, prototype
- * landscape-focus v10). Two arrangements, chosen by the content width alone
- * (a breakpoint follows the window, never the device model):
- *
- * - Wide (an ordinary phone on its side): the cover takes the whole height
- *   with the rating column standing at its right; the right column carries
- *   the header, the tabs, a few lyric lines, the transport and the title.
- * - Stacked (16:9, a Fold outer screen on its side): the transport and the
- *   title sit under the cover, the rating column at its right; the right
- *   column is header + tabs + a full column of lyrics. Expanded, the
- *   transport steps away and the rating drops under the cover, so the left
- *   column narrows to the cover and the page gains its width.
- *
- * Focus works on every landscape window: the header, tabs and rating step
- * away and the right column is re-laid as focus lyrics over a one-row
- * transport. On the ordinary phone the cover then takes the whole height;
- * on the narrower windows it stays within [LandscapeFocusCoverShare] of the
- * width (owner: "封面可以不铺那么满").
+ * The two-column player on a short window (TwoColumnForm.Dense: any window under 480dp tall, a
+ * phone on its side, owner 2026-11-27). One rule for every width — no wide / narrow cliff: the left
+ * column is the cover with the rating column at its right over the controls (title row, progress
+ * row, one row of keys), the right column the page. [leftWidth] is what the cover and its rating
+ * column ask for, never less than the controls need ([DenseTransportMin]) and, short of that,
+ * never more than NowPlayingChrome.DENSE_LEFT_MAX_SHARE of the row or than leaves the page DENSE_RIGHT_MIN.
  */
 @Immutable
-data class LandscapeLayout(
-    val stacked: Boolean,
-    val restCover: Dp,
-    val focusCover: Dp,
-    /** Stacked: the left column at rest (cover + rating column). */
+data class DenseTwoColumn(
     val leftWidth: Dp,
-    /** Where the right column starts at rest / in focus / expanded. */
-    val restColumnX: Dp,
-    val focusColumnX: Dp,
-    val expandedColumnX: Dp,
-    /** The resting two-row transport's height at its own width. */
-    val restTransport: Dp,
+    /** The cover at rest, the rating column at its right. */
+    val restCover: Dp,
+    /** Focus: the rating column has stepped away. */
+    val focusCover: Dp,
+    /** Focus at ease: the row of keys has folded away under the progress row too. */
+    val easeCover: Dp,
 )
 
-fun resolveLandscapeLayout(
-    width: Dp,
-    height: Dp,
-    labelLine: Dp,
-    controlSize: Dp = LandscapeControlSizeToken,
-): LandscapeLayout {
-    val rating = LandscapeRatingColumn + LandscapeRatingGap
-    if (width >= LandscapeStackedMaxWidth) {
-        val restCover = minOf(height, width - LandscapeColumnGap - rating - LandscapeRestColumnMin)
-            .coerceAtLeast(LandscapeCoverFloor)
-        val focusCover = minOf(
-            height,
-            width - LandscapeColumnGap - LandscapeFocusColumnMin,
-            width * LandscapeFocusCoverShare,
-        ).coerceAtLeast(LandscapeCoverFloor)
-        val restColumnX = restCover + rating + LandscapeColumnGap
-        return LandscapeLayout(
-            stacked = false,
-            restCover = restCover,
-            focusCover = focusCover,
-            leftWidth = restCover + rating,
-            restColumnX = restColumnX,
-            focusColumnX = focusCover + LandscapeColumnGap,
-            expandedColumnX = restColumnX,
-            restTransport = playbackControlsHeight(controlSize, width - restColumnX, labelLine),
-        )
-    }
-    // Stacked: the cover takes what the two transport rows and the title
-    // leave; the transport spans the cover + rating column, so its time
-    // labels move under the wave below 360 wide — measure twice.
-    // A short window (a 568×320 one, say) lets the cover go below the
-    // wide floor before the stack spills past the frame.
-    fun coverFor(transport: Dp): Dp =
-        (height - LandscapeCoverToTransport - transport - LandscapeTransportToTitle - LandscapeTitleRow)
-            .coerceAtLeast(LandscapeStackedCoverFloor)
-    // The left column never drops under [LandscapeStackedLeftMin] (within
-    // [LandscapeStackedLeftShare] of the width) so the transport and the
-    // title keep room on a short 16:9 window; the cover + rating column
-    // stays at its start.
-    val leftFloor = minOf(LandscapeStackedLeftMin, width * LandscapeStackedLeftShare)
-    fun leftFor(cover: Dp): Dp = maxOf(cover + rating, leftFloor)
-    var transport = playbackControlsHeight(controlSize, 0.dp, labelLine)
-    var cover = coverFor(transport)
-    transport = playbackControlsHeight(controlSize, leftFor(cover), labelLine)
-    cover = coverFor(transport)
-    val leftWidth = leftFor(cover)
-    val focusCover = minOf(
-        height - LandscapeCoverToTransport - shortFocusControlsHeight(controlSize) -
-            LandscapeTransportToTitle - LandscapeTitleRow,
-        leftWidth,
-    ).coerceAtLeast(LandscapeStackedCoverFloor)
-    return LandscapeLayout(
-        stacked = true,
-        restCover = cover,
-        focusCover = focusCover,
-        leftWidth = leftWidth,
-        restColumnX = leftWidth + LandscapeColumnGap,
-        focusColumnX = leftWidth + LandscapeColumnGap,
-        expandedColumnX = cover + LandscapeColumnGap,
-        restTransport = transport,
+/**
+ * [rowWidth] × [height] is the frame inside the system bars; [controls] the left column's controls
+ * (title row + progress row + keys), [controlsAtEase] the same without the keys.
+ */
+fun resolveDenseTwoColumn(rowWidth: Dp, height: Dp, controls: Dp, controlsAtEase: Dp): DenseTwoColumn {
+    // :shared NowPlayingChrome (golden now-playing-chrome.json, replayed by iOS and HarmonyOS).
+    val d = NowPlayingChrome.resolveDenseTwoColumn(rowWidth.value, height.value, controls.value, controlsAtEase.value)
+    return DenseTwoColumn(
+        leftWidth = d.leftWidth.dp,
+        restCover = d.restCover.dp,
+        focusCover = d.focusCover.dp,
+        easeCover = d.easeCover.dp,
     )
 }
 
@@ -813,7 +732,6 @@ private val CoverGapNominal = 16.dp
 private val CoverGapMin = 8.dp
 private val TabRowNominal = 30.dp
 private val TabRowAir = 10.dp
-private val EnlargedToolTabRow = 44.dp
 private val TabGapNominal = 4.dp
 private val ControlsSlotNominal = 148.dp
 private val ControlsAirMin = 8.dp
@@ -879,19 +797,8 @@ private val WideTransportToTitleMin = 8.dp
 private val WideColumnGapToken = 24.dp
 private val WideRightColumnMinToken = 320.dp
 
-/** Below this content width the landscape player stacks its transport under the cover. */
-internal val LandscapeStackedMaxWidth = 792.dp
-internal val LandscapeControlSizeToken = 48.dp
-internal val LandscapeRatingColumn = 56.dp
-internal val LandscapeRatingGap = 12.dp
-internal val LandscapeColumnGap = 28.dp
-internal val LandscapeTitleRow = 36.dp
-internal val LandscapeCoverToTransport = 10.dp
-internal val LandscapeTransportToTitle = 4.dp
-private val LandscapeCoverFloor = 120.dp
-private val LandscapeStackedCoverFloor = 72.dp
-internal val LandscapeStackedLeftMin = 300.dp
-private const val LandscapeStackedLeftShare = 0.46f
-private val LandscapeRestColumnMin = 300.dp
-private val LandscapeFocusColumnMin = 300.dp
-private const val LandscapeFocusCoverShare = 0.44f
+/** Dense two columns: the least the controls take (a 320dp phone's column less its insets). */
+internal val DenseTransportMin = NowPlayingChrome.DENSE_TRANSPORT_MIN.dp
+
+// The rest of the dense column's tokens (its widest share, the page's least, the column gap, the cover's air)
+// live with the rule in :shared NowPlayingChrome.

@@ -162,6 +162,8 @@ final class AlbumAboutLoader {
     #if DEBUG
     /// `-albumAboutDemo pending`: the card as it is while the About is first written.
     func demoWriting(_ album: Album) { writing.insert(AlbumAboutStore.key(album)) }
+    /// `-albumAboutDemo reveal|fail`: the demo's writing ends.
+    func demoDoneWriting(_ album: Album) { writing.remove(AlbumAboutStore.key(album)) }
     #endif
 }
 
@@ -194,5 +196,17 @@ enum AlbumAboutPiece: Equatable {
     var fromService: Bool {
         if case .paragraph(_, let fromService, _) = self { return fromService }
         return false
+    }
+
+    /// What the piece looks like on the paper (Android `AboutPaperForm`): the card while it is written and once it
+    /// is (one card, so the text reveals in place), the Ask card, or the dashed ✦ circle.
+    enum PaperForm: Equatable { case card, ask, empty }
+
+    var paperForm: PaperForm {
+        switch self {
+        case .paragraph, .pending: .card
+        case .questions(let asks): asks.isEmpty ? .empty : .ask
+        case .empty: .empty
+        }
     }
 }

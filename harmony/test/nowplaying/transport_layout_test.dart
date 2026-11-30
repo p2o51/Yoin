@@ -1,13 +1,12 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/nowplaying/playhead_clock.dart';
-import 'package:yoin/nowplaying/stage_budget.dart';
 import 'package:yoin/nowplaying/transport.dart';
 import 'package:yoin/playback/play_mode.dart';
 import 'package:yoin/playback/playhead.dart';
 import 'package:yoin/theme/tokens.dart';
 
-Future<void> _pump(WidgetTester tester, double width) async {
+Future<void> _pump(WidgetTester tester, double width, {bool labelsUnder = false, bool dense = false}) async {
   final clock = PlayheadClock(now: () => 0);
   clock.update(const Playhead(entryId: 'e', positionMs: 57000, sampledAtMs: 0, durationMs: 213000));
   await tester.pumpWidget(
@@ -23,7 +22,8 @@ Future<void> _pump(WidgetTester tester, double width) async {
               playMode: PlayMode.repeatAll,
               clock: clock,
               durationMs: 213000,
-              labelsUnder: width - 2 * NowPlayingTokens.columnPadding < transportLabelsInlineMinWidth,
+              labelsUnder: labelsUnder,
+              progressFirst: dense,
               waveVisible: false,
               onPlayPause: () {},
               onNext: () {},
@@ -41,7 +41,7 @@ Future<void> _pump(WidgetTester tester, double width) async {
 }
 
 void main() {
-  testWidgets('should_putTimesBesideTheWave_when_mate70AirWidth', (tester) async {
+  testWidgets('should_putTimesBesideTheWave_when_twoColumns', (tester) async {
     await _pump(tester, 406);
     final elapsed = tester.getRect(find.text('0:57'));
     final remaining = tester.getRect(find.text('-2:36'));
@@ -54,10 +54,22 @@ void main() {
     expect(remaining.right, closeTo(406 - NowPlayingTokens.columnPadding, 0.5));
   });
 
-  testWidgets('should_dropTimesUnderTheWave_when_paneIsNarrow', (tester) async {
-    await _pump(tester, 360);
+  testWidgets('should_dropTimesUnderTheWave_when_singleColumnAtAnyWidth', (tester) async {
+    // No width threshold (owner 2026-11-27): a wide single column keeps them under the wave too.
+    await _pump(tester, 412, labelsUnder: true);
     final elapsed = tester.getRect(find.text('0:57'));
     final previous = tester.getRect(find.bySemanticsLabel('Skip previous'));
     expect(elapsed.top, greaterThan(previous.bottom - 1));
+  });
+
+  testWidgets('should_leadWithTheProgressRow_when_dense', (tester) async {
+    await _pump(tester, 272, dense: true);
+    final elapsed = tester.getRect(find.text('0:57'));
+    final previous = tester.getRect(find.bySemanticsLabel('Skip previous'));
+    // The progress row (times beside the wave) over one row of keys led by PREVIOUS.
+    expect(elapsed.bottom, lessThan(previous.top));
+    expect(previous.left, closeTo(NowPlayingTokens.columnPadding, 0.5));
+    expect(tester.getSize(find.byType(TransportControls)).height, denseTransportHeight(NowPlayingTokens.controlSize));
+    expect(tester.takeException(), isNull);
   });
 }

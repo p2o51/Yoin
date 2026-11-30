@@ -158,6 +158,7 @@ import com.gpo.yoin.ui.component.ExpressiveSegmentRow
 import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
 import com.gpo.yoin.ui.component.FastScrollSection
 import com.gpo.yoin.ui.component.MetaGroup
+import com.gpo.yoin.ui.component.durationMetaGroup
 import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.SongListItem
 import com.gpo.yoin.ui.component.TrackLibraryButton
@@ -374,6 +375,17 @@ fun LibraryScreen(
             onPlaylistClick(id)
         }
     }
+    var searchCollapseTrigger by remember { mutableStateOf(0L) }
+    LaunchedEffect(viewModel) {
+        viewModel.searchNavigations.collect { navigation ->
+            searchCollapseTrigger += 1L
+            when (navigation) {
+                is LibrarySearchNavigation.OpenAlbum -> openSearchAlbum(navigation.id.toString())
+                is LibrarySearchNavigation.OpenArtist -> openSearchArtist(navigation.id.toString())
+                is LibrarySearchNavigation.OpenPlaylist -> openSearchPlaylist(navigation.id.toString())
+            }
+        }
+    }
 
     // The account in use in the header's corner, as on Home (owner 2026-10-13:
     // 资料库也要显示当前的账号). Same card, minus Home's own Edit Home.
@@ -433,6 +445,7 @@ fun LibraryScreen(
                 onSearchScopeSelected = viewModel::selectSearchScope,
                 onSearchFilterSelected = viewModel::selectSearchFilter,
                 onSearchQueryChanged = viewModel::search,
+                onSearchSubmitted = viewModel::submitSearch,
                 onClearSearch = viewModel::clearSearch,
                 onRetrySearch = viewModel::retrySearch,
                 onLoadMoreSearch = viewModel::loadMoreSearchResults,
@@ -453,6 +466,7 @@ fun LibraryScreen(
                 onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
                 onSongLongClick = onSongLongClick,
                 collapseSearchOnOpen = collapseSearchOnOpen,
+                searchCollapseTrigger = searchCollapseTrigger,
                 onAddSongToLibrary = viewModel::addSongToLibrary,
                 onCreatePlaylist = viewModel::createPlaylist,
                 onRetry = viewModel::refresh,
@@ -489,6 +503,7 @@ fun LibraryContent(
     onSearchScopeSelected: (LibrarySearchScope) -> Unit = {},
     onSearchFilterSelected: (LibrarySearchFilter) -> Unit = {},
     onSearchQueryChanged: (String) -> Unit,
+    onSearchSubmitted: (String) -> Unit = onSearchQueryChanged,
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit = {},
     // A search type's next page, where the service has more (SearchResults.more).
@@ -520,6 +535,7 @@ fun LibraryContent(
     // A memory found by search on an album only the ledger knows (perhaps another account's): its scrapbook.
     onSearchLedgerAlbumClick: (MemoryLedgerAlbum) -> Unit = {},
     collapseSearchOnOpen: Boolean = false,
+    searchCollapseTrigger: Long = 0L,
     onSongLongClick: (song: Track, leave: () -> Unit) -> Unit = { _, _ -> },
     onAddSongToLibrary: (Track) -> Unit = {},
     onCreatePlaylist: (name: String) -> Unit = {},
@@ -613,6 +629,7 @@ fun LibraryContent(
                             onSearchScopeSelected = onSearchScopeSelected,
                             onSearchFilterSelected = onSearchFilterSelected,
                             onSearchQueryChanged = onSearchQueryChanged,
+                            onSearchSubmitted = onSearchSubmitted,
                             onClearSearch = onClearSearch,
                             onRetrySearch = onRetrySearch,
                             onLoadMoreSearch = onLoadMoreSearch,
@@ -637,6 +654,7 @@ fun LibraryContent(
                             onRefresh = onRefresh,
                             coverArtUrlBuilder = coverArtUrlBuilder,
                             collapseSearchOnOpen = collapseSearchOnOpen,
+                            searchCollapseTrigger = searchCollapseTrigger,
                             headerAction = headerAction,
                             allGridState = allGridState,
                         )
@@ -662,6 +680,7 @@ private fun LibraryContentBody(
     onSearchScopeSelected: (LibrarySearchScope) -> Unit,
     onSearchFilterSelected: (LibrarySearchFilter) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onSearchSubmitted: (String) -> Unit = onSearchQueryChanged,
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit,
     onLoadMoreSearch: () -> Unit,
@@ -686,6 +705,7 @@ private fun LibraryContentBody(
     onRefresh: (() -> Unit)?,
     coverArtUrlBuilder: ((String) -> String)?,
     collapseSearchOnOpen: Boolean = false,
+    searchCollapseTrigger: Long = 0L,
     headerAction: (@Composable (Modifier) -> Unit)? = null,
     allGridState: LazyGridState? = null,
 ) {
@@ -787,6 +807,12 @@ private fun LibraryContentBody(
             scope.launch { searchBarState.animateToCollapsed() }
         }
     }
+    LaunchedEffect(searchCollapseTrigger) {
+        if (searchCollapseTrigger > 0L && collapseSearchOnOpen && searchBarState.currentValue == SearchBarValue.Expanded) {
+            keepQueryOnCollapse = false
+            searchBarState.animateToCollapsed()
+        }
+    }
     val fromSearch: ((String) -> Unit) -> (String) -> Unit = { open ->
         { id ->
             leaveSearch()
@@ -798,7 +824,7 @@ private fun LibraryContentBody(
         SearchBarDefaults.InputField(
             textFieldState = textFieldState,
             searchBarState = searchBarState,
-            onSearch = { onSearchQueryChanged(it) },
+            onSearch = { onSearchSubmitted(it) },
             placeholder = { Text(state.searchScope.placeholder()) },
             leadingIcon = {
                 if (expanded) {
@@ -2491,15 +2517,13 @@ private fun PlaylistMeta(playlist: Playlist, modifier: Modifier = Modifier) {
             )
         }
         playlist.durationSec?.takeIf { it > 0 }?.let { seconds ->
-            val totalMinutes = seconds / 60
-            val hours = totalMinutes / 60
-            val minutes = totalMinutes % 60
-            if (hours > 0) {
-                add(MetaGroup.Stat(hours.toString(), stringResource(R.string.library_duration_hour_unit)))
-            }
-            if (minutes > 0 || hours == 0) {
-                add(MetaGroup.Stat(minutes.toString(), stringResource(R.string.library_duration_minute_unit)))
-            }
+            add(
+                durationMetaGroup(
+                    seconds = seconds,
+                    hourUnit = stringResource(R.string.library_duration_hour_unit),
+                    minuteUnit = stringResource(R.string.library_duration_minute_unit),
+                ),
+            )
         }
     }
     if (groups.isEmpty()) {

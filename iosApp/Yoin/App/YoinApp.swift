@@ -44,6 +44,7 @@ struct RootView: View {
         .accessibilityHidden(model.landing != nil)
         // Song sheet, Add to playlist, playlist dialogs, confirmations (Library/TrackMenuSheet.swift).
         .playlistActionsHost()
+        .albumLinkHost()
         // Open in Yoin: the clipboard card over the bar, the share extension's hand-off, the clipboard check
         // on each return to the front (OpenIn/).
         .modifier(OpenInHost(model: model))
@@ -85,6 +86,8 @@ struct RootView: View {
             RestoreLiveActivity.endLeftovers()
             // Offline downloads' Live Activity follows them from here (Data/Cache/DownloadLiveActivity.swift).
             DownloadLiveActivity.shared.start()
+            // Animation QA (`-qaHitches`, `-qaCycle`): runs on both iPhone and iPad.
+            QAProbe.start(model)
             #if DEBUG
             RestoreLiveActivity.startQADemo()
             DownloadLiveActivity.startQADemo()
@@ -104,6 +107,8 @@ struct RootView: View {
         // The header avatar's short tap: the account card (Home/AccountSwitcherCard.swift).
         .overlay { AccountSwitcherLayer().environment(model).font(.gsf(17)) }
         .background(GlassLabGestureInstaller())
+        // Where a touch went down: the song sheet pops over from it on iPad (Theme/AnchoredPopover.swift).
+        .background(LastTouchInstaller())
         .background(SlowMotionInstaller())
         .background(LyricsPrefetchHost(model: model))
         // The first-run landing / Welcome guide: above the shell (bar included), like Android's

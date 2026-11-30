@@ -189,7 +189,12 @@ class NowPlayingViewModel(
      * The stage was Expanded when the two-column player took over (it has no Expanded substate): a return
      * to one column reopens it. Held here, so an Activity recreated by the rotation still knows.
      */
-    internal var expandedBeforeDualPane: Boolean = false
+    internal var expandedBeforeTwoColumns: Boolean = false
+    private val _ratingCleared = MutableSharedFlow<RatingCleared>(extraBufferCapacity = 4)
+
+    /** A rating taken back to "not rated" ([clearRating]), for the snackbar's Undo. */
+    val ratingCleared: SharedFlow<RatingCleared> = _ratingCleared.asSharedFlow()
+
     private val _aboutRegenerated = MutableSharedFlow<AboutRegenerated>(extraBufferCapacity = 4)
     val aboutRegenerated: SharedFlow<AboutRegenerated> = _aboutRegenerated.asSharedFlow()
 
@@ -1093,6 +1098,25 @@ class NowPlayingViewModel(
         val currentId = playbackManager.playbackState.value.currentTrack?.id ?: return
         if (currentId.toString() != songId) return
         repository.setRating(currentId, rating)
+    }
+
+    /**
+     * Takes the playing song back to "not rated" — the bar's value dragged onto the clear button
+     * under it (NowPlayingRatingBar / RatingClearSlot), or TalkBack's "Clear rating". Never 0.0,
+     * which is a score: the repository keeps the row with no score, and cloud sync carries it as a
+     * clear ([YoinRepository.clearRating]). Written even when [was] is null (a score the same press
+     * committed may still be on its way); [ratingCleared] offers Undo only when there was one.
+     */
+    fun clearRating(songId: String, was: Float?) {
+        val currentId = playbackManager.playbackState.value.currentTrack?.id ?: return
+        if (currentId.toString() != songId) return
+        repository.clearRating(currentId)
+        if (was != null) _ratingCleared.tryEmit(RatingCleared(currentId, was))
+    }
+
+    /** The snackbar's Undo after [clearRating]: the score comes back. */
+    fun undoRatingClear(done: RatingCleared) {
+        repository.setRating(done.trackId, done.was)
     }
 
     fun toggleFavorite() {
@@ -2024,6 +2048,9 @@ private fun lyricsTranslatedFrom(providerName: String): UiText = when (providerN
     "lrclib" -> UiText.Res(R.string.np_msg_lyrics_translated_lrclib)
     else -> UiText.Res(R.string.np_msg_lyrics_translated_from, listOf(providerName))
 }
+
+/** A rating [clearRating] took back to "not rated"; [was] is the score Undo puts back. */
+data class RatingCleared(val trackId: MediaId, val was: Float)
 
 /** An About row Gemini wrote again; [beforeTitle] / [beforeAnswer] put it back (Undo). */
 data class AboutRegenerated(

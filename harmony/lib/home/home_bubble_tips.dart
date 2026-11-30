@@ -23,6 +23,7 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 /// the [text]. [updated] is the day the tip last changed what it shows: a
 /// tip read before that comes back unread.
 enum HomeBubbleTip {
+  clearRating(YoinSymbols.delete, (2026, 11, 29)),
   // No stamp symbol in Yoin Symbols yet: Image stands in for the cover.
   coverStamp(YoinSymbols.image, (2026, 11, 17)),
   removeFromPlaylist(YoinSymbols.playlist, (2026, 11, 17)),
@@ -95,6 +96,7 @@ enum HomeBubbleTip {
   }
 
   String title({required bool zh}) => switch (this) {
+    clearRating => zh ? '清除评分' : 'Clear a rating', // Rebecca 2026-11-29 (home_tip_clear_rating_title)
     coverStamp => zh ? '顶栏小封面' : 'Cover in the top bar', // Carbon 2026-11-17
     removeFromPlaylist => zh ? '从播放列表移除' : 'Remove from playlist', // Carbon 2026-11-17
     barScrollHide => zh ? '收起底栏' : 'Hide the bottom bar', // Carbon 2026-11-17
@@ -102,7 +104,7 @@ enum HomeBubbleTip {
     spatialAudio => zh ? '空间音频' : 'Spatial audio', // Carbon 2026-11-17
     lyricsTools => zh ? '歌词工具' : 'Lyrics tools', // Carbon 2026-11-16
     lyricsSelect => zh ? '选择与编辑歌词' : 'Select and edit lyrics', // Carbon 2026-11-16
-    memoriesDiary => zh ? '回忆日记' : 'Memory diary', // Carbon 2026-11-16
+    memoriesDiary => zh ? 'Memories 日记' : 'Memory diary', // Carbon 2026-11-16
     cloudSync => zh ? '云同步' : 'Cloud sync', // Carbon 2026-11-16
     welcomeGuide => zh ? '欢迎向导' : 'Welcome guide', // Carbon 2026-11-16
     appleMusicSongNames =>
@@ -111,14 +113,14 @@ enum HomeBubbleTip {
     volumeLeveling => zh ? '音量平衡' : 'Volume leveling', // home_tip_volume_leveling_title
     homeScreenWidgets => zh ? '服务卡片' : 'Service widgets', // Carbon 2026-11-16 (Android: home_tip_widgets_title)
     libraryRefresh => zh ? '刷新资料库' : 'Refresh Library', // home_tip_library_refresh_title
-    memoryLedger => zh ? '全部回忆' : 'All Memories', // home_tip_memory_ledger_title
+    memoryLedger => zh ? '全部 Memories' : 'All Memories', // home_tip_memory_ledger_title
     aiServices => zh ? 'AI 功能' : 'AI features', // home_tip_ai_services_title
     settingsRegrouped => zh ? '设置已重新整理' : 'Settings, reorganized', // home_tip_settings_regrouped_title
     continueOn =>
       zh ? '跨设备接着听' : 'Continue on another device', // Carbon 2026-11-17 (Android: home_tip_continue_on_title)
     lyricHighlight => zh ? '歌词卡片' : 'Lyric Cards', // home_tip_lyric_highlight_title
     screenCorners => zh ? '屏幕圆角' : 'Screen corners', // home_tip_screen_corners_title
-    memoriesAllAccounts => zh ? '各账号的回忆' : 'Memories across accounts', // home_tip_memories_all_accounts_title
+    memoriesAllAccounts => zh ? '各账号的 Memories' : 'Memories across accounts', // home_tip_memories_all_accounts_title
     devices => zh ? '音箱与投播' : 'Speakers and cast', // Carbon 2026-11-17 (Android: home_tip_spotify_speakers_title)
     accountQuickSwitch => zh ? '切换账号' : 'Switch accounts', // home_tip_account_quick_switch_title
     miniPlayerMenu => zh ? '迷你播放器菜单' : 'Mini player options', // home_tip_mini_player_menu_title
@@ -139,6 +141,11 @@ enum HomeBubbleTip {
   /// What the bubble's reader and the tip's page say. [largeScreen] false (a device that can never lay Home out
   /// in two columns: a phone) leaves out what only large screens do (Rearrange Home's drop beside a section).
   String text({required bool zh, bool largeScreen = true}) => switch (this) {
+    // Rebecca 2026-11-29 (home_tip_clear_rating).
+    clearRating =>
+      zh
+          ? '按住评分条，拖到下方清除图标上松手'
+          : 'Hold the rating bar and drag onto the clear button below to remove it',
     // Carbon 2026-11-17 (.argon/harmony-tips-1117d).
     coverStamp =>
       zh
@@ -211,7 +218,7 @@ enum HomeBubbleTip {
     // names a list HarmonyOS doesn't have).
     keyboardShortcuts =>
       zh
-          ? '按空格播放或暂停，Ctrl+← 或 Ctrl+→ 切歌，正在播放里按 ← 或 → 快退快进 5 秒，Ctrl+1 去「首页」、Ctrl+2 去「资料库」、Ctrl+3 去「全部回忆」，Ctrl+K 搜索，Ctrl+Shift+P 开关正在播放'
+          ? '按空格播放或暂停，Ctrl+← 或 Ctrl+→ 切歌，正在播放里按 ← 或 → 快退快进 5 秒，Ctrl+1 去「首页」、Ctrl+2 去「资料库」、Ctrl+3 去「全部 Memories」，Ctrl+K 搜索，Ctrl+Shift+P 开关正在播放'
           : 'Press Space to play or pause, Ctrl+← or Ctrl+→ to skip, ← or → in Now Playing to seek 5 s, Ctrl+1 for Home, '
                 'Ctrl+2 for Library, Ctrl+3 for All Memories, Ctrl+K to search, and Ctrl+Shift+P to open or close Now '
                 'Playing',
@@ -232,7 +239,7 @@ enum HomeBubbleTip {
     // home_tip_memory_ledger (the grid flies into the bar now, as on Android).
     memoryLedger =>
       zh
-          ? '点首页的「全部回忆」，在日历格点一格只看那段时间，往下滚格子会飞到顶栏拼成像素条；下方右侧可切换时间线、卡片或可排序的列表，大屏上时间线和卡片排成 2–3 列'
+          ? '点首页的「全部 Memories」，在日历格点一格只看那段时间，往下滚格子会飞到顶栏拼成像素条；下方右侧可切换时间线、卡片或可排序的列表，大屏上时间线和卡片排成 2–3 列'
           : 'Tap All Memories on Home, tap a square on the grid to see just that time, and scroll down as the squares '
                 'fly into a pixel bar at the top; switch between Timeline, Cards, and a sortable List below on the '
                 'right, with Timeline and Cards in 2–3 columns on large screens',
@@ -268,7 +275,7 @@ enum HomeBubbleTip {
     // home_tip_memories_all_accounts (All Memories holds every account too since 11-17; the demo shows the switch).
     memoriesAllAccounts =>
       zh
-          ? 'Memories 会显示你所有账号的回忆，播放或去专辑会先切换到该账号'
+          ? 'Memories 会显示你所有账号的记录，播放或去专辑会先切换到该账号'
           : 'Memories includes all your accounts, and switches to that account first when you play or go to the album',
     // Carbon 2026-11-17 (system cast and DLNA; Android: home_tip_spotify_speakers, Spotify only).
     devices =>

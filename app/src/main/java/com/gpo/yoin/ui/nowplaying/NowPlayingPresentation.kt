@@ -73,14 +73,26 @@ enum class NowPlayingPresentation {
     DualPane,
 
     /**
-     * A short, wide window — a landscape handset (LandscapeNP): cover left,
-     * the phone's column on the right.
+     * A short, wide window — a landscape handset: the two-column player in
+     * its dense form (cover and controls left, the page right), at every
+     * width (no wide / narrow cliff since 2026-11-27).
      */
     Landscape,
 
     /** Horizontal-hinge half fold. */
     Tabletop,
 }
+
+/**
+ * The frames that show the page (Lyrics / About / Note) at all times — the
+ * two-column player in its three forms. They have no Expanded stage: the host
+ * turns a stale one back to Compact (and restores it on the way back to one
+ * column), and Sing opens the lyrics in place.
+ */
+val NowPlayingPresentation.showsPageAtRest: Boolean
+    get() = this == NowPlayingPresentation.DualPane ||
+        this == NowPlayingPresentation.Landscape ||
+        this == NowPlayingPresentation.Tabletop
 
 /**
  * Whether Now Playing opening in [presentation] covers Home. Only the side
@@ -188,11 +200,13 @@ fun nowPlayingPanelWidth(windowWidth: Dp): Dp = (windowWidth * 0.5f).coerceIn(Pa
 private val LandscapeMinWidth = 560.dp
 
 /**
- * The content beside the panel must keep at least a phone column. A host
+ * The content beside the panel must keep at least a phone column: 360, the
+ * shell's own column floor (iPad round 2, owner 2026-11-27: the same line as
+ * iPad, where 320 left Home's cards a letter a line beside the panel). A host
  * that lays out more than one column beside the panel (the Wide shell with
  * its detail column open) passes its own, larger floor.
  */
-val NowPlayingPanelMinContentWidth = 320.dp
+val NowPlayingPanelMinContentWidth = 360.dp
 private val PanelMinWidth = 360.dp
 private val PanelMaxWidth = 420.dp
 
@@ -504,9 +518,14 @@ private val EnlargedMaxColumn = 640.dp
 /** The phone column the enlarged one scales from. */
 private val PhoneColumnWidth = 400.dp
 
+/** The rating column on every enlarged column: the phone's own. */
+private val EnlargedRatingColumn = 56.dp
+
 /**
- * Sizes of the enlarged phone column: the rating column and controls grow
- * with the column (tablet 640 → rating 104, controls 60; fold ≈ rating 72).
+ * Sizes of the enlarged phone column: the controls grow with the column
+ * (tablet 640 → 60); the rating column keeps the phone's 56dp at every size
+ * (owner 2026-11-27: a 104dp bar over the 44dp heart read out of proportion,
+ * and a card's insides don't scale with the window).
  */
 @Immutable
 data class NowPlayingEnlargedSpec(
@@ -520,7 +539,7 @@ fun nowPlayingEnlargedSpec(windowWidth: Dp): NowPlayingEnlargedSpec {
     val scale = column / PhoneColumnWidth
     return NowPlayingEnlargedSpec(
         columnWidth = column,
-        ratingColumn = (56.dp + 80.dp * (scale - 1f)).coerceIn(56.dp, 104.dp),
+        ratingColumn = EnlargedRatingColumn,
         controlSize = if (scale >= 1.4f) 60.dp else 56.dp,
     )
 }

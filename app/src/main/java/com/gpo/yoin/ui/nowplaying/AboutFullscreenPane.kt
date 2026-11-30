@@ -46,6 +46,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.input.ImeAction
@@ -55,7 +56,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.model.LyricCredits
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.component.AboutReveal
 import com.gpo.yoin.ui.component.verticalEdgeFadeOnScroll
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SettingsActivity
@@ -80,16 +81,16 @@ fun AboutFullscreenPane(
 ) {
     val context = LocalContext.current
     // Credits / server facts already in hand: show them while Gemini is
-    // still to come or loading (the tab row carries the wait), instead of a
-    // blank page or a lone spinner. Same content key as Ready, so Gemini's
-    // rows join in place rather than cross-fading the page.
+    // still to come or loading, instead of a blank page or a lone spinner.
+    // While Gemini writes, the page holds its own footprint (AboutWritingPlaceholder: the receipt and a
+    // paragraph as shimmering lines) and its answer draws itself in over it (AboutReveal, owner 51
+    // 2026-11-28); loading and ready are one content key, so that is a reveal, not a page crossfade.
     val hasSourceRows = rememberAboutHasSourceRows(credits, facts)
-    val shownState = if (
-        hasSourceRows && (aboutUiState is AboutUiState.Idle || aboutUiState is AboutUiState.Loading)
-    ) {
-        AboutUiState.Ready(emptyList())
-    } else {
-        aboutUiState
+    val shownState: Any = when (aboutUiState) {
+        AboutUiState.Loading -> AboutBody(entries = emptyList(), generating = true)
+        AboutUiState.Idle -> if (hasSourceRows) AboutBody(emptyList(), generating = false) else aboutUiState
+        is AboutUiState.Ready -> AboutBody(aboutUiState.entries, generating = false)
+        else -> aboutUiState
     }
     AnimatedContent(
         targetState = shownState,
@@ -102,21 +103,14 @@ fun AboutFullscreenPane(
         label = "aboutContent",
     ) { state ->
         when (state) {
+            is AboutBody -> ReadyContent(
+                entries = state.entries,
+                generating = state.generating,
+                credits = credits,
+                facts = facts,
+                bottomPadding = contentBottomPadding,
+            )
             AboutUiState.Idle -> Box(modifier = Modifier.fillMaxSize())
-            AboutUiState.Loading -> Box(
-                modifier = Modifier.fillMaxSize(),
-                contentAlignment = Alignment.Center,
-            ) {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    YoinLoadingIndicator()
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = stringResource(R.string.np_about_searching),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
             AboutUiState.ApiKeyMissing -> Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -149,19 +143,17 @@ fun AboutFullscreenPane(
                 )
                 TextButton(onClick = onRetryCanonical, modifier = Modifier.handPointer()) { Text(stringResource(R.string.np_about_retry)) }
             }
-            is AboutUiState.Ready -> ReadyContent(
-                entries = state.entries,
-                credits = credits,
-                facts = facts,
-                bottomPadding = contentBottomPadding,
-            )
         }
     }
 }
 
+/** Gemini's rows, or none yet while it writes them ([generating]): one content key for the page. */
+private data class AboutBody(val entries: List<SongAboutEntry>, val generating: Boolean)
+
 @Composable
 private fun ReadyContent(
     entries: List<SongAboutEntry>,
+    generating: Boolean,
     credits: LyricCredits?,
     facts: SpineSourceFacts?,
     bottomPadding: androidx.compose.ui.unit.Dp,
@@ -196,25 +188,44 @@ private fun ReadyContent(
             .verticalScroll(scrollState)
             .padding(top = 8.dp),
     ) {
-        AboutReceipt(
-            rows = rows,
-            credits = credits,
-            thinking = { it.aboutRef() in regenerating },
-            onLongPress = if (actions == null) {
-                null
-            } else {
-                { row -> row.entry?.let { longPressFor(it, row.label)?.invoke() } }
-            },
-        )
-        // Gemini's review, its answers and the listener's own entries (written in the scrapbook).
-        paragraphs.forEachIndexed { i, paragraph ->
-            if (i > 0) DashedRule(modifier = Modifier.padding(horizontal = 4.dp))
-            AboutParagraphSection(
-                paragraph = paragraph,
-                thinking = paragraph.entry.aboutRef() in regenerating,
-                onLongPress = longPressFor(paragraph.entry, paragraph.label),
-                modifier = Modifier.padding(horizontal = 4.dp),
-            )
+        AboutReveal(
+            generating = generating,
+            placeholder = { AboutWritingPlaceholder(credits = credits, facts = facts) },
+        ) {
+            Column {
+                AboutReceipt(
+                    rows = rows,
+                    credits = credits,
+                    thinking = { it.aboutRef() in regenerating },
+                    onLongPress = if (actions == null) {
+                        null
+                    } else {
+                        { row -> row.entry?.let { longPressFor(it, row.label)?.invoke() } }
+                    },
+                )
+                // Nothing at all to show (no credits, facts or answers): say so, instead of a blank page that
+                // reads as stuck. Ask below still asks.
+                if (rows.isEmpty() && paragraphs.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.detail_scrap_about_empty),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(horizontal = 4.dp, vertical = 12.dp)
+                            .testTag(AboutEmptyTag),
+                    )
+                }
+                // Gemini's review, its answers and the listener's own entries (written in the scrapbook).
+                paragraphs.forEachIndexed { i, paragraph ->
+                    if (i > 0) DashedRule(modifier = Modifier.padding(horizontal = 4.dp))
+                    AboutParagraphSection(
+                        paragraph = paragraph,
+                        thinking = paragraph.entry.aboutRef() in regenerating,
+                        onLongPress = longPressFor(paragraph.entry, paragraph.label),
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                }
+            }
         }
         Spacer(modifier = Modifier.height(bottomPadding))
     }
@@ -241,6 +252,9 @@ private fun SourceReceipt(credits: LyricCredits?, facts: SpineSourceFacts?) {
     }
     AboutReceipt(rows = rows, credits = credits, modifier = Modifier.padding(bottom = 12.dp))
 }
+
+/** The empty About's line (tests find it by this tag). */
+internal const val AboutEmptyTag = "aboutEmpty"
 
 internal fun labelFor(entryKey: String, resources: Resources): String = when (entryKey) {
     SongAboutEntry.CANON_CREATION_TIME -> resources.getString(R.string.np_about_creation_time)

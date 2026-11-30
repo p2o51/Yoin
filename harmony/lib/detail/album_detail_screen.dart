@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
+import '../data/albumlink/album_link_store.dart';
 import '../data/model/model.dart';
 import '../data/release/release_marks.dart';
 import '../data/offline/offline_model.dart';
@@ -14,10 +17,13 @@ import '../shell/detail_chrome.dart';
 import '../theme/tokens.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/user_message.dart';
+import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/navigation/pane/detail_pane.dart';
 import 'album_detail_view_model.dart';
 import 'album_hero_marks.dart';
+import 'album_link_widgets.dart';
 import 'album_release_date.dart';
+import 'album_scrapbook.dart';
 import 'album_scrapbook_page.dart';
 import 'detail_layout.dart';
 import 'detail_listening.dart';
@@ -95,7 +101,14 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
                 : AlbumVersionTag(album!.version!, style: Theme.of(context).textTheme.labelMedium),
             titleExplicit: album?.isExplicit ?? false,
             meta: [
-              if (album?.artist?.trim().isNotEmpty ?? false) MetaPlain(album!.artist!),
+              // The artist name is a link (owner 2026-11-27): straight to the page for one artist, a
+              // chooser under the line for several ("JAY-Z & Kanye West"); plain text when no page is known.
+              if (album?.artist?.trim().isNotEmpty ?? false)
+                MetaPlain(
+                  album!.artist!,
+                  onTap: _artistLinkTap(context, (state as AlbumDetailContent).artistLinks, album.artist),
+                  onTapLabel: strings.albumGoToArtist,
+                ),
               // The real kind (EP / Single / Compilation) as the service says; Album when unknown.
               if (album != null)
                 MetaKind(
@@ -121,6 +134,22 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         ),
       ),
     );
+  }
+
+  /// The header artist name's tap: the one page, or a menu of [links] under the name; null (plain text)
+  /// without a page.
+  void Function(Rect anchor)? _artistLinkTap(BuildContext context, List<ArtistCredit> links, String? name) {
+    if (links.isEmpty) return null;
+    if (links.length == 1) return (_) => DetailRoutes.openArtist(context, links.single.id!, name: name);
+    return (anchor) async {
+      final id = await showYoinDropdownMenu<MediaId>(
+        context: context,
+        anchor: anchor,
+        items: [for (final l in links) YoinMenuItem(value: l.id!, label: l.name, icon: YoinSymbols.artist)],
+      );
+      if (id == null || !context.mounted) return;
+      await DetailRoutes.openArtist(context, id, name: links.firstWhere((l) => l.id == id).name);
+    };
   }
 
   ReshapeContent _content(BuildContext context, AlbumDetailContent state, String? coverUrl) {
@@ -187,23 +216,28 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
       coverUrl: coverUrl,
       fallbackIcon: YoinSymbols.album,
       listChildren: list,
-      // The album's family mark behind the cover (owner 2026-11-06: one mark, three readings).
-      backdrop: (cover, leaving) => inColumn
-          ? Stack(
-              clipBehavior: Clip.none,
-              children: [
-                Positioned.fromRect(
-                  rect: albumHuggingMark(cover),
-                  child: AlbumButterfly(leaving: leaving, hugging: true),
-                ),
-              ],
-            )
-          : AlbumButterfly(leaving: leaving),
+      // The cover 4 under the header, so the page dots sit ≈16 above and below (owner 2026-11-27).
+      heroCoverTopGap: DetailTokens.albumHeroCoverTopGap,
+      heroCoverBottomGap: DetailTokens.albumHeroCoverBottomGap,
+      // The album's family mark behind the cover (owner 2026-11-06: one mark, three readings); the
+      // resting one in its band centred on the cover, running up past the slot (the header clips it).
+      backdrop: (cover, leaving) => LayoutBuilder(
+        builder: (context, constraints) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Positioned.fromRect(
+              rect: inColumn ? albumHuggingMark(cover) : albumHeroBand(cover, constraints.maxWidth),
+              child: AlbumButterfly(leaving: leaving, hugging: inColumn),
+            ),
+          ],
+        ),
+      ),
       // Short portrait, landscape handset, the Medium overview and the Wide identity column.
       // The cover forms the stamp everywhere but Wide; no butterfly on Short or tablets
       // (owner 2026-11-07, 2026-11-14) — only the landscape hero keeps it, hugging the cover.
       overviews: ReshapeOverviews(
         hasShort: true,
+        wideCoverLevelWithList: true,
         barLayouts: const {DetailLayout.compact, DetailLayout.short, DetailLayout.landscape, DetailLayout.medium},
         meta: (layout, interactive) => AlbumHeroMetaBlocks(
           albumId: state.album.id,
@@ -353,7 +387,9 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
   }
 
   final album = state.album;
-  final artistId = album.artistId;
+  // The header link's first page: the album's own artist, or the one its tracks agree on.
+  final artistLink = state.artistLinks.firstOrNull;
+  final artistId = artistLink?.id;
   final offline = watchOfflineToggle(
     ref,
     context,
@@ -362,6 +398,8 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
     onMessage: message,
   );
   final canAdd = playlistAbilities(ref.watch(activeSourceProvider).value).canAdd && state.tracks.isNotEmpty;
+  final memoryStore = ref.watch(memoryStoreProvider).value;
+  final albumLinked = ref.watch(albumLinkedProvider(album.id));
   final link = ref.watch(detailWebLinkProvider((WebLinkKind.album, album.id))).value;
   final openIn = openInLabel(link, strings);
   final container = ProviderScope.containerOf(context, listen: false);
@@ -377,6 +415,44 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
         },
       ),
     if (offline != null) DetailMenuAction(icon: offline.icon, label: offline.label, onTap: offline.onTap),
+    if (memoryStore != null) ...[
+      DetailMenuAction(
+        icon: YoinSymbols.link,
+        label: strings.menuLinkAlbum,
+        onTap: () {
+          if (!context.mounted) return;
+          final kv = container.read(keyValueStoreProvider);
+          final profileId = memoryStore.profileId;
+          unawaited(
+            showAlbumLinkPickerSheet(
+              context,
+              album: album,
+              onPicked: (otherId) => unawaited(() async {
+                try {
+                  await AlbumLinkStore.shared(kv, profileId).link(album.id, otherId);
+                  message(strings.albumLinkDone);
+                } catch (_) {}
+              }()),
+            ),
+          );
+        },
+      ),
+      if (albumLinked)
+        DetailMenuAction(
+          icon: YoinSymbols.close,
+          label: strings.menuUnlinkAlbum,
+          onTap: () {
+            final kv = container.read(keyValueStoreProvider);
+            final profileId = memoryStore.profileId;
+            unawaited(() async {
+              try {
+                await AlbumLinkStore.shared(kv, profileId).unlink(album.id);
+                message(strings.albumUnlinkDone);
+              } catch (_) {}
+            }());
+          },
+        ),
+    ],
     if ((link, openIn) case (final url?, final label?))
       DetailMenuAction(icon: YoinSymbols.launch, label: label, onTap: () => openDetailLink(container, url)),
     if (artistId != null)
@@ -384,7 +460,7 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
         icon: YoinSymbols.artist,
         label: strings.albumGoToArtist,
         promotable: true,
-        onTap: () => DetailRoutes.openArtist(context, artistId, name: album.artist),
+        onTap: () => DetailRoutes.openArtist(context, artistId, name: artistLink!.name),
       ),
     DetailMenuAction(
       icon: YoinSymbols.share,
