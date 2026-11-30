@@ -1,20 +1,33 @@
 import Foundation
 import Observation
 
+/// One account choice offered in the OpenIn prompt's Split Button menu (Android OpenInAccountChoice).
+struct OpenInAccountChoice: Hashable, Sendable, Identifiable {
+    var profileId: String
+    var displayName: String
+    var service: Profile.Service
+    var isCurrent: Bool
+    var directOpen: Bool
+
+    var id: String { profileId }
+}
+
 /// The card at the bottom of the shell (Android OpenInPrompt). [paste]: the clipboard probably holds a web
 /// link, not read yet; the card says "Link in clipboard" and offers the system Paste button. [noLink]: what was
 /// pasted holds no supported music link; the card says so for a moment, then goes. Otherwise [link] as offered, then as followed
 /// once a short link's target is known ([resolved]); [metadata] arrives a beat later, or never (the card shows
-/// its plain line until then). A hit is drawn rich (cover, title, artist, Listen / Open); a found link is text
-/// only, with Search.
+/// its plain line until then). A hit is drawn rich (cover, title, artist); a found link is text only ("title · artist").
+/// [accounts] lists the prompt's target account first, followed by other accounts.
 struct OpenInPrompt: Equatable, Sendable {
     var serial: Int
     var paste: Bool = false
     var noLink: Bool = false
     var link: OpenInLink?
-    var target: OpenInTarget = .found
+    var target: OpenInTarget = .found(profileId: "", profileName: "", service: .subsonic)
     var metadata: MusicLinkMetadata?
     var resolved = true
+    var accounts: [OpenInAccountChoice] = []
+    var fromShare: Bool = false
 
     /// Listen for a song, Open for anything else (and for a short link whose target isn't known yet).
     var listens: Bool { link?.kind == .track }
@@ -25,8 +38,8 @@ enum OpenInRequest: Equatable, Sendable {
     /// Open (or play) [link] on [profileId]'s account, switching to it first if another is in use.
     /// [metadata]: what was already read (an artist page's name before it loads).
     case openHit(OpenInLink, profileId: String, metadata: MusicLinkMetadata?)
-    /// Search the account in use for what [link] names and let the user choose.
-    case showResults(OpenInLink, metadata: MusicLinkMetadata?)
+    /// Search [profileId]'s account for what [link] names and let the user choose.
+    case showResults(OpenInLink, profileId: String, service: Profile.Service, metadata: MusicLinkMetadata?)
     /// Shared text that holds no music link: Library search with it.
     case searchLibrary(String)
 }
@@ -88,12 +101,13 @@ final class OpenInCoordinator {
     /// Show the card for [link]. False when there is no account to open or search it in (before the first
     /// one is added): nothing is shown.
     @discardableResult
-    func offer(_ link: OpenInLink) -> Bool {
+    func offer(_ link: OpenInLink, fromShare: Bool = false) -> Bool {
         let accounts = profiles()
-        guard !accounts.isEmpty else { return false }
+        guard let target = OpenInRouting.route(link, profiles: accounts, activeId: activeId()) else { return false }
         serial += 1
-        let card = OpenInPrompt(serial: serial, link: link, target: OpenInRouting.route(link, profiles: accounts, activeId: activeId()),
-                                resolved: !link.needsRedirectResolution)
+        let choices = Self.buildAccountChoices(link, profiles: accounts, currentProfileId: target.profileId)
+        let card = OpenInPrompt(serial: serial, link: link, target: target, resolved: !link.needsRedirectResolution,
+                                accounts: choices, fromShare: fromShare)
         prompt = card
         fillTask?.cancel()
         fillTask = Task { [weak self] in await self?.fill(card) }
@@ -105,9 +119,33 @@ final class OpenInCoordinator {
         guard let first = card.link else { return }
         let link = await lookup.resolve(first)
         guard !Task.isCancelled else { return }
-        update(card.serial) { $0.link = link ?? $0.link; $0.resolved = true }
+        let effective = link ?? first
+        let liveProfiles = profiles()
+        update(card.serial) { current in
+            let updatedTarget = OpenInRouting.route(effective, profiles: liveProfiles, activeId: current.target.profileId)
+                ?? current.target
+            current.link = effective
+            current.resolved = true
+            current.target = updatedTarget
+            current.accounts = Self.buildAccountChoices(effective, profiles: liveProfiles, currentProfileId: updatedTarget.profileId)
+        }
         guard let link, let metadata = await lookup.metadata(link), !Task.isCancelled else { return }
         update(card.serial) { $0.metadata = metadata }
+    }
+
+    private static func buildAccountChoices(_ link: OpenInLink, profiles: [Profile], currentProfileId: String) -> [OpenInAccountChoice] {
+        let ordered = profiles.filter { $0.id == currentProfileId } + profiles.filter { $0.id != currentProfileId }
+        return ordered.map { profile in
+            let routed = OpenInRouting.routeToProfile(link, profile: profile)
+            let name = profile.title.trimmingCharacters(in: .whitespacesAndNewlines)
+            return OpenInAccountChoice(
+                profileId: profile.id,
+                displayName: name.isEmpty ? profile.service.name : name,
+                service: profile.service,
+                isCurrent: profile.id == currentProfileId,
+                directOpen: routed.isHit
+            )
+        }
     }
 
     private func update(_ serial: Int, _ change: (inout OpenInPrompt) -> Void) {
@@ -122,8 +160,17 @@ final class OpenInCoordinator {
         prompt = card
     }
 
-    /// The card's button: open the hit, or search for the found link. The card goes either way.
+    /// The card's primary button: execute on the prompt's default account. The card goes either way.
     func accept() {
+        executePrompt(expectedProfileId: nil)
+    }
+
+    /// Execute the prompt against one explicit [profileId] from the Split Button menu.
+    func acceptProfile(_ profileId: String) {
+        executePrompt(expectedProfileId: profileId)
+    }
+
+    private func executePrompt(expectedProfileId: String?) {
         guard let card = prompt, let first = card.link else { return }
         prompt = nil
         fillTask?.cancel()
@@ -131,9 +178,17 @@ final class OpenInCoordinator {
             guard let self else { return }
             let resolvedLink: OpenInLink? = card.resolved ? first : await lookup.resolve(first)
             guard let link = resolvedLink else { return }
-            switch card.target {
-            case .hit(let profileId, _): send(.openHit(link, profileId: profileId, metadata: card.metadata))
-            case .found: send(.showResults(link, metadata: card.metadata))
+            let available = profiles()
+            let target: OpenInTarget? = if let expectedProfileId {
+                available.first { $0.id == expectedProfileId }.map { OpenInRouting.routeToProfile(link, profile: $0) }
+            } else {
+                OpenInRouting.route(link, profiles: available, activeId: card.target.profileId)
+                    ?? OpenInRouting.route(link, profiles: available, activeId: activeId())
+            }
+            guard let target else { return }
+            switch target {
+            case .hit(let profileId, _, _): send(.openHit(link, profileId: profileId, metadata: card.metadata))
+            case .found(let profileId, _, let service): send(.showResults(link, profileId: profileId, service: service, metadata: card.metadata))
             }
         }
     }
@@ -143,23 +198,23 @@ final class OpenInCoordinator {
         prompt = nil
     }
 
-    /// Text shared to "Open in Yoin". Its first music link opens as a tapped card would, without a card: the
-    /// user already said what they want. No link: Library search with the text.
+    /// Text shared to "Open in Yoin". When it holds a music link, shows the same prompt card with account
+    /// switcher so the user can open or search in any configured account; other text (or a dead short link
+    /// with surrounding text) opens Library search.
     func offerShared(_ text: String) {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
         Task { [weak self] in
             guard let self else { return }
             let found = OpenInLink.findFirst(trimmed)
-            let link: OpenInLink? = if let found { await lookup.resolve(found) } else { nil }
-            guard let link else {
-                if let query = Self.searchQuery(trimmed, deadLink: found) { send(.searchLibrary(query)) }
-                return
+            if let found {
+                let resolved = found.needsRedirectResolution ? await lookup.resolve(found) : found
+                if let resolved {
+                    offer(resolved, fromShare: true)
+                    return
+                }
             }
-            switch OpenInRouting.route(link, profiles: profiles(), activeId: activeId()) {
-            case .hit(let profileId, _): send(.openHit(link, profileId: profileId, metadata: nil))
-            case .found: send(.showResults(link, metadata: nil))
-            }
+            if let query = Self.searchQuery(trimmed, deadLink: found) { send(.searchLibrary(query)) }
         }
     }
 

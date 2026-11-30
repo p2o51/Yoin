@@ -44,11 +44,23 @@ enum OpenInDemo {
             }
         case "hit", "found":
             Task {
-                let target: OpenInTarget = mode == "hit" ? .hit(profileId: "demo", profileName: "Spotify") : .found
+                let isHit = mode == "hit"
+                let target: OpenInTarget = isHit
+                    ? .hit(profileId: "demo", profileName: "Spotify", service: .spotify)
+                    : .found(profileId: "nav", profileName: "Navidrome", service: .subsonic)
+                let accounts = [
+                    OpenInAccountChoice(profileId: target.profileId, displayName: target.profileName,
+                                        service: target.service, isCurrent: true, directOpen: isHit),
+                    OpenInAccountChoice(profileId: isHit ? "nav" : "demo",
+                                        displayName: isHit ? "Navidrome" : "Spotify",
+                                        service: isHit ? .subsonic : .spotify,
+                                        isCurrent: false, directOpen: !isHit),
+                ]
                 let read = await model.openIn.lookup.metadata(link)
                 try? await Task.sleep(for: .milliseconds(600))
                 withAnimation(Yoin.spatial) {
-                    model.openIn.show(OpenInPrompt(serial: 1, link: link, target: target, metadata: read ?? fallback))
+                    model.openIn.show(OpenInPrompt(serial: 1, link: link, target: target,
+                                                   metadata: read ?? fallback, accounts: accounts))
                 }
             }
         default: break

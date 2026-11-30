@@ -77,7 +77,9 @@ final class MemoryLedgerSource {
             guard withMemories.contains(a) else { return nil }
             return LedgerProfile(id: p.id, account: a, name: p.title, service: p.service, isActive: a == activeAccount)
         }.sorted { $0.isActive != $1.isActive ? $0.isActive : $0.name < $1.name }
-        state = LedgerState(entries: entries, stats: MemoryLedger.stats(entries),
+        // Album links: a linked group counts as one album in the stats (every account's links).
+        let linked = MemoryLedger.linkedKeys(AlbumLinkStore.shared.everyAccount)
+        state = LedgerState(entries: entries, stats: MemoryLedger.stats(entries) { linked[$0.key] ?? $0.key },
                             grid: MemoryGrid.build(entries, today: now, calendar: calendar),
                             covers: covers, profiles: ledgerProfiles, activeAccount: activeAccount, today: now)
     }

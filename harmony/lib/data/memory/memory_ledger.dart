@@ -13,6 +13,7 @@ library;
 import 'package:flutter/foundation.dart';
 
 import '../../playback/local_ratings.dart';
+import '../albumlink/album_links.dart';
 import '../model/model.dart';
 import 'memory_store.dart';
 
@@ -138,18 +139,42 @@ final class MemoryLedgerStats {
   final int? firstAt;
 }
 
-MemoryLedgerStats memoryLedgerStats(List<MemoryLedgerEntry> entries) {
+/// [sameAlbum] names the album an entry's album counts as: a linked copy counts as its group's
+/// canonical album (album links: one release under two ids is one album), using [linkedLedgerKeys].
+MemoryLedgerStats memoryLedgerStats(
+  List<MemoryLedgerEntry> entries, {
+  String Function(MemoryLedgerAlbum album)? sameAlbum,
+}) {
   final writings = [
     for (final e in entries)
       if (e.kind == MemoryLedgerKind.songNote || e.kind == MemoryLedgerKind.review) e,
   ];
+  final albumKey = sameAlbum ?? (a) => a.key;
   return MemoryLedgerStats(
-    albums: {for (final e in entries) ?e.album?.key}.length,
+    albums: {
+      for (final e in entries)
+        if (e.album case final album?) albumKey(album),
+    }.length,
     writings: writings.length,
     characters: writings.fold(0, (sum, e) => sum + (e.text?.runes.length ?? 0)),
     ratedTracks: entries.where((e) => e.kind == MemoryLedgerKind.trackRating).length,
     firstAt: entries.isEmpty ? null : entries.map((e) => e.at).reduce((a, b) => a < b ? a : b),
   );
+}
+
+/// Each linked album's ledger key (`profileId|provider|rawId`) → its group's canonical ledger key,
+/// from every account's live [edgesByProfile]. Unlinked albums are absent.
+Map<String, String> linkedLedgerKeys(Map<String, List<AlbumLinkEdge>> edgesByProfile) {
+  final out = <String, String>{};
+  for (final MapEntry(key: profileId, value: edges) in edgesByProfile.entries) {
+    if (edges.isEmpty) continue;
+    final canonical = AlbumLinks.canonicalMap(edges);
+    for (final e in canonical.entries) {
+      out['$profileId|${e.key.provider}|${e.key.albumId}'] =
+          '$profileId|${e.value.provider}|${e.value.albumId}';
+    }
+  }
+  return out;
 }
 
 /// One account's rows, as MemoryStore and the local ratings hold them.

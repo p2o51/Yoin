@@ -709,12 +709,47 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     }
   }
 
+  /// Clears the playing song's rating back to "not rated" (null, never 0.0).
+  /// Returns the cleared track and previous score so the UI can offer Undo;
+  /// returns null when the song had no stored score (no Undo needed).
+  Future<({MediaId trackId, double previous})?> clearRating() async {
+    final current = state;
+    if (current is! NowPlayingContent) return null;
+    final trackId = current.track.id;
+    final previous = current.rating ?? ref.read(localRatingsProvider.notifier).ratingOf(trackId);
+    if (previous == null) return null;
+    state = _copy(current, clearRating: true);
+    try {
+      await ref.read(localRatingsProvider.notifier).clearRating(trackId);
+    } catch (e) {
+      debugPrint('clearRating failed: $e');
+    }
+    return (trackId: trackId, previous: previous);
+  }
+
+  /// Restores a previously cleared rating (Undo snackbar). Safe if the user
+  /// skipped tracks in the meantime: writes to [trackId], and updates UI state
+  /// only when [trackId] is still the playing song.
+  Future<void> restoreRating(MediaId trackId, double rating) async {
+    final value = (rating * 10).round() / 10;
+    final current = state;
+    if (current is NowPlayingContent && current.track.id == trackId) {
+      state = _copy(current, rating: value);
+    }
+    try {
+      await ref.read(localRatingsProvider.notifier).setRating(trackId, value);
+    } catch (e) {
+      debugPrint('restoreRating failed: $e');
+    }
+  }
+
   NowPlayingContent _copy(
     NowPlayingContent c, {
     Track? track,
     LyricsState? lyrics,
     bool? isStarred,
     double? rating,
+    bool clearRating = false,
     UpNextLyrics? upNext,
     bool? showTranslation,
     bool? translating,
@@ -723,7 +758,7 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     isPlaying: c.isPlaying,
     isWavePlaying: c.isWavePlaying,
     durationMs: c.durationMs,
-    rating: rating ?? c.rating,
+    rating: clearRating ? null : (rating ?? c.rating),
     isStarred: isStarred ?? c.isStarred,
     canFavorite: c.canFavorite,
     canRate: c.canRate,

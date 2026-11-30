@@ -32,11 +32,14 @@ import '../data/ai/ai_service.dart' show AboutFields;
 import '../data/albumabout/album_about_models.dart';
 import '../data/albumabout/album_credits.dart';
 import '../data/albumabout/yoin_album_about.dart';
+import '../data/albumlink/album_link_store.dart';
+import '../data/albumlink/album_links.dart';
 import '../data/memory/memory_copy_cache.dart';
 import '../data/memory/memory_store.dart';
 import '../data/model/model.dart';
 import '../memories/memories_view_model.dart';
 import '../playback/local_ratings.dart';
+import '../platform/storage/stores.dart';
 import 'album_release_date.dart';
 import 'album_scrapbook_editor.dart';
 import 'detail_cache.dart';
@@ -490,6 +493,80 @@ final class ScrapNotYet extends ScrapPiece {
   bool get fullLine => true;
 }
 
+/// The other copy the album-link hint offers: its id, display fields, and what the listener left there.
+@immutable
+final class AlbumLinkHint {
+  const AlbumLinkHint({
+    required this.albumId,
+    required this.name,
+    required this.artist,
+    this.year,
+    required this.notes,
+    required this.ratings,
+    required this.plays,
+  });
+
+  final MediaId albumId;
+  final String name;
+  final String artist;
+  final int? year;
+  final int notes;
+  final int ratings;
+  final int plays;
+
+  @override
+  bool operator ==(Object other) =>
+      other is AlbumLinkHint &&
+      other.albumId == albumId &&
+      other.name == name &&
+      other.artist == artist &&
+      other.year == year &&
+      other.notes == notes &&
+      other.ratings == ratings &&
+      other.plays == plays;
+
+  @override
+  int get hashCode => Object.hash(albumId, name, artist, year, notes, ratings, plays);
+}
+
+/// The album-link hint (owner 2026-11-29): this album holds nothing of the listener's, and another copy
+/// that looks like the same release does. Right under the opening, at most one.
+final class ScrapLinkHint extends ScrapPiece {
+  const ScrapLinkHint({required this.hint, this.tilt = 0});
+
+  final AlbumLinkHint hint;
+  final double tilt;
+
+  @override
+  String get key => 'linkhint';
+  @override
+  bool get fullLine => true;
+
+  @override
+  bool operator ==(Object other) => other is ScrapLinkHint && other.hint == hint && other.tilt == tilt;
+
+  @override
+  int get hashCode => Object.hash(hint, tilt);
+}
+
+/// The album is linked: one quiet line under the opening naming the other copies whose records also show.
+final class ScrapLinked extends ScrapPiece {
+  const ScrapLinked({required this.names});
+
+  final List<String> names;
+
+  @override
+  String get key => 'linked';
+  @override
+  bool get fullLine => true;
+
+  @override
+  bool operator ==(Object other) => other is ScrapLinked && listEquals(other.names, names);
+
+  @override
+  int get hashCode => Object.hashAll(names);
+}
+
 /// Plays in Yoin, only for an album played here at least once. The receipt
 /// is English on every locale (Android keeps its glyphs untranslatable).
 final class ScrapReceipt extends ScrapPiece {
@@ -503,6 +580,22 @@ final class ScrapReceipt extends ScrapPiece {
   String get key => 'receipt';
   @override
   bool get fullLine => true;
+}
+
+/// A linked copy's scrapbook data and its track mapping onto the viewed album ([AlbumLinks.mapTracks]).
+@immutable
+final class LinkedAlbumScrapbook {
+  const LinkedAlbumScrapbook({
+    required this.albumId,
+    required this.name,
+    required this.data,
+    required this.trackMap,
+  });
+
+  final MediaId albumId;
+  final String name;
+  final AlbumScrapbookData data;
+  final Map<MediaId, MediaId> trackMap;
 }
 
 /// Everything the page is built from, for one album and one account.
@@ -522,6 +615,8 @@ final class AlbumScrapbookData {
     this.albumNotes = const [],
     this.albumAbout = AlbumAboutContent.none,
     this.albumAboutPending = false,
+    this.linkHint,
+    this.linkedNames = const [],
   });
 
   final String? review;
@@ -553,6 +648,183 @@ final class AlbumScrapbookData {
 
   /// The AI is writing the album's About right now (first time, or Regenerate).
   final bool albumAboutPending;
+
+  /// The smart album-link hint (null when the album is linked, already has own records, or no match).
+  final AlbumLinkHint? linkHint;
+
+  /// Display names of linked copies whose records are merged into this page.
+  final List<String> linkedNames;
+
+  /// Anything of the listener's own here (score, note, album note, review, question asked, or play).
+  /// AI-generated About (credits, paragraph, track facts) is not the listener's.
+  bool get hasListenerRecords =>
+      ratings.isNotEmpty ||
+      notes.values.any((list) => list.any((n) => !n.isBlank)) ||
+      albumNotes.any((n) => !n.isBlank) ||
+      _written(review) != null ||
+      about.values.any((a) => a.asks.isNotEmpty) ||
+      albumAbout.asks.isNotEmpty ||
+      (plays?.playCount ?? 0) > 0 ||
+      trackPlays.values.any((c) => c > 0);
+
+  AlbumScrapbookData copyWith({
+    String? review,
+    int? reviewAt,
+    Map<MediaId, double>? ratings,
+    Map<MediaId, List<SongNote>>? notes,
+    Map<MediaId, int>? trackPlays,
+    AlbumPlays? plays,
+    String? title,
+    String? aiTitle,
+    Set<MediaId>? starred,
+    Map<MediaId, ScrapAbout>? about,
+    List<AlbumNote>? albumNotes,
+    AlbumAboutContent? albumAbout,
+    bool? albumAboutPending,
+    AlbumLinkHint? linkHint,
+    List<String>? linkedNames,
+  }) => AlbumScrapbookData(
+    review: review ?? this.review,
+    reviewAt: reviewAt ?? this.reviewAt,
+    ratings: ratings ?? this.ratings,
+    notes: notes ?? this.notes,
+    trackPlays: trackPlays ?? this.trackPlays,
+    plays: plays ?? this.plays,
+    title: title ?? this.title,
+    aiTitle: aiTitle ?? this.aiTitle,
+    starred: starred ?? this.starred,
+    about: about ?? this.about,
+    albumNotes: albumNotes ?? this.albumNotes,
+    albumAbout: albumAbout ?? this.albumAbout,
+    albumAboutPending: albumAboutPending ?? this.albumAboutPending,
+    linkHint: linkHint ?? this.linkHint,
+    linkedNames: linkedNames ?? this.linkedNames,
+  );
+}
+
+/// Read-only projection of [own] with [linked] copies' records laid onto the viewed album's tracks
+/// (Android `mergeLinkedScrapbook`). Nothing is rewritten on disk: own scores/reviews/About win,
+/// while notes and plays combine.
+AlbumScrapbookData mergeLinkedScrapbookData(AlbumScrapbookData own, List<LinkedAlbumScrapbook> linked) {
+  if (linked.isEmpty) return own;
+  final ratings = {...own.ratings};
+  final notes = {for (final e in own.notes.entries) e.key: [...e.value]};
+  final about = {...own.about};
+  final trackPlays = {...own.trackPlays};
+  final starred = {...own.starred};
+  final albumNotes = [...own.albumNotes];
+  var plays = own.plays;
+  var review = own.review;
+  var reviewAt = own.reviewAt;
+  var title = own.title;
+  var aiTitle = own.aiTitle;
+  var albumAbout = own.albumAbout;
+  final names = <String>[];
+
+  for (final copy in linked) {
+    final trimmedName = copy.name.trim();
+    if (trimmedName.isNotEmpty) names.add(trimmedName);
+    final data = copy.data;
+    MediaId? here(MediaId id) => copy.trackMap[id];
+
+    for (final e in data.ratings.entries) {
+      final target = here(e.key);
+      if (target != null) ratings.putIfAbsent(target, () => e.value);
+    }
+    for (final e in data.notes.entries) {
+      final target = here(e.key);
+      if (target == null) continue;
+      final into = notes.putIfAbsent(target, () => <SongNote>[]);
+      for (final note in e.value) {
+        if (!into.any((existing) => existing.id == note.id)) into.add(note);
+      }
+    }
+    for (final e in data.about.entries) {
+      final target = here(e.key);
+      if (target != null) about.putIfAbsent(target, () => e.value);
+    }
+    for (final e in data.trackPlays.entries) {
+      final target = here(e.key);
+      if (target != null) trackPlays[target] = (trackPlays[target] ?? 0) + e.value;
+    }
+    for (final id in data.starred) {
+      final target = here(id);
+      if (target != null) starred.add(target);
+    }
+    for (final note in data.albumNotes) {
+      if (!albumNotes.any((existing) => existing.id == note.id)) albumNotes.add(note);
+    }
+    plays = _combineAlbumPlays(plays, data.plays);
+    if (_written(review) == null && _written(data.review) != null) {
+      review = data.review;
+      reviewAt = data.reviewAt;
+    }
+    if (_written(title) == null && _written(data.title) != null) {
+      title = data.title;
+    }
+    if (_written(aiTitle) == null && _written(data.aiTitle) != null) {
+      aiTitle = data.aiTitle;
+    }
+    if (albumAbout == AlbumAboutContent.none && data.albumAbout != AlbumAboutContent.none) {
+      albumAbout = data.albumAbout;
+    }
+  }
+
+  albumNotes.sort((a, b) {
+    final c = a.createdAt.compareTo(b.createdAt);
+    return c != 0 ? c : a.id.compareTo(b.id);
+  });
+
+  return own.copyWith(
+    review: review,
+    reviewAt: reviewAt,
+    ratings: ratings,
+    notes: notes,
+    trackPlays: trackPlays,
+    plays: plays,
+    title: title,
+    aiTitle: aiTitle,
+    starred: starred,
+    about: about,
+    albumNotes: albumNotes,
+    albumAbout: albumAbout,
+    linkedNames: names,
+  );
+}
+
+AlbumPlays? _combineAlbumPlays(AlbumPlays? a, AlbumPlays? b) {
+  if (b == null || b.playCount <= 0) return a;
+  if (a == null || a.playCount <= 0) return b;
+  return AlbumPlays(
+    albumId: a.albumId,
+    albumName: a.albumName,
+    artistName: a.artistName,
+    coverArtKey: a.coverArtKey,
+    playCount: a.playCount + b.playCount,
+    firstPlayedAt: math.min(a.firstPlayedAt, b.firstPlayedAt),
+    lastPlayedAt: math.max(a.lastPlayedAt, b.lastPlayedAt),
+  );
+}
+
+/// Maps [other]'s tracks onto [current]'s tracks using [AlbumLinks.mapTracks].
+Map<MediaId, MediaId> mapLinkedTracks(List<Track> current, List<Track> other) {
+  if (current.isEmpty || other.isEmpty) return const {};
+  AlbumLinkTrack toLinkTrack(Track t) =>
+      AlbumLinkTrack(id: t.id.toString(), title: t.title ?? '', number: t.trackNumber, disc: t.discNumber);
+  final mapped = AlbumLinks.mapTracks(
+    [for (final t in current) toLinkTrack(t)],
+    [for (final t in other) toLinkTrack(t)],
+  );
+  if (mapped.isEmpty) return const {};
+  final otherById = {for (final t in other) t.id.toString(): t.id};
+  final currentById = {for (final t in current) t.id.toString(): t.id};
+  final out = <MediaId, MediaId>{};
+  for (final e in mapped.entries) {
+    final from = otherById[e.key];
+    final to = currentById[e.value];
+    if (from != null && to != null) out[from] = to;
+  }
+  return out;
 }
 
 String? _written(String? text) {
@@ -674,6 +946,12 @@ List<ScrapPiece> buildAlbumScrapbook(Album album, AlbumScrapbookData data, {requ
       ),
     ),
   );
+  if (data.linkHint case final hint?) {
+    pieces.add(ScrapLinkHint(hint: hint, tilt: tilt('linkhint', ScrapbookRules.paperTilts) / 2));
+  }
+  if (data.linkedNames.isNotEmpty) {
+    pieces.add(ScrapLinked(names: data.linkedNames));
+  }
   // Asked before and nothing came back (the AI knew nothing): the piece stays as a quiet way back in (a
   // dashed circle, like the blank review), to generate again or ask. Questions about the album keep the
   // piece too: with no paragraph, the newest is its Ask card.
@@ -824,6 +1102,7 @@ class AlbumScrapbookNotifier extends Notifier<List<ScrapPiece>?> {
   StreamSubscription<MemoryStoreChange>? _changes;
   StreamSubscription<void>? _aboutChanges;
   StreamSubscription<void>? _albumAboutChanges;
+  StreamSubscription<void>? _albumLinkChanges;
   int _generation = 0;
 
   @override
@@ -853,6 +1132,17 @@ class AlbumScrapbookNotifier extends Notifier<List<ScrapPiece>?> {
         ref.read(favoriteOverridesProvider),
       ),
     );
+    // Album links: linked, unlinked, dismissed, or synced in.
+    _albumLinkChanges?.cancel();
+    _albumLinkChanges = store == null
+        ? null
+        : _albumLinkStore(store.profileId)?.changes.listen(
+            (_) => _load(
+              ref.read(memoryStoreProvider).value,
+              ref.read(localRatingsProvider),
+              ref.read(favoriteOverridesProvider),
+            ),
+          );
     // The AI starts or stops writing the album's About (the card's dots).
     ref.listen(
       albumScrapbookEditorProvider(albumId).select((g) => g.albumAbout),
@@ -875,6 +1165,7 @@ class AlbumScrapbookNotifier extends Notifier<List<ScrapPiece>?> {
       _changes?.cancel();
       _aboutChanges?.cancel();
       _albumAboutChanges?.cancel();
+      _albumLinkChanges?.cancel();
     });
     final previous = stateOrNull;
     scheduleMicrotask(() => _load(store, ratings, starred));
@@ -885,46 +1176,154 @@ class AlbumScrapbookNotifier extends Notifier<List<ScrapPiece>?> {
   void refresh() =>
       _load(ref.read(memoryStoreProvider).value, ref.read(localRatingsProvider), ref.read(favoriteOverridesProvider));
 
+  Future<AlbumScrapbookData> _readSingleAlbumData(
+    MediaId id,
+    Album? album,
+    MemoryStore? store,
+    Map<MediaId, LocalRating> ratings,
+    Map<MediaId, bool> starred, {
+    required List<TrackPlays> allTrackPlays,
+    required bool albumAboutPending,
+  }) async {
+    final tracks = album?.tracks ?? const <Track>[];
+    final ids = {for (final t in tracks) t.id};
+    final row = await store?.albumRating(id);
+    final notes = ids.isEmpty ? const <SongNote>[] : (await store?.notesForTracks(ids) ?? const <SongNote>[]);
+    final plays = await store?.playsOf(id);
+    final title = await store?.titleOf(id);
+    final albumNotes = await store?.albumNotes(id) ?? const <AlbumNote>[];
+    final aboutRows = album == null
+        ? const <SongAboutEntry>[]
+        : (await _aboutStore()?.byAlbum(normalizeAboutKey(album.name)) ?? const <SongAboutEntry>[]);
+    final albumAboutRows = await _albumAboutStore()?.forAlbum(id.provider, id.rawId) ?? const <AlbumAboutEntry>[];
+    final aiTitle = store == null ? null : await _aiTitle(store.profileId, id);
+    return AlbumScrapbookData(
+      review: row?.review,
+      reviewAt: row?.reviewUpdatedAt,
+      ratings: {for (final tid in ids) tid: ?ratings[tid]?.rating},
+      notes: {
+        for (final n in notes) n.trackId: [...?_group(notes, n.trackId)],
+      },
+      trackPlays: {
+        for (final p in allTrackPlays)
+          if (ids.contains(p.trackId)) p.trackId: p.playCount,
+      },
+      plays: plays,
+      title: title?.title,
+      aiTitle: aiTitle,
+      about: matchAboutToTracks(aboutRows, tracks),
+      albumNotes: albumNotes,
+      albumAbout: YoinAlbumAbout.content([for (final r in albumAboutRows) r.row]),
+      albumAboutPending: albumAboutPending,
+      starred: {
+        for (final t in tracks)
+          if (starred[t.id] ?? t.isStarred) t.id,
+      },
+    );
+  }
+
   Future<void> _load(MemoryStore? store, Map<MediaId, LocalRating> ratings, Map<MediaId, bool> starred) async {
     final generation = ++_generation;
-    final album = ref.read(detailCacheProvider).cachedAlbum(albumId);
+    final cache = ref.read(detailCacheProvider);
+    final album = cache.cachedAlbum(albumId);
     if (album == null) return;
     try {
-      final ids = {for (final t in album.tracks) t.id};
-      final row = await store?.albumRating(albumId);
-      final notes = await store?.notesForTracks(ids) ?? const <SongNote>[];
-      final trackPlays = await store?.trackPlays() ?? const <TrackPlays>[];
-      final plays = await store?.playsOf(albumId);
-      final title = await store?.titleOf(albumId);
-      final albumNotes = await store?.albumNotes(albumId) ?? const <AlbumNote>[];
-      final aboutRows = await _aboutStore()?.byAlbum(normalizeAboutKey(album.name)) ?? const <SongAboutEntry>[];
-      final albumAboutRows =
-          await _albumAboutStore()?.forAlbum(albumId.provider, albumId.rawId) ?? const <AlbumAboutEntry>[];
-      final aiTitle = store == null ? null : await _aiTitle(store.profileId);
-      if (!ref.mounted || generation != _generation) return;
-      final data = AlbumScrapbookData(
-        review: row?.review,
-        reviewAt: row?.reviewUpdatedAt,
-        ratings: {for (final id in ids) id: ?ratings[id]?.rating},
-        notes: {
-          for (final n in notes) n.trackId: [...?_group(notes, n.trackId)],
-        },
-        trackPlays: {
-          for (final p in trackPlays)
-            if (ids.contains(p.trackId)) p.trackId: p.playCount,
-        },
-        plays: plays,
-        title: title?.title,
-        aiTitle: aiTitle,
-        about: matchAboutToTracks(aboutRows, album.tracks),
-        albumNotes: albumNotes,
-        albumAbout: YoinAlbumAbout.content([for (final r in albumAboutRows) r.row]),
+      final allTrackPlays = await store?.trackPlays() ?? const <TrackPlays>[];
+      final ownRating = await store?.albumRating(albumId);
+      final own = await _readSingleAlbumData(
+        albumId,
+        album,
+        store,
+        ratings,
+        starred,
+        allTrackPlays: allTrackPlays,
         albumAboutPending: ref.read(albumScrapbookEditorProvider(albumId)).albumAbout,
-        starred: {
-          for (final t in album.tracks)
-            if (starred[t.id] ?? t.isStarred) t.id,
-        },
       );
+      if (!ref.mounted || generation != _generation) return;
+
+      var data = own;
+      final ownHasRecords = own.hasListenerRecords || (ownRating?.hasScore ?? false);
+      final linkStore = store == null ? null : _albumLinkStore(store.profileId);
+      if (store != null && linkStore != null) {
+        final edges = await linkStore.edges(provider: albumId.provider);
+        final linkedRefs = AlbumLinks.linkedTo(edges, AlbumRef(albumId.provider, albumId.rawId));
+        if (linkedRefs.isNotEmpty) {
+          final linkedEntries = <LinkedAlbumScrapbook>[];
+          for (final linkedRef in linkedRefs) {
+            final otherId = MediaId(linkedRef.provider, linkedRef.albumId);
+            Album? otherAlbum = cache.cachedAlbum(otherId);
+            if (otherAlbum == null) {
+              try {
+                otherAlbum = await cache.album(otherId);
+              } catch (_) {
+                otherAlbum = null;
+              }
+            }
+            final otherData = await _readSingleAlbumData(
+              otherId,
+              otherAlbum,
+              store,
+              ratings,
+              starred,
+              allTrackPlays: allTrackPlays,
+              albumAboutPending: false,
+            );
+            final displayName = (otherAlbum?.name.trim().isNotEmpty ?? false)
+                ? otherAlbum!.name
+                : ((otherData.plays?.albumName.trim().isNotEmpty ?? false)
+                    ? otherData.plays!.albumName
+                    : linkedRef.albumId);
+            linkedEntries.add(
+              LinkedAlbumScrapbook(
+                albumId: otherId,
+                name: displayName,
+                data: otherData,
+                trackMap: otherAlbum == null ? const {} : mapLinkedTracks(album.tracks, otherAlbum.tracks),
+              ),
+            );
+          }
+          data = mergeLinkedScrapbookData(own, linkedEntries);
+        } else if (!ownHasRecords) {
+          final kv = _kvStore();
+          if (kv != null) {
+            final trackAlbums = await readTrackAlbumMap(kv, store);
+            final options = await readAlbumLinkOptions(
+              provider: albumId.provider,
+              memory: store,
+              trackRatings: ratings,
+              trackAlbums: trackAlbums,
+              cachedAlbum: cache.cachedAlbum,
+            );
+            final match = AlbumLinks.suggest(
+              current: AlbumRef(albumId.provider, albumId.rawId),
+              currentCopy: albumToCopy(album),
+              currentTitles: [
+                for (final t in album.tracks)
+                  if ((t.title?.trim().isNotEmpty ?? false)) t.title!,
+              ],
+              candidates: [for (final o in options) o.candidate],
+              edges: edges,
+            );
+            if (match != null) {
+              final opt = options.where((o) => o.candidate.ref == match.candidate.ref).firstOrNull;
+              if (opt != null) {
+                data = data.copyWith(
+                  linkHint: AlbumLinkHint(
+                    albumId: opt.id,
+                    name: opt.name,
+                    artist: opt.artist,
+                    year: opt.year,
+                    notes: opt.counts.notes,
+                    ratings: opt.counts.ratings,
+                    plays: opt.counts.plays,
+                  ),
+                );
+              }
+            }
+          }
+        }
+      }
+      if (!ref.mounted || generation != _generation) return;
       state = buildAlbumScrapbook(album, data, nowMs: ref.read(memoriesClockProvider)());
     } catch (_) {
       // Best-effort: the page keeps what it showed.
@@ -949,10 +1348,23 @@ class AlbumScrapbookNotifier extends Notifier<List<ScrapPiece>?> {
     }
   }
 
-  /// Yoin's AI Memory title as Memories last wrote it (never generated here).
-  Future<String?> _aiTitle(String profileId) async {
+  AlbumLinkStore? _albumLinkStore(String profileId) {
+    final kv = _kvStore();
+    return kv == null ? null : AlbumLinkStore.shared(kv, profileId);
+  }
+
+  KeyValueStore? _kvStore() {
     try {
-      return await MemoryCopyCache.shared(ref.read(keyValueStoreProvider), profileId).title(albumId);
+      return ref.read(keyValueStoreProvider);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Yoin's AI Memory title as Memories last wrote it (never generated here).
+  Future<String?> _aiTitle(String profileId, MediaId id) async {
+    try {
+      return await MemoryCopyCache.shared(ref.read(keyValueStoreProvider), profileId).title(id);
     } catch (_) {
       return null;
     }
@@ -966,4 +1378,51 @@ class AlbumScrapbookNotifier extends Notifier<List<ScrapPiece>?> {
 
 final albumScrapbookProvider = NotifierProvider.autoDispose.family<AlbumScrapbookNotifier, List<ScrapPiece>?, MediaId>(
   AlbumScrapbookNotifier.new,
+);
+
+/// Whether [albumId] is linked to at least one other copy in the active account (drives ▾ `取消链接`).
+class AlbumLinkedNotifier extends Notifier<bool> {
+  AlbumLinkedNotifier(this.albumId);
+
+  final MediaId albumId;
+  StreamSubscription<void>? _changes;
+  int _generation = 0;
+
+  @override
+  bool build() {
+    final store = ref.watch(memoryStoreProvider).value;
+    _changes?.cancel();
+    if (store != null) {
+      try {
+        final linkStore = AlbumLinkStore.shared(ref.read(keyValueStoreProvider), store.profileId);
+        _changes = linkStore.changes.listen((_) => _load(store.profileId));
+      } catch (_) {
+        _changes = null;
+      }
+    }
+    ref.onDispose(() => _changes?.cancel());
+    final previous = stateOrNull ?? false;
+    scheduleMicrotask(() => _load(store?.profileId));
+    return previous;
+  }
+
+  Future<void> _load(String? profileId) async {
+    final generation = ++_generation;
+    if (profileId == null) {
+      if (ref.mounted && generation == _generation) state = false;
+      return;
+    }
+    try {
+      final linkStore = AlbumLinkStore.shared(ref.read(keyValueStoreProvider), profileId);
+      final edges = await linkStore.edges(provider: albumId.provider);
+      final linked = AlbumLinks.linkedTo(edges, AlbumRef(albumId.provider, albumId.rawId)).isNotEmpty;
+      if (ref.mounted && generation == _generation) state = linked;
+    } catch (_) {
+      // Best-effort.
+    }
+  }
+}
+
+final albumLinkedProvider = NotifierProvider.autoDispose.family<AlbumLinkedNotifier, bool, MediaId>(
+  AlbumLinkedNotifier.new,
 );

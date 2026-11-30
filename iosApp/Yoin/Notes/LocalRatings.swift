@@ -247,9 +247,9 @@ final class LocalRatings {
         Self.onLocalChange?()
     }
 
-    /// Back to not rated (the scrapbook's Clear; nowhere else offers it).
-    /// The row stays, not rated, so the clear syncs (track ratings don't
-    /// propagate deletes).
+    /// Back to not rated (the scrapbook's Clear, Now Playing's clear button
+    /// under the rating bar). The row stays, not rated, so the clear syncs as
+    /// a clear (track ratings don't propagate deletes; a 0.0 would be a score).
     func clear(provider: String, songId: String) {
         guard rating(provider: provider, songId: songId) != nil else { return }
         store(nil, provider: provider, songId: songId, time: Self.nowMs, keepOnFailure: true)
