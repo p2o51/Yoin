@@ -778,6 +778,7 @@ final class AppModel {
             am("1796270264", "SOS Deluxe: LANA", "2025-02-08", 42, single: false, .clean),
             am("1865289044", "girl, get up. - Single", "2025-12-29", 1, single: true, .clean),
             am("1786643044", "SOS Deluxe: LANA", "2024-12-20", 38, single: false, .explicit),
+            am("1794644675", "SOS Deluxe: LANA", "2024-12-20", 42, single: false, .explicit),
             am("1732348411", "Saturn - Single", "2024-02-22", 5, single: true, nil),
             am("1657869377", "SOS", "2022-12-09", 23, single: false, .explicit),
             am("1658650093", "SOS", "2022-12-09", 23, single: false, .clean),

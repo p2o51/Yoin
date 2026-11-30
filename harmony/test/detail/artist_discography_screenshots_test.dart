@@ -52,6 +52,7 @@ final _sza = ArtistDetail(
     _am('1796270264', 'SOS Deluxe: LANA', ContentRating.clean, '2025-02-08', 42, ReleaseType.album),
     _am('1865289044', 'girl, get up. - Single', ContentRating.clean, '2025-12-29', 1, ReleaseType.single),
     _am('1786643044', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 38, ReleaseType.album),
+    _am('1794644675', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 42, ReleaseType.album),
     _am('1732348411', 'Saturn - Single', null, '2024-02-22', 5, ReleaseType.single),
     _am('1657869377', 'SOS', ContentRating.explicit, '2022-12-09', 23, ReleaseType.album),
     _am('1658650093', 'SOS', ContentRating.clean, '2022-12-09', 23, ReleaseType.album),

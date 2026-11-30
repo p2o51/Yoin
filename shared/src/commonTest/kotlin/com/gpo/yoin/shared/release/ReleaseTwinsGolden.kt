@@ -28,7 +28,7 @@ internal object ReleaseTwinsGolden {
 
     const val ABOUT = "Golden vectors for the explicit / clean twins (com.gpo.yoin.shared.release.ExplicitTwins): " +
         "the name two editions are compared by, whether their release dates match (within 2 days when both give a " +
-        "full day), whether two copies are one release's explicit and clean editions, " +
+        "full day; used only when a track count is missing), whether two copies are one release's explicit and clean editions, " +
         "and which copies an artist's list keeps (the indices, in order). Generated from :shared Kotlin by " +
         "ReleaseTwinsGoldenTest (androidHostTest); do not edit by hand. Every vector is its inputs followed by the " +
         "answer. A copy is {name, artist, releaseDate, trackCount, durationSec, rating, kind} with null = unknown; " +
@@ -82,16 +82,26 @@ internal object ReleaseTwinsGolden {
             // The owner's tablet, 11-27 (Apple Music, US catalogue): "girl, get up." explicit on 2025-12-30 and
             // clean on 2025-12-29 (ids 1865239526 / 1865289044).
             single("girl, get up. - Single", E, date = "2025-12-30") to single("girl, get up. - Single", C, date = "2025-12-29"),
-            // "SOS Deluxe: LANA": the explicit 38-track edition (2024-12-20, 1786643044) and the clean 42-track one
-            // (2025-02-08, 1796270264) are different tracklists; nor is the clean one the explicit 42-track
-            // edition's twin by date (2024-12-20, 1794644675: 50 days apart).
+            // "SOS Deluxe: LANA" (US catalogue): explicit 38 tracks (2024-12-20, 1786643044), explicit 42 tracks
+            // (2024-12-20, 1794644675) and clean 42 tracks (2025-02-08, 1796270264). The 42-track pair is one
+            // release however far apart its dates (coordinator 2026-11-30); the 38-track edition is another
+            // tracklist.
             copy("SOS Deluxe: LANA", E, tracks = 38) to copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42),
             copy("SOS Deluxe: LANA", E, tracks = 42) to copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42),
             copy("SOS", E, date = "2022-12-09", tracks = 23) to copy("SOS", C, date = "2022-12-09", tracks = 23),
+            // Equal track counts years apart (Drake's "So Far Gone": explicit 2009, clean 2019).
+            copy("So Far Gone", E, date = "2009-02-13", tracks = 18, artist = "Drake") to
+                copy("So Far Gone", C, date = "2019-02-14", tracks = 18, artist = "Drake"),
             single("girl, get up. - Single", E) to single("girl, get up. - Single", C),
-            // Two days apart still pair (The Kid LAROI "HEAVEN"); three don't.
-            single("HEAVEN - Single", E, date = "2024-01-26") to single("HEAVEN - Single", C, date = "2024-01-24"),
-            single("GIRLS - Single", E, date = "2024-06-28") to single("GIRLS - Single", C, date = "2024-06-25"),
+            // Without a track count on both sides the dates decide: two days apart still pair (The Kid LAROI
+            // "HEAVEN"), three don't.
+            single("HEAVEN - Single", E, date = "2024-01-26") to
+                copy("HEAVEN - Single", C, date = "2024-01-24", tracks = null, kind = "Single"),
+            single("GIRLS - Single", E, date = "2024-06-28") to
+                copy("GIRLS - Single", C, date = "2024-06-25", tracks = null, kind = "Single"),
+            copy("SOS Deluxe: LANA", E, tracks = null) to copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42),
+            copy("SOS Deluxe: LANA", E, tracks = null) to copy("SOS Deluxe: LANA", C, date = null),
+            copy("SOS Deluxe: LANA", E, date = "2024-12", tracks = null) to copy("SOS Deluxe: LANA", C, date = "2024-12-21"),
             // Either order.
             copy("SOS Deluxe: LANA", C) to copy("SOS Deluxe: LANA", E),
             // Not twins: the same rating, or one unknown.
@@ -101,11 +111,11 @@ internal object ReleaseTwinsGolden {
             copy("SOS Deluxe: LANA", null) to copy("SOS Deluxe: LANA", null),
             // Not twins: another release (name, day, length of the tracklist, kind, artist).
             copy("SOS", E, date = "2022-12-09", tracks = 23) to copy("SOS Deluxe: LANA", C),
-            copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C, date = "2024-12-23"),
-            copy("SOS Deluxe: LANA", E, date = "2024-12") to copy("SOS Deluxe: LANA", C, date = "2024-12-21"),
+            copy("SOS Deluxe: LANA", E, tracks = null) to copy("SOS Deluxe: LANA", C, date = "2024-12-23"),
             copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C, tracks = 14),
             single("Saturn", E) to copy("Saturn", C, date = "2024-10-11", tracks = 1, kind = "EP"),
             copy("Greatest Hits", E, artist = "SZA") to copy("Greatest Hits", C, artist = "Queen"),
+            // Equal track counts: the dates aren't compared, even when one is missing.
             copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C, date = null),
             // What only one side knows doesn't count; a year matches its day.
             copy("SOS Deluxe: LANA", E) to copy("SOS Deluxe: LANA", C, tracks = null, artist = null, kind = null),
@@ -141,6 +151,7 @@ internal object ReleaseTwinsGolden {
         val ptCruiser = single("PT Cruiser - Single", E, date = "2025-10-15")
         val lanaC42 = copy("SOS Deluxe: LANA", C, date = "2025-02-08", tracks = 42)
         val lanaE38 = copy("SOS Deluxe: LANA", E, date = "2024-12-20", tracks = 38)
+        val lanaE42 = copy("SOS Deluxe: LANA", E, date = "2024-12-20", tracks = 42)
         val cases: List<Pair<List<JsonObject>, Boolean>> = listOf(
             emptyList<JsonObject>() to false,
             listOf(release(sos), release(ctrl)) to false,
@@ -172,6 +183,14 @@ internal object ReleaseTwinsGolden {
             ) to false,
             listOf(
                 release(girlRealE), release(ptCruiser), release(lanaC42), release(girlRealC, plays = 1), release(lanaE38),
+            ) to false,
+            // The three LANA editions: the explicit 42 and the clean 42 are one row (the explicit one, in the clean
+            // one's earlier place); the explicit 38 stays.
+            listOf(release(lanaC42), release(lanaE38), release(lanaE42)) to false,
+            listOf(release(lanaC42), release(lanaE38), release(lanaE42)) to true,
+            listOf(
+                release(girlRealE), release(ptCruiser), release(lanaC42), release(girlRealC), release(lanaE38),
+                release(lanaE42),
             ) to false,
             // Unknown ratings never pair.
             listOf(release(copy("Ctrl", null)), release(copy("Ctrl", C))) to false,

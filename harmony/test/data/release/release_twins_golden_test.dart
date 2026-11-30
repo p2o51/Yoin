@@ -128,6 +128,7 @@ void main() {
       am('lana-c42', 'SOS Deluxe: LANA', ContentRating.clean, '2025-02-08', 42, ReleaseType.album),
       am('girl-c', 'girl, get up. - Single', ContentRating.clean, '2025-12-29', 1, ReleaseType.single),
       am('lana-e38', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 38, ReleaseType.album),
+      am('lana-e42', 'SOS Deluxe: LANA', ContentRating.explicit, '2024-12-20', 42, ReleaseType.album),
       am('saturn', 'Saturn - Single', null, '2024-02-22', 5, ReleaseType.single),
       am('sos-e', 'SOS', ContentRating.explicit, '2022-12-09', 23, ReleaseType.album),
       am('sos-c', 'SOS', ContentRating.clean, '2022-12-09', 23, ReleaseType.album),
@@ -137,9 +138,10 @@ void main() {
 
     test('should_listEachPairOnceAndDropTheSingleSuffix', () {
       final shown = [for (final i in explicitTwinsKept(releases)) releases[i]];
-      // "girl, get up." a day apart pairs; the two LANA editions (38 / 42 tracks) stay two rows.
-      expect(shown.map((a) => a.id.rawId), ['girl-e', 'pt', 'lana-c42', 'lana-e38', 'saturn', 'sos-e', 'ctrl-e']);
-      expect(shown.map((a) => a.isExplicit), [true, true, false, true, false, true, true]);
+      // "girl, get up." a day apart pairs; the 42-track LANA pair is one row (the explicit one, in the clean
+      // one's place) and the 38-track edition another.
+      expect(shown.map((a) => a.id.rawId), ['girl-e', 'pt', 'lana-e42', 'lana-e38', 'saturn', 'sos-e', 'ctrl-e']);
+      expect(shown.map((a) => a.isExplicit), [true, true, true, true, false, true, true]);
       // The row's title (artist_detail_screen _ReleaseRow).
       expect(ReleaseMarks.nameWithoutKindSuffix(shown[0].name, shown[0].releaseType), 'girl, get up.');
     });
@@ -157,7 +159,7 @@ void main() {
       final engagement = albumEngagement(plays, (_) => false);
       expect(engagement, {MediaId(MediaId.providerAppleMusic, 'girl-c'): (plays: 2, rated: false)});
       final shown = [for (final i in explicitTwinsKept(releases, engagement: engagement)) releases[i]];
-      expect(shown.map((a) => a.id.rawId).take(3), ['girl-c', 'pt', 'lana-c42']);
+      expect(shown.map((a) => a.id.rawId).take(3), ['girl-c', 'pt', 'lana-e42']);
     });
   });
 }

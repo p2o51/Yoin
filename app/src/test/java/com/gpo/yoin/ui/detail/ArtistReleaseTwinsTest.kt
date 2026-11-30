@@ -77,12 +77,13 @@ class ArtistReleaseTwinsTest {
 
         val content = viewModel.uiState.value as ArtistDetailUiState.Content
         // The explicit edition of each pair, in the newest-first order; the E stays on it. "girl, get up." is
-        // dated a day apart and listed apart; the two "SOS Deluxe: LANA" editions (38 / 42 tracks) stay two rows.
+        // dated a day apart and listed apart; the 42-track "SOS Deluxe: LANA" pair (seven weeks apart) is one row
+        // in the clean copy's place, and the 38-track edition stays its own row.
         assertEquals(
-            listOf("girl-e", "pt-cruiser", "lana-c42", "lana-e38", "saturn", "sos-e", "shirt-e", "ctrl-e"),
+            listOf("girl-e", "pt-cruiser", "lana-e42", "lana-e38", "saturn", "sos-e", "shirt-e", "ctrl-e"),
             content.albums.map { MediaId.parse(it.id).rawId },
         )
-        assertEquals(listOf(true, true, false, true, false, true, true, true), content.albums.map { it.isExplicit })
+        assertEquals(listOf(true, true, true, true, false, true, true, true), content.albums.map { it.isExplicit })
         // The raw name stays the service's; the row drops " - Single" (ArtistReleaseRow).
         assertEquals("girl, get up. - Single", content.albums[0].name)
     }
@@ -100,7 +101,7 @@ class ArtistReleaseTwinsTest {
         val content = viewModel.uiState.value as ArtistDetailUiState.Content
         // The clean copy takes the explicit one's place (the earlier of the two).
         assertEquals(
-            listOf("girl-c", "pt-cruiser", "lana-c42", "lana-e38", "saturn", "sos-e", "shirt-e", "ctrl-e"),
+            listOf("girl-c", "pt-cruiser", "lana-e42", "lana-e38", "saturn", "sos-e", "shirt-e", "ctrl-e"),
             content.albums.map { MediaId.parse(it.id).rawId },
         )
         assertEquals(false, content.albums[0].isExplicit)
@@ -109,7 +110,7 @@ class ArtistReleaseTwinsTest {
     private fun sza() = ArtistDetail(
         id = ARTIST_ID,
         name = "SZA",
-        albumCount = 12,
+        albumCount = 13,
         coverArt = null,
         // SZA's Apple Music releases (US catalogue, 2026-11-30), in the order the owner's page listed them.
         albums = listOf(
@@ -118,6 +119,7 @@ class ArtistReleaseTwinsTest {
             amAlbum("lana-c42", "SOS Deluxe: LANA", ContentRating.Clean, ReleaseDate(2025, 2, 8), 42, ReleaseType.Album),
             amAlbum("girl-c", "girl, get up. - Single", ContentRating.Clean, ReleaseDate(2025, 12, 29), 1, ReleaseType.Single),
             amAlbum("lana-e38", "SOS Deluxe: LANA", ContentRating.Explicit, ReleaseDate(2024, 12, 20), 38, ReleaseType.Album),
+            amAlbum("lana-e42", "SOS Deluxe: LANA", ContentRating.Explicit, ReleaseDate(2024, 12, 20), 42, ReleaseType.Album),
             amAlbum("saturn", "Saturn - Single", null, ReleaseDate(2024, 2, 22), 5, ReleaseType.Single),
             amAlbum("sos-e", "SOS", ContentRating.Explicit, ReleaseDate(2022, 12, 9), 23, ReleaseType.Album),
             amAlbum("sos-c", "SOS", ContentRating.Clean, ReleaseDate(2022, 12, 9), 23, ReleaseType.Album),

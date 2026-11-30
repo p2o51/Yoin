@@ -22,10 +22,11 @@ final class TwinCandidate {
 }
 
 /// Two copies are twins when one is rated explicit and the other clean (both must say), they share
-/// [twinName], the release date ([twinDates]), and the artist, kind and track count when
-/// both know them; dates within [dateSlackDays] days count as the same when both give a full day. The length
-/// is not compared. [collapse] keeps the rated one, else the more played, else
-/// the one the content preference asks for (explicit unless the user wants clean).
+/// [twinName], and the artist and kind when both know them. With both track counts known, equal counts pair
+/// whatever the dates and different counts never do; with a count missing, the dates decide ([twinDates]:
+/// within [dateSlackDays] days when both give a full day). The length is not compared. [collapse] keeps the
+/// rated one, else the more played, else the one the content preference asks for (explicit unless the user
+/// wants clean).
 abstract final class ExplicitTwins {
   /// How many days apart two full release dates of one release's editions may be (Apple delivers the clean
   /// edition a day or two either side of the explicit one; see the Kotlin rule for the survey behind it).
@@ -44,10 +45,12 @@ abstract final class ExplicitTwins {
     final aArtist = AlbumDuplicates.nonEmptyNormalized(a.artist);
     final bArtist = AlbumDuplicates.nonEmptyNormalized(b.artist);
     if (aArtist != null && bArtist != null && aArtist != bArtist) return false;
-    if (!twinDates(a.releaseDate, b.releaseDate)) return false;
     if (a.kind != null && b.kind != null && a.kind != b.kind) return false;
-    if (a.trackCount != null && b.trackCount != null && a.trackCount != b.trackCount) return false;
-    return true;
+    final aTracks = a.trackCount;
+    final bTracks = b.trackCount;
+    // Both counts known: equal counts pair whatever the dates (a clean copy is often delivered weeks later).
+    if (aTracks != null && bTracks != null) return aTracks == bTracks;
+    return twinDates(a.releaseDate, b.releaseDate);
   }
 
   /// Whether two editions' release dates match: within [dateSlackDays] days when both give a full, valid day

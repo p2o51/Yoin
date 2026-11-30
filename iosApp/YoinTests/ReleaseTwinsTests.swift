@@ -79,7 +79,8 @@ final class ReleaseTwinsTests: XCTestCase {
     }
 
     /// SZA's Apple Music releases (US catalogue, 2026-11-30): "girl, get up." explicit on 2025-12-30 and clean on
-    /// 2025-12-29; "SOS Deluxe: LANA" explicit with 38 tracks and clean with 42 (two editions, kept apart).
+    /// 2025-12-29; "SOS Deluxe: LANA" explicit with 38 and 42 tracks (2024-12-20) and clean with 42 (2025-02-08):
+    /// the 42-track pair is one row, the 38-track edition another.
     static func szaPage() -> ArtistPage {
         let artist = AMArtist(resourceId: "605800394", isLibrary: false, catalogId: "605800394", name: "SZA", artwork: nil)
         func am(_ id: String, _ title: String, _ date: String, _ tracks: Int, single: Bool, _ rating: ExplicitRating?,
@@ -94,6 +95,7 @@ final class ReleaseTwinsTests: XCTestCase {
             am("lana-c42", "SOS Deluxe: LANA", "2025-02-08", 42, single: false, .clean),
             am("girl-c", "girl, get up. - Single", "2025-12-29", 1, single: true, .clean, by: "Doechii & SZA"),
             am("lana-e38", "SOS Deluxe: LANA", "2024-12-20", 38, single: false, .explicit),
+            am("lana-e42", "SOS Deluxe: LANA", "2024-12-20", 42, single: false, .explicit),
             am("saturn", "Saturn - Single", "2024-02-22", 5, single: true, nil),
             am("sos-e", "SOS", "2022-12-09", 23, single: false, .explicit),
             am("sos-c", "SOS", "2022-12-09", 23, single: false, .clean),
@@ -107,12 +109,13 @@ final class ReleaseTwinsTests: XCTestCase {
     func test_should_listEachPairOnceWithoutTheSingleSuffix_when_anAppleMusicArtistListsTwins() {
         let page = Self.szaPage()
         let shown = ReleaseTwins.collapse(page.releases)
-        // Newest first, by title inside a year (AppleMusicMapping.artistPage); 12 releases, 8 rows.
+        // Newest first, by title inside a year (AppleMusicMapping.artistPage); 13 releases, 8 rows. The explicit
+        // 42-track LANA takes the clean one's (earlier) place.
         XCTAssertEqual(shown.map(\.id.rawId),
-                       ["girl-e", "lana-c42", "pt", "saturn", "lana-e38", "shirt-e", "sos-e", "ctrl-e"])
+                       ["girl-e", "lana-e42", "pt", "saturn", "lana-e38", "shirt-e", "sos-e", "ctrl-e"])
         XCTAssertEqual(shown[0].title, "girl, get up.")
         XCTAssertEqual(shown[0].releaseType, .single)
-        XCTAssertEqual(shown.map(\.isExplicit), [true, false, true, false, true, true, true, true])
+        XCTAssertEqual(shown.map(\.isExplicit), [true, true, true, false, true, true, true, true])
         // The clean single the user played is the one listed, without its E.
         let played = ReleaseTwins.collapse(page.releases, engagement: ["girl-c": .init(plays: 2, rated: false)])
         XCTAssertEqual(played[0].id.rawId, "girl-c")

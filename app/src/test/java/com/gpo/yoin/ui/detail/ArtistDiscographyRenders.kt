@@ -120,6 +120,7 @@ class ArtistDiscographyRenders {
             am("3", "SOS Deluxe: LANA", ContentRating.Clean, ReleaseDate(2025, 2, 8), 42, ReleaseType.Album),
             am("4", "girl, get up. - Single", ContentRating.Clean, ReleaseDate(2025, 12, 29), 1, ReleaseType.Single),
             am("5", "SOS Deluxe: LANA", ContentRating.Explicit, ReleaseDate(2024, 12, 20), 38, ReleaseType.Album),
+            am("5b", "SOS Deluxe: LANA", ContentRating.Explicit, ReleaseDate(2024, 12, 20), 42, ReleaseType.Album),
             am("6", "Saturn - Single", null, ReleaseDate(2024, 2, 22), 5, ReleaseType.Single),
             am("7", "SOS", ContentRating.Explicit, ReleaseDate(2022, 12, 9), 23, ReleaseType.Album),
             am("8", "SOS", ContentRating.Clean, ReleaseDate(2022, 12, 9), 23, ReleaseType.Album),

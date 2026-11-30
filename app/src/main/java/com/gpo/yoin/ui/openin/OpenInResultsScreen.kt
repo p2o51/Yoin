@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.openin
 
+import com.gpo.yoin.ui.component.shownAlbum
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -142,7 +143,7 @@ private fun ResultRow(row: OpenInResultRow, onClick: () -> Unit) {
         is OpenInResultRow.Song -> SongListItem(
             title = row.track.title.orEmpty(),
             artist = row.track.artist.orEmpty(),
-            album = row.track.album.orEmpty(),
+            album = row.track.shownAlbum,
             durationSeconds = row.track.durationSec,
             coverArtUrl = row.coverUrl,
             onClick = click,

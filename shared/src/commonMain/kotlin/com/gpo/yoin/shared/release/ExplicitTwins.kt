@@ -21,11 +21,14 @@ data class TwinCandidate(val copy: AlbumCopy, val plays: Int, val rated: Boolean
  * - the same name after [twinName] (as [AlbumDuplicates.normalizedName], without Apple Music's " - Single" /
  *   " - EP" and without a closing "(Clean)", "[Explicit]", "(Clean Version)", "(Edited)" … that only names the
  *   edition). A blank name never matches;
- * - release dates within [DATE_SLACK_DAYS] days when both copies give a full day (Apple delivers the clean edition
- *   a day or two either side of the explicit one: "girl, get up." is explicit on 2025-12-30 and clean on
- *   2025-12-29); otherwise the same date down to the precision both give, as [AlbumDuplicates] (a date on one copy
- *   only doesn't match);
- * - the same artist, kind and track count, when both know them.
+ * - the same artist and kind, when both know them;
+ * - the same track count when both know it, and then the dates aren't compared (coordinator 2026-11-30: Apple
+ *   delivered the clean 42-track "SOS Deluxe: LANA" on 2025-02-08, seven weeks after the explicit one; a clean
+ *   copy is often delivered weeks or years later). Different counts are different tracklists, never twins;
+ * - when a track count is missing on either side, release dates within [DATE_SLACK_DAYS] days when both copies
+ *   give a full day (Apple dates the clean edition a day or two either side of the explicit one: "girl, get up."
+ *   is explicit on 2025-12-30 and clean on 2025-12-29), else the same date down to the precision both give, as
+ *   [AlbumDuplicates] (a date on one copy only doesn't match).
  *
  * The length is not compared: a clean edit can run a few seconds shorter, and artist lists don't carry it.
  *
@@ -36,7 +39,8 @@ data class TwinCandidate(val copy: AlbumCopy, val plays: Int, val rated: Boolean
 object ExplicitTwins {
 
     /**
-     * How many days apart two full release dates of one release's editions may be. Measured on the public iTunes
+     * How many days apart two full release dates of one release's editions may be, when a track count is missing
+     * (with both counts known, equal counts pair whatever the dates). Measured on the public iTunes
      * catalogue (2026-11-30, US storefront, eight artists): of 199 explicit / clean pairs with the same name and
      * track count, 171 share the day, 9 are a day apart and 2 two days apart (Apple's storefront / time-zone day
      * boundary); the next ones are 3-7 days (3), weeks (5) or years (9) apart, which are later deliveries or
@@ -56,10 +60,11 @@ object ExplicitTwins {
         val aArtist = a.artist?.let(AlbumDuplicates::normalizedName)?.takeIf(String::isNotEmpty)
         val bArtist = b.artist?.let(AlbumDuplicates::normalizedName)?.takeIf(String::isNotEmpty)
         if (aArtist != null && bArtist != null && aArtist != bArtist) return false
-        if (!twinDates(a.releaseDate, b.releaseDate)) return false
         if (a.kind != null && b.kind != null && a.kind != b.kind) return false
-        if (a.trackCount != null && b.trackCount != null && a.trackCount != b.trackCount) return false
-        return true
+        val aTracks = a.trackCount
+        val bTracks = b.trackCount
+        if (aTracks != null && bTracks != null) return aTracks == bTracks
+        return twinDates(a.releaseDate, b.releaseDate)
     }
 
     /**

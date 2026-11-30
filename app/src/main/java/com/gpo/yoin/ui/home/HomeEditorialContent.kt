@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.shared.home.HomeFeedRow
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.ui.component.handPointer
@@ -4005,7 +4006,12 @@ private fun buildActivityEntries(
     HomeMomentEntry(
         stableId = stableId,
         entityType = activity.entityType,
-        title = activity.title,
+        // An album's name without Apple Music's " - Single" / " - EP" (the row keeps no kind).
+        title = if (activity.entityType == ActivityEntityType.ALBUM.name) {
+            albumDisplayName(activity.title, activity.provider)
+        } else {
+            activity.title
+        },
         subtitle = activity.subtitle.ifBlank {
             when (activity.entityType) {
                 ActivityEntityType.ARTIST.name -> resources.getString(R.string.home_activity_fallback_artist)

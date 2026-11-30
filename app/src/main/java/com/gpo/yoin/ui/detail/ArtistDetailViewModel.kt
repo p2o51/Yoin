@@ -16,6 +16,7 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.player.SPOTIFY_START_MAX_URIS
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.component.diagnosticReport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -173,7 +174,7 @@ class ArtistDetailViewModel(
                     ArtistPlayedSong(
                         id = MediaId(row.provider, row.songId).toString(),
                         title = row.title,
-                        album = row.album,
+                        album = albumDisplayName(row.album, row.provider),
                         coverArtUrl = CoverRef.fromStorageKey(row.coverArtId)
                             ?.let { ref -> repository.resolveCoverUrl(ref, CoverSizes.rowPx) },
                         durationSec = (row.durationMs / 1000).toInt().takeIf { secs -> secs > 0 },

@@ -43,7 +43,7 @@ class ExplicitTwinsTest {
 
     @Test
     fun should_notPair_when_anotherFieldDiffers() {
-        assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(releaseDate = "2024-12-23")))
+        assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(releaseDate = "2024-12-23", trackCount = null)))
         assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(trackCount = 14)))
         assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(name = "SOS")))
         assertFalse(ExplicitTwins.areTwins(lanaE, lanaC.copy(artist = "Doechii")))
@@ -64,12 +64,15 @@ class ExplicitTwinsTest {
     }
 
     @Test
-    fun should_keepApart_when_theEditionsHaveDifferentTracklists() {
+    fun should_pairByTrackCount_when_bothKnowIt() {
         // SZA's "SOS Deluxe: LANA": explicit 38 tracks (2024-12-20) beside clean 42 tracks (2025-02-08).
         val e38 = copy("SOS Deluxe: LANA", ContentRating.Explicit, "2024-12-20", 38)
         val c42 = copy("SOS Deluxe: LANA", ContentRating.Clean, "2025-02-08", 42)
         assertFalse(ExplicitTwins.areTwins(e38, c42))
-        assertFalse(ExplicitTwins.areTwins(e38.copy(trackCount = 42), c42))
+        // The explicit 42-track edition is the clean one's twin, seven weeks apart: equal counts, dates not compared.
+        assertTrue(ExplicitTwins.areTwins(e38.copy(trackCount = 42), c42))
+        // Without a count on one side the dates decide, and seven weeks is too far.
+        assertFalse(ExplicitTwins.areTwins(e38.copy(trackCount = null), c42))
     }
 
     @Test
