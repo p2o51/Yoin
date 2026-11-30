@@ -16,6 +16,7 @@ import com.gpo.yoin.data.notes.RoomMentionNameLookup
 import com.gpo.yoin.data.album.AlbumLinkStore
 import com.gpo.yoin.data.album.AlbumScrapbookSource
 import com.gpo.yoin.data.album.TrackAlbumLinkEnricher
+import com.gpo.yoin.data.album.LinkedSongRatings
 import com.gpo.yoin.data.cache.DetailCacheStore
 import com.gpo.yoin.data.home.HomeLayoutStore
 import com.gpo.yoin.data.home.HomeSnapshotStore
@@ -927,6 +928,15 @@ class AppContainer(private val context: Context) {
             dao = database.albumLinkDao(),
             activeProfileId = profileManager.activeProfileId,
             cachedAlbum = { profileId, id -> repository.getCachedAlbumFor(profileId, id) },
+        )
+    }
+
+    /** A song's score from the copies its album is linked to, for Now Playing (data/album/LinkedSongRatings.kt). */
+    val linkedSongRatings: LinkedSongRatings by lazy {
+        LinkedSongRatings(
+            edges = albumLinkStore::observeEdges,
+            albumTracks = { id -> repository.getAlbum(id)?.tracks },
+            rating = { id -> repository.getRating(id).map { it?.rating } },
         )
     }
 

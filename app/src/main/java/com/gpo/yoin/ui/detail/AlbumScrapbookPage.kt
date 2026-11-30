@@ -83,6 +83,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Outline
@@ -518,6 +523,19 @@ private fun ScrapbookPaper(
         }
     }
 
+    // The hero's cover in flight over this page (AlbumPageFlight.coverInFlight), in the paper's own space.
+    val flight = LocalAlbumPageFlight.current
+    val paperCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val coverHole: (() -> Pair<Rect, Float>?)? = remember(flight) {
+        flight?.let { f ->
+            hole@{
+                val (rect, tilt) = f.coverInFlight() ?: return@hole null
+                val paper = paperCoordinates[0]?.takeIf { it.isAttached } ?: return@hole null
+                val at = paper.positionInRoot() - f.origin
+                rect.translate(-at.x, -at.y) to tilt
+            }
+        }
+    }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val gutter = if (maxWidth >= ScrapbookLayout.WideFrom) ScrapbookLayout.GutterWide else ScrapbookLayout.Gutter
         val contentWidth = minOf(maxWidth - gutter * 2, ScrapbookLayout.MaxWidth)
@@ -553,8 +571,9 @@ private fun ScrapbookPaper(
                             }
                         }
                     }
-                    // The paper scrolls with the pieces.
-                    .dottedPaper(colors.dots)
+                    // The paper scrolls with the pieces; none of its dots on the hero's cover flying in.
+                    .onPlaced { paperCoordinates[0] = it }
+                    .dottedPaper(colors.dots, hole = coverHole)
                     // 4 + the dots' own cell inset ≈ the 16dp above the dots.
                     .padding(top = 4.dp, bottom = 112.dp + navBottom),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2175,8 +2194,11 @@ internal fun ScrapSheet(
 // Paper, rail, shapes.
 // ---------------------------------------------------------------------------
 
-/** The dot grid (16dp pitch) as one repeated tile: a single draw call however long the page. */
-private fun Modifier.dottedPaper(color: Color): Modifier = drawWithCache {
+/**
+ * The dot grid (16dp pitch) as one repeated tile: a single draw call however long the page. [hole]: a rect (and
+ * its tilt about its centre, degrees) in this node's space to leave bare — read while drawing only.
+ */
+private fun Modifier.dottedPaper(color: Color, hole: (() -> Pair<Rect, Float>?)? = null): Modifier = drawWithCache {
     val pitch = ScrapbookLayout.DotPitch.toPx().roundToInt().coerceAtLeast(2)
     val tile = ImageBitmap(pitch, pitch)
     Canvas(tile).drawCircle(
@@ -2185,7 +2207,18 @@ private fun Modifier.dottedPaper(color: Color): Modifier = drawWithCache {
         paint = Paint().apply { this.color = color },
     )
     val brush = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
-    onDrawBehind { drawRect(brush) }
+    onDrawBehind {
+        val (rect, tilt) = hole?.invoke() ?: run {
+            drawRect(brush)
+            return@onDrawBehind
+        }
+        // Clip in the cover's own tilted frame, then draw the grid back in the page's (the dots stay put).
+        rotate(tilt, pivot = rect.center) {
+            clipRect(rect.left, rect.top, rect.right, rect.bottom, ClipOp.Difference) {
+                rotate(-tilt, pivot = rect.center) { drawRect(brush) }
+            }
+        }
+    }
 }
 
 /** The journal rail down a notes clipping's leading edge (the rail is the track notes' mark alone). */

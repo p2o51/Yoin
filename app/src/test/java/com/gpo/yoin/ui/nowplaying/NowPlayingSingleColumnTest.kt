@@ -107,35 +107,50 @@ class NowPlayingSingleColumnTest {
         assertTrue("Note tab at ${note.single().top}", note.single().bottom <= 32.dp + 56.dp + 0.5.dp)
     }
 
-    // ── The one-line column's way to About and Note ───────────────────────
+    // ── The one-line column's tabs leave with the docked cover ────────────
+    // (owner 2026-11-30: at rest the three tabs up in the corner read odd; 2026-11-27 had kept them there)
 
     @Config(qualifiers = "w475dp-h751dp")
     @Test
-    fun should_offerAboutAndNoteInTheTopBar_when_a475x751PhoneRests() = assertOneLineEntries(475, 751)
+    fun should_leaveTheTopBarTabs_when_a475x751PhoneRests() = assertNoTabsAtRest(475, 751)
 
     @Config(qualifiers = "w360dp-h640dp")
     @Test
-    fun should_offerAboutAndNoteInTheTopBar_when_a360x640PhoneRests() = assertOneLineEntries(360, 640)
+    fun should_leaveTheTopBarTabs_when_a360x640PhoneRests() = assertNoTabsAtRest(360, 640)
 
-    private fun assertOneLineEntries(width: Int, height: Int) {
-        val calls = mutableListOf<Any>()
-        setPlayer(
-            width,
-            height,
-            NowPlayingStageMode.Compact,
-            onStageModeChange = { calls += it },
-            onDetailPageChange = { calls += it },
-        )
+    private fun assertNoTabsAtRest(width: Int, height: Int) {
+        setPlayer(width, height, NowPlayingStageMode.Compact)
         for (id in listOf(R.string.np_text_tab_about, R.string.np_text_tab_note)) {
-            val tab = tabBounds(id)
-            assertEquals("${res.getString(id)} at rest", 1, tab.size)
-            val b = tab.single()
-            assertTrue("${res.getString(id)} at ${b.top}: not in the top bar", b.bottom <= 32.dp + 56.dp + 0.5.dp)
-            assertTrue("${res.getString(id)} off the window", b.right <= width.dp + 0.5.dp)
+            assertTrue("${res.getString(id)} at rest", tabBounds(id).isEmpty())
         }
-        rule.onNodeWithText(res.getString(R.string.np_text_tab_about)).performClick()
-        rule.mainClock.advanceTimeBy(500L)
-        assertEquals(listOf<Any>(NowPlayingDetailPage.About, NowPlayingStageMode.Expanded), calls)
+    }
+
+    // ── The one-line lyric sits midway between the cover and the transport ──
+    // (owner 2026-11-30, the tablet at 1080×1920 / 480dpi = 360×640: 「歌词要在封面和播放键之间居中」)
+
+    @Config(qualifiers = "w360dp-h640dp")
+    @Test
+    fun should_centreTheOneLineLyric_when_a360x640PhoneRests() = assertOneLineCentred(360, 640)
+
+    @Config(qualifiers = "w475dp-h751dp")
+    @Test
+    fun should_centreTheOneLineLyric_when_a475x751PhoneRests() = assertOneLineCentred(475, 751)
+
+    @Config(qualifiers = "w411dp-h731dp")
+    @Test
+    fun should_centreTheOneLineLyric_when_a411x731PhoneRests() = assertOneLineCentred(411, 731)
+
+    private fun assertOneLineCentred(width: Int, height: Int) {
+        setPlayer(width, height, NowPlayingStageMode.Compact)
+        val cover = rule.onNodeWithTag(StageCoverTag, useUnmergedTree = true).getBoundsInRoot()
+        val line = rule.onNodeWithTag(OneLineLyricTag, useUnmergedTree = true).getBoundsInRoot()
+        val play = rule.onNodeWithTag(TransportPlayTag, useUnmergedTree = true).getBoundsInRoot()
+        // The row centres its text: compare the row's centre with the middle of the gap.
+        val centre = (line.top + line.bottom) / 2
+        val above = centre - cover.bottom
+        val below = play.top - centre
+        assertTrue("$width×$height: above $above, below $below", (above - below).value in -1.5f..1.5f)
+        assertTrue("$width×$height: no air above ($above)", above > 0.dp)
     }
 
     // ── The collapsed About scrolls ───────────────────────────────────────

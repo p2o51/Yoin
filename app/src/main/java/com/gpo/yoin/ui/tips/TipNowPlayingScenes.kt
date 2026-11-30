@@ -836,6 +836,8 @@ private fun DemoNowPlayingStage(
                         onClaimIdleHint = { false },
                         modifier = Modifier
                             .align(Alignment.CenterStart)
+                            // Midway between the cover and the PLAY row, as the real column (owner 2026-11-30).
+                            .offset(y = -pose.coverGap / 2)
                             .fillMaxWidth()
                             .heightIn(max = OneLineLyricRowHeight),
                     )
