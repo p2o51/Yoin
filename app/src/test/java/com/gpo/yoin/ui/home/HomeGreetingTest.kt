@@ -24,4 +24,12 @@ class HomeGreetingTest {
     fun should_greetTheEvening_when_hourIsSixPmToFourAm() {
         (listOf(18, 19, 20, 21, 22, 23) + (0..4)).forEach { assertEquals(HomeDayPart.Evening, homeDayPartAt(it)) }
     }
+
+    // ── Said once (owner 2026-11-30) ─────────────────────────────────────
+
+    @Test
+    fun should_waitAboutThreeSeconds_when_theGreetingIsStillUp() {
+        assertEquals(2_500L..3_500L, memoryBubbleIdleRange(greetingUp = true))
+        assertEquals(MemoryBubbleIdleRangeMs, memoryBubbleIdleRange(greetingUp = false))
+    }
 }

@@ -3801,13 +3801,25 @@ class YoinRepository(
 
     // ── Play history / activity ────────────────────────────────────────
 
+    /**
+     * Files a play in the history and Activities. [playedAtMs] dates a play heard elsewhere (Yoin on the watch
+     * streaming on its own, docs/wear.md); such a play is filed once even when delivered twice (same song, same
+     * moment). Null = now.
+     */
     suspend fun recordPlay(
         track: Track,
         durationMs: Long,
         completedPercent: Float,
         activityContext: ActivityContext = ActivityContext.None,
+        playedAtMs: Long? = null,
     ) {
         val profileId = activeProfileId.value ?: return
+        val playedAt = playedAtMs ?: System.currentTimeMillis()
+        if (playedAtMs != null &&
+            database.playHistoryDao().countAt(track.id.rawId, track.id.provider, profileId, playedAtMs) > 0
+        ) {
+            return
+        }
         database.playHistoryDao().insert(
             PlayHistory(
                 songId = track.id.rawId,
@@ -3821,11 +3833,14 @@ class YoinRepository(
                 // (CoverRef.SourceRelative). Readers use CoverRef.fromStorageKey
                 // to reconstitute, so both providers round-trip correctly.
                 coverArtId = CoverRef.toStorageKey(track.coverArt),
+                playedAt = playedAt,
                 durationMs = durationMs,
                 completedPercent = completedPercent,
             ),
         )
-        database.activityEventDao().insert(buildPlaybackActivity(track, activityContext, profileId))
+        database.activityEventDao().insert(
+            buildPlaybackActivity(track, activityContext, profileId).copy(timestamp = playedAt),
+        )
         track.albumId?.rawId?.takeIf { it.isNotBlank() }?.let { albumId ->
             database.trackAlbumLinkDao().upsert(
                 TrackAlbumLink(profileId, track.id.provider, track.id.rawId, albumId, TrackAlbumLink.SOURCE_PLAY, clock()),

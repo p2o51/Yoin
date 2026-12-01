@@ -1,8 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Play: recent listening. Default 4×1; resizes from 2×1 up; layout follows the real size (SizeMode.Exact). -->
+<!-- Continue playing (接着听; the old Play): where you stopped, then the song playing. Default 4×1; 2×1 up to 4×4, the
+     layout following the real size (SizeMode.Exact; WidgetSizeClass). Picker: a generated preview on Android 15+
+     (PlayWidget.providePreview), previewLayout on 12–14, previewImage before. -->
 <appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
     android:description="@string/widget_play_description"
     android:initialLayout="@layout/glance_default_loading_layout"
+    android:previewLayout="@layout/widget_preview_continue_playing"
+    android:previewImage="@drawable/widget_preview_continue_playing"
     android:minWidth="250dp"
     android:minHeight="50dp"
     android:minResizeWidth="110dp"

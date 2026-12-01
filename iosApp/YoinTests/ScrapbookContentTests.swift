@@ -70,4 +70,33 @@ final class ScrapbookContentTests: XCTestCase {
         request.request(songId: id)
         XCTAssertEqual(request.take(for: [id])?.openSheet, true)
     }
+
+    /// Android ScrapbookFocusRequestNewPageTest.should_openOnTheScrapbook_when_aRequestWaitsForTheNewPage
+    /// (owner 2026-11-30: a page opened to show a memory starts on the scrapbook).
+    func test_should_openOnTheScrapbook_when_aRequestWaitsForTheNewPage() {
+        let request = ScrapbookFocusRequest()
+        let al2 = MediaId(provider: "subsonic", rawId: "al-2"), al3 = MediaId(provider: "subsonic", rawId: "al-3")
+        let t0 = Date()
+        request.requestAlbum(al2, now: t0)
+        // Only looks: the page's own path still takes it.
+        XCTAssertTrue(request.waits(for: al2, songIds: [], now: t0))
+        XCTAssertFalse(request.waits(for: al3, songIds: [], now: t0))
+        XCTAssertTrue(request.takeAlbum(al2, now: t0))
+        XCTAssertFalse(request.waits(for: al2, songIds: [], now: t0))
+
+        let al4 = MediaId(provider: "subsonic", rawId: "al-4"), t9 = MediaId(provider: "subsonic", rawId: "t9")
+        request.request(songId: t9, openSheet: false, now: t0)
+        XCTAssertTrue(request.waits(for: al4, songIds: [t9], now: t0))
+        XCTAssertFalse(request.waits(for: al4, songIds: [], now: t0), "no tracks yet, no album named: unknown")
+        // Stale: no longer opens there.
+        let later = t0.addingTimeInterval(11)
+        XCTAssertFalse(request.waits(for: al4, songIds: [t9], now: later))
+        XCTAssertNil(request.take(for: [t9], now: later))
+
+        // The asker names the album: its page opens on the scrapbook before its tracks are in.
+        request.request(songId: t9, album: al4, openSheet: false, now: t0)
+        XCTAssertTrue(request.waits(for: al4, songIds: [], now: t0))
+        XCTAssertFalse(request.waits(for: al3, songIds: [], now: t0))
+        XCTAssertNotNil(request.take(for: [t9], now: t0), "peeking left it in place")
+    }
 }

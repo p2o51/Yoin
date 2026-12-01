@@ -18,6 +18,8 @@ class WearProtocolTest {
             WearCommand.Start(WearEntity.ALBUM, "subsonic:al-1", "Titanic Rising", "Weyes Blood"),
             WearCommand.SwitchProfile("p2"),
             WearCommand.Refresh,
+            WearCommand.Start(WearEntity.PLAYLIST, "subsonic:pl-1", startTrackId = "subsonic:tr-3", positionMs = 61_000),
+            WearCommand.DescribeTrack("subsonic:tr-3"),
         )
         commands.forEach { command ->
             val json = WearJson.encodeToString(WearCommand.serializer(), command)
@@ -44,6 +46,34 @@ class WearProtocolTest {
             WearJson.encodeToString(WearWrite.serializer(), write)
         )
         assertEquals(write, back)
+    }
+
+    @Test
+    fun should_roundTripAWatchPlay_when_filedForThePhone() {
+        val write = WearWrite(
+            "w3",
+            "p1",
+            "subsonic:tr-3",
+            WearChange.Played(1_000L, 214_000L, counted = true, "Satellites", "The Meridians", "Glass Orchard", "al-1", "co-1"),
+            atMs = 2_000L,
+        )
+        val json = WearJson.encodeToString(WearWrite.serializer(), write)
+        assertTrue(json.contains("\"type\":\"played\""))
+        assertEquals(write, WearJson.decodeFromString(WearWrite.serializer(), json))
+    }
+
+    @Test
+    fun should_readP1Copies_when_P2FieldsAreMissing() {
+        // A P1 phone's account list and start command: the P2 fields take their defaults.
+        val profile = WearJson.decodeFromString(WearProfile.serializer(), """{"id":"p1","title":"gpo","provider":"subsonic"}""")
+        assertFalse(profile.watchPlayable)
+        assertNull(profile.loginStamp)
+        val start = WearJson.decodeFromString(
+            WearCommand.serializer(),
+            """{"type":"start","entity":"ALBUM","id":"subsonic:al-1"}""",
+        ) as WearCommand.Start
+        assertNull(start.startTrackId)
+        assertEquals(0L, start.positionMs)
     }
 
     @Test

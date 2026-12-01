@@ -1253,12 +1253,12 @@
         }
       }
     },
-    "Albums and songs you rated or wrote about, not played in a while": {
+    "This day in years past: what you wrote, and albums released on it": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "评过分或写过笔记、有一阵子未播放的专辑与歌曲"
+            "value": "往年的今天：你写下的，和这天发行的专辑"
           }
         }
       }
@@ -10093,12 +10093,12 @@
         }
       }
     },
-    "Nothing to rediscover yet": {
+    "Shows on days with something from years past, or albums to come back to": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "暂无可重温的内容"
+            "value": "往年的今天有内容，或有久违的专辑时出现"
           }
         }
       }
@@ -10581,12 +10581,12 @@
         }
       }
     },
-    "Once Spotify is connected, these notes and ratings go into your Yoin and turn up in Now Playing, the album scrapbook, Memories and Rediscover.": {
+    "Once Spotify is connected, these notes and ratings go into your Yoin and turn up in Now Playing, the album scrapbook, Memories and Echoes.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连接 Spotify 之后，这些笔记和评分会放进你的 Yoin，出现在 Now Playing、专辑剪贴簿、Memories 和 Rediscover 里。"
+            "value": "连接 Spotify 之后，这些笔记和评分会放进你的 Yoin，出现在 Now Playing、专辑剪贴簿、Memories 和回响里。"
           }
         }
       }
@@ -10601,12 +10601,12 @@
         }
       }
     },
-    "They're all in your Yoin: Now Playing's notes, the album scrapbook, Memories and Rediscover.": {
+    "They're all in your Yoin: Now Playing's notes, the album scrapbook, Memories and Echoes.": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "它们都在你的 Yoin 里：Now Playing 的笔记页、专辑剪贴簿、Memories 和 Rediscover。"
+            "value": "它们都在你的 Yoin 里：Now Playing 的笔记页、专辑剪贴簿、Memories 和回响。"
           }
         }
       }
@@ -17082,6 +17082,270 @@
           "stringUnit": {
             "state": "translated",
             "value": "没有符合的专辑。"
+          }
+        }
+      }
+    },
+    "Echoes": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回响"
+          }
+        }
+      }
+    },
+    "%lld years ago": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld year ago"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld years ago"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 年前"
+          }
+        }
+      }
+    },
+    "Turns %lld": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Turns %lld"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Turns %lld"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 周年"
+          }
+        }
+      }
+    },
+    "echoes.kind.review": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Review"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "乐评"
+          }
+        }
+      }
+    },
+    "echoes.kind.rating": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rated"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打分"
+          }
+        }
+      }
+    },
+    "Released today": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "今天发行"
+          }
+        }
+      }
+    },
+    "Played that day": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这天听了什么"
+          }
+        }
+      }
+    },
+    "%lld plays that day": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld play that day"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld plays that day"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "那天听了 %lld 次"
+          }
+        }
+      }
+    },
+    "%lld years ago today · you wrote": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld year ago today · you wrote"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld years ago today · you wrote"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 年前的今天 · 你写下"
+          }
+        }
+      }
+    },
+    "echoes.footer %@ %lld": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ · %2$lld 年"
+          }
+        }
+      }
+    },
+    "Open album": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开专辑"
+          }
+        }
+      }
+    },
+    "echoes.titleDate": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "MMMM d"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "M 月 d 日"
+          }
+        }
+      }
+    },
+    "Also today": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "也是今天"
+          }
+        }
+      }
+    },
+    "Page %lld of %lld": {
+      "comment": "回响 / Echoes (Android PR #396, strings_echoes.xml; PROPOSED copy, awaits the owner's / Argon's wording)",
+      "extractionState": "manual",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %1$lld 页，共 %2$lld 页"
           }
         }
       }

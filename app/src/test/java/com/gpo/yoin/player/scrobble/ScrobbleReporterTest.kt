@@ -1,5 +1,7 @@
 package com.gpo.yoin.player.scrobble
 
+import com.gpo.yoin.shared.scrobble.PlaybackReportState
+import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.StandardTestDispatcher

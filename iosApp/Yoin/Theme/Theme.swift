@@ -57,6 +57,11 @@ enum Yoin {
     @MainActor static var standardDefaultSpatial: Animation {
         shared(Tokens.motion.standardDefaultSpatial).speed(LaunchConfig.animationSpeed)
     }
+    /// The Standard scheme's slow spatial spring (Android slowSpatialSpec(Standard): damping 0.9 at stiffness 300):
+    /// Home's greeting sliding away.
+    @MainActor static var standardSlowSpatial: Animation {
+        shared(Tokens.motion.standardSlowSpatial).speed(LaunchConfig.animationSpeed)
+    }
 
     /// Android's MD3 Expressive spring (damping ratio + stiffness, mass 1)
     /// from the shared YoinTokens.Motion, as a SwiftUI spring.

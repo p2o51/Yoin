@@ -10,6 +10,9 @@ import com.gpo.yoin.shared.wear.WearCommand
 import com.gpo.yoin.shared.wear.WearCommandResult
 import com.gpo.yoin.shared.wear.WearError
 import com.gpo.yoin.shared.wear.WearJson
+import com.gpo.yoin.shared.wear.WearLoginError
+import com.gpo.yoin.shared.wear.WearLoginGrant
+import com.gpo.yoin.shared.wear.WearLoginRequest
 import com.gpo.yoin.shared.wear.WearPaths
 import com.gpo.yoin.widget.yoinContainer
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -19,14 +22,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 
 /**
- * Where the watch reaches the phone (docs/wear.md): command requests on [WearPaths.COMMAND] and the rating /
- * heart inbox under [WearPaths.INBOX_PREFIX]. Google Play services binds it, starting Yoin's process when it
+ * Where the watch reaches the phone (docs/wear.md): command requests on [WearPaths.COMMAND], sign-in requests on
+ * [WearPaths.LOGIN] (P2) and the rating / heart / note / play inbox under [WearPaths.INBOX_PREFIX]. Google Play services binds it, starting Yoin's process when it
  * isn't running. The work runs on an app-wide scope, not the service's: Play services may unbind before a
  * command (a start that waits for the song) is done.
  */
 class WearListenerService : WearableListenerService() {
 
     override fun onRequest(nodeId: String, path: String, request: ByteArray): Task<ByteArray>? {
+        if (path == WearPaths.LOGIN) return login(request)
         if (path != WearPaths.COMMAND) return null
         val answer = TaskCompletionSource<ByteArray>()
         val container = applicationContext.yoinContainer
@@ -39,6 +43,27 @@ class WearListenerService : WearableListenerService() {
                 onFailure = { WearCommandResult(ok = false, error = WearError.UNSUPPORTED) },
             )
             answer.setResult(WearJson.encodeToString(WearCommandResult.serializer(), result).encodeToByteArray())
+        }.invokeOnCompletion { failure ->
+            if (failure != null) answer.trySetException(failure as? Exception ?: RuntimeException(failure))
+        }
+        return answer.task
+    }
+
+    /**
+     * P2: a sign-in for the watch to stream a Subsonic account itself ([WearLoginGrants]). Only Yoin with the same
+     * signing key can send or read this path; the answer is never logged.
+     */
+    private fun login(request: ByteArray): Task<ByteArray> {
+        val answer = TaskCompletionSource<ByteArray>()
+        val container = applicationContext.yoinContainer
+        scope.launch {
+            val grant = runCatching {
+                WearJson.decodeFromString(WearLoginRequest.serializer(), request.decodeToString())
+            }.fold(
+                onSuccess = { WearLoginGrants.answer(container, it, System.currentTimeMillis()) },
+                onFailure = { WearLoginGrant(ok = false, error = WearLoginError.UNSUPPORTED) },
+            )
+            answer.setResult(WearJson.encodeToString(WearLoginGrant.serializer(), grant).encodeToByteArray())
         }.invokeOnCompletion { failure ->
             if (failure != null) answer.trySetException(failure as? Exception ?: RuntimeException(failure))
         }

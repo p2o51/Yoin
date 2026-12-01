@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widget picker's static previews (Android 12–14 previewLayout, older previewImage): stand-in colours only,
+         no real covers. Android 12+ takes the wallpaper's own tones (values-v31). -->
+    <color name="widget_preview_on_surface">#FF181C20</color>
+    <color name="widget_preview_primary">#FF2E6385</color>
+    <color name="widget_preview_cover">#FFC9D3DC</color>
+    <color name="widget_preview_memory_cover">#FFD9A79B</color>
+    <color name="widget_preview_memory_emblem">#FFEBC3B9</color>
+    <color name="widget_preview_memory_ink">#FF5A2E26</color>
+    <color name="widget_preview_backing">#FFD3DEFA</color>
+    <color name="widget_preview_pill">#FFD6FBD3</color>
+</resources>

@@ -8,10 +8,13 @@ import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.Wearable
 import com.gpo.yoin.AppContainer
+import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.shared.wear.WearChange
+import com.gpo.yoin.shared.wear.WearEntity
 import com.gpo.yoin.shared.wear.WearJson
 import com.gpo.yoin.shared.wear.WearPaths
 import com.gpo.yoin.shared.wear.WearWrite
@@ -24,10 +27,12 @@ import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 /**
- * Ratings and hearts written on the watch ([WearWrite] items under [WearPaths.INBOX_PREFIX]). Each goes
- * through the same repository calls Now Playing uses — local-first rating, cloud sync, the provider push,
- * the heart's overlay — so a watch rating is filed exactly like one made on the phone, Spotify songs started
- * from Yoin included. Applied once, then the item is deleted: the delete reaches the watch as the receipt.
+ * Ratings, hearts and notes written on the watch, and the plays it streamed itself (P2) ([WearWrite] items under
+ * [WearPaths.INBOX_PREFIX]). Each goes through the same repository calls Now Playing uses — local-first rating,
+ * cloud sync, the provider push, the heart's overlay — so a watch rating is filed exactly like one made on the
+ * phone, Spotify songs started from Yoin included. A watch play lands in the play history dated when it was heard
+ * and, when it counted, in the phone's scrobble queue: the phone is the only one telling the server, so a play
+ * counts once. Applied once, then the item is deleted: the delete reaches the watch as the receipt.
  */
 internal object WearInbox {
     private val applying = Mutex()
@@ -111,6 +116,33 @@ internal object WearInbox {
                 )
                 repository.addNote(track, result.text, result.positionMs)
             }
+            is Decision.Played -> {
+                val played = result.change
+                val track = Track(
+                    id = result.trackId,
+                    title = played.title,
+                    artist = played.artist,
+                    artistId = null,
+                    album = played.album,
+                    albumId = played.albumId?.takeIf { it.isNotBlank() }?.let { MediaId(result.trackId.provider, it) },
+                    coverArt = CoverRef.fromStorageKey(played.coverArtId),
+                    durationSec = (played.durationMs / 1_000L).toInt().takeIf { it > 0 },
+                    trackNumber = null,
+                    year = null,
+                    genre = null,
+                    userRating = null,
+                )
+                repository.recordPlay(
+                    track = track,
+                    durationMs = played.durationMs,
+                    completedPercent = 0f,
+                    activityContext = activityContextOf(played),
+                    playedAtMs = played.startedAtMs,
+                )
+                if (played.counted && Capability.PLAY_REPORTING in repository.currentCapabilities()) {
+                    container.playbackManager.reportPlayedElsewhere(write.profileId, track.id.rawId, played.startedAtMs)
+                }
+            }
             is Decision.Favorite -> withContext(Dispatchers.Main.immediate) {
                 val playing = container.playbackManager.playbackState.value.let(WearSnapshots::shownTrack)
                     ?.takeIf { it.id == result.trackId }
@@ -138,6 +170,26 @@ internal object WearInbox {
             val title: String,
             val artist: String,
         ) : Decision
+
+        /** A play the watch streamed itself, for the history and (when counted) the scrobble queue. */
+        data class Played(val trackId: MediaId, val change: WearChange.Played) : Decision
+    }
+
+    private fun activityContextOf(played: WearChange.Played): ActivityContext {
+        val context = played.context ?: return ActivityContext.None
+        return when (context.entity) {
+            WearEntity.ALBUM -> ActivityContext.Album(
+                albumId = context.id,
+                albumName = context.title.ifBlank { played.album },
+                artistName = context.subtitle ?: played.artist.takeIf { it.isNotBlank() },
+                coverArtId = played.coverArtId,
+            )
+            WearEntity.PLAYLIST -> ActivityContext.Playlist(
+                playlistId = context.id,
+                playlistName = context.title,
+                owner = context.subtitle,
+            )
+        }
     }
 
     /**
@@ -176,6 +228,12 @@ internal object WearInbox {
             is WearChange.Note -> change.text.trim().takeIf { it.isNotEmpty() }
                 ?.let { Decision.Note(trackId, it, change.positionMs, change.title, change.artist) }
                 ?: Decision.Skip("empty note")
+            // Only the watch's own Subsonic plays come this way; a play older than the history keeps nothing.
+            is WearChange.Played -> if (trackId.provider == MediaId.PROVIDER_SUBSONIC && change.startedAtMs > 0L) {
+                Decision.Played(trackId, change)
+            } else {
+                Decision.Skip("play")
+            }
         }
     }
 

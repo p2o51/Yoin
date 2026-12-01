@@ -757,14 +757,23 @@ abstract final class DetailLayoutTokens {
   /// Playlist sleeves keep this far off the edge of their room.
   static const double sleeveEdgeClearance = 8;
 
-  /// Artist: Medium / Wide hero (portrait 180 / 220, ring reach 0.62 / 0.78, set 24 / 64 in, 56 apart).
+  /// Artist: Medium / Wide hero (portrait 180 / 220, ring reach 0.62 / 0.78, at least 56 apart; the insets follow
+  /// the ring, ArtistWideHeroGeometry).
   static const double artistMediumPortrait = 180;
   static const double artistWidePortrait = 220;
   static const double artistMediumRingReach = 0.62;
   static const double artistWideRingReach = 0.78;
-  static const double artistMediumHeroInset = 24;
-  static const double artistWideHeroInset = 64;
   static const double artistWideHeroGap = 56;
+
+  /// Air between the Medium / Wide hero's ring and the name column, and between the ring and the top of the page
+  /// (owner 2026-11-30: at Wide the ring, 61.6 past a 220 portrait, ran into the name 56 away). See
+  /// ArtistWideHeroGeometry.
+  static const double artistRingClearance = 24;
+
+  /// The artist sections' side padding below Medium's hero (Wide's is [artistDesktopInset]) and the section
+  /// header's own inset: where 最常播放 / 作品列表 start, which the hero's ring lines up with.
+  static const double artistSectionsInset = 16;
+  static const double artistSectionTitleInset = 8;
   static const double artistIdentityGap = 6;
   static const double artistFollowLabelGap = 4;
 

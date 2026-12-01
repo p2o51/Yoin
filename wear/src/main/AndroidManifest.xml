@@ -5,14 +5,33 @@
     <!-- Crown / bezel steps and the rating's ticks. -->
     <uses-permission android:name="android.permission.VIBRATE" />
 
+    <!-- P2: streaming a Subsonic / Navidrome account on the watch (docs/wear.md). CHANGE_NETWORK_STATE asks for
+         Wi‑Fi / LTE while it plays instead of the phone's Bluetooth proxy. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- The system's media output switcher (Wear OS 5+), opened when no headphones are connected. -->
+    <queries>
+        <intent>
+            <action android:name="com.android.settings.panel.action.MEDIA_OUTPUT" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/wear_app_name"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@android:style/Theme.DeviceDefault">
 
-        <!-- P1 is a companion: Yoin on the phone plays, the watch shows and drives it (docs/wear.md). -->
+        <!-- Not standalone: P1 drives Yoin on the phone, and P2's watch streaming signs in through the phone
+             (the password never reaches the watch), docs/wear.md. -->
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="false" />
@@ -39,6 +58,16 @@
                     android:host="*"
                     android:pathPrefix="/yoin/"
                     android:scheme="wear" />
+            </intent-filter>
+        </service>
+
+        <!-- P2: the watch's own player (Media3), streaming a Subsonic account with a token the phone granted. -->
+        <service
+            android:name=".stream.WatchPlayerService"
+            android:exported="true"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService" />
             </intent-filter>
         </service>
 

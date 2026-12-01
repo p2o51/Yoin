@@ -85,3 +85,9 @@
 # LiteRtException) by name, and the AARs ship only TF Lite's @UsedByReflection rule.
 -keep class com.google.ai.edge.litert.** { *; }
 -dontwarn com.google.ai.edge.litert.**
+
+# Home-screen widget buttons: Glance builds each ActionCallback reflectively (RunCallbackAction) from its
+# zero-argument constructor; R8 full mode would otherwise drop it and the tap fails with NoSuchMethodException.
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+}

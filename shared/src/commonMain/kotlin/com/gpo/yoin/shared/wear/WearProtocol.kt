@@ -13,8 +13,12 @@ import kotlinx.serialization.json.Json
  *   under [KEY_JSON] and its covers as assets ([KEY_COVER], [coverKey]).
  * - The watch **asks** with a message request on [COMMAND] ([WearCommand] in, [WearCommandResult] back):
  *   transport and volume, which only make sense now — a missed one fails at once instead of firing later.
- * - The watch **writes** ratings, hearts and notes as data items under [INBOX_PREFIX] ([WearWrite]): they must not
- *   get lost while the phone is away. The phone applies each once and deletes it (the delete is the receipt).
+ * - The watch **writes** ratings, hearts, notes and the plays it streamed itself as data items under
+ *   [INBOX_PREFIX] ([WearWrite]): they must not get lost while the phone is away. The phone applies each once
+ *   and deletes it (the delete is the receipt).
+ * - P2: the watch **asks for a sign-in** to a Subsonic account with a message request on [LOGIN]
+ *   ([WearLoginRequest] in, [WearLoginGrant] back): a token + salt pair made for the watch, never the password.
+ *   A message, not a data item, so the grant is never stored outside the watch app's own encrypted store.
  */
 object WearPaths {
     const val NOW_PLAYING = "/yoin/now-playing"
@@ -22,6 +26,7 @@ object WearPaths {
     const val MEMORIES = "/yoin/memories"
     const val PROFILES = "/yoin/profiles"
     const val COMMAND = "/yoin/command"
+    const val LOGIN = "/yoin/login"
     const val INBOX_PREFIX = "/yoin/inbox/"
 
     /** CapabilityClient names, declared in each app's res/values/wear.xml. */
@@ -85,6 +90,8 @@ data class WearNowPlaying(
     val connecting: Boolean = false,
     /** Changes whenever the cover asset does, so the watch decodes it only then. */
     val coverKey: String? = null,
+    /** `provider:rawId` of the track's album: P2 moves the song to the watch by loading that album there. */
+    val albumId: String? = null,
     /** The song's notes, newest first (at most [WearNote.MAX_SENT]); [noteCount] counts them all. */
     val notes: List<WearNote> = emptyList(),
     val noteCount: Int = 0,
@@ -141,6 +148,16 @@ data class WearProfile(
     val active: Boolean = false,
     /** False when the phone can't switch to it as it stands (e.g. Spotify without a Client ID). */
     val available: Boolean = true,
+    /**
+     * P2: the watch can stream this account itself (Subsonic / Navidrome with credentials on the phone). Apple
+     * Music and Spotify stay "play on the phone" only.
+     */
+    val watchPlayable: Boolean = false,
+    /**
+     * P2: which sign-in the watch's grant must match ([WearLoginRules.stamp] of the server and username). A
+     * changed stamp or a profile gone from the list makes the watch forget its grant (revocation).
+     */
+    val loginStamp: String? = null,
 )
 
 /** Album memories as the Memory widget lists them, most recently heard first. */
@@ -183,11 +200,29 @@ sealed interface WearCommand {
     @SerialName("volume")
     data class AdjustVolume(val steps: Int) : WearCommand
 
-    /** Start an album or playlist from its first song (Continue playing, a memory's Play). */
+    /**
+     * Start an album or playlist from its first song (Continue playing, a memory's Play) — or, moving what the
+     * watch plays to the phone (P2), from [startTrackId] at [positionMs].
+     */
     @Serializable
     @SerialName("start")
-    data class Start(val entity: WearEntity, val id: String, val title: String = "", val subtitle: String? = null) :
-        WearCommand
+    data class Start(
+        val entity: WearEntity,
+        val id: String,
+        val title: String = "",
+        val subtitle: String? = null,
+        val startTrackId: String? = null,
+        val positionMs: Long = 0L,
+    ) : WearCommand
+
+    /**
+     * P2: the phone's rating, heart and notes for a song the watch streams itself (the watch's Now Playing comes
+     * from its own player then, not from the phone's item). Answered in [WearCommandResult.track]. [starred] is
+     * what the server told the watch, the heart's baseline until the phone knows better.
+     */
+    @Serializable
+    @SerialName("describe")
+    data class DescribeTrack(val trackId: String, val starred: Boolean = false) : WearCommand
 
     /**
      * Switch Yoin on the phone to another account — the phone's own account-card path, which stops what plays
@@ -210,6 +245,20 @@ data class WearCommandResult(
     /** The phone's media volume after the command (every command answers with it). */
     val volume: Int? = null,
     val maxVolume: Int? = null,
+    /** [WearCommand.DescribeTrack]'s answer. */
+    val track: WearTrackInfo? = null,
+)
+
+/** What the phone has on a song the watch plays itself: the phone stays the record of ratings and notes. */
+@Serializable
+data class WearTrackInfo(
+    val trackId: String,
+    /** 0.0–10.0; null = not rated. */
+    val rating: Float? = null,
+    val favorite: Boolean = false,
+    val canFavorite: Boolean = false,
+    val notes: List<WearNote> = emptyList(),
+    val noteCount: Int = 0,
 )
 
 @Serializable
@@ -262,4 +311,66 @@ sealed interface WearChange {
     @SerialName("note")
     data class Note(val text: String, val positionMs: Long? = null, val title: String = "", val artist: String = "") :
         WearChange
+
+    /**
+     * P2: a song the watch streamed itself, one per play ([WearPlayLog]): the phone files it in its play history
+     * dated [startedAtMs] and, when [counted], queues the scrobble — the phone is the only one that tells the
+     * server, so a play counts once. [albumId] / [coverArtId] are raw Subsonic ids (history rows keep raw ids).
+     */
+    @Serializable
+    @SerialName("played")
+    data class Played(
+        val startedAtMs: Long,
+        val durationMs: Long = 0L,
+        val counted: Boolean = false,
+        val title: String = "",
+        val artist: String = "",
+        val album: String = "",
+        val albumId: String? = null,
+        val coverArtId: String? = null,
+        /** The album or playlist it was started from, for the phone's Activities / recents (the watch's Library). */
+        val context: WearContinue? = null,
+    ) : WearChange
+}
+
+/** P2: the watch asks the phone to sign it in to [profileId] (a Subsonic account) on [WearPaths.LOGIN]. */
+@Serializable
+data class WearLoginRequest(val profileId: String)
+
+@Serializable
+data class WearLoginGrant(val ok: Boolean, val login: WearSubsonicLogin? = null, val error: WearLoginError? = null)
+
+@Serializable
+enum class WearLoginError {
+    /** The account isn't one the watch can stream (Spotify, Apple Music). */
+    NOT_SUBSONIC,
+
+    /** No such account on the phone (removed meanwhile). */
+    NO_SUCH_PROFILE,
+
+    /** The account's password isn't readable on the phone (restored from a backup): sign in again there. */
+    NO_CREDENTIALS,
+
+    /** This phone build doesn't understand the request. */
+    UNSUPPORTED,
+}
+
+/**
+ * A Subsonic sign-in made for the watch: `t = md5(password + salt)` with a salt fresh for this grant
+ * ([WearLoginRules.grant]). The password never leaves the phone. [toString] leaves the token and salt out so a
+ * log line can't leak them; the watch stores the whole thing encrypted (Android Keystore).
+ */
+@Serializable
+data class WearSubsonicLogin(
+    val profileId: String,
+    val serverUrl: String,
+    val username: String,
+    val token: String,
+    val salt: String,
+    /** [WearLoginRules.stamp] when granted: the watch keeps the grant while the phone's profile shows the same. */
+    val stamp: String,
+    val grantedAtMs: Long = 0L,
+) {
+    override fun toString(): String =
+        "WearSubsonicLogin(profileId=$profileId, serverUrl=$serverUrl, username=$username, stamp=$stamp)"
 }

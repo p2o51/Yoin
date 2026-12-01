@@ -5,6 +5,7 @@ import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.PlayReport
 import com.gpo.yoin.data.source.PlayReportRejectedException
+import com.gpo.yoin.shared.scrobble.PlaybackReportState
 
 /** [ScrobbleTarget] over any [MusicSource] that declares [Capability.PLAY_REPORTING]. */
 class SourceScrobbleTarget private constructor(

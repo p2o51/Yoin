@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.home
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.layout.Box
@@ -13,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -22,18 +24,24 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.highlight.HomeGreetingSlot
@@ -41,6 +49,7 @@ import com.gpo.yoin.ui.component.YoinArmTransform
 import com.gpo.yoin.ui.component.YoinMark
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
+import com.gpo.yoin.ui.experience.smoothstep
 import com.gpo.yoin.ui.home.edit.HomeEditHeaderTitle
 import com.gpo.yoin.ui.home.edit.homeEditHeaderIcon
 import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
@@ -74,10 +83,14 @@ internal fun homeDayPartAt(hour: Int): HomeDayPart = when (hour) {
     else -> HomeDayPart.Evening
 }
 
-/** The day part now, moving on by itself at the top of each hour. */
+/**
+ * The day part now, moving on by itself at the top of each hour — and read again as the app comes back to
+ * the foreground: the wait below runs on uptime, which stands still while the device sleeps.
+ */
 @Composable
 private fun rememberHomeDayPart(): HomeDayPart {
     var part by remember { mutableStateOf(homeDayPartAt(LocalTime.now().hour)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { part = homeDayPartAt(LocalTime.now().hour) }
     LaunchedEffect(Unit) {
         while (true) {
             val now = LocalTime.now()
@@ -189,7 +202,12 @@ internal fun HomeDayPart.toGreetingSlot(): HomeGreetingSlot = when (this) {
 
 /** The header's greeting and the cold-start intro both halves of the row play. */
 @Stable
-internal class HomeGreeting internal constructor(internal val intro: HomeIntro, val text: String)
+internal class HomeGreeting internal constructor(
+    internal val intro: HomeIntro,
+    val text: String,
+    // The time of day it greets: the greeting comes back when this moves on (HomeGreetingAwayLatch).
+    val dayPart: HomeDayPart = HomeDayPart.Morning,
+)
 
 /**
  * The greeting for now: an on-device one cached for this time of day and
@@ -226,7 +244,7 @@ internal fun rememberHomeGreeting(): HomeGreeting {
     } else {
         staticGreeting
     }
-    return remember(intro, text) { HomeGreeting(intro, text) }
+    return remember(intro, text, dayPart) { HomeGreeting(intro, text, dayPart) }
 }
 
 /**
@@ -286,8 +304,13 @@ internal fun HomeGreetingTitle(
  * The row's right side: the greeting, right-aligned against the account
  * button, on two lines at most (then an ellipsis). It fades out with the
  * header icons in edit mode ("Edit Home" overhangs into its place) and gives
- * way to whatever stands in the same span ([away], 0–1: the Memories bubble
- * unrolling, Spotify's pill).
+ * way to whatever stands in the same span ([away], 0–1: Spotify's pill; the
+ * Memories bubble in the tips' demo).
+ *
+ * With a [slide] (Home's header, the Memories bubble on), it is said once: when
+ * the bubble's mark comes out it slides off to the right through its own right
+ * edge (clipped there, never under the account button) and fades, and stays
+ * away ([HomeGreetingAwayLatch]). Reduced motion: no slide, it just fades.
  */
 @Composable
 internal fun HomeGreetingLine(
@@ -295,8 +318,11 @@ internal fun HomeGreetingLine(
     editProgress: () -> Float,
     modifier: Modifier = Modifier,
     away: () -> Float = { 0f },
+    slide: HomeGreetingSlide? = null,
 ) {
     val intro = greeting.intro
+    // Slid away, it is gone for TalkBack too.
+    val slidAway by remember(slide) { derivedStateOf { slide != null && slide.progress.value >= 1f } }
     Text(
         text = greeting.text,
         // Balanced lines when it wraps: two even halves, not a long line over a word.
@@ -307,12 +333,82 @@ internal fun HomeGreetingLine(
         overflow = TextOverflow.Ellipsis,
         modifier = modifier
             .homeEditHeaderIcon(editProgress)
+            .then(if (slide != null) Modifier.clipRightEdge() else Modifier)
+            .then(if (slidAway) Modifier.clearAndSetSemantics {} else Modifier)
             .graphicsLayer {
                 val p = intro.greeting.value
-                alpha = p * (1f - away().coerceIn(0f, 1f))
+                val gone = slide?.gone() ?: 0f
+                alpha = p * (1f - away().coerceIn(0f, 1f)) * (1f - gone)
                 translationY = (1f - p) * 12.dp.toPx()
+                if (slide != null) translationX = slide.offsetPx(this, size.width)
             },
     )
+}
+
+/**
+ * Home's greeting sliding away for good (owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）
+ * 就可以往右移动隐藏」), 0 = in place, 1 = gone. It goes as the Memories bubble's mark comes out, right
+ * through its own right edge (its full width; clipped there) and fading on the way. [titleStepPx] is how far
+ * that mark has pushed the title right just now: the greeting keeps at least that far right, less the title's
+ * breathing room ([HomeHeaderTitleBreathing]), so the title never catches it up, whatever the width — the
+ * mark's expressive spring pushes faster than the greeting's own slide starts.
+ */
+@Stable
+internal class HomeGreetingSlide(
+    internal val progress: Animatable<Float, AnimationVector1D>,
+    private val titleStepPx: Density.() -> Float,
+) {
+    /** Reduced motion: no slide, a fade. */
+    internal var reduced by mutableStateOf(false)
+
+    /** How far it has faded (0–1): from [HomeGreetingSlideFadeFrom] of the slide, gone by [HomeGreetingSlideFadeBy]. */
+    internal fun gone(): Float {
+        val s = progress.value.coerceIn(0f, 1f)
+        return if (reduced) s else smoothstep(HomeGreetingSlideFadeFrom, HomeGreetingSlideFadeBy, s)
+    }
+
+    /**
+     * Its shift right, px, for a greeting [widthPx] wide: the slide (its full width, out through the
+     * right edge), and never less than the title's push past the breathing room.
+     */
+    internal fun offsetPx(density: Density, widthPx: Float): Float {
+        if (reduced) return 0f
+        return with(density) {
+            maxOf(
+                progress.value * (widthPx + HomeGreetingClipOverhang.toPx()),
+                titleStepPx() - HomeHeaderTitleBreathing.toPx(),
+            )
+        }
+    }
+}
+
+/**
+ * Whether Home's greeting has slid away, process-wide: [awayFor] the day part it went in. It shows again
+ * only when the day part moves on (a new greeting) or the app is opened afresh — a new process, which
+ * starts this at null (owner 2026-12-01: 「换时段或者重新打开 App 时」). A trip to Library or Now Playing,
+ * a rotation, or the app in the background for however long keep it away, unless the day part changed
+ * meanwhile ([rememberHomeDayPart] reads the clock again as the app comes back).
+ */
+internal object HomeGreetingAwayLatch {
+    var awayFor by mutableStateOf<HomeDayPart?>(null)
+}
+
+/** Sliding out through its right edge, it starts to fade this far in and is gone by [HomeGreetingSlideFadeBy]. */
+private const val HomeGreetingSlideFadeFrom = 0.4f
+private const val HomeGreetingSlideFadeBy = 1f
+
+/**
+ * The edge it slides out through sits this far past its box: the rounded cut's last glyph overhangs its
+ * advance a little, and at rest nothing may be clipped. Inside the 8dp gap before the account button.
+ */
+private val HomeGreetingClipOverhang = 4.dp
+
+/** Clips what is drawn at the right edge only: the slide goes out through it; the intro's rise isn't cut. */
+private fun Modifier.clipRightEdge(): Modifier = drawWithContent {
+    val right = size.width + HomeGreetingClipOverhang.toPx()
+    clipRect(left = -size.width, top = -size.height, right = right, bottom = size.height * 2f) {
+        this@drawWithContent.drawContent()
+    }
 }
 
 /** The greeting wraps to this many lines at most beside "Home". */

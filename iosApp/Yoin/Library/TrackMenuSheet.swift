@@ -441,7 +441,7 @@ struct TrackMenuSheet: View {
         } else if let album = goAlbum, album.id.provider != "mock" {
             // Anywhere else: the album opens at page 2 on the song's piece (Android TrackMenu).
             go.append(Row(label: String(localized: "View in Scrapbook"), icon: "note") { [model, track] in
-                ScrapbookFocusRequest.shared.request(songId: track.track.id, openSheet: false)
+                ScrapbookFocusRequest.shared.request(songId: track.track.id, album: album.id, openSheet: false)
                 Self.leaveOverlays(model)
                 model.open(album)
             })
