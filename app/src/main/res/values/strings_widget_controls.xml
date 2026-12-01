@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Widgets redesign (2026-11-23 proposal; owner's own decisions 2026-11-29): Continue playing and Memories.
+         Draft copy: Rebecca finalizes. "Memories" stays English in Chinese (docs/i18n/zh-glossary.md). -->
+    <string name="widget_continue_from">Continue playing from “%1$s”</string>
+    <string name="widget_continue_recent">Recently played</string>
+    <string name="widget_cd_play">Play</string>
+    <string name="widget_cd_pause">Pause</string>
+    <string name="widget_cd_next">Next</string>
+    <string name="widget_cd_shuffle_memory">Shuffle</string>
+    <string name="widget_heard_today">Heard today</string>
+    <plurals name="widget_heard_days">
+        <item quantity="one">Heard %d day ago</item>
+        <item quantity="other">Heard %d days ago</item>
+    </plurals>
+    <plurals name="widget_heard_months">
+        <item quantity="one">Heard %d month ago</item>
+        <item quantity="other">Heard %d months ago</item>
+    </plurals>
+    <plurals name="widget_heard_years">
+        <item quantity="one">Heard %d year ago</item>
+        <item quantity="other">Heard %d years ago</item>
+    </plurals>
+    <!-- Picker preview stand-ins (Android 12–14 static preview; Android 15+ before anything was played). -->
+    <string name="widget_preview_song">Song</string>
+    <string name="widget_preview_title">Album</string>
+    <string name="widget_preview_from">Continue playing from “Album”</string>
+    <string name="widget_preview_artist">Artist</string>
+    <string name="widget_preview_score" translatable="false">8.6</string>
+    <string name="widget_preview_memory_title">A memory, in your words</string>
+</resources>

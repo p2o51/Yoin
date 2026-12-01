@@ -191,7 +191,7 @@ final class NoteMentions {
         let songId = MediaId(provider: provider, rawId: id)
         if provider == "mock" {
             guard let album = MockLibrary.allAlbums.first(where: { $0.tracks.contains { $0.id == songId } }) else { return }
-            ScrapbookFocusRequest.shared.request(songId: songId, openSheet: false)
+            ScrapbookFocusRequest.shared.request(songId: songId, album: album.id, openSheet: false)
             return model.open(album)
         }
         let store = model.store
@@ -202,7 +202,8 @@ final class NoteMentions {
             albumId = await store.loadSongLinks(for: track).albumId
         }
         guard let albumId else { return }
-        ScrapbookFocusRequest.shared.request(songId: songId, openSheet: false)
+        ScrapbookFocusRequest.shared.request(songId: songId, album: MediaId(provider: provider, rawId: albumId),
+                                             openSheet: false)
         model.open(album(provider: provider, id: albumId, title: play?.album ?? title, artist: play?.artist ?? artist))
     }
 

@@ -132,6 +132,26 @@ fun GrooveEmblem(
     )
 }
 
+/**
+ * The resting emblem (no tilt, no award) drawn straight into [scope], outside composition — for the home-screen
+ * widgets, which can only show a bitmap. Same geometry, colours and type as [GrooveEmblem] at [sizeDp]; the
+ * scope's size sets the pixel scale.
+ */
+internal fun drawGrooveEmblemAtRest(
+    scope: DrawScope,
+    model: GrooveModel,
+    sizeDp: Float,
+    surface: GrooveSurface,
+    neutrals: GrooveNeutrals,
+    textMeasurer: TextMeasurer,
+    unratedWord: String,
+) {
+    val geometry = grooveGeometry(model.trackRated, sizeDp.toDouble(), model.kind, surface)
+    val colors = grooveColors(model.palette, model.kind, neutrals.dark, surface, neutrals)
+    GrooveArt(scope.size, scope.density, geometry, colors, model, textMeasurer, unratedWord)
+        .draw(scope, Offset.Zero, award = null)
+}
+
 @Composable
 private fun grooveContentDescription(model: GrooveModel): String = when {
     model.kind == GrooveKind.Unrated || model.score == null -> stringResource(R.string.mem_cd_emblem_unrated)
