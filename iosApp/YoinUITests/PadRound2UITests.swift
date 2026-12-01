@@ -171,7 +171,7 @@ final class PadRound2UITests: XCTestCase {
         XCTAssertTrue(title.exists)
         // The next row's title starts one unit (40 + 150) and the feed's spacing below: not the 2–3 units that left
         // a hole beside the intro.
-        let titles = ["Recently Played", "Your Playlists", "Rediscover", "Made for You", "All Memories", "Jump Back In",
+        let titles = ["Recently Played", "Your Playlists", "Echoes", "Made for You", "All Memories", "Jump Back In",
                       "Activities", "Recently Added", "Other Accounts"]
         let below = titles.map { app.staticTexts[$0].firstMatch }
             .filter { $0.exists && $0.frame.minY > title.frame.maxY + 10 }
