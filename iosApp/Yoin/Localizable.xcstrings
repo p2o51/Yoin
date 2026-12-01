@@ -9566,6 +9566,17 @@
         }
       }
     },
+    "Couldn't read details from this link": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能读取此链接的歌曲信息"
+          }
+        }
+      }
+    },
     "Auto": {
       "localizations": {
         "zh-Hans": {
@@ -16577,6 +16588,17 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 Yoin 中打开"
+          }
+        }
+      }
+    },
+    "Open in browser": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在浏览器中打开"
           }
         }
       }

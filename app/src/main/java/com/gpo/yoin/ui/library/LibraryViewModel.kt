@@ -397,6 +397,7 @@ class LibraryViewModel(
                     canSearchAppleMusicCatalog = canSearchCatalog(MediaId.PROVIDER_APPLE_MUSIC),
                     searchFocusRequestId = consumed.focusRequestId,
                     searchHideKeyboardRequestId = consumed.hideKeyboardRequestId,
+                    searchUnresolvedUrl = consumed.unresolvedUrl,
                     availableSearchFilters = searchFiltersFor(capabilities, pendingScope),
                     availableTabs = visibleTabs(capabilities, providerId),
                     canCreatePlaylists = Capability.PLAYLISTS_WRITE in capabilities,
@@ -439,6 +440,7 @@ class LibraryViewModel(
                         canSearchSpotifyCatalog = canSearchCatalog(MediaId.PROVIDER_SPOTIFY),
                         searchFocusRequestId = consumed.focusRequestId,
                         searchHideKeyboardRequestId = consumed.hideKeyboardRequestId,
+                        searchUnresolvedUrl = consumed.unresolvedUrl,
                         availableSearchFilters = searchFiltersFor(capabilities, consumed.scope),
                         availableTabs = visibleTabs(capabilities, repository.currentProviderId()),
                         canCreatePlaylists = Capability.PLAYLISTS_WRITE in capabilities,
@@ -1265,8 +1267,10 @@ class LibraryViewModel(
                 // The shortcut id is a one-shot UI trigger. Leaving it set
                 // would reopen Search when Library remounts after Home.
                 searchFocusRequestId = 0L,
+                searchHideKeyboardRequestId = 0L,
                 searchPinnedBest = null,
                 searchPinnedRelevantKeys = emptySet(),
+                searchUnresolvedUrl = null,
             ).withSearchFilters(repository.currentCapabilities())
         }
     }
@@ -1281,16 +1285,25 @@ class LibraryViewModel(
         query: String = "",
         targetProfileId: String? = null,
         matchMetadata: MusicLinkMetadata? = null,
+        unresolvedUrl: String? = null,
     ) {
+        val safeUnresolvedUrl = unresolvedUrl?.takeIf { query.isBlank() }
         val current = _uiState.value as? LibraryUiState.Content
         val waitingForTargetProfile = targetProfileId != null &&
             (loadedProfileId != targetProfileId || repository.currentProfileId() != targetProfileId)
         if (current == null || waitingForTargetProfile) {
             // Keep the requested scope while the active source resolves or finishes switching;
             // loadInitialData consumes it once the target profile is active.
-            pendingSearchShortcut = PendingSearchShortcut(targetProfileId, scope, query, matchMetadata)
+            pendingSearchShortcut = PendingSearchShortcut(
+                targetProfileId,
+                scope,
+                query,
+                matchMetadata,
+                safeUnresolvedUrl,
+            )
             return
         }
+        pendingSearchShortcut = null
         val effectiveScope = normaliseSearchScope(scope)
         activeSearchMatchHint = matchMetadata?.takeIf { query.isNotBlank() }?.let {
             OpenInSearchHint(query, it)
@@ -1313,10 +1326,11 @@ class LibraryViewModel(
             searchHideKeyboardRequestId = if (query.isNotBlank()) {
                 nextSearchHideKeyboardRequestId()
             } else {
-                current.searchHideKeyboardRequestId
+                0L
             },
             searchPinnedBest = null,
             searchPinnedRelevantKeys = emptySet(),
+            searchUnresolvedUrl = safeUnresolvedUrl,
         ).withSearchFilters(repository.currentCapabilities())
     }
 
@@ -1330,6 +1344,7 @@ class LibraryViewModel(
             searchResults = null,
             isSearching = current.searchQuery.isNotBlank(),
             searchError = null,
+            searchUnresolvedUrl = null,
         ).withSearchFilters(repository.currentCapabilities())
         searchRequestFlow.value = LibrarySearchRequest(current.searchQuery, effectiveScope)
     }
@@ -1364,6 +1379,7 @@ class LibraryViewModel(
                     searchLinkRewrite = null,
                     searchPinnedBest = null,
                     searchPinnedRelevantKeys = emptySet(),
+                    searchUnresolvedUrl = if (query.isNotBlank()) null else searchUnresolvedUrl,
                 )
             }
         }
@@ -1391,6 +1407,7 @@ class LibraryViewModel(
                     isSearching = query.isNotBlank(),
                     searchError = null,
                     searchLinkRewrite = if (searchQuery == query) searchLinkRewrite else null,
+                    searchUnresolvedUrl = if (query.isNotBlank()) null else searchUnresolvedUrl,
                 )
             }
         }
@@ -1408,6 +1425,7 @@ class LibraryViewModel(
             ?.searchScope
             ?.let(::normaliseSearchScope)
             ?: LibrarySearchScope.CurrentLibrary
+        pendingSearchShortcut = null
         activeSearchMatchHint = null
         searchRequestFlow.value = LibrarySearchRequest("", scope)
         searchMoreJob?.cancel()
@@ -1420,8 +1438,11 @@ class LibraryViewModel(
                 searchLinkRewrite = null,
                 searchFilter = LibrarySearchFilter.All,
                 searchPaging = emptyMap(),
+                searchFocusRequestId = 0L,
+                searchHideKeyboardRequestId = 0L,
                 searchPinnedBest = null,
                 searchPinnedRelevantKeys = emptySet(),
+                searchUnresolvedUrl = null,
             )
         }
     }
@@ -1544,7 +1565,34 @@ class LibraryViewModel(
                             .applyFavoriteOverrides(repository.favoriteOverrides.value)
                         if (!isDataLoadCurrent(generation, profileId)) return@collectLatest
                         val hint = activeSearchMatchHint?.takeIf { it.query == query }
-                        val ranking = OpenInMatcher.rankResults(hint?.metadata, rawResults)
+                        var ranking = OpenInMatcher.rankResults(hint?.metadata, rawResults)
+                        if (
+                            hint != null &&
+                            ranking.pinnedBest == null &&
+                            (request.scope == LibrarySearchScope.AppleMusicGlobal ||
+                                request.scope == LibrarySearchScope.SpotifyGlobal)
+                        ) {
+                            val titleFallback = OpenInMatcher.titleKeyword(hint.metadata)
+                                ?.takeIf { !it.equals(query, ignoreCase = true) }
+                            if (titleFallback != null) {
+                                val extraTracks = runCatching {
+                                    searchWithScope(titleFallback, request.scope)
+                                        .applyFavoriteOverrides(repository.favoriteOverrides.value)
+                                        .tracks
+                                }.getOrElse { e ->
+                                    if (e is CancellationException) throw e
+                                    emptyList()
+                                }
+                                if (!isDataLoadCurrent(generation, profileId)) return@collectLatest
+                                if (extraTracks.isNotEmpty()) {
+                                    val seen = rawResults.tracks.mapTo(HashSet()) { it.id }
+                                    val merged = rawResults.copy(
+                                        tracks = rawResults.tracks + extraTracks.filter { it.id !in seen },
+                                    )
+                                    ranking = OpenInMatcher.rankResults(hint.metadata, merged)
+                                }
+                            }
+                        }
                         val results = ranking.results
                         val attachments = memoryAttachments(results.albums, profileId)
                         updateContent {
@@ -2729,6 +2777,7 @@ class LibraryViewModel(
             } else {
                 0L
             },
+            unresolvedUrl = pending?.unresolvedUrl?.takeIf { query.isBlank() },
         )
     }
 
@@ -2916,6 +2965,7 @@ private class PendingSearchShortcut(
     val scope: LibrarySearchScope,
     val query: String,
     val metadata: MusicLinkMetadata?,
+    val unresolvedUrl: String?,
 )
 
 private class ConsumedSearchShortcut(
@@ -2923,6 +2973,7 @@ private class ConsumedSearchShortcut(
     val query: String,
     val focusRequestId: Long,
     val hideKeyboardRequestId: Long,
+    val unresolvedUrl: String?,
 )
 
 private class OpenInSearchHint(

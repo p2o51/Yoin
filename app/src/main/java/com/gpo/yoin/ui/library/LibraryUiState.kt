@@ -50,6 +50,8 @@ sealed interface LibraryUiState {
         val searchHideKeyboardRequestId: Long = 0L,
         val searchPinnedBest: SearchPageBest? = null,
         val searchPinnedRelevantKeys: Set<String> = emptySet(),
+        /** HTTP(S) URL of an unresolved shared/clipboard music link that opened Search empty. */
+        val searchUnresolvedUrl: String? = null,
         /**
          * The result type the search surface lists. Back to All whenever the
          * search is cleared or reopened, and normalised against

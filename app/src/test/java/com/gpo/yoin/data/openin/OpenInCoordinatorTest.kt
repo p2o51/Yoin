@@ -335,4 +335,26 @@ class OpenInCoordinatorTest {
         }
         assertEquals(1, metadataCalls)
     }
+
+    @Test
+    fun should_carryUnresolvedLink_when_foundLinkHasNoMetadataOrSlug() = runTest(UnconfinedTestDispatcher()) {
+        val amazon = YoinMusicLinkParser.parse("https://music.amazon.co.jp/albums/B0BQ8G6Q1Z")!!
+        val openIn = coordinator(FakeLookup(), listOf(profile("am", MediaId.PROVIDER_APPLE_MUSIC)))
+
+        openIn.offerShared(amazon.url)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    target = OpenInTarget.Found("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC),
+                    query = "",
+                    metadata = null,
+                    unresolvedLink = amazon,
+                ),
+                awaitItem(),
+            )
+        }
+    }
 }

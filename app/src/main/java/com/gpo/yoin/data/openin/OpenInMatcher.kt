@@ -62,6 +62,20 @@ object OpenInMatcher {
     }
 
     /**
+     * Title-only fallback query for Track links whose `"title artist"` catalog search hits only covers
+     * (e.g. a Latin artist name on a Japanese/localized Apple Music storefront where the original carries
+     * `"ザ・ウィークエンド"`).
+     */
+    fun titleKeyword(metadata: MusicLinkMetadata?): String? {
+        metadata ?: return null
+        val cleanTitle = metadata.title?.trim()?.takeIf(String::isNotBlank) ?: return null
+        return when (metadata.kind) {
+            YoinMusicLinkKind.Track -> TrackMatcher.titleQuery(sourceTrack(metadata)) ?: cleanTitle
+            else -> cleanTitle
+        }
+    }
+
+    /**
      * Ranks the matching section of [results] against [metadata] (ISRC / title / artist / duration / version
      * via [TrackMatcher]) so exact matches sit at the top of catalog results and pin as Top Result instead of
      * being folded under covers whose titles repeat the query string.
@@ -82,17 +96,34 @@ object OpenInMatcher {
         val source = sourceTrack(metadata)
         val sourceVersions = TrackMatcher.versionTags(metadata.title)
         val isrc = metadata.isrc?.trim()?.takeIf(String::isNotEmpty)
-        data class Scored(val track: Track, val index: Int, val isrcMatch: Boolean, val sameVersion: Boolean, val score: Double)
+        data class Scored(
+            val track: Track,
+            val index: Int,
+            val isrcMatch: Boolean,
+            val directMatch: Boolean,
+            val sameVersion: Boolean,
+            val score: Double,
+        )
         val scored = results.tracks.mapIndexed { index, track ->
             val trackIsrc = track.extras[Track.EXTRA_ISRC]
             val isrcMatch = isrc != null && trackIsrc != null && isrc.equals(trackIsrc, ignoreCase = true)
-            val s = TrackMatcher.score(source, track)
+            val directScore = TrackMatcher.score(source, track)
             val sameVersion = sourceVersions == TrackMatcher.versionTags(track.title)
-            Scored(track, index, isrcMatch, sameVersion, s)
+            val localizedScore = if (directScore == 0.0) localizedTrackScore(metadata, track, sameVersion) else 0.0
+            val finalScore = maxOf(directScore, localizedScore)
+            Scored(
+                track = track,
+                index = index,
+                isrcMatch = isrcMatch,
+                directMatch = directScore > 0.0,
+                sameVersion = sameVersion,
+                score = finalScore,
+            )
         }
         val ordered = scored.sortedWith(
             compareByDescending<Scored> { it.isrcMatch }
                 .thenByDescending { it.score > 0.0 }
+                .thenByDescending { it.directMatch }
                 .thenByDescending { if (it.score > 0.0) it.sameVersion else false }
                 .thenByDescending { it.score }
                 .thenBy { it.index },
@@ -106,6 +137,33 @@ object OpenInMatcher {
             pinnedBest = if (pinBest) SearchPageBest(SearchTileKind.Song, 0) else null,
             relevantKeys = relevant,
         )
+    }
+
+    /**
+     * Scores a track whose artist name is rendered in a different script than [metadata] (e.g. Spotify
+     * `"The Weeknd"` vs JP Apple Music `"ザ・ウィークエンド"`): exact normalized title, matching version
+     * tags, compatible duration, and cross-script artists keep the localized original ahead of covers.
+     */
+    private fun localizedTrackScore(metadata: MusicLinkMetadata, track: Track, sameVersion: Boolean): Double {
+        if (!sameVersion) return 0.0
+        if (!areArtistsCrossScript(metadata.artist, track.artist)) return 0.0
+        if (TrackMatcher.titleSimilarity(metadata.title, track.title) < LOCALIZED_TITLE_FLOOR) return 0.0
+        val srcDur = metadata.durationSec
+        val candDur = track.durationSec
+        if (srcDur != null && candDur != null) {
+            if (kotlin.math.abs(srcDur - candDur) > LOCALIZED_DURATION_TOLERANCE_SEC) return 0.0
+            return LOCALIZED_CONFIRMED_SCORE
+        }
+        return LOCALIZED_UNCONFIRMED_SCORE
+    }
+
+    private fun areArtistsCrossScript(left: String?, right: String?): Boolean {
+        val a = left?.trim().orEmpty()
+        val b = right?.trim().orEmpty()
+        if (a.isEmpty() || b.isEmpty()) return false
+        val aNonLatin = a.any { it.isLetter() && it.code > MAX_LATIN_CODE_POINT }
+        val bNonLatin = b.any { it.isLetter() && it.code > MAX_LATIN_CODE_POINT }
+        return aNonLatin != bNonLatin
     }
 
     private fun rankAlbums(metadata: MusicLinkMetadata, results: SearchResults): OpenInSearchRanking {
@@ -123,9 +181,17 @@ object OpenInMatcher {
         val scored = results.albums.mapIndexed { index, album ->
             val tScore = TrackMatcher.titleSimilarity(title, album.name)
             val aScore = if (metadata.artist.isNullOrBlank()) 0.5 else TrackMatcher.artistSimilarity(metadata.artist, album.artist)
-            val matched = tScore >= ALBUM_TITLE_FLOOR && aScore >= ARTIST_FLOOR
             val sameVersion = sourceVersions == TrackMatcher.versionTags(album.name)
-            val combined = if (matched) tScore * 0.65 + aScore * 0.35 else 0.0
+            val crossScriptAlbum = aScore < ARTIST_FLOOR &&
+                sameVersion &&
+                tScore >= LOCALIZED_TITLE_FLOOR &&
+                areArtistsCrossScript(metadata.artist, album.artist)
+            val matched = (tScore >= ALBUM_TITLE_FLOOR && aScore >= ARTIST_FLOOR) || crossScriptAlbum
+            val combined = when {
+                tScore >= ALBUM_TITLE_FLOOR && aScore >= ARTIST_FLOOR -> tScore * 0.65 + aScore * 0.35
+                crossScriptAlbum -> tScore * 0.65 + 0.20
+                else -> 0.0
+            }
             Scored(album, index, matched, sameVersion, tScore, combined)
         }
         val ordered = scored.sortedWith(
@@ -252,6 +318,11 @@ object OpenInMatcher {
     private const val ARTIST_MATCH_FLOOR = 0.7
     private const val PIN_TITLE_FLOOR = 0.75
     private const val PIN_NAME_FLOOR = 0.8
+    private const val LOCALIZED_TITLE_FLOOR = 0.90
+    private const val LOCALIZED_DURATION_TOLERANCE_SEC = 5
+    private const val LOCALIZED_CONFIRMED_SCORE = 0.85
+    private const val LOCALIZED_UNCONFIRMED_SCORE = 0.72
+    private const val MAX_LATIN_CODE_POINT = 0x024F
     private val LOCALE_SEGMENT = Regex("[a-z]{2}-[a-z]{2}", RegexOption.IGNORE_CASE)
     private val APPLE_KIND_SEGMENTS = setOf("song", "album", "playlist", "artist")
     private val TIDAL_KIND_SEGMENTS = setOf("track", "song", "album", "playlist", "artist")

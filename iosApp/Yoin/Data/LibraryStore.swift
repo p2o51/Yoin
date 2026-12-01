@@ -1821,7 +1821,7 @@ final class LibraryStore {
     /// Whether this source searches a catalog apart from its library.
     var searchesCatalog: Bool { apple != nil || spotify != nil }
 
-    func runSearch(_ query: String, scope: SearchScope = .library) async {
+    func runSearch(_ query: String, scope: SearchScope = .library, matchMetadata: MusicLinkMetadata? = nil) async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isReal, !q.isEmpty else {
             if search != nil { search = nil }
@@ -1838,7 +1838,7 @@ final class LibraryStore {
         setFailureReport("search", error: nil)
         searchPaging = [:]
         do {
-            let hits: SearchHits
+            var hits: SearchHits
             if let apple {
                 // Android searchWithScope: the catalog, or the saved library.
                 let r = request.scope == .catalog ? try await apple.search(q) : try await apple.searchLibrary(q)
@@ -1861,6 +1861,22 @@ final class LibraryStore {
                                   songs: r.songs.enumerated().map { mapping.entry($1, index: $0) },
                                   playlists: [])
             } else { return }
+            if request.scope == .catalog,
+               let matchMetadata,
+               matchMetadata.kind == .track,
+               !OpenInMatcher.hasPinnedTrackMatch(metadata: matchMetadata, entries: hits.songs),
+               let titleFallback = OpenInMatcher.titleKeyword(matchMetadata),
+               titleFallback.caseInsensitiveCompare(q) != .orderedSame {
+                let extraSongs: [PlaylistEntry] = if let apple {
+                    (try? await apple.search(titleFallback))?.songs ?? []
+                } else if let spotify {
+                    (try? await spotify.search(titleFallback))?.songs ?? []
+                } else { [] }
+                if !extraSongs.isEmpty {
+                    let seen = Set(hits.songs.map { $0.track.id })
+                    hits.songs.append(contentsOf: extraSongs.filter { !seen.contains($0.track.id) })
+                }
+            }
             guard !Task.isCancelled, searchRequest == request else { return }
             search = hits
             searchPhase = .loaded

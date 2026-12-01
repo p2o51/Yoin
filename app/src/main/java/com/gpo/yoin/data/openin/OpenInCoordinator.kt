@@ -60,6 +60,7 @@ sealed interface OpenInRequest {
         val target: OpenInTarget.Found,
         val query: String,
         val metadata: MusicLinkMetadata? = null,
+        val unresolvedLink: YoinMusicLink? = null,
     ) : OpenInRequest
 
     /** Shared text that holds no music link: Search with it. */
@@ -207,6 +208,20 @@ class OpenInCoordinator(
             }
             if (link == null) {
                 pending?.cancel()
+                val available = profiles()
+                val fallback = if (expectedProfileId != null) {
+                    available.firstOrNull { it.id == expectedProfileId }?.let { OpenInRouting.routeToProfile(prompt.link, it) }
+                } else {
+                    OpenInRouting.route(prompt.link, available, prompt.target.profileId)
+                        ?: OpenInRouting.route(prompt.link, available, activeProfileId())
+                }
+                if (fallback is OpenInTarget.Found) {
+                    requestChannel.send(OpenInRequest.SearchTarget(fallback, "", metadata = null, unresolvedLink = prompt.link))
+                } else if (fallback == null && prompt.target is OpenInTarget.Found && available.any { it.id == prompt.target.profileId }) {
+                    requestChannel.send(
+                        OpenInRequest.SearchTarget(prompt.target, "", metadata = null, unresolvedLink = prompt.link),
+                    )
+                }
                 return@launch
             }
             val available = profiles()
@@ -240,7 +255,14 @@ class OpenInCoordinator(
                     val query = OpenInMatcher.searchKeyword(metadata)
                         ?: OpenInMatcher.offlineKeywordFromLink(link)
                         ?: ""
-                    requestChannel.send(OpenInRequest.SearchTarget(target, query, metadata))
+                    requestChannel.send(
+                        OpenInRequest.SearchTarget(
+                            target = target,
+                            query = query,
+                            metadata = metadata,
+                            unresolvedLink = link.takeIf { query.isEmpty() },
+                        ),
+                    )
                 }
             }
         }

@@ -40,7 +40,7 @@ enum OpenInRequest: Equatable, Sendable {
     case openHit(OpenInLink, profileId: String, metadata: MusicLinkMetadata?)
     /// Open Search on [profileId]'s account with [query] (Catalog on Spotify/Apple Music, Library on Subsonic),
     /// carrying [metadata] so results can be ranked and pinned.
-    case searchTarget(profileId: String, service: Profile.Service, query: String, metadata: MusicLinkMetadata? = nil)
+    case searchTarget(profileId: String, service: Profile.Service, query: String, metadata: MusicLinkMetadata? = nil, unresolvedLink: OpenInLink? = nil)
     /// Shared text that holds no music link: Library search with it.
     case searchLibrary(String)
 }
@@ -237,6 +237,22 @@ final class OpenInCoordinator {
                 session?.resolve.cancel()
                 session?.metadata.cancel()
                 pendingFill?.cancel()
+                let available = profiles()
+                let fallback: OpenInTarget? = if let expectedProfileId {
+                    available.first { $0.id == expectedProfileId }.map { OpenInRouting.routeToProfile(first, profile: $0) }
+                } else {
+                    OpenInRouting.route(first, profiles: available, activeId: card.target.profileId)
+                        ?? OpenInRouting.route(first, profiles: available, activeId: activeId())
+                }
+                switch fallback {
+                case .found(let profileId, _, let service):
+                    send(.searchTarget(profileId: profileId, service: service, query: "", metadata: nil, unresolvedLink: first))
+                case .hit, nil:
+                    if case .found(let profileId, _, let service) = card.target,
+                       available.contains(where: { $0.id == profileId }) {
+                        send(.searchTarget(profileId: profileId, service: service, query: "", metadata: nil, unresolvedLink: first))
+                    }
+                }
                 return
             }
             let available = profiles()
@@ -274,7 +290,8 @@ final class OpenInCoordinator {
                 let query = OpenInMatcher.searchKeyword(metadata)
                     ?? OpenInMatcher.offlineKeyword(for: link)
                     ?? ""
-                send(.searchTarget(profileId: profileId, service: service, query: query, metadata: metadata))
+                send(.searchTarget(profileId: profileId, service: service, query: query, metadata: metadata,
+                                   unresolvedLink: query.isEmpty ? link : nil))
             }
         }
     }

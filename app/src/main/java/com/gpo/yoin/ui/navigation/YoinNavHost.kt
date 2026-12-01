@@ -776,7 +776,8 @@ private fun YoinShell(
         query: String,
         targetProfileId: String?,
         matchMetadata: com.gpo.yoin.data.openin.MusicLinkMetadata?,
-    ) -> Unit = { provider, query, targetProfileId, matchMetadata ->
+        unresolvedUrl: String?,
+    ) -> Unit = { provider, query, targetProfileId, matchMetadata, unresolvedUrl ->
         val scope = when (provider) {
             MediaId.PROVIDER_SPOTIFY -> LibrarySearchScope.SpotifyGlobal
             MediaId.PROVIDER_APPLE_MUSIC -> LibrarySearchScope.AppleMusicGlobal
@@ -790,12 +791,13 @@ private fun YoinShell(
             query = query,
             targetProfileId = targetProfileId,
             matchMetadata = matchMetadata,
+            unresolvedUrl = unresolvedUrl,
         )
         experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
     }
     val openLibrarySearchFor: (String) -> Unit = { query ->
-        openSearchFor(app.container.repository.currentProviderId(), query, null, null)
+        openSearchFor(app.container.repository.currentProviderId(), query, null, null, null)
     }
     val openLibrarySearch: () -> Unit = { openLibrarySearchFor("") }
     // Flip the bar to detail chrome the moment the tap lands — the nav→split
@@ -1198,6 +1200,7 @@ private fun YoinShell(
                                 request.query,
                                 request.target.profileId,
                                 request.metadata,
+                                request.unresolvedLink?.url,
                             )
                         }
                         if (request.target.profileId == app.container.profileManager.activeProfileId.value) {
@@ -1209,6 +1212,7 @@ private fun YoinShell(
                     is OpenInRequest.SearchLibrary -> currentOpenSearchFor(
                         app.container.repository.currentProviderId(),
                         request.query,
+                        null,
                         null,
                         null,
                     )

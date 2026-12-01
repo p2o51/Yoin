@@ -407,6 +407,33 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(page.sections.first?.folded, 0)
     }
 
+    @MainActor
+    func testRankResultsPromotesLocalizedCrossScriptOriginalOverCover() {
+        let cover = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-cov"),
+                          title: "Covers", artist: "Pancadão GD Som", year: 2021,
+                          palette: .init(a: .black, b: .gray, c: .white), tracks: [], rating: nil)
+        let coverTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "cover-1"),
+                               number: 1, title: "Blinding Lights The Weeknd", durationSec: 185,
+                               rating: nil, artist: "Pancadão GD Som")
+        let localizedAlbum = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-real"),
+                                   title: "After Hours", artist: "ザ・ウィークエンド", year: 2020,
+                                   palette: .init(a: .red, b: .black, c: .orange), tracks: [], rating: nil)
+        let localizedTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "real-jp-1"),
+                                   number: 9, title: "Blinding Lights", durationSec: 200,
+                                   rating: nil, artist: "ザ・ウィークエンド")
+        let meta = MusicLinkMetadata(kind: .track, title: "Blinding Lights", artist: "The Weeknd",
+                                     album: "After Hours", durationSec: 200)
+
+        let ranking = OpenInMatcher.rankResults(
+            metadata: meta,
+            results: SearchResultSet(tracks: [(cover, coverTrack), (localizedAlbum, localizedTrack)])
+        )
+
+        XCTAssertEqual(ranking.results.tracks.map { $0.1.id.rawId }, ["real-jp-1", "cover-1"])
+        XCTAssertEqual(ranking.pinnedBest, YoinSearchBestMatch(kind: .song, index: 0))
+        XCTAssertEqual(OpenInMatcher.titleKeyword(meta), "Blinding Lights")
+    }
+
     // MARK: Metadata without login
 
     func testSpotifyPageMetaReadsTitleArtistAndCover() {
@@ -585,5 +612,22 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(String(localized: "Done", table: "Share", bundle: .main), zh ? "完成" : "Done")
         XCTAssertEqual(String(localized: "\("Spotify") link in clipboard", bundle: .main),
                        zh ? "剪贴板里有 Spotify 链接" : "Spotify link in clipboard")
+        XCTAssertEqual(loc("Couldn't read details from this link"),
+                       zh ? "未能读取此链接的歌曲信息" : "Couldn't read details from this link")
+        XCTAssertEqual(loc("Open in browser"),
+                       zh ? "在浏览器中打开" : "Open in browser")
+    }
+
+    func testUnresolvedFoundLinkCarriesUnresolvedLinkInSearchTarget() async throws {
+        let amazon = try XCTUnwrap(OpenInLink.parse("https://music.amazon.co.jp/albums/B0BQ8G6Q1Z"))
+        let (c, box) = coordinator([profile("am", .appleMusic, created: 1)], active: "am")
+        c.offerShared(amazon.url)
+        await settle()
+        c.accept()
+        await settle()
+        XCTAssertEqual(
+            box.requests,
+            [.searchTarget(profileId: "am", service: .appleMusic, query: "", metadata: nil, unresolvedLink: amazon)]
+        )
     }
 }

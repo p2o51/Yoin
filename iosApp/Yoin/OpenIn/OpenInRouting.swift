@@ -29,6 +29,13 @@ struct OpenInLink: Hashable, Sendable {
 
     var needsRedirectResolution: Bool { kind == .shortLink }
 
+    var httpURL: URL? {
+        guard let parsed = URL(string: url),
+              let scheme = parsed.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        return parsed
+    }
+
     init?(_ link: YoinMusicLink) {
         guard let mappedService: Service = switch link.service {
         case .spotify: .spotify

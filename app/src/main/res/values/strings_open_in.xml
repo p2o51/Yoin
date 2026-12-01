@@ -17,6 +17,8 @@
     <string name="open_in_current_account">Current account</string>
     <string name="open_in_other_accounts">Other accounts</string>
     <string name="open_in_cd_more_accounts">More account options</string>
+    <string name="open_in_unresolved_link_note">Couldn\'t read details from this link</string>
+    <string name="open_in_open_in_browser">Open in browser</string>
 
     <!-- Service names shown on link cards for services without a Yoin account type. -->
     <string name="open_in_service_tidal">TIDAL</string>

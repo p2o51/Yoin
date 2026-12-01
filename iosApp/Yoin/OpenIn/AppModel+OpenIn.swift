@@ -15,12 +15,16 @@ extension AppModel {
         switch request {
         case let .openHit(link, profileId, metadata):
             Task { await openHit(link, profileId: profileId, metadata: metadata) }
-        case let .searchTarget(profileId, service, query, metadata):
-            Task { await openSearchTarget(profileId: profileId, service: service, query: query, metadata: metadata) }
+        case let .searchTarget(profileId, service, query, metadata, unresolvedLink):
+            Task {
+                await openSearchTarget(profileId: profileId, service: service, query: query,
+                                       metadata: metadata, unresolvedURL: unresolvedLink?.httpURL)
+            }
         case .searchLibrary(let query):
             if npExpanded { setNowPlaying(expanded: false) }
             searchStartQuery = query
             searchStartMetadata = nil
+            searchUnresolvedURL = nil
             if searchActive {
                 // Search is up: it takes the text now.
                 NotificationCenter.default.post(name: .yoinSearchStartQuery, object: nil)
@@ -36,7 +40,8 @@ extension AppModel {
         if searchActive { withAnimation(Yoin.spatial) { searchActive = false } }
     }
 
-    private func openSearchTarget(profileId: String, service: Profile.Service, query: String, metadata: MusicLinkMetadata?) async {
+    private func openSearchTarget(profileId: String, service: Profile.Service, query: String, metadata: MusicLinkMetadata?,
+                                  unresolvedURL: URL?) async {
         let before = store.generation
         let switching = !profileId.isEmpty && profileId != profiles.activeId
         if switching {
@@ -55,6 +60,7 @@ extension AppModel {
         let catalog = service != .subsonic
         searchStartQuery = query
         searchStartMetadata = metadata
+        searchUnresolvedURL = query.isEmpty ? unresolvedURL : nil
         if searchActive {
             searchStartsOnCatalog = catalog
             NotificationCenter.default.post(name: .yoinSearchStartQuery, object: nil)

@@ -16,6 +16,11 @@ enum OpenInMatcher {
     private static let artistMatchFloor = 0.7
     private static let pinTitleFloor = 0.75
     private static let pinNameFloor = 0.8
+    private static let localizedTitleFloor = 0.90
+    private static let localizedDurationToleranceSec = 5
+    private static let localizedConfirmedScore = 0.85
+    private static let localizedUnconfirmedScore = 0.72
+    private static let maxLatinCodePoint: UInt32 = 0x024F
 
     /// The link's track as the matcher reads it.
     private static func sourceTrack(_ m: MusicLinkMetadata) -> MatchTrack {
@@ -38,6 +43,27 @@ enum OpenInMatcher {
         case .artist, .playlist, .shortLink:
             return title?.isEmpty == false ? title : nil
         }
+    }
+
+    /// Title-only fallback query for Track links whose `"title artist"` catalog search hits only covers
+    /// (e.g. a Latin artist name on a Japanese/localized Apple Music storefront where the original carries
+    /// `"ザ・ウィークエンド"`).
+    static func titleKeyword(_ m: MusicLinkMetadata?) -> String? {
+        guard let m else { return nil }
+        let title = m.title?.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch m.kind {
+        case .track:
+            return TrackMatcher.shared.titleQuery(track: sourceTrack(m)) ?? (title?.isEmpty == false ? title : nil)
+        case .album, .artist, .playlist, .shortLink:
+            return title?.isEmpty == false ? title : nil
+        }
+    }
+
+    @MainActor
+    static func hasPinnedTrackMatch(metadata: MusicLinkMetadata, entries: [PlaylistEntry]) -> Bool {
+        guard metadata.kind == .track, !entries.isEmpty else { return false }
+        let subset = SearchResultSet(tracks: entries.map { ($0.album, $0.track) })
+        return rankTracks(metadata, results: subset).pinnedBest != nil
     }
 
     /// Ranks the matching section of [results] against [metadata] via `TrackMatcher.shared` so exact
@@ -64,27 +90,40 @@ enum OpenInMatcher {
         struct Scored {
             let item: (Album, Track)
             let index: Int
+            let directMatch: Bool
             let sameVersion: Bool
             let score: Double
         }
         let scored = results.tracks.enumerated().map { index, pair in
             let (album, track) = pair
+            let candidateArtist = track.artist ?? album.artist
             let candidate = MatchTrack(
                 id: "\(track.id.provider):\(track.id.rawId)",
                 title: track.title,
-                artist: track.artist ?? album.artist,
+                artist: candidateArtist,
                 album: album.title,
                 durationSec: track.durationSec > 0 ? KotlinInt(int: Int32(track.durationSec)) : nil,
                 isrc: nil
             )
-            let s = matcher.score(source: source, candidate: candidate)
+            let directScore = matcher.score(source: source, candidate: candidate)
             let sameVer = matcher.sameVersion(a: sourceTitle, b: track.title)
-            return Scored(item: pair, index: index, sameVersion: sameVer, score: s)
+            let localizedScore = directScore == 0
+                ? localizedTrackScore(metadata, trackTitle: track.title, candidateArtist: candidateArtist,
+                                      candidateDurationSec: track.durationSec, sameVersion: sameVer)
+                : 0
+            return Scored(
+                item: pair,
+                index: index,
+                directMatch: directScore > 0,
+                sameVersion: sameVer,
+                score: max(directScore, localizedScore)
+            )
         }
         let ordered = scored.sorted { a, b in
             let aMatched = a.score > 0
             let bMatched = b.score > 0
             if aMatched != bMatched { return aMatched }
+            if aMatched && a.directMatch != b.directMatch { return a.directMatch }
             if aMatched && a.sameVersion != b.sameVersion { return a.sameVersion }
             if a.score != b.score { return a.score > b.score }
             return a.index < b.index
@@ -99,6 +138,34 @@ enum OpenInMatcher {
             pinnedBest: pinBest ? YoinSearchBestMatch(kind: .song, index: 0) : nil,
             relevantKeys: relevant
         )
+    }
+
+    @MainActor
+    private static func localizedTrackScore(
+        _ metadata: MusicLinkMetadata,
+        trackTitle: String,
+        candidateArtist: String?,
+        candidateDurationSec: Int,
+        sameVersion: Bool
+    ) -> Double {
+        guard sameVersion,
+              areArtistsCrossScript(metadata.artist, candidateArtist),
+              TrackMatcher.shared.titleSimilarity(a: metadata.title ?? "", b: trackTitle) >= localizedTitleFloor
+        else { return 0 }
+        if let srcDur = metadata.durationSec, candidateDurationSec > 0 {
+            guard abs(srcDur - candidateDurationSec) <= localizedDurationToleranceSec else { return 0 }
+            return localizedConfirmedScore
+        }
+        return localizedUnconfirmedScore
+    }
+
+    private static func areArtistsCrossScript(_ left: String?, _ right: String?) -> Bool {
+        let a = left?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let b = right?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !a.isEmpty, !b.isEmpty else { return false }
+        let aNonLatin = a.unicodeScalars.contains { $0.value > maxLatinCodePoint && CharacterSet.letters.contains($0) }
+        let bNonLatin = b.unicodeScalars.contains { $0.value > maxLatinCodePoint && CharacterSet.letters.contains($0) }
+        return aNonLatin != bNonLatin
     }
 
     @MainActor
@@ -120,9 +187,17 @@ enum OpenInMatcher {
         let scored = results.albums.enumerated().map { index, album in
             let tScore = matcher.titleSimilarity(a: title, b: album.title)
             let aScore = hasArtist ? matcher.artistSimilarity(a: metadata.artist, b: album.artist) : 0.5
-            let matched = tScore >= albumTitleFloor && aScore >= artistFloor
             let sameVer = matcher.sameVersion(a: title, b: album.title)
-            let combined = matched ? (tScore * 0.65 + aScore * 0.35) : 0
+            let crossScriptAlbum = aScore < artistFloor && sameVer && tScore >= localizedTitleFloor &&
+                areArtistsCrossScript(metadata.artist, album.artist)
+            let matched = (tScore >= albumTitleFloor && aScore >= artistFloor) || crossScriptAlbum
+            let combined: Double = if tScore >= albumTitleFloor && aScore >= artistFloor {
+                tScore * 0.65 + aScore * 0.35
+            } else if crossScriptAlbum {
+                tScore * 0.65 + 0.20
+            } else {
+                0
+            }
             return Scored(item: album, index: index, matched: matched, sameVersion: sameVer,
                           titleScore: tScore, score: combined)
         }

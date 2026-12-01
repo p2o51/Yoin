@@ -77,6 +77,7 @@ struct SearchView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
     var npNamespace: Namespace.ID
     /// iPad: Search is a tab of its own (PadShell), and ✕ leaves it for the
     /// tab it came from. Nil on the phone, where ✕ folds Search away.
@@ -169,6 +170,7 @@ struct SearchView: View {
         }
         .onChange(of: query) { _, newValue in
             if !savedOffsets.isEmpty { savedOffsets = [:] }
+            if !newValue.isEmpty, model.searchUnresolvedURL != nil { model.searchUnresolvedURL = nil }
             if newValue.trimmingCharacters(in: .whitespacesAndNewlines) != activeLinkMatch?.query {
                 activeLinkMatch = nil
             }
@@ -275,7 +277,8 @@ struct SearchView: View {
             }
             memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
             guard model.store.isReal else { return }
-            await model.store.runSearch(currentQuery, scope: scope.store)
+            let hint = activeLinkMatch?.query == trimmed ? activeLinkMatch?.metadata : nil
+            await model.store.runSearch(currentQuery, scope: scope.store, matchMetadata: hint)
         }
     }
 
@@ -304,6 +307,7 @@ struct SearchView: View {
         needsPhoneReset = false
         staged = false
         activeLinkMatch = nil
+        if model.searchUnresolvedURL != nil { model.searchUnresolvedURL = nil }
         if LaunchConfig.searchQuery.isEmpty, !query.isEmpty { query = "" }
         let defaultScope: Scope = LaunchConfig.screen == "search-catalog" ? .catalog : .library
         if scope != defaultScope { scope = defaultScope }
@@ -592,9 +596,23 @@ struct SearchView: View {
     @ViewBuilder
     private var content: some View {
         if query.isEmpty {
-            // Android: nothing until there is a query (no icon, no prompt;
-            // the field's placeholder already names the scope).
-            Color.clear.frame(height: 1)
+            if let unresolvedURL = model.searchUnresolvedURL {
+                HStack(spacing: 10) {
+                    Text(String(localized: "Couldn't read details from this link"))
+                        .font(.subheadline)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(String(localized: "Open in browser")) { openURL(unresolvedURL) }
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(scheme.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
+                // Android: nothing until there is a query (no icon, no prompt;
+                // the field's placeholder already names the scope).
+                Color.clear.frame(height: 1)
+            }
         } else {
             let ranking = ranked
             let r = ranking.results

@@ -123,4 +123,68 @@ class OpenInMatcherTest {
         assertTrue("song:applemusic:real-1" in ranking.relevantKeys)
         assertFalse("song:applemusic:cover-1" in ranking.relevantKeys)
     }
+
+    @Test
+    fun should_rankLocalizedCrossScriptOriginalAboveCover_when_storefrontTranslatesArtistName() {
+        val cover = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "cover-1"),
+            title = "Blinding Lights The Weeknd",
+            artist = "Pancadão GD Som",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 185,
+            trackNumber = 1,
+            year = 2021,
+            genre = null,
+            userRating = null,
+        )
+        val localizedOriginal = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "real-jp-1"),
+            title = "Blinding Lights",
+            artist = "ザ・ウィークエンド",
+            artistId = null,
+            album = "After Hours",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 9,
+            year = 2020,
+            genre = null,
+            userRating = null,
+        )
+        val unrelatedLatinCover = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "cover-2"),
+            title = "Blinding Lights",
+            artist = "Another Latin Artist",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 2,
+            year = 2022,
+            genre = null,
+            userRating = null,
+        )
+        val metadata = MusicLinkMetadata(
+            kind = YoinMusicLinkKind.Track,
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            durationSec = 200,
+        )
+
+        val ranking = OpenInMatcher.rankResults(
+            metadata,
+            SearchResults(tracks = listOf(cover, unrelatedLatinCover, localizedOriginal)),
+        )
+
+        assertEquals(listOf("real-jp-1", "cover-1", "cover-2"), ranking.results.tracks.map { it.id.rawId })
+        assertEquals(SearchPageBest(SearchTileKind.Song, 0), ranking.pinnedBest)
+        assertTrue("song:applemusic:real-jp-1" in ranking.relevantKeys)
+        assertFalse("song:applemusic:cover-1" in ranking.relevantKeys)
+        assertFalse("song:applemusic:cover-2" in ranking.relevantKeys)
+        assertEquals("Blinding Lights", OpenInMatcher.titleKeyword(metadata))
+    }
 }

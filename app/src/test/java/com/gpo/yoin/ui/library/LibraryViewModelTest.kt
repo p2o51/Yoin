@@ -2984,4 +2984,128 @@ class LibraryViewModelTest {
         assertTrue(state.searchHideKeyboardRequestId > 0L)
         coVerify(exactly = 1) { spotifyRepo.search("Blinding Lights The Weeknd") }
     }
+
+    @Test
+    fun should_fallbackToBareTitleSearchAndPinLocalizedOriginal_when_artistQueryHitsOnlyCovers() = runTest {
+        val repository = repositoryFor(
+            providerId = MediaId.PROVIDER_APPLE_MUSIC,
+            capabilities = setOf(Capability.SEARCH, Capability.CATALOG_SEARCH),
+        )
+        val cover = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "cover-1"),
+            title = "Blinding Lights The Weeknd",
+            artist = "Pancadão GD Som",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 185,
+            trackNumber = 1,
+            year = 2021,
+            genre = null,
+            userRating = null,
+        )
+        val localizedOriginal = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "real-jp-1"),
+            title = "Blinding Lights",
+            artist = "ザ・ウィークエンド",
+            artistId = null,
+            album = "After Hours",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 9,
+            year = 2020,
+            genre = null,
+            userRating = null,
+        )
+        coEvery { repository.search("Blinding Lights The Weeknd") } returns SearchResults(tracks = listOf(cover))
+        coEvery { repository.search("Blinding Lights") } returns SearchResults(tracks = listOf(localizedOriginal, cover))
+
+        val viewModel = LibraryViewModel(repository)
+        advanceUntilIdle()
+
+        val meta = com.gpo.yoin.data.openin.MusicLinkMetadata(
+            kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            durationSec = 200,
+        )
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.AppleMusicGlobal,
+            query = "Blinding Lights The Weeknd",
+            matchMetadata = meta,
+        )
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals("Blinding Lights The Weeknd", state.searchQuery)
+        assertEquals(listOf("real-jp-1", "cover-1"), state.searchResults?.tracks?.map { it.id.rawId })
+        assertEquals(
+            com.gpo.yoin.shared.search.SearchPageBest(com.gpo.yoin.shared.search.SearchTileKind.Song, 0),
+            state.searchPinnedBest,
+        )
+        coVerify(exactly = 1) { repository.search("Blinding Lights") }
+    }
+
+    @Test
+    fun should_keepSubsequentResolvedShortcutClean_after_unresolvedEmptySearchShortcut() = runTest {
+        val repository = repositoryFor(
+            providerId = MediaId.PROVIDER_APPLE_MUSIC,
+            capabilities = setOf(Capability.SEARCH, Capability.CATALOG_SEARCH),
+        )
+        val beck = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "beck-1"),
+            title = "The Golden Age",
+            artist = "Beck",
+            artistId = null,
+            album = "Sea Change",
+            albumId = null,
+            coverArt = null,
+            durationSec = 275,
+            trackNumber = 1,
+            year = 2002,
+            genre = null,
+            userRating = null,
+        )
+        coEvery { repository.search("The Golden Age Beck") } returns SearchResults(tracks = listOf(beck))
+
+        val viewModel = LibraryViewModel(repository)
+        advanceUntilIdle()
+
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.AppleMusicGlobal,
+            query = "",
+            unresolvedUrl = "https://music.amazon.co.jp/albums/B0BQ8G6Q1Z",
+        )
+        advanceUntilIdle()
+        val unresolvedState = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals("https://music.amazon.co.jp/albums/B0BQ8G6Q1Z", unresolvedState.searchUnresolvedUrl)
+        assertTrue(unresolvedState.searchFocusRequestId > 0L)
+        assertEquals(0L, unresolvedState.searchHideKeyboardRequestId)
+
+        val tidalMeta = com.gpo.yoin.data.openin.MusicLinkMetadata(
+            kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+            title = "The Golden Age",
+            artist = "Beck",
+            durationSec = 275,
+        )
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.AppleMusicGlobal,
+            query = "The Golden Age Beck",
+            matchMetadata = tidalMeta,
+        )
+        advanceUntilIdle()
+
+        val resolvedState = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals("The Golden Age Beck", resolvedState.searchQuery)
+        assertEquals(null, resolvedState.searchUnresolvedUrl)
+        assertEquals(listOf("beck-1"), resolvedState.searchResults?.tracks?.map { it.id.rawId })
+
+        viewModel.clearSearch()
+        val cleared = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals(0L, cleared.searchFocusRequestId)
+        assertEquals(0L, cleared.searchHideKeyboardRequestId)
+        assertEquals(null, cleared.searchUnresolvedUrl)
+    }
 }

@@ -11,6 +11,8 @@
     <string name="open_in_current_account">当前账号</string>
     <string name="open_in_other_accounts">其他账号</string>
     <string name="open_in_cd_more_accounts">更多账号选项</string>
+    <string name="open_in_unresolved_link_note">未能读取此链接的歌曲信息</string>
+    <string name="open_in_open_in_browser">在浏览器中打开</string>
 
     <string name="open_in_service_tidal">TIDAL</string>
     <string name="open_in_service_qobuz">Qobuz</string>

@@ -180,6 +180,8 @@ final class AppModel {
     @ObservationIgnored var searchStartQuery: String?
     /// Link metadata Search opens with, taken once alongside [searchStartQuery] to rank & pin the match.
     @ObservationIgnored var searchStartMetadata: MusicLinkMetadata?
+    /// Non-nil when an unresolved Open in Yoin link opens Search empty so the user sees a note / browser option.
+    var searchUnresolvedURL: URL?
     /// Queue sheet on Now Playing.
     var queueSheetOpen = false
     /// Bumps when songs went into Spotify's own queue: the queue sheet reads it again.
