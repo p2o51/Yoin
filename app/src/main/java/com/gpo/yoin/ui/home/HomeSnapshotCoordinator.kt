@@ -14,6 +14,8 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 
 internal const val HOME_COVER_SIZE = 480
@@ -21,6 +23,21 @@ internal const val SNAPSHOT_READ_WAIT_MS = 400L
 
 internal fun homeScopeKey(providerId: String?, profileId: String?): String =
     "${providerId.orEmpty()}|${profileId.orEmpty()}"
+
+/** Identifies the account and provider owning a Home feed load. */
+internal data class HomeScope(val providerId: String?, val profileId: String?) {
+    /** True when [next] represents the transient cross-provider handover before `setActive` commits. */
+    fun handsOverTo(next: HomeScope): Boolean = profileId != null && next.profileId == profileId &&
+        providerId != null && next.providerId != null && next.providerId != providerId
+}
+
+/** Pre-paint resolution before a [HomeFeedLoader] runs for an empty scope. */
+internal sealed interface HomeInitialPaint {
+    data class MemoryCache(val content: HomeUiState.Content) : HomeInitialPaint
+    data class Snapshot(val scopeKey: String, val content: HomeUiState.Content) : HomeInitialPaint
+    data object SourcelessSeed : HomeInitialPaint
+    data object Loading : HomeInitialPaint
+}
 
 /**
  * Process-scoped cache shared across [HomeViewModel] instances so returning to Home paints
@@ -50,6 +67,16 @@ internal class HomeProcessCache {
 
 private class SnapshotRead(val snapshot: HomeSnapshot, val layout: HomeLayout)
 
+/** Snapshot provenance and persistence contract shared with [HomeFeedLoader]. */
+internal interface HomeSnapshotState {
+    fun initUnreadFromNothing(scopeKey: String, endpointActivities: Boolean)
+    fun markFresh(scopeKey: String)
+    fun markNetworkBlockFilled(scopeKey: String, block: HomeNetworkBlock): Boolean
+    fun isSnapshotEndpointFeed(scopeKey: String): Boolean
+    fun clearSnapshotEndpointFeed(scopeKey: String)
+    fun persistSnapshot(scopeKey: String, providerId: String?, profileId: String?, content: HomeUiState.Content)
+}
+
 /**
  * Coordinates disk snapshot prefetching, layout co-loading, deferred cover resolution,
  * and write-back tracking for Home feeds.
@@ -64,7 +91,7 @@ internal class HomeSnapshotCoordinator(
     private val cache: HomeProcessCache = HomeProcessCache(),
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val readWaitMs: Long = SNAPSHOT_READ_WAIT_MS,
-) {
+) : HomeSnapshotState {
     private val snapshotReads = mutableMapOf<String, Deferred<SnapshotRead?>>()
 
     /**
@@ -158,7 +185,7 @@ internal class HomeSnapshotCoordinator(
      * Keeps [content] in the process cache and queues a disk snapshot write once this process has
      * merged at least one live read into [scopeKey]. Preserves any still-unread network blocks.
      */
-    fun persistSnapshot(
+    override fun persistSnapshot(
         scopeKey: String,
         providerId: String?,
         profileId: String?,
@@ -173,6 +200,49 @@ internal class HomeSnapshotCoordinator(
         }
     }
 
+    /**
+     * Resolves what to paint immediately before a fresh load when nothing of [scopeKey] is up:
+     * in-memory process cache, disk snapshot, an existing sourceless feed seed, or Loading.
+     */
+    suspend fun prepareInitialPaint(
+        scopeKey: String,
+        providerId: String?,
+        profileId: String?,
+        layoutReadFor: StateFlow<String?>,
+        hasSourcelessFeed: Boolean,
+    ): HomeInitialPaint {
+        val cachedHomeContent = cache.content[scopeKey]
+        if (cachedHomeContent != null) {
+            awaitOwnLayout(profileId, layoutReadFor)
+            profileId?.let(::cancelPrefetch)
+            return HomeInitialPaint.MemoryCache(cachedHomeContent)
+        }
+        val snapshot = paintableSnapshot(providerId, profileId)
+        if (snapshot != null) {
+            return HomeInitialPaint.Snapshot(snapshot.first, snapshot.second)
+        }
+        if (providerId != null && !profileId.isNullOrBlank() && hasSourcelessFeed) {
+            markSourcelessSeed(scopeKey, profileId, providerId)
+            return HomeInitialPaint.SourcelessSeed
+        }
+        return HomeInitialPaint.Loading
+    }
+
+    /**
+     * Ensures [profileId]'s own layout is adopted before painting cached content from memory,
+     * waiting up to [readWaitMs] if the layout has not yet been seen in this process.
+     */
+    suspend fun awaitOwnLayout(profileId: String?, layoutReadFor: StateFlow<String?>) {
+        val id = profileId?.takeIf(String::isNotBlank) ?: return
+        if (layoutReadFor.value == id) return
+        val seen = cache.layout[id]
+        if (seen != null) {
+            adoptLayout(id, seen)
+            return
+        }
+        withTimeoutOrNull(readWaitMs) { layoutReadFor.first { layoutProfileId -> layoutProfileId == id } }
+    }
+
     fun cachedContent(scopeKey: String): HomeUiState.Content? = cache.content[scopeKey]
 
     fun cachedLayout(profileId: String): HomeLayout? = cache.layout[profileId]
@@ -181,7 +251,7 @@ internal class HomeSnapshotCoordinator(
         cache.layout[profileId] = layout
     }
 
-    fun markFresh(scopeKey: String) {
+    override fun markFresh(scopeKey: String) {
         cache.snapshotOnlyScopes -= scopeKey
     }
 
@@ -207,20 +277,54 @@ internal class HomeSnapshotCoordinator(
         }
     }
 
-    fun initUnreadFromNothing(scopeKey: String, endpointActivities: Boolean) {
+    override fun initUnreadFromNothing(scopeKey: String, endpointActivities: Boolean) {
         cache.unreadBlocks[scopeKey] = HomeNetworkBlock.unreadFromNothing(endpointActivities = endpointActivities)
     }
 
-    fun markNetworkBlockFilled(scopeKey: String, block: HomeNetworkBlock): Boolean {
+    override fun markNetworkBlockFilled(scopeKey: String, block: HomeNetworkBlock): Boolean {
         val unread = cache.unreadBlocks[scopeKey] ?: return false
         if (block !in unread) return false
         cache.unreadBlocks[scopeKey] = unread - block
         return true
     }
 
-    fun isSnapshotEndpointFeed(scopeKey: String): Boolean = scopeKey in cache.snapshotEndpointFeeds
+    override fun isSnapshotEndpointFeed(scopeKey: String): Boolean = scopeKey in cache.snapshotEndpointFeeds
 
-    fun clearSnapshotEndpointFeed(scopeKey: String) {
+    override fun clearSnapshotEndpointFeed(scopeKey: String) {
         cache.snapshotEndpointFeeds -= scopeKey
+    }
+}
+
+/** Emits debug-only Home load/content performance marks once per ViewModel instance. */
+internal class HomePerfTracker {
+    private var contentMarked = false
+
+    fun markInitialLoading() {
+        if (YoinPerf.enabled) YoinPerf.mark("home.loading", "ms_since_process_start" to YoinPerf.sinceProcessStart())
+    }
+
+    fun markState(previous: HomeUiState, next: HomeUiState, src: String?) {
+        if (!YoinPerf.enabled) return
+        if (next is HomeUiState.Loading) {
+            if (previous !is HomeUiState.Loading) markInitialLoading()
+            return
+        }
+        val content = next as? HomeUiState.Content ?: return
+        if (contentMarked) return
+        contentMarked = true
+        val sections = listOf(
+            content.activities.isNotEmpty(),
+            content.widgetGrid.isNotEmpty(),
+            content.recentlyAddedTracks.isNotEmpty() || content.recentlyAddedAlbums.isNotEmpty(),
+            content.rediscover.isNotEmpty(),
+            content.recentlyPlayed.isNotEmpty(),
+            content.playlists.isNotEmpty(),
+        ).count { it }
+        YoinPerf.mark(
+            "home.content",
+            "ms_since_process_start" to YoinPerf.sinceProcessStart(),
+            "sections" to sections,
+            "src" to src,
+        )
     }
 }

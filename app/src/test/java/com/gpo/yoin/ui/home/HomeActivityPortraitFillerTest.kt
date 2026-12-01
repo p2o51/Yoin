@@ -97,7 +97,13 @@ class HomeActivityPortraitFillerTest {
             filler.portraitCandidates(
                 scope,
                 scopeKey,
-                listOf("subsonic:artist-1", "spotify:other", "spotify:artist-1", "spotify:artist-1", "spotify:artist-2"),
+                listOf(
+                    "subsonic:artist-1",
+                    "spotify:other",
+                    "spotify:artist-1",
+                    "spotify:artist-1",
+                    "spotify:artist-2",
+                ),
             ),
         )
 
