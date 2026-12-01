@@ -18,8 +18,10 @@ import com.gpo.yoin.data.source.spotify.SpotifyOAuthResult
 import com.gpo.yoin.data.source.subsonic.SubsonicMusicSource
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.settings.assignAvatarShapes
+import com.gpo.yoin.util.runSuspendCatching
 import java.net.URI
 import java.net.UnknownServiceException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -163,7 +165,7 @@ class ServiceSetupViewModel(
         val credentials = normalizeSubsonic(url, username, password) ?: return
         subsonicForm.update { it.copy(isBusy = true, status = SubsonicStatus.Testing) }
         viewModelScope.launch {
-            val result = runCatching { probeSubsonic(credentials) }
+            val result = runSuspendCatching { probeSubsonic(credentials) }
             subsonicForm.update {
                 it.copy(
                     isBusy = false,
@@ -205,12 +207,14 @@ class ServiceSetupViewModel(
                         ),
                     )
                 }
-            } catch (t: Throwable) {
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
                 subsonicForm.update {
                     it.copy(
                         isBusy = false,
                         status = SubsonicStatus.Failed(
-                            t.message?.let(UiText::Raw) ?: UiText.Res(R.string.settings_setup_save_failed),
+                            e.message?.let(UiText::Raw) ?: UiText.Res(R.string.settings_setup_save_failed),
                         ),
                     )
                 }
@@ -308,10 +312,12 @@ class ServiceSetupViewModel(
                             UiText.Res(R.string.settings_setup_spotify_account_limit, listOf(limit.limit)),
                         ),
                     )
-                } catch (t: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (e: Exception) {
                     _events.tryEmit(
                         ServiceSetupEvent.ShowError(
-                            t.message?.let(UiText::Raw) ?: UiText.Res(R.string.settings_setup_spotify_save_failed),
+                            e.message?.let(UiText::Raw) ?: UiText.Res(R.string.settings_setup_spotify_save_failed),
                         ),
                     )
                 }

@@ -13,9 +13,9 @@ import com.gpo.yoin.ui.memories.copy.MemoryProseLanguage
 import com.gpo.yoin.ui.memories.copy.MemoryTitleKind
 import com.gpo.yoin.ui.memories.copy.MemoryVoice
 import com.gpo.yoin.ui.memories.copy.MemoryVoiceCopy
+import com.gpo.yoin.util.runSuspendCatching
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.CancellationException
 
 // One album Memory's copy, built one way for every surface: the Memories deck ([MemoriesDeckCoordinator]) and
 // everything that shows the same title elsewhere ([AlbumMemoryTitleResolver]: Home's Jump Back In card, the
@@ -65,13 +65,13 @@ internal suspend fun loadAlbumMemoryFacts(
     albumId: MediaId,
     profileId: String? = null,
 ): AlbumMemoryFacts {
-    val album = runCatching {
+    val album = runSuspendCatching {
         if (profileId == null) repository.getAlbum(albumId) else repository.getCachedAlbumFor(profileId, albumId)
     }.getOrNull()
     val songs = album?.tracks.orEmpty()
     val ratings = repository.getRatings(songs.map(Track::id), profileId)
     // 用户的字：乐评行 + album/song 笔记，deck 每卡一次快照读取。
-    val ratingRow = runCatching { repository.getAlbumRatingRow(albumId, profileId) }.getOrNull()
+    val ratingRow = runSuspendCatching { repository.getAlbumRatingRow(albumId, profileId) }.getOrNull()
     val review = ratingRow?.review?.takeIf(String::isNotBlank)?.let { text ->
         MemoryWriting(
             kind = MemoryWriting.Kind.REVIEW,
@@ -80,7 +80,8 @@ internal suspend fun loadAlbumMemoryFacts(
             writtenAt = ratingRow.reviewUpdatedAt ?: ratingRow.updatedAt,
         )
     }
-    val writings = runCatching { loadAlbumWritings(repository, albumId, songs, profileId) }.getOrDefault(emptyList())
+    val writings = runSuspendCatching { loadAlbumWritings(repository, albumId, songs, profileId) }
+        .getOrDefault(emptyList())
     return AlbumMemoryFacts(
         albumId = albumId,
         album = album,
@@ -147,7 +148,7 @@ internal suspend fun albumMemoryAiTitle(
     val album = facts.album
     if (generate && profileId == null && album != null) {
         val occupant = facts.titleOccupant
-        return runCatching {
+        return runSuspendCatching {
             repository.getOrGenerateAlbumMemoryTitle(
                 album = album,
                 writingKind = when (occupant?.kind) {
@@ -159,13 +160,9 @@ internal suspend fun albumMemoryAiTitle(
             )
         }.getOrNull()
     }
-    return try {
+    return runSuspendCatching {
         repository.getCachedAlbumMemoryTitle(album?.id ?: facts.albumId, profileId)
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (_: Exception) {
-        null
-    }
+    }.getOrNull()
 }
 
 /**

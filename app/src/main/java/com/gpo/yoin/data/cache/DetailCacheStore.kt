@@ -8,6 +8,7 @@ import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.perf.YoinPerf
+import com.gpo.yoin.util.runSuspendCatching
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -153,13 +154,13 @@ class DetailCacheStore(
 
     /** Every entry of [profileId]: what it holds was read under settings it no longer has. */
     suspend fun removeProfile(profileId: String) {
-        runCatching { dao.deleteProfile(profileId) }
+        runSuspendCatching { dao.deleteProfile(profileId) }
         sizeLock.withLock { totalBytesEstimate = null }
     }
 
     /** Hygiene pass (call once on startup): age out anything past [maxAgeMs]. */
     suspend fun purgeExpired() {
-        runCatching {
+        runSuspendCatching {
             val cutoff = clock() - maxAgeMs
             val victims = dao.cachedBefore(cutoff)
                 .filter { row -> !keeps(row.profileId, row.kind, row.entityId) }
@@ -194,7 +195,7 @@ class DetailCacheStore(
                 val now = clock()
                 val key = Triple(profileId, kind, id)
                 touchesPending += key
-                scope.launch { runCatching { dao.touch(profileId, kind, id, now) } }
+                scope.launch { runSuspendCatching { dao.touch(profileId, kind, id, now) } }
                     .invokeOnCompletion { touchesPending -= key }
             } else {
                 // … never a corrupt one: delete it, or it would sit
@@ -223,7 +224,7 @@ class DetailCacheStore(
         val perf = YoinPerf.begin("detail.diskWrite")
         var chars = -1
         var skipped = false
-        val result = runCatching {
+        val result = runSuspendCatching {
             val encoded = withContext(codecDispatcher) { encode() }
             chars = encoded.length
             val now = clock()
@@ -265,11 +266,11 @@ class DetailCacheStore(
     private suspend fun deleteTracked(profileId: String, kind: String, id: String) {
         sizeLock.withLock {
             val len = if (totalBytesEstimate != null) {
-                runCatching { dao.jsonLength(profileId, kind, id) }.getOrNull()
+                runSuspendCatching { dao.jsonLength(profileId, kind, id) }.getOrNull()
             } else {
                 null
             }
-            runCatching { dao.delete(profileId, kind, id) }.onSuccess {
+            runSuspendCatching { dao.delete(profileId, kind, id) }.onSuccess {
                 if (len != null) {
                     totalBytesEstimate = totalBytesEstimate?.minus(len)?.coerceAtLeast(0)
                 }

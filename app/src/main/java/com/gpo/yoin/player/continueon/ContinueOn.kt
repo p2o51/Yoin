@@ -16,6 +16,7 @@ import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.player.ConnectionPhase
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.player.PlaybackManager
+import com.gpo.yoin.util.runSuspendCatching
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.Socket
@@ -226,7 +227,7 @@ class ContinueOn internal constructor(
         promptJob?.cancel()
         _prompt.value = ContinueOnPrompt(cursor, ContinueOnPrompt.Account.Looking, coverUrl = null)
         promptJob = scope.launch {
-            val profile = runCatching { matchProfile(cursor) }.getOrNull()
+            val profile = runSuspendCatching { matchProfile(cursor) }.getOrNull()
             val account = if (profile == null) {
                 ContinueOnPrompt.Account.Missing
             } else {
@@ -234,7 +235,8 @@ class ContinueOn internal constructor(
             }
             val coverUrl = profile?.let { found ->
                 CoverRef.fromStorageKey(cursor.cover)?.let { ref ->
-                    runCatching { profiles.withSourceFor(found.id) { it.resolveCoverUrl(ref, COVER_PX) } }.getOrNull()
+                    runSuspendCatching { profiles.withSourceFor(found.id) { it.resolveCoverUrl(ref, COVER_PX) } }
+                        .getOrNull()
                 }
             }
             update(cursor) { it.copy(account = account, coverUrl = coverUrl) }
@@ -377,9 +379,7 @@ class ContinueOn internal constructor(
      * here falls back to the cursor's own.
      */
     private suspend fun restoreQueue(source: MusicSource, cursor: ContinueOnCursor, trackId: String): RestoredQueue? {
-        val whole = runCatching { readContext(source, cursor) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull()
+        val whole = runSuspendCatching { readContext(source, cursor) }.getOrNull()
         return restoreFrom(source, cursor, whole, trackId)
             ?: if (trackId != cursor.trackId) restoreFrom(source, cursor, whole, cursor.trackId) else null
     }
@@ -401,9 +401,7 @@ class ContinueOn internal constructor(
             ids.map { raw ->
                 async {
                     permits.withPermit {
-                        runCatching { source.library().getTrack(MediaId(provider, raw)) }
-                            .onFailure { if (it is CancellationException) throw it }
-                            .getOrNull()
+                        runSuspendCatching { source.library().getTrack(MediaId(provider, raw)) }.getOrNull()
                     }
                 }
             }.awaitAll()

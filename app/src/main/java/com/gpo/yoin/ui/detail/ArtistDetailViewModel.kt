@@ -18,6 +18,7 @@ import com.gpo.yoin.player.SPOTIFY_START_MAX_URIS
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.component.diagnosticReport
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -123,6 +124,8 @@ class ArtistDetailViewModel(
                 )
                 markPerfContent(artist.id.toString())
                 loadPersonal(artist)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = ArtistDetailUiState.Error(
                     e.toDetailMessage(R.string.detail_artist_error_load),
@@ -148,7 +151,7 @@ class ArtistDetailViewModel(
      */
     private suspend fun loadPersonal(artist: ArtistDetail) {
         val albumIds = artist.albums.map { it.id }
-        val listening = runCatching {
+        val listening = runSuspendCatching {
             repository.getArtistListening(artist.id, artist.name, albumIds)
         }.getOrNull()
         mostPlayedTracks = listening?.topSongs.orEmpty().map { row ->
@@ -201,7 +204,7 @@ class ArtistDetailViewModel(
     private suspend fun reweighTwins(): List<Int>? {
         val releases = loadedReleases
         if (keptReleases.size == releases.size) return null
-        val engagement = runCatching { repository.getAlbumEngagement(releases.twinCandidateIds()) }
+        val engagement = runSuspendCatching { repository.getAlbumEngagement(releases.twinCandidateIds()) }
             .getOrNull() ?: return null
         if (releases !== loadedReleases) return null
         val kept = releases.explicitTwinsKept(engagement)
@@ -284,13 +287,8 @@ class ArtistDetailViewModel(
         }
 
     /** An album's tracks; empty when it can't be read, so one bad album doesn't sink Play. */
-    private suspend fun albumTracks(id: MediaId): List<Track> = try {
-        repository.getAlbum(id)?.tracks.orEmpty()
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (_: Exception) {
-        emptyList()
-    }
+    private suspend fun albumTracks(id: MediaId): List<Track> =
+        runSuspendCatching { repository.getAlbum(id)?.tracks.orEmpty() }.getOrDefault(emptyList())
 
     class Factory(
         private val artistId: String,

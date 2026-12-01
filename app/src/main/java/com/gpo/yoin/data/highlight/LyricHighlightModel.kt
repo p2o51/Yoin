@@ -14,6 +14,7 @@ import com.google.mlkit.genai.prompt.generateContentRequest
 import com.google.mlkit.genai.prompt.generateTypedContentRequest
 import com.google.mlkit.genai.prompt.generationConfig
 import com.google.mlkit.genai.prompt.modelConfig
+import com.gpo.yoin.util.runSuspendCatching
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -310,7 +311,7 @@ class GeminiNanoLyricModel : LyricHighlightModel {
 
     private suspend fun supportsStructuredOutputLocked(): Boolean {
         structuredOutputAvailable?.let { return it }
-        val supported = runCatching { client().isStructuredOutputFeatureAvailable() }.getOrDefault(false)
+        val supported = runSuspendCatching { client().isStructuredOutputFeatureAvailable() }.getOrDefault(false)
         structuredOutputAvailable = supported
         Log.i(TAG, "Gemini Nano structured output (${preferenceName(preference)}): $supported")
         return supported
