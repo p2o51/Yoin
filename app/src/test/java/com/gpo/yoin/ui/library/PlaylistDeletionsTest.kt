@@ -44,11 +44,13 @@ class PlaylistDeletionsTest {
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
     private val testScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
+    private val viewModels = LibraryTestViewModelStore()
     private val morning = playlist("morning")
     private val evening = playlist("evening")
 
     @After
     fun tearDown() {
+        viewModels.clear()
         testScope.cancel()
     }
 
@@ -263,13 +265,15 @@ class PlaylistDeletionsTest {
         }
 
         /** Sorting on the test dispatcher, by a JVM name order (android.icu is a stub off device). */
-        fun library() = LibraryViewModel(
-            repository = repository,
-            sortDispatcher = mainDispatcherRule.dispatcher,
-            nameOrder = { String.CASE_INSENSITIVE_ORDER },
-            scrollIndex = { JvmLibraryScrollIndex },
-            playlistDeletions = deletions.state,
-        ).also { viewModel ->
+        fun library() = viewModels.track {
+            LibraryViewModel(
+                repository = repository,
+                sortDispatcher = mainDispatcherRule.dispatcher,
+                nameOrder = { String.CASE_INSENSITIVE_ORDER },
+                scrollIndex = { JvmLibraryScrollIndex },
+                playlistDeletions = deletions.state,
+            )
+        }.also { viewModel ->
             // As AppContainer.notifyPlaylistMutation reaches it through YoinNavHost.
             onMutation = viewModel::invalidatePlaylists
         }

@@ -28,34 +28,26 @@ import com.gpo.yoin.shared.search.MemoryAttachment
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
-import com.gpo.yoin.data.repository.LibraryRecents
 import com.gpo.yoin.data.repository.LibraryRecentsSource
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.ui.common.UiText
-import com.gpo.yoin.ui.component.FastScrollSection
 import com.gpo.yoin.ui.component.diagnosticReport
 import com.gpo.yoin.ui.component.toUserMessage
 import com.gpo.yoin.ui.component.toUserMessageText
 import java.text.Normalizer
-import java.time.Instant
-import java.time.ZoneId
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.async
 import kotlinx.coroutines.channels.Channel
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.onStart
-import kotlinx.coroutines.flow.receiveAsFlow
-import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -68,17 +60,16 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.takeWhile
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
 class LibraryViewModel(
@@ -123,12 +114,7 @@ class LibraryViewModel(
     val trackLibraryStates: StateFlow<Map<MediaId, LibraryMembership>> = repository.trackLibraryStates
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
-    private val _workingLibraryTrackIds = MutableStateFlow<Set<MediaId>>(emptySet())
-    val workingLibraryTrackIds: StateFlow<Set<MediaId>> = _workingLibraryTrackIds.asStateFlow()
-    private data class LibraryOperationKey(val profileId: String, val trackId: MediaId)
-    private val libraryOperations = mutableMapOf<LibraryOperationKey, Long>()
-    private var libraryOperationToken = 0L
-    private var pendingLibraryCheck: Track? = null
+    private val copyResolver = LibraryCopyResolver()
 
     private val searchRequestFlow = MutableStateFlow(
         LibrarySearchRequest("", LibrarySearchScope.CurrentLibrary),
@@ -188,20 +174,6 @@ class LibraryViewModel(
      */
     private var playlistsByYouSelected = false
 
-    /**
-     * What the sorted lists are made of. Every change to a cached list, a sort,
-     * or the profile's recents goes through here, and [observeSortedLists]
-     * alone writes the sorted Artists, Albums, Playlists and All into the
-     * state, so the last change always wins.
-     */
-    private val listInputs = MutableStateFlow(LibraryListInputs(day = localDay()))
-
-    /** [onLibraryShown]'s signal: Recents read again ([observeRecents]). */
-    private val libraryShows = MutableSharedFlow<Unit>(
-        extraBufferCapacity = 1,
-        onBufferOverflow = BufferOverflow.DROP_OLDEST
-    )
-    private var lastSorted: SortedLibraryLists? = null
     private var pendingSearchShortcutScope: LibrarySearchScope? = null
     private var pendingSearchShortcutQuery: String = ""
     private var searchFocusRequestCounter = 0L
@@ -220,10 +192,51 @@ class LibraryViewModel(
      * pull reads with it again, and so leaves out an album that fails twice.
      */
     private var songsRefreshPager: NewestAlbumSongsPager? = null
-    private var copyResources: Resources? = null
 
     /** Monotonic id per selectTab load; a stale failure must not revert a newer selection. */
     private var tabLoadGeneration = 0L
+
+    private val sortPipeline = LibrarySortPipeline(
+        scope = viewModelScope,
+        sortStore = sortStore,
+        recentsSource = recentsSource,
+        openStore = openStore,
+        clock = clock,
+        sortDispatcher = sortDispatcher,
+        nameOrder = nameOrder,
+        scrollIndex = scrollIndex,
+        currentProfileId = repository::currentProfileId,
+        currentProfileIdFlow = repository.currentProfileIdFlow,
+        activeProviderIdFlow = repository.activeProviderId,
+        currentDataGeneration = { libraryDataGeneration },
+        onSorted = { sorted -> updateContent { withSorted(sorted) } },
+    )
+
+    private val mutationCoordinator = LibraryMutationCoordinator(
+        scope = viewModelScope,
+        repository = repository,
+        uiState = _uiState,
+        trackLibraryStates = trackLibraryStates,
+        messages = _messages,
+        copyResolver = copyResolver,
+        onPlaylistMutated = onPlaylistMutated,
+        currentDataGeneration = { libraryDataGeneration },
+        isDataLoadCurrent = ::isDataLoadCurrent,
+        isSpotifyProvider = ::isSpotifyProvider,
+        markPlaylistsStale = { playlistsStale = true },
+        hasCachedPlaylists = { cachedPlaylists != null },
+        loadPlaylists = ::loadPlaylists,
+        onPlaylistsLoaded = { playlists ->
+            cachedPlaylists = playlists
+            publishLists()
+        },
+        onPlaylistCreated = { created ->
+            cachedPlaylists = cachedPlaylists.orEmpty() + created
+            publishLists()
+        },
+    )
+
+    val workingLibraryTrackIds: StateFlow<Set<MediaId>> = mutationCoordinator.workingLibraryTrackIds
 
     val notedSongIds: StateFlow<Set<String>> = uiState
         .map { state ->
@@ -261,8 +274,7 @@ class LibraryViewModel(
     }
 
     init {
-        observeSortedLists()
-        observeRecents()
+        sortPipeline.start()
         loadInitialData()
         observeSearch()
         observeCapabilities()
@@ -366,7 +378,7 @@ class LibraryViewModel(
                 cachedArtists = artists
                 val capabilities = repository.currentCapabilities()
                 val providerId = repository.currentProviderId()
-                val sortSettings = sortSettings(providerId, profileId)
+                val sortSettings = sortPipeline.sortSettings(providerId, profileId)
                 val canSearchSpotifyCatalog = canSearchCatalog(MediaId.PROVIDER_SPOTIFY)
                 val hasPendingSearchShortcut = pendingSearchShortcutScope != null
                 val pendingScope = pendingSearchShortcutScope
@@ -402,7 +414,7 @@ class LibraryViewModel(
                     sortOptions = sortSettings.options,
                     playlistsByYou = PlaylistsByYou(selected = playlistsByYouSelected)
                 ).withLastSorted()
-                applySortSettings(sortSettings, capabilities)
+                sortPipeline.applySortSettings(sortSettings, capabilities)
                 publishLists()
                 searchRequestFlow.value = LibrarySearchRequest(pendingQuery, pendingScope)
             } catch (e: Exception) {
@@ -415,7 +427,7 @@ class LibraryViewModel(
                     if (!isDataLoadCurrent(generation, profileId)) return@launch
                     cachedArtists = artists
                     val capabilities = repository.currentCapabilities()
-                    val sortSettings = sortSettings(repository.currentProviderId(), profileId)
+                    val sortSettings = sortPipeline.sortSettings(repository.currentProviderId(), profileId)
                     _uiState.value = LibraryUiState.Content(
                         selectedTab = LibraryTab.All,
                         artists = null,
@@ -437,7 +449,7 @@ class LibraryViewModel(
                         sortOptions = sortSettings.options,
                         playlistsByYou = PlaylistsByYou(selected = playlistsByYouSelected)
                     ).withLastSorted()
-                    applySortSettings(sortSettings, capabilities)
+                    sortPipeline.applySortSettings(sortSettings, capabilities)
                     publishLists()
                 } else if (repository.currentProviderId() == null) {
                     // No source came. An account whose source isn't coming (its
@@ -484,7 +496,7 @@ class LibraryViewModel(
                 val normalisedSelected = current.selectedTab
                     .takeIf { it == LibraryTab.All || it in visible }
                     ?: LibraryTab.All
-                val sortSettings = sortSettings(providerId, repository.currentProfileId(), held = current.sorts)
+                val sortSettings = sortPipeline.sortSettings(providerId, repository.currentProfileId(), held = current.sorts)
                 _uiState.value = current.copy(
                     availableTabs = visible,
                     selectedTab = normalisedSelected,
@@ -494,7 +506,7 @@ class LibraryViewModel(
                     sorts = sortSettings.sorts,
                     sortOptions = sortSettings.options
                 ).withSearchFilters(capabilities)
-                applySortSettings(sortSettings, capabilities)
+                sortPipeline.applySortSettings(sortSettings, capabilities)
             }
         }
     }
@@ -1121,7 +1133,7 @@ class LibraryViewModel(
         val features = ServiceFeatureCatalog.forProvider(repository.currentProviderId())
         if (!features.songsByTitle) return songs
         val articles = if (features.sortIgnoresArticles) LibraryIgnoredArticles else emptyList()
-        return withContext(sortDispatcher) { librarySongsByTitle(songs, nameOrder(), articles) }
+        return sortPipeline.sortSongsByTitle(songs, articles)
     }
 
     /** Songs as if never read: the next visit starts again from the top. */
@@ -1159,30 +1171,17 @@ class LibraryViewModel(
      */
     fun recordOpened(kind: LibraryOpenKind, id: String, fromSearch: Boolean = false) {
         val searchScope = (_uiState.value as? LibraryUiState.Content)?.searchScope
-        if (fromSearch && searchScope != LibrarySearchScope.CurrentLibrary) return
-        val mediaId = MediaId.parseOrNull(id) ?: return
-        val profileId = repository.currentProfileId() ?: return
-        val at = clock()
-        viewModelScope.launch {
-            try {
-                openStore.recordOpened(profileId, mediaId.provider, kind, mediaId.rawId, at)
-            } catch (e: Exception) {
-                if (e is CancellationException) throw e
-                // Only an order hint: the page opens regardless.
-            }
-        }
+        sortPipeline.recordOpened(kind, id, fromSearch, searchScope)
     }
 
     /** Orders [view] by [sort] and remembers it for this profile. */
     fun selectSort(view: LibraryTab, sort: LibrarySort) {
         val current = _uiState.value as? LibraryUiState.Content ?: return
-        if (sort !in current.sortOptions[view].orEmpty() || current.sorts[view] == sort) return
-        repository.currentProfileId()?.let { profileId -> sortStore.setSort(profileId, view, sort) }
-        val sorts = current.sorts + (view to sort)
-        _uiState.value = current.copy(sorts = sorts)
-        // Every item moves to its new place anyway: albums held back join in the same move.
-        releaseHeldAlbums()
-        listInputs.update { it.copy(sorts = sorts) }
+        sortPipeline.selectSort(view, sort, current.sorts, current.sortOptions) { sorts ->
+            _uiState.value = current.copy(sorts = sorts)
+            // Every item moves to its new place anyway: albums held back join in the same move.
+            releaseHeldAlbums()
+        }
     }
 
     /**
@@ -1708,146 +1707,17 @@ class LibraryViewModel(
         return indices.flatMap { it.artists }
     }
 
-    /** Hands the cached lists to [observeSortedLists]. */
+    /** Hands the cached lists to [LibrarySortPipeline]. */
     private fun publishLists() {
-        listInputs.update {
-            it.copy(
-                generation = libraryDataGeneration,
-                artists = cachedArtists,
-                albums = cachedAlbums?.let { albums ->
-                    if (albumsHeldBack.isEmpty()) albums else albums.filterNot { it.id in albumsHeldBack }
-                },
-                playlists = cachedPlaylists?.let(::visiblePlaylists),
-                allSettled = allSettled
-            )
-        }
-    }
-
-    /**
-     * The one writer of the sorted Artists, Albums, Playlists and All. Sorting
-     * runs off the main thread; a newer input cancels an older pass. A view
-     * whose own inputs didn't change keeps its last result ([sortLists]).
-     */
-    private fun observeSortedLists() {
-        viewModelScope.launch {
-            var previous: LibrarySortPass? = null
-            listInputs.collectLatest { inputs ->
-                val last = previous
-                val pass = withContext(sortDispatcher) { sortLists(inputs, last) }
-                previous = pass
-                if (inputs.generation != libraryDataGeneration) return@collectLatest
-                lastSorted = pass.lists
-                updateContent { withSorted(pass.lists) }
-            }
-        }
-    }
-
-    /**
-     * Sorts and indexes each view anew only when what it is made of changed:
-     * its list, its sort, the ignored articles, and — for a view sorted by
-     * Recents only — the recents and the day its sections are cut on. So new
-     * recents re-sort just the Recents views, and a view in another order is
-     * left as it was ([previous]).
-     */
-    private fun sortLists(inputs: LibraryListInputs, previous: LibrarySortPass?): LibrarySortPass {
-        val sorter by lazy { LibrarySorter(nameOrder(), inputs.recents, inputs.ignoredArticles) }
-        // Recents' sections are cut at today, this week and this month.
-        val indexer by lazy { LibraryScrollIndexer(scrollIndex(), inputs.ignoredArticles, inputs.recents, clock()) }
-        fun sortOf(view: LibraryTab) = inputs.sorts[view] ?: LibrarySort.Recents
-        fun keyOf(view: LibraryTab, vararg made: Any?): LibraryViewSortKey {
-            val sort = sortOf(view)
-            val byRecents = sort == LibrarySort.Recents
-            return LibraryViewSortKey(
-                made = made.toList(),
-                sort = sort,
-                ignoredArticles = inputs.ignoredArticles,
-                recents = inputs.recents.takeIf { byRecents },
-                day = inputs.day.takeIf { byRecents }
-            )
-        }
-        fun <T> view(
-            key: LibraryViewSortKey,
-            last: LibrarySortedView<T>?,
-            sort: () -> LibraryIndex.Sorted<T>?
-        ): LibrarySortedView<T> = last?.takeIf { it.key == key } ?: LibrarySortedView(key, sort())
-
-        val artists = view(keyOf(LibraryTab.Artists, inputs.artists), previous?.artists) {
-            val sort = sortOf(LibraryTab.Artists)
-            inputs.artists?.let { list -> indexedOrPlain(sorter.artists(list, sort)) { indexer.artists(it, sort) } }
-        }
-        val albums = view(keyOf(LibraryTab.Albums, inputs.albums), previous?.albums) {
-            val sort = sortOf(LibraryTab.Albums)
-            inputs.albums?.let { list -> indexedOrPlain(sorter.albums(list, sort)) { indexer.albums(it, sort) } }
-        }
-        val playlists = view(keyOf(LibraryTab.Playlists, inputs.playlists), previous?.playlists) {
-            val sort = sortOf(LibraryTab.Playlists)
-            // No scroller over Playlists: only the same A–Z as the other views.
-            inputs.playlists?.let { list ->
-                indexedOrPlain(sorter.playlists(list, sort)) { indexer.playlists(it, sort) }
-            }
-        }
-        val allPlaylists = inputs.playlists.takeIf { inputs.allHoldsPlaylists }
-        val all = view(
-            keyOf(LibraryTab.All, inputs.artists, inputs.albums, allPlaylists, inputs.allSettled),
-            previous?.all
-        ) {
-            val sort = sortOf(LibraryTab.All)
-            allOf(sorter, inputs, sort)?.let { list ->
-                indexedOrPlain(list) { indexer.all(it, sort, albums = inputs.albums.orEmpty()) }
-            }
-        }
-        val sections = buildMap {
-            artists.sorted?.let { put(LibraryTab.Artists, it.sections) }
-            albums.sorted?.let { put(LibraryTab.Albums, it.sections) }
-            all.sorted?.let { put(LibraryTab.All, it.sections) }
-        }
-        return LibrarySortPass(
-            artists = artists,
-            albums = albums,
-            playlists = playlists,
-            all = all,
-            lists = SortedLibraryLists(
-                generation = inputs.generation,
-                artists = artists.sorted?.items,
-                albums = albums.sorted?.items,
-                playlists = playlists.sorted?.items,
-                all = all.sorted?.items,
-                sections = sections,
-                playlistsMixed = inputs.playlists?.hasMixedOwnership() == true
-            )
+        sortPipeline.updateLists(
+            generation = libraryDataGeneration,
+            artists = cachedArtists,
+            albums = cachedAlbums?.let { albums ->
+                if (albumsHeldBack.isEmpty()) albums else albums.filterNot { it.id in albumsHeldBack }
+            },
+            playlists = cachedPlaylists?.let(::visiblePlaylists),
+            allSettled = allSettled,
         )
-    }
-
-    /**
-     * [sorted] through [index], or as it is with no sections when the index
-     * can't be built (ICU missing data on a device, a stub off device): the
-     * lists never wait on the scroller's ticks.
-     */
-    private fun <T> indexedOrPlain(
-        sorted: List<T>,
-        index: (List<T>) -> LibraryIndex.Sorted<T>
-    ): LibraryIndex.Sorted<T> = try {
-        index(sorted)
-    } catch (e: RuntimeException) {
-        if (e is CancellationException) throw e
-        Log.w(TAG, "Library fast-scroller index failed; showing the sorted list without sections", e)
-        LibraryIndex.Sorted(sorted, emptyList())
-    }
-
-    /**
-     * All from whatever has loaded, never songs: a list still on its way, or
-     * one that failed, is left out, and one arriving later moves in on the
-     * grid's item springs. Null (the loading indicator) only while nothing
-     * has loaded; empty (the empty state) only once every list settled.
-     */
-    private fun allOf(sorter: LibrarySorter, inputs: LibraryListInputs, sort: LibrarySort): List<LibraryItem>? {
-        val all = sorter.all(
-            artists = inputs.artists.orEmpty(),
-            albums = inputs.albums.orEmpty(),
-            playlists = if (inputs.allHoldsPlaylists) inputs.playlists.orEmpty() else emptyList(),
-            sort = sort
-        )
-        return all.takeIf { inputs.allSettled || it.isNotEmpty() }
     }
 
     private fun LibraryUiState.Content.withSorted(sorted: SortedLibraryLists): LibraryUiState.Content = copy(
@@ -1856,102 +1726,19 @@ class LibraryViewModel(
         playlists = sorted.playlists,
         allItems = sorted.all,
         scrollSections = sorted.sections,
-        // The sub-chip follows the list: it goes when the list stops being
-        // mixed (and comes back on, as it was, when it mixes again).
-        playlistsByYou = PlaylistsByYou(available = sorted.playlistsMixed, selected = playlistsByYouSelected)
+        playlistsByYou = PlaylistsByYou(available = sorted.playlistsMixed, selected = playlistsByYouSelected),
     )
 
     /** A Content built anew starts from the latest sorted lists of this generation. */
     private fun LibraryUiState.Content.withLastSorted(): LibraryUiState.Content =
-        lastSorted?.takeIf { it.generation == libraryDataGeneration }?.let { withSorted(it) } ?: this
+        sortPipeline.lastSortedFor(libraryDataGeneration)?.let { withSorted(it) } ?: this
 
     /**
-     * Library came into view: its tab chosen, the app or Library's own window
-     * back in front (a detail page or the background left), or its column
-     * widened again (the detail column or Now Playing's panel closed). Only
-     * now do Recents take in what was opened and played since
-     * ([observeRecents]); a list on screen never re-sorts under the user.
+     * Library came into view: refreshes Recents and releases any held album batches.
      */
     fun onLibraryShown() {
-        // A new day moves Recents' "today" and "this week" even with no new record.
-        listInputs.update { it.copy(day = localDay()) }
-        libraryShows.tryEmit(Unit)
-        // So do the albums a background read held back.
+        sortPipeline.onLibraryShown()
         releaseHeldAlbums()
-    }
-
-    private fun localDay(): Long =
-        Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
-
-    /**
-     * This profile's Yoin records of what it opened and played, for Recents:
-     * the visit and play rows, and what was opened from Library itself. Read
-     * once as the profile's lists first sort, then again only each time
-     * Library comes into view ([onLibraryShown]; a burst of those reads
-     * once). Between reads nothing is watched: a song played elsewhere costs
-     * no query and no sort, and a list on screen holds its order.
-     */
-    private fun observeRecents() {
-        viewModelScope.launch {
-            combine(repository.currentProfileIdFlow, repository.activeProviderId) { profileId, providerId ->
-                profileId to providerId
-            }
-                .distinctUntilChanged()
-                .flatMapLatest { (profileId, providerId) ->
-                    if (profileId.isNullOrBlank() || providerId == null) {
-                        flowOf(LibraryRecents.None)
-                    } else {
-                        libraryShows
-                            .debounce(RECENTS_SHOW_DEBOUNCE_MS)
-                            .onStart { emit(Unit) }
-                            .transformLatest {
-                                val recents = try {
-                                    recentsSource.observe(profileId, providerId).first()
-                                        .latestWith(openStore.observe(profileId, providerId).first())
-                                } catch (e: Exception) {
-                                    if (e is CancellationException) throw e
-                                    // Only an order hint: the lists keep the recents they have.
-                                    Log.w(TAG, "Library recents couldn't be read", e)
-                                    return@transformLatest
-                                }
-                                emit(recents)
-                            }
-                    }
-                }
-                .distinctUntilChanged()
-                .collect { recents -> listInputs.update { it.copy(recents = recents) } }
-        }
-    }
-
-    /**
-     * The orders each view offers on [providerId] and the one each shows: the
-     * profile's choice when it is still offered, else the default (Recents).
-     */
-    private fun sortSettings(
-        providerId: String?,
-        profileId: String?,
-        held: Map<LibraryTab, LibrarySort> = emptyMap()
-    ): LibrarySortSettings {
-        val features = ServiceFeatureCatalog.forProvider(providerId)
-        val options = LibraryTab.entries
-            .associateWith { view -> librarySortOptions(view, features) }
-            .filterValues { it.isNotEmpty() }
-        val sorts = options.mapValues { (view, offered) ->
-            val chosen = profileId?.let { sortStore.sortFor(it, view) } ?: held[view]
-            chosen?.takeIf { it in offered } ?: offered.first()
-        }
-        val articles = if (features.sortIgnoresArticles) LibraryIgnoredArticles else emptyList()
-        return LibrarySortSettings(options = options, sorts = sorts, ignoredArticles = articles)
-    }
-
-    private fun applySortSettings(settings: LibrarySortSettings, capabilities: Set<Capability>) {
-        listInputs.update {
-            it.copy(
-                sorts = settings.sorts,
-                ignoredArticles = settings.ignoredArticles,
-                allHoldsPlaylists = Capability.PLAYLISTS_READ in capabilities
-            )
-        }
     }
 
     /** [block]'s value or failure; a cancellation still cancels. */
@@ -2187,7 +1974,7 @@ class LibraryViewModel(
                 if (profileId != previousProfileId) {
                     previousProfileId = profileId
                     playlistsByYouSelected = false
-                    updateWorkingLibraryTrackIds()
+                    mutationCoordinator.onProfileChanged()
                     reloadLibrary()
                 }
             }
@@ -2409,195 +2196,28 @@ class LibraryViewModel(
         generation == libraryDataGeneration && profileId == repository.currentProfileId()
 
     /** Snackbar "Check" on a pending Apple Music add: ask the library again. */
-    fun checkPendingLibraryAddition() {
-        pendingLibraryCheck?.let { addSongToLibrary(it) }
-    }
+    fun checkPendingLibraryAddition() = mutationCoordinator.checkPendingLibraryAddition()
 
-    fun addSongToLibrary(track: Track) {
-        val current = _uiState.value as? LibraryUiState.Content ?: return
-        if (!current.canAddToLibrary) return
-        val profileId = repository.currentProfileId() ?: return
-        val operationKey = LibraryOperationKey(profileId, track.id)
-        if (operationKey in libraryOperations) return
-        if (trackLibraryStates.value[track.id] == LibraryMembership.Added) return
-        updateContent { copy(libraryActionFeedback = libraryActionFeedback - track.id) }
-        val operationToken = ++libraryOperationToken
-        libraryOperations[operationKey] = operationToken
-        updateWorkingLibraryTrackIds()
-        viewModelScope.launch {
-            try {
-                // A Pending result rechecks the accepted addition without
-                // posting it again; only confirmed membership earns a check.
-                repository.addToLibrary(track)
-                    .onSuccess { membership ->
-                        if (repository.currentProfileId() != profileId) return@onSuccess
-                        when (membership) {
-                            LibraryMembership.Added -> {
-                                if (pendingLibraryCheck?.id == track.id) pendingLibraryCheck = null
-                                val message = shownCopy(
-                                    R.string.library_feedback_added,
-                                    "Added to library",
-                                )
-                                showLibraryActionFeedback(track.id, message)
-                                _messages.tryEmit(message)
-                            }
-                            LibraryMembership.Pending -> {
-                                pendingLibraryCheck = track
-                                val message = shownCopy(
-                                    R.string.library_feedback_apple_music_pending,
-                                    APPLE_MUSIC_PENDING_ENGLISH,
-                                )
-                                showLibraryActionFeedback(track.id, message)
-                                _messages.tryEmit(message)
-                            }
-                            else -> Unit
-                        }
-                    }
-                    .onFailure { error ->
-                        if (error is CancellationException) throw error
-                        if (repository.currentProfileId() != profileId) return@onFailure
-                        val message = error.toUserMessage(
-                            shownCopy(
-                                R.string.library_error_add_song,
-                                "Couldn't add this song to the library.",
-                            ),
-                        )
-                        showLibraryActionFeedback(track.id, message, isError = true)
-                        _messages.tryEmit(message)
-                    }
-            } finally {
-                if (libraryOperations[operationKey] == operationToken) {
-                    libraryOperations.remove(operationKey)
-                    updateWorkingLibraryTrackIds()
-                }
-            }
-        }
-    }
-
-    private fun updateWorkingLibraryTrackIds() {
-        val profileId = repository.currentProfileId()
-        _workingLibraryTrackIds.value = libraryOperations.keys
-            .filter { it.profileId == profileId }
-            .mapTo(linkedSetOf()) { it.trackId }
-    }
-
-    private fun showLibraryActionFeedback(id: MediaId, message: String, isError: Boolean = false) {
-        updateContent {
-            copy(libraryActionFeedback = libraryActionFeedback + (id to LibraryActionFeedback(message, isError)))
-        }
-    }
+    fun addSongToLibrary(track: Track) = mutationCoordinator.addSongToLibrary(track)
 
     private fun applyFavoriteOverrides(overrides: Map<MediaId, Boolean>) {
-        if (overrides.isEmpty()) return
-
-        cachedSongs = cachedSongs?.applySongsOverrides(overrides)
-        cachedFavorites = cachedFavorites?.applyFavoriteOverrides(overrides)
-
-        updateContent {
-            copy(
-                songs = songs?.applySongsOverrides(overrides),
-                favorites = favorites?.applyFavoriteOverrides(overrides),
-                searchResults = searchResults?.applyFavoriteOverrides(overrides),
-            )
+        mutationCoordinator.applyFavoriteOverrides(overrides, songsAreLikedSongs()) { ov, liked ->
+            cachedSongs = cachedSongs?.applySongsOverrides(ov, liked)
+            cachedFavorites = cachedFavorites?.applyFavoriteOverrides(ov)
         }
     }
 
-    private fun List<Track>.applyFavoriteOverrides(
-        overrides: Map<MediaId, Boolean>,
-    ): List<Track> = map { track ->
-        overrides[track.id]?.let { isStarred -> track.copy(isStarred = isStarred) } ?: track
-    }
-
-    /** The Songs tab's [applyFavoriteOverrides]: on a liked list an unliked song also leaves it. */
-    private fun List<Track>.applySongsOverrides(overrides: Map<MediaId, Boolean>): List<Track> {
-        val applied = applyFavoriteOverrides(overrides)
-        return if (songsAreLikedSongs()) applied.filter(Track::isStarred) else applied
-    }
-
-    private fun SearchResults.applyFavoriteOverrides(
-        overrides: Map<MediaId, Boolean>,
-    ): SearchResults = copy(
-        tracks = tracks.applyFavoriteOverrides(overrides),
-    )
-
-    private fun Starred.applyFavoriteOverrides(
-        overrides: Map<MediaId, Boolean>,
-    ): Starred = copy(
-        tracks = tracks
-            .applyFavoriteOverrides(overrides)
-            .filter(Track::isStarred),
-    )
+    private fun List<Track>.applySongsOverrides(overrides: Map<MediaId, Boolean>): List<Track> =
+        applySongsOverrides(overrides, songsAreLikedSongs())
 
     fun buildCoverArtUrl(coverArtId: String): String =
         repository.resolveSubsonicCoverUrl(coverArtId, size = 256).orEmpty()
 
-    /**
-     * A playlist changed elsewhere. The lists that show playlists (Playlists,
-     * All) keep the old ones on screen until the fresh list replaces them;
-     * otherwise the next visit reads them again. Spotify's All doesn't read
-     * them again: the write marked the synced cache stale, so a fresh read
-     * would sync the whole library (see [loadAll]); its rows stay, and the
-     * Playlists chip reads the list fresh, as it always has.
-     */
-    fun invalidatePlaylists() {
-        playlistsStale = true
-        val current = _uiState.value as? LibraryUiState.Content ?: return
-        val rereads = when (current.selectedTab) {
-            LibraryTab.Playlists -> true
-            LibraryTab.All -> !isSpotifyProvider()
-            else -> false
-        }
-        if (!rereads || cachedPlaylists == null) return
-        val generation = libraryDataGeneration
-        val profileId = repository.currentProfileId()
-        viewModelScope.launch {
-            runCatching { loadPlaylists() }
-                .onSuccess { playlists ->
-                    if (!isDataLoadCurrent(generation, profileId)) return@onSuccess
-                    cachedPlaylists = playlists
-                    publishLists()
-                }
-                .onFailure { error -> if (error is CancellationException) throw error }
-        }
-    }
+    /** Marks cached playlists stale and re-reads them in place when currently visible. */
+    fun invalidatePlaylists() = mutationCoordinator.invalidatePlaylists()
 
-    /**
-     * Create an empty playlist on the active source and splice it into the
-     * Playlists tab without a full reload.
-     */
-    fun createPlaylist(name: String) {
-        val trimmed = name.trim()
-        if (trimmed.isEmpty()) return
-        val generation = libraryDataGeneration
-        val profileId = repository.currentProfileId()
-        viewModelScope.launch {
-            repository.createPlaylist(trimmed)
-                .onSuccess { created ->
-                    if (!isDataLoadCurrent(generation, profileId)) return@onSuccess
-                    // Merge the newcomer into the cached list so the Playlists
-                    // tab shows it immediately; a full refresh would wipe
-                    // unrelated cached tabs.
-                    // Placed by the Playlists and All sorts like any other.
-                    cachedPlaylists = cachedPlaylists.orEmpty() + created
-                    publishLists()
-                    onPlaylistMutated()
-                    _messages.tryEmit(
-                        shownCopy(R.string.library_playlist_created, "Created \"$trimmed\"", trimmed),
-                    )
-                }
-                .onFailure {
-                    if (it is CancellationException) throw it
-                    if (!isDataLoadCurrent(generation, profileId)) return@onFailure
-                    _messages.tryEmit(
-                        it.message ?: shownCopy(
-                            R.string.library_playlist_create_failed,
-                            "Couldn't create \"$trimmed\"",
-                            trimmed,
-                        ),
-                    )
-                }
-        }
-    }
+    /** Creates an empty playlist on the active source and splices it into the Playlists tab. */
+    fun createPlaylist(name: String) = mutationCoordinator.createPlaylist(name)
 
     private fun normaliseSearchScope(scope: LibrarySearchScope): LibrarySearchScope = when (scope) {
         LibrarySearchScope.CurrentLibrary -> scope
@@ -2636,33 +2256,14 @@ class LibraryViewModel(
 
     /** [LibraryScreen] supplies this so one-shot snackbar copy can resolve. Tests leave it unset. */
     internal fun updateCopyResources(resources: Resources) {
-        copyResources = resources
+        copyResolver.update(resources)
     }
 
-    private fun shownCopy(id: Int, english: String, vararg args: Any): String {
-        val resources = copyResources ?: return english
-        return if (args.isEmpty()) resources.getString(id) else resources.getString(id, *args)
-    }
+    private fun Throwable.uiTextOr(fallback: UiText): UiText = copyResolver.uiTextOr(this, fallback)
 
-    // The shared lines first, in the app's language. Other failures still say their own message, but never an
-    // Apple failure: its message is a type name ("Apple Music: AccessDenied").
-    private fun Throwable.uiTextOr(fallback: UiText): UiText =
-        toUserMessageText() ?: message?.takeUnless { this is AppleMusicApiException }?.let(UiText::Raw) ?: fallback
+    private fun Throwable.snackbarOr(id: Int, english: String): String = copyResolver.snackbarOr(this, id, english)
 
-    private fun Throwable.snackbarOr(id: Int, english: String): String =
-        toUserMessageText()?.let { toUserMessage(shownCopy(id, english), copyResources) }
-            ?: message?.takeIf { it.isNotBlank() && this !is AppleMusicApiException }
-            ?: shownCopy(id, english)
-
-    private fun Throwable.searchFailure(): UiText {
-        val resolved = shownCopy(R.string.library_error_search, "Search failed.")
-        val message = toUserMessage(resolved)
-        return if (message == resolved) {
-            UiText.Res(R.string.library_error_search)
-        } else {
-            UiText.Raw(message)
-        }
-    }
+    private fun Throwable.searchFailure(): UiText = copyResolver.searchFailure(this)
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
@@ -2689,11 +2290,9 @@ class LibraryViewModel(
         /** Max wait for the active [MusicSource] to resolve on a cold start
          *  before the first library load gives up (see [loadInitialData]). */
         private const val ACTIVE_SOURCE_WAIT_MS = 4_000L
+
         /** Songs read for a library list (Apple's saved songs, Spotify's likes). */
         private const val LIBRARY_SONGS_SIZE = 500
-
-        /** Library coming into view twice at once (composed, then resumed) reads Recents once. */
-        private const val RECENTS_SHOW_DEBOUNCE_MS = 150L
 
         /** Subsonic's `getAlbumList2` ceiling for one request. */
         private const val SUBSONIC_ALBUMS_BATCH = 500
@@ -2723,8 +2322,38 @@ class LibraryViewModel(
     }
 }
 
-private const val APPLE_MUSIC_PENDING_ENGLISH =
-    "Waiting for Apple Music" // i18n-allow: LibraryViewModelTest asserts this English
+internal class LibraryCopyResolver {
+    private var resources: Resources? = null
+
+    fun update(resources: Resources) {
+        this.resources = resources
+    }
+
+    fun shown(id: Int, english: String, vararg args: Any): String {
+        val res = resources ?: return english
+        return if (args.isEmpty()) res.getString(id) else res.getString(id, *args)
+    }
+
+    fun uiTextOr(error: Throwable, fallback: UiText): UiText =
+        error.toUserMessageText()
+            ?: error.message?.takeUnless { error is AppleMusicApiException }?.let(UiText::Raw)
+            ?: fallback
+
+    fun snackbarOr(error: Throwable, id: Int, english: String): String =
+        error.toUserMessageText()?.let { error.toUserMessage(shown(id, english), resources) }
+            ?: error.message?.takeIf { it.isNotBlank() && error !is AppleMusicApiException }
+            ?: shown(id, english)
+
+    fun searchFailure(error: Throwable): UiText {
+        val resolved = shown(R.string.library_error_search, "Search failed.")
+        val message = error.toUserMessage(resolved)
+        return if (message == resolved) {
+            UiText.Res(R.string.library_error_search)
+        } else {
+            UiText.Raw(message)
+        }
+    }
+}
 
 private fun LibraryTab.loadFailureRes(): Int = when (this) {
     LibraryTab.All -> R.string.library_error_load_library
@@ -2737,58 +2366,6 @@ private fun LibraryTab.loadFailureRes(): Int = when (this) {
 
 private fun LibraryTab.loadFailure(): UiText = UiText.Res(loadFailureRes())
 
-/** What [LibraryViewModel]'s sort pass reads; see its `listInputs`. */
-private data class LibraryListInputs(
-    val generation: Long = 0L,
-    val artists: List<Artist>? = null,
-    val albums: List<Album>? = null,
-    val playlists: List<Playlist>? = null,
-    val allSettled: Boolean = false,
-    val allHoldsPlaylists: Boolean = false,
-    val sorts: Map<LibraryTab, LibrarySort> = emptyMap(),
-    val recents: LibraryRecents = LibraryRecents.None,
-    val ignoredArticles: List<String> = emptyList(),
-    /** The local day Library last came into view on: Recents' sections are cut against it. */
-    val day: Long = 0L
-)
-
-/**
- * What one view's sort read ([LibraryViewModel]'s `sortLists`): the lists it is
- * made of, its sort and the ignored articles, and the recents and the day only
- * when it is sorted by Recents. Equal keys sort alike, so the last result stands.
- */
-private data class LibraryViewSortKey(
-    val made: List<Any?>,
-    val sort: LibrarySort,
-    val ignoredArticles: List<String>,
-    val recents: LibraryRecents?,
-    val day: Long?
-)
-
-/** One view sorted and indexed, null while its list hasn't loaded, under the key it was sorted for. */
-private class LibrarySortedView<T>(val key: LibraryViewSortKey, val sorted: LibraryIndex.Sorted<T>?)
-
-/** A sort pass: each view's result, kept for the next pass to reuse, and the lists it publishes. */
-private class LibrarySortPass(
-    val artists: LibrarySortedView<Artist>,
-    val albums: LibrarySortedView<Album>,
-    val playlists: LibrarySortedView<Playlist>,
-    val all: LibrarySortedView<LibraryItem>,
-    val lists: SortedLibraryLists
-)
-
-private class SortedLibraryLists(
-    val generation: Long,
-    val artists: List<Artist>?,
-    val albums: List<Album>?,
-    val playlists: List<Playlist>?,
-    val all: List<LibraryItem>?,
-    /** The fast scroller's sections over [artists], [albums] and [all], as listed. */
-    val sections: Map<LibraryTab, List<FastScrollSection>>,
-    /** The playlists' [hasMixedOwnership]: Playlists shows By You. */
-    val playlistsMixed: Boolean
-)
-
 /** A batch of Library's albums, and where the next starts: null after the last. */
 private class AlbumsBatch(val albums: List<Album>, val nextOffset: Int?)
 
@@ -2798,12 +2375,6 @@ private class AlbumsBatch(val albums: List<Album>, val nextOffset: Int?)
  * ([LibraryViewModel]'s `libraryAlbumsQuery`).
  */
 private class LibraryAlbumsQuery(val type: String, val batch: Int, val arrivesIn: LibrarySort?)
-
-private class LibrarySortSettings(
-    val options: Map<LibraryTab, List<LibrarySort>>,
-    val sorts: Map<LibraryTab, LibrarySort>,
-    val ignoredArticles: List<String>
-)
 
 private data class LibrarySearchRequest(
     val query: String,

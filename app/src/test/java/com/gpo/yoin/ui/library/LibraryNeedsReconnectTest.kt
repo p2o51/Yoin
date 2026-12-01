@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -29,6 +30,13 @@ class LibraryNeedsReconnectTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val viewModels = LibraryTestViewModelStore()
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+    }
 
     @Test
     fun should_sayTheAccountNeedsReconnecting_when_theAccountInUseHasNoSourceComing() = runTest {
@@ -77,10 +85,12 @@ class LibraryNeedsReconnectTest {
         activeNeedsReconnect = needsReconnect,
     )
 
-    private fun libraryViewModel(repository: YoinRepository) = LibraryViewModel(
-        repository = repository,
-        sortDispatcher = mainDispatcherRule.dispatcher,
-        nameOrder = { String.CASE_INSENSITIVE_ORDER },
-        scrollIndex = { JvmLibraryScrollIndex }
-    )
+    private fun libraryViewModel(repository: YoinRepository) = viewModels.track {
+        LibraryViewModel(
+            repository = repository,
+            sortDispatcher = mainDispatcherRule.dispatcher,
+            nameOrder = { String.CASE_INSENSITIVE_ORDER },
+            scrollIndex = { JvmLibraryScrollIndex }
+        )
+    }
 }
