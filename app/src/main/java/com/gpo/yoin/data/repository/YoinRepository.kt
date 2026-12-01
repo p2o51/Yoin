@@ -1,11 +1,8 @@
 package com.gpo.yoin.data.repository
 
 import com.gpo.yoin.data.remote.ai.AiProvider
-import java.util.Collections
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.atomic.AtomicLong
-import androidx.room.withTransaction
 import com.gpo.yoin.shared.albumabout.AlbumAiCredits
 import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
@@ -25,7 +22,6 @@ import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.LocalRating
 import com.gpo.yoin.data.local.LyricsCache
-import com.gpo.yoin.data.cache.Cached
 import com.gpo.yoin.data.cache.DetailCacheStore
 import com.gpo.yoin.data.local.LyricsCacheDao
 import com.gpo.yoin.data.local.LyricsTranslationCache
@@ -35,17 +31,10 @@ import com.gpo.yoin.data.local.MemoryCopyCacheDao
 import com.gpo.yoin.data.local.PlayHistory
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongAboutEntryDao
-import com.gpo.yoin.data.local.HomeGridPoolCache
-import com.gpo.yoin.data.local.toAlbum
-import com.gpo.yoin.data.local.toGridPoolRow
-import com.gpo.yoin.data.local.toPlaylist
-import com.gpo.yoin.data.local.toTrack
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.local.TrackAlbumLink
 import com.gpo.yoin.data.local.SongNoteDao
 import com.gpo.yoin.data.local.SongNoteKey
-import com.gpo.yoin.data.local.SpotifyHomeAlbumCache
-import com.gpo.yoin.data.local.SpotifyHomeArtistCache
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
 import com.gpo.yoin.data.local.AlbumLink
@@ -76,8 +65,6 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.ai.AiSettings
-import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
-import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzIsrcClient
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.FavoriteStatesIncompleteException
@@ -91,7 +78,6 @@ import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyPlayHistoryObject
 import com.gpo.yoin.data.source.spotify.SpotifyPortraitPassEnd
-import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
 import com.gpo.yoin.data.source.spotify.toSpotifyLibraryArtistCache
 import com.gpo.yoin.data.source.spotify.toSpotifyLibraryTrackCache
@@ -101,10 +87,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -122,9 +106,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -132,20 +114,6 @@ import kotlinx.serialization.json.Json
 import java.security.MessageDigest
 import java.time.Instant
 import kotlin.math.roundToInt
-
-/**
- * Writes one detail's disk copy; the last argument is the write's guard, which
- * the store asks under its write lock (see `DetailCacheStore.write`).
- */
-private typealias DetailDiskWrite<V> = suspend (profileId: String, value: V, stillCurrent: () -> Boolean) -> Unit
-
-/**
- * A second key a loaded detail also answers to, known only once the value is:
- * an Apple Music library album opens as its catalog album, which Home's hero,
- * an Activities card or Memories later read by the catalog id. [keyOf] is that
- * key (null when it is the requested one); [diskWrite] stores the copy under it.
- */
-private class DetailAlias<V>(val keyOf: (V) -> String?, val diskWrite: DetailDiskWrite<V>)
 
 /**
  * Provider-agnostic orchestrator over local Room + the currently active
@@ -194,55 +162,27 @@ class YoinRepository(
     private val isrcReleaseNames: suspend (isrc: String, durationMs: Long?) -> TrackNames? =
         MusicBrainzIsrcClient()::names,
 ) {
-    /** The AI settings for a call, or null when the chosen service has no key yet. */
-    private fun readyAi(config: GeminiConfig?): AiSettings? =
-        aiProviderStore.settingsFor(config).takeIf { it.isReady }
+    private val aiSettings = AiSettingsResolver(
+        geminiConfigDao = geminiConfigDao,
+        aiProviderStore = aiProviderStore,
+    )
 
-    // ── In-memory detail cache ─────────────────────────────────────────
-    // Album / artist / playlist detail responses are network round-trips on
-    // Spotify; cache them in-process so repeat opens (and preloaded items) are
-    // instant. Size-bounded LRU (entry counts below) + a 20-min freshness TTL;
-    // stale entries still serve as an offline-ish fallback when a refetch
-    // fails. All cleared on profile switch (a different account = different data).
-    private val albumDetailCache =
-        DetailMemoryCache<Album>(maxSize = 96, ttlMs = 20L * 60 * 1000, clock = clock)
-    private val artistDetailCache =
-        DetailMemoryCache<ArtistDetail>(maxSize = 64, ttlMs = 20L * 60 * 1000, clock = clock)
-    private val playlistDetailCache =
-        DetailMemoryCache<Playlist>(maxSize = 48, ttlMs = 20L * 60 * 1000, clock = clock)
+    private val detailCache = DetailCacheCoordinator(
+        activeProfileId = activeProfileId,
+        detailCacheStore = detailCacheStore,
+        repositoryScope = repositoryScope,
+        clock = clock,
+    )
 
-    // Album/artist provider metadata is ~stable, so the persistent disk copy is
-    // served without a network hit for a week (instant cold-start / offline);
-    // playlists are mutable and always revalidate (see getPlaylist).
-    private val detailDiskFreshMs = 7L * 24 * 60 * 60 * 1000
+    private val homePoolCache = HomePoolCacheRepository(
+        database = database,
+        activeSource = activeSource,
+        activeProfileId = activeProfileId,
+        clock = clock,
+    )
 
-    // Stale-while-revalidate: a disk-served album/artist older than this triggers
-    // a background refresh ([revalidateDetail]), so a like/follow toggled on
-    // another device or the official app converges on the next open instead of
-    // lingering for the full disk-fresh week. Short-enough to catch real
-    // changes, long-enough not to refetch something just opened.
-    private val detailRevalidateAfterMs = 2L * 60 * 60 * 1000
+    private fun readyAi(config: GeminiConfig?): AiSettings? = aiSettings.readyAi(config)
 
-    // Those background refreshes run a few at a time: Home reads dozens of
-    // albums from disk as it opens, and each past the revalidate age sent its
-    // refresh at once (46 on an Apple Music hand-off, answered with 429s).
-    private val revalidationPermits = Semaphore(DETAIL_REVALIDATE_PARALLELISM)
-
-    // Per profile, until when background refreshes wait out a rate limit the
-    // service answered one of them with. One skipped meanwhile keeps its stale
-    // disk copy, and a later open asks again.
-    private val revalidationPausedUntil = ConcurrentHashMap<String, Long>()
-
-    // Playlists revalidate on every open, but the copy a tap's own prefetch
-    // fetched a moment ago IS that open's revalidation: for this long after a
-    // network fetch the page takes it from mem instead of fetching the playlist
-    // twice (prefetchPlaylist). Only a fetched copy counts — an offline
-    // fallback's old one never does. Long enough to cover an Activity start or
-    // a column's open spring, short enough that a later open always goes back
-    // online.
-    private val detailHandoffMs = 5_000L
-
-    // Portraits for Spotify's Activities artists (owner Q16).
     private val spotifyActivityArtwork by lazy {
         SpotifyActivityArtistArtwork(
             homeCache = database.spotifyHomeCacheDao(),
@@ -250,104 +190,9 @@ class YoinRepository(
             activityEvents = database.activityEventDao(),
             detailCache = detailCacheStore,
             rateLimitGate = spotifyRateLimitGate,
-            clock = clock
+            clock = clock,
         )
     }
-
-    /** Size-bounded, TTL'd in-memory cache for one detail type. Thread-safe. */
-    private class DetailMemoryCache<V : Any>(
-        maxSize: Int,
-        private val ttlMs: Long,
-        private val clock: () -> Long,
-    ) {
-        /** [fetched]: the value came from the network, not from disk or a fallback. */
-        private class Entry<V>(val value: V, val cachedAt: Long, val fetched: Boolean)
-
-        private val lru = Collections.synchronizedMap(
-            object : LinkedHashMap<String, Entry<V>>(maxSize, 0.75f, true) {
-                override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry<V>>?): Boolean =
-                    size > maxSize
-            },
-        )
-
-        /**
-         * In-flight loads keyed by [memKey], so concurrent readers of one
-         * entity coalesce onto a single fetch — see [loadCachedDetail]. Held
-         * per cache instance so the three detail types stay fully typed and a
-         * shared raw `provider:rawId` can never collide across them.
-         */
-        val inFlight = ConcurrentHashMap<String, Deferred<DetailLoad<V>>>()
-
-        /**
-         * Bumped by [invalidate]. A shared load snapshots the generation before
-         * it starts and skips its cache write-back when the counter has moved,
-         * so a fetch that took off before an edit can't re-persist stale data.
-         */
-        private val generations = ConcurrentHashMap<String, Long>()
-
-        /**
-         * Bumped by every [invalidate], whatever its key. A load's alias key
-         * ([DetailAlias]) is only learnt when the value arrives, too late to
-         * snapshot its generation: the alias copy is written only when no
-         * invalidation at all landed while the load was out.
-         */
-        private val invalidations = AtomicLong()
-
-        fun generationOf(key: String): Long = generations[key] ?: 0L
-
-        fun invalidationCount(): Long = invalidations.get()
-
-        /**
-         * Drop the entry AND detach any in-flight load: a post-edit re-read
-         * must start a fresh fetch instead of coalescing onto a pre-edit one,
-         * and the detached flight must not write its result back.
-         */
-        fun invalidate(key: String) {
-            generations.merge(key, 1L) { old, inc -> old + inc }
-            invalidations.incrementAndGet()
-            inFlight.remove(key)
-            lru.remove(key)
-        }
-
-        fun getFresh(key: String): V? {
-            val entry = lru[key] ?: return null
-            return entry.value.takeIf { clock() - entry.cachedAt <= ttlMs }
-        }
-
-        /** The entry when the network handed it over at most [maxAgeMs] ago. */
-        fun getFetchedWithin(key: String, maxAgeMs: Long): V? {
-            val entry = lru[key]?.takeIf { it.fetched } ?: return null
-            return entry.value.takeIf { clock() - entry.cachedAt <= maxAgeMs }
-        }
-
-        fun getStale(key: String): V? = lru[key]?.value
-
-        fun put(key: String, value: V, fetched: Boolean) {
-            lru[key] = Entry(value, clock(), fetched)
-        }
-
-        fun remove(key: String) {
-            lru.remove(key)
-        }
-
-        fun clear() {
-            lru.clear()
-        }
-
-        /** [invalidate] every entry and every load still out, so none of them writes back what it read. */
-        fun invalidateAll() {
-            val keys = inFlight.keys.toSet() + synchronized(lru) { lru.keys.toSet() }
-            keys.forEach(::invalidate)
-        }
-    }
-
-    /**
-     * One shared detail load's result plus where it came from (mem is answered
-     * before a flight exists): disk | net | stale (the fetch failed, a cached
-     * copy served instead, [fetchError] says why). [src] only feeds the
-     * debug-only `detail.load` mark.
-     */
-    private class DetailLoad<V>(val value: V?, val src: String, val fetchError: String? = null)
 
     /**
      * Favorite state learned beyond each track's own flag — the service's
@@ -375,15 +220,12 @@ class YoinRepository(
                     favoriteStateOverlay.clear()
                     albumSavedOverlay.clear()
                     albumSavesInFlight.value = emptyMap()
-                    albumDetailCache.clear()
-                    artistDetailCache.clear()
-                    playlistDetailCache.clear()
+                    detailCache.clearInMemory()
                     lastProfileId = profileId
                 }
             }
         }
-        // One-time hygiene: age out long-untouched persistent detail entries.
-        detailCacheStore?.let { store -> repositoryScope.launch { store.purgeExpired() } }
+        detailCache.purgeExpiredAsync()
     }
 
     data class SpotifyHomeJumpBackInCacheSnapshot(
@@ -789,36 +631,9 @@ class YoinRepository(
 
     suspend fun getTrack(id: MediaId): Track? = activeSource.value?.library()?.getTrack(id)
 
-    suspend fun getAlbum(id: MediaId): Album? = loadCachedDetail(
-        kind = "album",
-        mem = albumDetailCache,
-        baseKey = id.toString(),
-        diskFreshMs = detailDiskFreshMs,
-        diskRead = { profileId ->
-            detailCacheStore?.readAlbum(profileId, id.toString())?.let { cached ->
-                // Apple Music albums cached before the catalog-album/membership
-                // format (no library-checked marker) must be re-fetched, not served.
-                if (id.provider == MediaId.PROVIDER_APPLE_MUSIC) {
-                    Cached(cached.cachedAt) { cached.value()?.takeUnless(::isPreMembershipAppleAlbum) }
-                } else {
-                    cached
-                }
-            }
-        },
-        diskWrite = { profileId, value, stillCurrent ->
-            detailCacheStore?.writeAlbum(profileId, id.toString(), value, stillCurrent)
-        },
-        fetch = { requireSource().library().getAlbum(id) },
-        // An Apple Music library album resolves to its catalog album, and the visit, plays and Memories then
-        // name it by the catalog id: keep the copy under that id too, or Home's hero reads it again from the
-        // network a second after the page opens.
-        alias = DetailAlias(
-            keyOf = { album -> album.id.toString().takeIf { it != id.toString() } },
-            diskWrite = { profileId, album, stillCurrent ->
-                detailCacheStore?.writeAlbum(profileId, album.id.toString(), album, stillCurrent)
-            }
-        )
-    )?.also { album ->
+    suspend fun getAlbum(id: MediaId): Album? = detailCache.getAlbum(id) {
+        requireSource().library().getAlbum(id)
+    }?.also { album ->
         seedLibraryMembership(album)
         linkAlbumTracks(album)
     }
@@ -839,9 +654,6 @@ class YoinRepository(
         }
         runCatching { database.trackAlbumLinkDao().upsertAll(rows) }
     }
-
-    private fun isPreMembershipAppleAlbum(album: Album): Boolean =
-        album.tracks.isNotEmpty() && album.tracks.none { it.extras.containsKey("appleMusicLibraryChecked") }
 
     /**
      * An Apple Music album load already resolved the user's library copy, so its
@@ -907,17 +719,8 @@ class YoinRepository(
             .toSortedMap()
             .map { (name, grouped) -> ArtistIndex(name = name, artists = grouped) }
 
-    suspend fun getArtist(id: MediaId): ArtistDetail? = loadCachedDetail(
-        kind = "artist",
-        mem = artistDetailCache,
-        baseKey = id.toString(),
-        diskFreshMs = detailDiskFreshMs,
-        diskRead = { profileId -> detailCacheStore?.readArtist(profileId, id.toString()) },
-        diskWrite = { profileId, value, stillCurrent ->
-            detailCacheStore?.writeArtist(profileId, id.toString(), value, stillCurrent)
-        },
-        fetch = { requireSource().library().getArtist(id) },
-    )
+    suspend fun getArtist(id: MediaId): ArtistDetail? =
+        detailCache.getArtist(id) { requireSource().library().getArtist(id) }
 
     // ── Search ─────────────────────────────────────────────────────────
 
@@ -1081,51 +884,15 @@ class YoinRepository(
     suspend fun getCachedSpotifyHomeJumpBackIn(
         profileId: String,
         maxAgeMs: Long,
-    ): SpotifyHomeJumpBackInCacheSnapshot {
-        val minCachedAt = System.currentTimeMillis() - maxAgeMs
-        val dao = database.spotifyHomeCacheDao()
-        return SpotifyHomeJumpBackInCacheSnapshot(
-            albums = dao.getFreshAlbums(profileId, minCachedAt).map(SpotifyHomeAlbumCache::toAlbum),
-            artists = dao.getFreshArtists(profileId, minCachedAt).map(SpotifyHomeArtistCache::toArtist),
-        )
-    }
+    ): SpotifyHomeJumpBackInCacheSnapshot =
+        homePoolCache.getCachedSpotifyHomeJumpBackIn(profileId, maxAgeMs)
 
     suspend fun replaceSpotifyHomeJumpBackInCache(
         profileId: String,
         albums: List<Album>,
         artists: List<com.gpo.yoin.data.model.Artist>,
         cachedAt: Long = System.currentTimeMillis(),
-    ) {
-        database.withTransaction {
-            val dao = database.spotifyHomeCacheDao()
-            dao.deleteAlbumsForProfile(profileId)
-            dao.deleteArtistsForProfile(profileId)
-            dao.insertAlbums(
-                albums
-                    .distinctBy { album -> album.id }
-                    .mapIndexed { index, album ->
-                        album.toSpotifyHomeAlbumCache(
-                            profileId = profileId,
-                            sortOrder = index,
-                            cachedAt = cachedAt,
-                        )
-                    },
-            )
-            dao.insertArtists(
-                artists
-                    .distinctBy { artist -> artist.id }
-                    .mapIndexed { index, artist ->
-                        artist.toSpotifyHomeArtistCache(
-                            profileId = profileId,
-                            sortOrder = index,
-                            cachedAt = cachedAt,
-                        )
-                    },
-            )
-        }
-    }
-
-    // ── Home grid pool cache ──────────────────────────────────────────
+    ) = homePoolCache.replaceSpotifyHomeJumpBackInCache(profileId, albums, artists, cachedAt)
 
     data class HomeGridPoolSnapshot(
         val albums: List<Album>,
@@ -1135,54 +902,18 @@ class YoinRepository(
     )
 
     /**
-     * The persisted Jump Back In candidate pools for the active
-     * profile+provider, in their stored (pre-shuffled) order. Null when
-     * nothing is cached, or when [maxAgeMs] is given and the pools are older —
-     * pass null to accept any age (the instant pre-paint path).
+     * The persisted Jump Back In candidate pools for the active profile+provider, in stored order.
+     * Null when nothing is cached, or when [maxAgeMs] is given and the pools are older.
      */
-    suspend fun getCachedHomeGridPools(maxAgeMs: Long?): HomeGridPoolSnapshot? {
-        val provider = activeSource.value?.id ?: return null
-        val profileId = activeProfileId.value ?: return null
-        val rows = database.homeGridPoolDao().getForProfile(profileId, provider)
-        if (rows.isEmpty()) return null
-        val cachedAt = rows.minOf(HomeGridPoolCache::cachedAt)
-        if (maxAgeMs != null && cachedAt < System.currentTimeMillis() - maxAgeMs) return null
-        return HomeGridPoolSnapshot(
-            albums = rows.filter { it.itemType == HomeGridPoolCache.TYPE_ALBUM }
-                .map(HomeGridPoolCache::toAlbum),
-            tracks = rows.filter { it.itemType == HomeGridPoolCache.TYPE_TRACK }
-                .map(HomeGridPoolCache::toTrack),
-            playlists = rows.filter { it.itemType == HomeGridPoolCache.TYPE_PLAYLIST }
-                .map(HomeGridPoolCache::toPlaylist),
-            cachedAt = cachedAt,
-        )
-    }
+    suspend fun getCachedHomeGridPools(maxAgeMs: Long?): HomeGridPoolSnapshot? =
+        homePoolCache.getCachedHomeGridPools(maxAgeMs)
 
     /** Replace the active profile+provider's pools atomically, in list order. */
     suspend fun replaceHomeGridPools(
         albums: List<Album>,
         tracks: List<Track>,
         playlists: List<Playlist>,
-    ) {
-        val provider = activeSource.value?.id ?: return
-        val profileId = activeProfileId.value ?: return
-        val cachedAt = clock()
-        val rows = buildList {
-            albums.filter { it.id.provider == provider }.mapIndexedTo(this) { index, album ->
-                album.toGridPoolRow(profileId, index, cachedAt)
-            }
-            tracks.filter { it.id.provider == provider }.mapIndexedTo(this) { index, track ->
-                track.toGridPoolRow(profileId, index, cachedAt)
-            }
-            playlists.filter { it.id.provider == provider }.mapIndexedTo(this) { index, playlist ->
-                playlist.toGridPoolRow(profileId, index, cachedAt)
-            }
-        }
-        database.withTransaction {
-            database.homeGridPoolDao().deleteForProfile(profileId, provider)
-            database.homeGridPoolDao().insertAll(rows)
-        }
-    }
+    ) = homePoolCache.replaceHomeGridPools(albums, tracks, playlists)
 
     /** The provider's own recently played albums (see MusicLibrary.getRecentlyPlayedAlbums). */
     suspend fun getRecentlyPlayedAlbums(size: Int): List<Album> =
@@ -1286,325 +1017,26 @@ class YoinRepository(
         return spotifyCoordinator().isCacheFresh(profileId)
     }
 
-    suspend fun getPlaylist(id: MediaId): Playlist? = loadCachedDetail(
-        kind = "playlist",
-        mem = playlistDetailCache,
-        baseKey = id.toString(),
-        // Playlists are user-mutable → always revalidate online; disk is only an
-        // offline fallback (and is overwritten by the next successful fetch).
-        diskFreshMs = 0L,
-        diskRead = { profileId -> detailCacheStore?.readPlaylist(profileId, id.toString()) },
-        diskWrite = { profileId, value, stillCurrent ->
-            detailCacheStore?.writePlaylist(profileId, id.toString(), value, stillCurrent)
-        },
-        fetch = { requireSource().library().getPlaylist(id) },
-    )
-
-    // ── Detail cache read-through + preload ────────────────────────────
-
-    /**
-     * In-memory cache key, profile-scoped so one account's detail can never be
-     * served under another's (the disk layer is already keyed by profileId).
-     * Neither a profile id nor a MediaId contains a space, so it's unambiguous.
-     */
-    private fun memKey(baseKey: String, profileId: String? = activeProfileId.value): String =
-        if (profileId != null) "$profileId $baseKey" else baseKey
-
-    /**
-     * Layered read: in-memory fresh → disk-fresh (skip network) → network (write
-     * both layers) → on error, any disk / in-memory copy (offline resilience).
-     * Disk is profile-scoped + size-bounded ([DetailCacheStore]); mem is the hot
-     * front keyed by [memKey] so accounts never cross. Concurrent loads of one
-     * key are coalesced onto a single shared fetch (single-flight).
-     *
-     * `diskFreshMs == 0` (playlists) means "always revalidate online": neither
-     * the mem nor the disk fresh fast-path is trusted, so external edits aren't
-     * masked; the caches then serve only as an offline fallback — save for a
-     * copy the network handed over within [detailHandoffMs] (a tap's own
-     * prefetch). For trusted (album/artist) entries a disk hit older than
-     * [detailRevalidateAfterMs] kicks off a background refresh
-     * (stale-while-revalidate).
-     *
-     * Debug builds time every call as `detail.load` ([kind] is only that
-     * mark's label; docs/perf/yoinperf-logging.md).
-     */
-    private suspend fun <V : Any> loadCachedDetail(
-        kind: String,
-        mem: DetailMemoryCache<V>,
-        baseKey: String,
-        diskFreshMs: Long,
-        diskRead: suspend (profileId: String) -> Cached<V>?,
-        diskWrite: DetailDiskWrite<V>,
-        fetch: suspend () -> V?,
-        alias: DetailAlias<V>? = null,
-    ): V? {
-        val perf = YoinPerf.begin("detail.load")
-        val profileId = activeProfileId.value
-        val key = memKey(baseKey, profileId)
-        memHit(mem, key, diskFreshMs)?.let {
-            if (perf != null) YoinPerf.end(perf, "kind" to kind, "id" to baseKey, "src" to "mem")
-            return it
-        }
-        var startedFlight = false
-        // Single-flight: racing loads of one key (a tap's prefetch + the page it
-        // opens, a prefetch burst, a queue build) share one Deferred instead of
-        // each paying the fetch. It runs on [repositoryScope] so a cancelled waiter
-        // (e.g. an abandoned prefetch) can't abort the load for the rest, and a
-        // failure propagates to every waiter. The entry is removed as the load
-        // completes, so a failure never poisons its key.
-        val shared = mem.inFlight.computeIfAbsent(key) {
-            startedFlight = true
-            repositoryScope.async {
-                loadDetailFromDiskOrNetwork(mem, key, profileId, diskFreshMs, diskRead, diskWrite, fetch, alias)
-            }.also { deferred ->
-                // invokeOnCompletion, not try/finally: it fires even when the
-                // scope is cancelled before the body runs, and the two-arg
-                // remove can't evict a newer flight for the same key.
-                deferred.invokeOnCompletion { mem.inFlight.remove(key, deferred) }
-            }
-        }
-        if (perf == null) return shared.await().value
-        val loaded = try {
-            shared.await()
-        } catch (e: Throwable) {
-            YoinPerf.end(perf, "kind" to kind, "id" to baseKey, "src" to "err", "err" to e.javaClass.simpleName)
-            throw e
-        }
-        YoinPerf.end(
-            perf,
-            "kind" to kind,
-            "id" to baseKey,
-            "src" to loaded.src,
-            "provider" to baseKey.substringBefore(':').takeIf { loaded.src == "net" },
-            // Coalesced onto a load already in flight (a prefetch, another reader).
-            "joined" to (!startedFlight).takeIf { it },
-            "err" to loaded.fetchError
-        )
-        return loaded.value
-    }
-
-    /**
-     * The mem entry [loadCachedDetail] answers with: any within the cache's TTL,
-     * or for playlists only a fetch within the hand-off ([detailHandoffMs]).
-     */
-    private fun <V : Any> memHit(mem: DetailMemoryCache<V>, key: String, diskFreshMs: Long): V? =
-        if (diskFreshMs > 0L) mem.getFresh(key) else mem.getFetchedWithin(key, detailHandoffMs)
-
-    /**
-     * The shared (single-flight) part of [loadCachedDetail]: disk-fresh →
-     * network → on error, any disk / in-memory copy. The raw disk row is read
-     * up front only when its freshness can be trusted (album/artist);
-     * playlists (`diskFreshMs == 0`) go straight to the network and consult
-     * disk purely as an offline fallback. The JSON decode is deferred to
-     * [Cached.value], so a row that is never served is never decoded. A fetched
-     * value is returned as soon as it is in mem; its disk copy is written in
-     * the background ([persistDetail]). A fetched value that also answers to
-     * an [alias] key is kept under it as well ([putAlias]).
-     */
-    private suspend fun <V : Any> loadDetailFromDiskOrNetwork(
-        mem: DetailMemoryCache<V>,
-        key: String,
-        profileId: String?,
-        diskFreshMs: Long,
-        diskRead: suspend (profileId: String) -> Cached<V>?,
-        diskWrite: DetailDiskWrite<V>,
-        fetch: suspend () -> V?,
-        alias: DetailAlias<V>? = null,
-    ): DetailLoad<V> {
-        suspend fun diskRow(): Cached<V>? =
-            profileId?.let { runCatching { diskRead(it) }.getOrNull() }
-
-        // Snapshot the invalidation generation: an edit that lands while this
-        // load is in flight bumps it, and every write-back below must then be
-        // skipped or it would resurrect pre-edit data (7d fresh on disk).
-        val generation = mem.generationOf(key)
-        val invalidations = mem.invalidationCount()
-        fun canWriteBack(): Boolean =
-            activeProfileId.value == profileId && mem.generationOf(key) == generation
-
-        // The alias key is unknown until the value is, so its guard is stricter:
-        // no invalidation of any key since this load began.
-        fun canWriteAlias(): Boolean = canWriteBack() && mem.invalidationCount() == invalidations
-
-        val disk = if (diskFreshMs > 0L) diskRow() else null
-        if (disk != null && clock() - disk.cachedAt <= diskFreshMs) {
-            disk.value()?.let { value ->
-                // No alias copy from here: the alias key may hold a fresher fetch of its own.
-                if (canWriteBack()) mem.put(key, value, fetched = false)
-                if (clock() - disk.cachedAt > detailRevalidateAfterMs) {
-                    revalidateDetail(mem, key, profileId, diskWrite, fetch, alias)
-                }
-                return DetailLoad(value, src = "disk")
-            }
-        }
-        return try {
-            val fetched = fetch()?.also { value ->
-                // TOCTOU: only persist if still on the profile we resolved under
-                // and the key wasn't invalidated mid-flight — a stale write-back
-                // must not poison another account or overwrite a fresher edit.
-                if (canWriteBack()) {
-                    mem.put(key, value, fetched = true)
-                    persistDetail(profileId, value, diskWrite, ::canWriteBack)
-                }
-                putAlias(mem, key, profileId, value, alias, canWrite = ::canWriteAlias)
-            }
-            DetailLoad(fetched, src = "net")
-        } catch (e: Exception) {
-            // Not `fetched`: a playlist's hand-off must never pass this old copy
-            // off as the open's revalidation.
-            val fallback = (disk ?: diskRow())?.value()
-                ?.also { if (canWriteBack()) mem.put(key, it, fetched = false) }
-                ?: mem.getStale(key) ?: throw e
-            DetailLoad(fallback, src = "stale", fetchError = e.javaClass.simpleName)
-        }
-    }
-
-    /**
-     * Write a fetched detail's disk copy on [repositoryScope], off the load's
-     * path: the page has its value from mem already, so it must not wait on the
-     * JSON encode, the upsert or a budget trim. [stillCurrent] is the load's
-     * profile + generation guard; the store re-asks it under its write lock
-     * right before the upsert, so an invalidation that lands while the write
-     * waits still wins (see [DetailCacheStore]).
-     */
-    private fun <V : Any> persistDetail(
-        profileId: String?,
-        value: V,
-        diskWrite: DetailDiskWrite<V>,
-        stillCurrent: () -> Boolean
-    ) {
-        if (profileId == null) return
-        repositoryScope.launch { runCatching { diskWrite(profileId, value, stillCurrent) } }
-    }
-
-    /**
-     * Keep a fetched [value] under its [alias] key as well, in mem and (in the
-     * background) on disk: a no-op without an alias, when the value answers to
-     * [key] alone, or when [canWrite] (the load's alias guard) says no. Only a
-     * fetch is copied, never a disk or fallback copy, so the alias key is
-     * never set back to something older than what it may already hold.
-     */
-    private fun <V : Any> putAlias(
-        mem: DetailMemoryCache<V>,
-        key: String,
-        profileId: String?,
-        value: V,
-        alias: DetailAlias<V>?,
-        canWrite: () -> Boolean
-    ) {
-        val aliasKey = alias?.keyOf?.invoke(value)?.let { memKey(it, profileId) } ?: return
-        if (aliasKey == key || !canWrite()) return
-        mem.put(aliasKey, value, fetched = true)
-        persistDetail(profileId, value, alias.diskWrite, canWrite)
-    }
-
-    /**
-     * Background refresh of an already-served (slightly stale) disk entry, at
-     * most [DETAIL_REVALIDATE_PARALLELISM] at a time ([revalidationPermits]).
-     * One that waited its turn is dropped if the account changed or an edit
-     * dropped its key meanwhile, and none is sent while the account's service
-     * is rate-limiting them ([revalidationPausedUntil]).
-     */
-    private fun <V : Any> revalidateDetail(
-        mem: DetailMemoryCache<V>,
-        key: String,
-        profileId: String?,
-        diskWrite: DetailDiskWrite<V>,
-        fetch: suspend () -> V?,
-        alias: DetailAlias<V>? = null,
-    ) {
-        val generation = mem.generationOf(key)
-        val invalidations = mem.invalidationCount()
-        val pauseKey = profileId.orEmpty()
-        fun paused() = clock() < (revalidationPausedUntil[pauseKey] ?: 0L)
-        fun stillCurrent() = activeProfileId.value == profileId && mem.generationOf(key) == generation
-        fun aliasStillCurrent() = stillCurrent() && mem.invalidationCount() == invalidations
-        if (paused()) return
-        repositoryScope.launch {
-            revalidationPermits.withPermit {
-                if (paused() || !stillCurrent()) return@withPermit
-                val value = try {
-                    fetch()
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (error: Exception) {
-                    error.rateLimitPauseMs()?.let { pauseMs ->
-                        revalidationPausedUntil.merge(pauseKey, clock() + pauseMs) { a, b -> maxOf(a, b) }
-                    }
-                    null
-                } ?: return@withPermit
-                if (stillCurrent()) {
-                    mem.put(key, value, fetched = true)
-                    if (profileId != null) runCatching { diskWrite(profileId, value, ::stillCurrent) }
-                }
-                putAlias(mem, key, profileId, value, alias, canWrite = ::aliasStillCurrent)
-            }
-        }
-    }
+    suspend fun getPlaylist(id: MediaId): Playlist? =
+        detailCache.getPlaylist(id) { requireSource().library().getPlaylist(id) }
 
     /**
      * Forget every album, artist and playlist page kept for [profileId] (memory and disk), so each reads
-     * afresh: after a setting that changes what the service answers, such as an Apple Music account's
-     * name region.
+     * afresh after a setting that changes provider responses.
      */
-    suspend fun forgetDetails(profileId: String) {
-        if (profileId == activeProfileId.value) {
-            // Loads already out read under the old setting: detached, they can't write it back.
-            albumDetailCache.invalidateAll()
-            artistDetailCache.invalidateAll()
-            playlistDetailCache.invalidateAll()
-        }
-        detailCacheStore?.removeProfile(profileId)
-    }
+    suspend fun forgetDetails(profileId: String) = detailCache.forgetDetails(profileId)
 
-    /** Drop the cached album detail (mem + disk) so its next read re-derives. */
-    private fun invalidateAlbumDetail(id: MediaId) {
-        val profileId = activeProfileId.value
-        albumDetailCache.invalidate(memKey(id.toString(), profileId))
-        profileId?.let { p -> repositoryScope.launch { detailCacheStore?.removeAlbum(p, id.toString()) } }
-    }
+    private fun invalidateAlbumDetail(id: MediaId) = detailCache.invalidateAlbum(id)
 
-    /** Drop the cached artist detail (mem + disk) — e.g. after a follow toggle. */
-    private fun invalidateArtistDetail(id: MediaId) {
-        val profileId = activeProfileId.value
-        artistDetailCache.invalidate(memKey(id.toString(), profileId))
-        profileId?.let { p -> repositoryScope.launch { detailCacheStore?.removeArtist(p, id.toString()) } }
-    }
+    private fun invalidateArtistDetail(id: MediaId) = detailCache.invalidateArtist(id)
 
-    /** Drop the cached playlist detail (mem + disk) after a playlist edit. */
-    private suspend fun invalidatePlaylistDetail(id: MediaId) {
-        val profileId = activeProfileId.value
-        playlistDetailCache.invalidate(memKey(id.toString(), profileId))
-        profileId?.let { detailCacheStore?.removePlaylist(it, id.toString()) }
-    }
+    private suspend fun invalidatePlaylistDetail(id: MediaId) = detailCache.invalidatePlaylist(id)
 
-    /**
-     * Warm the cache for something the user is likely to open next
-     * (fire-and-forget on [repositoryScope]; no-op when the load would be
-     * answered from mem anyway). e.g. the artist page preloads its album
-     * carousel so each tap opens instantly, and every detail entry calls it the
-     * moment the tap lands (ui/detail/DetailPrefetch.kt).
-     *
-     * A page that loads the same id meanwhile shares this load's single flight,
-     * whichever of the two reaches it first: there is never a second request.
-     */
-    fun prefetchAlbum(id: MediaId) = prefetchDetail(albumDetailCache, id.toString(), detailDiskFreshMs) { getAlbum(id) }
+    fun prefetchAlbum(id: MediaId) = detailCache.prefetchAlbum(id) { getAlbum(id) }
 
-    fun prefetchArtist(id: MediaId) =
-        prefetchDetail(artistDetailCache, id.toString(), detailDiskFreshMs) { getArtist(id) }
+    fun prefetchArtist(id: MediaId) = detailCache.prefetchArtist(id) { getArtist(id) }
 
-    fun prefetchPlaylist(id: MediaId) =
-        prefetchDetail(playlistDetailCache, id.toString(), diskFreshMs = 0L) { getPlaylist(id) }
-
-    private fun <V : Any> prefetchDetail(
-        cache: DetailMemoryCache<V>,
-        baseKey: String,
-        diskFreshMs: Long,
-        load: suspend () -> V?,
-    ) {
-        if (memHit(cache, memKey(baseKey), diskFreshMs) != null) return
-        repositoryScope.launch { runCatching { load() } }
-    }
+    fun prefetchPlaylist(id: MediaId) = detailCache.prefetchPlaylist(id) { getPlaylist(id) }
 
     suspend fun createPlaylist(name: String, description: String? = null): Result<Playlist> =
         requireSource().writeActions().createPlaylist(name = name, description = description)
@@ -2575,7 +2007,7 @@ class YoinRepository(
 
     /** [profileId]'s disk copy of album [id]'s detail, never the network; null when Yoin never cached it. */
     suspend fun getCachedAlbumFor(profileId: String, id: MediaId): Album? =
-        runCatching { detailCacheStore?.readAlbum(profileId, id.toString())?.value() }.getOrNull()
+        detailCache.getCachedAlbumFor(profileId, id)
 
     /**
      * A cover for [trackId] when its play history has none (a song noted or
@@ -3682,10 +3114,10 @@ class YoinRepository(
     private val albumAboutDao get() = database.albumAboutEntryDao()
 
     /** The AI service chosen in Settings (whose name copy shows); Gemini without a store (tests, previews). */
-    fun activeAiProvider(): AiProvider = aiProviderStore?.prefs?.value?.provider ?: AiProvider.Gemini
+    fun activeAiProvider(): AiProvider = aiSettings.activeAiProvider()
 
     /** Whether the chosen AI service has its key: without one the album page never shows a writing card. */
-    suspend fun isAiReady(): Boolean = readyAi(geminiConfigDao.getConfig().first()) != null
+    suspend fun isAiReady(): Boolean = aiSettings.isAiReady()
 
     /** Every About row of one album (canonical first, then questions newest first), live. */
     fun observeAlbumAbout(albumId: MediaId): Flow<List<AlbumAboutEntry>> =
@@ -4437,75 +3869,5 @@ private const val ENGAGEMENT_CHUNK = 400
 /** Failed sends in a row after which a pass over the waiting ratings gives up (the server can't be reached). */
 private const val RATING_RETRY_MAX_FAILURES = 3
 
-/** Background detail refreshes in flight at once ([YoinRepository]'s revalidation). */
-private const val DETAIL_REVALIDATE_PARALLELISM = 2
-
-/** How long background detail refreshes wait after Apple Music rate-limits one (it names no retry time). */
-private const val DETAIL_REVALIDATE_RATE_LIMIT_PAUSE_MS = 5L * 60 * 1000
-
-/**
- * How long background refreshes wait after this failure, when it is the
- * service rate-limiting them: Spotify's Retry-After, or a fixed pause for
- * Apple Music. Null for any other failure.
- */
-private fun Throwable.rateLimitPauseMs(): Long? = when {
-    this is SpotifyRateLimitException -> retryAfterSeconds.coerceAtLeast(1L) * 1000
-    this is AppleMusicApiException && failure == AppleMusicApiFailure.RateLimited ->
-        DETAIL_REVALIDATE_RATE_LIMIT_PAUSE_MS
-    else -> null
-}
-
 private fun List<AlbumNoteKey>.toAlbumMediaIdSet(): Set<MediaId> =
     mapTo(linkedSetOf()) { key -> MediaId(key.provider, key.albumId) }
-
-private fun Album.toSpotifyHomeAlbumCache(
-    profileId: String,
-    sortOrder: Int,
-    cachedAt: Long,
-): SpotifyHomeAlbumCache = SpotifyHomeAlbumCache(
-    profileId = profileId,
-    albumId = id.toString(),
-    name = name,
-    artist = artist,
-    artistId = artistId?.toString(),
-    coverArtKey = CoverRef.toStorageKey(coverArt),
-    songCount = songCount,
-    year = year,
-    sortOrder = sortOrder,
-    cachedAt = cachedAt,
-)
-
-private fun SpotifyHomeAlbumCache.toAlbum(): Album = Album(
-    id = MediaId.parse(albumId),
-    name = name,
-    artist = artist,
-    artistId = artistId?.let(MediaId::parse),
-    coverArt = CoverRef.fromStorageKey(coverArtKey),
-    songCount = songCount,
-    durationSec = null,
-    year = year,
-    genre = null,
-    tracks = emptyList(),
-)
-
-private fun com.gpo.yoin.data.model.Artist.toSpotifyHomeArtistCache(
-    profileId: String,
-    sortOrder: Int,
-    cachedAt: Long,
-): SpotifyHomeArtistCache = SpotifyHomeArtistCache(
-    profileId = profileId,
-    artistId = id.toString(),
-    name = name,
-    coverArtKey = CoverRef.toStorageKey(coverArt),
-    sortOrder = sortOrder,
-    cachedAt = cachedAt,
-)
-
-private fun SpotifyHomeArtistCache.toArtist(): com.gpo.yoin.data.model.Artist =
-    com.gpo.yoin.data.model.Artist(
-        id = MediaId.parse(artistId),
-        name = name,
-        albumCount = null,
-        coverArt = CoverRef.fromStorageKey(coverArtKey),
-        isStarred = false,
-    )
