@@ -431,7 +431,10 @@ struct SearchView: View {
                                 _ = startLinkResolve(query, allowEmbedded: true)
                             }
                         if let active = activeRewrite {
+                            // The field's whole height (Android matchParentSize): the sweep is a band 8 in from the
+                            // 56 pt field's top and bottom.
                             SearchLinkRewriteText(fromQuery: active.from, toQuery: active.to, progress: rewriteProgress, scheme: scheme)
+                                .frame(maxHeight: .infinity)
                                 .allowsHitTesting(false)
                         }
                     }
@@ -1050,7 +1053,8 @@ struct SearchView: View {
         rewriteAnimTask = Task { @MainActor in
             await Task.yield()
             guard !Task.isCancelled, activeRewrite?.id == id else { return }
-            withAnimation(Yoin.effects) {
+            // Android LibraryScreen: slowEffectsSpec(Expressive), the expressive slow effects spring.
+            withAnimation(Yoin.slowEffects) {
                 rewriteProgress = 1
             }
             try? await Task.sleep(for: .milliseconds(Int(520 / LaunchConfig.animationSpeed)))
@@ -1119,9 +1123,10 @@ struct SearchLinkRewriteText: View, @preconcurrency Animatable {
         let sweepAlpha = sin(clamped * .pi) * 0.14
         ZStack(alignment: .leading) {
             if sweepAlpha > 0.002 {
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                // Android: RoundedCornerShape(10.dp), 8 dp in from the field's top and bottom.
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
                     .fill(scheme.primary.opacity(sweepAlpha))
-                    .padding(.vertical, 6)
+                    .padding(.vertical, 8)
             }
             if outP < 1 {
                 Text(fromQuery)
