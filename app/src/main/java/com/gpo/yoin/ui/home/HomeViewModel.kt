@@ -11,7 +11,6 @@ import com.gpo.yoin.data.home.HomeLayoutStore
 import com.gpo.yoin.shared.home.HomePersistAction
 import com.gpo.yoin.shared.home.homePersistAction
 import com.gpo.yoin.data.home.HomeNetworkBlock
-import com.gpo.yoin.data.home.HomeSnapshot
 import com.gpo.yoin.data.home.HomeSnapshotStore
 import com.gpo.yoin.data.local.ActivityEntityType
 import com.gpo.yoin.data.local.ActivityEvent
@@ -37,8 +36,6 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.Capability
-import com.gpo.yoin.data.source.ServiceFeatureCatalog
-import com.gpo.yoin.data.source.spotify.SpotifyPortraitPassEnd
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.library.PlaylistDeletions
@@ -61,7 +58,6 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -221,26 +217,11 @@ class HomeViewModel(
     private val playedRediscoverRawIds = mutableMapOf<String, MutableSet<String>>()
     private val playedRediscoverSongRawIds = mutableMapOf<String, MutableSet<String>>()
 
-    // Snapshot reads in flight or done, per profile id, each taken by the
-    // first load of that profile that has nothing up ([paintableSnapshot]).
-    // Started early — the active profile's as this VM is created, a switch's
-    // target as the switch begins — so the read is usually in by then. Each
-    // carries the account's layout, read beside it ([readSnapshot]).
-    private val snapshotReads = mutableMapOf<String, Deferred<SnapshotRead?>>()
-
     // The profile whose layout [homeLayout] holds, once its first read is in
     // (set right after the layout, see [observeHomeLayout] and [adoptLayout]):
     // a feed paints in its own account's layout, not the default (or the
     // outgoing account's) it would rearrange from a beat later.
     private val layoutReadFor = MutableStateFlow<String?>(null)
-
-    // Owner Q16: the artists the Activities bento pictures (MediaId strings,
-    // as the feed reports them) and whether the feed rests — on screen,
-    // nothing over it, its list still. Spotify portraits are asked for only
-    // while it does ([fillActivityPortraits]); until the feed says so, it
-    // doesn't.
-    private val shownActivityArtists = MutableStateFlow<List<String>>(emptyList())
-    private val feedAtRest = MutableStateFlow(false)
 
     /**
      * Turns a source-relative cover id into the feed's URL (the activities and
@@ -275,13 +256,41 @@ class HomeViewModel(
         combine(homeLayout, seenSectionIds) { layout, seen -> unseenNewSectionsOf(layout, seen) }
             .stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
 
+    private val snapshotCoordinator = HomeSnapshotCoordinator(
+        scope = viewModelScope,
+        snapshotStore = snapshotStore,
+        homeLayoutStore = homeLayoutStore,
+        currentProviderId = repository::currentProviderId,
+        resolveCoverUrl = { ref, size -> repository.resolveCoverUrl(ref, size = size) },
+        adoptLayout = ::adoptLayout,
+        cache = processCache,
+        ioDispatcher = ioDispatcher,
+    )
+
+    private val portraitFiller = HomeActivityPortraitFiller(
+        fillPortraits = { artistIds, awaitTurn, onPortrait ->
+            repository.fillSpotifyActivityArtistPortraits(
+                artistIds = artistIds,
+                awaitTurn = awaitTurn,
+                onPortrait = onPortrait,
+            )
+        },
+        matchesCurrentScope = ::matchesCurrentScope,
+        contentOf = ::contentOf,
+        isSnapshotEndpointFeed = snapshotCoordinator::isSnapshotEndpointFeed,
+        onContentUpdated = { scopeKey, providerId, profileId, content ->
+            keep(scopeKey, providerId, profileId, content)
+            emit(content, profileId)
+        },
+    )
+
     init {
         observeHomeLayout()
         // The constructor's Loading is what a cold start shows until the first Content.
         if (YoinPerf.enabled) YoinPerf.mark("home.loading", "ms_since_process_start" to YoinPerf.sinceProcessStart())
         // Off the main thread, ahead of the source: the profile id is restored
         // synchronously, the source a beat later.
-        activeProfileId.value?.takeIf(String::isNotBlank)?.let(::readSnapshot)
+        activeProfileId.value?.takeIf(String::isNotBlank)?.let(snapshotCoordinator::prefetch)
         observeScope()
         observeConfigurationRevision()
         observeSwitching()
@@ -344,7 +353,7 @@ class HomeViewModel(
 
     /** The feed reports the artists (MediaId strings) its Activities picture now. */
     fun onActivityArtistsShown(artistIds: List<String>) {
-        shownActivityArtists.value = artistIds
+        portraitFiller.onActivityArtistsShown(artistIds)
     }
 
     /**
@@ -352,7 +361,7 @@ class HomeViewModel(
      * or left it: scrolled, covered, gone to the background or off screen.
      */
     fun onFeedAtRestChanged(atRest: Boolean) {
-        feedAtRest.value = atRest
+        portraitFiller.onFeedAtRestChanged(atRest)
     }
 
     /**
@@ -403,7 +412,7 @@ class HomeViewModel(
                 .collect { (profileId, layout) ->
                     _homeLayout.value = layout
                     layoutReadFor.value = profileId
-                    if (!profileId.isNullOrBlank()) homeLayoutCache[profileId] = layout
+                    if (!profileId.isNullOrBlank()) snapshotCoordinator.recordLayout(profileId, layout)
                 }
         }
     }
@@ -491,9 +500,9 @@ class HomeViewModel(
                 // warm-up, ready to paint the moment the switch commits; a
                 // switch that fails lets it go.
                 when (state) {
-                    is ProfileManager.SwitchState.Switching -> readSnapshot(state.profileId)
+                    is ProfileManager.SwitchState.Switching -> snapshotCoordinator.prefetch(state.profileId)
                     is ProfileManager.SwitchState.Error ->
-                        if (state.profileId != activeProfileId.value) snapshotReads.remove(state.profileId)?.cancel()
+                        if (state.profileId != activeProfileId.value) snapshotCoordinator.cancelPrefetch(state.profileId)
                     ProfileManager.SwitchState.Idle -> Unit
                 }
                 switchTarget = when (state) {
@@ -549,7 +558,7 @@ class HomeViewModel(
                     }
                     loadScope(scope)
                     // The load is done: the Activities artists' portraits.
-                    fillActivityPortraits(scope)
+                    portraitFiller.fill(scope)
                 }
         }
     }
@@ -574,127 +583,14 @@ class HomeViewModel(
     }
 
     /**
-     * Owner Q16: Spotify's recently-played names artists without images; the
-     * repository fills what the device has before the feed goes up, and
-     * here, once [scope]'s load is done, Spotify is asked for the rest — the
-     * artists the bento pictures in this process's endpoint feed, while the
-     * feed rests (on screen, uncovered, still, for
-     * [ACTIVITY_PORTRAIT_SETTLE_MS]), one request at a time, each waiting
-     * for the feed to rest again (and that long) when it has stopped resting,
-     * stopping at the rate limit. Each portrait splices in as it lands
-     * ([splicePortrait]). Runs until the scope moves or reloads
-     * (collectLatest cancels it); newly pictured artists (a row preset, a
-     * wider window) are asked for as they come. Only a service whose
-     * Activities name artists without portraits does this
-     * ([ServiceFeatures.activityArtistPortraits]: Spotify; Subsonic and
-     * Apple Music build theirs from local records, with covers).
-     *
-     * The same artists are asked for again only after a pass a failed read
-     * or a closed rate-limit gate stopped: at the feed's next rest once
-     * [ACTIVITY_PORTRAIT_RETRY_DELAYS_MS] has passed — longer after each
-     * such pass in a row. A pass stopped by a closed gate asks nothing on
-     * its retry while it stays closed; one stopped by a 429 is never retried.
-     */
-    @OptIn(FlowPreview::class)
-    private suspend fun fillActivityPortraits(scope: HomeScope) {
-        if (!ServiceFeatureCatalog.forProvider(scope.providerId).activityArtistPortraits) return
-        if (scope.profileId.isNullOrBlank()) return
-        val scopeKey = homeScopeKey(scope.providerId, scope.profileId)
-        // Ticks when a stopped pass's wait is over: the same artists, at the
-        // next rest, then count as new.
-        val retries = MutableStateFlow(0)
-        var stoppedPasses = 0
-        coroutineScope {
-            var retryWait: Job? = null
-            combine(shownActivityArtists, feedAtRest, retries) { shown, atRest, retry ->
-                if (atRest) shown to retry else null
-            }
-                .debounce(ACTIVITY_PORTRAIT_SETTLE_MS)
-                .filterNotNull()
-                .map { (shown, retry) -> portraitCandidates(scope, scopeKey, shown) to retry }
-                .filter { (artistIds, _) -> artistIds.isNotEmpty() }
-                .distinctUntilChanged()
-                .collect { (artistIds, _) ->
-                    retryWait?.cancel()
-                    val end = try {
-                        repository.fillSpotifyActivityArtistPortraits(
-                            artistIds = artistIds,
-                            awaitTurn = ::awaitFeedAtRest,
-                            onPortrait = { artistId, url -> splicePortrait(scope, scopeKey, artistId, url) }
-                        )
-                    } catch (cancellation: CancellationException) {
-                        throw cancellation
-                    } catch (_: Exception) {
-                        // Not the feed's failure: the cards keep their stand-ins.
-                        SpotifyPortraitPassEnd.Error
-                    }
-                    if (end.retryable) {
-                        val wait = ACTIVITY_PORTRAIT_RETRY_DELAYS_MS.let { delays ->
-                            delays[stoppedPasses.coerceAtMost(delays.lastIndex)]
-                        }
-                        stoppedPasses++
-                        retryWait = launch {
-                            delay(wait)
-                            retries.update { it + 1 }
-                        }
-                    } else {
-                        stoppedPasses = 0
-                    }
-                }
-        }
-    }
-
-    /**
-     * A portrait request's turn: now while the feed rests; otherwise once it
-     * has rested again for [ACTIVITY_PORTRAIT_SETTLE_MS] — back from a
-     * scroll, a page over Home, the background — so a request never rides a
-     * return animation or another screen's reads.
-     */
-    @OptIn(FlowPreview::class)
-    private suspend fun awaitFeedAtRest() {
-        if (feedAtRest.value) return
-        feedAtRest.debounce(ACTIVITY_PORTRAIT_SETTLE_MS).first { atRest -> atRest }
-    }
-
-    /**
-     * The raw ids of [shown] that are artists of [scopeKey]'s Activities as
-     * this process's endpoint read them — not a snapshot's (an earlier
-     * process's) nor the activity log a failed read fell back to.
-     */
-    private fun portraitCandidates(scope: HomeScope, scopeKey: String, shown: List<String>): List<String> {
-        if (!matchesCurrentScope(scope.providerId, scope.profileId)) return emptyList()
-        val content = contentOf(scopeKey) ?: return emptyList()
-        if (!content.activitiesFromRemote || scopeKey in snapshotEndpointFeeds) return emptyList()
-        val inFeed = content.activities.mapNotNullTo(HashSet()) { event -> event.spotifyArtistRawId() }
-        return shown.mapNotNull { id -> MediaId.parseOrNull(id)?.takeIf { it.provider == MediaId.PROVIDER_SPOTIFY } }
-            .map(MediaId::rawId)
-            .filter { rawId -> rawId in inFeed }
-            .distinct()
-    }
-
-    /** [artistId]'s portrait just came in: onto [scopeKey]'s Activities, if they are still the endpoint's. */
-    private fun splicePortrait(scope: HomeScope, scopeKey: String, artistId: String, url: String) {
-        if (!matchesCurrentScope(scope.providerId, scope.profileId)) return
-        val latest = contentOf(scopeKey)?.takeIf { it.activitiesFromRemote } ?: return
-        if (latest.activities.none { it.spotifyArtistRawId() == artistId && it.coverArtId != url }) return
-        val next = latest.copy(
-            activities = latest.activities.map { event ->
-                if (event.spotifyArtistRawId() == artistId) event.copy(coverArtId = url) else event
-            }
-        )
-        keep(scopeKey, scope.providerId, scope.profileId, next)
-        emit(next, scope.profileId)
-    }
-
-    /**
      * Load [scope] and publish it. Loading shows only when there is nothing
      * of this scope to show: its content stays up through a same-scope reload,
      * the in-memory cache paints at once, and else the account's snapshot
-     * does ([paintableSnapshot]), or the account's feed read without its
-     * source ([sourcelessFeedUp]). Then [HomeLoad] puts the local tier up and
-     * splices every slower block into it as it lands — onto the snapshot too,
-     * so it is replaced block by block, a block whose read fails keeping what
-     * the snapshot showed.
+     * does ([HomeSnapshotCoordinator.paintableSnapshot]), or the account's feed
+     * read without its source ([sourcelessFeedUp]). Then [HomeLoad] puts the
+     * local tier up and splices every slower block into it as it lands — onto
+     * the snapshot too, so it is replaced block by block, a block whose read
+     * fails keeping what the snapshot showed.
      */
     private suspend fun loadScope(scope: HomeScope) {
         val providerId = scope.providerId
@@ -708,29 +604,22 @@ class HomeViewModel(
         var buildsOnSourceless = false
         try {
             if (contentOf(scopeKey) == null) {
-                val cachedHomeContent = homeContentCache[scopeKey]
-                val snapshot = if (cachedHomeContent == null) paintableSnapshot(providerId, profileId) else null
+                val cachedHomeContent = snapshotCoordinator.cachedContent(scopeKey)
+                val snapshot = if (cachedHomeContent == null) {
+                    snapshotCoordinator.paintableSnapshot(providerId, profileId)
+                } else {
+                    null
+                }
                 when {
                     cachedHomeContent != null -> {
                         awaitOwnLayout(profileId)
                         emit(cachedHomeContent, profileId, perfSrc = "mem")
                         contentScopeKey = scopeKey
                         // This process's own feed is newer than any snapshot.
-                        profileId?.let(snapshotReads::remove)?.cancel()
+                        profileId?.let(snapshotCoordinator::cancelPrefetch)
                     }
                     snapshot != null -> {
                         val (snapshotScopeKey, feed) = snapshot
-                        // Nothing read yet: not written back as it is, and an
-                        // endpoint feed in it only holds until this process's
-                        // own endpoint read answers.
-                        snapshotOnlyScopes += snapshotScopeKey
-                        // Every block holds what the snapshot read.
-                        unreadBlocks -= snapshotScopeKey
-                        if (feed.activitiesFromRemote) {
-                            snapshotEndpointFeeds += snapshotScopeKey
-                        } else {
-                            snapshotEndpointFeeds -= snapshotScopeKey
-                        }
                         emit(feed, profileId, perfSrc = "snapshot")
                         // Its own provider's scope: painted before the source
                         // is up, it is this scope's once a source of that
@@ -738,30 +627,8 @@ class HomeViewModel(
                         contentScopeKey = snapshotScopeKey
                     }
                     sourcelessFeedUp(providerId, profileId) -> {
-                        // The account's feed read without its source is up
-                        // (its credentials couldn't be read and no snapshot
-                        // was there to keep: a restore onto a new phone), and
-                        // the source has come (Reconnect, the credentials
-                        // entered again). It stays up as a snapshot would —
-                        // the header stays, no Loading between — and the load
-                        // builds on it off screen until its local tier is in,
-                        // then puts that up with every block that beat it, in
-                        // one go: blocks spliced in ahead of Activities would
-                        // be laid out under its empty card and slide down
-                        // through the bento as it grows (QA FC-2). Later
-                        // blocks splice in place. It names no provider, so
-                        // nothing of it is written back until a block lands.
-                        snapshotOnlyScopes += scopeKey
-                        snapshotEndpointFeeds -= scopeKey
-                        // Its network blocks were never read: none could be
-                        // (nor Spotify's endpoint, which a load without a
-                        // source never asks).
-                        val unreadSourceless = unreadBlocks[homeScopeKey(null, profileId)]
-                            ?: HomeNetworkBlock.unreadFromNothing(endpointActivities = false)
-                        unreadBlocks[scopeKey] = if (providerId == MediaId.PROVIDER_SPOTIFY) {
-                            unreadSourceless + HomeNetworkBlock.Activities
-                        } else {
-                            unreadSourceless
+                        if (providerId != null && !profileId.isNullOrBlank()) {
+                            snapshotCoordinator.markSourcelessSeed(scopeKey, profileId, providerId)
                         }
                         contentScopeKey = scopeKey
                         buildsOnSourceless = true
@@ -923,85 +790,6 @@ class HomeViewModel(
 
     private fun newCoverArtUrlBuilder(): (String) -> String = { coverArtId -> buildCoverArtUrl(coverArtId) }
 
-    // ── Snapshot (P2 PR3) ────────────────────────────────────────────────
-
-    /**
-     * Start reading [profileId]'s snapshot, and the account's layout beside
-     * it, unless a read is already out or in. Off the main thread from start
-     * to end: its answer reaches the main thread in one hop, so a cold
-     * start's first frames, busy there, can't run [paintableSnapshot]'s wait
-     * out on a read that was in long before (the layout used to come through
-     * Room's observed flow and the main thread, and often lost that race).
-     */
-    private fun readSnapshot(profileId: String) {
-        val store = snapshotStore ?: return
-        if (profileId in snapshotReads) return
-        snapshotReads[profileId] = viewModelScope.async(ioDispatcher) {
-            try {
-                coroutineScope {
-                    val layout = async { readLayoutOrDefault(profileId) }
-                    val snapshot = store.read(profileId)
-                    if (snapshot == null) {
-                        layout.cancel()
-                        null
-                    } else {
-                        SnapshotRead(snapshot, layout.await())
-                    }
-                }
-            } catch (cancellation: CancellationException) {
-                throw cancellation
-            } catch (_: Exception) {
-                null
-            }
-        }
-    }
-
-    /** [profileId]'s layout read once; one that can't be read is the default, as [observeHomeLayout] would show. */
-    private suspend fun readLayoutOrDefault(profileId: String): HomeLayout = try {
-        HomeLayout.fromDocument(homeLayoutStore.readDocument(profileId))
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (_: Exception) {
-        HomeLayout.Default
-    }
-
-    /**
-     * [profileId]'s snapshot as a feed to paint, with the scope it belongs to
-     * (its provider's), or null: no snapshot, one of another provider than
-     * [providerId] — the account's source disagrees, so it isn't this
-     * account's feed — or a read that, with the account's layout, isn't in
-     * within [SNAPSHOT_READ_WAIT_MS] (the load goes ahead with Loading). It
-     * paints in that layout, put up first ([adoptLayout]): drawn in the
-     * default's sections, it would rearrange as soon as the account's own
-     * lands. With no source yet ([providerId] null) it paints on its own word
-     * and is checked when the source arrives: then only a source of its
-     * provider finds it up as this scope's content.
-     */
-    private suspend fun paintableSnapshot(providerId: String?, profileId: String?): Pair<String, HomeUiState.Content>? {
-        val id = profileId?.takeIf(String::isNotBlank) ?: return null
-        readSnapshot(id)
-        val read = snapshotReads[id] ?: return null
-        val found = withTimeoutOrNull(SNAPSHOT_READ_WAIT_MS) { read.await() }
-        // Taken (a scope change cancelling this wait leaves it to the next load).
-        snapshotReads.remove(id)
-        if (!read.isCompleted) read.cancel()
-        val paintable = found?.takeIf { providerId == null || it.snapshot.provider == providerId }
-        if (YoinPerf.enabled) {
-            val result = when {
-                paintable != null -> "paint"
-                found != null -> "provider"
-                read.isCancelled -> "late"
-                else -> "none"
-            }
-            YoinPerf.mark("home.snapshot.paint", "result" to result)
-        }
-        if (paintable == null) return null
-        val snapshot = paintable.snapshot
-        adoptLayout(id, paintable.layout)
-        val content = snapshot.feed.toHomeContent { key -> snapshotCoverUrl(key, snapshot.provider) }
-        return homeScopeKey(snapshot.provider, id) to content
-    }
-
     /**
      * Put [profileId]'s [layout] up ahead of a feed of that account — unless
      * Home already holds that account's own, observed ([observeHomeLayout]),
@@ -1011,21 +799,17 @@ class HomeViewModel(
         if (layoutReadFor.value == profileId) return
         _homeLayout.value = layout
         layoutReadFor.value = profileId
-        homeLayoutCache[profileId] = layout
+        snapshotCoordinator.recordLayout(profileId, layout)
     }
 
     /**
      * Before [profileId]'s feed from this process's cache paints (an account
-     * switched back to): put that account's own layout up first. Painted in
-     * the outgoing account's sections, the feed would rearrange as soon as
-     * its own landed — sections springing through each other. This process
-     * has usually seen it ([homeLayoutCache]); else its first read is waited
-     * for, as long as a snapshot's read at most.
+     * switched back to): put that account's own layout up first.
      */
     private suspend fun awaitOwnLayout(profileId: String?) {
         val id = profileId?.takeIf(String::isNotBlank) ?: return
         if (layoutReadFor.value == id) return
-        val seen = homeLayoutCache[id]
+        val seen = snapshotCoordinator.cachedLayout(id)
         if (seen != null) {
             adoptLayout(id, seen)
             return
@@ -1033,62 +817,24 @@ class HomeViewModel(
         withTimeoutOrNull(SNAPSHOT_READ_WAIT_MS) { layoutReadFor.first { layoutProfileId -> layoutProfileId == id } }
     }
 
-    /**
-     * The covers of [scopeKey]'s feed that couldn't resolve when it went up —
-     * a snapshot painted before the account's source — resolved now that the
-     * source is in. The cards' covers reveal over their type icons; the
-     * activities and shelves follow [coverArtUrlBuilder]. Not a fresh feed,
-     * so nothing is written back.
-     */
     private fun resolveSnapshotCovers(scopeKey: String, providerId: String, profileId: String?) {
         val shown = contentOf(scopeKey) ?: return
-        val resolved = shown.withResolvedCovers { key -> snapshotCoverUrl(key, providerId) }
+        val resolved = snapshotCoordinator.resolveSnapshotCovers(shown, providerId)
         if (resolved !== shown) emit(resolved, profileId)
     }
 
-    /**
-     * A snapshot cover [key] as a URL: through the active source when it is
-     * of the snapshot's [provider]; until then a URL key is its own URL (every
-     * source serves one as itself) and a source-relative id waits (null).
-     */
-    private fun snapshotCoverUrl(key: String, provider: String): String? {
-        val ref = CoverRef.fromStorageKey(key) ?: return null
-        if (repository.currentProviderId() == provider) return repository.resolveCoverUrl(ref, size = HOME_COVER_SIZE)
-        return (ref as? CoverRef.Url)?.url
-    }
-
-    /**
-     * Content of [scopeKey] just went up: kept in memory for this process,
-     * and queued as [profileId]'s snapshot (written in the background,
-     * conflated and capped by the store) — once something this process read
-     * is in it ([snapshotOnlyScopes]): the snapshot as painted, or with a
-     * played card taken off at most, is what is on disk already. A feed read
-     * without a source names no provider, so it isn't written. Its network
-     * blocks no read has filled yet ([unreadBlocks]) keep what the file has.
-     */
     private fun keep(scopeKey: String, providerId: String?, profileId: String?, content: HomeUiState.Content) {
-        homeContentCache[scopeKey] = content
-        val store = snapshotStore ?: return
-        if (scopeKey in snapshotOnlyScopes) return
-        if (providerId == null || profileId.isNullOrBlank()) return
-        store.save(profileId, providerId, unread = unreadBlocks[scopeKey].orEmpty()) { content.toSnapshotFeed() }
+        snapshotCoordinator.persistSnapshot(scopeKey, providerId, profileId, content)
     }
 
-    /** A block read by this process just went into [scopeKey]'s content: from now on it is written back ([keep]). */
     private fun markFresh(scopeKey: String) {
-        snapshotOnlyScopes -= scopeKey
+        snapshotCoordinator.markFresh(scopeKey)
     }
 
-    /**
-     * Whether [content]'s Activities are Spotify's endpoint feed, which a
-     * local activity-log write leaves alone: this process's own (kept through
-     * a failed reload too, see [HomeLoad.activitiesFor]), or [scopeKey]'s
-     * snapshot's only while a load of that scope still waits on the endpoint.
-     */
     private fun endpointFeedOwns(scopeKey: String, content: HomeUiState.Content): Boolean =
         content.activitiesFromRemote &&
             repository.currentProviderId() == MediaId.PROVIDER_SPOTIFY &&
-            (scopeKey !in snapshotEndpointFeeds || activeLoad?.remoteFeedPending == scopeKey)
+            (!snapshotCoordinator.isSnapshotEndpointFeed(scopeKey) || activeLoad?.remoteFeedPending == scopeKey)
 
     /** A cover resolved for a card, with the storage key it came from (what a snapshot keeps). */
     private fun cardCover(ref: CoverRef?, subsonicFallback: MediaId? = null): Pair<String?, String?> {
@@ -1150,7 +896,7 @@ class HomeViewModel(
             // Built from nothing: each network block is unread until its read
             // lands — on Spotify, Activities too, until its endpoint answers.
             if (draft != null && seed == null) {
-                unreadBlocks[scopeKey] = HomeNetworkBlock.unreadFromNothing(endpointActivities = spotify)
+                snapshotCoordinator.initUnreadFromNothing(scopeKey, endpointActivities = spotify)
             }
         }
 
@@ -1462,17 +1208,17 @@ class HomeViewModel(
         private fun activitiesFor(latest: HomeUiState.Content): Pair<List<ActivityEvent>, Boolean> {
             val endpoint = remoteFeed
             val local = localActivities
-            val feedUpIsSnapshots = scopeKey in snapshotEndpointFeeds
+            val feedUpIsSnapshots = snapshotCoordinator.isSnapshotEndpointFeed(scopeKey)
             return when {
                 spotify && !endpoint.isNullOrEmpty() -> {
-                    snapshotEndpointFeeds -= scopeKey
+                    snapshotCoordinator.clearSnapshotEndpointFeed(scopeKey)
                     endpoint to true
                 }
                 spotify && latest.activitiesFromRemote &&
                     (!remoteFeedIn || (endpoint == null && !feedUpIsSnapshots)) -> latest.activities to true
 
                 else -> {
-                    if (local != null) snapshotEndpointFeeds -= scopeKey
+                    if (local != null) snapshotCoordinator.clearSnapshotEndpointFeed(scopeKey)
                     (local ?: latest.activities) to false
                 }
             }
@@ -1554,13 +1300,9 @@ class HomeViewModel(
             settleSignals()
         }
 
-        /** [block] is read now; whether it was one [scopeKey]'s content lacked ([unreadBlocks]). */
-        private fun markFilled(block: HomeNetworkBlock): Boolean {
-            val unread = unreadBlocks[scopeKey] ?: return false
-            if (block !in unread) return false
-            unreadBlocks[scopeKey] = unread - block
-            return true
-        }
+        /** [block] is read now; whether it was one [scopeKey]'s content lacked. */
+        private fun markFilled(block: HomeNetworkBlock): Boolean =
+            snapshotCoordinator.markNetworkBlockFilled(scopeKey, block)
 
         private fun publish(content: HomeUiState.Content, perfSrc: String?) {
             keep(scopeKey, providerId, profileId, content)
@@ -1599,7 +1341,7 @@ class HomeViewModel(
      * shelf; cooperative cancellation is rethrown.
      */
     private suspend fun loadRecentlyAdded(): Result<RecentlyAdded> = guardedResult {
-        val cutoff = System.currentTimeMillis() - RECENTLY_ADDED_WINDOW_MS
+        val cutoff = nowMillis() - RECENTLY_ADDED_WINDOW_MS
         val starred = repository.getStarred()
         val tracks = starred.tracks
             .withinRecentlyAddedWindow(cutoff, RECENTLY_ADDED_TRACK_LIMIT, key = { it.id }) { it.addedAt }
@@ -1673,7 +1415,7 @@ class HomeViewModel(
                     if (!keepEndpointFeed) {
                         // The activity log as read now: a block of this
                         // process's, no longer a snapshot's endpoint feed.
-                        snapshotEndpointFeeds -= scopeKey
+                        snapshotCoordinator.clearSnapshotEndpointFeed(scopeKey)
                         markFresh(scopeKey)
                     }
                     // Nothing moved (the endpoint feed kept, or the log as up):
@@ -2084,7 +1826,7 @@ class HomeViewModel(
                     .shuffled()
                     .sortedBy { playlist -> playlist.coverArt == null }
                     .take(GRID_POOL_PLAYLISTS),
-                cachedAt = System.currentTimeMillis(),
+                cachedAt = nowMillis(),
             )
             // Persist failure must not cost the grid — worst case the next
             // open re-fetches instead of reading disk.
@@ -2597,133 +2339,37 @@ class HomeViewModel(
             ) as T
     }
 
-    private companion object {
-        // The widget grid: at most two wide signal cards (so at most two
-        // cards ever do the extra review/note lookups) plus up to 28 covers.
-        // A phone shows the first 12 cells at the default row preset
-        // (trimToPhoneShelf: the 3 × 4 shelf, unchanged) and 14 covers at XL
-        // (6 rows); a tablet template seats as many as its phone-sized
-        // columns take — 10 columns × 3 rows at XL (D1 row presets) less the
-        // two signal cards is the deepest, 26 covers (HomeRowPresets.kt).
+    companion object {
         private const val GRID_MAX_COMPACTS = 28
-
-        // A memory played this recently sits out its turn (it's on the Recently Played shelf anyway).
         private const val JBI_RECENT_PLAY_MS = 2 * 60 * 60 * 1000L
-
-        // Wide cards past the memory and the note 1×2 (owner 2026-10-13: a
-        // shelf pulled longer keeps its memories and notes coming): the
-        // phone's XL seats one more, a tablet's XL rows one or two
-        // (jbiSignalLimit, jbiGrowSignals). Each costs a Room read or two.
         private const val JBI_EXTRA_MEMORY_CARDS = 2
         private const val JBI_EXTRA_NOTE_CARDS = 2
-
-        // Recent notes read to find that many songs (a song keeps several).
         private const val JBI_NOTE_READ_LIMIT = 12
-
-        /** Your Playlists shelf: enough to scroll on a tablet, not the whole library. */
         private const val HOME_PLAYLIST_LIMIT = 20
-
-        /** Recently Played shelf. */
         private const val HOME_RECENTLY_PLAYED_LIMIT = 20
-
-        // Recent activities the feed keeps (unique entities, songs included —
-        // the bento drops songs). The widest unit bento seats 13 plus a hero,
-        // so 20 often ran it on its degrade path once songs were filtered out.
         private const val HOME_ACTIVITY_LIMIT = 40
         private const val GRID_ALBUM_REQUEST_SIZE = 24
         private const val GRID_TRACK_REQUEST_SIZE = 16
-        // Same pool as the Memories deck (its ensureCandidates uses 48), so
-        // what the pill shows is what the deck holds. The builder scans 48
-        // seeds either way; only the final take() differs.
         private const val MEMORY_CANDIDATE_LIMIT = 48
-
-        // Rediscover songs read per build, already in shelf order: room for
-        // the shelf after the songs whose album is on it drop out.
         private const val REDISCOVER_SONG_QUERY_LIMIT = 64
-
-        // Persisted pool sizes (enough for GRID_MAX_COMPACTS covers even when
-        // dedup bites and a library is short on playlists) and the rotation
-        // cadence: the shelf re-rolls at most every 6 hours, otherwise it
-        // reads from disk with zero network.
         private const val GRID_POOL_ALBUMS = 14
         private const val GRID_POOL_TRACKS = 10
         private const val GRID_POOL_PLAYLISTS = 10
         private const val GRID_POOLS_TTL_MS = 6L * 60L * 60L * 1000L
-
-        // "Recently Added" home shelf: library items added within the last 30 days.
-        // Loaded deep enough for the widest feed (4 × 2 tracks, 20 albums); the
-        // section takes what its width seats (HomeFeedDensity), so a phone still
-        // shows the newest 4 tracks and 12 albums.
         private const val RECENTLY_ADDED_WINDOW_MS = 30L * 24 * 60 * 60 * 1000
         private const val RECENTLY_ADDED_TRACK_LIMIT = RecentlyAddedMaxTracks
         private const val RECENTLY_ADDED_ALBUM_LIMIT = RecentlyAddedMaxAlbums
-
-        // Coalesces activity-event bursts (track skips, detail visits) before
-        // rebuilding the live activities feed.
         private const val RECENT_HISTORY_DEBOUNCE_MS = 1_000L
-
-        // How long a profile without its source yet holds the feed (Library
-        // waits as long) before loading without one.
         private const val ACTIVE_SOURCE_WAIT_MS = 4_000L
-
-        // How long the feed rests — loaded, its list still — before Spotify
-        // is asked for its Activities artists' portraits (Q16): past the
-        // first reveal, and never mid-fling.
-        private const val ACTIVITY_PORTRAIT_SETTLE_MS = 1_500L
-
-        // How long after a portrait pass that a failed read or a closed rate
-        // limit gate stopped the same artists may be asked for again: 1 min,
-        // then 5, then every 30 while passes keep stopping.
-        private val ACTIVITY_PORTRAIT_RETRY_DELAYS_MS = longArrayOf(60_000L, 5L * 60_000L, 30L * 60_000L)
-
-        // How long a load with nothing up waits for its snapshot's read (a
-        // small file and the account's layout row, read off the main thread
-        // since the VM or the switch began; usually in by then) before going
-        // ahead with Loading — counted from when the load starts waiting,
-        // not from when the read began.
-        private const val SNAPSHOT_READ_WAIT_MS = 400L
-
-        // The pixel size Home resolves its cards' covers at (grid, Rediscover,
-        // the pill's memory), a snapshot's included.
-        private const val HOME_COVER_SIZE = 480
         private val MemoryDateFormatter: DateTimeFormatter =
             DateTimeFormatter.ofPattern("MMM d", Locale.US)
-        private val homeContentCache = mutableMapOf<String, HomeUiState.Content>()
 
-        // Each account's home layout as last read in this process, per
-        // profile id: a feed painted from [homeContentCache] goes up in its
-        // own account's layout at once ([awaitOwnLayout]).
-        private val homeLayoutCache = mutableMapOf<String, HomeLayout>()
+        private val processCache = HomeProcessCache()
 
-        // What a scope's content up, or in [homeContentCache], still has of
-        // its snapshot — with the cache, as long as the process (a ViewModel
-        // made after the last one's Activity finished paints the cache).
-        // Scopes whose content is only their snapshot: nothing this process
-        // read has gone into it yet. [keep] writes none of them back — it
-        // would store the feed already on disk as new — until a block read
-        // now lands in it ([markFresh]).
-        private val snapshotOnlyScopes = mutableSetOf<String>()
-
-        // Scopes whose Activities are their snapshot's Spotify endpoint feed
-        // (an earlier process's recently-played): it holds the place while
-        // this process's endpoint read is out, never past a failed one — then
-        // the activity log takes over, live, as on a cold start without a
-        // snapshot ([HomeLoad.activitiesFor], [endpointFeedOwns]).
-        private val snapshotEndpointFeeds = mutableSetOf<String>()
-
-        // Per scope, the network blocks of its content up (or in
-        // [homeContentCache]) that no read has filled: a load that started
-        // with nothing up — no snapshot painted, no cache — builds its feed
-        // from nothing, and until each block's read lands (or when it fails)
-        // that block is empty for want of a read, not empty (on Spotify,
-        // Activities until its endpoint answers: the activity log up meanwhile
-        // isn't what the file's endpoint feed was). [keep] writes them as the
-        // file on disk has them: a slow network, a server down or refused
-        // credentials never shrink the snapshot to the local tier.
-        private val unreadBlocks = mutableMapOf<String, Set<HomeNetworkBlock>>()
-
-        private fun homeScopeKey(providerId: String?, profileId: String?): String =
-            "${providerId.orEmpty()}|${profileId.orEmpty()}"
+        /** Clears the process-wide Home feed and snapshot provenance caches between unit tests. */
+        internal fun clearHomeContentCacheForTest() {
+            processCache.clear()
+        }
     }
 }
 
@@ -2751,19 +2397,8 @@ private fun parseAddedAtMillis(addedAt: String?): Long? {
 private fun YoinRepository.HomeGridPoolSnapshot?.isNullOrEmpty(): Boolean =
     this == null || (albums.isEmpty() && tracks.isEmpty() && playlists.isEmpty())
 
-/** This event's raw artist id when it is a Spotify artist's, else null. */
-private fun ActivityEvent.spotifyArtistRawId(): String? =
-    if (provider == MediaId.PROVIDER_SPOTIFY && entityType == ActivityEntityType.ARTIST.name) {
-        MediaId.storedRawId(MediaId.PROVIDER_SPOTIFY, entityId)
-    } else {
-        null
-    }
-
-/** A snapshot as read for painting, with its account's layout read beside it. */
-private class SnapshotRead(val snapshot: HomeSnapshot, val layout: HomeLayout)
-
 /** What Home's content belongs to: the active profile and its source's provider (null until built). */
-private data class HomeScope(val providerId: String?, val profileId: String?) {
+internal data class HomeScope(val providerId: String?, val profileId: String?) {
     /**
      * [next] is the first half of a switch between providers: the incoming
      * source on the outgoing profile (ProfileManager.switchTo sets the source,
