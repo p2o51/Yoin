@@ -92,7 +92,6 @@ class NowPlayingBudgetTest {
         val focus = nn(budget.focus)
         assertDp(rest.cover, focus.cover)
         assertTrue(budget.compactFocus)
-        assertTrue(budget.focusHeroStacked)
         assertDp(96.dp, focus.controls)
         assertEquals(LyricFrame.List, focus.lyricFrame)
         assertTrue(focus.lyricSlot >= focusLyric.cleanLines(2) - 0.5.dp)
@@ -218,13 +217,6 @@ class NowPlayingBudgetTest {
     }
 
     @Test
-    fun should_offerFocusOnlyWhenTheCoverVisiblyGrows() {
-        assertTrue(coverFocusOffered(296.dp, 364.dp))
-        // +36 on a 286 cover is under max(40, 12%).
-        assertTrue(!coverFocusOffered(286.dp, 322.dp))
-    }
-
-    @Test
     fun should_keepLyricListInFocus_when_tabletPortraitPanel() {
         val focus = nn(resolveStageColumnBudget(400.dp, 1212.dp, column(transport = 136.dp)).focus)
         assertEquals(LyricFrame.List, focus.lyricFrame)
@@ -263,8 +255,7 @@ class NowPlayingBudgetTest {
             // The sung line above, the current line, and the next where it
             // fits beside the resting cover; the hero keeps its row while the
             // transport shows (owner 2026-11-05) and stacks at ease.
-            assertTrue(budget.focusHeroStacked)
-            val lines = if (h >= 684) 2 else 1
+                val lines = if (h >= 684) 2 else 1
             assertTrue(focus.lyricSlot >= focusLyric.cleanLines(lines) - 0.5.dp)
             assertDp(w.dp, budget.focusStageWidth)
             assertDp((w.dp - 48.dp - focus.cover) / 2f, budget.focusLyricInset)
@@ -334,8 +325,8 @@ class NowPlayingBudgetTest {
             barHeight = 48.dp,
             metrics = dual(),
         )
-        // Two lines would leave the cover no room to focus: one line it is.
-        assertEquals(DualPaneTitleForm.OneLine, budget.titleForm)
+        // Focus is always offered and takes the top bar's height (layout v4): the title keeps two lines.
+        assertEquals(DualPaneTitleForm.TwoLines, budget.titleForm)
         assertTrue("cover ${budget.rest.cover}", budget.rest.cover >= 290.dp)
         // The rating column stands at the cover's right; the stack spans both.
         assertDp(DualPaneRatingSide, budget.rest.ratingSide)

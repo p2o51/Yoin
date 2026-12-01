@@ -33,8 +33,9 @@ import com.gpo.yoin.shared.tokens.YoinTokens
  * keeps its resting order and sizes: the cover keeps its size, centred, the
  * transport folds to one row and the freed height opens the lyrics, which
  * line up with the cover and run on in dots under the transport (owner
- * 2026-11-05); it is offered for the lyrics alone. Elsewhere focus is offered only when the cover grows by at least
- * max(40dp, 12%). Otherwise the cover is a plain image.
+ * 2026-11-05). Focus is always offered, and its cover is never smaller than
+ * the resting one (layout v4); a song with no lyrics focuses on a big centred
+ * cover over the controls and the title.
  *
  * Pure Dp math, JVM-tested (NowPlayingBudgetTest).
  */
@@ -146,13 +147,6 @@ data class StageColumnBudget(
     val focusLyricInset: Dp = 0.dp,
     /** [compactFocus]: how far the dotted lines run on under the transport before they fade. */
     val focusLyricOverflow: Dp = 0.dp,
-    /**
-     * [heroOneLine] with a focus: while the transport shows, the title and
-     * artist keep their row; once it steps away at ease, the artist lifts
-     * over the title into the transport's room, as everywhere else (owner
-     * 2026-11-05 「显示按键的时候还是要一行」).
-     */
-    val focusHeroStacked: Boolean = false,
 ) {
     val focusOffered: Boolean get() = focus != null
 }
@@ -160,8 +154,9 @@ data class StageColumnBudget(
 /**
  * The single column: Phone, Panel and (with [enlarged]) the enlarged phone.
  * [width] / [height] are the content box (system bars already removed).
- * [toolTabs] = the enlarged phone's 44dp tab row carrying the lyric tools.
- * [previous] keeps the lyric frame from flapping at the gate.
+ * [previous] keeps the lyric frame from flapping at the gate. Without
+ * [lyrics] (none, or an instrumental) focus is the cover alone over the
+ * controls and the title.
  */
 fun resolveStageColumnBudget(
     width: Dp,
@@ -169,6 +164,7 @@ fun resolveStageColumnBudget(
     metrics: StageColumnMetrics,
     enlarged: NowPlayingEnlargedSpec? = null,
     previous: LyricFrame? = null,
+    lyrics: Boolean = true,
 ): StageColumnBudget {
     val ratingColumn = enlarged?.ratingColumn ?: PhoneRatingColumn
     val stageMaxWidth = enlarged?.let { minOf(width, it.columnWidth + ColumnPadding * 2) } ?: width
@@ -319,11 +315,6 @@ fun resolveStageColumnBudget(
             linesAbove = FocusLinesAbove,
         )
         fun focusMargin(cover: Dp): Dp = (width - cover) / 2f
-        // A cover at [equalFloor] still earns focus when focus unfolds the
-        // resting one-line lyrics into the list.
-        fun worthIt(cover: Dp, floorPose: Boolean = false): Boolean =
-            coverFocusOffered(rest.cover, cover) ||
-                (floorPose && rest.lyricFrame == LyricFrame.OneLine)
 
         fun focusPose(cover: Dp, listMin: Dp): StageColumnPose {
             val top = minOf(focusMargin(cover), height - cover - focusFixedMin - listMin)
@@ -355,12 +346,11 @@ fun resolveStageColumnBudget(
 
         // Owner 2026-11-04: equal margins first; three lyric lines where they
         // fit, else two (「位置不够就显示两行」). The column narrows to the cover, so
-        // the cover must also keep [EqualMarginCoverKeep] of its resting size and
-        // the transport's narrowest designed width. Where even two lines can't
-        // keep equal margins at that floor, the cover stays at the floor (the
-        // side margins and the column still line up) and only the top margin
-        // gives way; a bigger cover with a 12dp top is the last resort.
-        val equalFloor = maxOf(rest.cover * EqualMarginCoverKeep, FocusMinColumn)
+        // the cover keeps the transport's narrowest designed width, and never
+        // goes under its resting size (layout v4). Where even two lines can't
+        // keep equal margins at that floor, the side margins hold and the top
+        // margin gives way, down to what still fits two lines.
+        val equalFloor = maxOf(rest.cover, FocusMinColumn)
         fun equalCover(lines: Int): Dp =
             minOf(focusCoverCap, (height - focusFixedMin - focusLyric.cleanLines(lines)) * 2f - width)
                 .coerceAtLeast(0.dp)
@@ -372,12 +362,7 @@ fun resolveStageColumnBudget(
                 focusPose(equalCover(FocusCleanLines), focusLyric.cleanLines(FocusCleanLines))
             equalCover(FocusMinCleanLines) >= equalFloor ->
                 focusPose(equalCover(FocusMinCleanLines), freeMin)
-            equalFloor <= focusCoverCap &&
-                height - equalFloor - focusFixedMin - freeMin >= FocusTopMin &&
-                worthIt(equalFloor, floorPose = true) ->
-                focusPose(equalFloor, freeMin)
-            worthIt(freeCover) -> focusPose(freeCover, freeMin)
-            else -> null
+            else -> focusPose(minOf(equalFloor, freeCover).coerceAtLeast(rest.cover), freeMin)
         }
     }
     // Short windows (the resting lyrics fold to one line: Fold 8 outer,
@@ -389,7 +374,7 @@ fun resolveStageColumnBudget(
     // left and right edges (「歌词本身是要和封面左右对齐的」). The dotted
     // lines run on 2–3 lines under the transport and fade, so the solid
     // buttons float on them and needn't line up with the cover.
-    fun shortWindowFocus(lines: Int, hero: NpGap, coverGives: Boolean = true): StageColumnPose? {
+    fun shortWindowFocus(lines: Int, hero: NpGap, force: Boolean = false): StageColumnPose? {
         val shortControls = metrics.compactTransport?.let { NpGap(it, it) } ?: controls
         val lower = listOf(shortControls, hero, focusBottom)
         val upper = listOf(coverGap)
@@ -405,21 +390,16 @@ fun resolveStageColumnBudget(
             lower,
             upper,
         )
-        // Only when even the squeezed gaps can't hold two lines does the cover
-        // give — never so far that the lyrics, which share its width, crowd.
-        val cover = maxOf(
-            (rest.cover - squeeze.unmet).coerceAtLeast(0.dp),
-            minOf(rest.cover, ShortFocusMinColumn),
-        )
-        if (cover < rest.cover * EqualMarginCoverKeep) return null
-        if (!coverGives && cover < rest.cover - 0.5.dp) return null
+        // The cover keeps its size (layout v4): where even the squeezed gaps
+        // can't hold these lines, fewer lines are tried, and the last resort
+        // ([force]) keeps whatever is left.
+        val cover = rest.cover
         val cg = coverGap.at(squeeze.upper)
         val ctl = shortControls.at(squeeze.lower)
         val hr = hero.at(squeeze.lower)
         val bottom = focusBottom.at(squeeze.lower)
         val lyric = (height - FocusTopShort - cover - cg - ctl - hr - bottom).coerceAtLeast(0.dp)
-        // Too short for these lines beside a cover the lyrics can share.
-        if (lyric < listMin - 0.5.dp) return null
+        if (!force && lyric < listMin - 0.5.dp) return null
         return StageColumnPose(
             topBar = FocusTopShort, cover = cover, coverGap = cg, tabs = 0.dp, tabGap = 0.dp,
             lyricSlot = lyric, lyricFrame = LyricFrame.List,
@@ -431,15 +411,37 @@ fun resolveStageColumnBudget(
     // Two lyric lines; on the shortest windows (a 16:9 phone with tall bars)
     // the current line alone, the next fading in under it.
     fun focusWith(hero: NpGap): StageColumnPose? = if (shortWindow) {
-        // The cover keeps its size before the lyrics keep their second line.
-        shortWindowFocus(FocusMinCleanLines, hero, coverGives = false)
-            ?: shortWindowFocus(1, hero, coverGives = false)
+        shortWindowFocus(FocusMinCleanLines, hero)
             ?: shortWindowFocus(1, hero)
+            ?: shortWindowFocus(1, hero, force = true)
     } else {
         solveFocus(hero)
     }
-    val focus = focusWith(hero)
-    val compactFocus = shortWindow && focus != null
+    // No lyrics (layout v4): the cover as big as the column and the height
+    // allow, never under its resting size, the stage centred top to bottom;
+    // the controls and the title stay as they rest.
+    fun noLyricsFocus(): StageColumnPose? {
+        if (rest.cover <= 0.dp) return null
+        val lower = listOf(controls, hero, focusBottom)
+        val nominal = nominalSum(lower) + coverGap.nominal
+        val widthCap = stageMaxWidth - ColumnPadding * 2
+        val cap = if (enlarged == null) minOf(widthCap, PhoneFocusCoverMax) else widthCap
+        val cover = minOf(cap, height - nominal - FocusTopMin * 2).coerceAtLeast(rest.cover)
+        val squeeze = squeezeGaps((cover + nominal + FocusTopMin * 2 - height).coerceAtLeast(0.dp), lower, listOf(coverGap))
+        val cg = coverGap.at(squeeze.upper)
+        val ctl = controls.at(squeeze.lower)
+        val hr = hero.at(squeeze.lower)
+        val bottom = focusBottom.at(squeeze.lower)
+        val air = ((height - cover - cg - ctl - hr - bottom) / 2f).coerceAtLeast(0.dp)
+        return StageColumnPose(
+            topBar = air, cover = cover, coverGap = cg, tabs = 0.dp, tabGap = 0.dp,
+            lyricSlot = 0.dp, lyricFrame = LyricFrame.Preview,
+            controls = ctl, hero = hr, accessory = height - air - cover - cg - ctl - hr,
+            lower = squeeze.lower, upper = squeeze.upper,
+        )
+    }
+    val focus = if (lyrics) focusWith(hero) else noLyricsFocus()
+    val compactFocus = lyrics && shortWindow && focus != null
     return StageColumnBudget(
         stageWidth = stageWidth,
         rest = rest,
@@ -452,7 +454,6 @@ fun resolveStageColumnBudget(
             else -> focus.cover + ColumnPadding * 2
         },
         compactFocus = compactFocus,
-        focusHeroStacked = focus != null && heroCompact,
         focusLyricInset = if (compactFocus) {
             ((stageWidth - ColumnPadding * 2 - focus!!.cover) / 2f).coerceAtLeast(0.dp)
         } else {
@@ -472,6 +473,15 @@ fun resolveStageColumnBudget(
         },
     )
 }
+
+/**
+ * A stacked window from 600dp wide keeps the phone column (full width, cover ≤ 312, the spine in the
+ * gap) unless the enlarged centred column gives a strictly bigger cover (layout v4: widening a window
+ * never shrinks the cover).
+ */
+fun enlargedColumnWins(width: Dp, height: Dp, metrics: StageColumnMetrics, enlarged: NowPlayingEnlargedSpec): Boolean =
+    resolveStageColumnBudget(width, height, metrics, enlarged).rest.cover >
+        resolveStageColumnBudget(width, height, metrics).rest.cover
 
 // ── DualPane ────────────────────────────────────────────────────────────
 
@@ -511,10 +521,14 @@ data class DualPaneBudget(
     val frameBottom: Dp,
     val titleForm: DualPaneTitleForm,
     val rest: DualPanePose,
-    val focus: DualPanePose?,
-) {
-    val focusOffered: Boolean get() = focus != null
-}
+    val focus: DualPanePose,
+    /**
+     * Focus on a wide window, or with no lyrics: the room over the left stack (and as much under it),
+     * which centres it with the title [WideFocusTitleGap] under the transport. 0 elsewhere (the title
+     * stays at the foot).
+     */
+    val focusLift: Dp = 0.dp,
+)
 
 /**
  * The two-column player's left stack (owner 2026-11-06, prototype v10): the
@@ -523,13 +537,17 @@ data class DualPaneBudget(
  * in the top bar. The controls are measured at [DualPaneStackWidth] at the
  * least — the cover never narrows them (the 170dp stack that dropped Next
  * and Write). [contentHeight] is the window minus the top system inset;
- * [barHeight] the top bar; [rowWidth] the width both columns share.
+ * [barHeight] the top bar; [rowWidth] the width both columns share. A [wide]
+ * window (layout v4, ≥ 1104) lifts the 312 cover cap with its height and, like
+ * a song with no [lyrics], centres the left stack in focus.
  */
 fun resolveDualPaneBudget(
     rowWidth: Dp,
     contentHeight: Dp,
     barHeight: Dp,
     metrics: DualPaneMetrics,
+    wide: Boolean = false,
+    lyrics: Boolean = true,
 ): DualPaneBudget {
     val frameTop = NpGap(WideFrameNominal, WideFrameMin)
     val barGap = NpGap(WideBarGapNominal, WideBarGapMin)
@@ -543,6 +561,7 @@ fun resolveDualPaneBudget(
     val gapsSlack = slackOf(lower) + slackOf(upper)
     // The right column keeps its minimum beside the cover and its rating.
     val widthCap = rowWidth - WideColumnGapToken - WideRightColumnMinToken - DualPaneRatingSide
+    val restCap = if (wide) (contentHeight * WideCoverHeightShare).coerceIn(DualPaneStackWidth, WideRestCoverMax) else DualPaneStackWidth
 
     fun coverFor(title: Dp, squeezeAll: Boolean): Dp {
         val gaps = if (squeezeAll) gapsNominal - gapsSlack else gapsNominal
@@ -551,7 +570,7 @@ fun resolveDualPaneBudget(
 
     fun budgetFor(form: DualPaneTitleForm, title: Dp): DualPaneBudget {
         val restCover = coverFor(title, squeezeAll = true)
-            .coerceAtMost(DualPaneStackWidth)
+            .coerceAtMost(restCap)
             .coerceAtMost(widthCap)
             .coerceAtLeast(DualPaneCoverFloor)
         val restSqueeze = squeezeGaps(
@@ -569,27 +588,27 @@ fun resolveDualPaneBudget(
         )
         // Focus: the rating column retreats, the gap under the cover closes
         // and the cover grows (≤ 1.5×, the lyrics keep 320) into the stack's
-        // width. The title stays as it rests (owner 2026-11-03).
-        val focusHeight = contentHeight - barHeight - metrics.transport - metrics.navBottom -
-            frameTop.at(restSqueeze.upper) - barGap.at(restSqueeze.upper) - frameBottom.at(restSqueeze.lower) -
-            WideCoverToTransportMin - restPose.transportToTitle - restPose.title
+        // width and, where the bar steps away, its height (layout v4). The
+        // title stays as it rests (owner 2026-11-03). Always offered, never
+        // smaller than at rest.
+        val barRoom = if (title > 0.dp) barHeight + barGap.at(restSqueeze.upper) else 0.dp
+        val focusColumn = contentHeight - barHeight - barGap.at(restSqueeze.upper) + barRoom - metrics.navBottom -
+            frameTop.at(restSqueeze.upper) - frameBottom.at(restSqueeze.lower)
         val focusCover = minOf(
             restCover * CoverFocusMaxScale,
+            FocusCoverMax,
             rowWidth - WideColumnGapToken - WideRightColumnMinToken,
-            focusHeight,
+            focusColumn - metrics.transport - WideCoverToTransportMin - restPose.transportToTitle - restPose.title,
+        ).coerceAtLeast(restCover)
+        val focusPose = DualPanePose(
+            slot = maxOf(DualPaneStackWidth, focusCover),
+            cover = focusCover,
+            ratingSide = 0.dp,
+            coverToTransport = WideCoverToTransportMin,
+            transportToTitle = restPose.transportToTitle,
+            title = restPose.title,
         )
-        val focusPose = if (coverFocusOffered(restCover, focusCover)) {
-            DualPanePose(
-                slot = maxOf(DualPaneStackWidth, focusCover),
-                cover = focusCover,
-                ratingSide = 0.dp,
-                coverToTransport = WideCoverToTransportMin,
-                transportToTitle = restPose.transportToTitle,
-                title = restPose.title,
-            )
-        } else {
-            null
-        }
+        val focusGroup = focusCover + WideCoverToTransportMin + metrics.transport + WideFocusTitleGap + restPose.title
         return DualPaneBudget(
             frameTop = frameTop.at(restSqueeze.upper),
             barGap = barGap.at(restSqueeze.upper),
@@ -597,25 +616,21 @@ fun resolveDualPaneBudget(
             titleForm = form,
             rest = restPose,
             focus = focusPose,
+            focusLift = if ((wide || !lyrics) && title > 0.dp) {
+                ((focusColumn - focusGroup) / 2f).coerceAtLeast(0.dp)
+            } else {
+                0.dp
+            },
         )
     }
 
     // Ladder: gaps → two-line title → one-line → cover shrinks → title to the
-    // top bar. Two lines give way to one where only one line leaves the cover
-    // room to focus.
-    val twoLines = if (coverFor(metrics.titleTwoLines, squeezeAll = true) >= DualPaneStackWidth) {
-        budgetFor(DualPaneTitleForm.TwoLines, metrics.titleTwoLines)
-    } else {
-        null
-    }
-    val oneLine = if (coverFor(metrics.titleOneLine, squeezeAll = true) >= DualPaneCoverMin) {
-        budgetFor(DualPaneTitleForm.OneLine, metrics.titleOneLine)
-    } else {
-        null
-    }
+    // top bar.
     return when {
-        twoLines != null && (twoLines.focusOffered || oneLine?.focusOffered != true) -> twoLines
-        oneLine != null -> oneLine
+        coverFor(metrics.titleTwoLines, squeezeAll = true) >= DualPaneStackWidth ->
+            budgetFor(DualPaneTitleForm.TwoLines, metrics.titleTwoLines)
+        coverFor(metrics.titleOneLine, squeezeAll = true) >= DualPaneCoverMin ->
+            budgetFor(DualPaneTitleForm.OneLine, metrics.titleOneLine)
         else -> budgetFor(DualPaneTitleForm.TopBar, 0.dp)
     }
 }
@@ -665,10 +680,6 @@ fun resolveDenseTwoColumn(rowWidth: Dp, height: Dp, controls: Dp, controlsAtEase
  * set the pills flush on the rounded window edge, which cuts them.
  */
 fun stageColumnBottomInset(systemBottom: Dp): Dp = maxOf(systemBottom, ColumnBottomFloor)
-
-/** Focus is worth a tap only when the cover grows by max(40dp, 12%). */
-fun coverFocusOffered(rest: Dp, focus: Dp): Boolean =
-    focus - rest >= maxOf(CoverFocusMinGrowth, rest * CoverFocusMinGrowthFraction)
 
 /** How far each tier compresses (0..1) and what is still missing after both. */
 @Immutable
@@ -748,9 +759,6 @@ private val FocusTopMin = 12.dp
 /** A short window's focus: the cover's top once the top bar retreats. */
 private val FocusTopShort = 16.dp
 
-/** Short-window focus: the narrowest the cover (and the lyrics lined up with it) gives. */
-private val ShortFocusMinColumn = 216.dp
-
 /** Short-window focus: dotted lyric lines that run on under the transport. */
 private const val FocusLyricOverflowLines = 2.5f
 private val FocusBottomNominal = 20.dp
@@ -769,15 +777,10 @@ internal const val FocusMinCleanLines = 2
 const val FocusLyricScale = 1.6f
 
 
-/** Focus keeps equal margins around the cover as long as it stays this much of its resting size. */
-private const val EqualMarginCoverKeep = 0.7f
-
 /** The narrowest content width the transport is designed for (a 320dp phone less its 24dp insets). */
 private val FocusMinColumn = 272.dp
 
 val CoverFocusMaxScale = YoinTokens.NowPlaying.COVER_FOCUS_MAX_SCALE.toFloat()
-private val CoverFocusMinGrowth = 40.dp
-private const val CoverFocusMinGrowthFraction = 0.12f
 
 /** The DualPane left stack's measuring width (TabletNP: the 312dp cover side). */
 val DualPaneStackWidth = YoinTokens.NowPlaying.DUAL_PANE_STACK_WIDTH.dp
@@ -794,6 +797,16 @@ private val WideCoverToTransportMin = 8.dp
 val DualPaneRatingSide = 68.dp
 private val WideTransportToTitleNominal = 16.dp
 private val WideTransportToTitleMin = 8.dp
+
+/** A wide window's resting cover: half its height, from the 312 stack up to this. */
+private const val WideCoverHeightShare = 0.5f
+private val WideRestCoverMax = 440.dp
+
+/** The two-column focus cover's cap (a wide window's 440 grows to it). */
+private val FocusCoverMax = 520.dp
+
+/** Wide focus: the title this far under the transport, the left stack centred. */
+private val WideFocusTitleGap = 24.dp
 private val WideColumnGapToken = 24.dp
 private val WideRightColumnMinToken = 320.dp
 
