@@ -1,6 +1,6 @@
 # Yoin on Wear OS（手表）
 
-> P0 + P1 + P2，2026-11-30。方案见 owner 选定的 A′（`proposals-1128/5-wear-a-prime`）：手表首页只放一样东西，记忆往下滑；不做歌词；点分数章进入打分，表冠 0.1 一档；表冠默认调音量；P1 遥控手机上的 Yoin；**P2 让 Navidrome / Subsonic 账号直接在手表上串流**（见下面「P2」一节）；下载是 P3。
+> P0 + P1 + P2，2026-11-30；资料库的下一层（点进专辑 / 歌单看歌曲）2026-12-01。方案见 owner 选定的 A′（`proposals-1128/5-wear-a-prime`）：手表首页只放一样东西，记忆往下滑；不做歌词；点分数章进入打分，表冠 0.1 一档；表冠默认调音量；P1 遥控手机上的 Yoin；**P2 让 Navidrome / Subsonic 账号直接在手表上串流**（见下面「P2」一节）；下载是 P3。
 
 ## 现在有什么（P1，伴随）
 
@@ -11,7 +11,8 @@
 | ↑ 歌曲页 | 歌名；分数章（12 边饼干，点它进入打分）；这首歌最新一条笔记（写在第几秒 + 正文，最多 3 行，「手机上还有 n 条」）；底部「说一句」用系统听写记一条，锚在开口那一秒，和手机的笔记一样存进 `song_notes` | `wear/…/ui/song/SongPage.kt` |
 | ● 播放页（默认） | 像 Spotify：封面铺满整屏（压暗、Android 12+ 轻微模糊），上面歌名歌手，中间上一首 / 大的白色播放暂停 / 下一首，下面输出设备键（点它看音量）和心形，外圈进度。表冠 = 手机的媒体音量 | `ui/nowplaying/NowPlayingPage.kt` |
 | ● 播放页 · 继续播放 | 手机上没有加载歌时：最近一张专辑 / 歌单的封面铺满，一个大播放键（在手机上从第一首放），下面是名字 | `ui/home/HomePages.kt` `ContinuePage` |
-| ↓ 资料库页 | 「资料库」；正在用的账号（服务标志 + 账号名，点开换账号）；「最近播放」8 项；「Memories」6 条（衬线标题、歌手 · 分数 · 多久没听）。点任一项在手机上放。表冠滚动列表，到顶再往回转回到播放页 | `ui/library/LibraryPage.kt` |
+| ↓ 资料库页 | 「资料库」；正在用的账号（服务标志 + 账号名，点开换账号）；「最近播放」8 项；「Memories」6 条（衬线标题、歌手 · 分数 · 多久没听）。点任一项打开它的曲目列表（下一行）。表冠滚动列表，到顶再往回转回到播放页 | `ui/library/LibraryPage.kt` |
+| 曲目列表（2026-12-01） | 封面、标题、歌手；「播放」和「随机播放」；然后每首歌：编号（专辑用曲目号，歌单用位置）、歌名（含不雅内容的后面跟「E」）、时长（歌单还有歌手），手机上打过分的带分数章；正在放的那首亮着。点一首就从这首开始放，队列是整张专辑 / 整个歌单。表冠滚动；右滑回到资料库页，停在原来的位置。详见下面「专辑 / 歌单的曲目」 | `ui/library/TrackListScreen.kt` |
 | 账号 | 手机上的 Yoin 账号列表（和手机首页的账号卡同一份），正在用的亮着打勾；点别的先问「切换到 X？手机上的播放会停止。」，确认后走手机首页账号卡同一条路径（`ProfileManager.switchFromHome`），手机切好再回来 | `ui/library/ProfilesScreen.kt` |
 | 打分 | 整屏只剩分数，表冠 0.1 一档，0.0 再往下 = 未评分（清除）；未评分时第一下落在 5.0；「完成」或 3 秒不动保存，右滑返回不保存 | `ui/rating/RatingScreen.kt`，规则在 `:shared` `WearRatingSteps` |
 | 卡片（Tile） | 「继续播放」：正在放的歌名或要继续的专辑名 + 打开。只有文字，没有暂停键（卡片可能 20 秒才刷新） | `wear/…/tile/ContinueTileService.kt` |
@@ -34,6 +35,7 @@ WearBridge ── DataClient 数据项（手表留着最后一份）──▶ Ph
   /yoin/profiles     （JSON：账号列表；P2 加 watchPlayable + loginStamp）
 WearListenerService ◀── MessageClient 请求 /yoin/command ── PhoneLink.send()（播放暂停、切歌、音量、开始播放、切账号、刷新、P2 的 DescribeTrack）
                     ◀── MessageClient 请求 /yoin/login ──── PhoneLink.requestLogin()（P2：令牌 + 盐，只在回答里）
+                    ◀── MessageClient 请求 /yoin/tracks ─── PhoneLink.requestTracks()（专辑 / 歌单的曲目，WearTrackLists）
                     ◀── DataClient 收件箱 /yoin/inbox/<id> ── PhoneLink.write()（打分、收藏、笔记、P2 的 Played；手机处理完删掉＝回执）
 
 手表 P2：WearViewModel ─▶ WatchPlayback（MediaController）─▶ WatchPlayerService（ExoPlayer + MediaSession）
@@ -42,12 +44,12 @@ WearListenerService ◀── MessageClient 请求 /yoin/command ── PhoneLin
            └ WatchLogins（Keystore AES-GCM，noBackupFilesDir）
 ```
 
-- **协议在 `:shared`**（`com.gpo.yoin.shared.wear`）：路径、`@Serializable` 数据（`WearNowPlaying`、`WearContinue`、`WearMemories`、`WearCommand`、`WearCommandResult`、`WearWrite`，P2 的 `WearLoginRequest` / `WearLoginGrant` / `WearSubsonicLogin` / `WearTrackInfo`）和纯规则（`WearRatingSteps`、`WearClock`、`WearVolume`、`WearAge`，P2 的 `WearLoginRules`、`WearPlayRules`、`WearPlayLog`；播放计数规则 `ScrobbleRule` / `ScrobbleTracker` 在 `com.gpo.yoin.shared.scrobble`，手机和手表共用）。手表依赖 `:shared`，这也是 A′ 的 P0「把 Subsonic 客户端抽成手表能用的模块」：`:shared` 里已有 Ktor `SubsonicClient`，P2 直接用。
+- **协议在 `:shared`**（`com.gpo.yoin.shared.wear`）：路径、`@Serializable` 数据（`WearNowPlaying`、`WearContinue`、`WearMemories`、`WearCommand`、`WearCommandResult`、`WearWrite`，P2 的 `WearLoginRequest` / `WearLoginGrant` / `WearSubsonicLogin` / `WearTrackInfo`，曲目列表的 `WearTracksRequest` / `WearTracksAnswer` / `WearTrackList` / `WearTrackRow`）和纯规则（`WearRatingSteps`、`WearClock`、`WearVolume`、`WearAge`，P2 的 `WearLoginRules`、`WearPlayRules`、`WearPlayLog`，曲目列表的 `WearTrackListRules`；播放计数规则 `ScrobbleRule` / `ScrobbleTracker` 在 `com.gpo.yoin.shared.scrobble`，手机和手表共用）。手表依赖 `:shared`，这也是 A′ 的 P0「把 Subsonic 客户端抽成手表能用的模块」：`:shared` 里已有 Ktor `SubsonicClient`，P2 直接用。
 - **只在有手表时工作**：`WearBridge` 先问 `CapabilityClient` 有没有装了 Yoin 的手表（`yoin_wear_app`，`res/values/wear.xml`）；没有手表、或手机没有 Wear OS 服务，就什么都不做。
 - **不轮询、不按秒推**：正在播放只在换歌、播放 / 暂停、评分、收藏、输出设备变化、或进度跳了（拖动、重播）时发一次（`WearSnapshots.shouldPublish`）。手表自己按时间推算进度（`WearClock`），播放页在前台时一秒走一格，离开前台就停。连续变化合并成一次（250 ms）。封面每首只解码、取色、编码一次（256 px JPEG）。
 - **命令走 `PlaybackManager`**（`WearCommandHandler`），和手机播放页的按钮同一套调用：Navidrome、Yoin 里的 Apple Music（MusicKit）、从 Yoin 发起的 Spotify 都一样。命令是「即时」的：手机不在就直接提示，不排队。
 - **打分 / 收藏 / 笔记走仓库原来的路径**（`WearInbox`）：`YoinRepository.setRating` / `clearRating`（本地优先、云同步、Subsonic 回写）、`setFavorite` 和 `addNote`（带 `positionMs`；那首歌已经不在放时，按手表送来的歌名歌手存在原来那首上）。正在播放里带这首歌最新 3 条笔记的纯文本（`NoteMarkup.plainText`）和总条数。所以手表上打的分和手机上打的一样记录，包括从 Yoin 放的 Spotify 歌。只在同一个账号（profileId）下生效；手机上那首歌如果有更新的分（时间比手表那次晚），以手机为准。收藏只在服务支持收藏时出现（Apple Music 没有心形）。
-- **开始播放**（继续播放、资料库和 Memories 的播放）复用 Play 微件的 `EntityPlayback`（从 `WidgetPlayActivity` 抽出来的）。
+- **开始播放**（继续播放、曲目列表里的一首 / 播放 / 随机播放）复用 Play 微件的 `EntityPlayback`（从 `WidgetPlayActivity` 抽出来的）：`WearCommand.Start` 的 `startTrackId` 从那首开始（算用户点了这首），`shuffle` 和手机专辑页的随机播放一样由 Yoin 打乱。
 - **切账号**走手机首页账号卡的 `switchFromHome`（`ProfileManager.switchTo` 会先停掉播放），成功才回答 ok。账号列表用设置 / 首页同一个 `profileCardsFlow`。
 
 ## 已知限制 / 需要真表验证
@@ -87,7 +89,7 @@ WearListenerService ◀── MessageClient 请求 /yoin/command ── PhoneLin
 | ● 播放页 · 位置键 | 原来的输出设备键变成一颗带字的胶囊：图标是声音去哪（手机的输出 / 手表上的耳机 / 手表扬声器），字是「手机」或「手表」。点开「在哪里播放」 | `NowPlayingPage.kt` `PlaceKey` |
 | 在哪里播放 | 两行：在手机上播放（第二行：正在这里播放 / 手机未连接）、在手表上播放（第二行：耳机名 / 未连接耳机 / 手表没有网络 / 先连上手机登录一次），正在用的亮着打勾。**选另一边时如果正在放，就把这首歌搬过去**（同一首、同一秒）；没在放就只是决定下一次从哪里开始。在手表上放时多一行「耳机与扬声器」（系统的输出切换器） | `ui/place/PlaceScreens.kt` `PlaceScreen` |
 | ● 播放页 · 继续播放 | 标题下面一个「手机 \| 手表」开关，大播放键按它放 | `HomePages.kt` `ContinuePage` |
-| ↓ 资料库页 | 账号键下面同一个「手机 \| 手表」开关；最近播放和 Memories 点一项就在选中的地方放（在手表上放时手表直接向服务器要专辑 / 歌单的曲目）。从这里在手表上开始后自动回到播放页 | `LibraryPage.kt`、`HomeScreen.kt` |
+| ↓ 资料库页 | 账号键下面同一个「手机 \| 手表」开关；最近播放和 Memories 点一项打开曲目列表，在那里点歌就在选中的地方放（在手表上放时手表直接向服务器要专辑 / 歌单的曲目）。开始后自动回到播放页 | `LibraryPage.kt`、`HomeScreen.kt` |
 | 连接耳机 | 在手表上开始而手表没连蓝牙耳机：不报错，弹这一屏——「连接耳机」（系统输出切换器，Wear OS 5 以下是蓝牙设置）、「在手机上播放」、最后才是「用手表扬声器」。耳机一连上歌就自己开始，这一屏自己关掉 | `PlaceScreens.kt` `HeadsetScreen` |
 | 在手表上放时 | 播放页、歌曲页显示手表自己的歌：封面从服务器拿，分数、心形、笔记问手机（`DescribeTrack`）；表冠调**手表**的媒体音量；上一首 / 下一首 / 暂停直接控制手表的播放器，手机不在也能用 | `WearViewModel.watchCard` |
 | 没有网络 | 播放页标题位置换成「没有网络」（缓冲里的还会接着放完）；没网时点在手表上开始会提示「手表没有网络」；「手机 \| 手表」开关里「手表」变灰 | `ProblemChip`、`WatchNetwork.online` |
@@ -157,6 +159,16 @@ adb -s emulator-5560 shell am broadcast -a com.gpo.yoin.wear.debug.STREAM_LOGIN 
 8. **系统媒体控制**：手表放着时退出 Yoin，系统的媒体控制 / 表冠音量 / 耳机按键能控制。
 9. **41 mm 小表**：「在哪里播放」「连接耳机」「继续播放」的开关是否都完整可点。
 
+### 请在 Pixel Watch 上测（曲目列表，2026-12-01）
+
+1. **打开**：资料库页点最近播放里的一张专辑、一个歌单、一条 Memories → 封面和标题马上出现，曲目几秒内出现；编号、时长、「E」、分数章和手机上的专辑页一致。
+2. **点歌（手机）**：点第 3 首 → 手机从第 3 首开始放这张专辑 / 歌单，手表回到播放页；「播放」从第一首；「随机播放」是打乱的。Navidrome、Apple Music、Spotify 各试一次（Spotify / Apple Music 的长歌单：读取要多久，300 首以上时最后一行「手机上还有 n 首」）。
+3. **点歌（手表）**：Navidrome 账号，资料库开关选「手表」→ 打开专辑 → 点第 2 首 → 手表从第 2 首放（没耳机时先弹「连接耳机」）；关掉手机蓝牙再打开一张专辑，列表照样出来（没有分数章）。
+4. **返回**：资料库往下滚到 Memories → 点开一项 → 右滑返回 → 停在原来的位置，不跳到播放页（手表正在放时也一样）。
+5. **表冠**：曲目列表里转表冠滚动，手感和资料库页一样；转到顶不会翻到别的页。
+6. **断开**：关掉手机蓝牙后打开一个没看过的专辑 → 「等待连接手机」→ 打开蓝牙，列表自己出来。5 分钟内再打开同一个 → 不转圈直接出来。
+7. **41 mm 小表**：表头、「播放 / 随机播放」、两行歌名和分数章是否都放得下。
+
 ### P2 没做的 / 留给 P3
 
 - **下载**是 P3。架构已经留好：媒体项的地址是稳定的 `yoin-stream://<账号>/<歌>`，P3 的 `DownloadManager` / `CacheDataSource` 可以直接用它做键；`StreamResolver` 是唯一把它换成服务器地址的地方。
@@ -167,11 +179,39 @@ adb -s emulator-5560 shell am broadcast -a com.gpo.yoin.wear.debug.STREAM_LOGIN 
 - 卡片（Tile）仍只显示手机的继续播放。
 - Tips：手表的提示和 P1 一样留到 P4，文案由 Argon 写。
 
+## 专辑 / 歌单的曲目（2026-12-01）
+
+owner 在 Notion 勾的下一步：「先补资料库里点进专辑 / 歌单看歌曲」。资料库页的最近播放和 Memories 不再一点就从第一首放，而是先打开曲目列表，在那里挑一首。
+
+### 屏幕
+
+- `TransformingLazyColumn`（Wear Material 3），表冠滚动（列表自己的旋转输入）。最上面是封面（72 dp）、标题、歌手 / 歌单作者，马上就有（来自资料库页那一项）；下面「播放」（从第一首）和「随机播放」；账号能在手表上放时多一个小胶囊「在手机上播放 / 在手表上播放」，告诉你点下去在哪里放（在资料库页的开关里选）。
+- 每首：编号（专辑用曲目号、没有就用位置；歌单用位置，`WearTrackListRules.number`）、歌名（两行）+「E」、时长（`3:07` / `1:02:03`；歌单前面加歌手），手机上打过分的在右边带分数章（和歌曲页同一个 12 边饼干）。正在放的那首用主色。
+- 点一首 → 从这首开始放，队列是整张专辑 / 整个歌单；「随机播放」由放的那一边打乱（手机上和专辑页的随机播放同一条 `PlaybackManager.play(shuffled = true)`）。开始后回到首页的播放页（像 Spotify 手表）。开始中的那一行写「正在开始…」，其他行变灰。
+- **右滑返回**回到资料库页，停在原来的滚动位置：首页的翻页状态和资料库列表的状态提到了 `YoinWearApp`（导航之上），返回时手表正在放也不会自动跳到播放页（`HomeScreen` 只在「刚开始在手表上放」那一刻跳）。
+- 资料库里的项不再因为手机没连就变灰（打开列表不是开始播放）；列表自己说在等什么。
+- 41 mm 小表照旧整体等比缩小（`ScaledToLargeRound`）。
+
+### 数据从哪里来
+
+- **在手机上放（默认，也是 Apple Music / Spotify 账号的唯一方式）**：手表用 MessageClient 请求 `/yoin/tracks`（`WearTracksRequest(profileId, entity, id)`），手机（`WearTrackLists`）用手机专辑 / 歌单页同一条 `YoinRepository.getAlbum` / `getPlaylist`（带它的详情缓存）读，加上本地评分（`getRatings`），回答 `WearTracksAnswer(WearTrackList)`。只回答正在用的账号（别的账号的 id 对当前服务没意义 → `NO_ACCOUNT`）。
+- **一条消息装得下**：Data Layer 的消息上限 100 KB，所以 `WearTrackListRules.fit` 最多放 300 首、编码后不超过 90 000 字节（保留前面的，`total` 仍是总数），列表最后写「手机上还有 n 首」。点这 300 首以外的歌不可能，但「播放」「随机播放」在手机上用的是整个歌单。
+- **在手表上放（P2，Subsonic）**：直接用 P2 的 `StreamCatalog.queue` 向服务器要（不需要手机）；手机在的话同时要一份手机的列表，只取它的分数和「E」并到服务器的列表上（`WearTrackListRules.withPhone`，按 id 对）。从列表开始在手表上放时用的就是这份服务器列表（不再请求一次）。服务器这时读不到（手表没网）但手机给了列表，就显示手机的那份（点歌会提示「手表没有网络」）。
+- **缓存**：手表内存里留最近 8 个列表 5 分钟（`TrackListCache`，`WearTrackListRules.FRESH_MS`），5 分钟内再打开直接显示，过期的先显示旧的、同时重新读。不存盘。
+- **状态**：读取中（转圈，表头和按钮已经在）；没有歌 / 已经不在了（「这里没有歌曲」）；手机没连（「等待连接手机」，连上后自己加载，不用点）；手机上换了别的账号；在手表上放时手表没网 / 需要手机登录一次 / 登录失效；其他失败给「重试」。刷新失败时已经显示的列表留着。
+
+### 端到端 vs 只在测试里
+
+- 单元测试：`:shared` `WearTrackListTest`（线上 JSON 的金标准、旧版本互读、装进一条消息、编号、时长、新鲜度、合并分数）、`:app` `WearTrackListsTest`（手机怎么把 Track 和评分变成行）、`:wear` `TrackListCacheTest`、`TrackListScreenTest`（点歌 / 播放 / 随机播放的回调、重试、手机没连不给重试、**从曲目列表返回资料库页时翻页和滚动位置不变**——用和 `YoinWearApp` 同样的结构）、`WearBrowseScreenshotTest`（渲染）。
+- 模拟器（无手机）上能端到端跑的是**在手表上放**这一支（调试版的 `DebugStreamReceiver` + `scripts/wear/mock_subsonic.py`）；手机这一支（`/yoin/tracks` 往返、Apple Music / Spotify 列表、从某首开始在手机上放）只在单元测试里，要真表 + 手机验证。
+
+  2026-12-01 在 Wear OS 6.1 模拟器（Large Round）上跑通：资料库点专辑（「手机」）→「等待连接手机」，表冠滚动，右滑回到资料库原位置；切「手表」→ 再点专辑 → 手表向模拟服务器要一次 `getAlbum`，列出三首 → 点第 2 首 → 「连接耳机」→ 用手表扬声器 → 播放页放 Mock Tone B（流从 tr-2 开始，没有再请求一次 `getAlbum`）；手表放着时打开歌单，正在放的那首亮着，右滑回到资料库原位置、不跳播放页；5 分钟内再打开同一个歌单不再请求服务器；随机播放开始播放（打乱只在单元逻辑里确认，三首的模拟歌单看不出来）。
+
 ## 以后（P3 / P4）
 
 - P3 下载：DownloadManager、Opus 转码、WorkManager（Wi‑Fi + 充电）、存储上限、手机专辑页「下载到手表」。
 - P4 发布：息屏样式、表盘组件（complication）、卡片预览图和卡片里的封面、两种表盘尺寸的专门布局、Wear 审核材料（`standalone=false` 已声明）、Tips、`design/hifi` 原型、版本号方案（现在是 `1_000_000 + 手机版本号`）。
-- 资料库里的搜索（Spotify 手表有）、歌单 / 专辑的下一层（点进去看曲目）没做，现在点一项就是从第一首放。
+- 资料库里的搜索（Spotify 手表有）没做。
 - 没有做的小项：手表上「打开手机上的 Yoin」（`RemoteActivityHelper`，需要一个可浏览的深链接）、手机没装 Yoin 时跳 Play 商店。
 
 ## 构建与测试
@@ -179,5 +219,6 @@ adb -s emulator-5560 shell am broadcast -a com.gpo.yoin.wear.debug.STREAM_LOGIN 
 - `./gradlew :wear:assembleDebug`（调试版和手机同一个调试签名，数据通道才能通）。
 - 屏幕渲染：`./gradlew :wear:testDebugUnitTest --tests '*WearScreenshotTest*' -PyoinWearShotsDir=<目录>`（Robolectric，454×454 和 192 dp 小表，中英文）。
 - P2 的新状态：`--tests '*WearP2ScreenshotTest*'`（写到 `<目录>/p2/`：在哪里播放、在手表上放、连接耳机、没有网络、继续播放 / 资料库的开关、歌曲页；深色 / 浅色封面 × 454 px / 192 dp × 中英文。Wear 没有浅色主题，「浅色」是亮封面和它的种子色）。
-- 规则测试：`:shared:testAndroidHostTest`（`WearProtocolTest`、`WearStreamRulesTest`：Subsonic 文档里的令牌向量、stamp 和线上 JSON 的金标准、撤销、默认位置、播放计数）、`:app:testDebugUnitTest --tests 'com.gpo.yoin.wear.*'`（`WearSnapshotsTest`、`WearInboxTest`、`WearLoginGrantsTest`）、`:wear:testDebugUnitTest`（`CrownStepsTest`、`RatingScreenTest`、`WatchLoginsTest`、`StreamCatalogTest`——MockWebServer 上的令牌请求、`yoin-stream://` 解析）。
+- 曲目列表：`--tests '*WearBrowseScreenshotTest*'`（写到 `<目录>/browse/`：专辑 / 歌单 / 滚到歌曲 / 「手机上还有」/ 读取中 / 没有歌 / 等手机 / 失败 / 在手表上开始中 / 在手机上放的胶囊；454 px / 192 dp × 中英文）。
+- 规则测试：`:shared:testAndroidHostTest`（`WearProtocolTest`、`WearTrackListTest`、`WearStreamRulesTest`：Subsonic 文档里的令牌向量、stamp 和线上 JSON 的金标准、撤销、默认位置、播放计数）、`:app:testDebugUnitTest --tests 'com.gpo.yoin.wear.*'`（`WearSnapshotsTest`、`WearInboxTest`、`WearLoginGrantsTest`、`WearTrackListsTest`）、`:wear:testDebugUnitTest`（`CrownStepsTest`、`RatingScreenTest`、`TrackListScreenTest`、`TrackListCacheTest`、`WatchLoginsTest`、`StreamCatalogTest`——MockWebServer 上的令牌请求、`yoin-stream://` 解析）。
 - 文案（`wear/src/main/res/values*/strings.xml`）是 Claude 暂拟，待 Rebecca / Argon 定稿。
