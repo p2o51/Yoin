@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -53,8 +54,9 @@ class HomeActions(
     val nowPlaying: NowPlayingActions = NowPlayingActions(),
     val onAdjustVolume: (Int) -> Unit = {},
     val onStartContinue: () -> Unit = {},
-    val onStartLibraryItem: (WearContinue) -> Unit = {},
-    val onStartMemory: (WearMemory) -> Unit = {},
+    /** A Library item or memory opens its songs (the track list). */
+    val onOpenLibraryItem: (WearContinue) -> Unit = {},
+    val onOpenMemory: (WearMemory) -> Unit = {},
     val onAddNote: () -> Unit = {},
     val onOpenProfiles: () -> Unit = {},
     /** P2: the 「手机 | 手表」 switch on Continue and the Library page. */
@@ -79,6 +81,9 @@ fun HomeScreen(
     crownEnabled: Boolean = true,
     volumeShownInitially: Boolean = false,
     nowMs: (() -> Long)? = null,
+    /** Turn to the player (a start from the track list landed); [onLanded] once there. */
+    landOnPlayer: Boolean = false,
+    onLanded: () -> Unit = {},
 ) {
     val focus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
@@ -113,11 +118,20 @@ fun HomeScreen(
     } else {
         Modifier
     }
-    // P2: a start on the watch (from the Library or Continue) lands on its player, like Spotify's watch app.
+    // P2: a start on the watch (from Continue) lands on its player, like Spotify's watch app. Only on the change:
+    // coming back from the track list (a swipe) to a watch that already played must stay on the Library.
     val playingOnWatch = state.playingOn == WearPlace.WATCH
+    var seenOnWatch by rememberSaveable { mutableStateOf(playingOnWatch) }
     LaunchedEffect(playingOnWatch) {
-        if (playingOnWatch && pagerState.currentPage == HomePages.LIBRARY) {
+        if (playingOnWatch && !seenOnWatch && pagerState.currentPage == HomePages.LIBRARY) {
             pagerState.animateScrollToPage(HomePages.PLAYER)
+        }
+        seenOnWatch = playingOnWatch
+    }
+    LaunchedEffect(landOnPlayer) {
+        if (landOnPlayer) {
+            pagerState.scrollToPage(HomePages.PLAYER)
+            onLanded()
         }
     }
     val pageActions = actions.withVolume { volumeTurns++ }
@@ -150,8 +164,8 @@ private fun HomeActions.withVolume(show: () -> Unit) = HomeActions(
     ),
     onAdjustVolume = onAdjustVolume,
     onStartContinue = onStartContinue,
-    onStartLibraryItem = onStartLibraryItem,
-    onStartMemory = onStartMemory,
+    onOpenLibraryItem = onOpenLibraryItem,
+    onOpenMemory = onOpenMemory,
     onAddNote = onAddNote,
     onOpenProfiles = onOpenProfiles,
     onChoosePlace = onChoosePlace,
@@ -186,8 +200,8 @@ private fun HomePage(
                 state = state,
                 listState = libraryState,
                 onOpenProfiles = actions.onOpenProfiles,
-                onStart = actions.onStartLibraryItem,
-                onStartMemory = actions.onStartMemory,
+                onOpen = actions.onOpenLibraryItem,
+                onOpenMemory = actions.onOpenMemory,
                 onChoosePlace = actions.onChoosePlace,
                 nowMs = nowMs?.invoke() ?: System.currentTimeMillis(),
             )

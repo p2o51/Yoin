@@ -92,4 +92,17 @@
     <string name="wear_problem_signed_out">请在手机上重新登录</string>
     <string name="wear_problem_not_found">服务器上没有这首</string>
     <string name="wear_problem_failed">无法播放</string>
+    <!-- 曲目列表：从资料库点进专辑 / 歌单（2026-12-01，Claude 暂拟） -->
+    <string name="wear_tracks_shuffle">随机播放</string>
+    <string name="wear_tracks_loading">正在读取歌曲…</string>
+    <string name="wear_tracks_empty">这里没有歌曲</string>
+    <string name="wear_tracks_phone_away">等待连接手机</string>
+    <string name="wear_tracks_other_account">手机上正在用别的账号</string>
+    <string name="wear_tracks_failed">歌曲没能读取</string>
+    <string name="wear_tracks_retry">重试</string>
+    <string name="wear_cd_explicit">含不雅内容</string>
+    <string name="wear_cd_track">%1$d. %2$s</string>
+    <plurals name="wear_tracks_more">
+        <item quantity="other">手机上还有 %d 首</item>
+    </plurals>
 </resources>

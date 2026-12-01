@@ -24,12 +24,19 @@ import com.gpo.yoin.shared.wear.WearProfile
 import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.shared.wear.WearSubsonicLogin
 import com.gpo.yoin.shared.wear.WearTrackInfo
+import com.gpo.yoin.shared.wear.WearTrackList
+import com.gpo.yoin.shared.wear.WearTrackListRules
+import com.gpo.yoin.shared.wear.WearTracksError
+import com.gpo.yoin.shared.wear.WearTracksRequest
+import com.gpo.yoin.wear.data.BrowseProblem
+import com.gpo.yoin.wear.data.BrowseState
 import com.gpo.yoin.wear.data.ContinueCard
 import com.gpo.yoin.wear.data.MemoryCard
 import com.gpo.yoin.wear.data.NowPlayingCard
 import com.gpo.yoin.wear.data.PhoneItem
 import com.gpo.yoin.wear.data.PhoneLink
 import com.gpo.yoin.wear.data.PhoneStatus
+import com.gpo.yoin.wear.data.TrackListCache
 import com.gpo.yoin.wear.data.WatchProblem
 import com.gpo.yoin.wear.data.WatchUi
 import com.gpo.yoin.wear.data.WearNotice
@@ -43,10 +50,13 @@ import com.gpo.yoin.wear.stream.WatchNetwork
 import com.gpo.yoin.wear.stream.WatchOutput
 import com.gpo.yoin.wear.stream.WatchPlayback
 import com.gpo.yoin.wear.stream.WatchSession
+import com.gpo.yoin.wear.stream.WatchTrack
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -108,6 +118,14 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
     private val _watchVolume = MutableStateFlow(readWatchVolume())
     private val volumeSteps = AtomicInteger(0)
     private val volumeTurned = Channel<Unit>(Channel.CONFLATED)
+
+    // The track list (the Library's next level): what's open, and the lists read lately.
+    private val listCache = TrackListCache()
+    private val _browse = MutableStateFlow<BrowseState?>(null)
+    private var browseJob: Job? = null
+
+    /** The album or playlist open on the track list; null while none is. */
+    val browse: StateFlow<BrowseState?> = _browse.asStateFlow()
 
     private data class Published(
         val nowPlaying: NowPlayingCard? = null,
@@ -232,6 +250,13 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { WatchOutput.headsets(application).collect { headset.value = it } }
         viewModelScope.launch { describeWatchSongs() }
         viewModelScope.launch { checkWatchFailures() }
+        // A track list waiting for the phone loads by itself once it's back.
+        viewModelScope.launch {
+            status.collect { s ->
+                val waiting = _browse.value?.problem?.let { it in WAITING_FOR_PHONE } == true
+                if (s == PhoneStatus.CONNECTED && waiting) loadList(force = true)
+            }
+        }
     }
 
     override fun onCleared() {
@@ -488,14 +513,8 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         startEntity(card.item, card.cover)
     }
 
-    fun startLibraryItem(item: WearContinue) {
-        startEntity(item, state.value.library.firstOrNull { it.item.id == item.id }?.cover)
-    }
-
-    fun startMemory(memory: WearMemory) {
-        val item = WearContinue(WearEntity.ALBUM, memory.albumId, memory.albumName, memory.artistName, memory.seedArgb)
-        startEntity(item, state.value.memories.firstOrNull { it.memory.sessionId == memory.sessionId }?.cover)
-    }
+    private fun memoryItem(memory: WearMemory) =
+        WearContinue(WearEntity.ALBUM, memory.albumId, memory.albumName, memory.artistName, memory.seedArgb)
 
     private fun startEntity(item: WearContinue, cover: ImageBitmap?) {
         if (state.value.nextPlace == WearPlace.WATCH) {
@@ -517,6 +536,9 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         startTrackId: String? = null,
         positionMs: Long = 0L,
         continued: Boolean = false,
+        shuffle: Boolean = false,
+        preloaded: List<WatchTrack>? = null,
+        onStarted: () -> Unit = {},
     ) {
         if (starting.value) return
         val profile = state.value.activeProfile?.takeIf { it.watchPlayable } ?: return
@@ -529,8 +551,9 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
                 }
                 ensureLogin(profile) ?: return@launch
                 val rawId = item.id.substringAfter(':')
-                val tracks = try {
-                    catalog.queue(profile.id, item.entity, rawId)
+                val loaded = try {
+                    preloaded?.takeIf { it.isNotEmpty() && it.all { t -> t.profileId == profile.id } }
+                        ?: catalog.queue(profile.id, item.entity, rawId)
                 } catch (error: StreamException) {
                     showNotice(
                         when (error.failure) {
@@ -545,10 +568,13 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
                     )
                     return@launch
                 }
-                val index = WearPlayRules.startIndex(tracks.map { it.trackId }, startTrackId)
+                // Shuffle: Yoin's own order, like the phone page's Shuffle (no song picked).
+                val tracks = if (shuffle) loaded.shuffled() else loaded
+                val index = if (shuffle) 0 else WearPlayRules.startIndex(tracks.map { it.trackId }, startTrackId)
                 watchArt.value = WatchArt(tracks[index].coverArtId, cover, seedArgb)
                 playback.start(tracks, index, positionMs, item.copy(seedArgb = null), continued)
                 chosenPlace.value = null
+                onStarted()
                 val phone = published.value.nowPlaying?.state
                 if (phone?.playing == true && status.value == PhoneStatus.CONNECTED) {
                     link.send(WearCommand.SetPlaying(false))
@@ -647,6 +673,188 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
     /** The user picked the watch speaker for this session. */
     fun allowSpeaker() = playback.allowSpeaker()
 
+    // ── The track list: an album's or playlist's songs ───────────────
+
+    /** Opens the songs of a Library item (its cover and title show at once, the songs once read). */
+    fun openLibraryItem(item: WearContinue) {
+        openList(item, state.value.library.firstOrNull { it.item.id == item.id }?.cover)
+    }
+
+    fun openMemory(memory: WearMemory) {
+        openList(memoryItem(memory), state.value.memories.firstOrNull { it.memory.sessionId == memory.sessionId }?.cover)
+    }
+
+    private fun openList(item: WearContinue, cover: ImageBitmap?) {
+        browseJob?.cancel()
+        _browse.value = BrowseState(item, cover)
+        loadList(force = false)
+    }
+
+    /** The track list's Retry: read it again even if a fresh copy is kept. */
+    fun retryList() = loadList(force = true)
+
+    /** The track list of [item] closed (swiped away, or a start left it); a newer one opened meanwhile stays. */
+    fun closeList(item: WearContinue?) {
+        if (item != null && _browse.value?.item != item) return
+        browseJob?.cancel()
+        browseJob = null
+        _browse.value = null
+    }
+
+    /**
+     * Reads the open list: from the phone (any service, with its ratings) — or, when the next start plays on the
+     * watch (P2), from the server, the very songs a start there plays, with the phone's ratings added when it
+     * answers. A list read in the last few minutes shows at once ([TrackListCache]); an older one shows while it
+     * is read again.
+     */
+    private fun loadList(force: Boolean) {
+        val shown = _browse.value ?: return
+        val item = shown.item
+        val profileId = state.value.activeProfile?.id ?: state.value.nowPlaying?.state?.profileId
+        if (profileId == null) {
+            val problem = if (status.value == PhoneStatus.CONNECTED) BrowseProblem.NO_ACCOUNT else BrowseProblem.PHONE_UNREACHABLE
+            _browse.value = shown.copy(loading = false, problem = problem)
+            return
+        }
+        val key = TrackListCache.Key(profileId, item.entity, item.id)
+        if (!force) {
+            listCache.fresh(key, System.currentTimeMillis())?.let { entry ->
+                _browse.value = shown.copy(list = entry.list, loading = false, problem = null)
+                return
+            }
+        }
+        _browse.value = shown.copy(list = shown.list ?: listCache.get(key)?.list, loading = true, problem = null)
+        browseJob?.cancel()
+        browseJob = viewModelScope.launch {
+            val outcome = if (state.value.nextPlace == WearPlace.WATCH) {
+                listFromServer(profileId, item)
+            } else {
+                listFromPhone(profileId, item)
+            }
+            val current = _browse.value?.takeIf { it.item.id == item.id } ?: return@launch
+            _browse.value = when (outcome) {
+                is ListOutcome.Loaded -> {
+                    listCache.put(key, TrackListCache.Entry(outcome.list, System.currentTimeMillis(), outcome.queue))
+                    current.copy(list = outcome.list, loading = false, problem = null)
+                }
+                // A list already shown stays on a failed refresh; one that's gone (or empty now) goes.
+                is ListOutcome.Failed -> if (current.list != null && outcome.problem != BrowseProblem.EMPTY) {
+                    current.copy(loading = false)
+                } else {
+                    current.copy(list = null, loading = false, problem = outcome.problem)
+                }
+            }
+        }
+    }
+
+    private sealed interface ListOutcome {
+        data class Loaded(val list: WearTrackList, val queue: List<WatchTrack>?) : ListOutcome
+
+        data class Failed(val problem: BrowseProblem) : ListOutcome
+    }
+
+    private suspend fun listFromPhone(profileId: String, item: WearContinue): ListOutcome {
+        val answer = phoneList(profileId, item) ?: return ListOutcome.Failed(BrowseProblem.PHONE_UNREACHABLE)
+        val list = answer.list
+        if (answer.ok && list != null) {
+            return if (list.tracks.isEmpty()) ListOutcome.Failed(BrowseProblem.EMPTY) else ListOutcome.Loaded(list, null)
+        }
+        return ListOutcome.Failed(
+            when (answer.error) {
+                WearTracksError.NO_ACCOUNT -> BrowseProblem.NO_ACCOUNT
+                WearTracksError.NOT_FOUND -> BrowseProblem.EMPTY
+                WearTracksError.FAILED, WearTracksError.UNSUPPORTED, null -> BrowseProblem.FAILED
+            },
+        )
+    }
+
+    private suspend fun phoneList(profileId: String, item: WearContinue) = if (status.value == PhoneStatus.CONNECTED) {
+        link.requestTracks(WearTracksRequest(profileId, item.entity, item.id))
+    } else {
+        null
+    }
+
+    /** P2: the server's songs (the watch plays exactly these), with the phone's ratings when it answers. */
+    private suspend fun listFromServer(profileId: String, item: WearContinue): ListOutcome = coroutineScope {
+        val profile = state.value.profiles.firstOrNull { it.id == profileId && it.watchPlayable }
+            ?: return@coroutineScope listFromPhone(profileId, item)
+        val phone = async { phoneList(profileId, item)?.list?.takeIf { it.tracks.isNotEmpty() } }
+        val connected = status.value == PhoneStatus.CONNECTED
+        var problem: BrowseProblem? = null
+        var tracks: List<WatchTrack>? = null
+        val login = logins.get(profileId) ?: if (connected) ensureLogin(profile) else null
+        when {
+            login == null -> problem = if (connected) BrowseProblem.WATCH_SIGNED_OUT else BrowseProblem.WATCH_NEEDS_PHONE
+            state.value.readiness == WatchReadiness.OFFLINE -> problem = BrowseProblem.WATCH_OFFLINE
+            else -> try {
+                tracks = catalog.queue(profileId, item.entity, item.id.substringAfter(':'))
+            } catch (error: StreamException) {
+                problem = when (error.failure) {
+                    StreamFailure.OFFLINE -> BrowseProblem.WATCH_OFFLINE
+                    StreamFailure.SIGNED_OUT -> {
+                        logins.forget(profileId)
+                        BrowseProblem.WATCH_SIGNED_OUT
+                    }
+                    StreamFailure.NOT_FOUND -> BrowseProblem.EMPTY
+                    StreamFailure.FAILED -> BrowseProblem.FAILED
+                }
+            }
+        }
+        val phoneList = phone.await()
+        when {
+            tracks != null -> {
+                val server = WearTrackList(
+                    entity = item.entity,
+                    id = item.id,
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    tracks = tracks.map(WatchTrack::row),
+                    total = tracks.size,
+                )
+                ListOutcome.Loaded(WearTrackListRules.withPhone(server, phoneList), tracks)
+            }
+            // The server can't be read from here now, but the phone listed it: show the phone's copy.
+            phoneList != null && problem != BrowseProblem.EMPTY -> ListOutcome.Loaded(phoneList, null)
+            else -> ListOutcome.Failed(problem ?: BrowseProblem.FAILED)
+        }
+    }
+
+    /**
+     * Plays the open list from [trackId] (a row), from its start (Play, [trackId] null) or shuffled, where the
+     * next start goes: the phone (the queue is the album or playlist there), or the watch (the server's songs,
+     * the ones the list shows when it read them there). [onStarted] once it plays.
+     */
+    fun playFromList(trackId: String?, shuffle: Boolean = false, onStarted: () -> Unit = {}) {
+        val shown = _browse.value ?: return
+        val item = shown.item
+        if (state.value.nextPlace == WearPlace.WATCH) {
+            val queue = state.value.activeProfile?.id?.let { profileId ->
+                listCache.fresh(TrackListCache.Key(profileId, item.entity, item.id), System.currentTimeMillis())?.queue
+            }
+            startOnWatch(
+                item = item,
+                cover = shown.cover,
+                seedArgb = item.seedArgb,
+                startTrackId = trackId,
+                shuffle = shuffle,
+                preloaded = queue,
+                onStarted = onStarted,
+            )
+        } else {
+            start(
+                WearCommand.Start(
+                    entity = item.entity,
+                    id = item.id,
+                    title = item.title,
+                    subtitle = item.subtitle,
+                    startTrackId = trackId,
+                    shuffle = shuffle,
+                ),
+                onStarted,
+            )
+        }
+    }
+
     // ── Phone-only actions (P1) ───────────────────────────────────────
 
     /**
@@ -686,12 +894,12 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun start(command: WearCommand.Start) {
+    private fun start(command: WearCommand.Start, onStarted: () -> Unit = {}) {
         if (starting.value) return
         starting.value = true
         viewModelScope.launch {
             try {
-                handle(link.send(command))
+                if (handle(link.send(command))) onStarted()
             } finally {
                 starting.value = false
             }
@@ -766,5 +974,8 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
         const val NOTICE_MS = 2_500L
         const val PENDING_MS = 20_000L
         const val COVER_PX = 256
+
+        /** Track-list problems that clear up once the phone is back. */
+        val WAITING_FOR_PHONE = setOf(BrowseProblem.PHONE_UNREACHABLE, BrowseProblem.WATCH_NEEDS_PHONE)
     }
 }

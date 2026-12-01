@@ -107,4 +107,18 @@
     <string name="wear_problem_signed_out">Sign in again on your phone</string>
     <string name="wear_problem_not_found">Not on the server</string>
     <string name="wear_problem_failed">Couldn\'t play</string>
+    <!-- Track list: an album's or playlist's songs, opened from the Library (2026-12-01). Drafted by Claude. -->
+    <string name="wear_tracks_shuffle">Shuffle</string>
+    <string name="wear_tracks_loading">Loading songs…</string>
+    <string name="wear_tracks_empty">No songs here</string>
+    <string name="wear_tracks_phone_away">Waiting for your phone</string>
+    <string name="wear_tracks_other_account">Your phone is using another account</string>
+    <string name="wear_tracks_failed">Couldn\'t load the songs</string>
+    <string name="wear_tracks_retry">Try again</string>
+    <string name="wear_cd_explicit">Explicit</string>
+    <string name="wear_cd_track">%1$d. %2$s</string>
+    <plurals name="wear_tracks_more">
+        <item quantity="one">%d more song on your phone</item>
+        <item quantity="other">%d more songs on your phone</item>
+    </plurals>
 </resources>

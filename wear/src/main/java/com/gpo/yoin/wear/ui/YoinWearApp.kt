@@ -5,13 +5,17 @@ import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.navigation.SwipeDismissableNavHost
@@ -23,8 +27,10 @@ import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.wear.R
 import com.gpo.yoin.wear.ui.home.HomeActions
+import com.gpo.yoin.wear.ui.home.HomePages
 import com.gpo.yoin.wear.ui.home.HomeScreen
 import com.gpo.yoin.wear.ui.library.ProfilesScreen
+import com.gpo.yoin.wear.ui.library.TrackListScreen
 import com.gpo.yoin.wear.ui.nowplaying.NowPlayingActions
 import com.gpo.yoin.wear.ui.place.HeadsetScreen
 import com.gpo.yoin.wear.ui.place.PlaceScreen
@@ -37,18 +43,24 @@ private const val RATING = "rating"
 private const val PROFILES = "profiles"
 private const val PLACE = "place"
 private const val HEADSET = "headset"
+private const val TRACKS = "tracks"
 private const val NOTE_KEY = "yoin_note"
 
 /**
- * The watch app: Home (song / player / library pages) with rating mode, the account list and (P2) the
- * play-location choice and the connect-headphones prompt over it, each its own destination so the system's
- * swipe-to-dismiss leaves it like any Wear screen.
+ * The watch app: Home (song / player / library pages) with rating mode, the account list, an album's or
+ * playlist's songs (the track list, from the Library) and (P2) the play-location choice and the
+ * connect-headphones prompt over it, each its own destination so the system's swipe-to-dismiss leaves it like
+ * any Wear screen. Home's pager and Library list live here, above the destinations, so leaving the track list
+ * comes back to the Library page where it was.
  */
 @Composable
 fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val volume by viewModel.volume.collectAsStateWithLifecycle()
     val navController = rememberSwipeDismissableNavController()
+    val pagerState = rememberPagerState(initialPage = HomePages.PLAYER) { HomePages.COUNT }
+    val libraryState = rememberTransformingLazyColumnState()
+    var landOnPlayer by remember { mutableStateOf(false) }
     // Dictation for a quick note: the system's voice input (keyboard as its fallback). The note is anchored
     // where the song was when the user started speaking.
     val notePosition = remember { mutableStateOf<Long?>(null) }
@@ -70,6 +82,10 @@ fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
                         HomeScreen(
                             state = state,
                             volume = volume,
+                            pagerState = pagerState,
+                            libraryState = libraryState,
+                            landOnPlayer = landOnPlayer,
+                            onLanded = { landOnPlayer = false },
                             actions = HomeActions(
                                 nowPlaying = NowPlayingActions(
                                     onTogglePlaying = viewModel::togglePlaying,
@@ -82,8 +98,14 @@ fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
                                 onChoosePlace = viewModel::choosePlace,
                                 onAdjustVolume = viewModel::adjustVolume,
                                 onStartContinue = viewModel::startContinue,
-                                onStartLibraryItem = viewModel::startLibraryItem,
-                                onStartMemory = viewModel::startMemory,
+                                onOpenLibraryItem = { item ->
+                                    viewModel.openLibraryItem(item)
+                                    navController.navigate(TRACKS)
+                                },
+                                onOpenMemory = { memory ->
+                                    viewModel.openMemory(memory)
+                                    navController.navigate(TRACKS)
+                                },
                                 onAddNote = {
                                     notePosition.value = viewModel.notePosition()
                                     val input = RemoteInput.Builder(NOTE_KEY)
@@ -115,6 +137,31 @@ fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
                                 onDone = { tenths ->
                                     viewModel.setRating(trackId, tenths)
                                     navController.popBackStack(HOME, inclusive = false)
+                                },
+                            )
+                        }
+                    }
+                    composable(TRACKS) {
+                        val browse by viewModel.browse.collectAsStateWithLifecycle()
+                        DisposableEffect(Unit) {
+                            val opened = viewModel.browse.value?.item
+                            onDispose { viewModel.closeList(opened) }
+                        }
+                        val shown = browse ?: return@composable
+                        YoinWearTheme(shown.item.seedArgb ?: state.nowPlaying?.state?.seedArgb) {
+                            TrackListScreen(
+                                browse = shown,
+                                starting = state.starting,
+                                notice = state.notice,
+                                place = state.nextPlace.takeIf { state.canChoosePlace },
+                                currentTrackId = state.nowPlaying?.state?.trackId,
+                                onRetry = viewModel::retryList,
+                                onPlay = { trackId, shuffle ->
+                                    viewModel.playFromList(trackId, shuffle) {
+                                        // Started: to the player, like Spotify's watch app.
+                                        landOnPlayer = true
+                                        navController.popBackStack(HOME, inclusive = false)
+                                    }
                                 },
                             )
                         }

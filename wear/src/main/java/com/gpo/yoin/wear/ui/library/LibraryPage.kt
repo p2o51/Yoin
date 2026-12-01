@@ -49,7 +49,8 @@ import com.gpo.yoin.wear.ui.theme.YoinWearSerif
 /**
  * The Library page (bottom of Home), like the library page of Spotify's watch app: the account in use on top
  * (its service mark and name; tap for the account list), then what was played recently and the Memories, each
- * a tap away from playing on the phone. Memories live here rather than as pages of their own: they are things
+ * a tap away from its songs (the track list, where a song or Play / Shuffle plays it — on the phone, or P2 on
+ * the watch). Memories live here rather than as pages of their own: they are things
  * to play, and Home stays three pages — song, player, library.
  */
 @Composable
@@ -57,14 +58,14 @@ fun LibraryPage(
     state: WearUiState,
     listState: TransformingLazyColumnState,
     onOpenProfiles: () -> Unit,
-    onStart: (WearContinue) -> Unit,
-    onStartMemory: (WearMemory) -> Unit,
+    onOpen: (WearContinue) -> Unit,
+    onOpenMemory: (WearMemory) -> Unit,
     modifier: Modifier = Modifier,
     nowMs: Long = System.currentTimeMillis(),
     onChoosePlace: (WearPlace) -> Unit = {},
 ) {
-    // A start plays on the phone (it must be there) or, P2, on the watch (it needs only its own network).
-    val connected = state.connected || state.nextPlace == WearPlace.WATCH
+    // An item opens its songs, also with the phone away: the list says what it waits for (and a list read in the
+    // last few minutes shows as it was).
     ScreenScaffold(scrollState = listState, modifier = modifier) { padding ->
         TransformingLazyColumn(state = listState, contentPadding = padding, modifier = Modifier.fillMaxSize()) {
             item { ListHeader { Text(stringResource(R.string.wear_library_label)) } }
@@ -89,8 +90,8 @@ fun LibraryPage(
                         cover = card.cover,
                         title = card.item.title,
                         subtitle = card.item.subtitle,
-                        enabled = connected && !state.starting,
-                        onClick = { onStart(card.item) },
+                        enabled = !state.starting,
+                        onClick = { onOpen(card.item) },
                     )
                 }
             }
@@ -103,8 +104,8 @@ fun LibraryPage(
                         title = memory.title ?: memory.albumName,
                         subtitle = memorySubtitle(memory, nowMs),
                         serif = memory.title != null,
-                        enabled = connected && !state.starting,
-                        onClick = { onStartMemory(memory) },
+                        enabled = !state.starting,
+                        onClick = { onOpenMemory(memory) },
                     )
                 }
             }

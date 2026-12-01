@@ -27,6 +27,8 @@ import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearPaths
 import com.gpo.yoin.shared.wear.WearProfile
 import com.gpo.yoin.shared.wear.WearProfiles
+import com.gpo.yoin.shared.wear.WearTracksAnswer
+import com.gpo.yoin.shared.wear.WearTracksRequest
 import com.gpo.yoin.shared.wear.WearWrite
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
@@ -231,6 +233,26 @@ class PhoneLink(context: Context) {
         }
     }
 
+    /**
+     * The songs of an album or playlist, read by Yoin on the phone (any service, with its ratings) for the
+     * watch's track list. Null when no phone with Yoin answers in time.
+     */
+    suspend fun requestTracks(request: WearTracksRequest): WearTracksAnswer? = withContext(Dispatchers.IO) {
+        try {
+            val node = phoneNode() ?: return@withContext null
+            val payload = WearJson.encodeToString(WearTracksRequest.serializer(), request).encodeToByteArray()
+            val answer = withTimeout(TRACKS_TIMEOUT_MS) {
+                messageClient.sendRequest(node.id, WearPaths.TRACKS, payload).await()
+            }
+            WearJson.decodeFromString(WearTracksAnswer.serializer(), answer.decodeToString())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.i(TAG, "Track list request didn't reach the phone: ${error.javaClass.simpleName}")
+            null
+        }
+    }
+
     private suspend fun phoneNode() = capabilityClient
         .getCapability(WearPaths.CAPABILITY_PHONE, CapabilityClient.FILTER_REACHABLE)
         .await().nodes
@@ -268,5 +290,8 @@ class PhoneLink(context: Context) {
 
         /** A start waits on the phone until the song plays (EntityPlayback, up to ~14 s). */
         const val START_TIMEOUT_MS = 16_000L
+
+        /** The phone may read the list from its service first (a long Apple Music playlist takes a few pages). */
+        const val TRACKS_TIMEOUT_MS = 15_000L
     }
 }
