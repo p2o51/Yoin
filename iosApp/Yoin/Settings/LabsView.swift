@@ -133,6 +133,11 @@ struct LabsView: View {
                 set: { on in withAnimation(Yoin.effects) { processor.setAboutFollowUpsEnabled(on) } })
     }
 
+    private var uikitNowPlayingBinding: Binding<Bool> {
+        Binding(get: { UIKitNowPlayingLab.shared.enabled },
+                set: { on in withAnimation(Yoin.effects) { UIKitNowPlayingLab.shared.enabled = on } })
+    }
+
     var body: some View {
         SettingsPage(title: "Yoin Labs") { app, row in
             LabsBody(status: processor.status,
@@ -140,6 +145,7 @@ struct LabsView: View {
                                       set: { on in withAnimation(Yoin.effects) { processor.setOptedIn(on) } }),
                      solidSurfaces: Binding(get: { GlassLab.shared.solidSurfaces },
                                             set: { on in withAnimation(Yoin.effects) { GlassLab.shared.solidSurfaces = on } }),
+                     uikitNowPlaying: uikitNowPlayingBinding,
                      greetings: greetingsBinding, followUps: followUpsBinding,
                      app: app, row: row,
                      onOpenSettings: {
@@ -170,11 +176,17 @@ struct LabsSection: View {
                 set: { on in withAnimation(Yoin.effects) { processor.setAboutFollowUpsEnabled(on) } })
     }
 
+    private var uikitNowPlayingBinding: Binding<Bool> {
+        Binding(get: { UIKitNowPlayingLab.shared.enabled },
+                set: { on in withAnimation(Yoin.effects) { UIKitNowPlayingLab.shared.enabled = on } })
+    }
+
     var body: some View {
         LabsBody(status: processor.status,
                  optedIn: Binding(get: { store.optedIn },
                                   set: { on in withAnimation(Yoin.effects) { processor.setOptedIn(on) } }),
                  solidSurfaces: nil,
+                 uikitNowPlaying: uikitNowPlayingBinding,
                  greetings: greetingsBinding, followUps: followUpsBinding,
                  showIntro: false,
                  app: app, row: row,
@@ -193,6 +205,8 @@ struct LabsBody: View {
     @Binding var optedIn: Bool
     /// The Solid Surfaces switch; nil leaves it out (shown on Appearance, or omitted in the tip demo).
     var solidSurfaces: Binding<Bool>? = nil
+    /// Experimental native UIKit Now Playing + Focus A/B switch; nil omits it in demos.
+    var uikitNowPlaying: Binding<Bool>? = nil
     /// Android's Home greeting and Suggested questions switches; nil leaves them out (the tip page's demo).
     var greetings: Binding<Bool>? = nil
     var followUps: Binding<Bool>? = nil
@@ -213,11 +227,12 @@ struct LabsBody: View {
         }
         section(String(localized: "Experimental features")) {
             let count = 2 + (showSingModel ? 1 : 0) + (greetings == nil ? 0 : 1) + (followUps == nil ? 0 : 1)
-                + (solidSurfaces == nil ? 0 : 1)
+                + (solidSurfaces == nil ? 0 : 1) + (uikitNowPlaying == nil ? 0 : 1)
             let lyricsIndex = showSingModel ? 2 : 1
             let greetingsIndex = lyricsIndex + 1
             let followUpsIndex = greetingsIndex + (greetings == nil ? 0 : 1)
             let solidIndex = followUpsIndex + (followUps == nil ? 0 : 1)
+            let uikitIndex = solidIndex + (solidSurfaces == nil ? 0 : 1)
             VStack(spacing: 2) {
                 modelSegment
                     .background(row, in: CloudSyncView.segment(0, count))
@@ -241,6 +256,10 @@ struct LabsBody: View {
                 if let solidSurfaces {
                     solidSurfacesSegment(solidSurfaces)
                         .background(row, in: CloudSyncView.segment(solidIndex, count))
+                }
+                if let uikitNowPlaying {
+                    uikitNowPlayingSegment(uikitNowPlaying)
+                        .background(row, in: CloudSyncView.segment(uikitIndex, count))
                 }
             }
         }
@@ -370,6 +389,19 @@ struct LabsBody: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Solid Surfaces").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
                 Text("Replace in-app Liquid Glass with opaque bars, panels, and filled buttons")
+                    .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
+            }
+        }
+        .tint(app.primary)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func uikitNowPlayingSegment(_ binding: Binding<Bool>) -> some View {
+        Toggle(isOn: binding) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("UIKit Now Playing").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                Text("Use a native UIKit Now Playing and Focus screen for A/B feel comparison")
                     .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
             }
         }

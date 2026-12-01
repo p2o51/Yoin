@@ -16625,57 +16625,57 @@
         }
       }
     },
-    "Links open or search in your current service by default. You can switch to another account from the card's menu." : {
-      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+    "Links open or search in your current service by default. You can switch to another account from the card's menu.": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
           }
         }
       }
     },
-    "Shared %@ link" : {
-      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享的 %@ 链接"
+    "Shared %@ link": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享的 %@ 链接"
           }
         }
       }
     },
-    "Current account" : {
-      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前账号"
+    "Current account": {
+      "comment": "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前账号"
           }
         }
       }
     },
-    "Other accounts" : {
-      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他账号"
+    "Other accounts": {
+      "comment": "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他账号"
           }
         }
       }
     },
-    "More account options" : {
-      "comment" : "Open in Yoin Split Button accessibility label; Android strings_open_in.xml.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更多账号选项"
+    "More account options": {
+      "comment": "Open in Yoin Split Button accessibility label; Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多账号选项"
           }
         }
       }
@@ -17335,6 +17335,56 @@
           "stringUnit": {
             "state": "translated",
             "value": "第 %1$lld 页，共 %2$lld 页"
+          }
+        }
+      }
+    },
+    "UIKit Now Playing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "UIKit 播放页"
+          }
+        }
+      }
+    },
+    "Use a native UIKit Now Playing and Focus screen for A/B feel comparison": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用原生 UIKit 播放页与聚焦模式，方便与 SwiftUI 版本直接对比手感"
+          }
+        }
+      }
+    },
+    "Expand Now Playing": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "展开全屏播放页"
+          }
+        }
+      }
+    },
+    "No lyrics": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂无歌词"
+          }
+        }
+      }
+    },
+    "What stood out at this moment?": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这一刻想记下什么？"
           }
         }
       }

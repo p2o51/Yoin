@@ -141,13 +141,19 @@ struct PhoneShell: View {
             if (npResident && !model.isIdle) || model.np.mounted {
                 // Kept resident once warmed so subsequent opens skip rebuilding the view hierarchy;
                 // hidden and non-interactive whenever `np.mounted` is false.
-                NowPlayingMorph(npNamespace: npNS)
-                    .modifier(WorldRecede(layer: .nowPlaying))
-                    .opacity(model.np.mounted ? 1 : 0)
-                    .allowsHitTesting(model.np.mounted)
-                    .accessibilityHidden(!model.np.mounted)
-                    .zIndex(model.np.mounted ? 1 : -1)
-                    .transition(.identity)
+                Group {
+                    if UIKitNowPlayingLab.shared.enabled {
+                        UIKitNowPlayingHost()
+                    } else {
+                        NowPlayingMorph(npNamespace: npNS)
+                    }
+                }
+                .modifier(WorldRecede(layer: .nowPlaying))
+                .opacity(model.np.mounted ? 1 : 0)
+                .allowsHitTesting(model.np.mounted)
+                .accessibilityHidden(!model.np.mounted)
+                .zIndex(model.np.mounted ? 1 : -1)
+                .transition(.identity)
             }
         }
         .onChange(of: model.searchActive || model.searchWarming, initial: true) { _, on in

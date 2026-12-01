@@ -51,8 +51,14 @@ struct PadShell: View {
                 .overlay { PadDock() }
                 if model.npPanel {
                     // Inside the shell's plane: it recedes with the shell.
-                    NowPlayingView(npNamespace: npNS, panel: true)
-                        .frame(width: panelWidth)
+                    Group {
+                        if UIKitNowPlayingLab.shared.enabled {
+                            UIKitNowPlayingHost(panel: true)
+                        } else {
+                            NowPlayingView(npNamespace: npNS, panel: true)
+                        }
+                    }
+                    .frame(width: panelWidth)
                         // Full bleed to the window's top, bottom and trailing edges (no inset card): its
                         // room's colours run behind the status bar and the home indicator as Full's do, with a
                         // hairline where it meets the columns.
@@ -79,13 +85,19 @@ struct PadShell: View {
             // into it (Android #190 on a tablet), on the phone's one progress: ⌄, the drag and back all move it.
             // Kept resident once warmed (matching PhoneShell) so subsequent opens skip rebuilding the hierarchy.
             if (npResident && !model.isIdle) || model.np.mounted {
-                NowPlayingMorph(npNamespace: npNS)
-                    .modifier(WorldRecede(layer: .nowPlaying))
-                    .opacity(model.np.mounted ? 1 : 0)
-                    .allowsHitTesting(model.np.mounted)
-                    .accessibilityHidden(!model.np.mounted)
-                    .zIndex(model.np.mounted ? 1 : -1)
-                    .transition(.identity)
+                Group {
+                    if UIKitNowPlayingLab.shared.enabled {
+                        UIKitNowPlayingHost()
+                    } else {
+                        NowPlayingMorph(npNamespace: npNS)
+                    }
+                }
+                .modifier(WorldRecede(layer: .nowPlaying))
+                .opacity(model.np.mounted ? 1 : 0)
+                .allowsHitTesting(model.np.mounted)
+                .accessibilityHidden(!model.np.mounted)
+                .zIndex(model.np.mounted ? 1 : -1)
+                .transition(.identity)
             }
         }
         .onChange(of: model.np.mounted, initial: true) { _, on in
