@@ -31,6 +31,7 @@ import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalWindowChromeInfo
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.forPaneWidth
+import com.gpo.yoin.shared.nowplaying.NowPlayingStage
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -43,9 +44,10 @@ import kotlin.math.roundToInt
  * frame the one stage machine renders into.
  *
  * ONE state chain for every window size: Closed → [Panel] → Full, where "Full"
- * is the window-wide player of the tier — [Phone] on Compact, [Enlarged] on
- * Medium, [DualPane] on Wide. The panel's corner toggle switches Panel ⇄ Full
- * and back steps Full → Panel → Closed, on Medium and Wide alike.
+ * is the window's own player ([nowPlayingFullPresentation]): two columns where
+ * the window is side by side (layout v4), else the enlarged phone from 600dp
+ * wide, else the phone. The panel's corner toggle switches Panel ⇄ Full and
+ * back steps Full → Panel → Closed.
  */
 enum class NowPlayingPresentation {
     /** Handsets, short windows, panes < 600: the single-column player, full window. */
@@ -60,15 +62,16 @@ enum class NowPlayingPresentation {
     Panel,
 
     /**
-     * Medium, Full state: the phone column enlarged and centred. Reached from
-     * [Panel] with its corner toggle — or directly where no panel fits (a
-     * 600–680 split half, which has no toggle).
+     * A stacked window from 600dp wide, Full state: the phone column enlarged
+     * and centred (tablet portrait, a split half). Reached from [Panel] with
+     * its corner toggle — or directly where no panel fits.
      */
     Enlarged,
 
     /**
-     * Wide (≥ 840) and tall, Full state: the two-column TabletNP. Reached from
-     * [Panel] with its corner toggle, or directly when no panel fits.
+     * A tall side-by-side window, Full state: the two-column TabletNP (every
+     * foldable inner screen both ways up, tablet landscape, desktop). Reached
+     * from [Panel] with its corner toggle, or directly when no panel fits.
      */
     DualPane,
 
@@ -196,9 +199,6 @@ internal fun rememberShownNowPlayingFrame(expanded: Boolean, liveFrame: NowPlayi
 /** Panel width: half the window, clamped to phone widths (fold 690 → 360, tablet 800 → 400). */
 fun nowPlayingPanelWidth(windowWidth: Dp): Dp = (windowWidth * 0.5f).coerceIn(PanelMinWidth, PanelMaxWidth)
 
-/** A short window at least this wide gets the two-column landscape player. */
-private val LandscapeMinWidth = 560.dp
-
 /**
  * The content beside the panel must keep at least a phone column: 360, the
  * shell's own column floor (iPad round 2, owner 2026-11-27: the same line as
@@ -226,31 +226,46 @@ fun canOpenNowPlayingPanel(
     heightAtLeastMedium &&
     windowWidth - nowPlayingPanelWidth(windowWidth) >= maxOf(minContentWidth, NowPlayingPanelMinContentWidth)
 
+/**
+ * The window's own player, what Full and Focus show: two columns where the window is side by side
+ * ([NowPlayingStage.sideBySide]; the dense form under 480dp tall), else the enlarged phone from
+ * 600dp wide, else the phone column. The hinge keeps its own.
+ */
+fun nowPlayingFullPresentation(layoutMode: LayoutMode, windowWidth: Dp, windowHeight: Dp): NowPlayingPresentation =
+    when {
+        layoutMode == LayoutMode.Tabletop -> NowPlayingPresentation.Tabletop
+        NowPlayingStage.sideBySide(windowWidth.value, windowHeight.value) ->
+            if (windowHeight.value < NowPlayingStage.SHORT_HEIGHT) {
+                NowPlayingPresentation.Landscape
+            } else {
+                NowPlayingPresentation.DualPane
+            }
+        layoutMode == LayoutMode.Medium || layoutMode == LayoutMode.Wide -> NowPlayingPresentation.Enlarged
+        else -> NowPlayingPresentation.Phone
+    }
+
 fun resolveNowPlayingPresentation(
     layoutMode: LayoutMode,
     heightAtLeastMedium: Boolean,
     windowWidth: Dp,
+    windowHeight: Dp,
     fullscreen: Boolean,
     minContentWidth: Dp = NowPlayingPanelMinContentWidth,
-): NowPlayingPresentation = when {
-    layoutMode == LayoutMode.Tabletop -> NowPlayingPresentation.Tabletop
-    !heightAtLeastMedium && windowWidth >= LandscapeMinWidth -> NowPlayingPresentation.Landscape
-    !heightAtLeastMedium -> NowPlayingPresentation.Phone
-    layoutMode == LayoutMode.Wide -> {
-        val panel = canOpenNowPlayingPanel(layoutMode, heightAtLeastMedium, windowWidth, minContentWidth)
-        if (panel && !fullscreen) NowPlayingPresentation.Panel else NowPlayingPresentation.DualPane
+): NowPlayingPresentation =
+    if (!fullscreen && canOpenNowPlayingPanel(layoutMode, heightAtLeastMedium, windowWidth, minContentWidth)) {
+        NowPlayingPresentation.Panel
+    } else {
+        nowPlayingFullPresentation(layoutMode, windowWidth, windowHeight)
     }
-    layoutMode == LayoutMode.Medium -> {
-        val panel = canOpenNowPlayingPanel(layoutMode, heightAtLeastMedium, windowWidth, minContentWidth)
-        if (panel && !fullscreen) NowPlayingPresentation.Panel else NowPlayingPresentation.Enlarged
-    }
-    else -> NowPlayingPresentation.Phone
-}
 
 /** The live window width in dp (never `LocalConfiguration.screenWidthDp`). */
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
 fun rememberWindowWidthDp(): Dp = currentWindowDpSize().width
+
+@OptIn(ExperimentalMaterial3AdaptiveApi::class)
+@Composable
+private fun rememberWindowHeightDp(): Dp = currentWindowDpSize().height
 
 /**
  * Now Playing's frame in this window, from the one set of inputs every
@@ -263,6 +278,8 @@ data class NowPlayingFrame(
     /** A Medium or Wide window where the panel ⇄ Full pair exists (and its corner toggle). */
     val panelAvailable: Boolean,
     val windowWidth: Dp,
+    /** The Full state, and Focus wherever it is entered from ([nowPlayingFullPresentation]). */
+    val fullPresentation: NowPlayingPresentation = presentation,
 ) {
     val panelWidth: Dp get() = nowPlayingPanelWidth(windowWidth)
 }
@@ -274,12 +291,14 @@ fun rememberNowPlayingFrame(
 ): NowPlayingFrame {
     val windowInfo = LocalYoinWindowInfo.current
     val windowWidth = rememberWindowWidthDp()
+    val windowHeight = rememberWindowHeightDp()
     val fullscreen by viewModel.mediumFullscreen.collectAsState()
     return NowPlayingFrame(
         presentation = resolveNowPlayingPresentation(
             layoutMode = windowInfo.layoutMode,
             heightAtLeastMedium = windowInfo.isHeightAtLeastMedium,
             windowWidth = windowWidth,
+            windowHeight = windowHeight,
             fullscreen = fullscreen,
             minContentWidth = minContentWidth,
         ),
@@ -290,6 +309,7 @@ fun rememberNowPlayingFrame(
             minContentWidth = minContentWidth,
         ),
         windowWidth = windowWidth,
+        fullPresentation = nowPlayingFullPresentation(windowInfo.layoutMode, windowWidth, windowHeight),
     )
 }
 
@@ -504,15 +524,15 @@ fun ProvideBesidePanelWindowInfo(panel: NowPlayingPanelInset, content: @Composab
 }
 
 /**
- * The enlarged phone column's width: the window minus 80dp margins, capped at
- * 640 (tablet portrait 800 → 640, TabletPortraitNP). A short window narrows it
- * further inside the stage, where the cover is also height-limited
- * (fold 690 × 840 → ~460, FoldNPSingle).
+ * The enlarged phone column's width: the window less its margins, which grow
+ * from 80dp together at 600 to 160 at 760 ([NowPlayingStage.enlargedMargins]:
+ * a split half keeps more column), capped at 640 (tablet portrait 800 → 640).
+ * A short window narrows it further inside the stage, where the cover is also
+ * height-limited.
  */
 fun nowPlayingEnlargedColumnWidth(windowWidth: Dp): Dp =
-    (windowWidth - EnlargedSideMargin * 2).coerceIn(PanelMinWidth, EnlargedMaxColumn)
+    (windowWidth - NowPlayingStage.enlargedMargins(windowWidth.value).dp).coerceIn(PanelMinWidth, EnlargedMaxColumn)
 
-private val EnlargedSideMargin = 80.dp
 private val EnlargedMaxColumn = 640.dp
 
 /** The phone column the enlarged one scales from. */

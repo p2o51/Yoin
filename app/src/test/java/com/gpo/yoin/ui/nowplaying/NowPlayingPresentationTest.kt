@@ -21,11 +21,11 @@ class NowPlayingPresentationTest {
     fun should_openThePanel_when_mediumFullWindow() {
         assertEquals(
             NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 800.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 800.dp, windowHeight = 1280.dp, fullscreen = false),
         )
         assertEquals(
             NowPlayingPresentation.Enlarged,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 800.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 800.dp, windowHeight = 1280.dp, fullscreen = true),
         )
     }
 
@@ -39,7 +39,7 @@ class NowPlayingPresentationTest {
         assertTrue(canOpenNowPlayingPanel(LayoutMode.Medium, true, windowWidth = 720.dp))
         assertEquals(
             NowPlayingPresentation.Enlarged,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 640.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 640.dp, windowHeight = 1280.dp, fullscreen = false),
         )
     }
 
@@ -48,12 +48,12 @@ class NowPlayingPresentationTest {
         assertFalse(canOpenNowPlayingPanel(LayoutMode.Compact, true, windowWidth = 599.dp))
         assertEquals(
             NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, true, windowWidth = 576.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Compact, true, windowWidth = 576.dp, windowHeight = 1280.dp, fullscreen = false),
         )
         // The flag is inert on a handset: there is no Full state to toggle to.
         assertEquals(
             NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, true, windowWidth = 576.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Compact, true, windowWidth = 576.dp, windowHeight = 1280.dp, fullscreen = true),
         )
     }
 
@@ -63,11 +63,11 @@ class NowPlayingPresentationTest {
         assertTrue(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1280.dp))
         assertEquals(
             NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, windowHeight = 800.dp, fullscreen = false),
         )
         assertEquals(
             NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, windowHeight = 800.dp, fullscreen = true),
         )
     }
 
@@ -79,7 +79,7 @@ class NowPlayingPresentationTest {
         assertFalse(canOpenNowPlayingPanel(LayoutMode.Wide, false, windowWidth = 844.dp))
         assertEquals(
             NowPlayingPresentation.Landscape,
-            resolveNowPlayingPresentation(LayoutMode.Wide, false, windowWidth = 844.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Wide, false, windowWidth = 844.dp, windowHeight = 400.dp, fullscreen = false),
         )
         // Rotating a tablet between portrait (Medium) and landscape (Wide)
         // keeps the user's Panel / Full choice; growing out of Compact lands
@@ -93,17 +93,17 @@ class NowPlayingPresentationTest {
     fun should_keepTwoColumns_onlyWhenWideAndTall() {
         assertEquals(
             NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, windowHeight = 800.dp, fullscreen = true),
         )
         // A landscape handset is Wide by width but short: LandscapeNP.
         assertEquals(
             NowPlayingPresentation.Landscape,
-            resolveNowPlayingPresentation(LayoutMode.Wide, false, windowWidth = 844.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Wide, false, windowWidth = 844.dp, windowHeight = 400.dp, fullscreen = true),
         )
         // A short AND narrow split half stays on the phone column.
         assertEquals(
             NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, false, windowWidth = 411.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Compact, false, windowWidth = 411.dp, windowHeight = 400.dp, fullscreen = false),
         )
     }
 
@@ -131,11 +131,11 @@ class NowPlayingPresentationTest {
         assertFalse(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1000.dp, minContentWidth = twoColumns))
         assertEquals(
             NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1000.dp, fullscreen = false, minContentWidth = twoColumns),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1000.dp, 800.dp, fullscreen = false, minContentWidth = twoColumns),
         )
         assertEquals(
             NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1000.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1000.dp, 800.dp, fullscreen = false),
         )
         // A smaller floor never undercuts the phone column.
         assertFalse(canOpenNowPlayingPanel(LayoutMode.Medium, true, windowWidth = 640.dp, minContentWidth = 0.dp))
