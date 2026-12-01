@@ -1,8 +1,7 @@
 package com.gpo.yoin.data.highlight
 
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -21,16 +20,11 @@ import org.junit.Test
 @OptIn(ExperimentalCoroutinesApi::class)
 class LazyForegroundLifecycleObserverTest {
 
-    private class FakeOwner : LifecycleOwner {
-        val registry = LifecycleRegistry.createUnsafe(this)
-        override val lifecycle: Lifecycle get() = registry
-    }
-
     @Test
     fun should_neverCallOnForeground_when_onStopArrivesBeforeLazyBuildCompletes() {
         val main = StandardTestDispatcher()
         val scope = TestScope(main)
-        val owner = FakeOwner()
+        val owner = TestLifecycleOwner()
         val inFactory = CountDownLatch(1)
         val releaseFactory = CountDownLatch(1)
         val builtCount = AtomicInteger(0)
@@ -80,7 +74,7 @@ class LazyForegroundLifecycleObserverTest {
     fun should_callOnForegroundOnce_when_stopThenStartArrivesWhileLazyBuildIsInFlight() = runBlocking {
         val main = StandardTestDispatcher()
         val scope = TestScope(main)
-        val owner = FakeOwner()
+        val owner = TestLifecycleOwner()
         val gate = CompletableDeferred<Unit>()
         val factoryCalls = AtomicInteger(0)
         val events = mutableListOf<String>()

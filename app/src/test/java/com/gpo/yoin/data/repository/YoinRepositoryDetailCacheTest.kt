@@ -2,26 +2,16 @@ package com.gpo.yoin.data.repository
 
 import com.gpo.yoin.data.cache.DetailCacheStore
 import com.gpo.yoin.data.cache.FakeDetailCacheDao
-import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
-import com.gpo.yoin.data.local.AlbumNoteDao
-import com.gpo.yoin.data.local.AlbumRatingDao
-import com.gpo.yoin.data.local.GeminiConfigDao
-import com.gpo.yoin.data.local.LyricsCacheDao
-import com.gpo.yoin.data.local.LyricsTranslationCacheDao
-import com.gpo.yoin.data.local.MemoryCopyCacheDao
-import com.gpo.yoin.data.local.SongAboutEntryDao
-import com.gpo.yoin.data.local.SongNoteDao
-import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
-import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicSource
-import com.gpo.yoin.data.source.MusicWriteActions
+import com.gpo.yoin.testutil.FakeWriteActions
+import com.gpo.yoin.testutil.testYoinRepository
 import com.gpo.yoin.ui.detail.prefetchAlbumDetail
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -53,9 +43,7 @@ class YoinRepositoryDetailCacheTest {
     private val library = mockk<MusicLibrary>()
 
     // Every favorite toggle succeeds (by hand: a mocked Result return trips over its inline class).
-    private val writeActions = object : MusicWriteActions by mockk(relaxed = true) {
-        override suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit> = Result.success(Unit)
-    }
+    private val writeActions = FakeWriteActions()
     private val source = mockk<MusicSource>().also {
         every { it.library() } returns library
         every { it.writeActions() } returns writeActions
@@ -446,23 +434,11 @@ class YoinRepositoryDetailCacheTest {
         coVerify(exactly = 1) { library.getAlbum(CATALOG_ALBUM_ID) }
     }
 
-    private fun TestScope.repository(store: DetailCacheStore? = null) = YoinRepository(
+    private fun TestScope.repository(store: DetailCacheStore? = null) = testYoinRepository(
         activeSource = MutableStateFlow(source),
         activeProfileId = MutableStateFlow(PROFILE),
-        database = mockk<YoinDatabase>(relaxed = true),
-        geminiService = mockk<GeminiService>(relaxed = true),
-        songAboutEntryDao = mockk<SongAboutEntryDao>(relaxed = true),
-        geminiConfigDao = mockk<GeminiConfigDao>(relaxed = true),
-        lyricsCacheDao = mockk<LyricsCacheDao>(relaxed = true),
-        lyricsTranslationCacheDao = mockk<LyricsTranslationCacheDao>(relaxed = true),
-        songNoteDao = mockk<SongNoteDao>(relaxed = true),
-        albumNoteDao = mockk<AlbumNoteDao>(relaxed = true),
-        albumRatingDao = mockk<AlbumRatingDao>(relaxed = true),
-        memoryCopyCacheDao = mockk<MemoryCopyCacheDao>(relaxed = true),
-        neoDbSyncService = mockk<NeoDBSyncService>(relaxed = true),
-        repositoryScope = backgroundScope,
         clock = { currentTime },
-        detailCacheStore = store
+        detailCacheStore = store,
     )
 
     /** Runs what's queued, the store's JSON work included, until a few rounds of it are done. */

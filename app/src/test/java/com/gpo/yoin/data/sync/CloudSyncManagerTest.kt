@@ -1,6 +1,5 @@
 package com.gpo.yoin.data.sync
 
-import android.content.Intent
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.local.GeminiConfig
@@ -794,7 +793,7 @@ class CloudSyncManagerTest {
             hooks = CloudSyncTestHooks(
                 syncDb = syncDb,
                 transport = transport,
-                authorizer = FakeAuthorizer,
+                authorizer = FakeGoogleSyncAuthorizer(signingCertSha1 = "AA:BB"),
                 deviceName = name,
                 seam = FakeSeamStyleGateway(),
             ),
@@ -889,24 +888,6 @@ class CloudSyncManagerTest {
             db.close()
             syncDb.close()
         }
-    }
-
-    private object FakeAuthorizer : GoogleSyncAuthorizer {
-        private val token = GoogleAuthResult.Token("token", listOf(GoogleSyncAuthorizer.SCOPE_DRIVE_APPDATA))
-
-        override fun availability() = GoogleAuthAvailability.Available
-
-        override suspend fun authorizeSilently(accountEmail: String?) = token
-
-        override suspend fun authorizeInteractively(accountEmail: String?) = token
-
-        override fun resultFromIntent(data: Intent?) = token
-
-        override suspend fun clearToken(accessToken: String) = Unit
-
-        override suspend fun revoke(accountEmail: String?) = Unit
-
-        override fun signingCertSha1(): String = "AA:BB"
     }
 
     private class SwitchableTransport(@Volatile var drive: FakeDrive) : SyncTransport {

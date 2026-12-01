@@ -23,6 +23,7 @@ import com.gpo.yoin.data.source.MusicWriteActions
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.testYoinRepository
 import com.gpo.yoin.ui.component.FastScrollSection
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -2507,21 +2508,9 @@ class LibraryViewModelTest {
             every { library() } returns libraryReads
             every { writeActions() } returns writes
         }
-        return YoinRepository(
+        return testYoinRepository(
             activeSource = MutableStateFlow<MusicSource?>(source),
             activeProfileId = profileIds,
-            database = mockk(relaxed = true),
-            geminiService = mockk(relaxed = true),
-            songAboutEntryDao = mockk(relaxed = true),
-            geminiConfigDao = mockk(relaxed = true),
-            lyricsCacheDao = mockk(relaxed = true),
-            lyricsTranslationCacheDao = mockk(relaxed = true),
-            songNoteDao = mockk(relaxed = true),
-            albumNoteDao = mockk(relaxed = true),
-            albumRatingDao = mockk(relaxed = true),
-            memoryCopyCacheDao = mockk(relaxed = true),
-            neoDbSyncService = mockk(relaxed = true),
-            repositoryScope = backgroundScope,
         )
     }
 

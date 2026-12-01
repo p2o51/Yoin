@@ -8,22 +8,11 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.spotify.SpotifyConnectCommand
 import com.gpo.yoin.data.source.spotify.SpotifyConnectState
 import com.gpo.yoin.testutil.MainDispatcherRule
-import com.spotify.android.appremote.api.ConnectionParams
-import com.spotify.android.appremote.api.Connector
-import com.spotify.android.appremote.api.PlayerApi
-import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.android.appremote.api.error.NotLoggedInException
 import com.spotify.android.appremote.api.error.SpotifyDisconnectedException
 import com.spotify.android.appremote.api.error.UserNotAuthorizedException
-import com.spotify.protocol.client.CallResult
-import com.spotify.protocol.client.ErrorCallback
-import com.spotify.protocol.client.Subscription
 import com.spotify.protocol.types.Artist
-import com.spotify.protocol.types.Empty
-import com.spotify.protocol.types.PlayerContext
 import com.spotify.protocol.types.PlayerState
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -51,7 +40,7 @@ class SpotifyUnreachableTest {
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
     private val context: Context = ApplicationProvider.getApplicationContext()
-    private val appRemote = WakeableAppRemote()
+    private val appRemote = FakeAppRemote(answers = false)
     private val snapshots = mutableListOf<SpotifyRemoteSnapshot>()
     private val song = spotifyTrack("t1")
     private val web = FakeConnectWeb()
@@ -667,104 +656,6 @@ class SpotifyUnreachableTest {
 
         override suspend fun command(command: SpotifyConnectCommand, deviceId: String?) {
             commands += command to deviceId
-        }
-    }
-
-    /**
-     * App Remote with a Spotify app that may be asleep: while [answers] is false a connect
-     * never hears back (or fails with [failWith]); once true it connects, and Spotify's state
-     * is [initialState], both on subscribing and on a direct read.
-     */
-    private class WakeableAppRemote : AppRemoteConnector {
-        var answers = false
-        var failWith: Throwable? = null
-        var connects = 0
-        var initialState: PlayerState? = null
-
-        /** A connect waits for [answerHeldConnects] (a Spotify slow to wake) instead of never answering. */
-        var holdConnects = false
-        private val heldConnects = mutableListOf<Connector.ConnectionListener>()
-
-        /** A direct state read waits for [answerStateRead] instead of answering at once. */
-        var holdStateRead = false
-        private var heldRead: (() -> Unit)? = null
-        private val playerStates = mutableListOf<Subscription.EventCallback<PlayerState>>()
-        private val remote = mockk<SpotifyAppRemote>(relaxed = true)
-        private val playerApi = mockk<PlayerApi>(relaxed = true)
-
-        init {
-            every { remote.isConnected } returns true
-            every { remote.playerApi } returns playerApi
-            every { playerApi.subscribeToPlayerState() } answers { subscription(playerStates, initialState) }
-            every { playerApi.subscribeToPlayerContext() } answers { subscription(mutableListOf<Subscription.EventCallback<PlayerContext>>()) }
-            every { playerApi.playerState } answers { stateRead() }
-            every { playerApi.play(any<String>()) } answers { answered(Empty()) }
-        }
-
-        override fun connect(context: Context, params: ConnectionParams, listener: Connector.ConnectionListener) {
-            connects++
-            when {
-                answers -> listener.onConnected(remote)
-                failWith != null -> listener.onFailure(failWith)
-                holdConnects -> heldConnects += listener
-                else -> Unit
-            }
-        }
-
-        /** Spotify finally answers every connect still out; later ones connect at once. */
-        fun answerHeldConnects() {
-            answers = true
-            holdConnects = false
-            heldConnects.toList().also { heldConnects.clear() }.forEach { it.onConnected(remote) }
-        }
-
-        override fun disconnect(remote: SpotifyAppRemote) = Unit
-
-        /** Spotify reports [state] on the newest PlayerState subscription, when there is one. */
-        fun report(state: PlayerState) {
-            playerStates.lastOrNull()?.onEvent(state)
-        }
-
-        fun answerStateRead() {
-            heldRead?.invoke()
-            heldRead = null
-        }
-
-        private fun stateRead(): CallResult<PlayerState> {
-            if (!holdStateRead) return answered(initialState)
-            val result = mockk<CallResult<PlayerState>>(relaxed = true)
-            every { result.setResultCallback(any()) } answers {
-                val callback = firstArg<CallResult.ResultCallback<PlayerState>>()
-                heldRead = { callback.onResult(initialState) }
-                result
-            }
-            every { result.setErrorCallback(any<ErrorCallback>()) } returns result
-            return result
-        }
-
-        private fun <T> answered(data: T?): CallResult<T> {
-            val result = mockk<CallResult<T>>(relaxed = true)
-            every { result.setResultCallback(any()) } answers {
-                firstArg<CallResult.ResultCallback<T>>().onResult(data)
-                result
-            }
-            every { result.setErrorCallback(any<ErrorCallback>()) } returns result
-            return result
-        }
-
-        private fun <T> subscription(
-            callbacks: MutableList<Subscription.EventCallback<T>>,
-            initial: T? = null,
-        ): Subscription<T> {
-            val subscription = mockk<Subscription<T>>(relaxed = true)
-            every { subscription.setEventCallback(any()) } answers {
-                val callback = firstArg<Subscription.EventCallback<T>>()
-                callbacks += callback
-                initial?.let(callback::onEvent)
-                subscription
-            }
-            every { subscription.setLifecycleCallback(any()) } returns subscription
-            return subscription
         }
     }
 }

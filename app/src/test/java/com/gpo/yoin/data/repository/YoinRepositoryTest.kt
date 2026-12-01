@@ -31,7 +31,8 @@ import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicMetadata
 import com.gpo.yoin.data.source.MusicPlayback
 import com.gpo.yoin.data.source.MusicSource
-import com.gpo.yoin.data.source.MusicWriteActions
+import com.gpo.yoin.testutil.FakeWriteActions
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coVerify
 import io.mockk.coVerifyOrder
 import io.mockk.every
@@ -42,12 +43,14 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -72,8 +75,10 @@ class YoinRepositoryTest {
     private val neoDbSyncService = mockk<NeoDBSyncService>(relaxed = true)
 
     private var currentTime: Long = 1_000L
+    private val repositoryScope = CoroutineScope(SupervisorJob())
 
-    private val repository = YoinRepository(
+    private val repository = testYoinRepository(
+        repositoryScope = repositoryScope,
         activeSource = MutableStateFlow(source),
         activeProfileId = MutableStateFlow("spotify-profile"),
         database = database,
@@ -89,6 +94,11 @@ class YoinRepositoryTest {
         neoDbSyncService = neoDbSyncService,
         clock = { currentTime },
     )
+
+    @After
+    fun tearDown() {
+        repositoryScope.cancel()
+    }
 
     init {
         every { source.library() } returns library
@@ -1000,7 +1010,7 @@ class YoinRepositoryTest {
     @Test
     fun should_cacheTranslationUnderTheChosenModel_when_anotherServiceTranslates() = runTest {
         val deepSeek = AiProviderPrefs(provider = AiProvider.DeepSeek, deepSeekKey = "sk")
-        val repository = YoinRepository(
+        val repository = testYoinRepository(
             activeSource = MutableStateFlow(source),
             activeProfileId = MutableStateFlow("spotify-profile"),
             database = database,
@@ -1159,77 +1169,6 @@ class YoinRepositoryTest {
         updatedAt = updatedAt,
     )
 
-    private class FakeWriteActions : MusicWriteActions {
-        var setRatingResult: Result<Unit> =
-            Result.failure(UnsupportedOperationException("setRating not configured"))
-        var createPlaylistResult: Result<Playlist> =
-            Result.failure(UnsupportedOperationException("createPlaylist not configured"))
-        var addTracksResult: Result<String?> =
-            Result.failure(UnsupportedOperationException("addTracksToPlaylist not configured"))
-        var removeTracksResult: Result<String?> =
-            Result.failure(UnsupportedOperationException("removeTracksFromPlaylist not configured"))
-
-        var lastAddPlaylistId: MediaId? = null
-        var lastAddedTracks: List<MediaId>? = null
-        var lastRemovePlaylistId: MediaId? = null
-        var lastRemovedItems: List<PlaylistItemRef>? = null
-        var lastSnapshotId: String? = null
-        var lastRatedTrackId: MediaId? = null
-        var lastServerRating: Int? = null
-
-        /** Every server rating sent, in order; [holdNextRating] holds the next call until it completes. */
-        val serverRatings = mutableListOf<Int>()
-        var holdNextRating: CompletableDeferred<Unit>? = null
-
-        /** A track's own answer, where it differs from [setRatingResult]. */
-        val ratingResultsByTrack = mutableMapOf<MediaId, Result<Unit>>()
-
-        override suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun setRating(trackId: MediaId, rating: Int): Result<Unit> {
-            lastRatedTrackId = trackId
-            lastServerRating = rating
-            serverRatings += rating
-            holdNextRating?.let { hold ->
-                holdNextRating = null
-                hold.await()
-            }
-            return ratingResultsByTrack[trackId] ?: setRatingResult
-        }
-
-        override suspend fun createPlaylist(name: String, description: String?): Result<Playlist> =
-            createPlaylistResult
-
-        override suspend fun renamePlaylist(
-            id: MediaId,
-            name: String,
-            description: String?,
-        ): Result<Unit> = Result.failure(UnsupportedOperationException())
-
-        override suspend fun deletePlaylist(id: MediaId): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun addTracksToPlaylist(
-            playlistId: MediaId,
-            tracks: List<MediaId>,
-        ): Result<String?> {
-            lastAddPlaylistId = playlistId
-            lastAddedTracks = tracks
-            return addTracksResult
-        }
-
-        override suspend fun removeTracksFromPlaylist(
-            playlistId: MediaId,
-            items: List<PlaylistItemRef>,
-            snapshotId: String?,
-        ): Result<String?> {
-            lastRemovePlaylistId = playlistId
-            lastRemovedItems = items
-            lastSnapshotId = snapshotId
-            return removeTracksResult
-        }
-    }
 }
 
 private fun SongAboutEntry.ref() = AlbumScrapbookAboutRef(

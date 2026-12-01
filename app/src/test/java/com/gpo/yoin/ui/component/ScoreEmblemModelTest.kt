@@ -8,6 +8,8 @@ import com.gpo.yoin.ui.memories.emblem.GrooveSurface
 import com.gpo.yoin.ui.memories.showcase.MemoryPaletteSamples
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -124,19 +126,23 @@ class ScoreEmblemModelTest {
 
     @Test
     fun should_drive_the_emblem_only_when_the_award_was_built_from_the_same_inputs() {
-        val scope = CoroutineScope(Dispatchers.Unconfined)
-        val emblem = model(9.95, ScoreEmblemKind.Album)
-        // the award's palette differs (colours are not an input of the award)
-        val awardModel = scoreEmblemModel(9.95, ScoreEmblemKind.Album, rated, MemoryPaletteSamples.M3)
-        val award = GrooveAwardState(awardModel, 96.0, GrooveSurface.Cover, false, null, scope, "test")
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        try {
+            val emblem = model(9.95, ScoreEmblemKind.Album)
+            // the award's palette differs (colours are not an input of the award)
+            val awardModel = scoreEmblemModel(9.95, ScoreEmblemKind.Album, rated, MemoryPaletteSamples.M3)
+            val award = GrooveAwardState(awardModel, 96.0, GrooveSurface.Cover, false, null, scope, "test")
 
-        assertTrue(award.drives(emblem, 96.dp, GrooveSurface.Cover))
-        assertFalse(award.drives(emblem, 48.dp, GrooveSurface.Cover))
-        assertFalse(award.drives(emblem, 96.dp, GrooveSurface.Bar))
-        assertFalse(award.drives(model(9.0, ScoreEmblemKind.Album), 96.dp, GrooveSurface.Cover))
-        assertFalse(award.drives(model(9.95, ScoreEmblemKind.Average), 96.dp, GrooveSurface.Cover))
-        assertFalse(
-            award.drives(model(9.95, ScoreEmblemKind.Album, List(10) { it < 5 }), 96.dp, GrooveSurface.Cover),
-        )
+            assertTrue(award.drives(emblem, 96.dp, GrooveSurface.Cover))
+            assertFalse(award.drives(emblem, 48.dp, GrooveSurface.Cover))
+            assertFalse(award.drives(emblem, 96.dp, GrooveSurface.Bar))
+            assertFalse(award.drives(model(9.0, ScoreEmblemKind.Album), 96.dp, GrooveSurface.Cover))
+            assertFalse(award.drives(model(9.95, ScoreEmblemKind.Average), 96.dp, GrooveSurface.Cover))
+            assertFalse(
+                award.drives(model(9.95, ScoreEmblemKind.Album, List(10) { it < 5 }), 96.dp, GrooveSurface.Cover),
+            )
+        } finally {
+            scope.cancel()
+        }
     }
 }

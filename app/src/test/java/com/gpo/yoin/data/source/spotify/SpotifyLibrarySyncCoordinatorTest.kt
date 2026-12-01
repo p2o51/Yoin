@@ -16,6 +16,7 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.cancelAndAwait
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -24,8 +25,8 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
@@ -49,6 +50,7 @@ class SpotifyLibrarySyncCoordinatorTest {
 
     private lateinit var database: YoinDatabase
     private lateinit var gate: SpotifyRateLimitGate
+    private lateinit var coordinatorScope: CoroutineScope
     private lateinit var coordinator: SpotifyLibrarySyncCoordinator
     private val library = mockk<MusicLibrary>()
     private val source = mockk<MusicSource>()
@@ -61,12 +63,15 @@ class SpotifyLibrarySyncCoordinatorTest {
             YoinDatabase::class.java,
         )
             .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
             .build()
         gate = SpotifyRateLimitGate(clock = { now })
+        coordinatorScope = CoroutineScope(SupervisorJob())
         coordinator = SpotifyLibrarySyncCoordinator(
             database = database,
             rateLimitGate = gate,
-            scope = CoroutineScope(SupervisorJob()),
+            scope = coordinatorScope,
             clock = { now },
         )
         every { source.id } returns MediaId.PROVIDER_SPOTIFY
@@ -75,6 +80,7 @@ class SpotifyLibrarySyncCoordinatorTest {
 
     @After
     fun tearDown() {
+        coordinatorScope.cancelAndAwait()
         database.close()
     }
 

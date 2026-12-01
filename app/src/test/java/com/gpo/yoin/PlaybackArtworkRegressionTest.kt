@@ -15,6 +15,7 @@ import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -68,20 +69,25 @@ class PlaybackArtworkRegressionTest {
         val loads = Collections.synchronizedList(mutableListOf<String>())
         val loader: suspend (String) -> Bitmap? = { u -> loads += u; solid(Color.rgb(200, 30, 30)) }
         val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val state = PlaybackThemeState(CoroutineScope(SupervisorJob() + dispatcher))
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        try {
+            val state = PlaybackThemeState(scope)
 
-        state.updateArtwork(url(a), clearWhenMissing = false, loadBitmap = loader)
-        waitUntil { state.colorScheme(false) != null }
-        loads.clear()
+            state.updateArtwork(url(a), clearWhenMissing = false, loadBitmap = loader)
+            waitUntil { state.colorScheme(false) != null }
+            loads.clear()
 
-        // Skip forward to C: A becomes the previous neighbour, D the next.
-        state.updateArtwork(url(c), clearWhenMissing = false, loadBitmap = loader)
-        state.updateNeighbours(previous = url(a), next = url(d), loadBitmap = loader)
-        waitUntil { state.neighbours.previous != null && state.neighbours.next != null }
+            // Skip forward to C: A becomes the previous neighbour, D the next.
+            state.updateArtwork(url(c), clearWhenMissing = false, loadBitmap = loader)
+            state.updateNeighbours(previous = url(a), next = url(d), loadBitmap = loader)
+            waitUntil { state.neighbours.previous != null && state.neighbours.next != null }
 
-        val refetchedA = loads.filter { it.contains("al-A") }
-        assertTrue("A's cover was read again after a skip: $refetchedA", refetchedA.isEmpty())
-        dispatcher.close()
+            val refetchedA = loads.filter { it.contains("al-A") }
+            assertTrue("A's cover was read again after a skip: $refetchedA", refetchedA.isEmpty())
+        } finally {
+            scope.cancel()
+            dispatcher.close()
+        }
     }
 
     /** What a new window's first frame sends to the app-wide theme, from the root's own snapshot. */
@@ -106,17 +112,22 @@ class PlaybackArtworkRegressionTest {
     fun aNewWindowsFirstFrameDoesNotResetSharedPlaybackColours() {
         val loader: suspend (String) -> Bitmap? = { solid(Color.rgb(30, 160, 60)) }
         val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val state = PlaybackThemeState(CoroutineScope(SupervisorJob() + dispatcher))
-        firstFrame(state, playing, loader) // the shell
-        waitUntil { state.colorScheme(false) != null && state.neighbours.next != null }
+        val scope = CoroutineScope(SupervisorJob() + dispatcher)
+        try {
+            val state = PlaybackThemeState(scope)
+            firstFrame(state, playing, loader) // the shell
+            waitUntil { state.colorScheme(false) != null && state.neighbours.next != null }
 
-        firstFrame(state, playing, loader) // a detail Activity opening
-        Thread.sleep(300) // a slow second frame (cold detail Activity)
+            firstFrame(state, playing, loader) // a detail Activity opening
+            Thread.sleep(300) // a slow second frame (cold detail Activity)
 
-        assertNotNull("neighbour edges wiped by a new window's first frame", state.neighbours.next)
-        assertNotNull("app-wide playback palette cleared by a new window's first frame", state.colorScheme(false))
-        assertNotNull("cover field cleared", state.coverField)
-        dispatcher.close()
+            assertNotNull("neighbour edges wiped by a new window's first frame", state.neighbours.next)
+            assertNotNull("app-wide playback palette cleared by a new window's first frame", state.colorScheme(false))
+            assertNotNull("cover field cleared", state.coverField)
+        } finally {
+            scope.cancel()
+            dispatcher.close()
+        }
     }
 
     @Test

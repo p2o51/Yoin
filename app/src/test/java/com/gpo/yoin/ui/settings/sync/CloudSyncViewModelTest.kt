@@ -14,7 +14,10 @@ import io.mockk.mockk
 import java.io.IOException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -22,8 +25,14 @@ import org.junit.Test
 
 class CloudSyncViewModelTest {
 
+    private val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val fake = FakeCloudSyncController()
-    private val viewModel = CloudSyncViewModel(fake, CoroutineScope(Dispatchers.Unconfined))
+    private val viewModel = CloudSyncViewModel(fake, testScope)
+
+    @After
+    fun tearDown() {
+        testScope.cancel()
+    }
 
     @Test
     fun should_passControllerStateThrough_when_controllerChanges() {
@@ -44,7 +53,7 @@ class CloudSyncViewModelTest {
 
     @Test
     fun should_askForTheAccountFirst_when_theSignInSheetIsConfigured() = runTest {
-        val vm = CloudSyncViewModel(fake, CoroutineScope(Dispatchers.Unconfined), accountPickerEnabled = true)
+        val vm = CloudSyncViewModel(fake, testScope, accountPickerEnabled = true)
         vm.events.test {
             vm.turnOn()
             assertEquals(CloudSyncEvent.PickAccount, awaitItem())
@@ -58,7 +67,7 @@ class CloudSyncViewModelTest {
 
     @Test
     fun should_stopQuietly_when_theAccountSheetIsClosed() = runTest {
-        val vm = CloudSyncViewModel(fake, CoroutineScope(Dispatchers.Unconfined), accountPickerEnabled = true)
+        val vm = CloudSyncViewModel(fake, testScope, accountPickerEnabled = true)
         vm.events.test {
             vm.turnOn()
             awaitItem()
@@ -71,7 +80,7 @@ class CloudSyncViewModelTest {
 
     @Test
     fun should_fallBackToGooglesChooser_when_theAccountSheetIsUnavailable() = runTest {
-        val vm = CloudSyncViewModel(fake, CoroutineScope(Dispatchers.Unconfined), accountPickerEnabled = true)
+        val vm = CloudSyncViewModel(fake, testScope, accountPickerEnabled = true)
         vm.turnOn()
         vm.onAccountPicked(GoogleAccountPick.Unavailable)
         assertEquals(listOf("beginTurnOn"), fake.calls)
@@ -184,7 +193,7 @@ class CloudSyncViewModelTest {
         val throwing = object : CloudSyncController by fake {
             override suspend fun beginTurnOn(accountEmail: String?): TurnOnStep = throw IOException("GET /drive/v3?access_token=secret")
         }
-        val vm = CloudSyncViewModel(throwing, CoroutineScope(Dispatchers.Unconfined))
+        val vm = CloudSyncViewModel(throwing, testScope)
 
         vm.events.test {
             vm.turnOn()
