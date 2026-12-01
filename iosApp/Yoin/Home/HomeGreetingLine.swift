@@ -9,25 +9,39 @@ import SwiftUI
  *
  * It gives way to whatever shares the span between the title and the account button:
  * - edit mode: it fades with the header icons through P (gone by P .5); "Edit Home" overhangs into its place;
- * - the Memories bubble: it fades as the bubble's mark blooms beside the title (which pushes the title right) and
- *   as the bubble unrolls, and comes back as it flies away (Android `greetingAway`; out of the island, as the
- *   title does — `BubbleTitleShift`);
+ * - the Memories bubble (Android PR #419, owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）就可以
+ *   往右移动隐藏」): it is said once. As the bubble's mark first comes out (news or idle, out of the island too) it
+ *   slides right through its own right edge (its full width, clipped 4 pt past its box, inside the gap before the
+ *   account button) on the slow standard spatial spring, fading from 40 % of the slide, never closer to the title
+ *   than the mark's push less the title's room; and it stays away after the bubble leaves (`HomeGreetingAwayLatch`).
+ *   Reduce Motion: no slide, a fade on the effects spring;
  * - Spotify's elsewhere pill: it steps aside on the effects spring for the pill's 5 s.
  * Its own view, so a frame of P or of the bubble re-renders the greeting alone.
  */
 struct HomeGreetingLine: View {
     var text: String
     var edit: HomeEditController
+    /// Home's bubble: the greeting slides away for good as its mark comes out. Nil (the tips' demo Home, the trial's
+    /// pill entry): the greeting simply stays.
     var bubble: MemoryBubbleController?
     var intro: HomeIntro?
+    /// The time of day it greets: it comes back when this moves on.
+    var dayPart: HomeDayPart = .of(Date())
     /// Spotify's pill stands over it.
     var pillUp = false
     var scheme: CoverScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// 0 in place, 1 gone (Android HomeGreetingSlide.progress).
+    @State private var slide: CGFloat?
+    private var latch: HomeGreetingAwayLatch { .shared }
 
     var body: some View {
         let p = min(max(edit.progress, 0), 1)
         let rise = intro?.greeting ?? 1
-        let away = bubble.map(Self.bubbleAway) ?? 0
+        let s = slide ?? (bubble != nil && latch.isAway(dayPart) ? 1 : 0)
+        let gone = reduceMotion ? s : smoothstep(HomeGreetingMetrics.slideFadeFrom, 1, s)
+        let step = bubble.map(Self.titleStep) ?? 0
+        let reduce = reduceMotion
         BalancedLines {
             Text(text)
                 .font(YoinFont.rounded(16, relativeTo: .subheadline))
@@ -39,26 +53,109 @@ struct HomeGreetingLine: View {
         // A line made while Home is open fades in over the static one (effects spring).
         .contentTransition(.opacity)
         .animation(Yoin.effects, value: text)
-        .opacity(Double(rise * (1 - smoothstep(0, HomeGreetingMetrics.editGoneAt, p)) * (1 - away)))
+        // The slide: its full width out through its right edge, and never less than the title's push past its room.
+        .visualEffect { content, proxy in
+            content.offset(x: reduce ? 0 : Self.slideOffset(slide: s, width: proxy.size.width, titleStep: step))
+        }
+        // Cut at its right edge only (4 pt past the box): out through it, never under the account button.
+        .mask {
+            Rectangle().padding(EdgeInsets(top: -40, leading: -2000, bottom: -40, trailing: -HomeGreetingMetrics.clipOverhang))
+        }
+        .opacity(Double(rise * (1 - smoothstep(0, HomeGreetingMetrics.editGoneAt, p)) * (1 - gone)))
         .opacity(pillUp ? 0 : 1)
         .animation(Yoin.effects, value: pillUp)
         .offset(y: (1 - rise) * 12)
-        .accessibilityHidden(p >= HomeGreetingMetrics.editGoneAt || pillUp)
+        .accessibilityHidden(p >= HomeGreetingMetrics.editGoneAt || pillUp || s >= 1)
         .allowsHitTesting(false)
+        .onAppear { sync(animated: false) }
+        .onChange(of: latch.isAway(dayPart)) { sync(animated: true) }
+        .onChange(of: bubble.map(Self.markOut) ?? false) { _, out in
+            // The mark is out: away for this time of day (the slide follows from the latch).
+            if out, bubble != nil, !latch.isAway(dayPart) { latch.awayFor = dayPart }
+        }
     }
 
-    /// How far it has given way to the bubble (0–1), out of the island; from the island (Home steps down for it
-    /// instead, the title stays put) it stays.
-    ///
-    /// It starts with the mark, not the unroll (Android `greetingAway`, owner 2026-11-30: 「让位之后，它会挡到右边的
-    /// 问候文字」): the mark blooming beside the title pushes the title right by its own width (`BubbleTitleShift`),
-    /// and a long greeting (or one wrapped to two lines) sits closer than that — the title ran over it at full
-    /// ink. Gone before the title has used up the breathing room between them, back only once the title has slid
-    /// back inside it.
-    static func bubbleAway(_ b: MemoryBubbleController) -> CGFloat {
+    /// The slide follows the latch: away, it goes (on appearing, it is already gone); up again (a new time of day,
+    /// a new visit), it comes back in from the right.
+    private func sync(animated: Bool) {
+        guard let bubble else { return }
+        let away = latch.isAway(dayPart)
+        bubble.greetingUp = !away
+        let target: CGFloat = away ? 1 : 0
+        guard slide != target else { return }
+        if animated {
+            withAnimation(reduceMotion ? Yoin.effects : Yoin.standardSlowSpatial) { slide = target }
+        } else {
+            slide = target
+        }
+    }
+
+    /// The bubble has started to speak: its mark is out (or, from the island, it has begun to unroll).
+    static func markOut(_ b: MemoryBubbleController) -> Bool { b.markIn > 0.001 || b.unroll > 0.001 }
+
+    /// How far the mark pushes the title right just now (`BubbleTitleShift`; from the island the title stays).
+    static func titleStep(_ b: MemoryBubbleController) -> CGFloat {
         guard b.cutout == nil else { return 0 }
-        let away = max(smoothstep(0, HomeGreetingMetrics.bubbleAwayByMarkIn, b.markIn), smoothstep(0, 0.45, b.unroll))
-        return away * (1 - smoothstep(HomeGreetingMetrics.bubbleBackFromFly, 1, b.flyAway))
+        return (BubbleMetrics.markSize + BubbleMetrics.markTitleGap) * b.markIn * (1 - b.flyAway)
+    }
+
+    /// Its shift right for a greeting [width] wide: [slide] of its width (and the clip's overhang), and never less
+    /// than [titleStep] less the title's room (Android `HomeGreetingSlide.offsetPx`). Pure.
+    nonisolated static func slideOffset(slide: CGFloat, width: CGFloat, titleStep: CGFloat) -> CGFloat {
+        max(slide * (width + HomeGreetingMetrics.clipOverhang), titleStep - HomeGreetingMetrics.titleRoom)
+    }
+}
+
+/// The four times of day the greeting says (Android HomeDayPart): 5–11 morning, 11–13 noon, 13–18 afternoon, the
+/// rest evening.
+enum HomeDayPart: Hashable, Sendable {
+    case morning, noon, afternoon, evening
+
+    static func of(_ date: Date, calendar: Calendar = .current) -> HomeDayPart {
+        switch calendar.component(.hour, from: date) {
+        case 5..<11: .morning
+        case 11..<13: .noon
+        case 13..<18: .afternoon
+        default: .evening
+        }
+    }
+
+    /// The next time it can change after [date]: the top of the next hour.
+    static func nextChange(after date: Date, calendar: Calendar = .current) -> Date {
+        let hour = calendar.dateInterval(of: .hour, for: date)?.end ?? date.addingTimeInterval(3600)
+        return hour.addingTimeInterval(1)
+    }
+}
+
+/// Whether Home's greeting has slid away, process-wide (a trip to Library, Now Playing, a rotation, the iPad shell's
+/// rebuild keep it away): [awayFor] the time of day it went in (Android `HomeGreetingAwayLatch`, PR #419). It shows
+/// again when the time of day moves on (a new greeting) or when the app comes back to the front after
+/// [returnAfter] or more in the background (a new visit). A cold start always shows it (with the intro).
+@MainActor
+@Observable
+final class HomeGreetingAwayLatch {
+    static let shared = HomeGreetingAwayLatch()
+
+    var awayFor: HomeDayPart?
+    /// When the app last went to the background; nil in the front.
+    @ObservationIgnored private(set) var stoppedAt: Date?
+
+    /// Away this long, coming back to Yoin is a new visit (Android HomeGreetingReturnAfterMs).
+    nonisolated static let returnAfter: TimeInterval = 10 * 60
+
+    func isAway(_ part: HomeDayPart) -> Bool { awayFor == part }
+
+    func didEnterBackground(at now: Date = Date()) { stoppedAt = now }
+
+    func didBecomeActive(at now: Date = Date()) {
+        if Self.backAfterBackground(stoppedAt: stoppedAt, now: now) { awayFor = nil }
+        stoppedAt = nil
+    }
+
+    /// Back in the front at [now] after going to the background at [stoppedAt]: a new visit? Pure.
+    nonisolated static func backAfterBackground(stoppedAt: Date?, now: Date) -> Bool {
+        guard let stoppedAt else { return false }
+        return now.timeIntervalSince(stoppedAt) >= returnAfter
     }
 }
 
@@ -69,14 +166,15 @@ enum HomeGreetingMetrics {
     static let endGap: CGFloat = 8
     /// Gone by this P, with the header icons (Android homeEditHeaderIcon's IconsOffAt).
     static let editGoneAt: CGFloat = 0.5
-    /// The title steps right by the bubble's mark + gap (44 + 12 = 56 pt) over markIn (`BubbleTitleShift`); it
-    /// keeps the breathing room (24) + the header row's spacing (2) = 26 pt from the greeting's span, so it can
-    /// reach the nearest greeting from markIn 26 / 56 ≈ 0.46. The greeting is gone by 0.35 (Android's value; its
-    /// own reach starts at 24 / 56 ≈ 0.43). Flying away, the step is ×(1 − fly): back inside that room from fly
-    /// 1 − 26 / 56 ≈ 0.54, and the greeting starts back at 0.6 (Android GreetingBackFromFly; its room is back
-    /// from 0.57).
-    static let bubbleAwayByMarkIn: CGFloat = 0.35
-    static let bubbleBackFromFly: CGFloat = 0.6
+    /// The title steps right by the bubble's mark + gap (44 + 12 = 56 pt) over markIn (`BubbleTitleShift`) and keeps
+    /// its breathing room (24, Android HomeHeaderTitleBreathing) + the header row's spacing (2) from the greeting's
+    /// span: the sliding greeting stays at least the push less this far right, so the title never catches it up.
+    static let titleRoom: CGFloat = 26
+    /// The edge it slides out through sits this far past its box (the rounded cut's last glyph overhangs its advance
+    /// a little; at rest nothing is cut), inside the 8 pt gap before the account button (Android HomeGreetingClipOverhang).
+    static let clipOverhang: CGFloat = 4
+    /// Sliding out, it starts to fade this far in (Android HomeGreetingSlideFadeFrom) and is gone at the end.
+    static let slideFadeFrom: CGFloat = 0.4
 }
 
 /// One text, laid out on the fewest lines it needs and, when that is more than one, as narrow as keeps that
