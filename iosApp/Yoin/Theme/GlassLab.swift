@@ -654,10 +654,10 @@ extension View {
         let active = d > 0.001
         let k = sheet ? "sheetRecede" : "recede"
         let maxBlur = lab.extra(k + "Blur")
-        // On iPad's 5.6M-pixel canvas, live full-window Gaussian blur over Liquid Glass triggers
-        // 40-110ms per-frame RenderBox shared-surface stalls during Now Playing & sheet transitions.
+        // Live full-window Gaussian blur over Liquid Glass triggers RenderBox shared-surface
+        // stalls during Now Playing & sheet transitions on both iPad and ProMotion iPhones.
         // Keep the depth scale, rounded-corner cutout, and dim cue without the full-screen CAFilter blur.
-        let allowBlur = !lab.solidSurfaces && UIDevice.current.userInterfaceIdiom != .pad
+        let allowBlur = false
         let rawBlur: CGFloat = active && allowBlur ? maxBlur * d : 0
         // Quantize intermediate blur steps (0.5pt) while preserving exact 0 at rest and exact
         // `maxBlur` at full depth, avoiding 120Hz CAFilter Gaussian kernel rebuilds over Liquid Glass.
