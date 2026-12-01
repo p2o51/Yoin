@@ -2,6 +2,15 @@ import Foundation
 import Observation
 import UIKit
 
+extension UIImage {
+    /// Loads a custom Yoin symbol from `YoinSymbols.xcassets` (`yoin.<name>`), matching `YoinIcon`
+    /// in SwiftUI (`size * 0.82` point size, template rendering). Never falls back to Apple SF Symbols.
+    static func yoinSymbol(_ name: String, size: CGFloat) -> UIImage? {
+        let cfg = UIImage.SymbolConfiguration(pointSize: size * 0.82)
+        return UIImage(named: "yoin.\(name)", in: .main, with: cfg)?.withRenderingMode(.alwaysTemplate)
+    }
+}
+
 /// Feature flag for the UIKit Now Playing + Focus feel experiment (#yoin:#84).
 /// Toggleable in Settings › Yoin Labs (or via launch argument `-uikitNowPlaying 1`) so 51 can
 /// switch between SwiftUI and UIKit Now Playing inside the same build on iPhone Air / iPad / Mac.

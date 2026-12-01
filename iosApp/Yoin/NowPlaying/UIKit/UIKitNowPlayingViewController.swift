@@ -1,4 +1,3 @@
-import AVKit
 import Observation
 import SwiftUI
 import UIKit
@@ -55,6 +54,7 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
     private let nextButton = UIButton(type: .system)
     private let prevButton = UIButton(type: .system)
     private let modeButton = UIButton(type: .system)
+    private let modeOneBadge = UILabel()
     private let scrubber = UIKitWavyScrubberView()
 
     // Bottom-left Hero (Artist + 2-line Title)
@@ -62,19 +62,17 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
     private let artistLabel = UILabel()
     private let titleLabel = UILabel()
 
-    // Bottom Pills (single-column rest mode)
+    // Bottom Pills (single-column rest mode; Devices only for Spotify per #426)
     private let pillsContainer = UIView()
     private let queuePill = UIButton(type: .system)
     private let devicesPill = UIButton(type: .system)
     private let writePill = UIButton(type: .system)
 
-    // Hidden AirPlay picker for native iOS audio routing (never Chromecast)
-    private let airPlayContainer = AirPlayRouteContainerView(frame: CGRect(x: -100, y: -100, width: 44, height: 44))
-
     // MARK: - State
 
     private var isFocus = false
     private var isMountedState = true
+    private var isSpotifyTrack = false
     private var activeTab = 0
     private var idleState = UIKitFocusIdleState()
     nonisolated(unsafe) private var idleTimer: Timer?
@@ -235,9 +233,6 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         cardContainer.addSubview(auroraView)
         cardContainer.addSubview(contentRoot)
 
-        // Hidden AirPlay route picker
-        contentRoot.addSubview(airPlayContainer)
-
         // Top bar
         contentRoot.addSubview(topBar)
         topBar.addSubview(dismissButton)
@@ -284,6 +279,12 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         controlsContainer.addSubview(nextButton)
         controlsContainer.addSubview(prevButton)
         controlsContainer.addSubview(modeButton)
+        modeOneBadge.text = "1"
+        modeOneBadge.font = YoinFont.uiFont(size: 9.5, .init(weight: 800))
+        modeOneBadge.textAlignment = .center
+        modeOneBadge.isUserInteractionEnabled = false
+        modeOneBadge.isHidden = true
+        modeButton.addSubview(modeOneBadge)
         controlsContainer.addSubview(scrubber)
 
         // Hero
@@ -304,13 +305,11 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
     }
 
     private func setupControls() {
-        let chevronCfg = UIImage.SymbolConfiguration(pointSize: 20, weight: .semibold)
-        dismissButton.setImage(UIImage(systemName: isPanel ? "sidebar.right" : "chevron.down", withConfiguration: chevronCfg), for: .normal)
+        dismissButton.setImage(UIImage.yoinSymbol(isPanel ? "close_fullscreen" : "chevron_down", size: 24), for: .normal)
         dismissButton.addTarget(self, action: #selector(handleDismissTap), for: .touchUpInside)
         dismissButton.accessibilityLabel = String(localized: "Dismiss Now Playing")
 
-        let expandCfg = UIImage.SymbolConfiguration(pointSize: 17, weight: .semibold)
-        expandButton.setImage(UIImage(systemName: "arrow.up.left.and.arrow.down.right", withConfiguration: expandCfg), for: .normal)
+        expandButton.setImage(UIImage.yoinSymbol("open_in_full", size: 20), for: .normal)
         expandButton.addTarget(self, action: #selector(handleExpandTap), for: .touchUpInside)
         expandButton.accessibilityLabel = String(localized: "Expand Now Playing")
         expandButton.isHidden = !isPanel
@@ -324,12 +323,11 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         albumTitleButton.titleLabel?.lineBreakMode = .byTruncatingTail
         albumTitleButton.addTarget(self, action: #selector(handleAlbumTap), for: .touchUpInside)
 
-        let iconCfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)
-        topQueueButton.setImage(UIImage(systemName: "list.bullet", withConfiguration: iconCfg), for: .normal)
+        topQueueButton.setImage(UIImage.yoinSymbol("queue", size: 22), for: .normal)
         topQueueButton.addTarget(self, action: #selector(handleQueueTap), for: .touchUpInside)
-        topDevicesButton.setImage(UIImage(systemName: "airplayaudio", withConfiguration: iconCfg), for: .normal)
+        topDevicesButton.setImage(UIImage.yoinSymbol("devices", size: 22), for: .normal)
         topDevicesButton.addTarget(self, action: #selector(handleDevicesTap), for: .touchUpInside)
-        topWriteButton.setImage(UIImage(systemName: "square.and.pencil", withConfiguration: iconCfg), for: .normal)
+        topWriteButton.setImage(UIImage.yoinSymbol("edit_note", size: 22), for: .normal)
         topWriteButton.addTarget(self, action: #selector(handleWriteTap), for: .touchUpInside)
 
         // Detail tabs (Lyrics / About / Note)
@@ -348,12 +346,10 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         playPauseButton.addTarget(self, action: #selector(handlePlayPause), for: .touchUpInside)
         playPauseButton.accessibilityIdentifier = "uikit.np.playPause"
 
-        let nextCfg = UIImage.SymbolConfiguration(pointSize: 20, weight: .bold)
-        nextButton.setImage(UIImage(systemName: "forward.end.fill", withConfiguration: nextCfg), for: .normal)
+        nextButton.setImage(UIImage.yoinSymbol("skip_next_filled", size: 26), for: .normal)
         nextButton.addTarget(self, action: #selector(handleNext), for: .touchUpInside)
 
-        let prevCfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .bold)
-        prevButton.setImage(UIImage(systemName: "backward.end.fill", withConfiguration: prevCfg), for: .normal)
+        prevButton.setImage(UIImage.yoinSymbol("skip_previous_filled", size: 22), for: .normal)
         prevButton.addTarget(self, action: #selector(handlePrev), for: .touchUpInside)
 
         modeButton.addTarget(self, action: #selector(handleCycleMode), for: .touchUpInside)
@@ -402,16 +398,17 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
             self?.noteUserActivity()
         }
 
-        // Bottom pills
-        configurePill(queuePill, title: String(localized: "Queue"), symbol: "list.bullet", action: #selector(handleQueueTap))
-        configurePill(devicesPill, title: String(localized: "Devices"), symbol: "airplayaudio", action: #selector(handleDevicesTap))
-        configurePill(writePill, title: String(localized: "Write a note"), symbol: "square.and.pencil", action: #selector(handleWriteTap))
+        // Bottom pills (Devices only shown for Spotify per #426)
+        configurePill(queuePill, title: String(localized: "Queue"), yoinSymbol: "queue", action: #selector(handleQueueTap))
+        configurePill(devicesPill, title: String(localized: "Devices"), yoinSymbol: "devices", action: #selector(handleDevicesTap))
+        configurePill(writePill, title: String(localized: "Write a note"), yoinSymbol: "edit_note", action: #selector(handleWriteTap))
+        devicesPill.isHidden = true
     }
 
-    private func configurePill(_ button: UIButton, title: String, symbol: String, action: Selector) {
+    private func configurePill(_ button: UIButton, title: String, yoinSymbol: String, action: Selector) {
         var config = UIButton.Configuration.filled()
         config.title = title
-        config.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold))
+        config.image = UIImage.yoinSymbol(yoinSymbol, size: 16)
         config.imagePadding = 6
         config.cornerStyle = .capsule
         config.contentInsets = NSDirectionalEdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 14)
@@ -503,6 +500,8 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
 
     /// Drives the card's 120 Hz open/close transform straight from `model.np.progress`
     /// without triggering SwiftUI body re-evaluation.
+    /// Keeps `alpha = 1` throughout the glide down to `pillFrame.minY` so the card never vanishes
+    /// into a blank gap while `ShellBar`'s mini pill is still hidden awaiting `mounted == false`.
     private func syncPresentationTransform() {
         guard !isPanel else {
             cardContainer.transform = .identity
@@ -512,14 +511,16 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         }
         guard !isDismissDragging, dismissAnimator == nil else { return }
         let q = model.np.progress
-        let travel = max(model.np.dismissDistance, view.bounds.height * 0.85, 300)
+        let travel = model.np.pillFrame == .zero
+            ? max(view.bounds.height, 300)
+            : model.np.dismissDistance
         let rise = NowPlayingPresentation.rise(q)
         let y = (1 - rise) * travel
         let clampedQ = min(max(q, 0), 1)
         let scale: CGFloat = y > 0 ? max(0.92, 1 - (1 - clampedQ) * 0.06) : 1
         cardContainer.transform = CGAffineTransform(translationX: 0, y: y).scaledBy(x: scale, y: scale)
         cardContainer.layer.cornerRadius = y > 1 ? min(44, (1 - clampedQ) * 140) : 0
-        cardContainer.alpha = q >= 0.99 ? 1 : min(1, max(0, q * 4.0))
+        cardContainer.alpha = 1
     }
 
     @objc private func positionTick() {
@@ -603,16 +604,17 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         playPauseButton.setTitle(playing ? String(localized: "PAUSE") : String(localized: "PLAY"), for: .normal)
         updateModeButtonAppearance()
 
-        // Rating + Heart
+        // Rating + Heart (Apple Music uses Add/In Library instead of Heart)
         if let track = model.player.currentTrack {
             ratingBar.update(
                 rating: NowPlayingData.shared.rating(track),
                 isFavorite: NowPlayingData.shared.isFavorite(track),
                 heartKnown: NowPlayingData.shared.isHeartKnown(track),
+                isLibraryAction: track.provider == AppleMusicMapping.provider,
                 animated: animated
             )
         } else {
-            ratingBar.update(rating: snap.track.rating, isFavorite: snap.track.starred, heartKnown: true, animated: animated)
+            ratingBar.update(rating: snap.track.rating, isFavorite: snap.track.starred, heartKnown: true, isLibraryAction: false, animated: animated)
         }
 
         // Lyrics + Instrumental placeholder filter
@@ -624,14 +626,9 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         // Update hosted SwiftUI About & Note pages
         refreshHostedPages(scheme: scheme, track: model.player.currentTrack)
 
-        // Devices button visibility (AirPlay on Apple/Subsonic, SpotifyDevicesSheet on Spotify; never Chromecast)
-        let isSpotify = model.player.currentTrack?.provider == SpotifyMapping.provider && model.store.spotify != nil
-        let devSymbol = isSpotify ? "hifispeaker.2" : "airplayaudio"
-        let devCfg = UIImage.SymbolConfiguration(pointSize: 13, weight: .semibold)
-        var pillCfg = devicesPill.configuration
-        pillCfg?.image = UIImage(systemName: devSymbol, withConfiguration: devCfg)
-        devicesPill.configuration = pillCfg
-        topDevicesButton.setImage(UIImage(systemName: devSymbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 18, weight: .medium)), for: .normal)
+        // Devices button: Spotify only per #426 (hidden on Apple Music and Subsonic; never Cast).
+        isSpotifyTrack = model.player.currentTrack?.provider == SpotifyMapping.provider && model.store.spotify != nil
+        devicesPill.isHidden = !isSpotifyTrack
 
         // Re-apply layout if lyrics presence changed (e.g., instrumental Focus poster vs lyrics Focus)
         let titleMetrics = UIKitNowPlayingLayout.solve(
@@ -762,6 +759,7 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         prevButton.tintColor = onSecondary
         modeButton.backgroundColor = tc
         modeButton.tintColor = onTC
+        modeOneBadge.textColor = onTC
 
         scrubber.applyColors(
             played: dark ? pc : primary,
@@ -793,16 +791,9 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
     private func updateModeButtonAppearance() {
         let shuffle = model.player.shownShuffle
         let rep = model.player.shownRepeatMode
-        let symbol: String
-        if shuffle {
-            symbol = "shuffle"
-        } else if rep == .one {
-            symbol = "repeat.1"
-        } else {
-            symbol = "repeat"
-        }
-        let cfg = UIImage.SymbolConfiguration(pointSize: 18, weight: .semibold)
-        modeButton.setImage(UIImage(systemName: symbol, withConfiguration: cfg), for: .normal)
+        let symbolName = shuffle ? "shuffle" : "repeat"
+        modeButton.setImage(UIImage.yoinSymbol(symbolName, size: 24), for: .normal)
+        modeOneBadge.isHidden = shuffle || rep != .one
         modeButton.alpha = (!shuffle && rep == .off) ? 0.55 : 1.0
     }
 
@@ -834,7 +825,9 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
             topBar.frame = CGRect(x: cx + pad - 10, y: topBarY, width: cw - 2 * pad + 20, height: 48)
             dismissButton.frame = CGRect(x: 0, y: 2, width: 44, height: 44)
             let showTopIcons = m.form != .singleColumn
-            let rightIconsWidth: CGFloat = showTopIcons ? 132 : (isPanel ? 44 : 0)
+            let showTopDevices = showTopIcons && isSpotifyTrack
+            let topIconCount = showTopIcons ? (showTopDevices ? 3 : 2) : (isPanel ? 1 : 0)
+            let rightIconsWidth: CGFloat = CGFloat(topIconCount) * 44
             let textX: CGFloat = 46
             let textW = max(60, topBar.bounds.width - textX - rightIconsWidth - 8)
             eyebrowLabel.frame = CGRect(x: textX, y: 7, width: textW, height: 14)
@@ -845,13 +838,17 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
                 expandButton.frame = CGRect(x: topBar.bounds.width - 44, y: 2, width: 44, height: 44)
             }
             topQueueButton.isHidden = !showTopIcons
-            topDevicesButton.isHidden = !showTopIcons
+            topDevicesButton.isHidden = !showTopDevices
             topWriteButton.isHidden = !showTopIcons
             if showTopIcons {
                 let rw = topBar.bounds.width
                 topWriteButton.frame = CGRect(x: rw - 44, y: 2, width: 44, height: 44)
-                topDevicesButton.frame = CGRect(x: rw - 88, y: 2, width: 44, height: 44)
-                topQueueButton.frame = CGRect(x: rw - 132, y: 2, width: 44, height: 44)
+                if showTopDevices {
+                    topDevicesButton.frame = CGRect(x: rw - 88, y: 2, width: 44, height: 44)
+                    topQueueButton.frame = CGRect(x: rw - 132, y: 2, width: 44, height: 44)
+                } else {
+                    topQueueButton.frame = CGRect(x: rw - 88, y: 2, width: 44, height: 44)
+                }
             }
             topBar.alpha = focus ? 0 : 1
             topBar.isUserInteractionEnabled = !focus
@@ -1136,6 +1133,7 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         nextButton.layer.cornerRadius = s * 0.5
         modeButton.frame = CGRect(x: width - s, y: 0, width: s, height: s)
         modeButton.layer.cornerRadius = s * 0.5
+        modeOneBadge.frame = modeButton.bounds
 
         let row2Y = s + 10
         let prevS: CGFloat = 44
@@ -1161,6 +1159,7 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         nextButton.layer.cornerRadius = s * 0.5
         modeButton.frame = CGRect(x: width - s, y: rowY, width: s, height: s)
         modeButton.layer.cornerRadius = s * 0.5
+        modeOneBadge.frame = modeButton.bounds
     }
 
     private func layoutTabButtons() {
@@ -1326,26 +1325,20 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
     }
 
     @objc private func handleDevicesTap() {
-        if model.player.currentTrack?.provider == SpotifyMapping.provider, let spotify = model.store.spotify, let scheme = currentScheme {
-            let host = UIHostingController(
-                rootView: SpotifyDevicesSheet(
-                    spotify: spotify,
-                    scope: model.store.spotifyAccount?.scope,
-                    scheme: scheme
-                ).environment(model)
-            )
-            host.modalPresentationStyle = .pageSheet
-            if let sheet = host.sheetPresentationController {
-                sheet.detents = [.medium(), .large()]
-                sheet.prefersGrabberVisible = true
-            }
-            present(host, animated: true)
-        } else {
-            if let control = AirPlayRouteTrigger.firstControl(in: airPlayContainer.picker) {
-                control.sendActions(for: .touchUpInside)
-                control.sendActions(for: .primaryActionTriggered)
-            }
+        guard isSpotifyTrack, let spotify = model.store.spotify, let scheme = currentScheme else { return }
+        let host = UIHostingController(
+            rootView: SpotifyDevicesSheet(
+                spotify: spotify,
+                scope: model.store.spotifyAccount?.scope,
+                scheme: scheme
+            ).environment(model)
+        )
+        host.modalPresentationStyle = .pageSheet
+        if let sheet = host.sheetPresentationController {
+            sheet.detents = [.medium(), .large()]
+            sheet.prefersGrabberVisible = true
         }
+        present(host, animated: true)
     }
 
     @objc private func handleWriteTap() {
@@ -1414,25 +1407,26 @@ final class UIKitNowPlayingViewController: UIViewController, UIGestureRecognizer
         case .ended, .cancelled:
             isDismissDragging = false
             let predicted = ty + vy * 0.22
-            let shouldDismiss = g.state == .ended && ((ty > 130 && vy > -200) || predicted > 320)
-            if shouldDismiss {
-                if isFocus {
-                    // First pull down in Focus exits Focus cleanly instead of dropping the whole sheet!
-                    snapCardBack(velocityY: vy)
+            if isFocus {
+                // First pull down in Focus exits Focus cleanly instead of dropping the whole sheet.
+                let shouldExitFocus = g.state == .ended && ((ty > 140 && vy > -200) || predicted > 380)
+                snapCardBack(velocityY: vy)
+                if shouldExitFocus {
                     setFocus(false)
-                } else {
-                    let closed = model.np.dragEnded(ty, velocity: vy, predicted: predicted)
-                    if closed {
-                        onRequestDismiss()
-                    } else {
-                        snapCardBack(velocityY: vy)
-                    }
                 }
             } else {
-                if !isFocus && model.np.dragging {
-                    _ = model.np.dragEnded(0, velocity: min(vy, 0), predicted: 0)
+                // Delegate directly to `model.np.dragEnded` as the single source of truth for
+                // dismiss threshold and spring velocity so both open/close and snap-back inherit
+                // exact finger release velocity with zero jump or threshold mismatch.
+                let closed: Bool
+                if g.state == .ended {
+                    closed = model.np.dragEnded(ty, velocity: vy, predicted: predicted)
+                } else {
+                    closed = model.np.dragEnded(0, velocity: min(vy, 0), predicted: 0)
                 }
-                snapCardBack(velocityY: vy)
+                if closed {
+                    onRequestDismiss()
+                }
             }
 
         default:

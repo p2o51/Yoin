@@ -147,4 +147,19 @@ struct UIKitNowPlayingTests {
         #expect(UIKitWavyScrubberView.formatTime(-12) == "0:00")
         #expect(UIKitWavyScrubberView.formatTime(.nan) == "0:00")
     }
+
+    @Test("All custom YoinSymbols icons used by UIKit Now Playing resolve cleanly")
+    @MainActor
+    func yoinSymbolsResolve() {
+        let names = [
+            "chevron_down", "open_in_full", "close_fullscreen",
+            "skip_next_filled", "skip_previous_filled",
+            "shuffle", "repeat",
+            "queue", "devices", "edit_note",
+            "favorite", "favorite_filled", "add", "check",
+        ]
+        for name in names {
+            #expect(UIImage.yoinSymbol(name, size: 24) != nil, "Missing YoinSymbols asset yoin.\(name)")
+        }
+    }
 }

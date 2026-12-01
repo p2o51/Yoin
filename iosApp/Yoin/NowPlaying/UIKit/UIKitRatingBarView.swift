@@ -77,15 +77,18 @@ final class UIKitRatingBarView: UIView, UIGestureRecognizerDelegate {
         heartButton.tintColor = isFavorite ? heartActive : heart.withAlphaComponent(heartKnown ? 0.85 : 0.35)
     }
 
-    func update(rating: Double?, isFavorite: Bool, heartKnown: Bool, animated: Bool) {
+    func update(rating: Double?, isFavorite: Bool, heartKnown: Bool, isLibraryAction: Bool = false, animated: Bool) {
         if !isDragging {
             self.rating = rating
         }
         self.isFavorite = isFavorite
         self.heartKnown = heartKnown
-        let symbolName = isFavorite ? "heart.fill" : "heart"
-        let cfg = UIImage.SymbolConfiguration(pointSize: 19, weight: .semibold)
-        heartButton.setImage(UIImage(systemName: symbolName, withConfiguration: cfg), for: .normal)
+        let symbolName: String = if isLibraryAction {
+            isFavorite ? "check" : "add"
+        } else {
+            isFavorite ? "favorite_filled" : "favorite"
+        }
+        heartButton.setImage(UIImage.yoinSymbol(symbolName, size: 24), for: .normal)
         heartButton.isEnabled = heartKnown
         updateFill(animated: animated && !isDragging)
     }
