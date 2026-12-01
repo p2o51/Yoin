@@ -129,6 +129,7 @@ internal class WearCommandHandler(private val context: Context, private val cont
             subtitle = command.subtitle,
             startTrackId = startTrackId,
             positionMs = command.positionMs,
+            shuffle = command.shuffle,
         )
         return if (started) null else WearError.OPEN_PHONE
     }
