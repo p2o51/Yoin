@@ -74,6 +74,12 @@ enum Tips {
             text: "Share a link from another music app or copy it to open or search it in Yoin",
             titleZhHans: "在 Yoin 中打开",
             textZhHans: "从其他音乐应用分享链接，或复制链接回 Yoin，可直接打开或搜索"),
+        // Album links (Android AlbumLinks, PR #389; iOS #404: AlbumLink.swift's ▾ 链接到…). Android's lines as given.
+        Tip(id: "AlbumLinks", icon: "link", updated: "2026-11-29",
+            title: "Link duplicate albums",
+            text: "Use Link to… in the album menu to share notes and ratings across releases of the same album",
+            titleZhHans: "链接同名专辑",
+            textZhHans: "在专辑菜单里点「链接到…」，把不同版本的同一张专辑连起来共享笔记与评分"),
         Tip(id: "ShareCards", icon: "share", updated: "2026-11-29",
             title: "Share as cards",
             text: "Share lyrics, About, or notes with multiple layouts and color themes",

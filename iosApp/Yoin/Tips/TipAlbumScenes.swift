@@ -454,6 +454,109 @@ struct AlbumArtistLinkDemo: View {
     }
 }
 
+// MARK: - Album links
+
+/// Album links (Android AlbumLinksDemo, PR #389): the album menu's 链接到…, the picker's likely match, and the page's
+/// 也显示另一个版本 line once they are linked.
+struct AlbumLinksTipDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var pickerOpen = false
+    @State private var linked = false
+
+    private let album = TipDemo.albums[0]
+    private let other = TipDemo.albums[4]
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            withAnimation(Yoin.spatial) { pickerOpen = false; linked = false }
+            try await DemoTiming.delay(800)
+            try await finger.moveTo("albumMenuLink")
+            try await finger.tap { withAnimation(Yoin.spatial) { pickerOpen = true } }
+            try await finger.lift()
+            try await DemoTiming.delay(800)
+            try await finger.moveTo("albumLinkPick")
+            try await finger.tap { withAnimation(Yoin.spatial) { linked = true; pickerOpen = false } }
+            try await finger.lift()
+            try await DemoTiming.delay(2_200)
+        }) {
+            ZStack(alignment: .bottom) {
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 14) {
+                        cover(album, 64)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(album.title).yoinRole(Tokens.type.titleMedium).foregroundStyle(scheme.onSurface)
+                            Text(album.artist).yoinRole(Tokens.type.bodyMedium).foregroundStyle(scheme.onSurfaceVariant)
+                        }
+                    }
+                    if linked {
+                        HStack(spacing: 8) {
+                            YoinIcon("link", size: 16)
+                            Text("Also showing your records from another version, \(other.title)")
+                                .yoinRole(Tokens.type.labelMedium)
+                                .lineLimit(2)
+                        }
+                        .foregroundStyle(scheme.onSecondaryContainer)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 8)
+                        .background(scheme.secondaryContainer, in: .rect(cornerRadius: 14, style: .continuous))
+                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    }
+                    Button { withAnimation(Yoin.spatial) { pickerOpen = true } } label: {
+                        HStack(spacing: 12) {
+                            YoinIcon("link", size: 22)
+                            Text("Link to…").yoinRole(Tokens.type.bodyLarge)
+                            Spacer(minLength: 0)
+                        }
+                        .foregroundStyle(scheme.onSurface)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                        .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 18, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .demoTarget("albumMenuLink")
+                    Spacer()
+                }
+                .padding(.horizontal, 20)
+                .padding(.top, DemoPhoneMetrics.statusBar + 20)
+                if pickerOpen {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Link to another version").yoinRole(Tokens.type.titleMedium).foregroundStyle(scheme.onSurface)
+                        Button { withAnimation(Yoin.spatial) { linked = true; pickerOpen = false } } label: {
+                            HStack(spacing: 12) {
+                                cover(other, 44)
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(other.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+                                    Text(verbatim: "\(other.artist) · ★ 8.8")
+                                        .yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+                                }
+                                Spacer(minLength: 0)
+                            }
+                            .padding(12)
+                            .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
+                        }
+                        .buttonStyle(.plain)
+                        .demoTarget("albumLinkPick")
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 18)
+                    .padding(.bottom, 34)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(scheme.surfaceContainer, in: UnevenRoundedRectangle(topLeadingRadius: 28, topTrailingRadius: 28))
+                    .transition(.move(edge: .bottom))
+                }
+            }
+            .background(scheme.surface)
+        }
+    }
+
+    private func cover(_ a: Album, _ size: CGFloat) -> some View {
+        CoverArt(palette: a.palette, cornerRadius: 0, seed: a.seed)
+            .frame(width: size, height: size)
+            .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
+    }
+}
+
 // MARK: - Album About
 
 /// Read production credits and background notes in the album Scrapbook, or ask follow-up questions.
