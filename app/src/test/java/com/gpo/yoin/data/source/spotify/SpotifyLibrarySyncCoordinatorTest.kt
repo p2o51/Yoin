@@ -23,13 +23,12 @@ import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,6 +41,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class SpotifyLibrarySyncCoordinatorTest {
 
@@ -244,20 +244,14 @@ class SpotifyLibrarySyncCoordinatorTest {
             listOf(ArtistIndex(name = "T", artists = emptyList()))
         }
 
-        withContext(Dispatchers.IO) {
-            // The sync is held, yet the read comes back: what the mirror had stays readable.
-            val result = withTimeout(5_000L) {
-                coordinator.refreshLibrary(profileId = "profile-a", source = source, force = false)
-            }
-            assertTrue(result.isSuccess)
-            assertEquals(1, coordinator.readArtists("profile-a").size)
-            assertEquals(1L, coordinator.syncedRevisions.value["profile-a"])
+        // The sync is held, yet the read comes back: what the mirror had stays readable.
+        val result = coordinator.refreshLibrary(profileId = "profile-a", source = source, force = false)
+        assertTrue(result.isSuccess)
+        assertEquals(1, coordinator.readArtists("profile-a").size)
+        assertEquals(1L, coordinator.syncedRevisions.value["profile-a"])
 
-            release.complete(Unit)
-            withTimeout(5_000L) {
-                while (coordinator.syncedRevisions.value["profile-a"] != 2L) delay(10)
-            }
-        }
+        release.complete(Unit)
+        coordinator.syncedRevisions.first { it["profile-a"] == 2L }
         assertTrue(coordinator.isCacheFresh("profile-a"))
     }
 
@@ -284,34 +278,28 @@ class SpotifyLibrarySyncCoordinatorTest {
             listOf(ArtistIndex(name = "T", artists = emptyList()))
         }
 
-        withContext(Dispatchers.IO) {
-            val first = async {
-                coordinator.refreshLibrary(
-                    profileId = "profile-a",
-                    source = source,
-                    force = true,
-                )
-            }
-            withTimeout(5_000L) { firstCallEntered.await() }
-            val second = async {
-                coordinator.refreshLibrary(
-                    profileId = "profile-a",
-                    source = source,
-                    force = true,
-                )
-            }
-            // Give the second caller real time to reach the single-flight join
-            // (it awaits the same in-flight Deferred) BEFORE unblocking the
-            // first. Releasing immediately races the join against job-1's
-            // completion — the source of the prior flakiness. We're on
-            // Dispatchers.IO here, so this delay is real wall-clock time.
-            delay(300)
-            release.complete(Unit)
-            withTimeout(5_000L) {
-                assertTrue(first.await().isSuccess)
-                assertTrue(second.await().isSuccess)
-            }
+        val first = async {
+            coordinator.refreshLibrary(
+                profileId = "profile-a",
+                source = source,
+                force = true,
+            )
         }
+        runCurrent()
+        firstCallEntered.await()
+        val second = async {
+            coordinator.refreshLibrary(
+                profileId = "profile-a",
+                source = source,
+                force = true,
+            )
+        }
+        // With Room's direct query executor, runCurrent() drives the second caller
+        // straight through isRateLimited() into the single-flight await() deterministically.
+        runCurrent()
+        release.complete(Unit)
+        assertTrue(first.await().isSuccess)
+        assertTrue(second.await().isSuccess)
 
         assertEquals(1, getArtistsCalls)
     }

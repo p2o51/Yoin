@@ -1,6 +1,6 @@
 package com.gpo.yoin.data.source.spotify
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -46,7 +46,7 @@ class SpotifyMadeForYouTest {
     }
 
     @Test
-    fun should_readEveryPage_and_rememberTheHub() = runBlocking {
+    fun should_readEveryPage_and_rememberTheHub() = runTest {
         val all = (0 until 84).map { item("37i9dQZF1E3${it.toString().padStart(11, '0')}", "Daily Mix $it") }
         val asked = mutableListOf<Int>()
         val browser = SpotifyContentBrowser { uri, limit, offset ->
@@ -63,7 +63,7 @@ class SpotifyMadeForYouTest {
     }
 
     @Test
-    fun should_buildPlaylist_from_songs_when_appRemoteReadsIt() = runBlocking {
+    fun should_buildPlaylist_from_songs_when_appRemoteReadsIt() = runTest {
         val rawId = "37i9dQZEVXcDKfauVfjjas"
         val browser = SpotifyContentBrowser { uri, _, offset ->
             when (uri) {
@@ -92,7 +92,7 @@ class SpotifyMadeForYouTest {
     }
 
     @Test
-    fun should_giveNoPlaylist_when_appRemoteFails() = runBlocking {
+    fun should_giveNoPlaylist_when_appRemoteFails() = runTest {
         val browser = SpotifyContentBrowser { _, _, _ -> Result.failure(IllegalStateException("not connected")) }
         assertNull(browser.spotifyMadePlaylist("37i9dQZEVXcDKfauVfjjas"))
     }

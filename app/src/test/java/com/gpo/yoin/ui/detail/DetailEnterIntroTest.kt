@@ -1,6 +1,6 @@
 package com.gpo.yoin.ui.detail
 
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -9,7 +9,7 @@ import org.junit.Test
 class DetailEnterIntroTest {
     @Test
     fun should_waitForMountAndVisibleCommitBeforeTick_when_contentIsReadyImmediately() =
-        runBlocking {
+        runTest {
             var now = 0L
             val events = mutableListOf<String>()
 
@@ -66,7 +66,7 @@ class DetailEnterIntroTest {
         }
 
     @Test
-    fun should_notAddAnotherHold_when_contentBecomesReadyAfterHandoffWindow() = runBlocking {
+    fun should_notAddAnotherHold_when_contentBecomesReadyAfterHandoffWindow() = runTest {
         var now = 0L
         val events = mutableListOf<String>()
 
@@ -99,7 +99,7 @@ class DetailEnterIntroTest {
     }
 
     @Test
-    fun should_revealOpaqueLoadingFallbackAndCommitBeforeTick_when_readyTimesOut() = runBlocking {
+    fun should_revealOpaqueLoadingFallbackAndCommitBeforeTick_when_readyTimesOut() = runTest {
         var now = 0L
         val events = mutableListOf<String>()
 
@@ -136,7 +136,7 @@ class DetailEnterIntroTest {
     }
 
     @Test
-    fun should_abortWithoutRevealOrTick_when_backCommitsDuringVisualWait() = runBlocking {
+    fun should_abortWithoutRevealOrTick_when_backCommitsDuringVisualWait() = runTest {
         var committed = false
         val events = mutableListOf<String>()
 
@@ -164,7 +164,7 @@ class DetailEnterIntroTest {
     }
 
     @Test
-    fun should_hideWithoutTick_when_backCommitsDuringVisibleCommit() = runBlocking {
+    fun should_hideWithoutTick_when_backCommitsDuringVisibleCommit() = runTest {
         var committed = false
         val events = mutableListOf<String>()
 
@@ -195,7 +195,7 @@ class DetailEnterIntroTest {
     }
 
     @Test
-    fun should_resumeOnceAfterGestureCancel_andTickOnlyOnce() = runBlocking {
+    fun should_resumeOnceAfterGestureCancel_andTickOnlyOnce() = runTest {
         var gestureActive = true
         var tickCount = 0
         val events = mutableListOf<String>()
@@ -233,7 +233,7 @@ class DetailEnterIntroTest {
     }
 
     @Test
-    fun should_notTick_when_mountOrCommitHandshakeFails() = runBlocking {
+    fun should_notTick_when_mountOrCommitHandshakeFails() = runTest {
         suspend fun runWith(
             mountSucceeds: Boolean,
             commitSucceeds: Boolean,

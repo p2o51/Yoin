@@ -6,22 +6,25 @@ import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.local.LocalRating
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.data.local.YoinDatabase
+import com.gpo.yoin.data.profile.InMemoryActiveIdStore
 import com.gpo.yoin.data.profile.InMemoryProfileCredentialsStore
 import com.gpo.yoin.data.profile.PlaintextProfileCredentialsCodec
-import com.gpo.yoin.data.profile.ProfileActiveIdStore
 import com.gpo.yoin.data.profile.ProfileCredentials
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.sync.engine.SnapshotCodec
 import com.gpo.yoin.data.sync.testing.FakeSeamStyleGateway
+import com.gpo.yoin.testutil.cancelAndAwait
 import java.util.concurrent.atomic.AtomicLong
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -37,6 +40,7 @@ import org.robolectric.RobolectricTestRunner
  * End to end through the real manager, engine and adapters: devices with
  * their own app DB and sync DB, sharing one in-memory Drive.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 class CloudSyncManagerTest {
     private val drive = FakeDrive()
@@ -49,7 +53,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_mergeNotesAndRatingsBothWays_when_twoDevicesShareAnAccount() = runBlocking {
+    fun should_mergeNotesAndRatingsBothWays_when_twoDevicesShareAnAccount() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val phoneProfile = phone.addSubsonic("https://Music.Example.com/", "Alice")
@@ -69,7 +73,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_deleteNoteOnOtherDevice_when_deletedLocally() = runBlocking {
+    fun should_deleteNoteOnOtherDevice_when_deletedLocally() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -88,7 +92,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_neverUploadSecrets_when_publishing() = runBlocking {
+    fun should_neverUploadSecrets_when_publishing() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice", password = "PASSWORD-SENTINEL")
         phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "APIKEY-SENTINEL", targetLanguage = "Japanese"))
@@ -103,7 +107,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_turnOtherDeviceOffWithoutReuploading_when_cloudDataIsDeleted() = runBlocking {
+    fun should_turnOtherDeviceOffWithoutReuploading_when_cloudDataIsDeleted() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -125,7 +129,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_joinNormally_when_newDeviceArrivesAfterAnOldReset() = runBlocking {
+    fun should_joinNormally_when_newDeviceArrivesAfterAnOldReset() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -142,7 +146,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_leaveOtherDeviceSyncing_when_turnedOffOnOneDevice() = runBlocking {
+    fun should_leaveOtherDeviceSyncing_when_turnedOffOnOneDevice() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -162,7 +166,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_skipUpload_when_nothingChanged() = runBlocking {
+    fun should_skipUpload_when_nothingChanged() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -176,7 +180,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_restoreDataForAccount_when_itIsAddedOnANewDevice() = runBlocking {
+    fun should_restoreDataForAccount_when_itIsAddedOnANewDevice() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -198,7 +202,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_mergePeersInNewDrive_when_turnedOnWithAnotherAccountAfterDeleting() = runBlocking {
+    fun should_mergePeersInNewDrive_when_turnedOnWithAnotherAccountAfterDeleting() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n-phone", "phone")
@@ -220,7 +224,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_refuseToDelete_when_tokenReachesAnotherAccountsDrive() = runBlocking {
+    fun should_refuseToDelete_when_tokenReachesAnotherAccountsDrive() = runTest {
         val phone = device("Pixel 9")
         phone.addSubsonic("https://music.example.com", "alice")
         phone.turnOn()
@@ -238,7 +242,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_republishItsData_when_anotherDeviceRemovedItFromSync() = runBlocking {
+    fun should_republishItsData_when_anotherDeviceRemovedItFromSync() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         phone.addSubsonic("https://music.example.com", "alice")
@@ -259,7 +263,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_turnOffInsteadOfReuploading_when_resetFollowsAFailedFirstPublish() = runBlocking {
+    fun should_turnOffInsteadOfReuploading_when_resetFollowsAFailedFirstPublish() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -280,7 +284,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_honourDelete_when_deletingDevicesClockIsBehind() = runBlocking {
+    fun should_honourDelete_when_deletingDevicesClockIsBehind() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         phone.addSubsonic("https://music.example.com", "alice")
@@ -300,7 +304,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_finishDeleting_when_anInterruptedDeleteIsRetried() = runBlocking {
+    fun should_finishDeleting_when_anInterruptedDeleteIsRetried() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         phone.addSubsonic("https://music.example.com", "alice")
@@ -318,7 +322,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_staySyncOn_when_driveReportsMisconfiguredDuringACycle() = runBlocking {
+    fun should_staySyncOn_when_driveReportsMisconfiguredDuringACycle() = runTest {
         val phone = device("Pixel 9")
         phone.addSubsonic("https://music.example.com", "alice")
         phone.turnOn()
@@ -334,7 +338,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_restoreDefaultLayoutEverywhere_when_layoutIsClearedOnOneDevice() = runBlocking {
+    fun should_restoreDefaultLayoutEverywhere_when_layoutIsClearedOnOneDevice() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -356,7 +360,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_syncAiAlbumTitleAndCopy_when_peerWroteThem() = runBlocking {
+    fun should_syncAiAlbumTitleAndCopy_when_peerWroteThem() = runTest {
         val phone = device("Pixel 9")
         val fold = device("Fold")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -386,7 +390,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_syncAskGeminiQuestions_onlyIntoTheSameLanguage() = runBlocking {
+    fun should_syncAskGeminiQuestions_onlyIntoTheSameLanguage() = runTest {
         val phone = device("Pixel 9")
         val fold = device("Fold")
         phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "Japanese"))
@@ -423,7 +427,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_syncTheListenersOwnEntries_whateverEachDevicesLanguage() = runBlocking {
+    fun should_syncTheListenersOwnEntries_whateverEachDevicesLanguage() = runTest {
         val phone = device("Pixel 9")
         val fold = device("Fold")
         phone.db.geminiConfigDao().upsert(GeminiConfig(apiKey = "k", targetLanguage = "Japanese"))
@@ -452,7 +456,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_syncUserAlbumTitle_andRestoreEverywhere_when_cleared() = runBlocking {
+    fun should_syncUserAlbumTitle_andRestoreEverywhere_when_cleared() = runTest {
         val phone = device("Pixel 9")
         val fold = device("Fold")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -489,7 +493,7 @@ class CloudSyncManagerTest {
         manager.state.value.accounts.firstOrNull { it.localProfileId == profileId }?.status
 
     @Test
-    fun should_stopEveryDeviceFromReuploading_when_anAccountIsRemovedFromTheCloud() = runBlocking {
+    fun should_stopEveryDeviceFromReuploading_when_anAccountIsRemovedFromTheCloud() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -530,7 +534,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_keepANewDeviceFromUploadingIt_when_itJoinsAfterTheRemoval() = runBlocking {
+    fun should_keepANewDeviceFromUploadingIt_when_itJoinsAfterTheRemoval() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "first note")
@@ -548,7 +552,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_syncAgainWithNewVersions_when_resumedAfterTheRemoval() = runBlocking {
+    fun should_syncAgainWithNewVersions_when_resumedAfterTheRemoval() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -571,7 +575,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_pauseTheAccountElsewhere_when_removedFromADeviceThatOnlySeesItInDrive() = runBlocking {
+    fun should_pauseTheAccountElsewhere_when_removedFromADeviceThatOnlySeesItInDrive() = runTest {
         val phone = device("Pixel 9")
         val tablet = device("Pixel Tablet")
         val p = phone.addSubsonic("https://music.example.com", "alice")
@@ -592,7 +596,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_deletePurgeMarkersToo_when_cloudDataIsDeleted() = runBlocking {
+    fun should_deletePurgeMarkersToo_when_cloudDataIsDeleted() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -610,7 +614,7 @@ class CloudSyncManagerTest {
     // ---- harness
 
     @Test
-    fun should_notPublishArtifactShards_when_firstStateCreateFails() = runBlocking {
+    fun should_notPublishArtifactShards_when_firstStateCreateFails() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -625,7 +629,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_notReuploadState_when_onlyArtifactUploadFailedLastCycle() = runBlocking {
+    fun should_notReuploadState_when_onlyArtifactUploadFailedLastCycle() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -653,7 +657,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_notReuploadSucceededArtifactShards_when_siblingArtifactShardFails() = runBlocking {
+    fun should_notReuploadSucceededArtifactShards_when_siblingArtifactShardFails() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -681,7 +685,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_reportAccountMismatch_evenWhen_parallelListFails() = runBlocking {
+    fun should_reportAccountMismatch_evenWhen_parallelListFails() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -698,7 +702,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_surfaceHigherPriorityUploadError_when_multipleArtifactShardsFailWithDifferentErrors() = runBlocking {
+    fun should_surfaceHigherPriorityUploadError_when_multipleArtifactShardsFailWithDifferentErrors() = runTest {
         val phone = device("Pixel 9")
         val p = phone.addSubsonic("https://music.example.com", "alice")
         phone.addNote(p, "n1", "one")
@@ -715,7 +719,7 @@ class CloudSyncManagerTest {
     }
 
     @Test
-    fun should_deduplicateConcurrentTokenIdentityChecks_andRejectMismatchedToken() = runBlocking {
+    fun should_deduplicateConcurrentTokenIdentityChecks_andRejectMismatchedToken() = runTest {
         val innerCalls = java.util.concurrent.atomic.AtomicInteger(0)
         val aboutCalls = java.util.concurrent.atomic.AtomicInteger(0)
         var currentToken = "tok-1"
@@ -756,28 +760,32 @@ class CloudSyncManagerTest {
         assertTrue("expected Unauthorized, got $thrown", thrown is SyncTransportException.Unauthorized)
     }
 
-    private fun device(name: String, on: FakeDrive = drive): Device = Device(name, on, clock).also { devices += it }
+    private fun TestScope.device(name: String, on: FakeDrive = drive): Device =
+        Device(name, on, clock, UnconfinedTestDispatcher(testScheduler)).also { devices += it }
 
-    private class Device(name: String, drive: FakeDrive, private val clock: AtomicLong) {
+    private class Device(
+        name: String,
+        drive: FakeDrive,
+        private val clock: AtomicLong,
+        dispatcher: CoroutineDispatcher,
+    ) {
         /** Which Drive this device's tokens currently reach (simulates account switches/fallbacks). */
         val transport = SwitchableTransport(drive)
 
         /** Simulated clock skew of this device. */
         var clockOffset = 0L
         private val context = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val db: YoinDatabase = Room.inMemoryDatabaseBuilder(context, YoinDatabase::class.java).build()
+        val db: YoinDatabase = Room.inMemoryDatabaseBuilder(context, YoinDatabase::class.java)
+            .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
+            .build()
         private val syncDb = SyncDatabase.inMemory(context)
-        private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        private val scope = CoroutineScope(SupervisorJob() + dispatcher)
         private val credentials = InMemoryProfileCredentialsStore()
         val profileManager = ProfileManager(
             profileDao = db.profileDao(),
-            activeIdStore = object : ProfileActiveIdStore {
-                private var value: String? = null
-                override fun read(): String? = value
-                override fun write(id: String?) {
-                    value = id
-                }
-            },
+            activeIdStore = InMemoryActiveIdStore(),
             credentialsStore = credentials,
             legacyCodec = PlaintextProfileCredentialsCodec(),
             scope = scope,
@@ -796,6 +804,8 @@ class CloudSyncManagerTest {
                 authorizer = FakeGoogleSyncAuthorizer(signingCertSha1 = "AA:BB"),
                 deviceName = name,
                 seam = FakeSeamStyleGateway(),
+                ioDispatcher = dispatcher,
+                observeLocalChanges = false,
             ),
         )
 
@@ -876,15 +886,14 @@ class CloudSyncManagerTest {
 
         suspend fun sync() = manager.syncNowAndWait()
 
-        /** Fire-and-forget actions run on the manager's scope; a cycle takes its lock after them. */
+        /** Waits until all fire-and-forget actions on the manager's scope finish. */
         suspend fun awaitIdle() {
-            repeat(20) {
-                kotlinx.coroutines.delay(25)
-            }
+            manager.awaitIdleForTest()
         }
 
         fun close() {
-            scope.cancel()
+            manager.closeForTest()
+            scope.cancelAndAwait()
             db.close()
             syncDb.close()
         }

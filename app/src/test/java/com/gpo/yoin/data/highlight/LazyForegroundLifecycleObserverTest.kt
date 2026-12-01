@@ -1,18 +1,16 @@
 package com.gpo.yoin.data.highlight
 
-import androidx.lifecycle.Lifecycle
 import com.gpo.yoin.testutil.TestLifecycleOwner
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.asCoroutineDispatcher
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -53,7 +51,7 @@ class LazyForegroundLifecycleObserverTest {
 
             observer.onStop(owner)
             releaseFactory.countDown()
-            Thread.sleep(50)
+            ioExecutor.submit {}.get(5, TimeUnit.SECONDS)
             scope.runCurrent()
 
             assertEquals(1, builtCount.get())
@@ -71,35 +69,44 @@ class LazyForegroundLifecycleObserverTest {
     }
 
     @Test
-    fun should_callOnForegroundOnce_when_stopThenStartArrivesWhileLazyBuildIsInFlight() = runBlocking {
-        val main = StandardTestDispatcher()
-        val scope = TestScope(main)
+    fun should_callOnForegroundOnce_when_stopThenStartArrivesWhileLazyBuildIsInFlight() = runTest {
+        val main = StandardTestDispatcher(testScheduler)
         val owner = TestLifecycleOwner()
-        val gate = CompletableDeferred<Unit>()
+        val inFactory = CountDownLatch(1)
+        val releaseFactory = CountDownLatch(1)
         val factoryCalls = AtomicInteger(0)
         val events = mutableListOf<String>()
-        val buildDispatcher = StandardTestDispatcher(scope.testScheduler)
+        val ioExecutor = Executors.newSingleThreadExecutor()
 
-        val observer = LazyForegroundLifecycleObserver(
-            scope = scope,
-            mainDispatcher = main,
-            buildDispatcher = buildDispatcher,
-            factory = {
-                factoryCalls.incrementAndGet()
-                runBlocking { gate.await() }
-                "processor"
-            },
-            onForeground = { events += "fg" },
-            onBackground = { events += "bg" },
-        )
+        try {
+            val observer = LazyForegroundLifecycleObserver(
+                scope = this,
+                mainDispatcher = main,
+                buildDispatcher = ioExecutor.asCoroutineDispatcher(),
+                factory = {
+                    factoryCalls.incrementAndGet()
+                    inFactory.countDown()
+                    releaseFactory.await(5, TimeUnit.SECONDS)
+                    "processor"
+                },
+                onForeground = { events += "fg" },
+                onBackground = { events += "bg" },
+            )
 
-        observer.onStart(owner)
-        observer.onStop(owner)
-        observer.onStart(owner)
-        gate.complete(Unit)
-        scope.runCurrent()
+            observer.onStart(owner)
+            runCurrent()
+            assertTrue(inFactory.await(5, TimeUnit.SECONDS))
 
-        assertEquals(1, factoryCalls.get())
-        assertEquals(listOf("fg"), events)
+            observer.onStop(owner)
+            observer.onStart(owner)
+            releaseFactory.countDown()
+            ioExecutor.submit {}.get(5, TimeUnit.SECONDS)
+            runCurrent()
+
+            assertEquals(1, factoryCalls.get())
+            assertEquals(listOf("fg"), events)
+        } finally {
+            ioExecutor.shutdownNow()
+        }
     }
 }
