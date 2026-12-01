@@ -1592,17 +1592,18 @@ private fun CompactPlayingContent(
         val focusIdleShown =
             (minOf(focusIdleProgress, immersiveProgress) * (1f - detailProgress)).coerceIn(0f, 1f)
         val focusLyricInset = budget.focusLyricInset * compactFocusProgress
-        // The transport floats over the lyrics' bottom: awake, the lyrics fade
-        // out above it (or, in short focus, run on under it in dots); at ease
-        // it fades and the lyrics run on through its whole slot to the title,
+        // Awake, the lyrics fade out just above the transport; at ease it
+        // fades and the lyrics run on through its whole slot to the title,
         // which stays put (layout v4).
-        val focusLyricOverflow = lerpDp(
-            budget.focusLyricOverflow * compactFocusProgress,
-            focusPose.controls,
-            focusIdleShown,
-        )
+        val focusLyricOverflow = focusPose.controls * focusIdleShown
         val focusLyricOverflowPx = with(LocalDensity.current) { focusLyricOverflow.roundToPx() }
-        val focusRunOnFade = RunOnFadeShare + (RunOnFadeShareAtEase - RunOnFadeShare) * focusIdleShown
+        // Awake, the lyrics are clear well above the transport's first row; at
+        // ease only the run-on's last stretch fades, over the title.
+        val focusLyricFadePx = with(LocalDensity.current) {
+            val shown = if (focusKeepsList) (immersiveProgress * (1f - detailProgress)).coerceIn(0f, 1f) else 0f
+            val awake = FocusLyricsEndFade.toPx() * shown
+            awake + (focusLyricOverflowPx * RunOnFadeShareAtEase - awake) * focusIdleShown
+        }
         // Rest ⇄ focus by immersive, then ⇄ the Expanded layout by detail.
         fun stage(rest: Dp, focus: Dp, expanded: Dp): Dp =
             lerpDp(lerpDp(rest, focus, immersiveProgress), expanded, detailProgress)
@@ -2077,7 +2078,7 @@ private fun CompactPlayingContent(
                                 clipLight = false,
                             )
                             .edgeFade(start = pagerEdgeFade, end = pagerEdgeFade)
-                            .fadeRunOn(focusLyricOverflowPx, focusRunOnFade),
+                            .fadeBottom(focusLyricFadePx),
                     ) {
                         HorizontalPager(
                             state = pagerState,
@@ -5935,15 +5936,15 @@ private fun Modifier.runOnBelow(runOnPx: Int): Modifier = if (runOnPx <= 0) {
 }
 
 /**
- * Fades the [runOnBelow] extra out (its last [share]), on the content's own
- * alpha. Sits inside an offscreen layer (edgeFade's).
+ * Fades the content's last [fadePx] out, on its own alpha. Sits inside an
+ * offscreen layer (edgeFade's).
  */
-private fun Modifier.fadeRunOn(runOnPx: Int, share: Float = RunOnFadeShare): Modifier = if (runOnPx <= 0) {
+private fun Modifier.fadeBottom(fadePx: Float): Modifier = if (fadePx <= 0f) {
     this
 } else {
     drawWithContent {
         drawContent()
-        val fade = runOnPx * share
+        val fade = fadePx.coerceAtMost(size.height)
         val top = size.height - fade
         drawRect(
             brush = Brush.verticalGradient(
@@ -5958,11 +5959,11 @@ private fun Modifier.fadeRunOn(runOnPx: Int, share: Float = RunOnFadeShare): Mod
     }
 }
 
-// Short enough that the dotted lines still read behind the buttons.
-private const val RunOnFadeShare = 0.45f
-
 // At ease the lines are the content there: only the last stretch fades.
 private const val RunOnFadeShareAtEase = 0.3f
+
+// Focus, awake: the lyrics fade out over this much above the transport.
+private val FocusLyricsEndFade = 48.dp
 
 /** Focus at ease: this long without a touch, the transport steps away. */
 private const val FocusIdleMs = 4_000L

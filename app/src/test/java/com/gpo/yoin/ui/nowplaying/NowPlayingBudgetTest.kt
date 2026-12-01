@@ -253,15 +253,11 @@ class NowPlayingBudgetTest {
             assertDp(16.dp, focus.topBar)
             assertDp(96.dp, focus.controls)
             // The sung line above, the current line, and the next where it
-            // fits beside the resting cover; the hero keeps its row while the
-            // transport shows (owner 2026-11-05) and stacks at ease.
+            // fits beside the resting cover; the hero keeps its row.
                 val lines = if (h >= 684) 2 else 1
             assertTrue(focus.lyricSlot >= focusLyric.cleanLines(lines) - 0.5.dp)
             assertDp(w.dp, budget.focusStageWidth)
             assertDp((w.dp - 48.dp - focus.cover) / 2f, budget.focusLyricInset)
-            assertTrue(budget.focusLyricOverflow >= focusLyric.inactiveLine * 2f)
-            // Faded out by the progress row's bottom: never under the title.
-            assertDp(focus.controls, budget.focusLyricOverflow)
             assertDp(h.dp, focus.total)
         }
         // Shorter still: the folded transport frees enough that the cover

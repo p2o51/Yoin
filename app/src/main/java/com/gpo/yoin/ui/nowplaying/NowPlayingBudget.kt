@@ -145,8 +145,6 @@ data class StageColumnBudget(
     val compactFocus: Boolean = false,
     /** [compactFocus]: each side's extra inset that lines the lyrics up with the cover. */
     val focusLyricInset: Dp = 0.dp,
-    /** [compactFocus]: how far the dotted lines run on under the transport before they fade. */
-    val focusLyricOverflow: Dp = 0.dp,
 ) {
     val focusOffered: Boolean get() = focus != null
 }
@@ -459,18 +457,6 @@ fun resolveStageColumnBudget(
         } else {
             0.dp
         },
-        // 2–3 dotted lines (owner 2026-11-05 「多铺个 2-3 行就行」) past the
-        // list's own bottom pad and fade, but faded out by the progress row's
-        // bottom edge: dots under the title read as a smudge (QA 2026-11-05).
-        focusLyricOverflow = if (compactFocus) {
-            minOf(
-                metrics.lyric.inactiveLine * FocusLyricScale * FocusLyricOverflowLines +
-                    LyricsListPadding + LyricsFadeBottom,
-                focus!!.controls,
-            )
-        } else {
-            0.dp
-        },
     )
 }
 
@@ -759,8 +745,6 @@ private val FocusTopMin = 12.dp
 /** A short window's focus: the cover's top once the top bar retreats. */
 private val FocusTopShort = 16.dp
 
-/** Short-window focus: dotted lyric lines that run on under the transport. */
-private const val FocusLyricOverflowLines = 2.5f
 private val FocusBottomNominal = 20.dp
 private val FocusBottomMin = 8.dp
 
