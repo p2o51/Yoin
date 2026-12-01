@@ -16,6 +16,7 @@ import com.gpo.yoin.data.notes.RoomMentionNameLookup
 import com.gpo.yoin.data.album.AlbumLinkStore
 import com.gpo.yoin.data.album.AlbumScrapbookSource
 import com.gpo.yoin.data.album.TrackAlbumLinkEnricher
+import com.gpo.yoin.data.album.LinkedSongRatings
 import com.gpo.yoin.data.cache.DetailCacheStore
 import com.gpo.yoin.data.home.HomeLayoutStore
 import com.gpo.yoin.data.home.HomeSnapshotStore
@@ -50,6 +51,12 @@ import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.repository.LibraryRecentsSource
 import com.gpo.yoin.data.repository.RoomLibraryRecentsSource
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.data.model.CoverRef
+import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
+import com.gpo.yoin.data.memory.LedgerAlbumLookup
+import com.gpo.yoin.data.echoes.LibraryAlbumDateBackfill
+import com.gpo.yoin.data.echoes.EchoesRepository
+import com.gpo.yoin.data.echoes.EchoesSnapshotStore
 import com.gpo.yoin.data.source.spotify.SpotifyAuthConfig
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.sync.CloudSyncManager
@@ -175,6 +182,7 @@ class AppContainer(private val context: Context) {
                 MIGRATION_36_37,
                 MIGRATION_37_38,
                 MIGRATION_38_39,
+                com.gpo.yoin.data.local.MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .addCallback(createCallback)
             // v11 冻结了 0.3 schema；0.5 上架前的备份降级保险（用户拿着 v11
@@ -673,7 +681,10 @@ class AppContainer(private val context: Context) {
             dlnaManager = dlnaManager,
             spotifyClientIdProvider = { spotifyClientIdFlow.value },
             scrobbleReporter = scrobbleReporter,
-        )
+        ).also { playback ->
+            // The Continue playing widget follows the player (it never builds one by itself).
+            com.gpo.yoin.widget.WidgetNowPlaying.attach(context, playback) { repository.currentProfileId() }
+        }
     }
 
     /** Shared Gemini Nano client serialized via its internal mutex across all on-device features. */
@@ -883,6 +894,39 @@ class AppContainer(private val context: Context) {
         )
     }
 
+    /** 回响 / Echoes' release-date table, filled in the background (data/echoes/, EchoesWork). */
+    val libraryAlbumDateBackfill: LibraryAlbumDateBackfill by lazy {
+        LibraryAlbumDateBackfill(database.libraryAlbumDateDao())
+    }
+
+    /** 回响 / Echoes' day: Home's section reads it (every account, the one in use first). */
+    val echoesRepository: EchoesRepository by lazy {
+        EchoesRepository(
+            database = database,
+            profileIds = {
+                val active = profileManager.activeProfileId.value
+                profileManager.profiles.first().map { it.id }.sortedByDescending { it == active }
+            },
+            lookup = LedgerAlbumLookup { profileId, provider, albumId ->
+                repository.getCachedAlbumFor(profileId, MediaId(provider, albumId))?.let { album ->
+                    MemoryLedgerAlbum(
+                        profileId = profileId,
+                        provider = provider,
+                        albumId = albumId,
+                        name = album.name,
+                        artist = album.artist.orEmpty(),
+                        coverKey = CoverRef.toStorageKey(album.coverArt),
+                    )
+                }
+            },
+        )
+    }
+
+    /** 回响 / Echoes' day, precomputed at midnight and kept for Home's first frame (EchoesWork). */
+    val echoesSnapshots: EchoesSnapshotStore by lazy {
+        EchoesSnapshotStore(File(context.noBackupFilesDir, "echoes_snapshot.json"), echoesRepository)
+    }
+
     /** The user's own album Memory titles (Memories edits them; the album page's second page will too). */
     val albumMemoryTitleStore: AlbumMemoryTitleStore by lazy {
         AlbumMemoryTitleStore(database.albumMemoryTitleDao(), profileManager.activeProfileId)
@@ -927,6 +971,15 @@ class AppContainer(private val context: Context) {
             dao = database.albumLinkDao(),
             activeProfileId = profileManager.activeProfileId,
             cachedAlbum = { profileId, id -> repository.getCachedAlbumFor(profileId, id) },
+        )
+    }
+
+    /** A song's score from the copies its album is linked to, for Now Playing (data/album/LinkedSongRatings.kt). */
+    val linkedSongRatings: LinkedSongRatings by lazy {
+        LinkedSongRatings(
+            edges = albumLinkStore::observeEdges,
+            albumTracks = { id -> repository.getAlbum(id)?.tracks },
+            rating = { id -> repository.getRating(id).map { it?.rating } },
         )
     }
 
@@ -975,6 +1028,10 @@ class AppContainer(private val context: Context) {
                 database = database,
                 rateLimitGate = spotifyRateLimitGate,
                 scope = applicationScope,
+                // 回响 / Echoes: the saved albums' full release dates, which the sync reads anyway.
+                onAlbumsRead = { profileId, albums ->
+                    libraryAlbumDateBackfill.recordLibrary(profileId, MediaId.PROVIDER_SPOTIFY, albums)
+                },
             ),
             spotifyRateLimitGate = spotifyRateLimitGate,
             geminiService = geminiService,

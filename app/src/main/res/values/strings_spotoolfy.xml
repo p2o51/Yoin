@@ -66,9 +66,9 @@
     <string name="spotoolfy_recap_list_separator">", "</string>
 
     <string name="spotoolfy_recap_join_title">Bring them into Yoin</string>
-    <string name="spotoolfy_recap_join_body">Once Spotify is connected, these notes and ratings go into your Yoin and turn up in Now Playing, the album scrapbook, Memories and Rediscover.</string>
+    <string name="spotoolfy_recap_join_body">Once Spotify is connected, these notes and ratings go into your Yoin and turn up in Now Playing, the album scrapbook, Memories and Echoes.</string>
     <string name="spotoolfy_recap_join">Join Yoin</string>
-    <string name="spotoolfy_recap_done_body">They\'re all in your Yoin: Now Playing\'s notes, the album scrapbook, Memories and Rediscover.</string>
+    <string name="spotoolfy_recap_done_body">They\'re all in your Yoin: Now Playing\'s notes, the album scrapbook, Memories and Echoes.</string>
     <string name="spotoolfy_recap_done">Done</string>
     <string name="spotoolfy_recap_missing">This recap isn\'t here any more.</string>
 

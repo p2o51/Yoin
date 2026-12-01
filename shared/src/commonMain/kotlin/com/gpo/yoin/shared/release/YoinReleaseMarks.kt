@@ -27,6 +27,17 @@ object YoinReleaseMarks {
     const val bandMinTagWidthDp = ReleaseMarkRules.BAND_MIN_TAG_WIDTH_DP
     const val bandGapDp = ReleaseMarkRules.BAND_GAP_DP
     const val bandStickerRoomDp = ReleaseMarkRules.BAND_STICKER_ROOM_DP
+    const val labelTextSp = ReleaseMarkRules.LABEL_TEXT_SP
+    const val labelLineHeightSp = ReleaseMarkRules.LABEL_LINE_HEIGHT_SP
+    const val labelSeparator = ReleaseMarkRules.LABEL_SEPARATOR
+    const val bandLabelLightAlpha = ReleaseMarkRules.BAND_LABEL_LIGHT_ALPHA
+    const val bandLabelDarkAlpha = ReleaseMarkRules.BAND_LABEL_DARK_ALPHA
+    const val bandLabelMinContrast = ReleaseMarkRules.BAND_LABEL_MIN_CONTRAST
+    const val rowLabelAlpha = ReleaseMarkRules.ROW_LABEL_ALPHA
+    const val labelCjkScale = ReleaseMarkRules.LABEL_CJK_SCALE
+    const val labelCjkRiseEm = ReleaseMarkRules.LABEL_CJK_RISE_EM
+    const val labelDotRiseEm = ReleaseMarkRules.LABEL_DOT_RISE_EM
+    const val labelDot = ReleaseMarkRules.LABEL_DOT
 
     // ── Explicit / Clean ────────────────────────────────────────────────────────────────────────────────
 
@@ -88,6 +99,19 @@ object YoinReleaseMarks {
     /** [name] without Apple Music's " - EP" / " - Single" for an EP / a single. */
     fun nameWithoutKindSuffix(name: String, type: ReleaseType?): String = ReleaseMarkRules.nameWithoutKindSuffix(name, type)
 
+    // ── explicit / clean twins ──────────────────────────────────────────────────────────────────────────
+
+    /** Whether [a] and [b] are one release's explicit and clean editions ([ExplicitTwins], golden release-twins.json). */
+    fun explicitTwins(a: AlbumCopy, b: AlbumCopy): Boolean = ExplicitTwins.areTwins(a, b)
+
+    /**
+     * The indices of [releases] an artist's list shows, ascending, one per explicit / clean pair, each kept copy in
+     * its own place: the rated, else the more played, else the clean one when [preferClean], else the explicit one
+     * ([ExplicitTwins.collapse]).
+     */
+    fun collapseExplicitTwins(releases: List<TwinCandidate>, preferClean: Boolean): List<Int> =
+        ExplicitTwins.collapse(releases, preferClean)
+
     // ── Library's kind filter ───────────────────────────────────────────────────────────────────────────
 
     fun filterAccepts(filter: ReleaseKindFilter, type: ReleaseType?): Boolean = filter.accepts(type)
@@ -111,6 +135,17 @@ object YoinReleaseMarks {
     /** The title keeps at least half the box, or all of itself if shorter; else the badge is left out. */
     fun explicitBadgeFits(maxWidth: Int, titleRoom: Int, naturalTitle: Int): Boolean =
         ReleaseMarkRules.explicitBadgeFits(maxWidth, titleRoom, naturalTitle)
+
+    // ── the release labels ──────────────────────────────────────────────────────────────────────────────
+
+    /** See [ReleaseMarkRules.joinLabels]. */
+    fun joinLabels(labels: List<String>): String? = ReleaseMarkRules.joinLabels(labels)
+
+    /** See [ReleaseMarkRules.labelRuns]. */
+    fun labelRuns(text: String): List<LabelRun> = ReleaseMarkRules.labelRuns(text)
+
+    /** See [ReleaseMarkRules.bandLabelInk]. */
+    fun bandLabelInk(bandArgb: Int): BandLabelInk = ReleaseMarkRules.bandLabelInk(bandArgb)
 
     // ── the cover's band ────────────────────────────────────────────────────────────────────────────────
 

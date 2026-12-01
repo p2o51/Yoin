@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -460,7 +461,7 @@ private fun SearchTileView(
                 } else {
                     null
                 },
-                title = hit.album.name,
+                title = albumDisplayName(hit.album.name, hit.album.provider),
                 subtitle = hit.album.artist,
                 inlineMark = hit.mark?.takeIf { !marks },
                 otherAccount = hit.isOtherAccount,
@@ -684,7 +685,7 @@ private fun SearchBestMatchCard(
     val source = remember { MutableInteractionSource() }
     val (title, subtitle, kindLabel) = when (best) {
         is SearchBestMatch.Song -> Triple(best.track.title.orEmpty(), best.track.artist.orEmpty(), stringResource(R.string.library_search_section_songs))
-        is SearchBestMatch.AlbumMatch -> Triple(best.album.name, best.album.artist.orEmpty(), stringResource(R.string.library_search_section_albums))
+        is SearchBestMatch.AlbumMatch -> Triple(albumDisplayName(best.album.name, best.album.id.provider, best.album.releaseType), best.album.artist.orEmpty(), stringResource(R.string.library_search_section_albums))
         is SearchBestMatch.ArtistMatch -> Triple(best.artist.name, "", stringResource(R.string.library_search_section_artists))
         is SearchBestMatch.PlaylistMatch -> Triple(best.playlist.name, best.playlist.owner.orEmpty(), stringResource(R.string.library_search_section_playlists))
     }

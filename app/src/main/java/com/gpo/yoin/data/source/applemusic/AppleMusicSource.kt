@@ -530,6 +530,26 @@ class AppleMusicSource(
     override suspend fun getPlaylists(): List<Playlist> = all(path("playlists")).map(::listedPlaylist)
 
     /**
+     * Catalog albums' release dates, up to 100 ids a request (`GET /v1/catalog/{storefront}/albums?ids=`):
+     * for a library album whose page came without its catalog relationship's day (回响 / Echoes' fill).
+     * Library-only ids (`library:`) have no catalog album to ask and are skipped.
+     */
+    override suspend fun albumReleaseDates(ids: List<MediaId>): Map<MediaId, ReleaseDate> {
+        val catalog = ids.filter { it.provider == id && !it.rawId.startsWith("library:") }.distinct()
+        if (catalog.isEmpty()) return emptyMap()
+        val out = HashMap<MediaId, ReleaseDate>()
+        catalog.chunked(CatalogBatch).forEach { batch ->
+            page(listOf("v1", "catalog", storefront(), "albums"), mapOf("ids" to batch.joinToString(",") { it.rawId }))
+                .resources()
+                .forEach { resource ->
+                    val rawId = resource.text("id") ?: return@forEach
+                    ReleaseDate.parseIso(resource.attributes().text("releaseDate"))?.let { out[MediaId(id, rawId)] = it }
+                }
+        }
+        return out
+    }
+
+    /**
      * Home's Made For You (owner 2026-11-15): the personal mixes Apple Music makes for this account
      * (Favorites Mix, New Music Mix, Chill Mix, Get Up! Mix…), from `GET /v1/me/recommendations`. Its
      * groups and their titles are localized and come and go, so the mixes are picked by id (`pl.pm-`),
@@ -1156,6 +1176,9 @@ private val RecentPlayedPageQuery = mapOf("limit" to "10")
  * "Scoping Parameters"): the page mixes in catalog albums, playlists and stations, which have no
  * `catalog` relationship to include.
  */
+/** Catalog ids per `ids=` request (Apple's documented maximum). */
+private const val CatalogBatch = 100
+
 private val RecentPlayedCatalogQuery = RecentPlayedPageQuery + ("include[library-albums]" to "catalog")
 
 /** Apple's largest page for library collections and the artist albums relationship (default 25). */

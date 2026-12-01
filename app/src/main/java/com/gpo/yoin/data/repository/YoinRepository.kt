@@ -4064,6 +4064,31 @@ class YoinRepository(
         return ArtistListening(stats.playCount, top)
     }
 
+    /**
+     * What this profile has done with each of [albumIds] in Yoin: plays of its songs and whether one of
+     * them is rated. The artist page keeps, of an explicit release and its clean twin, the one the user
+     * rated, else played more ([com.gpo.yoin.shared.release.ExplicitTwins]). Albums with neither are left
+     * out; empty without an active profile.
+     */
+    suspend fun getAlbumEngagement(albumIds: List<MediaId>): Map<MediaId, AlbumEngagement> {
+        val profileId = activeProfileId.value ?: return emptyMap()
+        val out = mutableMapOf<MediaId, AlbumEngagement>()
+        albumIds.distinct().groupBy { it.provider }.forEach { (provider, ids) ->
+            // SQLite caps a statement's variables; the rated query binds the list twice.
+            ids.map { it.rawId }.chunked(ENGAGEMENT_CHUNK).forEach { raw ->
+                val plays = database.playHistoryDao().getAlbumPlayCounts(profileId, provider, raw)
+                val rated = database.localRatingDao().getRatedAlbumIds(provider, profileId, raw).toSet()
+                plays.forEach { row ->
+                    out[MediaId(provider, row.albumId)] = AlbumEngagement(row.playCount, row.albumId in rated)
+                }
+                (rated - plays.map { it.albumId }.toSet()).forEach { id ->
+                    out[MediaId(provider, id)] = AlbumEngagement(plays = 0, rated = true)
+                }
+            }
+        }
+        return out
+    }
+
     suspend fun recordAlbumVisit(album: Album) {
         val profileId = activeProfileId.value ?: return
         // Fire-and-forget telemetry — a failed insert (disk full, locked DB) must
@@ -4405,6 +4430,9 @@ private const val RELEASE_NAMES_KEPT = 128
 
 /** Well under SQLite's old 999-value limit, with room for the query's own values. */
 private const val NOTE_KEYS_PER_QUERY = 500
+
+/** Album ids per engagement query: the rated query binds them twice, under SQLite's old 999-value limit. */
+private const val ENGAGEMENT_CHUNK = 400
 
 /** Failed sends in a row after which a pass over the waiting ratings gives up (the server can't be reached). */
 private const val RATING_RETRY_MAX_FAILURES = 3

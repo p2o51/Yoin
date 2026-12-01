@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.shared.home.HomeFeedRow
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.ui.component.handPointer
@@ -146,6 +147,7 @@ import com.gpo.yoin.ui.component.SeamDissolveTokens
 import com.gpo.yoin.ui.component.SeamFlow
 import com.gpo.yoin.ui.component.SeamTop
 import com.gpo.yoin.ui.component.elasticPress
+import com.gpo.yoin.ui.echoes.HomeEchoes
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.noRippleClickable
@@ -326,6 +328,9 @@ internal fun HomeEditorialContent(
     onOtherProfileItemClick: (OtherProfileItem) -> Unit = {},
     // Spotify's Made For You playlists (HomeMadeForYou.kt); a tap opens the playlist.
     madeForYou: List<MadeForYouPlaylist> = emptyList(),
+    // 回响 / Echoes (HomeEchoes.kt), in Rediscover's slot: today's echoes; null while the section is off or not
+    // read yet ([rediscover] is its fallback on a day with none).
+    echoes: HomeEchoes? = null,
     // 「歌词一句」 (HomeLyricHighlight.kt): the line on show, whether this device has Gemini Nano at all
     // (without it the section is left out of the feed, edit mode and the tray), playing it, drawing another.
     lyricHighlights: List<HomeLyricHighlight> = emptyList(),
@@ -1011,6 +1016,7 @@ internal fun HomeEditorialContent(
         recentlyPlayed,
         otherProfileItems,
         madeForYou,
+        echoes,
         lyricHighlights,
         memoryLedger,
         buildCoverArtUrl,
@@ -1028,6 +1034,7 @@ internal fun HomeEditorialContent(
                 recentlyPlayed = recentlyPlayed,
                 otherProfileItems = otherProfileItems,
                 madeForYou = madeForYou,
+                echoes = echoes,
                 lyricHighlights = lyricHighlights,
                 memoryLedger = memoryLedger,
                 buildCoverArtUrl = buildCoverArtUrl,
@@ -1184,18 +1191,43 @@ internal fun HomeEditorialContent(
                     },
                 )
 
-                // Only with something to bring back: an empty
-                // Rediscover is no information either.
-                HomeSection.Rediscover -> RediscoverSection(
-                    items = rediscover,
-                    frame = feedFrame,
+                // 回响 / Echoes holds Rediscover's slot (owner 2026-11-30): on this day in years past, or —
+                // a day with nothing — Rediscover's picks under its title; with neither it stays out.
+                // A writing opens its album on the scrapbook page (a song's note brought into view); an
+                // anniversary or a listened day opens the album; another account's writing opens All
+                // Memories (which switches with a confirmation).
+                HomeSection.Rediscover -> EchoesSection(
+                    echoes = echoes,
+                    fallback = rediscover,
                     nowMillis = rediscoverNowMillis,
                     extractBackdropColors = shouldExtractBackdropColors,
-                    scrollEnabled = !editing,
-                    onAlbumClick = { albumId, sharedTransitionKey ->
-                        onEntryClick(HomeEntryTarget.Album(albumId, sharedTransitionKey))
+                    onCardClick = { card ->
+                        val album = echoes?.let { card.openable(it.activeProfileId) }
+                        when {
+                            album != null -> {
+                                if (card.written) {
+                                    val song = card.songId
+                                    if (song != null) {
+                                        ScrapbookFocusRequest.request(song.toString())
+                                    } else {
+                                        ScrapbookFocusRequest.requestAlbum(album.toString())
+                                    }
+                                }
+                                onEntryClick(HomeEntryTarget.Album(album.toString(), null))
+                            }
+                            card.written -> onOpenMemoryLedger()
+                        }
                     },
-                    onSongClick = { song -> onEntryClick(HomeEntryTarget.SongTarget(song)) },
+                    onFallbackClick = { item ->
+                        val song = item.song
+                        if (song != null) {
+                            onEntryClick(HomeEntryTarget.SongTarget(song))
+                        } else {
+                            onEntryClick(HomeEntryTarget.Album(item.albumId.toString(), null))
+                        }
+                    },
+                    frame = feedFrame,
+                    scrollEnabled = !editing,
                     modifier = remember(firstReveal) {
                         Modifier
                             .fillMaxWidth()
@@ -1415,6 +1447,7 @@ internal fun HomeEditorialContent(
                 playlists,
                 otherProfileItems,
                 madeForYou,
+                echoes,
                 lyricHighlights,
                 lyricHighlightAvailable,
                 nanoTestLog.isNotEmpty(),
@@ -1434,7 +1467,7 @@ internal fun HomeEditorialContent(
                                 HomeSection.Activities -> true
                                 HomeSection.JumpBackIn -> widgetGrid.isNotEmpty()
                                 HomeSection.RecentlyAdded -> recentlyAddedTracks.isNotEmpty() || recentlyAddedAlbums.isNotEmpty()
-                                HomeSection.Rediscover -> rediscover.isNotEmpty()
+                                HomeSection.Rediscover -> homeEchoesHasContent(echoes, rediscover.size)
                                 HomeSection.RecentlyPlayed -> recentlyPlayed.isNotEmpty()
                                 HomeSection.YourPlaylists -> playlists.isNotEmpty()
                                 HomeSection.OtherProfiles -> otherProfileItems.isNotEmpty()
@@ -2004,6 +2037,7 @@ private fun homeStripCovers(
     recentlyPlayed: List<Album>,
     otherProfileItems: List<OtherProfileItem>,
     madeForYou: List<MadeForYouPlaylist>,
+    echoes: HomeEchoes?,
     lyricHighlights: List<HomeLyricHighlight>,
     memoryLedger: MemoryLedgerState?,
     buildCoverArtUrl: (String) -> String,
@@ -2030,8 +2064,18 @@ private fun homeStripCovers(
                 stripCover(recentlyAddedTrackCoverUrl(track, buildCoverArtUrl), YoinArtworkShapes.Thumb)
             }
         }
-        HomeSection.Rediscover -> rediscover.take(count).map { item ->
-            stripCover(item.coverArtUrl, if (item.song != null) shapes.song else shapes.album)
+        // 回响 holds this slot: today's echoes, or Rediscover's picks on a day with none.
+        HomeSection.Rediscover -> {
+            val cards = echoes?.copy?.all.orEmpty()
+            if (cards.isNotEmpty()) {
+                cards.take(count).map { card ->
+                    stripCover(echoes?.coverUrls?.get(card.key), if (card.song) shapes.song else shapes.album)
+                }
+            } else {
+                rediscover.take(count).map { item ->
+                    stripCover(item.coverArtUrl, if (item.song != null) shapes.song else shapes.album)
+                }
+            }
         }
         HomeSection.RecentlyPlayed -> recentlyPlayed.take(count).map { album ->
             stripCover(resolveHomeCoverArtUrl(album.coverArt, buildCoverArtUrl), shapes.album)
@@ -4005,7 +4049,12 @@ private fun buildActivityEntries(
     HomeMomentEntry(
         stableId = stableId,
         entityType = activity.entityType,
-        title = activity.title,
+        // An album's name without Apple Music's " - Single" / " - EP" (the row keeps no kind).
+        title = if (activity.entityType == ActivityEntityType.ALBUM.name) {
+            albumDisplayName(activity.title, activity.provider)
+        } else {
+            activity.title
+        },
         subtitle = activity.subtitle.ifBlank {
             when (activity.entityType) {
                 ActivityEntityType.ARTIST.name -> resources.getString(R.string.home_activity_fallback_artist)

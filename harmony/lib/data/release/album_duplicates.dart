@@ -69,10 +69,10 @@ abstract final class AlbumDuplicates {
   static bool likelySameRelease(AlbumCopy a, AlbumCopy b) {
     final name = normalizedName(a.name);
     if (name.isEmpty || name != normalizedName(b.name)) return false;
-    final aArtist = _nonEmptyNormalized(a.artist);
-    final bArtist = _nonEmptyNormalized(b.artist);
+    final aArtist = nonEmptyNormalized(a.artist);
+    final bArtist = nonEmptyNormalized(b.artist);
     if (aArtist != null && bArtist != null && aArtist != bArtist) return false;
-    if (!_sameDate(a.releaseDate, b.releaseDate)) return false;
+    if (!sameDate(a.releaseDate, b.releaseDate)) return false;
     if (a.kind != null && b.kind != null && a.kind != b.kind) return false;
     if (a.trackCount != null && b.trackCount != null && a.trackCount != b.trackCount) return false;
     if (a.rating != null && b.rating != null && a.rating != b.rating) return false;
@@ -131,7 +131,8 @@ abstract final class AlbumDuplicates {
     return out.toString();
   }
 
-  static String? _nonEmptyNormalized(String? value) {
+  /// [normalizedName] of [value], null when absent or blank after normalizing.
+  static String? nonEmptyNormalized(String? value) {
     if (value == null) return null;
     final n = normalizedName(value);
     return n.isEmpty ? null : n;
@@ -152,7 +153,8 @@ abstract final class AlbumDuplicates {
       codeUnit == 0x202F ||
       codeUnit == 0x205F;
 
-  static bool _sameDate(String? a, String? b) {
+  /// Dates down to the precision both give; neither dated matches, one dated does not.
+  static bool sameDate(String? a, String? b) {
     final x = _dateParts(a);
     final y = _dateParts(b);
     if (x == null || y == null) return x == null && y == null;

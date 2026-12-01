@@ -16,6 +16,7 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.player.SPOTIFY_START_MAX_URIS
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.component.diagnosticReport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +45,13 @@ class ArtistDetailViewModel(
      * play-history rows each time the personal layer loads.
      */
     private var mostPlayedTracks: List<Track> = emptyList()
+
+    /** Every release the service listed, newest first, and its row; the page shows [keptReleases] of them. */
+    private var loadedReleases: List<Album> = emptyList()
+    private var releaseRows: List<ArtistAlbum> = emptyList()
+
+    /** The indices of [loadedReleases] the page lists: one per explicit / clean pair ([explicitTwinsKept]). */
+    private var keptReleases: List<Int> = emptyList()
 
     init {
         loadArtist()
@@ -83,27 +91,35 @@ class ArtistDetailViewModel(
                 // Newest first on every provider: the "Latest" tag, the year column,
                 // Play's queue and this preload all read this order.
                 val releases = artist.albums.newestReleasesFirst()
+                val rows = releases.map { album ->
+                    ArtistAlbum(
+                        id = album.id.toString(),
+                        name = album.name,
+                        coverArtUrl = album.coverArt?.let { repository.resolveCoverUrl(it, CoverSizes.rowPx) },
+                        year = album.year,
+                        songCount = album.songCount,
+                        releaseType = album.releaseType,
+                        version = album.version,
+                        isExplicit = album.isExplicit,
+                    )
+                }
+                loadedReleases = releases
+                releaseRows = rows
+                // One row per explicit / clean pair; which one is weighed again once the
+                // user's own plays and ratings are read (loadPersonal).
+                val kept = releases.explicitTwinsKept()
+                keptReleases = kept
+                val shown = kept.map(releases::get)
                 // Preload the newest releases so tapping a row opens instantly.
-                releases.take(6).forEach { album -> repository.prefetchAlbum(album.id) }
+                shown.take(6).forEach { album -> repository.prefetchAlbum(album.id) }
                 _uiState.value = ArtistDetailUiState.Content(
                     artistId = artist.id.toString(),
                     artistName = artist.name,
                     heroCoverArtUrl = artist.coverArt?.let { repository.resolveCoverUrl(it, CoverSizes.heroPx) },
-                    fallbackHeroCoverArtUrl = releases.firstOrNull()?.coverArt
+                    fallbackHeroCoverArtUrl = shown.firstOrNull()?.coverArt
                         ?.let { repository.resolveCoverUrl(it, CoverSizes.heroPx) },
                     isStarred = artist.isStarred,
-                    albums = releases.map { album ->
-                        ArtistAlbum(
-                            id = album.id.toString(),
-                            name = album.name,
-                            coverArtUrl = album.coverArt?.let { repository.resolveCoverUrl(it, CoverSizes.rowPx) },
-                            year = album.year,
-                            songCount = album.songCount,
-                            releaseType = album.releaseType,
-                            version = album.version,
-                            isExplicit = album.isExplicit,
-                        )
-                    },
+                    albums = kept.map(rows::get),
                 )
                 markPerfContent(artist.id.toString())
                 loadPersonal(artist)
@@ -158,7 +174,7 @@ class ArtistDetailViewModel(
                     ArtistPlayedSong(
                         id = MediaId(row.provider, row.songId).toString(),
                         title = row.title,
-                        album = row.album,
+                        album = albumDisplayName(row.album, row.provider),
                         coverArtUrl = CoverRef.fromStorageKey(row.coverArtId)
                             ?.let { ref -> repository.resolveCoverUrl(ref, CoverSizes.rowPx) },
                         durationSec = (row.durationMs / 1000).toInt().takeIf { secs -> secs > 0 },
@@ -167,9 +183,31 @@ class ArtistDetailViewModel(
                 },
             )
         } ?: ArtistListeningSummary(playCount = 0, mostPlayed = emptyList())
+        val kept = reweighTwins()
         (_uiState.value as? ArtistDetailUiState.Content)?.let { current ->
-            _uiState.value = current.copy(listening = summary)
+            _uiState.value = if (kept != null && current.artistId == artist.id.toString()) {
+                current.copy(listening = summary, albums = kept.map(releaseRows::get))
+            } else {
+                current.copy(listening = summary)
+            }
         }
+    }
+
+    /**
+     * Of each explicit / clean pair, the edition the user rated a song of or played more, from this
+     * profile's own plays and ratings ([YoinRepository.getAlbumEngagement]). The new indices when they
+     * differ from the ones shown, else null (also when there is no pair, or the read fails).
+     */
+    private suspend fun reweighTwins(): List<Int>? {
+        val releases = loadedReleases
+        if (keptReleases.size == releases.size) return null
+        val engagement = runCatching { repository.getAlbumEngagement(releases.twinCandidateIds()) }
+            .getOrNull() ?: return null
+        if (releases !== loadedReleases) return null
+        val kept = releases.explicitTwinsKept(engagement)
+        if (kept == keptReleases) return null
+        keptReleases = kept
+        return kept
     }
 
     /** The "Most Played" rows as a play queue, in row order. */
@@ -289,17 +327,27 @@ internal fun ArtistDetailViewModel.playArtist(container: AppContainer, shuffle: 
  * An artist's releases newest first, whatever order the provider lists them
  * in: Spotify sorts them, Subsonic and Apple Music pass the server's order on
  * (Navidrome lists an artist's albums oldest first, by date inside a year).
- * Only the year is known, so a list that reads oldest first (its first dated
- * release older than its last) is turned round before the sort: releases of
- * one year then come out newest first too. Any other list keeps its order
- * inside a year. A release without a year goes last.
+ * A list that reads oldest first (its first dated release older than its
+ * last) is turned round before the sort, so releases known only by their year
+ * come out newest first too. Inside a year, a release with a month (and day)
+ * sorts by them, newest first, before the ones known only by the year
+ * (owner's tablet 2026-11-30: Apple Music lists an artist's albums in no date
+ * order, and the explicit / clean twins collapse keeps each row in its place,
+ * so the list has to be in date order first). Releases that tie keep their
+ * order. A release without a year goes last.
  */
 internal fun List<Album>.newestReleasesFirst(): List<Album> {
     val years = mapNotNull { album -> album.releaseYear() }
     val listedOldestFirst = years.isNotEmpty() && years.first() < years.last()
-    return (if (listedOldestFirst) asReversed() else this)
-        .sortedByDescending { album -> album.releaseYear() ?: Int.MIN_VALUE }
+    return (if (listedOldestFirst) asReversed() else this).sortedWith(
+        compareByDescending<Album> { album -> album.releaseYear() ?: Int.MIN_VALUE }
+            .thenByDescending { album -> album.sameYearDate()?.month ?: 0 }
+            .thenByDescending { album -> album.sameYearDate()?.day ?: 0 },
+    )
 }
+
+/** The release date when it agrees with [Album.year] (a month and day only count inside that year). */
+private fun Album.sameYearDate() = releaseDate?.takeIf { it.year == releaseYear() }
 
 private fun Album.releaseYear(): Int? = year?.takeIf { it > 0 }
 

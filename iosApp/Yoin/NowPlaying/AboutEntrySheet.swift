@@ -82,7 +82,7 @@ struct AboutEntrySheet: View {
             songId = p.track.id
         }
         guard entry.songKey == key else { return }
-        ScrapbookFocusRequest.shared.request(songId: songId, edit: entry.ref)
+        ScrapbookFocusRequest.shared.request(songId: songId, album: album.id, edit: entry.ref)
         if model.npExpanded { model.setNowPlaying(expanded: false) }
         if model.npPanel { withAnimation(Yoin.spatial) { model.npPanel = false } }
         // The album already open behind Now Playing takes the request itself.

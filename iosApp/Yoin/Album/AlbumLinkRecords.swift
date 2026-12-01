@@ -124,6 +124,12 @@ enum AlbumLinkRules {
         return links.mapTracks(current: tracks(current), other: tracks(other))
     }
 
+    /// The track on [other] that is [songId] on [current] (raw ids, by `trackMap`: name, then disc and number);
+    /// nil when the map doesn't place it. Now Playing's linked score (Android `LinkedSongRatings.counterparts`).
+    static func counterpart(of songId: String, current: [Track], other: [Track]) -> String? {
+        trackMap(current: current, other: other).first { $0.value == songId }?.key
+    }
+
     // MARK: The listener's own records on an album
 
     /// Anything of the listener's on [album] itself, before any linked copy (Android `hasListenerRecords`): an album

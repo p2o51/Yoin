@@ -36,6 +36,18 @@ class ScrapbookFocusRequests extends Notifier<ScrapbookFocus?> {
   void request(MediaId songId, {AboutRef? edit, DateTime? now}) =>
       state = ScrapbookFocus(songId, now ?? DateTime.now(), edit: edit);
 
+  /// Whether a fresh request is waiting for one of [songIds] (the album's own
+  /// id included) as its album page opens. Only looks: the page's
+  /// [ScrapbookFocusTaker] takes it. A page that opens on such a request
+  /// starts on page 2 instead of sliding there from page 1 (Android
+  /// ScrapbookFocusRequest.waitsFor; owner 2026-11-30: 「能不能直接到目的地」).
+  bool waitsFor(Iterable<MediaId> songIds, {DateTime? now}) {
+    final pending = state;
+    if (pending == null) return false;
+    if ((now ?? DateTime.now()).difference(pending.at) > ScrapbookFocusRequest.freshFor) return false;
+    return songIds.contains(pending.songId);
+  }
+
   /// Takes the request when it is for one of [songIds] and still fresh; null
   /// otherwise (a stale one is dropped on the way).
   ScrapbookFocus? takeFor(Iterable<MediaId> songIds, {DateTime? now}) {

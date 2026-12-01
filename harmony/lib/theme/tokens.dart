@@ -237,6 +237,11 @@ abstract final class NowPlayingTokens {
 
   static const double topBarNominal = 56;
   static const double topBarMin = 48;
+
+  /// One-line windows: the top bar's text tabs rise this far in with the docked cover (alpha = expand
+  /// progress) and sink as far out on collapse; below [topBarTabsShownFrom] they are not laid out at all.
+  static const double topBarTabsRise = 8;
+  static const double topBarTabsShownFrom = 0.01;
   static const double coverGapNominal = 16;
   static const double coverGapMin = 8;
   static const double tabRowNominal = 30;
@@ -752,14 +757,23 @@ abstract final class DetailLayoutTokens {
   /// Playlist sleeves keep this far off the edge of their room.
   static const double sleeveEdgeClearance = 8;
 
-  /// Artist: Medium / Wide hero (portrait 180 / 220, ring reach 0.62 / 0.78, set 24 / 64 in, 56 apart).
+  /// Artist: Medium / Wide hero (portrait 180 / 220, ring reach 0.62 / 0.78, at least 56 apart; the insets follow
+  /// the ring, ArtistWideHeroGeometry).
   static const double artistMediumPortrait = 180;
   static const double artistWidePortrait = 220;
   static const double artistMediumRingReach = 0.62;
   static const double artistWideRingReach = 0.78;
-  static const double artistMediumHeroInset = 24;
-  static const double artistWideHeroInset = 64;
   static const double artistWideHeroGap = 56;
+
+  /// Air between the Medium / Wide hero's ring and the name column, and between the ring and the top of the page
+  /// (owner 2026-11-30: at Wide the ring, 61.6 past a 220 portrait, ran into the name 56 away). See
+  /// ArtistWideHeroGeometry.
+  static const double artistRingClearance = 24;
+
+  /// The artist sections' side padding below Medium's hero (Wide's is [artistDesktopInset]) and the section
+  /// header's own inset: where 最常播放 / 作品列表 start, which the hero's ring lines up with.
+  static const double artistSectionsInset = 16;
+  static const double artistSectionTitleInset = 8;
   static const double artistIdentityGap = 6;
   static const double artistFollowLabelGap = 4;
 
@@ -810,16 +824,11 @@ abstract final class AlbumVersionTagTokens {
   static const double gap = 6;
 }
 
-/// The tags on a cover's backdrop band (component/CoverBandBadges.kt BandChip, Android PR #343): the page's
-/// surface, not the title's tonal tag, so they read on any cover's tint. The band's own geometry (gaps,
-/// insets, sticker room) is :shared's (lib/data/release/release_marks.dart).
+/// The release labels (component/CoverBandBadges.kt, owner 2026-11-29: plain text, no chip). Their type, ink
+/// and the band's own geometry (gaps, insets, sticker room) are :shared's (lib/data/release/release_marks.dart).
 abstract final class CoverBandTokens {
-  static const double chipRadius = 6;
-  static const double chipPaddingH = 5;
-  static const double chipPaddingV = 1;
-
-  /// A list row's version tag at its end never grows past this (RowEndBadges).
-  static const double rowVersionMax = 88;
+  /// A list row's label at its end ("EP · 全景声") never grows past this (RowEndBadges, RowLabelMaxWidth).
+  static const double rowLabelMax = 112;
 }
 
 /// Home's phone feed (HomeEditorialContent.kt, HomeRowPresets.kt, HomeWidgetGrid.kt, RediscoverSection.kt; iOS HomeView).

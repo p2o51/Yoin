@@ -65,6 +65,21 @@ internal object ScrapbookFocusRequest {
         return true
     }
 
+    /**
+     * Whether a fresh request is waiting for this album page as it opens: album-level for [albumId], or for one
+     * of [songIds]. Only looks — the page's own effects take it. A page that opens on such a request starts on
+     * page 2 instead of sliding there from page 1 (owner 2026-11-30, Jump Back In's memories: 「能不能直接到目的地」).
+     */
+    fun waitsFor(albumId: String, songIds: Collection<String>, pageOpenedAt: Long): Boolean {
+        val now = SystemClock.elapsedRealtime()
+        fun fresh(atMillis: Long, newPageOnly: Boolean) =
+            now - atMillis <= FreshForMs && !(newPageOnly && pageOpenedAt < atMillis)
+        val album = albumState.value
+        if (album != null && album.albumId == albumId && fresh(album.atMillis, album.newPageOnly)) return true
+        val song = state.value
+        return song != null && song.songId in songIds && fresh(song.atMillis, song.newPageOnly)
+    }
+
     /** Takes the request when it is for one of [songIds] and still fresh; null otherwise. */
     fun takeFor(songIds: Collection<String>, pageOpenedAt: Long = Long.MAX_VALUE): Pending? {
         val request = state.value ?: return null

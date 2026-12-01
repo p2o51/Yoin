@@ -28,7 +28,6 @@
     <string name="home_section_activities">Activities</string>
     <string name="home_section_jump_back_in">Jump Back In</string>
     <string name="home_section_recently_added">Recently Added</string>
-    <string name="home_section_rediscover">Rediscover</string>
     <string name="home_section_recently_played">Recently Played</string>
     <string name="home_section_your_playlists">Your Playlists</string>
     <string name="home_section_other_profiles">On Your Other Accounts</string>
@@ -39,7 +38,6 @@
     <string name="home_section_activities_supporting">Your recent plays and visits</string>
     <string name="home_section_jump_back_in_supporting">Albums, songs and playlists</string>
     <string name="home_section_recently_added_supporting">Added to your library this month</string>
-    <string name="home_section_rediscover_supporting">Albums and songs you rated or wrote about, not played in a while</string>
     <string name="home_section_recently_played_supporting">Albums you played lately, on any device</string>
     <string name="home_section_your_playlists_supporting">Playlists in your library</string>
     <string name="home_section_other_profiles_supporting">Albums and playlists your other accounts play most</string>
@@ -50,7 +48,6 @@
     <string name="home_placeholder_activities">No recent activity</string>
     <string name="home_placeholder_jump_back_in">Nothing to jump back into</string>
     <string name="home_placeholder_recently_added">Nothing added this month</string>
-    <string name="home_placeholder_rediscover">Nothing to rediscover yet</string>
     <string name="home_placeholder_recently_played">Nothing played lately</string>
     <string name="home_placeholder_your_playlists">No playlists in your library</string>
     <string name="home_placeholder_other_profiles">Nothing played on your other accounts lately</string>
@@ -108,10 +105,6 @@
         <item quantity="one">note</item>
         <item quantity="other">notes</item>
     </plurals>
-    <plurals name="home_unit_plays">
-        <item quantity="one">play</item>
-        <item quantity="other">plays</item>
-    </plurals>
 
     <string name="home_activity_type_album">Album</string>
     <string name="home_activity_type_artist">Artist</string>
@@ -168,7 +161,6 @@
     </plurals>
     <string name="home_rediscover_cd_your_rating">Your rating %1$s</string>
     <string name="home_rediscover_cd_track_average">Track average %1$s</string>
-    <string name="home_rediscover_play">Play</string>
     <string name="home_lyric_play_from_line">Play song</string>
     <string name="home_lyric_kind_heavy">On repeat</string>
     <string name="home_lyric_kind_rediscover">Been a while</string>
@@ -255,6 +247,24 @@
     <string name="home_tip_note_mentions_title">Mention in notes</string>
     <string name="home_tip_note_mentions">Type @ in a note or review to mention a song, album, or artist</string>
     <!-- Copy: Rebecca, 2026-11-29. -->
+    <string name="home_tip_search_by_link_title">Search by link</string>
+    <string name="home_tip_search_by_link">Paste a music link into search and press enter to turn it into the song and artist</string>
+    <string name="home_tip_open_in_yoin_title">Open in Yoin</string>
+    <string name="home_tip_open_in_yoin">Share a link from another music app or copy it to open or search it in Yoin</string>
+    <string name="home_tip_album_links_title">Link duplicate albums</string>
+    <string name="home_tip_album_links">Use Link to… in the album menu to share notes and ratings across releases of the same album</string>
+    <string name="home_tip_share_cards_title">Share as cards</string>
+    <string name="home_tip_share_cards">Share lyrics, About, or notes with multiple layouts and color themes</string>
+    <string name="home_tip_long_press_note_title">Edit a song note</string>
+    <string name="home_tip_long_press_note">Long-press a note in Now Playing to edit it, align its timestamp, or share it</string>
+    <string name="home_tip_album_artist_link_title">Jump to an artist</string>
+    <string name="home_tip_album_artist_link">Tap the artist name on an album page to open their page</string>
+    <string name="home_tip_sing_mode_title">Sing mode</string>
+    <string name="home_tip_sing_mode">Tap the microphone in lyrics to turn down vocals and sing along</string>
+    <string name="home_tip_album_about_title">Album About</string>
+    <string name="home_tip_album_about">Read production credits and background notes in the album Scrapbook, or ask follow-up questions</string>
+    <string name="home_tip_library_kind_filter_title">Filter by release type</string>
+    <string name="home_tip_library_kind_filter">Filter your Library by Albums, Singles &amp; EPs, or Compilations</string>
     <string name="home_tip_clear_rating_title">Clear a rating</string>
     <string name="home_tip_clear_rating">Hold the rating bar and drag onto the clear button below to remove it</string>
     <string name="home_tip_apple_music_names_title">Apple Music song names</string>

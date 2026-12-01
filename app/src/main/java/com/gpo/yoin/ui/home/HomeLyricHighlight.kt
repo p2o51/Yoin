@@ -419,7 +419,7 @@ private class LyricPageSize(private val contentPx: () -> Int, private val single
 
 /** The page dots: the current card a short pill, the others dots, moving on a spring. */
 @Composable
-private fun LyricPageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
+internal fun LyricPageDots(count: Int, current: Int, modifier: Modifier = Modifier) {
     Row(modifier = modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         repeat(count) { index ->
             val active = index == current

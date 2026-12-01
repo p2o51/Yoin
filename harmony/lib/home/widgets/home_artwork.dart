@@ -97,8 +97,9 @@ class HomeArtwork extends StatelessWidget {
 /// Triangle on the Expressive fast spatial spring and presses the cover 0.97.
 /// Artists draw a bare full-size circle cover.
 ///
-/// An album's kind tag ([kindTag], "EP" / "Single"), its [version] tag and its Explicit "E" ([explicit])
-/// sit on the shape's band above the cover, never on the art ([CoverBandBadges], PR #343).
+/// An album's kind ([kindTag], "EP" / "Single"), its [version] and its Explicit "E" ([explicit]) sit on the
+/// shape's band above the cover, never on the art ([CoverBandBadges], PR #343): the kind and the version as
+/// plain words in a shade of the shape's colour ("EP · 全景声", owner 2026-11-29), the E the one solid block.
 class BackdropCover extends ConsumerWidget {
   const BackdropCover({
     super.key,
@@ -114,13 +115,13 @@ class BackdropCover extends ConsumerWidget {
     this.pressMorph = true,
   });
 
-  /// The album's version, a tag on the band; null = none.
+  /// The album's version, a word on the band; null = none.
   final String? version;
 
   /// The release (or song) is marked explicit: the "E" on the band.
   final bool explicit;
 
-  /// The release's kind worth a tag ("EP", "Single"; [coverKindTag]), first on the band.
+  /// The release's kind worth a label ("EP", "Single"; [coverKindTag]), first on the band.
   final String? kindTag;
 
   /// The shape morphs toward the Triangle while pressed. Off for Library's grid: one static shape per
@@ -156,27 +157,32 @@ class BackdropCover extends ConsumerWidget {
         child: Stack(
           children: [
             Positioned.fill(
-              child: SeamDissolve(
-                child: BackdropColorBuilder(
-                  cacheKey: image?.url,
-                  image: image?.image,
-                  fallback: fallback,
-                  builder: (context, base, _) => pressMorph
-                      ? _MorphingShape(kind: kind, color: base)
-                      : CustomPaint(painter: BackdropShapePainter(kind, base, kAlwaysDismissedAnimation)),
+              // One palette read for the shape and the band's labels, whose ink is read off the shape's colour.
+              child: BackdropColorBuilder(
+                cacheKey: image?.url,
+                image: image?.image,
+                fallback: fallback,
+                builder: (context, base, _) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    SeamDissolve(
+                      child: pressMorph
+                          ? _MorphingShape(kind: kind, color: base)
+                          : CustomPaint(painter: BackdropShapePainter(kind, base, kAlwaysDismissedAnimation)),
+                    ),
+                    if (version != null || explicit || kindTag != null)
+                      CoverBandBadges(
+                        coverFraction: HomeBackdropMetrics.artworkFraction,
+                        bandColor: base,
+                        kind: kindTag,
+                        version: version,
+                        explicit: explicit,
+                        stickerRoom: markAlbum != null || mark != null,
+                      ),
+                  ],
                 ),
               ),
             ),
-            if (version != null || explicit || kindTag != null)
-              Positioned.fill(
-                child: CoverBandBadges(
-                  coverFraction: HomeBackdropMetrics.artworkFraction,
-                  kind: kindTag,
-                  version: version,
-                  explicit: explicit,
-                  stickerRoom: markAlbum != null || mark != null,
-                ),
-              ),
             Align(
               alignment: AlignmentDirectional.bottomEnd,
               child: _PressedArtwork(

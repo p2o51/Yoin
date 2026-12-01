@@ -205,6 +205,7 @@ class LibraryViewModel(
     private var pendingSearchShortcutScope: LibrarySearchScope? = null
     private var pendingSearchShortcutQuery: String = ""
     private var searchFocusRequestCounter = 0L
+    private var searchLinkRewriteCounter = 0L
     private var searchAttemptCounter = 0
     private var libraryDataGeneration = 0L
     private var initialLoadJob: Job? = null
@@ -1316,6 +1317,7 @@ class LibraryViewModel(
                     searchResults = searchResults.takeIf { query.isNotBlank() },
                     isSearching = if (query.isBlank()) false else isSearching,
                     searchError = null,
+                    searchLinkRewrite = null,
                 )
             }
         }
@@ -1342,6 +1344,7 @@ class LibraryViewModel(
                     searchResults = searchResults.takeIf { query.isNotBlank() },
                     isSearching = query.isNotBlank(),
                     searchError = null,
+                    searchLinkRewrite = if (searchQuery == query) searchLinkRewrite else null,
                 )
             }
         }
@@ -1367,6 +1370,7 @@ class LibraryViewModel(
                 searchResults = null,
                 isSearching = false,
                 searchError = null,
+                searchLinkRewrite = null,
                 searchFilter = LibrarySearchFilter.All,
                 searchPaging = emptyMap(),
             )
@@ -1635,8 +1639,16 @@ class LibraryViewModel(
             if (current.searchQuery != expectedQuery || normaliseSearchScope(current.searchScope) != expectedScope) {
                 return false
             }
-            val next = current.copy(searchQuery = replacement, searchError = null)
-            if (_uiState.compareAndSet(current, next)) return true
+            val rewriteId = searchLinkRewriteCounter + 1L
+            val next = current.copy(
+                searchQuery = replacement,
+                searchError = null,
+                searchLinkRewrite = if (expectedQuery == replacement) null else SearchLinkRewrite(rewriteId, expectedQuery, replacement),
+            )
+            if (_uiState.compareAndSet(current, next)) {
+                if (expectedQuery != replacement) searchLinkRewriteCounter = rewriteId
+                return true
+            }
         }
     }
 
@@ -1654,6 +1666,7 @@ class LibraryViewModel(
                 searchResults = null,
                 isSearching = false,
                 searchError = null,
+                searchLinkRewrite = null,
                 searchFilter = LibrarySearchFilter.All,
                 searchPaging = emptyMap(),
             )

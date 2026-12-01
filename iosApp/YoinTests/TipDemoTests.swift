@@ -167,11 +167,13 @@ final class TipDemoTests: XCTestCase {
 
     func test_should_onlyShowDemos_when_theTipExists() {
         XCTAssertEqual(TipIllustration.scenes, [
+            "SearchByLink", "OpenInYoin", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
+            "LibraryKindFilter", "NoteMentions", "MentionedIn", "MemorySearch",
             "SpotifyElsewhere", "MemoryLedger", "LyricHighlight", "AccountQuickSwitch", "FocusCover", "Downloads",
             "EditHome", "CoverMenu", "SongMenu", "PlayModes", "KeepScreenOn", "MiniPlayerMenu", "NoteMoments",
             "LibrarySearch", "Labs", "Name", "VolumeLeveling", "PullForMemories", "MemoriesAllAccounts",
             "KeyboardShortcuts", "LibraryRefresh", "SpotifySpeakers", "HomeScreenWidgets", "ContinueOn",
-            "AiServices", "CloudSync", "ClearRating",
+            "AiServices", "CloudSync", "AppleMusicSongNames", "ICloudSync", "AlbumStickies", "ClearRating",
         ])
         for id in TipIllustration.scenes {
             // The catalog, not Tips.all: KeyboardShortcuts is left out on an iPhone.
