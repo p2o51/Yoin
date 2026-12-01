@@ -127,6 +127,7 @@ class OpenInCoordinatorTest {
                 OpenInRequest.SearchTarget(
                     OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
                     "Blinding Lights The Weeknd",
+                    metadata,
                 ),
                 awaitItem(),
             )
@@ -161,6 +162,7 @@ class OpenInCoordinatorTest {
                 OpenInRequest.SearchTarget(
                     OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
                     "Blinding Lights The Weeknd",
+                    metadata,
                 ),
                 awaitItem(),
             )
@@ -180,6 +182,7 @@ class OpenInCoordinatorTest {
                 OpenInRequest.SearchTarget(
                     OpenInTarget.Found("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY),
                     "Blinding Lights The Weeknd",
+                    metadata,
                 ),
                 awaitItem(),
             )
@@ -301,5 +304,35 @@ class OpenInCoordinatorTest {
             openIn.offerShared("Mr. Brightside https://spotify.link/ZbMi8QkTZDb")
             assertEquals(OpenInRequest.SearchLibrary("Mr. Brightside"), awaitItem())
         }
+    }
+
+    @Test
+    fun should_reuseInFlightMetadataLookup_when_acceptedBeforeFillCompletes() = runTest(UnconfinedTestDispatcher()) {
+        val gate = kotlinx.coroutines.CompletableDeferred<MusicLinkMetadata?>()
+        var metadataCalls = 0
+        val slowLookup = object : MusicLinkLookup {
+            override suspend fun resolve(link: YoinMusicLink) = link
+            override suspend fun metadata(link: YoinMusicLink): MusicLinkMetadata? {
+                metadataCalls += 1
+                return gate.await()
+            }
+        }
+        val openIn = coordinator(slowLookup, listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)))
+        val tidal = YoinMusicLinkParser.parse("https://tidal.com/browse/track/251380837")!!
+        openIn.offerClipboard(tidal)
+
+        openIn.requests.test {
+            openIn.accept()
+            gate.complete(metadata)
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    OpenInTarget.Found("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY),
+                    "Blinding Lights The Weeknd",
+                    metadata,
+                ),
+                awaitItem(),
+            )
+        }
+        assertEquals(1, metadataCalls)
     }
 }

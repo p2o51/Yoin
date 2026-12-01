@@ -38,8 +38,9 @@ enum OpenInRequest: Equatable, Sendable {
     /// Open (or play) [link] on [profileId]'s account, switching to it first if another is in use.
     /// [metadata]: what was already read (an artist page's name before it loads).
     case openHit(OpenInLink, profileId: String, metadata: MusicLinkMetadata?)
-    /// Open Search on [profileId]'s account with [query] (Catalog on Spotify/Apple Music, Library on Subsonic).
-    case searchTarget(profileId: String, service: Profile.Service, query: String)
+    /// Open Search on [profileId]'s account with [query] (Catalog on Spotify/Apple Music, Library on Subsonic),
+    /// carrying [metadata] so results can be ranked and pinned.
+    case searchTarget(profileId: String, service: Profile.Service, query: String, metadata: MusicLinkMetadata? = nil)
     /// Shared text that holds no music link: Library search with it.
     case searchLibrary(String)
 }
@@ -65,8 +66,17 @@ final class OpenInCoordinator {
     @ObservationIgnored private var pending: [OpenInRequest] = []
     @ObservationIgnored private var serial = 0
     @ObservationIgnored private var fillTask: Task<Void, Never>?
+    @ObservationIgnored private var activeFill: FillSession?
     /// How long "No music link found" stays before the card goes (Rebecca 2026-11-24).
     @ObservationIgnored var noLinkHold: Duration = .milliseconds(2500)
+    @ObservationIgnored private static let tapResolveWait: Duration = .milliseconds(2500)
+    @ObservationIgnored private static let tapMetadataWait: Duration = .milliseconds(1500)
+
+    private struct FillSession: Sendable {
+        let serial: Int
+        let resolve: Task<OpenInLink?, Never>
+        let metadata: Task<MusicLinkMetadata?, Never>
+    }
 
     /// The clipboard probably holds a web link: the card offers Paste.
     func offerPaste() {
@@ -110,27 +120,36 @@ final class OpenInCoordinator {
                                 accounts: choices, fromShare: fromShare)
         prompt = card
         fillTask?.cancel()
-        fillTask = Task { [weak self] in await self?.fill(card) }
-        return true
-    }
-
-    /// The card's way to its link's target and title: the short link followed, then its metadata read.
-    private func fill(_ card: OpenInPrompt) async {
-        guard let first = card.link else { return }
-        let link = await lookup.resolve(first)
-        guard !Task.isCancelled else { return }
-        let effective = link ?? first
-        let liveProfiles = profiles()
-        update(card.serial) { current in
-            let updatedTarget = OpenInRouting.route(effective, profiles: liveProfiles, activeId: current.target.profileId)
-                ?? current.target
-            current.link = effective
-            current.resolved = true
-            current.target = updatedTarget
-            current.accounts = Self.buildAccountChoices(effective, profiles: liveProfiles, currentProfileId: updatedTarget.profileId)
+        activeFill = nil
+        let lookup = self.lookup
+        let resolveTask = Task<OpenInLink?, Never> { [weak self] in
+            let resolved = await lookup.resolve(link)
+            guard !Task.isCancelled, let self else { return nil }
+            let effective = resolved ?? link
+            let liveProfiles = self.profiles()
+            self.update(card.serial) { current in
+                let updatedTarget = OpenInRouting.route(effective, profiles: liveProfiles, activeId: current.target.profileId)
+                    ?? current.target
+                current.link = effective
+                current.resolved = true
+                current.target = updatedTarget
+                current.accounts = Self.buildAccountChoices(effective, profiles: liveProfiles, currentProfileId: updatedTarget.profileId)
+            }
+            return resolved
         }
-        guard let link, let metadata = await lookup.metadata(link), !Task.isCancelled else { return }
-        update(card.serial) { $0.metadata = metadata }
+        let metadataTask = Task<MusicLinkMetadata?, Never> { [weak self] in
+            guard let resolved = await resolveTask.value, !Task.isCancelled else { return nil }
+            let meta = await lookup.metadata(resolved)
+            guard !Task.isCancelled, let self else { return meta }
+            if let meta { self.update(card.serial) { $0.metadata = meta } }
+            return meta
+        }
+        let session = FillSession(serial: card.serial, resolve: resolveTask, metadata: metadataTask)
+        activeFill = session
+        fillTask = Task {
+            _ = await metadataTask.value
+        }
+        return true
     }
 
     private static func buildAccountChoices(_ link: OpenInLink, profiles: [Profile], currentProfileId: String) -> [OpenInAccountChoice] {
@@ -156,7 +175,7 @@ final class OpenInCoordinator {
 
     /// Fills the card as it would be once read (QA screenshots).
     func show(_ card: OpenInPrompt) {
-        fillTask?.cancel()
+        cancelFill()
         prompt = card
     }
 
@@ -170,14 +189,56 @@ final class OpenInCoordinator {
         executePrompt(expectedProfileId: profileId)
     }
 
+    private func cancelFill() {
+        activeFill?.resolve.cancel()
+        activeFill?.metadata.cancel()
+        activeFill = nil
+        fillTask?.cancel()
+        fillTask = nil
+    }
+
+    private nonisolated static func awaitWithLimit<T: Sendable>(
+        _ limit: Duration,
+        _ operation: @escaping @Sendable () async -> T?
+    ) async -> T? {
+        await withTaskGroup(of: T?.self) { group in
+            group.addTask { await operation() }
+            group.addTask {
+                try? await Task.sleep(for: limit)
+                return nil
+            }
+            let first = await group.next() ?? nil
+            group.cancelAll()
+            return first
+        }
+    }
+
     private func executePrompt(expectedProfileId: String?) {
         guard let card = prompt, let first = card.link else { return }
         prompt = nil
-        fillTask?.cancel()
+        let session = activeFill?.serial == card.serial ? activeFill : nil
+        activeFill = nil
+        let pendingFill = fillTask
+        fillTask = nil
         Task { [weak self] in
             guard let self else { return }
-            let resolvedLink: OpenInLink? = card.resolved ? first : await lookup.resolve(first)
-            guard let link = resolvedLink else { return }
+            let resolvedLink: OpenInLink?
+            if card.resolved {
+                resolvedLink = first
+            } else if let session {
+                resolvedLink = await Self.awaitWithLimit(Self.tapResolveWait) { await session.resolve.value }
+            } else {
+                let lookup = self.lookup
+                resolvedLink = await Self.awaitWithLimit(Self.tapResolveWait) { @MainActor in
+                    await lookup.resolve(first)
+                }
+            }
+            guard let link = resolvedLink else {
+                session?.resolve.cancel()
+                session?.metadata.cancel()
+                pendingFill?.cancel()
+                return
+            }
             let available = profiles()
             let target: OpenInTarget? = if let expectedProfileId {
                 available.first { $0.id == expectedProfileId }.map { OpenInRouting.routeToProfile(link, profile: $0) }
@@ -185,26 +246,41 @@ final class OpenInCoordinator {
                 OpenInRouting.route(link, profiles: available, activeId: card.target.profileId)
                     ?? OpenInRouting.route(link, profiles: available, activeId: activeId())
             }
-            guard let target else { return }
+            guard let target else {
+                session?.resolve.cancel()
+                session?.metadata.cancel()
+                pendingFill?.cancel()
+                return
+            }
             switch target {
             case .hit(let profileId, _, _):
+                session?.resolve.cancel()
+                session?.metadata.cancel()
+                pendingFill?.cancel()
                 send(.openHit(link, profileId: profileId, metadata: card.metadata))
             case .found(let profileId, _, let service):
                 let metadata: MusicLinkMetadata? = if let cached = card.metadata {
                     cached
+                } else if let session {
+                    await Self.awaitWithLimit(Self.tapMetadataWait) { await session.metadata.value }
                 } else {
-                    await lookup.metadata(link)
+                    await Self.awaitWithLimit(Self.tapMetadataWait) { @MainActor in
+                        await self.lookup.metadata(link)
+                    }
                 }
+                session?.resolve.cancel()
+                session?.metadata.cancel()
+                pendingFill?.cancel()
                 let query = OpenInMatcher.searchKeyword(metadata)
                     ?? OpenInMatcher.offlineKeyword(for: link)
                     ?? ""
-                send(.searchTarget(profileId: profileId, service: service, query: query))
+                send(.searchTarget(profileId: profileId, service: service, query: query, metadata: metadata))
             }
         }
     }
 
     func dismiss() {
-        fillTask?.cancel()
+        cancelFill()
         prompt = nil
     }
 

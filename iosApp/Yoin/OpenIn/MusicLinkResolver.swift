@@ -88,7 +88,11 @@ final class MusicLinkResolver: MusicLinkLookup {
                     try await Self.publicHtmlPage(link, useCrawlerUA: false, fetch: requestFetch)
                 }
             }
-        case .tidal, .qobuz, .amazonMusic, .lineMusic:
+        case .tidal:
+            found = await Self.limited { [requestFetch] in
+                try await Self.publicHtmlPage(link, useCrawlerUA: false, fetch: requestFetch)
+            }
+        case .qobuz, .amazonMusic, .lineMusic:
             found = await Self.limited { [requestFetch] in
                 try await Self.publicHtmlPage(link, useCrawlerUA: true, fetch: requestFetch)
             }
@@ -107,14 +111,17 @@ final class MusicLinkResolver: MusicLinkLookup {
     // MARK: Reads
 
     private static func followShortLink(_ link: OpenInLink, fetch: RequestFetch) async throws -> OpenInLink? {
-        guard var url = URL(string: link.url) else { return nil }
+        guard var url = URL(string: link.url), isAllowedShortLinkUrl(url, service: link.service) else { return nil }
         for _ in 0..<maxRedirects {
             let page = try await fetch(FetchRequest(url: url, followRedirects: false))
             if (300..<400).contains(page.status) {
-                guard let location = page.location, let next = URL(string: location, relativeTo: url)?.absoluteURL else {
+                guard let location = page.location,
+                      let next = URL(string: location, relativeTo: url)?.absoluteURL,
+                      next.scheme?.lowercased() == "https" else {
                     return nil
                 }
                 if let parsed = OpenInLink.parse(next.absoluteString), !parsed.needsRedirectResolution { return parsed }
+                guard isAllowedShortLinkUrl(next, service: link.service) else { return nil }
                 url = next
                 continue
             }
@@ -123,6 +130,19 @@ final class MusicLinkResolver: MusicLinkLookup {
             return Self.firstMusicLink(in: body)
         }
         return nil
+    }
+
+    private nonisolated static let shortLinkAllowedHosts: [OpenInLink.Service: Set<String>] = [
+        .spotify: ["spotify.link", "spoti.fi", "spotify.app.link", "open.spotify.com", "play.spotify.com"],
+        .tidal: ["link.tidal.com", "tidal.com", "listen.tidal.com", "embed.tidal.com"],
+        .qqMusic: ["c6.y.qq.com", "y.qq.com", "i.y.qq.com"],
+        .netEaseMusic: ["163cn.tv", "music.163.com", "y.music.163.com", "st.music.163.com"],
+    ]
+
+    private nonisolated static func isAllowedShortLinkUrl(_ url: URL, service: OpenInLink.Service) -> Bool {
+        guard url.scheme?.lowercased() == "https", var host = url.host?.lowercased() else { return false }
+        if host.hasPrefix("www.") { host.removeFirst(4) }
+        return shortLinkAllowedHosts[service]?.contains(host) == true
     }
 
     /// The first supported music link in a landing page (Branch / short-link HTML) that names an item.

@@ -763,25 +763,39 @@ private fun YoinShell(
         experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
     }
+    // A Now Playing that covers the window: the Go keys, Search, and Open in Yoin close it first.
+    val closeCoveringNowPlaying: () -> Unit = {
+        if (showNowPlaying && !npPanel.panelOpen) {
+            nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
+            experienceSessionStore.setNowPlayingExpanded(false)
+        }
+    }
     // Library / catalog search, empty (the shortcut) or already searching [query] (shared text or cross-service link).
-    val openSearchFor: (String?, String) -> Unit = { provider, query ->
+    val openSearchFor: (
+        provider: String?,
+        query: String,
+        targetProfileId: String?,
+        matchMetadata: com.gpo.yoin.data.openin.MusicLinkMetadata?,
+    ) -> Unit = { provider, query, targetProfileId, matchMetadata ->
         val scope = when (provider) {
             MediaId.PROVIDER_SPOTIFY -> LibrarySearchScope.SpotifyGlobal
             MediaId.PROVIDER_APPLE_MUSIC -> LibrarySearchScope.AppleMusicGlobal
             else -> LibrarySearchScope.CurrentLibrary
         }
-        if (showNowPlaying && !npPanel.panelOpen) {
-            nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
-            experienceSessionStore.setNowPlayingExpanded(false)
-        }
+        closeCoveringNowPlaying()
         dismissMemoriesIfActive()
         homeEdit.snapExit()
-        libraryViewModel.openSearchShortcut(scope, query)
+        libraryViewModel.openSearchShortcut(
+            scope = scope,
+            query = query,
+            targetProfileId = targetProfileId,
+            matchMetadata = matchMetadata,
+        )
         experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
     }
     val openLibrarySearchFor: (String) -> Unit = { query ->
-        openSearchFor(app.container.repository.currentProviderId(), query)
+        openSearchFor(app.container.repository.currentProviderId(), query, null, null)
     }
     val openLibrarySearch: () -> Unit = { openLibrarySearchFor("") }
     // Flip the bar to detail chrome the moment the tap lands — the nav→split
@@ -800,13 +814,6 @@ private fun YoinShell(
     // to answers it, exactly as a system back would.
     val shellShortcutSink = ShellShortcutSink { shortcut ->
         val track = playbackManager.playbackState.value.currentTrack
-        // A Now Playing that covers the window: the Go keys and Search close it first.
-        val closeCoveringNowPlaying = {
-            if (showNowPlaying && !npPanel.panelOpen) {
-                nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
-                experienceSessionStore.setNowPlayingExpanded(false)
-            }
-        }
         val available = shortcut.isAvailable(
             hasTrack = track != null,
             nowPlayingOpen = showNowPlaying,
@@ -1151,18 +1158,15 @@ private fun YoinShell(
     }
     MemorySwitchNotice(searchSwitchGate)
     // "Open in Yoin" and the clipboard prompt (docs/open-in-yoin.md): a hit opens in the account on the link's
-    // service (switching to it through Home's switcher), a found link opens Choose a match, other shared text
-    // searches the Library.
+    // service (switching to it through Home's switcher), a found link opens Catalog/Library Search directly,
+    // and other shared text searches the Library.
     val openIn = app.container.openInCoordinator
     val openInPrompt by openIn.prompt.collectAsState()
     val openInHit: (OpenInRequest.OpenHit) -> Unit = { request ->
         val action = OpenInRouting.hitAction(request.link)
         if (action != null) {
             val open: () -> Unit = {
-                if (action !is OpenInHitAction.PlayTrack && showNowPlaying && !npPanel.panelOpen) {
-                    nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
-                    experienceSessionStore.setNowPlayingExpanded(false)
-                }
+                if (action !is OpenInHitAction.PlayTrack) closeCoveringNowPlaying()
                 when (action) {
                     is OpenInHitAction.PlayTrack -> shellScope.launch { app.container.playOpenInTrack(action.id) }
                     is OpenInHitAction.OpenAlbum -> navigateToAlbumFromShell(action.id.toString(), null)
@@ -1189,7 +1193,12 @@ private fun YoinShell(
                     is OpenInRequest.OpenHit -> currentOpenInHit(request)
                     is OpenInRequest.SearchTarget -> {
                         val openSearch: () -> Unit = {
-                            currentOpenSearchFor(request.target.provider, request.query)
+                            currentOpenSearchFor(
+                                request.target.provider,
+                                request.query,
+                                request.target.profileId,
+                                request.metadata,
+                            )
                         }
                         if (request.target.profileId == app.container.profileManager.activeProfileId.value) {
                             openSearch()
@@ -1200,6 +1209,8 @@ private fun YoinShell(
                     is OpenInRequest.SearchLibrary -> currentOpenSearchFor(
                         app.container.repository.currentProviderId(),
                         request.query,
+                        null,
+                        null,
                     )
                 }
             }

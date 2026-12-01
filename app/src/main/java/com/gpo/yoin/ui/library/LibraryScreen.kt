@@ -141,9 +141,12 @@ import com.gpo.yoin.data.model.Track
 // pre-smoothed playbackSignal from AudioVisualizerManager instead.
 import com.gpo.yoin.symbols.YoinSymbols
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.data.search.buildSearchPage
+import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.shared.search.SearchSection
 import com.gpo.yoin.shared.search.SearchQuery
 import com.gpo.yoin.shared.search.NoteSearchHit
@@ -815,6 +818,20 @@ private fun LibraryContentBody(
             searchBarState.animateToExpanded()
         }
     }
+    // Auto-run Open in Yoin / link-morph searches shouldn't leave the soft keyboard over results.
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    var handledHideKeyboardId by remember { mutableStateOf(0L) }
+    LaunchedEffect(state.searchHideKeyboardRequestId, searchBarState.currentValue) {
+        if (
+            state.searchHideKeyboardRequestId > handledHideKeyboardId &&
+            searchBarState.currentValue == SearchBarValue.Expanded
+        ) {
+            handledHideKeyboardId = state.searchHideKeyboardRequestId
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+        }
+    }
     // Collapsing the bar (back gesture / close) leaves the search context —
     // the query and the type filter — except when a result opened the Wide
     // shell's detail column, which keeps both for the way back.
@@ -1222,6 +1239,8 @@ private fun LibraryContentBody(
                 memoryAttachments = state.searchMemoryAttachments,
                 profileId = state.searchProfileId,
                 providerName = state.searchProviderName,
+                pinnedBest = state.searchPinnedBest,
+                pinnedRelevantKeys = state.searchPinnedRelevantKeys,
                 onNoteClick = { note, track -> leaveSearch(); onSearchNoteClick(note, track) },
                 onMemoryAlbumClick = { albumId ->
                     ScrapbookFocusRequest.requestAlbum(albumId)
@@ -2633,6 +2652,8 @@ private fun SearchResultsContent(
     profileId: String? = null,
     // The service's name, for "N less relevant from Spotify"; null hides that line.
     providerName: String? = null,
+    pinnedBest: SearchPageBest? = null,
+    pinnedRelevantKeys: Set<String> = emptySet(),
     onNoteClick: (note: NoteSearchHit, track: Track?) -> Unit = { _, _ -> },
     onMemoryAlbumClick: (albumId: String) -> Unit = onAlbumClick,
     onLedgerAlbumClick: (MemoryLedgerAlbum) -> Unit = {},
@@ -2722,8 +2743,16 @@ private fun SearchResultsContent(
         // Only the type the chips show now reads more; one fading out keeps its foot still.
         val shownMore = if (shownFilter == filter) more else LibrarySongsMore.None
         val query = remember(resultsQuery) { SearchQuery(resultsQuery) }
-        val page = remember(query, results, memories, memoryAttachments, profileId) {
-            buildSearchPage(query, results, memories, memoryAttachments, profileId)
+        val page = remember(query, results, memories, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
+            buildSearchPage(
+                query = query,
+                results = results,
+                memories = memories,
+                attachments = memoryAttachments,
+                activeProfileId = profileId,
+                pinnedBest = pinnedBest,
+                pinnedRelevantKeys = pinnedRelevantKeys,
+            )
         }
         val actions = remember(results, onSongClick, onAlbumClick, onMemoryAlbumClick, onLedgerAlbumClick, onNoteClick) {
             SearchTileActions(

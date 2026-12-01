@@ -1,5 +1,6 @@
 package com.gpo.yoin.data.openin
 
+import com.gpo.yoin.data.lyrics.awaitResponse
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiClient
 import com.gpo.yoin.data.source.MusicSource
@@ -10,7 +11,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.shared.openin.YoinSpotifyPageParser
 import java.io.IOException
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.CancellationException
+import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -24,6 +25,7 @@ import kotlinx.serialization.json.jsonObject
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 
 /** Follows short links and reads what a link names; see [MusicLinkResolver]. */
 interface MusicLinkLookup {
@@ -72,7 +74,7 @@ class MusicLinkResolver(
             when (link.service) {
                 YoinMusicLinkService.AppleMusic -> appleMusic(link)
                 YoinMusicLinkService.Spotify -> spotifyApi(link) ?: publicHtmlPage(link, useCrawlerUa = false)
-                YoinMusicLinkService.Tidal,
+                YoinMusicLinkService.Tidal -> publicHtmlPage(link, useCrawlerUa = false)
                 YoinMusicLinkService.Qobuz,
                 YoinMusicLinkService.AmazonMusic,
                 YoinMusicLinkService.LineMusic -> publicHtmlPage(link, useCrawlerUa = true)
@@ -83,33 +85,34 @@ class MusicLinkResolver(
     }
 
     /**
-     * Each redirect followed by hand, so the first hop that names a supported link ends it. A landing page
-     * instead of a redirect (e.g. Branch serving HTML) is scanned for any supported non-short music link.
+     * Each redirect followed by hand, restricted to HTTPS and the service's known redirect hosts so a short
+     * link can never bounce to HTTP or LAN/arbitrary hosts. A landing page instead of a redirect is scanned
+     * for any supported non-short music link.
      */
-    private suspend fun followShortLink(link: YoinMusicLink): YoinMusicLink? = withContext(Dispatchers.IO) {
-        var url = link.url.toHttpUrlOrNull() ?: return@withContext null
+    private suspend fun followShortLink(link: YoinMusicLink): YoinMusicLink? {
+        var url = link.url.toHttpUrlOrNull() ?: return null
+        if (!isAllowedShortLinkUrl(link.service, url)) return null
         repeat(MAX_REDIRECTS) {
             val request = Request.Builder().url(url).browserHeaders().get().build()
-            redirectClient.newCall(request).execute().use { response ->
+            redirectClient.awaitResponse(request).use { response ->
                 if (response.isRedirect) {
-                    val next = response.header("Location")?.let(url::resolve) ?: return@withContext null
+                    val next = response.header("Location")?.let(url::resolve) ?: return null
+                    if (!next.isHttps) return null
                     YoinMusicLinkParser.parse(next.toString())
                         ?.takeUnless { it.needsRedirectResolution }
-                        ?.let { return@withContext it }
+                        ?.let { return it }
+                    if (!isAllowedShortLinkUrl(link.service, next)) return null
                     url = next
                     return@repeat
                 }
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body.source().let { source ->
-                    source.request(SHORT_LINK_BODY_BYTES)
-                    source.buffer.clone().readUtf8()
-                }
-                return@withContext URL_IN_BODY.findAll(body)
+                if (!response.isSuccessful) return null
+                val body = readBoundedUtf8(response, SHORT_LINK_BODY_BYTES)
+                return URL_IN_BODY.findAll(body)
                     .mapNotNull { YoinMusicLinkParser.parse(it.value) }
                     .firstOrNull { !it.needsRedirectResolution }
             }
         }
-        null
+        return null
     }
 
     private suspend fun appleMusic(link: YoinMusicLink): MusicLinkMetadata? {
@@ -179,16 +182,13 @@ class MusicLinkResolver(
         link: YoinMusicLink,
         useCrawlerUa: Boolean,
         overrideUrl: String? = null,
-    ): MusicLinkMetadata? = withContext(Dispatchers.IO) {
+    ): MusicLinkMetadata? {
         val target = overrideUrl ?: link.canonicalUrl
         val builder = Request.Builder().url(target)
         val request = (if (useCrawlerUa) builder.crawlerHeaders() else builder.browserHeaders()).get().build()
-        http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            val html = response.body.source().let { source ->
-                source.request(SPOTIFY_PAGE_BYTES)
-                source.buffer.clone().readUtf8()
-            }
+        return http.awaitResponse(request).use { response ->
+            if (!response.isSuccessful) return null
+            val html = readBoundedUtf8(response, SPOTIFY_PAGE_BYTES)
             MusicLinkMetadata.fromSpotifyPage(
                 link.kind,
                 YoinSpotifyPageParser.parseServicePage(link.service, link.kind, html),
@@ -196,7 +196,7 @@ class MusicLinkResolver(
         }
     }
 
-    private suspend fun fetchJsonObject(url: String, referer: String): JsonObject? = withContext(Dispatchers.IO) {
+    private suspend fun fetchJsonObject(url: String, referer: String): JsonObject? {
         val request = Request.Builder()
             .url(url)
             .browserHeaders()
@@ -204,11 +204,25 @@ class MusicLinkResolver(
             .header("Accept", "application/json")
             .get()
             .build()
-        http.newCall(request).execute().use { response ->
-            if (!response.isSuccessful) return@withContext null
-            val body = response.body.string()
+        return http.awaitResponse(request).use { response ->
+            if (!response.isSuccessful) return null
+            val body = readBoundedUtf8(response, JSON_BODY_BYTES)
             runCatching { jsonParser.parseToJsonElement(body).jsonObject }.getOrNull()
         }
+    }
+
+    private suspend fun readBoundedUtf8(response: Response, maxBytes: Long): String = withContext(Dispatchers.IO) {
+        val source = response.body.source()
+        source.request(maxBytes)
+        val count = minOf(source.buffer.size, maxBytes)
+        source.buffer.clone().readByteArray(count).decodeToString()
+    }
+
+    private fun isAllowedShortLinkUrl(service: YoinMusicLinkService, url: okhttp3.HttpUrl): Boolean {
+        if (!url.isHttps) return false
+        val host = url.host.lowercase().removePrefix("www.")
+        val allowed = SHORT_LINK_ALLOWED_HOSTS[service] ?: return false
+        return host in allowed
     }
 
     private suspend fun qqMusic(link: YoinMusicLink): MusicLinkMetadata? {
@@ -400,8 +414,22 @@ class MusicLinkResolver(
 
         // The head of a page is what holds its tags; a page is ~300 KB, the tags sit in its first part.
         private const val SPOTIFY_PAGE_BYTES = 512L * 1024L
+        private const val JSON_BODY_BYTES = 512L * 1024L
         private const val SHORT_LINK_BODY_BYTES = 64L * 1024L
         private const val MAX_REDIRECTS = 5
+
+        private val SHORT_LINK_ALLOWED_HOSTS = mapOf(
+            YoinMusicLinkService.Spotify to setOf(
+                "spotify.link", "spoti.fi", "spotify.app.link", "open.spotify.com", "play.spotify.com",
+            ),
+            YoinMusicLinkService.Tidal to setOf(
+                "link.tidal.com", "tidal.com", "listen.tidal.com", "embed.tidal.com",
+            ),
+            YoinMusicLinkService.QQMusic to setOf("c6.y.qq.com", "y.qq.com", "i.y.qq.com"),
+            YoinMusicLinkService.NetEaseMusic to setOf(
+                "163cn.tv", "music.163.com", "y.music.163.com", "st.music.163.com",
+            ),
+        )
 
         // Generic, the same for everyone: nothing that tells one user from another.
         private const val BROWSER_USER_AGENT =

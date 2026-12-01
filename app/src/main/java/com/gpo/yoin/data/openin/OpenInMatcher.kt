@@ -1,16 +1,27 @@
 package com.gpo.yoin.data.openin
 
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.search.toRef
 import com.gpo.yoin.data.transfer.TrackMatcher
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import com.gpo.yoin.shared.search.SearchPageBest
+import com.gpo.yoin.shared.search.SearchTileKind
 import java.net.URLDecoder
 
+/** Ranked [results] for a cross-service link search plus optional All-page Top Result pin. */
+data class OpenInSearchRanking(
+    val results: SearchResults,
+    val pinnedBest: SearchPageBest? = null,
+    val relevantKeys: Set<String> = emptySet(),
+)
+
 /**
- * Derives clean search keywords from resolved [MusicLinkMetadata] or link URLs for cross-service
- * Catalog / Library Search (docs/open-in-yoin.md).
+ * Derives clean search keywords and ranks Catalog / Library Search results from resolved
+ * [MusicLinkMetadata] or link URLs (docs/open-in-yoin.md).
  */
 object OpenInMatcher {
     /** The link's track as [TrackMatcher] reads it. */
@@ -50,28 +61,171 @@ object OpenInMatcher {
         }
     }
 
+    /**
+     * Ranks the matching section of [results] against [metadata] (ISRC / title / artist / duration / version
+     * via [TrackMatcher]) so exact matches sit at the top of catalog results and pin as Top Result instead of
+     * being folded under covers whose titles repeat the query string.
+     */
+    fun rankResults(metadata: MusicLinkMetadata?, results: SearchResults): OpenInSearchRanking {
+        metadata ?: return OpenInSearchRanking(results)
+        return when (metadata.kind) {
+            YoinMusicLinkKind.Track -> rankTracks(metadata, results)
+            YoinMusicLinkKind.Album -> rankAlbums(metadata, results)
+            YoinMusicLinkKind.Artist -> rankArtists(metadata, results)
+            YoinMusicLinkKind.Playlist -> rankPlaylists(metadata, results)
+            YoinMusicLinkKind.ShortLink -> OpenInSearchRanking(results)
+        }
+    }
+
+    private fun rankTracks(metadata: MusicLinkMetadata, results: SearchResults): OpenInSearchRanking {
+        if (results.tracks.isEmpty() || metadata.title.isNullOrBlank()) return OpenInSearchRanking(results)
+        val source = sourceTrack(metadata)
+        val sourceVersions = TrackMatcher.versionTags(metadata.title)
+        val isrc = metadata.isrc?.trim()?.takeIf(String::isNotEmpty)
+        data class Scored(val track: Track, val index: Int, val isrcMatch: Boolean, val sameVersion: Boolean, val score: Double)
+        val scored = results.tracks.mapIndexed { index, track ->
+            val trackIsrc = track.extras[Track.EXTRA_ISRC]
+            val isrcMatch = isrc != null && trackIsrc != null && isrc.equals(trackIsrc, ignoreCase = true)
+            val s = TrackMatcher.score(source, track)
+            val sameVersion = sourceVersions == TrackMatcher.versionTags(track.title)
+            Scored(track, index, isrcMatch, sameVersion, s)
+        }
+        val ordered = scored.sortedWith(
+            compareByDescending<Scored> { it.isrcMatch }
+                .thenByDescending { it.score > 0.0 }
+                .thenByDescending { if (it.score > 0.0) it.sameVersion else false }
+                .thenByDescending { it.score }
+                .thenBy { it.index },
+        )
+        val relevant = ordered.filter { it.isrcMatch || it.score > 0.0 }
+            .mapTo(HashSet()) { "song:${it.track.id.toRef().key}" }
+        val top = ordered.firstOrNull()
+        val pinBest = top != null && (top.isrcMatch || top.score >= TrackMatcher.AMBIGUOUS_SCORE)
+        return OpenInSearchRanking(
+            results = results.copy(tracks = ordered.map { it.track }),
+            pinnedBest = if (pinBest) SearchPageBest(SearchTileKind.Song, 0) else null,
+            relevantKeys = relevant,
+        )
+    }
+
+    private fun rankAlbums(metadata: MusicLinkMetadata, results: SearchResults): OpenInSearchRanking {
+        val title = metadata.title?.takeIf(String::isNotBlank) ?: return OpenInSearchRanking(results)
+        if (results.albums.isEmpty()) return OpenInSearchRanking(results)
+        val sourceVersions = TrackMatcher.versionTags(title)
+        data class Scored(
+            val item: com.gpo.yoin.data.model.Album,
+            val index: Int,
+            val matched: Boolean,
+            val sameVersion: Boolean,
+            val titleScore: Double,
+            val score: Double,
+        )
+        val scored = results.albums.mapIndexed { index, album ->
+            val tScore = TrackMatcher.titleSimilarity(title, album.name)
+            val aScore = if (metadata.artist.isNullOrBlank()) 0.5 else TrackMatcher.artistSimilarity(metadata.artist, album.artist)
+            val matched = tScore >= ALBUM_TITLE_FLOOR && aScore >= ARTIST_FLOOR
+            val sameVersion = sourceVersions == TrackMatcher.versionTags(album.name)
+            val combined = if (matched) tScore * 0.65 + aScore * 0.35 else 0.0
+            Scored(album, index, matched, sameVersion, tScore, combined)
+        }
+        val ordered = scored.sortedWith(
+            compareByDescending<Scored> { it.matched }
+                .thenByDescending { if (it.matched) it.sameVersion else false }
+                .thenByDescending { it.score }
+                .thenBy { it.index },
+        )
+        val relevant = ordered.filter { it.matched }.mapTo(HashSet()) { "album:${it.item.id.toRef().key}" }
+        val top = ordered.firstOrNull()
+        val pinBest = top != null && top.matched && top.titleScore >= PIN_TITLE_FLOOR
+        return OpenInSearchRanking(
+            results = results.copy(albums = ordered.map { it.item }),
+            pinnedBest = if (pinBest) SearchPageBest(SearchTileKind.Album, 0) else null,
+            relevantKeys = relevant,
+        )
+    }
+
+    private fun rankArtists(metadata: MusicLinkMetadata, results: SearchResults): OpenInSearchRanking {
+        val name = metadata.title?.takeIf(String::isNotBlank) ?: return OpenInSearchRanking(results)
+        if (results.artists.isEmpty()) return OpenInSearchRanking(results)
+        data class Scored(val item: com.gpo.yoin.data.model.Artist, val index: Int, val score: Double)
+        val scored = results.artists.mapIndexed { index, artist ->
+            val s = TrackMatcher.artistSimilarity(name, artist.name)
+            Scored(artist, index, if (s >= ARTIST_MATCH_FLOOR) s else 0.0)
+        }
+        val ordered = scored.sortedWith(compareByDescending<Scored> { it.score }.thenBy { it.index })
+        val relevant = ordered.filter { it.score > 0.0 }.mapTo(HashSet()) { "artist:${it.item.id.toRef().key}" }
+        val top = ordered.firstOrNull()
+        val pinBest = top != null && top.score >= PIN_NAME_FLOOR
+        return OpenInSearchRanking(
+            results = results.copy(artists = ordered.map { it.item }),
+            pinnedBest = if (pinBest) SearchPageBest(SearchTileKind.Artist, 0) else null,
+            relevantKeys = relevant,
+        )
+    }
+
+    private fun rankPlaylists(metadata: MusicLinkMetadata, results: SearchResults): OpenInSearchRanking {
+        val name = metadata.title?.takeIf(String::isNotBlank) ?: return OpenInSearchRanking(results)
+        if (results.playlists.isEmpty()) return OpenInSearchRanking(results)
+        data class Scored(val item: com.gpo.yoin.data.model.Playlist, val index: Int, val matched: Boolean, val score: Double)
+        val scored = results.playlists.mapIndexed { index, playlist ->
+            val tScore = TrackMatcher.titleSimilarity(name, playlist.name)
+            val oScore = if (metadata.artist.isNullOrBlank()) 0.5 else TrackMatcher.artistSimilarity(metadata.artist, playlist.owner)
+            val matched = tScore >= ARTIST_MATCH_FLOOR
+            val combined = if (matched) tScore * 0.75 + oScore * 0.25 else 0.0
+            Scored(playlist, index, matched, combined)
+        }
+        val ordered = scored.sortedWith(compareByDescending<Scored> { it.matched }.thenByDescending { it.score }.thenBy { it.index })
+        val relevant = ordered.filter { it.matched }.mapTo(HashSet()) { "playlist:${it.item.id.toRef().key}" }
+        val top = ordered.firstOrNull()
+        val pinBest = top != null && top.matched && top.score >= PIN_NAME_FLOOR
+        return OpenInSearchRanking(
+            results = results.copy(playlists = ordered.map { it.item }),
+            pinnedBest = if (pinBest) SearchPageBest(SearchTileKind.Playlist, 0) else null,
+            relevantKeys = relevant,
+        )
+    }
+
     /** Offline keyword fallback from a URL slug when metadata lookup yields nothing. */
     fun offlineKeywordFromLink(link: YoinMusicLink): String? {
-        val path = link.url.substringBefore('?').substringBefore('#')
-        val segments = path.split('/').filter(String::isNotEmpty)
+        val segments = pathSegments(link.url)
         val rawSlug = when (link.service) {
             YoinMusicLinkService.AppleMusic -> {
                 val kindIndex = segments.indexOfFirst { it.lowercase() in APPLE_KIND_SEGMENTS }
                 val rest = if (kindIndex >= 0) segments.drop(kindIndex + 1) else emptyList()
-                rest.getOrNull(rest.size - 2)
+                if (rest.size >= 2) rest[rest.size - 2].takeIf { it != "_" } else null
             }
-            YoinMusicLinkService.Tidal,
-            YoinMusicLinkService.Qobuz,
+            YoinMusicLinkService.Tidal -> {
+                val cleaned = segments.toMutableList()
+                if (cleaned.firstOrNull().equals("browse", ignoreCase = true)) cleaned.removeAt(0)
+                if (cleaned.lastOrNull().equals("u", ignoreCase = true) && cleaned.size >= 3) {
+                    cleaned.removeAt(cleaned.lastIndex)
+                }
+                if (cleaned.size == 3 && cleaned[0].lowercase() in TIDAL_KIND_SEGMENTS && cleaned[2] == link.id) {
+                    cleaned[1]
+                } else {
+                    null
+                }
+            }
+            YoinMusicLinkService.Qobuz -> {
+                val cleaned = segments.toMutableList()
+                if (cleaned.firstOrNull()?.let(LOCALE_SEGMENT::matches) == true) cleaned.removeAt(0)
+                if (cleaned.size == 3 &&
+                    cleaned[0].lowercase() in QOBUZ_KIND_SEGMENTS &&
+                    cleaned[2].equals(link.id, ignoreCase = true)
+                ) {
+                    cleaned[1]
+                } else {
+                    null
+                }
+            }
             YoinMusicLinkService.AmazonMusic -> {
-                val idIdx = segments.indexOfLast { it == link.id || it.equals(link.id, ignoreCase = true) }
-                when {
-                    // Amazon artist: /artists/<ASIN>/<slug>
-                    link.service == YoinMusicLinkService.AmazonMusic && idIdx in 0 until segments.lastIndex ->
-                        segments[idIdx + 1]
-                    // TIDAL/Qobuz: /album/<slug>/<id>
-                    idIdx >= 2 && segments[idIdx - 2].lowercase() !in STRUCTURAL_SEGMENTS ->
-                        segments[idIdx - 1]
-                    else -> null
+                if (segments.size >= 3 &&
+                    segments[0].lowercase() in AMAZON_KIND_SEGMENTS &&
+                    segments[1].equals(link.id, ignoreCase = true)
+                ) {
+                    segments[2]
+                } else {
+                    null
                 }
             }
             else -> null
@@ -84,8 +238,23 @@ object OpenInMatcher {
         return decoded.replace('-', ' ').trim().takeIf(String::isNotBlank)
     }
 
-    private val STRUCTURAL_SEGMENTS = setOf("browse", "www.qobuz.com", "open.qobuz.com", "tidal.com")
+    private fun pathSegments(url: String): List<String> {
+        val withoutQuery = url.substringBefore('?').substringBefore('#')
+        val afterScheme = withoutQuery.substringAfter("://", withoutQuery)
+        val slashIndex = afterScheme.indexOf('/')
+        if (slashIndex < 0) return emptyList()
+        return afterScheme.substring(slashIndex + 1).split('/').filter(String::isNotEmpty)
+    }
 
     private const val SOURCE_PROVIDER = "openin"
+    private const val ALBUM_TITLE_FLOOR = 0.6
+    private const val ARTIST_FLOOR = 0.5
+    private const val ARTIST_MATCH_FLOOR = 0.7
+    private const val PIN_TITLE_FLOOR = 0.75
+    private const val PIN_NAME_FLOOR = 0.8
+    private val LOCALE_SEGMENT = Regex("[a-z]{2}-[a-z]{2}", RegexOption.IGNORE_CASE)
     private val APPLE_KIND_SEGMENTS = setOf("song", "album", "playlist", "artist")
+    private val TIDAL_KIND_SEGMENTS = setOf("track", "song", "album", "playlist", "artist")
+    private val QOBUZ_KIND_SEGMENTS = setOf("track", "album", "playlist", "interpreter", "artist")
+    private val AMAZON_KIND_SEGMENTS = setOf("tracks", "albums", "artists", "playlists", "user-playlists")
 }

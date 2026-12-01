@@ -178,6 +178,8 @@ final class AppModel {
     @ObservationIgnored let clipboardWatcher = ClipboardLinkWatcher()
     /// Text Search opens with, taken once (Open in Yoin's shared text that holds no link).
     @ObservationIgnored var searchStartQuery: String?
+    /// Link metadata Search opens with, taken once alongside [searchStartQuery] to rank & pin the match.
+    @ObservationIgnored var searchStartMetadata: MusicLinkMetadata?
     /// Queue sheet on Now Playing.
     var queueSheetOpen = false
     /// Bumps when songs went into Spotify's own queue: the queue sheet reads it again.

@@ -152,21 +152,35 @@ class MusicLinkResolverTest {
     }
 
     @Test
-    fun should_readPublicCrawlerMeta_forAmazonLineTidalAndQobuz() = runBlocking {
+    fun should_useBrowserUaForTidal_and_crawlerUaForAmazonQobuzAndLine() = runBlocking {
         server.enqueue(
             MockResponse().setBody(
                 """<html><head><meta property="og:title" content="アイドル – YOASOBI"/>""" +
                     """<meta property="music:duration" content="213"/></head></html>""",
             ),
         )
-        val link = YoinMusicLinkParser.parse("https://music.amazon.co.jp/tracks/B0C1477R5V")!!
+        server.enqueue(
+            MockResponse().setBody(
+                """<html><head><title>Blinding Lights by The Weeknd on TIDAL</title>""" +
+                    """<meta property="og:title" content="The Weeknd - Blinding Lights"/></head></html>""",
+            ),
+        )
+        val amazonLink = YoinMusicLinkParser.parse("https://music.amazon.co.jp/tracks/B0C1477R5V")!!
+        val tidalLink = YoinMusicLinkParser.parse("https://tidal.com/browse/track/251380837")!!
 
-        val metadata = resolver.metadata(link)
+        val amazonMeta = resolver.metadata(amazonLink)
+        val tidalMeta = resolver.metadata(tidalLink)
 
-        assertEquals(MusicLinkMetadata(YoinMusicLinkKind.Track, "アイドル", "YOASOBI", durationSec = 213), metadata)
-        val request = server.takeRequest()
-        assertEquals("Twitterbot/1.0", request.getHeader("User-Agent"))
-        assertEquals("/tracks/B0C1477R5V", request.path)
+        assertEquals(MusicLinkMetadata(YoinMusicLinkKind.Track, "アイドル", "YOASOBI", durationSec = 213), amazonMeta)
+        assertEquals(MusicLinkMetadata(YoinMusicLinkKind.Track, "Blinding Lights", "The Weeknd"), tidalMeta)
+
+        val amazonReq = server.takeRequest()
+        assertEquals("Twitterbot/1.0", amazonReq.getHeader("User-Agent"))
+        assertEquals("/tracks/B0C1477R5V", amazonReq.path)
+
+        val tidalReq = server.takeRequest()
+        assertEquals("/browse/track/251380837", tidalReq.path)
+        assertEquals("en", tidalReq.getHeader("Accept-Language"))
     }
 
     @Test
@@ -218,6 +232,17 @@ class MusicLinkResolverTest {
 
         assertEquals(YoinMusicLinkKind.Track, resolved?.kind)
         assertEquals("0039MnYb0qxYhV", resolved?.id)
+    }
+
+    @Test
+    fun should_rejectShortLinkRedirect_when_schemeIsHttpOrHostIsOutsideAllowlist() = runBlocking {
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "http://127.0.0.1/internal"))
+        server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "https://evil.example/bounce"))
+
+        val short = YoinMusicLinkParser.parse("https://spotify.link/ZbMi8QkTZDb")!!
+        assertNull(resolver.resolve(short))
+        assertNull(resolver.resolve(short))
+        assertEquals(2, server.requestCount)
     }
 
     private companion object {

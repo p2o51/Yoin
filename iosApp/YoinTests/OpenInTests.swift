@@ -187,7 +187,8 @@ final class OpenInTests: XCTestCase {
         await settle()
         c.accept()
         await settle()
-        XCTAssertEqual(box.requests, [.searchTarget(profileId: "sub", service: .subsonic, query: "Mr. Brightside The Killers")])
+        XCTAssertEqual(box.requests, [.searchTarget(profileId: "sub", service: .subsonic,
+                                                    query: "Mr. Brightside The Killers", metadata: lookup.metadata)])
     }
 
     func testCrossServiceLinkDefaultsToFoundAndEmitsSearchTargetWithSlugFallback() async throws {
@@ -357,9 +358,53 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(OpenInMatcher.searchKeyword(playlist), "Late Night Drives")
 
         let qobuz = try XCTUnwrap(OpenInLink.parse("https://open.qobuz.com/album/after-hours/0060250883329"))
+        let qobuzNoSlug = try XCTUnwrap(OpenInLink.parse("https://play.qobuz.com/album/0060250883329"))
+        let tidalSlug = try XCTUnwrap(OpenInLink.parse("https://tidal.com/album/the-ascension/147569387/u"))
+        let tidalNoSlug = try XCTUnwrap(OpenInLink.parse("https://listen.tidal.com/track/1"))
         let amazonArtist = try XCTUnwrap(OpenInLink.parse("https://music.amazon.com/artists/B00197K30Y/yoasobi"))
+        let amazonNoSlug = try XCTUnwrap(OpenInLink.parse("https://music.amazon.co.jp/albums/B076YSK8CS"))
+        let applePlaceholder = try XCTUnwrap(OpenInLink.parse("https://geo.music.apple.com/us/album/_/1499378108"))
         XCTAssertEqual(OpenInMatcher.offlineKeyword(for: qobuz), "after hours")
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: qobuzNoSlug))
+        XCTAssertEqual(OpenInMatcher.offlineKeyword(for: tidalSlug), "the ascension")
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: tidalNoSlug))
         XCTAssertEqual(OpenInMatcher.offlineKeyword(for: amazonArtist), "yoasobi")
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: amazonNoSlug))
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: applePlaceholder))
+    }
+
+    func testRankResultsPromotesOriginalOverCoverAndPinsBestMatch() {
+        let coverAlbum = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-c"),
+                               title: "Covers", artist: "Pancadão GD Som", year: 2021,
+                               palette: .init(a: .black, b: .gray, c: .white), tracks: [], rating: nil)
+        let coverTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "trk-c"),
+                               number: 1, title: "Blinding Lights The Weeknd", durationSec: 198,
+                               rating: nil, artist: "Pancadão GD Som")
+        let realAlbum = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-r"),
+                              title: "After Hours", artist: "The Weeknd", year: 2020,
+                              palette: .init(a: .red, b: .black, c: .orange), tracks: [], rating: nil)
+        let realTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "trk-r"),
+                              number: 9, title: "Blinding Lights", durationSec: 200,
+                              rating: nil, artist: "The Weeknd")
+        let meta = MusicLinkMetadata(kind: .track, title: "Blinding Lights", artist: "The Weeknd", durationSec: 200)
+        let ranked = OpenInMatcher.rankResults(
+            metadata: meta,
+            results: SearchResultSet(tracks: [(coverAlbum, coverTrack), (realAlbum, realTrack)])
+        )
+        XCTAssertEqual(ranked.results.tracks.map { $0.1.id.rawId }, ["trk-r", "trk-c"])
+        XCTAssertEqual(ranked.pinnedBest, YoinSearchBestMatch(kind: .song, index: 0))
+        XCTAssertEqual(ranked.relevantKeys, ["song:\(AppleMusicMapping.provider):trk-r"])
+
+        let page = YoinMemorySearch.companion.pageWithPin(
+            query: "Blinding Lights The Weeknd",
+            songs: ranked.results.names.songs, albums: [], artists: [], playlists: [],
+            result: SearchMemories.emptyResult, attachments: [], activeProfileId: nil,
+            columns: 3, maxRows: YoinMemorySearch.companion.allMaxRows,
+            maxWide: YoinMemorySearch.companion.allMaxWide,
+            pinnedBest: ranked.pinnedBest, pinnedRelevantKeys: ranked.relevantKeys
+        )
+        XCTAssertEqual(page.best, YoinSearchBestMatch(kind: .song, index: 0))
+        XCTAssertEqual(page.sections.first?.folded, 0)
     }
 
     // MARK: Metadata without login
@@ -473,6 +518,25 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(requests.first?.headers["User-Agent"], MusicLinkResolver.crawlerUserAgent)
         XCTAssertEqual(requests[1].headers["Referer"], "https://y.qq.com/")
         XCTAssertEqual(requests[2].headers["Referer"], "https://music.163.com/")
+
+        let tidal = try XCTUnwrap(OpenInLink.parse("https://listen.tidal.com/album/77646169/track/77646170"))
+        XCTAssertEqual(tidal.kind, .track)
+        XCTAssertEqual(tidal.id, "77646170")
+    }
+
+    func testShortLinkRejectsHttpAndUntrustedHosts() async throws {
+        let httpResolver = MusicLinkResolver(fetch: { _, _ in
+            .init(status: 302, location: "http://127.0.0.1/internal", body: Data())
+        }, catalog: { _, _, _ in [] })
+        let short = try XCTUnwrap(OpenInLink.findFirst("https://spotify.link/AbCdEf1234"))
+        let httpResult = await httpResolver.resolve(short)
+        XCTAssertNil(httpResult)
+
+        let evilResolver = MusicLinkResolver(fetch: { _, _ in
+            .init(status: 302, location: "https://evil.example/bounce", body: Data())
+        }, catalog: { _, _, _ in [] })
+        let evilResult = await evilResolver.resolve(short)
+        XCTAssertNil(evilResult)
     }
 
     private actor CapturedRequests {

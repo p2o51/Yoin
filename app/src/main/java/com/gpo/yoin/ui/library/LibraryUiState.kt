@@ -8,6 +8,7 @@ import com.gpo.yoin.data.model.SearchResultType
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.shared.search.MemoryAttachment
 import com.gpo.yoin.shared.search.MemorySearchMatches
+import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.ui.common.UiText
@@ -46,6 +47,9 @@ sealed interface LibraryUiState {
         val canSearchSpotifyCatalog: Boolean = false,
         val canSearchAppleMusicCatalog: Boolean = false,
         val searchFocusRequestId: Long = 0L,
+        val searchHideKeyboardRequestId: Long = 0L,
+        val searchPinnedBest: SearchPageBest? = null,
+        val searchPinnedRelevantKeys: Set<String> = emptySet(),
         /**
          * The result type the search surface lists. Back to All whenever the
          * search is cleared or reopened, and normalised against

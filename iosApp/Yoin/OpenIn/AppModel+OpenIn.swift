@@ -15,11 +15,12 @@ extension AppModel {
         switch request {
         case let .openHit(link, profileId, metadata):
             Task { await openHit(link, profileId: profileId, metadata: metadata) }
-        case let .searchTarget(profileId, service, query):
-            Task { await openSearchTarget(profileId: profileId, service: service, query: query) }
+        case let .searchTarget(profileId, service, query, metadata):
+            Task { await openSearchTarget(profileId: profileId, service: service, query: query, metadata: metadata) }
         case .searchLibrary(let query):
             if npExpanded { setNowPlaying(expanded: false) }
             searchStartQuery = query
+            searchStartMetadata = nil
             if searchActive {
                 // Search is up: it takes the text now.
                 NotificationCenter.default.post(name: .yoinSearchStartQuery, object: nil)
@@ -35,7 +36,7 @@ extension AppModel {
         if searchActive { withAnimation(Yoin.spatial) { searchActive = false } }
     }
 
-    private func openSearchTarget(profileId: String, service: Profile.Service, query: String) async {
+    private func openSearchTarget(profileId: String, service: Profile.Service, query: String, metadata: MusicLinkMetadata?) async {
         let before = store.generation
         let switching = !profileId.isEmpty && profileId != profiles.activeId
         if switching {
@@ -53,6 +54,7 @@ extension AppModel {
         if npExpanded { setNowPlaying(expanded: false) }
         let catalog = service != .subsonic
         searchStartQuery = query
+        searchStartMetadata = metadata
         if searchActive {
             searchStartsOnCatalog = catalog
             NotificationCenter.default.post(name: .yoinSearchStartQuery, object: nil)

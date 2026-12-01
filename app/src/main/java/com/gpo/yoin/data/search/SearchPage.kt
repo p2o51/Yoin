@@ -17,6 +17,7 @@ import com.gpo.yoin.shared.search.SEARCH_ALL_MAX_ROWS
 import com.gpo.yoin.shared.search.SEARCH_ALL_MAX_WIDE
 import com.gpo.yoin.shared.search.SearchAlbumRow
 import com.gpo.yoin.shared.search.SearchArtistRow
+import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.shared.search.SearchPageTile
 import com.gpo.yoin.shared.search.SearchPlaylistRow
 import com.gpo.yoin.shared.search.SearchQuery
@@ -144,6 +145,8 @@ fun buildSearchPage(
     columns: Int = 3,
     maxRows: Int = SEARCH_ALL_MAX_ROWS,
     maxWide: Int = SEARCH_ALL_MAX_WIDE,
+    pinnedBest: SearchPageBest? = null,
+    pinnedRelevantKeys: Set<String> = emptySet(),
 ): SearchPage {
     if (query.isBlank) return SearchPage.Empty
     val tracks = results?.tracks.orEmpty()
@@ -165,6 +168,8 @@ fun buildSearchPage(
         columns = columns,
         maxRows = maxRows,
         maxWide = maxWide,
+        pinnedBest = pinnedBest,
+        pinnedRelevantKeys = pinnedRelevantKeys,
     )
     fun tile(tile: SearchPageTile): SearchTile = when (tile.kind) {
         SearchTileKind.Song -> SearchTile.Song(tracks[tile.index], tile.note, tile.score, tile.relevant)

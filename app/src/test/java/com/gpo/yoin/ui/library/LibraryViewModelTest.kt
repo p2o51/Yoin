@@ -2867,4 +2867,121 @@ class LibraryViewModelTest {
         assertEquals("Blinding Lights The Weeknd", (spotifyVm.uiState.value as LibraryUiState.Content).searchQuery)
         coVerify(exactly = 1) { spotifyRepo.search("Blinding Lights The Weeknd") }
     }
+
+    @Test
+    fun should_preserveSearchShortcutAcrossPostSwitchRefresh_and_rankAndHideKeyboard() = runTest {
+        var currentProvider = MediaId.PROVIDER_SUBSONIC
+        var currentCaps = setOf(Capability.SEARCH)
+        var currentProfile = "profile-sub"
+        val providerFlow = MutableStateFlow(currentProvider)
+        val capsFlow = MutableStateFlow(currentCaps)
+        val profileFlow = MutableStateFlow<String?>(currentProfile)
+        val repository = mockk<YoinRepository>(relaxed = true).also { repo ->
+            every { repo.currentProviderId() } answers { currentProvider }
+            every { repo.currentCapabilities() } answers { currentCaps }
+            every { repo.activeProviderId } returns providerFlow
+            every { repo.capabilities } returns capsFlow
+            every { repo.favoriteOverrides } returns MutableStateFlow(emptyMap())
+            every { repo.trackLibraryStates } returns flowOf(emptyMap())
+            every { repo.currentProfileId() } answers { currentProfile }
+            every { repo.currentProfileIdFlow } returns profileFlow
+            every { repo.libraryRevision } returns flowOf(0L)
+            every { repo.libraryAlbumsRevision } returns flowOf(0L)
+            coEvery { repo.getArtists() } returns emptyList()
+            coEvery { repo.refreshSpotifyLibrary(any()) } returns Result.success(Unit)
+        }
+        val cover = Track(
+            id = MediaId.spotify("cover-1"),
+            title = "Blinding Lights The Weeknd",
+            artist = "Pancadão GD Som",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 198,
+            trackNumber = 1,
+            year = 2021,
+            genre = null,
+            userRating = null,
+        )
+        val original = Track(
+            id = MediaId.spotify("real-1"),
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            artistId = null,
+            album = "After Hours",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 9,
+            year = 2020,
+            genre = null,
+            userRating = null,
+        )
+        coEvery { repository.search("Blinding Lights The Weeknd") } returns SearchResults(tracks = listOf(cover, original))
+
+        val viewModel = LibraryViewModel(repository)
+        advanceUntilIdle()
+
+        // Simulate switchFromHome updating active profile right before onLanded fires openSearchShortcut,
+        // followed on the next frame by musicConfigurationRevision calling refresh().
+        currentProfile = "profile-sp"
+        currentProvider = MediaId.PROVIDER_SPOTIFY
+        currentCaps = ServiceFeatureCatalog.spotify.capabilities
+        val meta = com.gpo.yoin.data.openin.MusicLinkMetadata(
+            kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            durationSec = 200,
+        )
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.SpotifyGlobal,
+            query = "Blinding Lights The Weeknd",
+            targetProfileId = "profile-sp",
+            matchMetadata = meta,
+        )
+        profileFlow.value = currentProfile
+        providerFlow.value = currentProvider
+        capsFlow.value = currentCaps
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals(LibrarySearchScope.SpotifyGlobal, state.searchScope)
+        assertEquals("Blinding Lights The Weeknd", state.searchQuery)
+        assertTrue(state.searchHideKeyboardRequestId > 0L)
+        assertEquals(listOf("real-1", "cover-1"), state.searchResults?.tracks?.map { it.id.rawId })
+        assertEquals(
+            com.gpo.yoin.shared.search.SearchPageBest(com.gpo.yoin.shared.search.SearchTileKind.Song, 0),
+            state.searchPinnedBest,
+        )
+        coVerify(exactly = 1) { repository.search("Blinding Lights The Weeknd") }
+    }
+
+    @Test
+    fun should_switchToCatalogScope_when_crossServiceLinkMorphsInLibraryScope() = runTest {
+        val spotifyRepo = spotifyRepository()
+        coEvery { spotifyRepo.search("Blinding Lights The Weeknd") } returns
+            SearchResults(tracks = listOf(spotifyTrack("0VjIjW4GlUZAMYd2vXMi3b")))
+        val lookup = object : com.gpo.yoin.data.openin.MusicLinkLookup {
+            override suspend fun resolve(link: com.gpo.yoin.shared.openin.YoinMusicLink) = link
+            override suspend fun metadata(link: com.gpo.yoin.shared.openin.YoinMusicLink) =
+                com.gpo.yoin.data.openin.MusicLinkMetadata(
+                    kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+                    title = "Blinding Lights",
+                    artist = "The Weeknd",
+                )
+        }
+        val viewModel = LibraryViewModel(spotifyRepo, musicLinkLookup = lookup)
+        advanceUntilIdle()
+
+        viewModel.search("https://music.apple.com/us/song/blinding-lights/1488408568")
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals(LibrarySearchScope.SpotifyGlobal, state.searchScope)
+        assertEquals("Blinding Lights The Weeknd", state.searchQuery)
+        assertTrue(state.searchHideKeyboardRequestId > 0L)
+        coVerify(exactly = 1) { spotifyRepo.search("Blinding Lights The Weeknd") }
+    }
 }

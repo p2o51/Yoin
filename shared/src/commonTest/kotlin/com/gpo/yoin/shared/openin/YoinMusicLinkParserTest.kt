@@ -264,6 +264,16 @@ class YoinMusicLinkParserTest {
         val short = YoinMusicLinkParser.parse("https://link.tidal.com/abc123")
         assertEquals(YoinMusicLinkService.Tidal, short?.service)
         assertEquals(YoinMusicLinkKind.ShortLink, short?.kind)
+
+        val albumContextTrack = YoinMusicLinkParser.parse("https://listen.tidal.com/album/77646169/track/77646170")
+        assertEquals(YoinMusicLinkService.Tidal, albumContextTrack?.service)
+        assertEquals(YoinMusicLinkKind.Track, albumContextTrack?.kind)
+        assertEquals("77646170", albumContextTrack?.id)
+        assertEquals("https://tidal.com/browse/track/77646170", albumContextTrack?.canonicalUrl)
+
+        val browseAlbumTrack = YoinMusicLinkParser.parse("https://tidal.com/browse/album/77646169/track/77646170/u")
+        assertEquals(YoinMusicLinkKind.Track, browseAlbumTrack?.kind)
+        assertEquals("77646170", browseAlbumTrack?.id)
     }
 
     @Test
@@ -305,6 +315,15 @@ class YoinMusicLinkParserTest {
         assertEquals(YoinMusicLinkService.QQMusic, short?.service)
         assertEquals(YoinMusicLinkKind.ShortLink, short?.kind)
         assertEquals("https://c6.y.qq.com/base/fcgi-bin/u?__=HxQt6by2D0bZ", short?.url)
+
+        val legacySong = YoinMusicLinkParser.parse("https://y.qq.com/n/yqq/song/0039MnYb0qxYhV.html")
+        assertEquals(YoinMusicLinkService.QQMusic, legacySong?.service)
+        assertEquals(YoinMusicLinkKind.Track, legacySong?.kind)
+        assertEquals("0039MnYb0qxYhV", legacySong?.id)
+
+        val legacyTaoge = YoinMusicLinkParser.parse("https://y.qq.com/n/m/detail/taoge/index.html?id=7326220501")
+        assertEquals(YoinMusicLinkKind.Playlist, legacyTaoge?.kind)
+        assertEquals("7326220501", legacyTaoge?.id)
     }
 
     @Test
@@ -345,11 +364,17 @@ class YoinMusicLinkParserTest {
         assertEquals("https://music.amazon.co.jp/albums/B076YSK8CS", amazonJpAlbum?.canonicalUrl)
 
         assertNull(YoinMusicLinkParser.parse("https://www.amazon.com/dp/B076YSK8CS"))
+        assertNull(YoinMusicLinkParser.parse("https://music.amazon.com.co/albums/B076YSK8CS"))
 
         val lineTrack = YoinMusicLinkParser.findFirst("Listen https://music.line.me/webapp/track/mt000000002737776c")
         assertEquals(YoinMusicLinkService.LineMusic, lineTrack?.service)
         assertEquals(YoinMusicLinkKind.Track, lineTrack?.kind)
         assertEquals("mt000000002737776c", lineTrack?.id)
+
+        val lineLaunch = YoinMusicLinkParser.parse("https://music.line.me/launch?target=track&item=mt000000002737776c")
+        assertEquals(YoinMusicLinkService.LineMusic, lineLaunch?.service)
+        assertEquals(YoinMusicLinkKind.Track, lineLaunch?.kind)
+        assertEquals("mt000000002737776c", lineLaunch?.id)
 
         val lineAlbum = YoinMusicLinkParser.parse("https://music.line.me/album/mb0000000001740a8f")
         assertEquals(YoinMusicLinkKind.Album, lineAlbum?.kind)

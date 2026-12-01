@@ -227,15 +227,24 @@ object YoinMusicLinkParser {
     }
 
     /**
-     * TIDAL: `/[browse/]{track|album|artist|playlist}/[<slug>/]<id>` and `/u` or `link.tidal.com/<code>`.
+     * TIDAL: `/[browse/]{track|album|artist|playlist}/[<slug>/]<id>[/u]`,
+     * `/[browse/]album/[<slug>/]<albumId>/track/<trackId>[/u]`, or `link.tidal.com/<code>`.
      * Trailing `/u` on `tidal.com/track/123/u` is a share marker: ignore `/u` after the id.
      */
     private fun parseTidal(url: ParsedUrl, original: String): YoinMusicLink? {
         val segments = url.segments.toMutableList()
         if (segments.firstOrNull().equals("browse", ignoreCase = true)) segments.removeAt(0)
         if (segments.lastOrNull().equals("u", ignoreCase = true) && segments.size >= 3) segments.removeAt(segments.lastIndex)
+        if (segments.firstOrNull().equals("album", ignoreCase = true)) {
+            val trackIdx = segments.indexOfFirst { it.equals("track", ignoreCase = true) }
+            if (trackIdx >= 2 && segments.size == trackIdx + 2) {
+                val trackId = segments[trackIdx + 1].takeIf(DIGITS_ID::matches) ?: return null
+                return YoinMusicLink(YoinMusicLinkService.Tidal, YoinMusicLinkKind.Track, trackId, storefront = null, url = original)
+            }
+        }
         val kind = mediaKind(segments.getOrNull(0)) ?: return null
         val rest = segments.drop(1)
+        if (rest.size !in 1..2) return null
         val rawId = rest.lastOrNull() ?: return null
         val valid = when (kind) {
             YoinMusicLinkKind.Playlist -> UUID_OR_ID.matches(rawId)
@@ -263,8 +272,10 @@ object YoinMusicLinkParser {
 
     /**
      * QQ Music:
-     * - Web: `y.qq.com/n/ryqq/{songDetail|albumDetail|singer|playlist}/<id>` (also `ryqq_v2`)
-     * - Mobile share: `i.y.qq.com/n2/m/share/details/{song|album|singer|taoge}.html?...`, `/v8/playsong.html?songmid=...`, `/w/{album|singer|taoge}.html?...`
+     * - Web: `y.qq.com/n/ryqq/{songDetail|albumDetail|singer|playlist}/<id>` (also `ryqq_v2`),
+     *   legacy `y.qq.com/n/yqq/{song|album|singer|playsquare|playlist}/<id>.html`
+     * - Mobile share: `i.y.qq.com/n2/m/share/details/{song|album|singer|taoge}.html?...`,
+     *   `y.qq.com/n/m/detail/{taoge|album|singer}/index.html?...`, `/v8/playsong.html?songmid=...`, `/w/{album|singer|taoge}.html?...`
      */
     private fun parseQQMusic(url: ParsedUrl, original: String): YoinMusicLink? {
         val normalizedSegments = url.segments
@@ -283,7 +294,22 @@ object YoinMusicLinkParser {
             if (!ALNUM_ID.matches(id)) return null
             return YoinMusicLink(YoinMusicLinkService.QQMusic, kind, id, storefront = null, url = original)
         }
-        val last = normalizedSegments.lastOrNull()?.lowercase().orEmpty()
+        if (normalizedSegments.size >= 4 && normalizedSegments[0].equals("n", ignoreCase = true) &&
+            normalizedSegments[1].equals("yqq", ignoreCase = true)
+        ) {
+            val type = normalizedSegments[2].lowercase()
+            val id = normalizedSegments[3].removeSuffix(".html")
+            val kind = when (type) {
+                "song" -> YoinMusicLinkKind.Track
+                "album" -> YoinMusicLinkKind.Album
+                "singer" -> YoinMusicLinkKind.Artist
+                "playsquare", "playlist" -> YoinMusicLinkKind.Playlist
+                else -> null
+            } ?: return null
+            val valid = if (kind == YoinMusicLinkKind.Playlist) DIGITS_ID.matches(id) else ALNUM_ID.matches(id)
+            if (!valid) return null
+            return YoinMusicLink(YoinMusicLinkService.QQMusic, kind, id, storefront = null, url = original)
+        }
         url.query["songmid"]?.takeIf(ALNUM_ID::matches)?.let {
             return YoinMusicLink(YoinMusicLinkService.QQMusic, YoinMusicLinkKind.Track, it, null, original)
         }
@@ -299,7 +325,7 @@ object YoinMusicLinkParser {
         url.query["singermid"]?.takeIf(ALNUM_ID::matches)?.let {
             return YoinMusicLink(YoinMusicLinkService.QQMusic, YoinMusicLinkKind.Artist, it, null, original)
         }
-        if (last.contains("taoge") || normalizedSegments.any { it.equals("playlist", ignoreCase = true) }) {
+        if (normalizedSegments.any { it.contains("taoge", ignoreCase = true) || it.equals("playlist", ignoreCase = true) }) {
             val disstid = (url.query["id"] ?: url.query["disstid"])?.takeIf(DIGITS_ID::matches)
             if (disstid != null) {
                 return YoinMusicLink(YoinMusicLinkService.QQMusic, YoinMusicLinkKind.Playlist, disstid, null, original)
@@ -350,11 +376,11 @@ object YoinMusicLinkParser {
     }
 
     /**
-     * Amazon Music: `music.amazon.<tld>/{tracks|albums|artists|playlists}/<ASIN>` and
-     * `/albums/<ASIN>?trackAsin=<TRACK_ASIN>`. Stores the TLD suffix in [YoinMusicLink.storefront].
+     * Amazon Music: `music.amazon.<domain>/{tracks|albums|artists|playlists}/<ASIN>` and
+     * `/albums/<ASIN>?trackAsin=<TRACK_ASIN>`. Stores the explicit domain suffix in [YoinMusicLink.storefront].
      */
     private fun parseAmazonMusic(url: ParsedUrl, original: String): YoinMusicLink? {
-        val domainSuffix = url.host.removePrefix("music.amazon.").takeIf(AMAZON_TLD::matches) ?: return null
+        val domainSuffix = url.host.removePrefix("music.amazon.").takeIf { it in AMAZON_MUSIC_DOMAINS } ?: return null
         val kindSeg = url.segments.firstOrNull()?.lowercase() ?: return null
         val rawId = url.segments.getOrNull(1)?.takeIf(AMAZON_ID::matches) ?: return null
         val trackAsin = url.query["trackAsin"]?.takeIf(AMAZON_ID::matches)
@@ -374,9 +400,14 @@ object YoinMusicLinkParser {
         }
     }
 
-    /** LINE MUSIC: `music.line.me/[webapp/]{track|album|artist|playlist}/<id>`. */
+    /** LINE MUSIC: `music.line.me/[webapp/]{track|album|artist|playlist}/<id>` or `/launch?target=...&item=...`. */
     private fun parseLineMusic(url: ParsedUrl, original: String): YoinMusicLink? {
         val segments = url.segments.toMutableList()
+        if (segments.firstOrNull().equals("launch", ignoreCase = true)) {
+            val kind = mediaKind(url.query["target"]) ?: return null
+            val id = url.query["item"]?.takeIf(LINE_ID::matches) ?: return null
+            return YoinMusicLink(YoinMusicLinkService.LineMusic, kind, id, storefront = null, url = original)
+        }
         if (segments.firstOrNull().equals("webapp", ignoreCase = true)) segments.removeAt(0)
         val kind = mediaKind(segments.getOrNull(0)) ?: return null
         val id = segments.getOrNull(1)?.takeIf(LINE_ID::matches) ?: return null
@@ -441,7 +472,11 @@ object YoinMusicLinkParser {
     private val DIGITS_ID = Regex("[0-9]{1,20}")
     private val ALNUM_ID = Regex("[A-Za-z0-9_-]{3,64}")
     private val UUID_OR_ID = Regex("[A-Za-z0-9-]{6,64}")
-    private val AMAZON_TLD = Regex("[a-z]{2,3}(?:\\.[a-z]{2})?")
+    private val AMAZON_MUSIC_DOMAINS = setOf(
+        "com", "co.jp", "co.uk", "de", "fr", "it", "es", "ca", "com.au",
+        "in", "com.mx", "com.br", "nl", "se", "pl", "sg", "ae", "sa",
+        "com.tr", "eg", "com.be",
+    )
     private val AMAZON_ID = Regex("[A-Za-z0-9_-]{6,64}")
     private val LINE_ID = Regex("[A-Za-z0-9_-]{6,64}")
     private val TRAILING_PUNCTUATION = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'')

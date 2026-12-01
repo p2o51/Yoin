@@ -5,6 +5,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -15,6 +16,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** One account choice offered in the OpenIn prompt's Play split-button menu. */
 data class OpenInAccountChoice(
@@ -52,10 +54,12 @@ sealed interface OpenInRequest {
     /**
      * Switch to [target]'s account (if another is in use) and open Yoin's Search under its catalog scope
      * (Spotify / Apple Music, or server search for Subsonic) pre-filled with [query].
+     * [metadata] is passed so Search can rank results and pin the best match as Top Result.
      */
     data class SearchTarget(
         val target: OpenInTarget.Found,
         val query: String,
+        val metadata: MusicLinkMetadata? = null,
     ) : OpenInRequest
 
     /** Shared text that holds no music link: Search with it. */
@@ -84,6 +88,13 @@ class OpenInCoordinator(
 
     private var serial = 0L
     private var promptJob: Job? = null
+    private var activeFill: FillSession? = null
+
+    private class FillSession(
+        val serial: Long,
+        val resolve: CompletableDeferred<YoinMusicLink?> = CompletableDeferred(),
+        val metadata: CompletableDeferred<MusicLinkMetadata?> = CompletableDeferred(),
+    )
 
     /**
      * Show the prompt for [link] (read off the clipboard). False when there is no account to open or search
@@ -104,33 +115,43 @@ class OpenInCoordinator(
         )
         _prompt.value = prompt
         promptJob?.cancel()
-        promptJob = scope.launch { fill(prompt, accounts) }
+        val session = FillSession(prompt.serial)
+        activeFill = session
+        promptJob = scope.launch { fill(prompt, accounts, session) }
         return true
     }
 
     /** The card's way to its link's target and title: the short link followed, then its metadata read. */
-    private suspend fun fill(prompt: OpenInPrompt, initialProfiles: List<Profile>) {
-        val resolved = lookup.resolve(prompt.link)
-        val effectiveLink = resolved ?: prompt.link
-        val activeProfiles = try {
-            profiles()
-        } catch (c: CancellationException) {
-            throw c
-        } catch (_: Exception) {
-            initialProfiles
+    private suspend fun fill(prompt: OpenInPrompt, initialProfiles: List<Profile>, session: FillSession) {
+        try {
+            val resolved = lookup.resolve(prompt.link)
+            session.resolve.complete(resolved)
+            val effectiveLink = resolved ?: prompt.link
+            val activeProfiles = try {
+                profiles()
+            } catch (c: CancellationException) {
+                throw c
+            } catch (_: Exception) {
+                initialProfiles
+            }
+            updatePrompt(prompt.serial) { current ->
+                val updatedTarget = OpenInRouting.route(effectiveLink, activeProfiles, current.target.profileId)
+                    ?: current.target
+                current.copy(
+                    link = effectiveLink,
+                    resolved = true,
+                    target = updatedTarget,
+                    accounts = buildAccountChoices(effectiveLink, activeProfiles, updatedTarget.profileId),
+                )
+            }
+            val metadata = resolved?.let { lookup.metadata(it) }
+            session.metadata.complete(metadata)
+            metadata ?: return
+            updatePrompt(prompt.serial) { it.copy(metadata = metadata) }
+        } finally {
+            session.resolve.complete(null)
+            session.metadata.complete(null)
         }
-        updatePrompt(prompt.serial) { current ->
-            val updatedTarget = OpenInRouting.route(effectiveLink, activeProfiles, current.target.profileId)
-                ?: current.target
-            current.copy(
-                link = effectiveLink,
-                resolved = true,
-                target = updatedTarget,
-                accounts = buildAccountChoices(effectiveLink, activeProfiles, updatedTarget.profileId),
-            )
-        }
-        val metadata = resolved?.let { lookup.metadata(it) } ?: return
-        updatePrompt(prompt.serial) { it.copy(metadata = metadata) }
     }
 
     private fun buildAccountChoices(
@@ -172,35 +193,63 @@ class OpenInCoordinator(
 
     private fun executePrompt(prompt: OpenInPrompt, expectedProfileId: String?) {
         _prompt.value = null
+        val fillSession = activeFill?.takeIf { it.serial == prompt.serial }
         val pending = promptJob
+        activeFill = null
+        promptJob = null
         scope.launch {
-            val link = if (prompt.resolved) prompt.link else lookup.resolve(prompt.link)
-            pending?.cancel()
-            link ?: return@launch
+            val link = if (prompt.resolved) {
+                prompt.link
+            } else if (fillSession != null) {
+                withTimeoutOrNull(TAP_RESOLVE_WAIT_MS) { fillSession.resolve.await() }
+            } else {
+                withTimeoutOrNull(TAP_RESOLVE_WAIT_MS) { lookup.resolve(prompt.link) }
+            }
+            if (link == null) {
+                pending?.cancel()
+                return@launch
+            }
             val available = profiles()
             val target = if (expectedProfileId != null) {
-                val chosen = available.firstOrNull { it.id == expectedProfileId } ?: return@launch
+                val chosen = available.firstOrNull { it.id == expectedProfileId } ?: run {
+                    pending?.cancel()
+                    return@launch
+                }
                 OpenInRouting.routeToProfile(link, chosen)
             } else {
                 OpenInRouting.route(link, available, prompt.target.profileId)
                     ?: OpenInRouting.route(link, available, activeProfileId())
-                    ?: return@launch
+                    ?: run {
+                        pending?.cancel()
+                        return@launch
+                    }
             }
             when (target) {
-                is OpenInTarget.Hit -> requestChannel.send(OpenInRequest.OpenHit(link, target))
+                is OpenInTarget.Hit -> {
+                    pending?.cancel()
+                    requestChannel.send(OpenInRequest.OpenHit(link, target))
+                }
                 is OpenInTarget.Found -> {
-                    val metadata = prompt.metadata ?: lookup.metadata(link)
+                    val metadata = prompt.metadata
+                        ?: if (fillSession != null) {
+                            withTimeoutOrNull(TAP_METADATA_WAIT_MS) { fillSession.metadata.await() }
+                        } else {
+                            withTimeoutOrNull(TAP_METADATA_WAIT_MS) { lookup.metadata(link) }
+                        }
+                    pending?.cancel()
                     val query = OpenInMatcher.searchKeyword(metadata)
                         ?: OpenInMatcher.offlineKeywordFromLink(link)
                         ?: ""
-                    requestChannel.send(OpenInRequest.SearchTarget(target, query))
+                    requestChannel.send(OpenInRequest.SearchTarget(target, query, metadata))
                 }
             }
         }
     }
 
     fun dismiss() {
+        activeFill = null
         promptJob?.cancel()
+        promptJob = null
         _prompt.value = null
     }
 
@@ -236,6 +285,8 @@ class OpenInCoordinator(
 
     private companion object {
         const val MAX_QUERY_LENGTH = 200
+        const val TAP_RESOLVE_WAIT_MS = 2_500L
+        const val TAP_METADATA_WAIT_MS = 1_500L
         val WHITESPACE = Regex("\\s+")
     }
 }
