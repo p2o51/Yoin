@@ -44,6 +44,7 @@ final class HomeMemoryPillState {
     this.noteCount = 0,
     this.resolved = false,
     this.recall = const [],
+    this.pool = const [],
     this.scope = '',
     this.newsKey = '',
   });
@@ -53,6 +54,10 @@ final class HomeMemoryPillState {
 
   /// The memories the bubble's idle reminder brings back ([pickMemoryRecall]).
   final List<AlbumMemoryCandidate> recall;
+
+  /// The account's Memory-eligible albums (the Memories deck's pool, strength
+  /// order): what the Memories service card picks its memory of the day from.
+  final List<AlbumMemoryCandidate> pool;
 
   /// Whose memories these are (`provider|profileId`): the bubble remembers what it told per scope.
   final String scope;
@@ -204,6 +209,7 @@ class HomeMemoryPillNotifier extends Notifier<HomeMemoryPillState> {
         noteCount: noteCount,
         resolved: true,
         recall: pickMemoryRecall(pool, latest),
+        pool: pool,
         scope: '$provider|${store.profileId}',
         newsKey: memoryNewsKey(latest, noteCount),
       );

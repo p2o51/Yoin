@@ -52,34 +52,70 @@ final class WidgetRenderTests: XCTestCase {
         ]
     }
 
+    private var zh: Bool { Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false }
+
+    /// A memory with the app's ScoreEmblem drawn for it, light and dark (WidgetPublisher.emblemPNG), as the app writes it.
+    private func memory(_ provider: String, _ id: String, _ album: String, _ artist: String, sample: Int, score: Double?,
+                        days: Double, title: String, excerpts: [String], rated: [Bool],
+                        _ p: WidgetSnapshot.Palette) -> WidgetSnapshot.Memory {
+        let spotify = provider == "spotify"
+        var m = WidgetSnapshot.Memory(provider: provider, albumId: id, albumName: album, artist: artist,
+                                      cover: cover(id, sample: sample), spotify: spotify, score: score,
+                                      lastHeardAt: daysAgo(days), title: title, excerpts: excerpts, palette: p)
+        let palette = CoverPalette(a: Color(argb: p.base), b: Color(argb: p.accent), c: Color(argb: p.deep))
+        let emblem = WidgetPublisher.Emblem(score: score, kind: score == nil ? .unrated : .album, rated: rated,
+                                            onCover: !spotify)
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("widget-emblems", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for dark in [false, true] {
+            let url = dir.appendingPathComponent(WidgetPublisher.emblemName(emblem, palette: palette, dark: dark))
+            if let data = WidgetPublisher.emblemPNG(emblem, palette: palette, dark: dark) {
+                try? data.write(to: url)
+                if dark { m.emblemDark = url.path } else { m.emblem = url.path }
+            }
+        }
+        return m
+    }
+
     private var memories: [WidgetSnapshot.Memory] {
-        [
-            .init(provider: "subsonic", albumId: "weyes", albumName: "Titanic Rising", artist: "Weyes Blood",
-                  cover: cover("weyes", sample: 0), spotify: false, score: 8.6, lastHeardAt: daysAgo(95),
-                  title: "八月的每个夜晚", excerpt: "一张关于末日的专辑，却温柔得像一场很长的拥抱。",
-                  palette: .init(base: 0xFF2B_4974, accent: 0xFFB9_C7DC, deep: 0xFF10_1C2D, soft: 0xFFD5_DBE4)),
-            .init(provider: "subsonic", albumId: "cocteau", albumName: "Heaven or Las Vegas", artist: "Cocteau Twins",
-                  cover: cover("cocteau", sample: 3), spotify: false, score: 9.2, lastHeardAt: daysAgo(5),
-                  title: "雾里说话的人", excerpt: "吉他像一层雾，人声在雾里说话。",
-                  palette: .init(base: 0xFFE1_3E28, accent: 0xFFF3_B5AC, deep: 0xFF55_150D, soft: 0xFFF9_D8D4)),
-            .init(provider: "spotify", albumId: "clairo", albumName: "Charm", artist: "Clairo",
-                  cover: cover("clairo", sample: 1), spotify: true, score: nil, lastHeardAt: daysAgo(0),
-                  title: "周日下午，窗帘拉开一半", excerpt: nil,
-                  palette: .init(base: 0xFF88_663F, accent: 0xFFDC_C9B2, deep: 0xFF30_220F, soft: 0xFFEB_E2D7)),
-            .init(provider: "subsonic", albumId: "soda", albumName: "夏 / 狂熱", artist: "苏打绿",
-                  cover: cover("soda", sample: 4), spotify: false, score: 7.8, lastHeardAt: daysAgo(400),
-                  title: "那年夏天的最后一场雨", excerpt: "他夏了夏天，我们也是。",
-                  palette: .init(base: 0xFF9F_5350, accent: 0xFFE4_C2C0, deep: 0xFF3B_1C1B, soft: 0xFFF0_DEDD)),
+        let r10 = [true, true, false, true, true, true, false, true, true, true]
+        return [
+            memory("subsonic", "weyes", "Titanic Rising", "Weyes Blood", sample: 0, score: 8.6, days: 95,
+                   title: zh ? "八月的每个夜晚" : "Every night in August",
+                   excerpts: zh ? ["一张关于末日的专辑，却温柔得像一场很长的拥抱。我每年八月都会重听。", "一张关于末日的专辑，却温柔得像一场很长的拥抱。"]
+                       : ["A record about the end of the world that holds you like a long embrace. I come back every August.",
+                          "A record about the end of the world that holds you like a long embrace."],
+                   rated: r10, .init(base: 0xFF2B_4974, accent: 0xFFB9_C7DC, deep: 0xFF10_1C2D, soft: 0xFFD5_DBE4)),
+            memory("applemusic", "cocteau", "Heaven or Las Vegas", "Cocteau Twins", sample: 3, score: 9.2, days: 5,
+                   title: zh ? "雾里说话的人" : "Someone talking in the fog",
+                   excerpts: zh ? ["吉他像一层雾，人声在雾里说话。"] : ["The guitars are a fog, and the voice talks inside it."],
+                   rated: Array(repeating: true, count: 10),
+                   .init(base: 0xFFE1_3E28, accent: 0xFFF3_B5AC, deep: 0xFF55_150D, soft: 0xFFF9_D8D4)),
+            memory("spotify", "clairo", "Charm", "Clairo", sample: 1, score: 8.1, days: 0,
+                   title: zh ? "周日下午，窗帘拉开一半" : "Sunday afternoon, curtains half open",
+                   excerpts: zh ? ["整张唱片就是白天的《Titanic Rising》。"] : ["The whole record is Titanic Rising by daylight."],
+                   rated: [true, true, true, false, true, true, true, true, false, true, true],
+                   .init(base: 0xFF88_663F, accent: 0xFFDC_C9B2, deep: 0xFF30_220F, soft: 0xFFEB_E2D7)),
+            memory("subsonic", "soda", "夏 / 狂熱", "苏打绿", sample: 4, score: 7.8, days: 400,
+                   title: zh ? "那年夏天的最后一场雨" : "The last rain of that summer",
+                   excerpts: zh ? ["他夏了夏天，我们也是。"] : ["He summered the summer, and so did we."],
+                   rated: Array(repeating: true, count: 12) + [false],
+                   .init(base: 0xFF9F_5350, accent: 0xFFE4_C2C0, deep: 0xFF3B_1C1B, soft: 0xFFF0_DEDD)),
+            memory("subsonic", "illit", "Low Tide", "Ines Varga", sample: 2, score: nil, days: 60,
+                   title: "Low Tide", excerpts: [], rated: Array(repeating: false, count: 8),
+                   .init(base: 0xFF5E_8C6A, accent: 0xFFEA_D9A0, deep: 0xFF23_372B, soft: 0xFFE0_EAE2)),
         ]
     }
 
     private var resume: WidgetSnapshot.Resume {
         .init(entity: .album, provider: "subsonic", id: "weyes", title: "Titanic Rising", subtitle: "Weyes Blood",
-              cover: cover("weyes", sample: 0), spotify: false, trackId: "t2", trackTitle: "Andromeda", positionSec: 74)
+              cover: cover("weyes", sample: 0), spotify: false, trackId: "t2", trackTitle: "Andromeda", positionSec: 74,
+              trackIndex: 1, durationSec: 342)
     }
 
     private func snapshot(playing: Bool?) -> WidgetSnapshot {
-        var s = WidgetSnapshot(account: "p1", play: recents, memories: memories, neutral: .fallback, resume: resume)
+        var s = WidgetSnapshot(account: "p1", play: recents, memories: memories, neutral: .fallback, resume: resume,
+                               memoryTimeline: [2, 1, 4, 0, 3])
         if let playing {
             s.nowPlaying = .init(title: "Andromeda", album: "Titanic Rising", artist: "Weyes Blood",
                                  cover: cover("weyes", sample: 0), isPlaying: playing, spotify: false, canSkip: true)
@@ -213,9 +249,10 @@ final class WidgetRenderTests: XCTestCase {
                            canvas: Color(red: 0.22, green: 0.28, blue: 0.42))
             }
         }
-        // Memories: each of the first three (a rated one with an excerpt, another, an unrated Spotify one).
+        // Memories: a rated one with a two-sentence excerpt, an Apple Music one, a Spotify one (nothing on its
+        // cover), and an unrated one with no excerpt.
         let s = snapshot(playing: nil)
-        for i in 0..<3 {
+        for i in [0, 1, 2, 4] {
             let entry = SnapshotEntry(date: .now, snapshot: s, memoryOffset: WidgetMemoryPick.offset(
                 showing: i, count: s.memories.count, day: WidgetMemoryPick.day(.now)))
             for f in home {

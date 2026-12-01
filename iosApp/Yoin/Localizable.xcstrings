@@ -17075,27 +17075,27 @@
         }
       }
     },
-    "Pick up where you left off; pause or skip while it plays.": {
+    "Play on from where you stopped; pause and skip while it plays": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从上次停下的地方继续播放；正在播放时可以暂停、切歌。"
+            "value": "从上次停下的地方继续播放；正在播放时可以暂停、切歌"
           }
         }
       }
     },
-    "One of your album memories each day; tap Shuffle for another.": {
+    "One of your album Memories a day; shuffle for another": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "每天一张你的专辑回忆，点一下换一张。"
+            "value": "每天一张你的专辑 Memories，也可以换一张"
           }
         }
       }
     },
-    "From “%@”": {
+    "Continue playing from “%@”": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {

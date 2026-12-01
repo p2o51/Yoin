@@ -6,7 +6,7 @@ import WidgetKit
 #endif
 
 /// Continue playing (继续播放; Android PlayWidget — the 11-23 redesign with the owner's 11-29 rules). With
-/// nothing loaded it is the song the listener stopped on, "From “album”" — Play carries on at that song and
+/// nothing loaded it is the song the listener stopped on, "Continue playing from “album”" — Play carries on at that song and
 /// second — and while something is loaded it is that song, with pause / play and next. No eyebrow label.
 /// The owner's Android sizes map to iOS families (docs/platforms.md "Widgets"):
 ///  - Small = Android 2×2: a big cover on a Bun backing (Ghostish for a playlist), the pill over its corner.
@@ -59,7 +59,7 @@ struct PlayHero {
     enum State { case resume, playing, paused }
     var state: State
     var title: String
-    /// "From “Titanic Rising”" while resuming a song; album · artist while one is loaded.
+    /// "Continue playing from “Titanic Rising”" while resuming a song; album · artist while one is loaded.
     var subtitle: String
     /// The same line for the albums-only Lock Screen strip: a playlist's song names its own album.
     var albumSubtitle: String
@@ -88,8 +88,8 @@ struct PlayHero {
             state = .resume
             if let song = r.trackTitle {
                 title = song
-                subtitle = String(localized: "From “\(r.title)”")
-                albumSubtitle = String(localized: "From “\(r.trackAlbum ?? r.title)”")
+                subtitle = String(localized: "Continue playing from “\(r.title)”")
+                albumSubtitle = String(localized: "Continue playing from “\(r.trackAlbum ?? r.title)”")
             } else {
                 title = r.title
                 subtitle = r.subtitle
@@ -333,7 +333,7 @@ private struct PlayCircular: View {
     }
 }
 
-/// Rectangular (Android 1×4, the strip): the song, "From “album”" (albums only), a tap opens it.
+/// Rectangular (Android 1×4, the strip): the song, "Continue playing from “album”" (albums only), a tap opens it.
 private struct PlayRectangular: View {
     var hero: PlayHero
 

@@ -18,7 +18,7 @@
     },
     {
       "name": "card_play_description",
-      "value": "Pick up where you left off; pause or skip while it plays"
+      "value": "Play on from where you stopped; pause and skip while it plays"
     },
     {
       "name": "card_play_empty",
@@ -30,7 +30,7 @@
     },
     {
       "name": "card_memory_description",
-      "value": "One album memory a day; tap to show another"
+      "value": "One of your album Memories a day; shuffle for another"
     },
     {
       "name": "card_memory_empty",
@@ -42,7 +42,7 @@
     },
     {
       "name": "card_play_from",
-      "value": "From “%s”"
+      "value": "Continue playing from “%s”"
     },
     {
       "name": "card_play_recent",
@@ -63,6 +63,26 @@
     {
       "name": "card_memory_unrated",
       "value": "Unrated"
+    },
+    {
+      "name": "card_preview_song",
+      "value": "Song"
+    },
+    {
+      "name": "card_preview_album",
+      "value": "Album"
+    },
+    {
+      "name": "card_preview_artist",
+      "value": "Artist"
+    },
+    {
+      "name": "card_preview_memory_title",
+      "value": "A memory, in your words"
+    },
+    {
+      "name": "card_preview_from",
+      "value": "Continue playing from “Album”"
     }
   ]
 }

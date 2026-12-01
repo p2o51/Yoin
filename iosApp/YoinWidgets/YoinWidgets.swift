@@ -16,7 +16,7 @@ import WidgetKit
 struct SnapshotEntry: TimelineEntry {
     let date: Date
     let snapshot: WidgetSnapshot?
-    /// Memories' Shuffle offset when the entry was made (WidgetMemoryPick).
+    /// Memories' Shuffle offset for this widget's size when the entry was made (WidgetMemoryPick).
     var memoryOffset = 0
     /// Sample content (the gallery, before the app wrote anything).
     var isSample = false
@@ -28,46 +28,69 @@ struct SnapshotEntry: TimelineEntry {
     }
 }
 
+/// Which widget a provider serves: the gallery's sample stands in for what that one has nothing of.
+enum WidgetKindId { case play, memories }
+
+/// The name a size's Shuffle offset is kept under (WidgetMemoryPick.offsetKey).
+func widgetSizeName(_ family: WidgetFamily) -> String {
+    switch family {
+    case .systemMedium: "medium"
+    case .systemLarge, .systemExtraLarge: "large"
+    default: "small"
+    }
+}
+
 /// One entry now, then one at each of the next seven midnights (Memories' day, "3 Months Ago" ageing); the app
 /// reloads on a change, a key or Shuffle reloads at once.
 struct SnapshotProvider: TimelineProvider {
+    var kind: WidgetKindId
+
     func placeholder(in context: Context) -> SnapshotEntry {
         SnapshotEntry(date: .now, snapshot: WidgetSample.snapshot, isSample: true)
     }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        completion(Self.entry(at: .now, preview: context.isPreview))
+        completion(Self.entry(at: .now, kind: kind, family: context.family, preview: context.isPreview))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
         let now = Date()
-        var entries = [Self.entry(at: now, preview: false)]
+        var entries = [Self.entry(at: now, kind: kind, family: context.family, preview: false)]
         var at = now
         for _ in 0..<7 {
             guard let next = Calendar.current.nextDate(after: at, matching: DateComponents(hour: 0, minute: 0, second: 5),
                                                        matchingPolicy: .nextTime) else { break }
-            entries.append(Self.entry(at: next, preview: false))
+            entries.append(Self.entry(at: next, kind: kind, family: context.family, preview: false))
             at = next
         }
         completion(Timeline(entries: entries, policy: .atEnd))
     }
 
-    /// The gallery shows sample content while there is nothing of the listener's to show.
-    static func entry(at date: Date, preview: Bool) -> SnapshotEntry {
+    /// The gallery (the first preview included) always shows a whole widget: the listener's own when there is
+    /// something of theirs for this widget, else the sample — never the empty state (Android's first preview
+    /// fell back to a broken layout).
+    static func entry(at date: Date, kind: WidgetKindId, family: WidgetFamily, preview: Bool) -> SnapshotEntry {
         let s = WidgetStore.read()
-        let empty = s == nil || (s!.play.isEmpty && s!.memories.isEmpty && s!.resume == nil)
-        if preview && empty { return SnapshotEntry(date: date, snapshot: WidgetSample.snapshot, isSample: true) }
-        return SnapshotEntry(date: date, snapshot: s, memoryOffset: WidgetMemoryPick.storedOffset)
+        if preview && !hasContent(s, kind) { return SnapshotEntry(date: date, snapshot: WidgetSample.snapshot, isSample: true) }
+        return SnapshotEntry(date: date, snapshot: s, memoryOffset: WidgetMemoryPick.storedOffset(widgetSizeName(family)))
+    }
+
+    static func hasContent(_ s: WidgetSnapshot?, _ kind: WidgetKindId) -> Bool {
+        guard let s else { return false }
+        switch kind {
+        case .play: return PlayHero(s) != nil
+        case .memories: return !s.memories.isEmpty
+        }
     }
 }
 
 struct ContinuePlayingWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetStore.playKind, provider: SnapshotProvider()) { entry in
+        StaticConfiguration(kind: WidgetStore.playKind, provider: SnapshotProvider(kind: .play)) { entry in
             ContinuePlayingWidgetView(entry: entry)
         }
         .configurationDisplayName(Text("Continue playing"))
-        .description(Text("Pick up where you left off; pause or skip while it plays."))
+        .description(Text("Play on from where you stopped; pause and skip while it plays"))
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge,
                             .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
@@ -75,11 +98,11 @@ struct ContinuePlayingWidget: Widget {
 
 struct MemoriesWidget: Widget {
     var body: some WidgetConfiguration {
-        StaticConfiguration(kind: WidgetStore.memoryKind, provider: SnapshotProvider()) { entry in
+        StaticConfiguration(kind: WidgetStore.memoryKind, provider: SnapshotProvider(kind: .memories)) { entry in
             MemoriesWidgetView(entry: entry)
         }
         .configurationDisplayName(Text(verbatim: "Memories"))
-        .description(Text("One of your album memories each day; tap Shuffle for another."))
+        .description(Text("One of your album Memories a day; shuffle for another"))
         // No Lock Screen sizes: the owner removed Memories' 4×1 and 2×1 (11-29), which they would stand for.
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
     }
@@ -291,7 +314,7 @@ enum WidgetSample {
             .init(provider: "sample", albumId: "m\(i)", albumName: album, artist: artist, cover: "sample:\(i)",
                   spotify: false, score: score,
                   lastHeardAt: Int64(Date().addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970 * 1000),
-                  title: title, excerpt: excerpt, palette: palette)
+                  title: title, excerpts: excerpt.map { [$0] } ?? [], palette: palette)
         }
         let plays = [play(0, .album, "Harbour Lights", "Mira Sol"), play(1, .album, "Paper Moons", "The Lanterns"),
                      play(2, .playlist, String(localized: "Late Night Mix"), "Yoin"), play(3, .album, "Night Garden", "Okto"),
@@ -310,6 +333,7 @@ enum WidgetSample {
         let resume = WidgetSnapshot.Resume(entity: .album, provider: "sample", id: "s0", title: "Harbour Lights",
                                            subtitle: "Mira Sol", cover: "sample:0", spotify: false, trackId: "t1",
                                            trackTitle: "Northbound", positionSec: 0)
-        return WidgetSnapshot(account: "", play: plays, memories: memories, neutral: .fallback, resume: resume)
+        return WidgetSnapshot(account: "", play: plays, memories: memories, neutral: .fallback, resume: resume,
+                              memoryTimeline: Array(memories.indices))
     }
 }

@@ -11,14 +11,16 @@ import SwiftUI
  */
 struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// 2: Continue playing's resume point and what plays now; a memory's excerpt (the 11-23 redesign).
-    static let currentVersion = 2
+    /// 3: Android's final rules (0.6.4): the resume point's queue index and length, Memories in the fixed daily
+    /// order with excerpt candidates, ScoreEmblem images and the timeline.
+    static let currentVersion = 3
 
     var version = WidgetSnapshot.currentVersion
     /// The account the snapshot is of (its profile id, never a credential).
     var account: String
     /// Recent listening, newest first (Android WidgetData.playItems).
     var play: [Play]
-    /// Album memories, most recently heard first (Android WidgetData.memoryItems).
+    /// Album memories in the widget's fixed daily order (WidgetMemoryPick.dailyOrder; Android MemoryWidgetPool).
     var memories: [Memory]
     /// The app's neutral colours (Yoin's brand scheme), light and dark: what Play and the timeline sit on.
     var neutral: Neutral
@@ -26,6 +28,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var resume: Resume? = nil
     /// What the player holds right now (playing or paused); nil when the app has nothing loaded.
     var nowPlaying: NowPlaying? = nil
+    /// The large Memories widget's timeline: indexes into [memories], most recently heard first (at most six,
+    /// Android MemoryWidgetPool.TIMELINE_LIMIT).
+    var memoryTimeline: [Int] = []
 
     /// Continue playing's resume point: the album or playlist the listener was playing from, and the song and
     /// second they stopped at. Written on play, pause and song change (never per tick).
@@ -41,6 +46,10 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var trackId: String?
         var trackTitle: String?
         var positionSec: Double
+        /// The song's place in the queue (a hint when its id is no longer in the album / playlist) and its
+        /// length (near the end, Play starts the next song: WidgetResume.start).
+        var trackIndex: Int = 0
+        var durationSec: Double = 0
         /// The song's own album and its cover: the Lock Screen's strip names albums only, never a playlist
         /// (owner 11-29); nil = the entity is that album.
         var trackAlbum: String? = nil
@@ -87,8 +96,13 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var lastHeardAt: Int64?
         /// The listener's own or the generated title, when there is one.
         var title: String?
-        /// Whole sentences from the review (else the newest note) that fit a large widget; nil = none fits.
-        var excerpt: String? = nil
+        /// The excerpt's candidates, best first (WidgetCopy.excerptCandidates; Android MemoryExcerpt's capped
+        /// teaser): whole sentences only. Each size shows the first that fits, none when none does; never an ellipsis.
+        var excerpts: [String] = []
+        /// The app's ScoreEmblem for this memory as PNGs in the covers folder, light and dark (Android
+        /// scoreEmblemBitmap): drawn by the app, which has the emblem's fonts and colours.
+        var emblem: String? = nil
+        var emblemDark: String? = nil
         var palette: Palette
         var id: String { "\(provider):\(albumId)" }
     }
@@ -140,12 +154,31 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
 }
 
-/// Which memory the Memories widget shows on a day (docs/platforms.md, "Widgets"): the memories in the
-/// snapshot's order (most recently heard first), one a day — local days since 1970 plus the listener's
-/// Shuffle offset, modulo the count. Shuffle adds one; a tap on the timeline sets the offset to that memory.
-/// HarmonyOS's Memories card uses the same rule (lib/cards/memory_card.dart memoryCardIndex).
+/// Which memory the Memories widget shows on a day (Android MemoryWidgetPick, docs/platforms.md "Widgets"):
+/// the pool is put in a fixed order first ([dailyOrder]: by a stable key, then Kotlin's seeded shuffle, so the
+/// day's memory doesn't jump when a play reorders "recently heard"); the day's memory is
+/// `order[(local days since 1970 + offset) mod n]`, moving on one a day and walking the whole pool before one
+/// comes back. Shuffle adds one to the offset; a tap on the timeline sets it to that memory.
+///
+/// Android keeps the offset per widget (Glance state). A WidgetKit button's intent isn't told which widget it
+/// was pressed on, so iOS keeps it per size: two Memories widgets of different sizes shuffle apart, two of the
+/// same size together.
 enum WidgetMemoryPick {
-    static let offsetKey = "widget.memories.offset"
+    /// Android ORDER_SEED, "YOIN".
+    static let orderSeed: Int32 = 0x594F_494E
+
+    /// [pool] by [key] (ordinal), then shuffled exactly as Kotlin's `shuffled(Random(ORDER_SEED))` does.
+    static func dailyOrder<T>(_ pool: [T], key: (T) -> String) -> [T] {
+        var list = pool.map { (key($0), $0) }.sorted { Array($0.0.utf16).lexicographicallyPrecedes(Array($1.0.utf16)) }.map(\.1)
+        var random = WidgetXorWow(seed: orderSeed)
+        var i = list.count - 1
+        while i >= 1 {
+            let j = random.nextInt(until: i + 1)
+            list.swapAt(i, j)
+            i -= 1
+        }
+        return list
+    }
 
     static func day(_ date: Date, calendar: Calendar = .current) -> Int {
         let c = calendar.dateComponents([.year, .month, .day], from: date)
@@ -168,9 +201,75 @@ enum WidgetMemoryPick {
 
     static var defaults: UserDefaults? { UserDefaults(suiteName: WidgetStore.appGroup) }
 
-    static var storedOffset: Int {
-        get { defaults?.integer(forKey: offsetKey) ?? 0 }
-        set { defaults?.set(newValue, forKey: offsetKey) }
+    /// One offset per widget size ([size]: "small", "medium", "large").
+    static func offsetKey(_ size: String) -> String { "widget.memories.offset.\(size)" }
+
+    static func storedOffset(_ size: String) -> Int { defaults?.integer(forKey: offsetKey(size)) ?? 0 }
+
+    static func store(offset: Int, size: String) { defaults?.set(offset, forKey: offsetKey(size)) }
+}
+
+/// Kotlin's `Random(seed: Int)` (XorWowRandom) and `nextInt(until)`, bit for bit: Android's daily order uses it.
+struct WidgetXorWow {
+    private var x, y, z, w, v, addend: UInt32
+
+    init(seed: Int32) {
+        let s1 = UInt32(bitPattern: seed), s2 = UInt32(bitPattern: seed >> 31)
+        x = s1; y = s2; z = 0; w = 0; v = ~s1
+        addend = (s1 << 10) ^ (s2 >> 4)
+        for _ in 0..<64 { _ = nextInt() }
+    }
+
+    mutating func nextInt() -> Int32 {
+        var t = x
+        t ^= t >> 2
+        x = y; y = z; z = w
+        let v0 = v
+        w = v0
+        t = (t ^ (t << 1)) ^ v0 ^ (v0 << 4)
+        v = t
+        addend &+= 362_437
+        return Int32(bitPattern: t &+ addend)
+    }
+
+    /// A value in 0..<[n] (n > 0).
+    mutating func nextInt(until n: Int) -> Int {
+        let n32 = Int32(n)
+        if n32 & -n32 == n32 {
+            let bits = Int32(n32.trailingZeroBitCount)
+            guard bits > 0 else { return 0 }
+            return Int(Int32(bitPattern: UInt32(bitPattern: nextInt()) >> UInt32(32 - bits)))
+        }
+        while true {
+            let bits = Int32(bitPattern: UInt32(bitPattern: nextInt()) >> 1)
+            let value = bits % n32
+            if bits &- value &+ (n32 - 1) >= 0 { return Int(value) }
+        }
+    }
+}
+
+/// Where Continue playing's Play picks up (Android widgetResumeStart): the song found by id in the album /
+/// playlist read again (a playlist may have moved it); a song that is gone resumes at its old place from the top,
+/// clamped. A song stopped within [endGuardSec] of its end resumes at the next one, or at the top of the last.
+enum WidgetResume {
+    static let endGuardSec: Double = 5
+
+    struct Start: Equatable {
+        var index: Int
+        var sec: Double
+    }
+
+    /// [ids] and [durations] (seconds; 0 = unknown) of the songs read again, in order. Nil when there are none.
+    static func start(_ r: WidgetSnapshot.Resume, ids: [String], durations: [Double]) -> Start? {
+        guard !ids.isEmpty else { return nil }
+        guard let at = r.trackId.flatMap({ id in ids.firstIndex(of: id) }) else {
+            return Start(index: min(max(r.trackIndex, 0), ids.count - 1), sec: 0)
+        }
+        let known = at < durations.count ? durations[at] : 0
+        let length = known > 0 ? known : r.durationSec
+        let nearEnd = length > 0 && r.positionSec >= length - endGuardSec
+        if nearEnd { return Start(index: at < ids.count - 1 ? at + 1 : at, sec: 0) }
+        return Start(index: at, sec: max(0, r.positionSec))
     }
 }
 
@@ -276,45 +375,6 @@ enum WidgetCopy {
     static func score(_ value: Double) -> String {
         let tenths = Int((value * 10).rounded(.toNearestOrAwayFromZero))
         return "\(tenths / 10).\(abs(tenths % 10))"
-    }
-
-    /// A widget's excerpt: the longest run of whole sentences from the start of [text]'s first paragraph that
-    /// keeps within [maxChars]; nil when even the first sentence is longer (MemorySentences' rule, as the
-    /// Memories card picks; never a cut sentence).
-    static func excerpt(_ text: String?, maxChars: Int = 64) -> String? {
-        guard let text = text?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        let paragraph = text.split(separator: "\n", maxSplits: 1, omittingEmptySubsequences: true).first.map(String.init) ?? text
-        let stops: Set<Character> = ["。", "！", "？", "!", "?", "."]
-        let closers: Set<Character> = ["”", "’", "」", "）", ")"]
-        var sentences: [String] = []
-        var current = ""
-        let chars = Array(paragraph)
-        var i = 0
-        while i < chars.count {
-            current.append(chars[i])
-            let next = i + 1 < chars.count ? chars[i + 1] : nil
-            if stops.contains(chars[i]) && !(chars[i] == "." && next?.isNumber == true) {
-                while i + 1 < chars.count, closers.contains(chars[i + 1]) || stops.contains(chars[i + 1]) {
-                    i += 1
-                    current.append(chars[i])
-                }
-                sentences.append(current.trimmingCharacters(in: .whitespaces))
-                current = ""
-            }
-            i += 1
-        }
-        let tail = current.trimmingCharacters(in: .whitespaces)
-        if !tail.isEmpty { sentences.append(tail) }
-        var best: String?
-        var joined = ""
-        for s in sentences {
-            let cjk = joined.last.map { $0.unicodeScalars.contains { $0.value >= 0x2E80 } } ?? true
-            let candidate = joined.isEmpty ? s : joined + (cjk ? "" : " ") + s
-            guard candidate.count <= maxChars else { break }
-            joined = candidate
-            best = candidate
-        }
-        return best
     }
 
     /// "3 Months Ago", "Today": how long since it was last heard; nil when never played in Yoin.

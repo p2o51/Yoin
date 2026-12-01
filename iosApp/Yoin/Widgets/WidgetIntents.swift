@@ -65,15 +65,22 @@ struct WidgetPlaybackInAppIntent: AppIntent {
     }
 }
 
-/// Memories' 「换一张」 / Shuffle: the next memory, in the extension (WidgetMemoryPick).
+/// Memories' 「换一张」 / Shuffle: the next memory in the order, in the extension (WidgetMemoryPick). The offset is
+/// per widget size: WidgetKit doesn't say which widget a button was on.
 struct ShuffleMemoryIntent: AppIntent {
     static let title: LocalizedStringResource = "Show Another"
     static let isDiscoverable: Bool = false
 
+    @Parameter(title: "Size") var size: String
+
     init() {}
 
+    init(size: String) {
+        self.size = size
+    }
+
     func perform() async throws -> some IntentResult {
-        WidgetMemoryPick.storedOffset += 1
+        WidgetMemoryPick.store(offset: WidgetMemoryPick.storedOffset(size) + 1, size: size)
         return .result()
     }
 }
@@ -85,17 +92,19 @@ struct ShowMemoryIntent: AppIntent {
 
     @Parameter(title: "Index") var index: Int
     @Parameter(title: "Count") var count: Int
+    @Parameter(title: "Size") var size: String
 
     init() {}
 
-    init(index: Int, count: Int) {
+    init(index: Int, count: Int, size: String) {
         self.index = index
         self.count = count
+        self.size = size
     }
 
     func perform() async throws -> some IntentResult {
-        WidgetMemoryPick.storedOffset = WidgetMemoryPick.offset(showing: index, count: count,
-                                                                day: WidgetMemoryPick.day(.now))
+        WidgetMemoryPick.store(offset: WidgetMemoryPick.offset(showing: index, count: count, day: WidgetMemoryPick.day(.now)),
+                               size: size)
         return .result()
     }
 }
