@@ -40,6 +40,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.highlight.HomeGreetingSlot
@@ -81,10 +83,14 @@ internal fun homeDayPartAt(hour: Int): HomeDayPart = when (hour) {
     else -> HomeDayPart.Evening
 }
 
-/** The day part now, moving on by itself at the top of each hour. */
+/**
+ * The day part now, moving on by itself at the top of each hour — and read again as the app comes back to
+ * the foreground: the wait below runs on uptime, which stands still while the device sleeps.
+ */
 @Composable
 private fun rememberHomeDayPart(): HomeDayPart {
     var part by remember { mutableStateOf(homeDayPartAt(LocalTime.now().hour)) }
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { part = homeDayPartAt(LocalTime.now().hour) }
     LaunchedEffect(Unit) {
         while (true) {
             val now = LocalTime.now()
@@ -377,34 +383,15 @@ internal class HomeGreetingSlide(
 }
 
 /**
- * Whether Home's greeting has slid away, process-wide (a trip to Library, Now Playing, a rotation keep it
- * away): [awayFor] the day part it went in. It shows again when the day part moves on (a new greeting) or
- * when the app comes back to the foreground after [HomeGreetingReturnAfterMs] or more in the background —
- * a new visit. A cold start always shows it (with the intro).
+ * Whether Home's greeting has slid away, process-wide: [awayFor] the day part it went in. It shows again
+ * only when the day part moves on (a new greeting) or the app is opened afresh — a new process, which
+ * starts this at null (owner 2026-12-01: 「换时段或者重新打开 App 时」). A trip to Library or Now Playing,
+ * a rotation, or the app in the background for however long keep it away, unless the day part changed
+ * meanwhile ([rememberHomeDayPart] reads the clock again as the app comes back).
  */
 internal object HomeGreetingAwayLatch {
     var awayFor by mutableStateOf<HomeDayPart?>(null)
-
-    /** When the app last went to the background (elapsed realtime ms); -1 = in the foreground. */
-    @Volatile
-    var stoppedAt: Long = -1L
-
-    fun onStop(nowMs: Long) {
-        stoppedAt = nowMs
-    }
-
-    fun onStart(nowMs: Long) {
-        if (homeGreetingBackAfterBackground(stoppedAt, nowMs)) awayFor = null
-        stoppedAt = -1L
-    }
 }
-
-/** Back in the foreground at [nowMs] after going to the background at [stoppedAt] (-1 = never): a new visit? */
-internal fun homeGreetingBackAfterBackground(stoppedAt: Long, nowMs: Long): Boolean =
-    stoppedAt >= 0L && nowMs - stoppedAt >= HomeGreetingReturnAfterMs
-
-/** Away this long, coming back to Yoin is a new visit: the greeting shows again. */
-internal const val HomeGreetingReturnAfterMs = 10 * 60_000L
 
 /** Sliding out through its right edge, it starts to fade this far in and is gone by [HomeGreetingSlideFadeBy]. */
 private const val HomeGreetingSlideFadeFrom = 0.4f
