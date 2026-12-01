@@ -123,6 +123,15 @@ struct NowPlayingView: View, Equatable {
         }
     }
     private var spotifySong: Bool { engineTrack?.provider == SpotifyMapping.provider && model.store.spotify != nil }
+    /// Apple Music has no Devices (owner 2026-12-01 「Apple music的 devices 应该删掉」): no pill, no top-bar icon.
+    /// AirPlay stays in Control Center; the demo phone keeps its pill.
+    private var showsDevices: Bool {
+        #if DEBUG
+        // `-npAppleMusicDemo YES`: the mock song stands in for an Apple Music one (screenshots).
+        if demo == nil, UserDefaults.standard.bool(forKey: "npAppleMusicDemo") { return false }
+        #endif
+        return engineTrack?.provider != AppleMusicMapping.provider
+    }
     /// The expanded Lyrics page (Android NowPlayingScreen's lyricsAutoScroll /
     /// lyricsRecenterTick and LyricsSelectionState): following the playhead,
     /// the Recenter key's tick, select mode and its pick, the editor and the
@@ -3211,32 +3220,34 @@ struct NowPlayingView: View, Equatable {
                 }
                 .anchoredPopover(isPresented: model.queueSheetOpen && popoverHost == .pills, enabled: demo == nil,
                                  arrowEdge: .bottom, onDismiss: { model.queueSheetOpen = false }) { queuePopover }
-                // Yoin as the remote of another Spotify device: the pill names it.
-                pill("devices", demo?.deviceName
-                        ?? (spotifySong ? SpotifyPlayingDevice.shared.name ?? String(localized: "Devices") : String(localized: "Devices")),
-                     shape: AnyShape(RoundedRectangle(cornerRadius: 20))) {
-                    // The demo phone's Devices: its own made-up sheet (Tips, SpotifySpeakers).
-                    if let demo { demo.onDevices(); return }
-                    if spotifySong { spotifyDevicesOpen = true } else { airPlay.present() }
-                }
-                    .demoTarget("devicesPill")
-                    // The system route picker, invisible, over the pill: a
-                    // finger lands on its own button (the forwarding in
-                    // `present()` is the fallback). A Spotify song plays in the
-                    // Spotify app: its Connect devices instead (Codex N17).
-                    .overlay {
-                        if !spotifySong, demo == nil {
-                            GeometryReader { g in
-                                AirPlayRoutePicker(trigger: airPlay)
-                                    .frame(width: g.size.width, height: g.size.height)
-                                    .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-                                    .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                if showsDevices {
+                    // Yoin as the remote of another Spotify device: the pill names it.
+                    pill("devices", demo?.deviceName
+                            ?? (spotifySong ? SpotifyPlayingDevice.shared.name ?? String(localized: "Devices") : String(localized: "Devices")),
+                         shape: AnyShape(RoundedRectangle(cornerRadius: 20))) {
+                        // The demo phone's Devices: its own made-up sheet (Tips, SpotifySpeakers).
+                        if let demo { demo.onDevices(); return }
+                        if spotifySong { spotifyDevicesOpen = true } else { airPlay.present() }
+                    }
+                        .demoTarget("devicesPill")
+                        // The system route picker, invisible, over the pill: a
+                        // finger lands on its own button (the forwarding in
+                        // `present()` is the fallback). A Spotify song plays in the
+                        // Spotify app: its Connect devices instead (Codex N17).
+                        .overlay {
+                            if !spotifySong, demo == nil {
+                                GeometryReader { g in
+                                    AirPlayRoutePicker(trigger: airPlay)
+                                        .frame(width: g.size.width, height: g.size.height)
+                                        .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                        .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+                                }
                             }
                         }
-                    }
-                    .glowAnchor(.devices, glow)
-                    .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .pills, enabled: demo == nil,
-                                     arrowEdge: .bottom, onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
+                        .glowAnchor(.devices, glow)
+                        .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .pills, enabled: demo == nil,
+                                         arrowEdge: .bottom, onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
+                }
                 pill("note", String(localized: "Write"), shape: AnyShape(Capsule())) { startWriting() }
                     .glowAnchor(.write, glow)
                     .demoTarget("write")
@@ -4420,21 +4431,23 @@ extension NowPlayingView {
                 .yoinDropTarget(in: Circle(), ink: scheme.onSurfaceVariant) { YoinDrag.queue($0, model: model) }
                 .anchoredPopover(isPresented: model.queueSheetOpen && popoverHost == .topBar, enabled: true,
                                  onDismiss: { model.queueSheetOpen = false }) { queuePopover }
-            wideIcon("devices", label: spotifySong ? SpotifyPlayingDevice.shared.name ?? String(localized: "Devices")
-                                                   : String(localized: "Devices")) {
-                if spotifySong { spotifyDevicesOpen = true } else { airPlay.present() }
-            }
-            // The system route picker, invisible, over the icon (as on the Devices pill).
-            .overlay {
-                if !spotifySong {
-                    AirPlayRoutePicker(trigger: airPlay)
-                        .frame(width: 40, height: 40)
-                        .clipShape(.circle)
-                        .contentShape(.circle)
+            if showsDevices {
+                wideIcon("devices", label: spotifySong ? SpotifyPlayingDevice.shared.name ?? String(localized: "Devices")
+                                                       : String(localized: "Devices")) {
+                    if spotifySong { spotifyDevicesOpen = true } else { airPlay.present() }
                 }
+                // The system route picker, invisible, over the icon (as on the Devices pill).
+                .overlay {
+                    if !spotifySong {
+                        AirPlayRoutePicker(trigger: airPlay)
+                            .frame(width: 40, height: 40)
+                            .clipShape(.circle)
+                            .contentShape(.circle)
+                    }
+                }
+                .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .topBar, enabled: true,
+                                 onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
             }
-            .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .topBar, enabled: true,
-                             onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
             wideIcon("note", label: String(localized: "Write")) { startWriting() }
         }
     }

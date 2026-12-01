@@ -409,13 +409,12 @@ class _DenseTitleRow extends StatelessWidget {
   }
 }
 
-/// The top row's / top bar's icons: the cast chip while casting, Queue, Devices and — where the page has
+/// The top row's / top bar's icons: Queue, Devices (not for Apple Music) and — where the page has
 /// no write bar of its own to reach first — Write.
 List<Widget> _twoColumnIcons(BuildContext context, NowPlayingViewModel vm, {VoidCallback? onWrite}) {
   final colors = Theme.of(context).colorScheme;
   final strings = NowPlayingStrings.of(context);
   return [
-    const _TopBarCastChip(),
     IconButton(
       key: const ValueKey('np-topbar-queue'),
       tooltip: strings.queueTitle,

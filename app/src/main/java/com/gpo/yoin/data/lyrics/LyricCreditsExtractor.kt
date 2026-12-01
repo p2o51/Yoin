@@ -4,6 +4,7 @@ import com.gpo.yoin.data.model.LyricCredit
 import com.gpo.yoin.data.model.LyricCreditRole
 import com.gpo.yoin.data.model.LyricCredits
 import com.gpo.yoin.data.model.Lyrics
+import com.gpo.yoin.shared.data.lyrics.InstrumentalLyrics
 
 /**
  * Takes the production credits out of a song's lyrics (owner 2026-11-05: they
@@ -21,6 +22,9 @@ import com.gpo.yoin.data.model.Lyrics
  * - A block counts only when it has a headline role (作词 / 作曲 / 编曲 / 制作人),
  *   three or more roles, or (for the tail) the head block counted.
  * - If fewer than two lines would be left, nothing is taken.
+ * - Lyrics that are only a no-lyrics placeholder (「纯音乐，请欣赏」, "Instrumental",
+ *   nothing but credits; :shared [InstrumentalLyrics], owner 2026-12-01) lose
+ *   every line: the song shows its no-lyrics state. Their credits still go to About.
  *
  * Tuned on 132 NetEase and QQ lyrics of 70 songs in seven languages
  * (prototype: https://claude.ai/artifact/1UMCBUVEQbQi7MG2Q3z9qr).
@@ -30,7 +34,7 @@ import com.gpo.yoin.data.model.Lyrics
 object LyricCreditsExtractor {
 
     /** [lyrics] without its credit lines, carrying them in [Lyrics.credits]. */
-    fun extract(lyrics: Lyrics): Lyrics = when (lyrics) {
+    fun extract(lyrics: Lyrics): Lyrics = withoutPlaceholder(lyrics) ?: when (lyrics) {
         is Lyrics.Synced -> {
             val found = scan(lyrics.lines.map { it.text })
             if (found == null) {
@@ -58,10 +62,27 @@ object LyricCreditsExtractor {
         }
     }
 
+    /** No lines when [lyrics] are only a no-lyrics placeholder ([InstrumentalLyrics]); null otherwise. */
+    private fun withoutPlaceholder(lyrics: Lyrics): Lyrics? {
+        val texts = when (lyrics) {
+            is Lyrics.Synced -> lyrics.lines.map { it.text }
+            is Lyrics.Unsynced -> lyrics.text.lines()
+        }.map(String::trim).filter(String::isNotEmpty)
+        if (!InstrumentalLyrics.isPlaceholder(texts)) return null
+        val credits = scan(texts, minLinesLeft = 0)?.credits
+        return when (lyrics) {
+            is Lyrics.Synced -> lyrics.copy(lines = emptyList(), credits = credits)
+            is Lyrics.Unsynced -> lyrics.copy(text = "", credits = credits)
+        }
+    }
+
     internal class Found(val removed: Set<Int>, val credits: LyricCredits?)
 
-    /** Positions in [texts] to drop, and the credits they held; null when nothing is taken. */
-    internal fun scan(texts: List<String>): Found? {
+    /**
+     * Positions in [texts] to drop, and the credits they held; null when nothing is taken, or when fewer
+     * than [minLinesLeft] lines would be left.
+     */
+    internal fun scan(texts: List<String>, minLinesLeft: Int = MIN_LINES_LEFT): Found? {
         if (texts.isEmpty()) return null
         val kinds = texts.map(::classify).toMutableList()
         // A parenthesised line only continues the credit right above it; anywhere else it is sung.
@@ -82,7 +103,7 @@ object LyricCreditsExtractor {
         // an intro). Once the head counted, a run of MIN_ROLES or more credit lines in the middle goes too.
         if (headOk) removed += middleRuns(kinds, removed)
 
-        if (removed.isEmpty() || texts.size - removed.size < MIN_LINES_LEFT) return null
+        if (removed.isEmpty() || texts.size - removed.size < minLinesLeft) return null
 
         val roles = mutableListOf<LyricCredit>()
         val notices = mutableListOf<String>()

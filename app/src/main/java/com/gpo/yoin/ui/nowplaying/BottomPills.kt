@@ -44,9 +44,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
-import com.gpo.yoin.player.CastState
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.CastButton
 import com.gpo.yoin.ui.component.minimumTouchTarget
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
@@ -61,10 +59,9 @@ internal fun BottomPills(
     onQueueClick: () -> Unit,
     onDevicesClick: () -> Unit,
     onWriteClick: () -> Unit,
-    castState: CastState = CastState.NotAvailable,
-    onCastClick: () -> Unit = {},
     showWrite: Boolean = true,
-    supportsYoinCast: Boolean = true,
+    /** False for a service without Devices ([com.gpo.yoin.data.source.ServiceFeatures.hasDevices]). */
+    showDevices: Boolean = true,
     /** The other device Spotify plays on: the Devices pill carries its name instead of "Devices". */
     playingOn: String? = null,
     modifier: Modifier = Modifier,
@@ -87,9 +84,9 @@ internal fun BottomPills(
 
         // Measure first, never drop (断点交接 §3.3): M3 ButtonGroup silently
         // overflows whatever doesn't fit, which lost Write on a 277dp column.
-        // The whole group folds to icon-only pills when the labels (plus the
-        // Cast control) don't fit the real width; a pressed pill still shows
-        // its label when there is room for it. All three are always there.
+        // The whole group folds to icon-only pills when the labels don't fit
+        // the real width; a pressed pill still shows its label when there is
+        // room for it. Every pill the service has is always there.
         val queueLabel = stringResource(R.string.np_pill_queue)
         val devicesLabel = playingOn ?: stringResource(R.string.np_pill_devices)
         val writeLabel = stringResource(R.string.np_pill_write)
@@ -97,8 +94,11 @@ internal fun BottomPills(
             val layout = rememberBottomPillsLayout(
                 maxWidth = maxWidth,
                 pillHeight = pillHeight,
-                castState = if (supportsYoinCast) castState else CastState.NotAvailable,
-                labels = listOfNotNull(queueLabel, devicesLabel, writeLabel.takeIf { showWrite }),
+                labels = listOfNotNull(
+                    queueLabel,
+                    devicesLabel.takeIf { showDevices },
+                    writeLabel.takeIf { showWrite },
+                ),
             )
             fun labelVisible(pressed: Boolean, label: String): Boolean = when {
                 layout.labelled -> !anyPressed || pressed
@@ -110,11 +110,6 @@ internal fun BottomPills(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CastButton(
-                    castState = if (supportsYoinCast) castState else CastState.NotAvailable,
-                    onClick = onCastClick,
-                )
-
                 ButtonGroup(
                     overflowIndicator = { _ -> },
                     expandedRatio = ButtonGroupDefaults.ExpandedRatio,
@@ -139,25 +134,27 @@ internal fun BottomPills(
                         },
                         menuContent = { _ -> },
                     )
-                    customItem(
-                        buttonGroupContent = {
-                            PillButton(
-                                onClick = {
-                                    haptics.performContextClick()
-                                    onDevicesClick()
-                                },
-                                icon = YoinSymbols.Devices,
-                                label = devicesLabel,
-                                showLabel = labelVisible(devicesPressed, devicesLabel),
-                                pressWiden = layout.labelled,
-                                interactionSource = devicesInteraction,
-                                modifier = Modifier.reportGlowAnchor(GlowAnchor.Devices),
-                                shape = RoundedCornerShape(20.dp),
-                                pillHeight = pillHeight,
-                            )
-                        },
-                        menuContent = { _ -> },
-                    )
+                    if (showDevices) {
+                        customItem(
+                            buttonGroupContent = {
+                                PillButton(
+                                    onClick = {
+                                        haptics.performContextClick()
+                                        onDevicesClick()
+                                    },
+                                    icon = YoinSymbols.Devices,
+                                    label = devicesLabel,
+                                    showLabel = labelVisible(devicesPressed, devicesLabel),
+                                    pressWiden = layout.labelled,
+                                    interactionSource = devicesInteraction,
+                                    modifier = Modifier.reportGlowAnchor(GlowAnchor.Devices),
+                                    shape = RoundedCornerShape(20.dp),
+                                    pillHeight = pillHeight,
+                                )
+                            },
+                            menuContent = { _ -> },
+                        )
+                    }
                     if (showWrite) {
                         customItem(
                             buttonGroupContent = {
@@ -209,9 +206,6 @@ internal fun TopBarActionIcons(
     onDevicesClick: () -> Unit,
     onWriteClick: () -> Unit,
     modifier: Modifier = Modifier,
-    castState: CastState = CastState.NotAvailable,
-    onCastClick: () -> Unit = {},
-    supportsYoinCast: Boolean = true,
     size: Dp = 40.dp,
     // Spotify plays on another device: the devices button names it (owner
     // 2026-11-06, as the Devices pill does).
@@ -219,6 +213,8 @@ internal fun TopBarActionIcons(
     // False where the page's own write bar is the way to write (the dense
     // two-column row keeps its width for the tabs).
     showWrite: Boolean = true,
+    // False for a service without Devices (ServiceFeatures.hasDevices: Apple Music).
+    showDevices: Boolean = true,
 ) {
     val haptics = rememberYoinHaptics()
     Row(
@@ -226,13 +222,9 @@ internal fun TopBarActionIcons(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        CastButton(
-            castState = if (supportsYoinCast) castState else CastState.NotAvailable,
-            onClick = onCastClick,
-        )
         listOfNotNull(
             Triple(YoinSymbols.Queue, R.string.np_pill_queue, onQueueClick),
-            Triple(YoinSymbols.Devices, R.string.np_pill_devices, onDevicesClick),
+            Triple(YoinSymbols.Devices, R.string.np_pill_devices, onDevicesClick).takeIf { showDevices },
             Triple(YoinSymbols.Note, R.string.np_pill_write, onWriteClick).takeIf { showWrite },
         ).forEach { (icon, label, onClick) ->
             if (icon == YoinSymbols.Devices && playingOn != null) {
@@ -282,39 +274,30 @@ internal fun TopBarActionIcons(
 
 private val TopBarDeviceNameMax = 96.dp
 
-/** The pills' height (the Cast button's 48dp touch target can set the row's). */
+/** The pills' height. */
 private val BottomPillHeight = 44.dp
 
 @Composable
 private fun rememberBottomPillsLayout(
     maxWidth: Dp,
     pillHeight: Dp,
-    castState: CastState,
     labels: List<String>,
 ): BottomPillsLayout {
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.labelMedium
-    val castStyle = MaterialTheme.typography.labelLarge
     val density = LocalDensity.current
-    return remember(maxWidth, pillHeight, castState, labelStyle, castStyle, density, labels) {
+    return remember(maxWidth, pillHeight, labelStyle, density, labels) {
         with(density) {
             val labelWidths = labels.associateWith { label ->
                 textMeasurer.measure(label, labelStyle, maxLines = 1, softWrap = false).size.width.toDp()
-            }
-            val castWidth = when (castState) {
-                is CastState.Available -> CastIconWidth + PillsRowGap
-                is CastState.Connected -> textMeasurer
-                    .measure(castState.deviceName, castStyle, maxLines = 1, softWrap = false)
-                    .size.width.toDp() + CastConnectedChrome + PillsRowGap
-                else -> 0.dp
             }
             // A FilledTonalButton never measures narrower than M3's 58dp
             // (ButtonDefaults.MinWidth): modelling the icon pill at 44 let
             // ButtonGroup silently drop Write in a 170dp column.
             val bare = maxOf(pillBareWidth(pillHeight), PillMinWidth)
             val gaps = PillGroupGap * (labels.size - 1)
-            val iconOnly = castWidth + bare * labels.size + gaps
-            val labelled = castWidth + labels.sumOf { label ->
+            val iconOnly = bare * labels.size + gaps
+            val labelled = labels.sumOf { label ->
                 (pillBareWidth(pillHeight) + PillLabelGap + labelWidths.getValue(label)).value.toDouble()
             }.toFloat().dp + gaps
             BottomPillsLayout(
@@ -332,12 +315,7 @@ private fun pillBareWidth(pillHeight: Dp): Dp = pillHeight * 0.36f + pillHeight 
 
 private val PillLabelGap = 4.dp
 private val PillGroupGap = 2.dp
-private val PillsRowGap = 6.dp
 private val PillMinWidth = ButtonDefaults.MinWidth
-private val CastIconWidth = 48.dp
-
-/** A tonal button's 24dp side padding + 18dp icon + 6dp gap. */
-private val CastConnectedChrome = 72.dp
 
 /** Headroom for the press bulge (ButtonGroup expandedRatio) and rounding. */
 private val PillsSafetyMargin = 12.dp

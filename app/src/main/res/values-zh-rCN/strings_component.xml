@@ -83,7 +83,6 @@
     <string name="cmp_play_menu_shuffle">随机播放</string>
     <string name="cmp_play_vertical_cd_shuffle">随机播放</string>
 
-    <string name="cmp_cast_cd">投播到设备</string>
 
     <string name="cmp_rating_state">评分 %1$s / 10</string>
 
