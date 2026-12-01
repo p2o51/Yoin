@@ -159,8 +159,6 @@ class ServiceSetupViewModel(
         }
     }
 
-    // ── Subsonic ──────────────────────────────────────────────────────
-
     fun testSubsonicConnection(url: String, username: String, password: String) {
         val credentials = normalizeSubsonic(url, username, password) ?: return
         subsonicForm.update { it.copy(isBusy = true, status = SubsonicStatus.Testing) }
@@ -259,8 +257,6 @@ class ServiceSetupViewModel(
         )
     }
 
-    // ── Spotify ───────────────────────────────────────────────────────
-
     fun saveSpotifyClientId(clientId: String) {
         viewModelScope.launch {
             database.spotifyConfigDao().upsert(SpotifyConfig(clientId = clientId.trim()))
@@ -324,8 +320,6 @@ class ServiceSetupViewModel(
             }
         }
     }
-
-    // ── Shared ────────────────────────────────────────────────────────
 
     /**
      * First-ever profile: ProfileManager already made it active, only the

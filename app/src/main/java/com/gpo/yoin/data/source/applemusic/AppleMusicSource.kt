@@ -2,7 +2,6 @@ package com.gpo.yoin.data.source.applemusic
 
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
-import com.gpo.yoin.data.model.ArtistCredit
 import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.ArtistIndex
 import com.gpo.yoin.data.model.CoverRef
@@ -464,8 +463,6 @@ class AppleMusicSource(
 
     companion object {
         internal fun album(resource: JsonObject): Album = AppleMusicCatalogMapper.album(resource)
-        internal fun appleArtistCredits(resource: JsonObject): List<ArtistCredit> =
-            AppleMusicCatalogMapper.artistCredits(resource)
         internal fun appleReleaseType(own: JsonObject, catalog: JsonObject?): ReleaseType? =
             AppleMusicCatalogMapper.releaseType(own, catalog)
         internal fun appleEditorialNotes(notes: JsonObject?): String? =

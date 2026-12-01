@@ -16,6 +16,7 @@ import com.gpo.yoin.data.profile.SpotifyProviderStatus
 import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.util.runSuspendCatching
 import java.net.URI
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
@@ -202,7 +203,7 @@ class SettingsViewModel internal constructor(
             val source = profileManager.activeSource.first { it != null } as? SpotifyMusicSource
                 ?: return@launch
             val profileId = profileManager.activeProfileId.value ?: return@launch
-            runCatching { source.profilePictureUrl() }
+            runSuspendCatching { source.profilePictureUrl() }
                 .onSuccess { url -> putProfileAvatar(profileId, url) }
         }
     }
@@ -216,8 +217,6 @@ class SettingsViewModel internal constructor(
     private val _events = MutableSharedFlow<SettingsOneShotEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<SettingsOneShotEvent> = _events.asSharedFlow()
 
-    // ── Profile switching ──────────────────────────────────────────────
-
     fun switchToProfile(profileId: String) {
         if (profileManager.activeProfileId.value == profileId) return
         viewModelScope.launch {
@@ -229,7 +228,6 @@ class SettingsViewModel internal constructor(
         profileManager.acknowledgeSwitchError()
     }
 
-    // ── Add-account sheet ─────────────────────────────────────────────
     // Connecting / editing / reconnecting lives on the service setup page
     // (ServiceSetupViewModel); Settings only lists, switches and removes.
 
@@ -244,8 +242,6 @@ class SettingsViewModel internal constructor(
     private fun emitEvent(event: SettingsOneShotEvent) {
         _events.tryEmit(event)
     }
-
-    // ── Delete ────────────────────────────────────────────────────────
 
     fun requestDeleteProfile(profileId: String) {
         viewModelScope.launch {
@@ -276,8 +272,6 @@ class SettingsViewModel internal constructor(
             }
         }
     }
-
-    // ── Misc ──────────────────────────────────────────────────────────
 
     /**
      * 保存 NeoDB BYOK 配置。Instance 落 Room；token 走 [NeoDbTokenStore]
@@ -341,8 +335,6 @@ class SettingsViewModel internal constructor(
     fun clearCache() {
         clearStreamCache()
     }
-
-    // ── Internal helpers ─────────────────────────────────────────────
 
     private fun normalizeNeoDbInstance(instance: String): String? {
         val raw = instance.trim().trimEnd('/')

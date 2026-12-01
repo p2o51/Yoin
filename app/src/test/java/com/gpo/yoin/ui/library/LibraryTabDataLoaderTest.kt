@@ -98,7 +98,7 @@ class LibraryTabDataLoaderTest {
         }
 
         val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
-        val loader = loader(repository = repository, uiState = uiState)
+        val (loader, observers) = loaderWithObservers(repository = repository, uiState = uiState)
         loader.loadInitialData()
         advanceUntilIdle()
         loader.selectTab(LibraryTab.Artists)
@@ -112,7 +112,7 @@ class LibraryTabDataLoaderTest {
             assertFalse(awaitItem())
 
             currentArtists = listOf(artist("ar2", "After"))
-            loader.pullRefresh()
+            observers.pullRefresh()
             assertTrue(awaitItem())
 
             // Existing rows stay on screen while refresh is in flight.
@@ -136,13 +136,13 @@ class LibraryTabDataLoaderTest {
 
         var retried = 0
         val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
-        val loader = loader(
+        val (loader, observers) = loaderWithObservers(
             repository = repository,
             uiState = uiState,
             retrySearch = { retried += 1 },
         )
         loader.loadInitialData()
-        loader.startObservers()
+        observers.start()
         advanceUntilIdle()
 
         // Active search query triggers retrySearch when library revision rises above baseline (5).
@@ -181,9 +181,9 @@ class LibraryTabDataLoaderTest {
         coEvery { repository.getAlbumList("newest", size = 500) } coAnswers { mirrorAlbums }
 
         val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
-        val loader = loader(repository = repository, uiState = uiState)
+        val (loader, observers) = loaderWithObservers(repository = repository, uiState = uiState)
         loader.loadInitialData()
-        loader.startObservers()
+        observers.start()
         advanceUntilIdle()
         loader.selectTab(LibraryTab.Albums)
         advanceUntilIdle()
@@ -249,9 +249,13 @@ class LibraryTabDataLoaderTest {
 
         val deletions = MutableStateFlow(PlaylistDeletions.State())
         val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
-        val loader = loader(repository = repository, uiState = uiState, playlistDeletions = deletions)
+        val (loader, observers) = loaderWithObservers(
+            repository = repository,
+            uiState = uiState,
+            playlistDeletions = deletions,
+        )
         loader.loadInitialData()
-        loader.startObservers()
+        observers.start()
         advanceUntilIdle()
         loader.selectTab(LibraryTab.Playlists)
         advanceUntilIdle()
@@ -281,8 +285,25 @@ class LibraryTabDataLoaderTest {
         sortStore: LibrarySortStore = LibrarySortStore.InMemory(),
         playlistDeletions: MutableStateFlow<PlaylistDeletions.State> = MutableStateFlow(PlaylistDeletions.State()),
         retrySearch: () -> Unit = {},
-    ): LibraryTabDataLoader {
+    ): LibraryTabDataLoader = loaderWithObservers(
+        repository = repository,
+        uiState = uiState,
+        sortStore = sortStore,
+        playlistDeletions = playlistDeletions,
+        retrySearch = retrySearch,
+    ).first
+
+    private fun loaderWithObservers(
+        repository: YoinRepository,
+        uiState: MutableStateFlow<LibraryUiState>,
+        sortStore: LibrarySortStore = LibrarySortStore.InMemory(),
+        playlistDeletions: MutableStateFlow<PlaylistDeletions.State> = MutableStateFlow(PlaylistDeletions.State()),
+        retrySearch: () -> Unit = {},
+    ): Pair<LibraryTabDataLoader, LibraryRevisionObservers> {
         lateinit var loaderRef: LibraryTabDataLoader
+        lateinit var observersRef: LibraryRevisionObservers
+        val messages = MutableSharedFlow<String>(extraBufferCapacity = 4)
+        val copyResolver = LibraryCopyResolver()
         val sortPipeline = LibrarySortPipeline(
             scope = testScope,
             sortStore = sortStore,
@@ -305,22 +326,32 @@ class LibraryTabDataLoaderTest {
             scope = testScope,
             repository = repository,
             uiState = uiState,
-            messages = MutableSharedFlow(extraBufferCapacity = 4),
-            copyResolver = LibraryCopyResolver(),
+            messages = messages,
+            copyResolver = copyResolver,
             sortPipeline = sortPipeline,
-            playlistDeletions = playlistDeletions,
             albumsReadCeiling = LibraryTabDataLoader.ALBUMS_READ_CEILING,
+            visiblePlaylists = { observersRef.visiblePlaylists(it) },
+            onCancelRefresh = { clearSongsPager -> observersRef.cancelRefresh(clearSongsPager) },
             onResetSearchForReload = {},
             onCancelSearchPaging = {},
             consumePendingSearchShortcut = { PendingSearchShortcut(LibrarySearchScope.CurrentLibrary, "", 0L) },
             dispatchInitialSearch = {},
             canSearchCatalog = { false },
+        )
+        observersRef = LibraryRevisionObservers(
+            scope = testScope,
+            repository = repository,
+            uiState = uiState,
+            messages = messages,
+            copyResolver = copyResolver,
+            playlistDeletions = playlistDeletions,
+            tabDataLoader = loaderRef,
             retrySearch = retrySearch,
             onApplyFavoriteOverrides = { _, _ -> },
             onProfileChanged = {},
         )
         sortPipeline.start()
-        return loaderRef
+        return loaderRef to observersRef
     }
 
     private fun mockRepository(

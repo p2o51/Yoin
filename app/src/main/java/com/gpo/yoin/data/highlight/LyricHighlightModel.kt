@@ -164,7 +164,7 @@ class GeminiNanoLyricModel : LyricHighlightModel {
             throw e
         } catch (e: Throwable) {
             // No AICore at all (most devices) throws rather than answering UNAVAILABLE. Throwable, not Exception:
-            // a linkage error here used to end the check silently, so Home never learned anything (11-09).
+            // a linkage error here used to end the check silently, so Home never learned anything.
             unavailableReason = describeNanoError(e)
             Log.i(TAG, "Gemini Nano unavailable (${preferenceName(wanted)}): $unavailableReason")
             // A client that failed to set up is not reused: the next check builds a fresh one.

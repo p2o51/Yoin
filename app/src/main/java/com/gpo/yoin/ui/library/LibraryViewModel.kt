@@ -40,9 +40,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
- * Coordinates the Library screen by composing five focused collaborators:
+ * Coordinates the Library screen by composing six focused collaborators:
  * - [LibrarySortPipeline]: off-main-thread memoized sorting, fast-scroll indexing, and Recents.
- * - [LibraryTabDataLoader]: per-tab caches, album/song pagination, pull-refresh, and revision rereads.
+ * - [LibraryTabDataLoader]: per-tab caches, initial loading, and album/song pagination.
+ * - [LibraryRevisionObservers]: reactive revision/sync/favorite/deletion observers and pull-refresh.
  * - [LibrarySearchCoordinator]: debounced/latest-wins search, music-link resolution, and memories.
  * - [LibraryMutationCoordinator]: library additions, favorite overrides, and playlist mutations.
  * - [LibraryCopyResolver]: locale-aware error and snackbar copy formatting.
@@ -100,13 +101,24 @@ class LibraryViewModel(
         messages = _messages,
         copyResolver = copyResolver,
         sortPipeline = sortPipeline,
-        playlistDeletions = playlistDeletions,
         albumsReadCeiling = albumsReadCeiling,
+        visiblePlaylists = { revisionObservers.visiblePlaylists(it) },
+        onCancelRefresh = { clearSongsPager -> revisionObservers.cancelRefresh(clearSongsPager) },
         onResetSearchForReload = { searchCoordinator.resetForReload() },
         onCancelSearchPaging = { searchCoordinator.cancelSearchPaging() },
         consumePendingSearchShortcut = { searchCoordinator.consumePendingShortcut() },
         dispatchInitialSearch = { shortcut -> searchCoordinator.dispatchInitialSearch(shortcut) },
         canSearchCatalog = { providerId -> searchCoordinator.canSearchCatalog(providerId) },
+    )
+
+    private val revisionObservers: LibraryRevisionObservers = LibraryRevisionObservers(
+        scope = viewModelScope,
+        repository = repository,
+        uiState = _uiState,
+        messages = _messages,
+        copyResolver = copyResolver,
+        playlistDeletions = playlistDeletions,
+        tabDataLoader = tabDataLoader,
         retrySearch = { searchCoordinator.retrySearch() },
         onApplyFavoriteOverrides = { overrides, songsAreLikedSongs ->
             mutationCoordinator.applyFavoriteOverrides(
@@ -131,7 +143,7 @@ class LibraryViewModel(
         cachedArtists = { tabDataLoader.cachedArtists },
         cachedFavorites = { tabDataLoader.cachedFavorites },
         cachedPlaylists = { tabDataLoader.cachedPlaylists },
-        visiblePlaylists = tabDataLoader::visiblePlaylists,
+        visiblePlaylists = revisionObservers::visiblePlaylists,
     )
 
     private val mutationCoordinator: LibraryMutationCoordinator = LibraryMutationCoordinator(
@@ -182,7 +194,7 @@ class LibraryViewModel(
         tabDataLoader.loadInitialData()
         observeCapabilities()
         searchCoordinator.start()
-        tabDataLoader.startObservers()
+        revisionObservers.start()
     }
 
     /** Reloads Library from the active account's current data. */
@@ -195,7 +207,7 @@ class LibraryViewModel(
     fun ensureSelectedTabLoaded() = tabDataLoader.ensureSelectedTabLoaded()
 
     /** Re-reads the visible view in place in response to a pull-to-refresh gesture. */
-    fun pullRefresh() = tabDataLoader.pullRefresh()
+    fun pullRefresh() = revisionObservers.pullRefresh()
 
     /** Loads the next page of newest-album songs when available. */
     fun loadMoreSongs() = tabDataLoader.loadMoreSongs()
@@ -285,7 +297,7 @@ class LibraryViewModel(
             }.distinctUntilChanged().collectLatest { (providerId, capabilities) ->
                 val current = _uiState.value as? LibraryUiState.Content
                     ?: return@collectLatest
-                val visible = tabDataLoader.visibleTabs(capabilities, providerId)
+                val visible = visibleLibraryTabs(capabilities, providerId)
                 val normalisedSelected = current.selectedTab
                     .takeIf { it == LibraryTab.All || it in visible }
                     ?: LibraryTab.All
@@ -298,7 +310,7 @@ class LibraryViewModel(
                     availableTabs = visible,
                     selectedTab = normalisedSelected,
                     canCreatePlaylists = Capability.PLAYLISTS_WRITE in capabilities,
-                    canReshuffleSongs = tabDataLoader.canReshuffleSongs(capabilities, providerId),
+                    canReshuffleSongs = canReshuffleLibrarySongs(capabilities, providerId),
                     canAddToLibrary = Capability.LIBRARY_ADD in capabilities,
                     sorts = sortSettings.sorts,
                     sortOptions = sortSettings.options,

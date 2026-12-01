@@ -1316,7 +1316,6 @@ private fun AlbumOverviewPage(
         travelPx.floatValue = with(density) { maxHeight.toPx() } * DetailPullUpTravelFraction
         val maxW = maxWidth
 
-        // ---- Gesture wiring (shared with Playlist, see DetailPullUpReshape) ----
         val gestures = rememberDetailPullUpGestures(
             revealState = revealState,
             listState = listState,
