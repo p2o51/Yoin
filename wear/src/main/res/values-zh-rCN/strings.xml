@@ -66,4 +66,30 @@
     <string name="wear_notice_switch_failed">无法切换账号</string>
     <string name="wear_cd_accounts">账号，正在用 %1$s</string>
     <string name="wear_library_label">资料库</string>
+    <!-- P2：在手表上播放（Subsonic / Navidrome），docs/wear.md。Claude 2026-11-30 暂拟。 -->
+    <string name="wear_place_title">在哪里播放</string>
+    <string name="wear_play_on_watch">在手表上播放</string>
+    <string name="wear_place_phone_short">手机</string>
+    <string name="wear_place_watch_short">手表</string>
+    <string name="wear_place_here">正在这里播放</string>
+    <string name="wear_place_no_headphones">未连接耳机</string>
+    <string name="wear_place_offline">手表没有网络</string>
+    <string name="wear_place_needs_phone">先连上手机登录一次</string>
+    <string name="wear_place_output">耳机与扬声器</string>
+    <string name="wear_cd_place">正在%1$s上播放。点按两下选择播放位置</string>
+    <string name="wear_cd_next_place">将在%1$s上播放。点按两下切换</string>
+    <string name="wear_output_watch_speaker">手表扬声器</string>
+    <string name="wear_headset_title">连接耳机</string>
+    <string name="wear_headset_body">手表扬声器不适合听音乐。连上蓝牙耳机后会自动开始。</string>
+    <string name="wear_headset_connect">连接耳机</string>
+    <string name="wear_headset_speaker">用手表扬声器</string>
+    <string name="wear_notice_watch_offline">手表没有网络</string>
+    <string name="wear_notice_watch_needs_phone">连上手机才能在手表上登录</string>
+    <string name="wear_notice_watch_signed_out">请在手机上的 Yoin 里重新登录</string>
+    <string name="wear_notice_watch_not_found">服务器上找不到了</string>
+    <string name="wear_notice_watch_cant_move">这首歌不能在手表上放</string>
+    <string name="wear_problem_offline">没有网络</string>
+    <string name="wear_problem_signed_out">请在手机上重新登录</string>
+    <string name="wear_problem_not_found">服务器上没有这首</string>
+    <string name="wear_problem_failed">无法播放</string>
 </resources>

@@ -26,6 +26,7 @@ import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.Text
+import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.wear.R
 import com.gpo.yoin.wear.data.ContinueCard
@@ -33,6 +34,7 @@ import com.gpo.yoin.wear.data.PhoneStatus
 import com.gpo.yoin.wear.data.WearNotice
 import com.gpo.yoin.wear.ui.components.CoverBackdrop
 import com.gpo.yoin.wear.ui.components.CoverGlow
+import com.gpo.yoin.wear.ui.components.PlaceToggle
 import com.gpo.yoin.wear.ui.components.StatusChip
 
 /**
@@ -48,8 +50,13 @@ fun ContinuePage(
     starting: Boolean,
     onPlay: () -> Unit,
     modifier: Modifier = Modifier,
+    /** P2: where the play key plays (null = the phone only: no choice for this account). */
+    place: WearPlace? = null,
+    watchUsable: Boolean = true,
+    onChoosePlace: (WearPlace) -> Unit = {},
 ) {
     val connected = status == PhoneStatus.CONNECTED
+    val onWatch = place == WearPlace.WATCH
     CoverBackdrop(card.cover, modifier) {
         Column(
             modifier = Modifier
@@ -57,7 +64,7 @@ fun ContinuePage(
                 .padding(top = 30.dp, start = 26.dp, end = 26.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AnimatedContent(notice != null || !connected, label = "label") { problem ->
+            AnimatedContent(notice != null || (!connected && !onWatch), label = "label") { problem ->
                 Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) {
                     if (problem) {
                         StatusChip(status, notice)
@@ -71,11 +78,13 @@ fun ContinuePage(
                     }
                 }
             }
-            Spacer(Modifier.height(18.dp))
+            // With the 「手机 | 手表」 switch under the title, everything sits a little tighter to fit the round.
+            val compact = place != null
+            Spacer(Modifier.height(if (compact) 6.dp else 18.dp))
             FilledIconButton(
                 onClick = onPlay,
-                enabled = connected && !starting,
-                modifier = Modifier.size(72.dp),
+                enabled = (connected || onWatch) && !starting,
+                modifier = Modifier.size(if (compact) 64.dp else 72.dp),
                 shapes = IconButtonDefaults.animatedShapes(),
                 colors = IconButtonDefaults.filledIconButtonColors(
                     containerColor = Color.White.copy(alpha = 0.92f),
@@ -89,10 +98,14 @@ fun ContinuePage(
                         strokeWidth = 3.dp,
                     )
                 } else {
-                    Icon(YoinSymbols.PlayFilled, stringResource(R.string.wear_play_on_phone), Modifier.size(36.dp))
+                    Icon(
+                        YoinSymbols.PlayFilled,
+                        stringResource(if (onWatch) R.string.wear_play_on_watch else R.string.wear_play_on_phone),
+                        Modifier.size(36.dp),
+                    )
                 }
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(if (compact) 6.dp else 14.dp))
             Text(
                 text = card.item.title,
                 style = MaterialTheme.typography.titleMedium,
@@ -113,6 +126,10 @@ fun ContinuePage(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.fillMaxWidth(),
                 )
+            }
+            if (place != null) {
+                Spacer(Modifier.height(6.dp))
+                PlaceToggle(place, onChoosePlace, watchUsable = watchUsable, onCover = true)
             }
         }
     }

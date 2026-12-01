@@ -1,5 +1,10 @@
 package com.gpo.yoin.player.scrobble
 
+import com.gpo.yoin.shared.scrobble.PlaybackReportState
+import com.gpo.yoin.shared.scrobble.ScrobbleEvent
+import com.gpo.yoin.shared.scrobble.ScrobbleRule
+import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
+import com.gpo.yoin.shared.scrobble.ScrobbleTracker
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -89,6 +94,15 @@ class ScrobbleReporter(
         if (snapshot == lastSnapshot) return
         lastSnapshot = snapshot
         evaluate()
+    }
+
+    /**
+     * A play heard on another device of this user's — Yoin on the watch streaming on its own (docs/wear.md) —
+     * counted there by the same [ScrobbleRule]: queued like this device's own plays (dated when heard, kept
+     * offline, sent once; the queue drops an exact repeat).
+     */
+    fun submitPlayedElsewhere(play: PendingScrobble) {
+        work.trySend(Work.Report(ScrobbleEvent.Submit(play.profileId, play.songId, play.timeMs)))
     }
 
     /** Send the queued plays the active account can take. */

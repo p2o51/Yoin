@@ -1,7 +1,8 @@
 /*
  * :wear — Yoin on Wear OS (docs/wear.md). P1 is a companion: it shows and drives what Yoin plays on the
- * phone through the Wearable Data Layer and keeps nothing of its own beyond the items the phone publishes.
- * Same applicationId and signing key as :app (the Data Layer and Play both require it).
+ * phone through the Wearable Data Layer. P2 also streams a Subsonic / Navidrome account on the watch itself
+ * (Media3 ExoPlayer + MediaSessionService, the shared Ktor SubsonicClient), signed in with a token the phone
+ * grants. Same applicationId and signing key as :app (the Data Layer and Play both require it).
  */
 plugins {
     alias(libs.plugins.android.application)
@@ -104,11 +105,19 @@ dependencies {
     implementation(libs.lifecycle.viewmodel.compose)
     implementation(libs.core.ktx)
 
+    // P2: streaming on the watch. OkHttp carries the streams (the shared SubsonicClient's Ktor engine too).
+    implementation(libs.media3.exoplayer)
+    implementation(libs.media3.session)
+    implementation(libs.media3.datasource)
+    implementation(libs.media3.datasource.okhttp)
+    implementation(libs.okhttp)
+
     implementation(libs.play.services.wearable)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.kotlinx.serialization.json)
 
     testImplementation(libs.junit)
+    testImplementation(libs.okhttp.mockwebserver)
     testImplementation(libs.coroutines.test)
     testImplementation(libs.robolectric)
     testImplementation(libs.androidx.test.core)

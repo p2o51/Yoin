@@ -81,4 +81,30 @@
     <string name="wear_notice_switch_failed">Couldn\'t switch account</string>
     <string name="wear_cd_accounts">Accounts, %1$s in use</string>
     <string name="wear_library_label">Library</string>
+    <!-- P2: playing on the watch itself (Subsonic / Navidrome), docs/wear.md. Drafted by Claude 2026-11-30. -->
+    <string name="wear_place_title">Play on</string>
+    <string name="wear_play_on_watch">Play on watch</string>
+    <string name="wear_place_phone_short">Phone</string>
+    <string name="wear_place_watch_short">Watch</string>
+    <string name="wear_place_here">Playing here</string>
+    <string name="wear_place_no_headphones">No headphones connected</string>
+    <string name="wear_place_offline">No network on the watch</string>
+    <string name="wear_place_needs_phone">Connect your phone once to sign in</string>
+    <string name="wear_place_output">Headphones &amp; speakers</string>
+    <string name="wear_cd_place">Playing on %1$s. Double-tap to choose where</string>
+    <string name="wear_cd_next_place">Plays on %1$s. Double-tap to switch</string>
+    <string name="wear_output_watch_speaker">Watch speaker</string>
+    <string name="wear_headset_title">Connect headphones</string>
+    <string name="wear_headset_body">The watch speaker isn\'t made for music. Connect Bluetooth headphones and it starts by itself.</string>
+    <string name="wear_headset_connect">Connect headphones</string>
+    <string name="wear_headset_speaker">Use watch speaker</string>
+    <string name="wear_notice_watch_offline">The watch is offline</string>
+    <string name="wear_notice_watch_needs_phone">Connect your phone to sign in the watch</string>
+    <string name="wear_notice_watch_signed_out">Sign in again in Yoin on your phone</string>
+    <string name="wear_notice_watch_not_found">Not on your server anymore</string>
+    <string name="wear_notice_watch_cant_move">This song can\'t play on the watch</string>
+    <string name="wear_problem_offline">No network</string>
+    <string name="wear_problem_signed_out">Sign in again on your phone</string>
+    <string name="wear_problem_not_found">Not on the server</string>
+    <string name="wear_problem_failed">Couldn\'t play</string>
 </resources>
