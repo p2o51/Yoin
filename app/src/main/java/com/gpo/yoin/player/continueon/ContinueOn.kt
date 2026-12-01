@@ -68,6 +68,7 @@ class ContinueOn internal constructor(
     private val requestNowPlaying: () -> Unit,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
     private val io: CoroutineDispatcher = Dispatchers.IO,
+    private val clock: () -> Long = System::currentTimeMillis,
     /** Asks the device that handed off to pause, each socket passed to `bind` before it connects. */
     private val askToPause: suspend (
         channel: ContinueOnCursor.PauseChannel,
@@ -162,7 +163,7 @@ class ContinueOn internal constructor(
             queueIds = queueIds.ifEmpty { listOf(track.id.rawId) },
             index = index.coerceAtLeast(0),
             positionMs = playback.livePositionMs(),
-            capturedAtMs = System.currentTimeMillis(),
+            capturedAtMs = clock(),
             playing = state.playWhenReady,
             repeatMode = state.repeatMode,
             shuffle = state.shuffleEnabled,
@@ -316,7 +317,7 @@ class ContinueOn internal constructor(
         val durationMs = (track.durationSec ?: 0) * 1_000L
         // Where the other device said it stopped, when the song that starts here is the one it stopped in.
         val position = paused?.positionMs?.takeIf { track.id.rawId == playingId }
-            ?: cursor.positionAt(System.currentTimeMillis(), durationMs)
+            ?: cursor.positionAt(clock(), durationMs)
         // 4. Play from there, as the other device did.
         playback.play(
             tracks = queue.tracks,
