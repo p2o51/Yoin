@@ -71,6 +71,7 @@ import com.gpo.yoin.ui.home.edit.homeEditInteractive
 import com.gpo.yoin.ui.home.edit.homeEditShelfClip
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -138,6 +139,7 @@ class LyricHighlightViewModel internal constructor(
     private val profiles: ProfileManager,
     private val playback: PlaybackManager,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     /**
@@ -186,7 +188,7 @@ class LyricHighlightViewModel internal constructor(
     }
 
     private suspend fun draw(keep: List<HomeLyricHighlight>) {
-        val picked = withContext(Dispatchers.IO) { pick(keep) } ?: return
+        val picked = withContext(ioDispatcher) { pick(keep) } ?: return
         if (keep.isEmpty()) drawnAt = clock()
         _cards.value = picked
     }
