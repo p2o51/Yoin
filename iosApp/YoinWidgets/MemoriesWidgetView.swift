@@ -238,7 +238,7 @@ private struct MemoryMedium: View {
     }
 }
 
-/// Large (Android 4×4): the memory — cover and emblem (beside a Spotify cover), how long ago, its title and
+/// Large (Android 4×4): the memory — cover and emblem (in the heard line beside a Spotify cover), how long ago, its title and
 /// album, Shuffle — the excerpt under it, and a timeline of the most recently heard; a cover there shows that
 /// memory in this widget.
 private struct MemoryLarge: View {
@@ -259,14 +259,15 @@ private struct MemoryLarge: View {
                     if !m.spotify { MemoryEmblem(memory: m, size: 56, ink: ink).offset(x: 14, y: 10) }
                 }
                 VStack(alignment: .leading, spacing: 0) {
-                    HStack(alignment: .top) {
+                    HStack(alignment: .center, spacing: 6) {
                         heardLine(m, now)?.font(.caption.weight(.semibold)).foregroundStyle(ink.sub).lineLimit(1)
+                        // Beside a Spotify cover, never on it.
+                        if m.spotify { MemoryEmblem(memory: m, size: 30, ink: ink) }
                         Spacer(minLength: 0)
                         ShuffleKey(size: 30, ink: ink, widgetSize: "large")
                     }
                     memoryTitle(m.shownTitle, size: 21, lines: 3, ink: ink).padding(.top, 2)
                     Text(m.albumLine).font(.footnote).foregroundStyle(ink.sub).lineLimit(2).padding(.top, 3)
-                    if m.spotify { MemoryEmblem(memory: m, size: 44, ink: ink).padding(.top, 8) }
                     Spacer(minLength: 0)
                 }
                 .frame(height: cover)
