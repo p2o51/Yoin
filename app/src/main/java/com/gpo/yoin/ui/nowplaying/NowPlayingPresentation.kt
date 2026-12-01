@@ -54,10 +54,10 @@ enum class NowPlayingPresentation {
     Phone,
 
     /**
-     * Medium or Wide full window (fold inner screen, tablet portrait or
-     * landscape, a wide split-screen half): the phone page in a phone-width
-     * panel sliding in from the right, the host content still usable beside
-     * it. The first thing a pill tap opens wherever a panel fits.
+     * A tall window from 1104dp wide (tablet landscape, desktop): the phone
+     * page in a phone-width panel sliding in from the right, the host content
+     * still usable beside it. Off by default (layout v4): a pill tap opens it
+     * only where the user switched to it with the corner toggle.
      */
     Panel,
 
@@ -211,18 +211,19 @@ private val PanelMinWidth = 360.dp
 private val PanelMaxWidth = 420.dp
 
 /**
- * Whether a side panel can open at all here: a tall Medium or Wide window that
- * keeps at least [minContentWidth] beside the panel (a phone column; two
- * phone columns + gutter while the Wide shell shows its detail column). Else
- * the tier goes straight to its Full state ([NowPlayingPresentation.Enlarged]
- * / [NowPlayingPresentation.DualPane]).
+ * Whether a side panel can open at all here: a tall window from
+ * [NowPlayingStage.WIDE_MIN_WIDTH] (layout v4: never on a foldable or a
+ * tablet in portrait) that keeps at least [minContentWidth] beside the panel
+ * (a phone column; two phone columns + gutter while the Wide shell shows its
+ * detail column). Else Now Playing goes straight to its Full state.
  */
 fun canOpenNowPlayingPanel(
     layoutMode: LayoutMode,
     heightAtLeastMedium: Boolean,
     windowWidth: Dp,
     minContentWidth: Dp = NowPlayingPanelMinContentWidth,
-): Boolean = (layoutMode == LayoutMode.Medium || layoutMode == LayoutMode.Wide) &&
+): Boolean = layoutMode == LayoutMode.Wide &&
+    NowPlayingStage.isWide(windowWidth.value) &&
     heightAtLeastMedium &&
     windowWidth - nowPlayingPanelWidth(windowWidth) >= maxOf(minContentWidth, NowPlayingPanelMinContentWidth)
 
@@ -275,7 +276,7 @@ private fun rememberWindowHeightDp(): Dp = currentWindowDpSize().height
 @Immutable
 data class NowPlayingFrame(
     val presentation: NowPlayingPresentation,
-    /** A Medium or Wide window where the panel ⇄ Full pair exists (and its corner toggle). */
+    /** A window where the panel ⇄ Full pair exists (and its corner toggle): [canOpenNowPlayingPanel]. */
     val panelAvailable: Boolean,
     val windowWidth: Dp,
     /** The Full state, and Focus wherever it is entered from ([nowPlayingFullPresentation]). */
@@ -569,20 +570,53 @@ fun nowPlayingEnlargedSpec(windowWidth: Dp): NowPlayingEnlargedSpec {
  * panel-capable tiers (Medium and Wide): unfolding a phone / growing a window
  * out of Compact lands in the Full state (enlarged phone / two columns);
  * moving between Medium and Wide — rotating a tablet between portrait and
- * landscape — keeps the user's Panel / Full choice; any other arrival — or a
- * fresh open — starts as the panel. Outside those tiers the flag is inert and
- * kept as it was.
+ * landscape — keeps the user's Panel / Full choice; any other arrival starts
+ * as the user keeps it ([panelPreferred], off by default). Outside those
+ * tiers the flag is inert and kept as it was.
  */
 fun fullscreenAfterLayoutChange(
     previous: LayoutMode?,
     current: LayoutMode,
     expanded: Boolean,
     wasFullscreen: Boolean,
+    panelPreferred: Boolean = false,
 ): Boolean = when {
     current != LayoutMode.Medium && current != LayoutMode.Wide -> wasFullscreen
     previous == LayoutMode.Compact && expanded -> true
     previous == LayoutMode.Medium || previous == LayoutMode.Wide -> wasFullscreen
-    else -> false
+    else -> !panelPreferred
+}
+
+/**
+ * Whether the user keeps Now Playing in the side panel (its corner toggle; layout v4: off by
+ * default, the player opens full window). Remembered across launches.
+ */
+interface NowPlayingPanelPreference {
+    fun panelPreferred(): Boolean
+    fun setPanelPreferred(preferred: Boolean)
+
+    /** Process-local fallback for previews and tests. */
+    class InMemory(private var preferred: Boolean = false) : NowPlayingPanelPreference {
+        override fun panelPreferred(): Boolean = preferred
+        override fun setPanelPreferred(preferred: Boolean) {
+            this.preferred = preferred
+        }
+    }
+}
+
+class SharedPrefsNowPlayingPanelPreference(context: Context) : NowPlayingPanelPreference {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    override fun panelPreferred(): Boolean = prefs.getBoolean(KEY_PANEL_PREFERRED, false)
+
+    override fun setPanelPreferred(preferred: Boolean) {
+        prefs.edit { putBoolean(KEY_PANEL_PREFERRED, preferred) }
+    }
+
+    private companion object {
+        const val PREFS_NAME = "yoin_now_playing"
+        const val KEY_PANEL_PREFERRED = "side_panel_preferred"
+    }
 }
 
 // ---------------------------------------------------------------------------

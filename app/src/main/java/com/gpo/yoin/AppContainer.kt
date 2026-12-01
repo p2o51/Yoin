@@ -790,6 +790,11 @@ class AppContainer(private val context: Context) {
         com.gpo.yoin.ui.nowplaying.SharedPrefsLyricHintStore(context)
     }
 
+    /** Whether Now Playing opens in the side panel (its corner toggle remembers the choice). */
+    val nowPlayingPanelPreference: com.gpo.yoin.ui.nowplaying.NowPlayingPanelPreference by lazy {
+        com.gpo.yoin.ui.nowplaying.SharedPrefsNowPlayingPanelPreference(context)
+    }
+
     /** Spotify Connect devices seen per account (the Devices sheet's "recently used" rows). */
     val spotifyDeviceMemory: com.gpo.yoin.ui.nowplaying.SpotifyDeviceMemory by lazy {
         com.gpo.yoin.ui.nowplaying.SharedPrefsSpotifyDeviceMemory(context)

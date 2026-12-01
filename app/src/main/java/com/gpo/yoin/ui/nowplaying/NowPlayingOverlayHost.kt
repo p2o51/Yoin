@@ -140,6 +140,7 @@ fun NowPlayingOverlayHost(
     val aboutUiState by viewModel.aboutUiState.collectAsState()
     val askState by viewModel.askState.collectAsState()
     val stageMode by viewModel.stageMode.collectAsState()
+    val panelPreferred by viewModel.panelPreferred.collectAsState()
     val detailPage by viewModel.detailPage.collectAsState()
     val notesState by viewModel.notesState.collectAsState()
     val devicesState by viewModel.devicesState.collectAsState()
@@ -232,8 +233,8 @@ fun NowPlayingOverlayHost(
     val focusFromPanel = panelMode && stageMode == NowPlayingStageMode.Immersive
 
     // Size switches while open: unfolding a phone lands in the Full state,
-    // Medium ⇄ Wide keeps the user's choice, any other arrival starts as the
-    // panel; a fresh open is always the panel. The flag lives in the
+    // Medium ⇄ Wide keeps the user's choice, any other arrival (and a fresh
+    // open) starts as the user keeps it, full window by default. The flag lives in the
     // ViewModel, so a recreated detail Activity keeps the user's choice.
     val windowInfo = LocalYoinWindowInfo.current
     val layoutMode = windowInfo.layoutMode
@@ -257,6 +258,7 @@ fun NowPlayingOverlayHost(
                     current = npSizeClass,
                     expanded = expanded,
                     wasFullscreen = viewModel.mediumFullscreen.value,
+                    panelPreferred = viewModel.panelPreferred.value,
                 ),
             )
         }
@@ -275,12 +277,13 @@ fun NowPlayingOverlayHost(
     val stageBackScope = rememberCoroutineScope()
     val stageProgress = rememberNowPlayingStageProgress(initialMode = stageMode)
     val dragResetSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    // A fresh open starts as the panel. (The Full flag is also reset once a
-    // closed player's exit has finished — see the content's DisposableEffect —
-    // so a re-open never resolves Full for its first frames.) A re-open
+    // A fresh open starts full window, or in the panel where the user keeps
+    // it (layout v4). (The flag is also reset once a closed player's exit has
+    // finished — see the content's DisposableEffect — so a re-open never
+    // resolves the other state for its first frames.) A re-open
     // during the exit takes the dismiss pose back on the drag-reset spring.
     LaunchedEffect(expanded) {
-        if (expanded && !wasExpanded) viewModel.setMediumFullscreen(false)
+        if (expanded && !wasExpanded) viewModel.resetFullscreenForOpen()
         wasExpanded = expanded
         if (expanded) {
             predictiveBackProgress = 0f
@@ -381,7 +384,7 @@ fun NowPlayingOverlayHost(
         )
     val fullscreenBackLevel = backLive && !stageBackLevel &&
         (presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying) &&
-        frame.panelAvailable
+        frame.panelAvailable && panelPreferred
     val closeBackLevel = backLive && !stageBackLevel && !fullscreenBackLevel
 
     BackHandler(enabled = stageBackLevel) {
@@ -548,12 +551,12 @@ fun NowPlayingOverlayHost(
             presentation.pillMorph
         }
         // The player is gone (its exit finished): clear the dismiss pose and
-        // the Full flag, so the next open starts as the panel from frame one.
+        // the Full flag, so the next open starts as it should from frame one.
         DisposableEffect(Unit) {
             onDispose {
                 dismissDragPx = 0f
                 predictiveBackProgress = 0f
-                if (!expandedNow) viewModel.setMediumFullscreen(false)
+                if (!expandedNow) viewModel.resetFullscreenForOpen()
             }
         }
         // The 4Hz playhead is collected HERE (not in the host body) and
@@ -841,7 +844,7 @@ fun NowPlayingOverlayHost(
                             {
                                 PanelToggleButton(
                                     fullscreen = !panelMode,
-                                    onClick = { viewModel.setMediumFullscreen(panelMode) },
+                                    onClick = { viewModel.togglePanel(toPanel = !panelMode) },
                                 )
                             }
                         } else {

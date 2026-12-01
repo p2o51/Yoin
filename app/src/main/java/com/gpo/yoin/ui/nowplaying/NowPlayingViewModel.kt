@@ -110,6 +110,7 @@ class NowPlayingViewModel(
     private val spotifyDeviceMemory: SpotifyDeviceMemory = SpotifyDeviceMemory.InMemory(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
+    private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
 ) : ViewModel() {
 
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList())
@@ -226,6 +227,11 @@ class NowPlayingViewModel(
     // model survives either way).
     private val _mediumFullscreen = MutableStateFlow(false)
     val mediumFullscreen: StateFlow<Boolean> = _mediumFullscreen.asStateFlow()
+
+    // The user keeps the side panel (its corner toggle); off by default, so Now
+    // Playing opens full window (layout v4).
+    private val _panelPreferred = MutableStateFlow(panelPreference.panelPreferred())
+    val panelPreferred: StateFlow<Boolean> = _panelPreferred.asStateFlow()
 
     private val currentSongId: StateFlow<MediaId?> = playbackManager.playbackState
         .map { it.currentTrack?.id }
@@ -1595,6 +1601,18 @@ class NowPlayingViewModel(
         _mediumFullscreen.value = fullscreen
     }
 
+    /** A fresh open: the panel only where the user keeps it. */
+    fun resetFullscreenForOpen() {
+        _mediumFullscreen.value = !_panelPreferred.value
+    }
+
+    /** The panel's corner toggle: switches Panel ⇄ Full and remembers the choice. */
+    fun togglePanel(toPanel: Boolean) {
+        _mediumFullscreen.value = !toPanel
+        _panelPreferred.value = toPanel
+        panelPreference.setPanelPreferred(toPanel)
+    }
+
     /**
      * Claims today's single "tap to expand" lyric hint (断点交接 §3.1: at most
      * once a day, by local date). True exactly once per day; the claim is
@@ -1858,6 +1876,7 @@ class NowPlayingViewModel(
                 spatialAudio = container.spatialAudio.state,
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
+                panelPreference = container.nowPlayingPanelPreference,
             ) as T
     }
 }
