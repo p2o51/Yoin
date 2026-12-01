@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- P2: a self-hosted Navidrome / Subsonic server is often plain http on the home network; the phone app allows
+     it the same way (app/src/main/res/xml/network_security_config.xml). docs/wear.md notes what that exposes. -->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+</network-security-config>

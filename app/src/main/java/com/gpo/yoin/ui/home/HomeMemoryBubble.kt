@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.home
 
 import android.content.Context
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -78,6 +79,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import androidx.core.content.edit
@@ -475,11 +477,19 @@ internal class MemoryBubbleShell {
 
 internal val LocalMemoryBubbleShell = staticCompositionLocalOf<MemoryBubbleShell?> { null }
 
-/** The shell's [MemoryBubbleShell]: the app going to the background frees the idle reminder again. */
+/**
+ * The shell's [MemoryBubbleShell]: the app going to the background frees the idle reminder again —
+ * and, away long enough, brings Home's greeting back ([HomeGreetingAwayLatch]).
+ */
 @Composable
 internal fun rememberMemoryBubbleShell(): MemoryBubbleShell {
     val shell = remember { MemoryBubbleShell() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shell.spokeThisForeground = false }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
+        shell.spokeThisForeground = false
+        HomeGreetingAwayLatch.onStop(SystemClock.elapsedRealtime())
+    }
+    // Back after a while: a new visit, and Home's greeting shows again.
+    LifecycleEventEffect(Lifecycle.Event.ON_START) { HomeGreetingAwayLatch.onStart(SystemClock.elapsedRealtime()) }
     return shell
 }
 
@@ -558,6 +568,13 @@ internal class MemoryBubbleController {
      * slides back; then everything resets to 0 at once.
      */
     internal val flyAway = Animatable(0f)
+
+    /**
+     * Home's greeting is still up beside the title ([rememberHomeGreetingSlide]): the first idle
+     * wait is then the shorter [MemoryBubbleGreetingIdleRangeMs] — the mark comes out about 3 s
+     * after the greeting and sends it away (owner 2026-11-30).
+     */
+    internal var greetingUp by mutableStateOf(false)
 
     /** Where everything lands, written in the overlay's placement; read in draw. */
     internal var geometry by mutableStateOf<MemoryBubbleGeometry?>(null)
@@ -662,15 +679,21 @@ internal fun Modifier.memoryBubbleTitle(controller: MemoryBubbleController?): Mo
             .graphicsLayer {
                 // Flying away hands the title back as the bubble goes.
                 val stay = 1f - controller.flyAway.value
-                translationX = (BubbleMarkSize + BubbleMarkTitleGap).toPx() * controller.markIn.value * stay
+                translationX = controller.titleStepPx(this)
                 alpha = 1f - smoothstep(0f, 0.45f, controller.unroll.value) * stay
             }
     }
 
+/** How far the mark has pushed the header's title right just now, px (read in draw). */
+internal fun MemoryBubbleController.titleStepPx(density: Density): Float =
+    with(density) { (BubbleMarkSize + BubbleMarkTitleGap).toPx() } * markIn.value * (1f - flyAway.value)
+
 /**
- * How far the header's greeting has given way to the bubble (0–1), read in
- * draw: it shares the free span the bubble unrolls into, so it fades as the
- * title does and comes back as the bubble flies away. 0 with no controller.
+ * How far a greeting has given way to the bubble (0–1), read in draw: it
+ * shares the free span the bubble unrolls into, so it fades as the title does
+ * and comes back as the bubble flies away. 0 with no controller. Only the
+ * tips' demo header still uses it; Home's own greeting slides away for good
+ * instead ([rememberHomeGreetingSlide]).
  *
  * It starts with the mark, not the unroll: the mark blooming beside the title
  * pushes the title right by its own width ([memoryBubbleTitle]), and a long
@@ -692,6 +715,47 @@ internal fun MemoryBubbleController?.greetingAway(): Float {
  */
 private const val GreetingAwayByMarkIn = 0.35f
 private const val GreetingBackFromFly = 0.6f
+
+/**
+ * Home's greeting is said once (owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）
+ * 就可以往右移动隐藏」): as the bubble's mark first comes out — news or idle — the greeting slides off to the
+ * right on the slow standard spatial spring (reduced motion: fades on the effects spring), and stays away when
+ * the bubble has gone ([HomeGreetingAwayLatch]: back for a new day part, or a return to the app after a
+ * while). Null with no bubble (the trial's pill entry): the greeting simply stays.
+ */
+@Composable
+internal fun rememberHomeGreetingSlide(controller: MemoryBubbleController?, greeting: HomeGreeting): HomeGreetingSlide? {
+    if (controller == null) return null
+    val dayPart = greeting.dayPart
+    val awayNow = HomeGreetingAwayLatch.awayFor == dayPart
+    val slide = remember(controller) {
+        HomeGreetingSlide(Animatable(if (awayNow) 1f else 0f)) { controller.titleStepPx(this) }
+    }
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val spec = if (reduced) {
+        YoinMotion.defaultEffectsSpec<Float>()
+    } else {
+        // An exit, so no bounce; slow, so the slide reads beside the mark's quicker bloom.
+        YoinMotion.slowSpatialSpec<Float>(role = YoinMotionRole.Standard)
+    }
+    val currentSpec by rememberUpdatedState(spec)
+    SideEffect {
+        slide.reduced = reduced
+        controller.greetingUp = !awayNow
+    }
+    LaunchedEffect(slide, dayPart, awayNow) {
+        if (awayNow) {
+            slide.progress.animateTo(1f, currentSpec)
+            return@LaunchedEffect
+        }
+        // Up (again — a new day part, a new visit): it comes back in from the right.
+        slide.progress.animateTo(0f, currentSpec)
+        snapshotFlow { controller.markIn.value > 0f }.first { it }
+        // The mark is out: away for this day part (the effect restarts and slides it off).
+        HomeGreetingAwayLatch.awayFor = dayPart
+    }
+    return slide
+}
 
 /** Put on the header's spacer between the title and Settings: the bubble ends before it does. */
 internal fun Modifier.memoryBubbleFreeSpan(controller: MemoryBubbleController?): Modifier =
@@ -958,6 +1022,7 @@ internal fun MemoryBubbleOverlay(
     }
     // "不动就出现": once it is quiet, readable and untouched for a fresh pick
     // of 4–5 s, speak; gone again, the clock starts over (owner 2026-10-17).
+    // While Home's greeting is still up, 2.5–3.5 s (owner 2026-11-30).
     // A touch, or Home out of reach, starts the wait over; tips mean there is
     // always something to say.
     LaunchedEffect(idleMs, shell) {
@@ -965,7 +1030,10 @@ internal fun MemoryBubbleOverlay(
             val readable = snapshotFlow { canSpeak() }
             while (true) {
                 snapshotFlow { reason == null }.first { it }
-                awaitMemoryBubbleIdle(readable, controller.touches, idleMs ?: MemoryBubbleIdleRangeMs.pick(random))
+                // Picked as the clock can start: while Home's greeting is still up, about 3 s.
+                readable.first { it }
+                val wait = idleMs ?: memoryBubbleIdleRange(greetingUp = controller.greetingUp).pick(random)
+                awaitMemoryBubbleIdle(readable, controller.touches, wait)
                 if (canSpeak()) cue(MemoryBubbleCue.IdleElapsed)
             }
         }

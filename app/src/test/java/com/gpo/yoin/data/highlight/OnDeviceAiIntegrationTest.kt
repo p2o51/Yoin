@@ -59,6 +59,7 @@ class OnDeviceAiIntegrationTest {
             rows.firstOrNull()
         override suspend fun getAlbumLastPlayed(albumId: String, provider: String, profileId: String): Long? = null
         override suspend fun insert(entry: PlayHistory) = Unit
+        override suspend fun countAt(songId: String, provider: String, profileId: String, playedAt: Long): Int = 0
         override fun observeAlbumLastPlayed(profileId: String, provider: String): Flow<List<AlbumLastPlayed>> =
             flowOf(emptyList())
         override suspend fun deleteOlderThan(timestamp: Long) = Unit

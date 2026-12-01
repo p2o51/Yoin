@@ -159,5 +159,20 @@ class WearSnapshotsTest {
         assertEquals("subsonic", profiles[0].provider)
         assertTrue(profiles[0].active)
         assertFalse(profiles[1].available)
+        // Without a readable sign-in nothing is streamable on the watch.
+        assertFalse(profiles[0].watchPlayable)
+    }
+
+    @Test
+    fun should_markOnlySubsonicAccountsWatchPlayable_when_stampsAreGiven() {
+        val cards = listOf(
+            ProfileCard("p1", "Home", "h", ProviderKind.SUBSONIC, isActive = true, title = "gpo"),
+            ProfileCard("p2", "Chen", null, ProviderKind.SPOTIFY, isActive = false),
+        )
+        val profiles = WearSnapshots.profiles(cards, mapOf("p1" to "stamp1", "p2" to "bogus")).items
+        assertTrue(profiles[0].watchPlayable)
+        assertEquals("stamp1", profiles[0].loginStamp)
+        assertFalse(profiles[1].watchPlayable)
+        assertEquals(null, profiles[1].loginStamp)
     }
 }

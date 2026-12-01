@@ -13,6 +13,7 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -42,7 +44,9 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.repeatOnLifecycle
+import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.FilledTonalButton
 import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.FilledTonalIconButton
 import androidx.wear.compose.material3.Icon
@@ -55,14 +59,17 @@ import androidx.wear.compose.material3.ProgressIndicatorDefaults
 import androidx.wear.compose.material3.Text
 import com.gpo.yoin.shared.wear.WearClock
 import com.gpo.yoin.shared.wear.WearNowPlaying
+import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.shared.wear.WearVolume
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.wear.R
 import com.gpo.yoin.wear.data.NowPlayingCard
 import com.gpo.yoin.wear.data.PhoneStatus
+import com.gpo.yoin.wear.data.WatchUi
 import com.gpo.yoin.wear.data.WearNotice
 import com.gpo.yoin.wear.ui.VolumeLevel
 import com.gpo.yoin.wear.ui.components.CoverBackdrop
+import com.gpo.yoin.wear.ui.components.ProblemChip
 import com.gpo.yoin.wear.ui.components.StatusChip
 import com.gpo.yoin.wear.ui.components.outputIcon
 import kotlinx.coroutines.delay
@@ -76,7 +83,12 @@ class NowPlayingActions(
     val onToggleFavorite: () -> Unit = {},
     /** The output key: shows the volume (the crown turns it). */
     val onShowVolume: () -> Unit = {},
+    /** P2: the location key (Subsonic accounts): 「在哪里播放」. */
+    val onChoosePlace: () -> Unit = {},
 )
+
+/** P2: where the page's song plays, for the location key and the watch's own problems. */
+data class PlaceInfo(val playingOn: WearPlace, val canChoose: Boolean, val watch: WatchUi?)
 
 /**
  * The playback page (the middle of Home, where the app opens): laid out like Spotify's watch player — the
@@ -94,9 +106,13 @@ fun NowPlayingPage(
     actions: NowPlayingActions,
     modifier: Modifier = Modifier,
     nowMs: (() -> Long)? = null,
+    place: PlaceInfo = PlaceInfo(WearPlace.PHONE, canChoose = false, watch = null),
 ) {
     val np = card.state
-    val connected = status == PhoneStatus.CONNECTED
+    val onWatch = place.playingOn == WearPlace.WATCH
+    // The watch's own song answers the watch's controls, phone or no phone.
+    val connected = status == PhoneStatus.CONNECTED || onWatch
+    val problem = place.watch?.problem?.takeIf { onWatch }
     val pageAlpha by animateFloatAsState(
         if (volumeShown) 0.1f else 1f,
         spring(stiffness = Spring.StiffnessMediumLow),
@@ -116,10 +132,17 @@ fun NowPlayingPage(
                 .graphicsLayer { alpha = pageAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            AnimatedContent(notice != null || !connected, label = "status") { problem ->
+            val line = when {
+                notice != null || !connected -> StatusLine.Status
+                problem != null -> StatusLine.Problem
+                else -> StatusLine.Title
+            }
+            AnimatedContent(line, label = "status") { shown ->
                 Box(Modifier.height(22.dp), contentAlignment = Alignment.Center) {
-                    if (problem) {
+                    if (shown == StatusLine.Status) {
                         StatusChip(status, notice)
+                    } else if (shown == StatusLine.Problem && problem != null) {
+                        ProblemChip(problem)
                     } else {
                         Text(
                             text = np.title,
@@ -147,11 +170,11 @@ fun NowPlayingPage(
             Transport(np, connected, actions)
             Spacer(Modifier.height(6.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                OutputKey(np, actions.onShowVolume)
+                if (place.canChoose) PlaceKey(np, onWatch, actions.onChoosePlace) else OutputKey(np, actions.onShowVolume)
                 if (np.canFavorite) Heart(np.favorite, actions.onToggleFavorite)
             }
         }
-        if (volume != null) VolumeOverlay(volume, np, Modifier.graphicsLayer { alpha = volumeAlpha })
+        if (volume != null) VolumeOverlay(volume, np, onWatch, Modifier.graphicsLayer { alpha = volumeAlpha })
     }
 }
 
@@ -213,6 +236,33 @@ private fun Transport(np: WearNowPlaying, connected: Boolean, actions: NowPlayin
 }
 
 private enum class PlayKey { Connecting, Play, Pause }
+
+private enum class StatusLine { Title, Status, Problem }
+
+/**
+ * P2's location key (a Subsonic account, so the song can play on either): where the sound is — the phone's
+ * output, or the watch's headphones / speaker — with 「手机」 / 「手表」 under the icon's meaning; tap for 「在哪里播放」.
+ */
+@Composable
+private fun PlaceKey(np: WearNowPlaying, onWatch: Boolean, onClick: () -> Unit) {
+    val where = stringResource(if (onWatch) R.string.wear_place_watch_short else R.string.wear_place_phone_short)
+    val description = stringResource(R.string.wear_cd_place, where)
+    FilledTonalButton(
+        onClick = onClick,
+        modifier = Modifier
+            .height(40.dp)
+            .semantics { contentDescription = description },
+        contentPadding = PaddingValues(horizontal = 12.dp),
+        colors = ButtonDefaults.filledTonalButtonColors(
+            containerColor = Color.White.copy(alpha = 0.16f),
+            contentColor = Color.White,
+        ),
+    ) {
+        Icon(outputIcon(np.outputKind), contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(where, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+    }
+}
 
 /** Where the phone plays (headphones, speaker, the phone): tap for the volume, the crown turns it. */
 @Composable
@@ -314,7 +364,7 @@ private const val RUNNING_STEP = 0.05f
 
 /** The crown's volume (mock 4): the number in the middle, the output under it, the level on the edge. */
 @Composable
-private fun VolumeOverlay(volume: VolumeLevel, np: WearNowPlaying, modifier: Modifier = Modifier) {
+private fun VolumeOverlay(volume: VolumeLevel, np: WearNowPlaying, onWatch: Boolean, modifier: Modifier = Modifier) {
     val percent = WearVolume.percent(volume.level, volume.max)
     val fraction by animateFloatAsState(
         WearVolume.fraction(volume.level, volume.max),
@@ -341,7 +391,8 @@ private fun VolumeOverlay(volume: VolumeLevel, np: WearNowPlaying, modifier: Mod
                 color = MaterialTheme.colorScheme.onSurface,
             )
             Text(
-                text = np.outputName ?: stringResource(R.string.wear_output_phone),
+                text = np.outputName
+                    ?: stringResource(if (onWatch) R.string.wear_output_watch_speaker else R.string.wear_output_phone),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,

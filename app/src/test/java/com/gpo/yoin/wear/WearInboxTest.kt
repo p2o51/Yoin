@@ -83,4 +83,17 @@ class WearInboxTest {
         )
         assertTrue(decide(write(WearChange.Note("   "))) is WearInbox.Decision.Skip)
     }
+
+    @Test
+    fun should_fileAWatchPlay_when_itIsASubsonicSongOfTheActiveAccount() = runTest {
+        val played = WearChange.Played(startedAtMs = 1_000L, durationMs = 214_000L, counted = true, title = "Satellites")
+        assertEquals(
+            WearInbox.Decision.Played(MediaId.subsonic("tr-1"), played),
+            decide(write(played, trackId = "subsonic:tr-1")),
+        )
+        // Another account, another service or an undated play: nothing filed.
+        assertTrue(decide(write(played, trackId = "subsonic:tr-1"), active = "p2") is WearInbox.Decision.Skip)
+        assertTrue(decide(write(played, trackId = "spotify:abc")) is WearInbox.Decision.Skip)
+        assertTrue(decide(write(played.copy(startedAtMs = 0L), trackId = "subsonic:tr-1")) is WearInbox.Decision.Skip)
+    }
 }

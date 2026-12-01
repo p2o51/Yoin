@@ -20,6 +20,8 @@ import com.gpo.yoin.shared.wear.WearCommand
 import com.gpo.yoin.shared.wear.WearCommandResult
 import com.gpo.yoin.shared.wear.WearJson
 import com.gpo.yoin.shared.wear.WearLibrary
+import com.gpo.yoin.shared.wear.WearLoginGrant
+import com.gpo.yoin.shared.wear.WearLoginRequest
 import com.gpo.yoin.shared.wear.WearMemories
 import com.gpo.yoin.shared.wear.WearNowPlaying
 import com.gpo.yoin.shared.wear.WearPaths
@@ -194,11 +196,7 @@ class PhoneLink(context: Context) {
      */
     suspend fun send(command: WearCommand): WearCommandResult? = withContext(Dispatchers.IO) {
         try {
-            val node = capabilityClient
-                .getCapability(WearPaths.CAPABILITY_PHONE, CapabilityClient.FILTER_REACHABLE)
-                .await().nodes
-                .let { nodes -> nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() }
-                ?: return@withContext null
+            val node = phoneNode() ?: return@withContext null
             val payload = WearJson.encodeToString(WearCommand.serializer(), command).encodeToByteArray()
             val timeout = if (command is WearCommand.Start) START_TIMEOUT_MS else COMMAND_TIMEOUT_MS
             val answer = withTimeout(timeout) {
@@ -212,6 +210,31 @@ class PhoneLink(context: Context) {
             null
         }
     }
+
+    /**
+     * P2: asks Yoin on the phone for a sign-in to the Subsonic account [profileId] (a token + salt made for this
+     * watch, never the password). Null when no phone with Yoin answers. The grant is never logged.
+     */
+    suspend fun requestLogin(profileId: String): WearLoginGrant? = withContext(Dispatchers.IO) {
+        try {
+            val node = phoneNode() ?: return@withContext null
+            val payload = WearJson.encodeToString(WearLoginRequest.serializer(), WearLoginRequest(profileId))
+            val answer = withTimeout(COMMAND_TIMEOUT_MS) {
+                messageClient.sendRequest(node.id, WearPaths.LOGIN, payload.encodeToByteArray()).await()
+            }
+            WearJson.decodeFromString(WearLoginGrant.serializer(), answer.decodeToString())
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (error: Exception) {
+            Log.i(TAG, "Sign-in request didn't reach the phone: ${error.javaClass.simpleName}")
+            null
+        }
+    }
+
+    private suspend fun phoneNode() = capabilityClient
+        .getCapability(WearPaths.CAPABILITY_PHONE, CapabilityClient.FILTER_REACHABLE)
+        .await().nodes
+        .let { nodes -> nodes.firstOrNull { it.isNearby } ?: nodes.firstOrNull() }
 
     /**
      * Files a rating or heart for the phone. Kept on the watch until the phone applies and deletes it, so it
