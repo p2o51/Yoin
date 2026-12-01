@@ -57,7 +57,7 @@ final class WidgetSnapshotTests: XCTestCase {
     func test_should_roundTripLinks_when_tapped() {
         let links: [WidgetLink] = [.open(entity: .album, provider: "subsonic", id: "al 1/x"),
                                    .play(entity: .playlist, provider: "spotify", id: "37i9"),
-                                   .memory(provider: "subsonic", albumId: "al-2"), .app]
+                                   .memory(provider: "subsonic", albumId: "al-2"), .nowPlaying, .app]
         for l in links { XCTAssertEqual(WidgetLink(url: l.url), l) }
         XCTAssertNil(WidgetLink(url: URL(string: "yoin://auth/spotify/callback")!))
         XCTAssertNil(WidgetLink(url: URL(string: "yoin://widget/open?entity=album&provider=x")!))
@@ -83,7 +83,7 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(ago(800), zh ? "2 年前" : "2 Years Ago")
     }
 
-    func test_should_putEligibleMemoriesMostRecentlyHeardFirst() {
+    func test_should_orderEligibleMemoriesForTheDay_andTimelineTheMostRecentlyHeard() {
         func m(_ id: String, played: Int64?, eligible: Bool = true) -> AlbumMemory {
             AlbumMemory(album: Album(id: MediaId(provider: "subsonic", rawId: id), title: id, artist: "", year: 0,
                                      palette: CoverPalette(a: .red, b: .green, c: .blue), tracks: []),
@@ -91,8 +91,61 @@ final class WidgetSnapshotTests: XCTestCase {
                         noteCount: 0, lastWrittenAt: 1, playCount: 1, firstPlayedAt: played, lastPlayedAt: played,
                         isMemoryEligible: eligible)
         }
-        let order = WidgetPublisher.memoryOrder([m("a", played: 10), m("b", played: 30), m("c", played: 20, eligible: false)])
-        XCTAssertEqual(order.map(\.albumId), ["b", "a"])
+        let all = [m("a", played: 10), m("b", played: 30), m("c", played: 20, eligible: false), m("d", played: 5),
+                   m("e", played: 40)]
+        let order = WidgetPublisher.memoryOrder(MemoryDeck.Inputs(memories: all))
+        // The eligible four, by key then Kotlin's seeded shuffle (n = 4 permutes [a b d e] the same on Android).
+        XCTAssertEqual(Set(order.map(\.albumId)), ["a", "b", "d", "e"])
+        XCTAssertEqual(order.map(\.albumId), WidgetMemoryPick.dailyOrder(["a", "b", "d", "e"]) { "subsonic:\($0)" })
+        // A play reorders "recently heard" but not the day's order.
+        var replayed = all
+        replayed[0].lastPlayedAt = 99
+        XCTAssertEqual(WidgetPublisher.memoryOrder(MemoryDeck.Inputs(memories: replayed)).map(\.albumId), order.map(\.albumId))
+        let timeline = WidgetPublisher.timeline(order).map { order[$0].albumId }
+        XCTAssertEqual(timeline, ["e", "b", "a", "d"])
+    }
+
+    func test_should_shuffleTheDailyOrderAsKotlinDoes() {
+        // Vectors from Kotlin: (0 until n).toList().shuffled(Random(0x594F494E)) — Android MemoryWidgetPick.
+        let vectors: [Int: [Int]] = [
+            1: [0], 2: [0, 1], 3: [2, 1, 0], 5: [3, 1, 0, 2, 4], 8: [6, 0, 7, 4, 2, 3, 1, 5],
+            13: [11, 9, 5, 0, 7, 1, 4, 10, 3, 2, 8, 6, 12],
+            48: [7, 30, 34, 46, 6, 45, 22, 39, 11, 33, 13, 32, 4, 2, 8, 27, 40, 38, 20, 16, 43, 42, 37, 35, 41, 26, 31,
+                 19, 23, 9, 47, 3, 10, 15, 1, 44, 24, 18, 21, 28, 14, 25, 17, 5, 12, 29, 36, 0],
+        ]
+        for (n, expected) in vectors {
+            // Zero-padded keys sort as the numbers do.
+            let order = WidgetMemoryPick.dailyOrder(Array(0..<n)) { String(format: "%03d", $0) }
+            XCTAssertEqual(order, expected, "n = \(n)")
+        }
+    }
+
+    func test_should_resumeAtTheSongAndSecond_elseItsPlace_elseTheNextNearTheEnd() {
+        func point(_ id: String?, at sec: Double, index: Int = 0, length: Double = 0) -> WidgetSnapshot.Resume {
+            .init(entity: .album, provider: "subsonic", id: "al", title: "A", subtitle: "", cover: nil, spotify: false,
+                  trackId: id, trackTitle: "S", positionSec: sec, trackIndex: index, durationSec: length)
+        }
+        let ids = ["t1", "t2", "t3"], lengths: [Double] = [200, 180, 240]
+        XCTAssertEqual(WidgetResume.start(point("t2", at: 74), ids: ids, durations: lengths), .init(index: 1, sec: 74))
+        // Moved in a playlist: found by id.
+        XCTAssertEqual(WidgetResume.start(point("t3", at: 10, index: 0), ids: ids, durations: lengths), .init(index: 2, sec: 10))
+        // Gone: its old place, from the top, clamped.
+        XCTAssertEqual(WidgetResume.start(point("gone", at: 50, index: 1), ids: ids, durations: lengths), .init(index: 1, sec: 0))
+        XCTAssertEqual(WidgetResume.start(point("gone", at: 50, index: 9), ids: ids, durations: lengths), .init(index: 2, sec: 0))
+        // Within 5 s of the end: the next song; the last song from its top.
+        XCTAssertEqual(WidgetResume.start(point("t2", at: 176), ids: ids, durations: lengths), .init(index: 2, sec: 0))
+        XCTAssertEqual(WidgetResume.start(point("t3", at: 239), ids: ids, durations: lengths), .init(index: 2, sec: 0))
+        // The saved length when the list doesn't know it.
+        XCTAssertEqual(WidgetResume.start(point("t1", at: 98, length: 100), ids: ids, durations: [0, 0, 0]), .init(index: 1, sec: 0))
+        XCTAssertNil(WidgetResume.start(point("t1", at: 0), ids: [], durations: []))
+    }
+
+    func test_should_nameAppleMusicAlbumsWithoutTheirKind() {
+        XCTAssertEqual(WidgetCopy.albumName("PT Cruiser - Single", provider: AppleMusicMapping.provider), "PT Cruiser")
+        XCTAssertEqual(WidgetCopy.albumName("Saturn - EP", provider: AppleMusicMapping.provider), "Saturn")
+        XCTAssertEqual(WidgetCopy.albumName("Titanic Rising", provider: AppleMusicMapping.provider), "Titanic Rising")
+        // Only Apple Music writes the kind into the name.
+        XCTAssertEqual(WidgetCopy.albumName("Live - Single", provider: "subsonic"), "Live - Single")
     }
 
     func test_should_nameCoversWithoutTheURL() {
@@ -103,5 +156,60 @@ final class WidgetSnapshotTests: XCTestCase {
         // The sign-in in the query doesn't change the file.
         let other = CoverRef(url: URL(string: "http://h:4533/rest/getCoverArt.view?id=al-1&size=300&t=other&s=x")!)
         XCTAssertEqual(WidgetPublisher.coverName(other), name)
+    }
+
+    // MARK: 11-23 redesign
+
+    func test_should_pickOneMemoryADay_andMoveOn_when_shuffled() {
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_000, offset: 0), 0)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_001, offset: 0), 1)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_000, offset: 1), 1)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 4, day: 20_000, offset: -1), 3)
+        XCTAssertEqual(WidgetMemoryPick.index(count: 0, day: 20_000, offset: 3), 0)
+        for i in 0..<5 {
+            let o = WidgetMemoryPick.offset(showing: i, count: 5, day: 20_003)
+            XCTAssertEqual(WidgetMemoryPick.index(count: 5, day: 20_003, offset: o), i)
+        }
+        // Local days: 1970-01-02 is day 1 wherever the clock is.
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let d = c.date(from: DateComponents(year: 1970, month: 1, day: 2, hour: 23))!
+        XCTAssertEqual(WidgetMemoryPick.day(d, calendar: c), 1)
+    }
+
+    func test_should_offerWholeSentenceExcerpts_bestFirst() {
+        // A review: its first two sentences (≤ 60 weighted), then the first alone; then the shortest note.
+        XCTAssertEqual(WidgetCopy.excerptCandidates(review: "吉他像一层雾。人声在雾里说话。第三句。\n第二段。", notes: ["很长的一条笔记，写了很多。", "雾。"]),
+                       ["吉他像一层雾。人声在雾里说话。", "吉他像一层雾。", "雾。"])
+        XCTAssertEqual(WidgetCopy.excerptCandidates(review: "It scored 8.5 overall. Second one.", notes: []),
+                       ["It scored 8.5 overall. Second one.", "It scored 8.5 overall."])
+        // Two sentences over the cap: the first alone.
+        let long = String(repeating: "长", count: 40) + "。" + String(repeating: "句", count: 30) + "。"
+        XCTAssertEqual(WidgetCopy.excerptCandidates(review: long, notes: []), [String(repeating: "长", count: 40) + "。"])
+        // No review: the first (newest) note, then the shortest.
+        XCTAssertEqual(WidgetCopy.excerptCandidates(review: nil, notes: ["Newest note.", "Old."]), ["Newest note.", "Old."])
+        XCTAssertEqual(WidgetCopy.excerptCandidates(review: "  ", notes: []), [])
+        XCTAssertEqual(WidgetCopy.weightedLength("雾ab"), 2)
+    }
+
+    func test_should_leadWithTheResumePoint_elseTheNewestItem() {
+        var s = snapshot(play: [album])
+        XCTAssertEqual(s.resumeOrLatest?.id, "al-1")
+        XCTAssertNil(s.resumeOrLatest?.trackId)
+        XCTAssertEqual(s.recents.count, 0)
+        s.resume = .init(entity: .playlist, provider: "subsonic", id: "pl", title: "Mix", subtitle: "", cover: nil,
+                         spotify: false, trackId: "t9", trackTitle: "Song", positionSec: 42)
+        XCTAssertEqual(s.resumeOrLatest?.id, "pl")
+        XCTAssertEqual(s.recents.map(\.id), ["al-1"])
+        XCTAssertEqual(WidgetStore.decode(try! WidgetStore.encode(s)), s)
+    }
+
+    func test_should_readOldSnapshotsAsNothing_when_anEarlierVersion() {
+        // v1 (before the redesign) and v2 (before Android's final rules): the widget waits for the app's next write.
+        for version in [1, 2] {
+            var s = snapshot(play: [album])
+            s.version = version
+            XCTAssertNil(WidgetStore.decode(try! WidgetStore.encode(s)))
+        }
     }
 }

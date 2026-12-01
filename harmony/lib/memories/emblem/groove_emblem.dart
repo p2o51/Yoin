@@ -12,11 +12,13 @@
 library;
 
 import 'dart:math' as math;
+import 'dart:ui' as ui show ImageByteFormat, PictureRecorder;
 import 'dart:ui' show PointMode;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../../theme/color_scheme.dart';
 import '../../theme/theme.dart';
 import '../../ui/shapes/cookie_unit.dart';
 import '../palette/memory_palette.dart';
@@ -141,6 +143,36 @@ class _GrooveEmblemState extends State<GrooveEmblem> with TickerProviderStateMix
       ),
     );
   }
+}
+
+/// The resting emblem drawn off screen as PNG bytes ([pixelRatio] px per dp),
+/// for surfaces that can't run Flutter: the HarmonyOS Memories card
+/// (lib/cards/memory_card.dart) shows it as an image, one per theme.
+Future<Uint8List> renderGrooveEmblemPng({
+  required double size,
+  required List<bool> ratedTracks,
+  required GrooveScoreKind kind,
+  String? scoreText,
+  required MemoryPalette palette,
+  required Brightness brightness,
+  required bool zh,
+  double pixelRatio = 3,
+}) async {
+  final neutrals = GrooveNeutrals.from(yoinExpressiveScheme(yoinSeed, brightness));
+  final art = _GrooveArt(
+    geometry: grooveGeometry(ratedTracks, size, kind, GrooveSurface.cover),
+    colors: grooveColors(palette, kind, dark: neutrals.dark, surface: GrooveSurface.cover, neutrals: neutrals),
+    scoreText: scoreText ?? '',
+    unratedWord: _GrooveStrings(zh).unratedWord,
+  );
+  final recorder = ui.PictureRecorder();
+  final canvas = Canvas(recorder)..scale(pixelRatio);
+  _GroovePainter(art, null, null, null, null).paint(canvas, Size.square(size));
+  final px = (size * pixelRatio).ceil();
+  final image = await recorder.endRecording().toImage(px, px);
+  final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+  image.dispose();
+  return bytes!.buffer.asUint8List();
 }
 
 /// Copied from Android res/values{,-zh-rCN}/strings_memories.xml.

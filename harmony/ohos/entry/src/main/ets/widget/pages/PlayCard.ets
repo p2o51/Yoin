@@ -1,8 +1,12 @@
-// The Play service card (Android widget/PlayWidget.kt): pick up recent listening.
-// Data comes from the app (CardStore binding): layout = strip (1*2) | stack (2*2) | shelf (2*4),
-// items (newest first), the play glyph rendered by Dart from Yoin Symbols for each theme.
-// Colours are app resources with dark variants, so the card follows the system theme.
-// Covers keep their rounded-rect shape (4); MaterialShapes (Bun / Ghostish) are only backdrops.
+// Continue playing (继续播放; Android widget/PlayWidget.kt, the 11-23 redesign with the owner's 11-29 rules).
+// HarmonyOS card style: one solid background per card, the system's corner, 12–14 vp margins; no guide shapes.
+// Data comes from the app (CardStore binding): layout = strip (1*2) | square (2*2) | wide (2*4) | large (4*4),
+// the hero (where the listener stopped — the song, 从「album」继续播放 — or the song playing / paused) and the
+// recent items. The keys are a `call` (CardsPlugin yoinCardPlay): play, pause and next run with Yoin in the
+// background. The pill spells PLAY / PAUSE in English and shows the symbol in other languages, as the app's
+// transport does (card_word_only / card_icon_only). No eyebrow label; the 1*2 shows albums only. Album names
+// come without Apple Music's " - Single" / " - EP" (Dart cardAlbumName). The picker's preview before Yoin wrote
+// anything (sample) is the layout with placeholder covers and sample words, never a blank card.
 
 interface CardItem {
   entity: string;
@@ -12,55 +16,88 @@ interface CardItem {
   image: string;
 }
 
-// MaterialShapes.Bun / Ghostish fitted into a 100 x 100 box (Android WidgetArt.path), generated from
-// lib/ui/shapes (the graphics-shapes port) so they are the exact outlines Home draws.
-const BUN = 'M79.60 50.00 C79.96 50.12 80.33 50.23 80.69 50.35 C83.74 51.31 86.57 52.83 89.05 54.85 ' +
-  'C95.42 60.02 98.88 67.97 98.35 76.16 C98.35 76.17 98.35 76.19 98.35 76.21 ' +
-  'C97.48 89.59 86.37 100.00 72.96 100.00 C57.65 100.00 42.35 100.00 27.04 100.00 ' +
-  'C13.63 100.00 2.52 89.59 1.65 76.21 C1.65 76.19 1.65 76.17 1.65 76.16 ' +
-  'C1.12 67.97 4.58 60.02 10.95 54.85 C13.43 52.83 16.26 51.31 19.31 50.35 ' +
-  'C19.67 50.23 20.04 50.12 20.40 50.00 C20.04 49.88 19.67 49.77 19.31 49.65 ' +
-  'C16.26 48.69 13.43 47.17 10.95 45.15 C4.58 39.98 1.12 32.03 1.65 23.84 ' +
-  'C1.65 23.83 1.65 23.81 1.65 23.79 C2.52 10.41 13.63 0.00 27.04 0.00 ' +
-  'C42.35 0.00 57.65 0.00 72.96 0.00 C86.37 0.00 97.48 10.41 98.35 23.79 ' +
-  'C98.35 23.81 98.35 23.83 98.35 23.84 C98.88 32.03 95.42 39.98 89.05 45.15 ' +
-  'C86.57 47.17 83.74 48.69 80.69 49.65 C80.33 49.77 79.96 49.88 79.60 50.00 Z';
-const GHOSTISH = 'M50.00 0.00 C76.32 0.00 97.66 21.34 97.66 47.66 C97.66 57.11 97.66 66.56 97.66 76.00 ' +
-  'C97.66 90.69 81.91 100.00 69.05 92.92 C66.86 91.71 64.67 90.50 62.47 89.30 ' +
-  'C58.98 87.37 55.06 86.37 51.07 86.37 C50.36 86.37 49.64 86.37 48.93 86.37 ' +
-  'C44.94 86.37 41.02 87.37 37.53 89.30 C35.33 90.50 33.14 91.71 30.95 92.92 ' +
-  'C18.09 100.00 2.34 90.69 2.34 76.00 C2.34 66.56 2.34 57.11 2.34 47.66 ' +
-  'C2.34 21.34 23.68 0.00 50.00 0.00 Z';
+interface CardHero {
+  state: string;
+  title: string;
+  subtitle: string;
+  from: string;
+  entity: string;
+  id: string;
+  canSkip: boolean;
+  image: string;
+  albumImage: string;
+}
+
+interface CardGlyphs {
+  playLight: string;
+  playDark: string;
+  pauseLight: string;
+  pauseDark: string;
+  nextLight: string;
+  nextDark: string;
+}
+
+const EMPTY_HERO: CardHero = {
+  state: 'resume', title: '', subtitle: '', from: '', entity: '', id: '', canSkip: false, image: '', albumImage: ''
+};
+const EMPTY_GLYPHS: CardGlyphs = { playLight: '', playDark: '', pauseLight: '', pauseDark: '', nextLight: '', nextDark: '' };
+
+/** The preview's recent strip: placeholder covers. */
+const SAMPLE_ITEMS: CardItem[] = [0, 1, 2, 3, 4].map((i: number): CardItem => {
+  const item: CardItem = { entity: 'album', id: `sample${i}`, title: '', subtitle: '', image: '' };
+  return item;
+});
 
 const storage = new LocalStorage();
 
 @Entry(storage)
 @Component
 struct PlayCard {
-  @LocalStorageProp('layout') layout: string = 'stack';
+  @LocalStorageProp('layout') layout: string = 'square';
   @LocalStorageProp('items') items: CardItem[] = [];
-  @LocalStorageProp('hasItems') hasItems: boolean = false;
-  @LocalStorageProp('glyphLight') glyphLight: string = '';
-  @LocalStorageProp('glyphDark') glyphDark: string = '';
+  @LocalStorageProp('hasHero') hasHero: boolean = false;
+  @LocalStorageProp('hero') hero: CardHero = EMPTY_HERO;
+  @LocalStorageProp('glyphs') glyphs: CardGlyphs = EMPTY_GLYPHS;
+  @LocalStorageProp('sample') sample: boolean = false;
 
-  private open(item: CardItem): void {
+  private playing(): boolean {
+    return this.hero.state === 'playing';
+  }
+
+  private open(entity: string, id: string): void {
+    if (this.sample) {
+      this.openApp();
+      return;
+    }
     postCardAction(this, {
       action: 'router',
       abilityName: 'EntryAbility',
-      params: { 'yoinCard': 'open', 'entity': item.entity, 'id': item.id }
+      params: { 'yoinCard': 'open', 'entity': entity, 'id': id }
     });
   }
 
+  /** The hero's tap: its page while resuming, Yoin (Now Playing) while a song is loaded. */
+  private openHero(): void {
+    if (this.hero.state === 'resume' && this.hero.id.length > 0) {
+      this.open(this.hero.entity, this.hero.id);
+    } else {
+      this.openApp();
+    }
+  }
+
   /**
-   * Plays from the home screen without bringing Yoin forward (Android WidgetPlayActivity): a 'call' starts
-   * EntryAbility in the background if needed (CardsPlugin CARD_PLAY_METHOD). If the play can't start, the app
-   * comes forward on the album / playlist page.
+   * A key, with Yoin left where it is (Android WidgetPlayActivity): a 'call' starts EntryAbility in the
+   * background if needed. Resume carries on where the listener stopped; toggle pauses or plays; next skips.
    */
-  private play(item: CardItem): void {
+  private press(op: string): void {
+    if (this.sample) {
+      this.openApp();
+      return;
+    }
     postCardAction(this, {
       action: 'call',
       abilityName: 'EntryAbility',
-      params: { 'method': 'yoinCardPlay', 'entity': item.entity, 'id': item.id }
+      params: { 'method': 'yoinCardPlay', 'op': op, 'entity': this.hero.entity, 'id': this.hero.id }
     });
   }
 
@@ -73,9 +110,9 @@ struct PlayCard {
   }
 
   @Builder
-  Cover(item: CardItem, radius: number) {
-    if (item.image.length > 0) {
-      Image('memory://' + item.image)
+  Cover(image: string, radius: number) {
+    if (image.length > 0) {
+      Image('memory://' + image)
         .width('100%')
         .height('100%')
         .objectFit(ImageFit.Cover)
@@ -89,215 +126,307 @@ struct PlayCard {
     }
   }
 
-  /** Square play key (WidgetPlayButton): primary fill, the glyph at 44 %. */
+  /** A theme's glyph pair, [pct] of the box; [fallback] (a plain symbol) before Yoin drew them (the preview). */
   @Builder
-  PlayKey(item: CardItem, radius: number) {
+  Glyph(light: string, dark: string, pct: string, fallback: string) {
     Stack() {
-      if (this.glyphLight.length > 0) {
-        Image('memory://' + this.glyphLight)
-          .width('44%')
-          .height('44%')
-          .opacity($r('app.float.card_light_only'))
+      if (light.length > 0) {
+        Image('memory://' + light).width(pct).height(pct).opacity($r('app.float.card_light_only'))
       }
-      if (this.glyphDark.length > 0) {
-        Image('memory://' + this.glyphDark)
-          .width('44%')
-          .height('44%')
-          .opacity($r('app.float.card_dark_only'))
+      if (dark.length > 0) {
+        Image('memory://' + dark).width(pct).height(pct).opacity($r('app.float.card_dark_only'))
+      }
+      if (light.length === 0 && dark.length === 0) {
+        Text(fallback).fontSize(16).fontColor($r('app.color.card_on_pill'))
       }
     }
     .width('100%')
     .height('100%')
-    .borderRadius(radius)
-    .backgroundColor($r('app.color.card_primary'))
-    .onClick(() => this.play(item))
   }
 
+  /** The pill: PLAY / PAUSE (English) or the symbol, on tertiaryContainer; a little over half the card's height on 1*2. */
   @Builder
-  Backdrop(entity: string, fill: ResourceColor) {
-    Shape() {
-      Path()
-        .width('100px')
-        .height('100px')
-        .commands(entity === 'playlist' ? GHOSTISH : BUN)
-        .fill(fill)
-        // Path strokes black by default: a backdrop is a fill only.
-        .stroke(Color.Transparent)
-        .strokeWidth(0)
-    }
-    .viewPort({ x: 0, y: 0, width: '100px', height: '100px' })
-    .width('100%')
-    .height('100%')
-  }
-
-  /** 1*2: a Bun lead holding the cover, the container running on to the play key. */
-  @Builder
-  Strip(item: CardItem) {
-    Stack({ alignContent: Alignment.Start }) {
-      Row() {
-        Column().height('100%').aspectRatio(0.5)
-        Column()
-          .layoutWeight(1)
-          .height('92%')
-          .backgroundColor($r('app.color.card_surface'))
-          .borderRadius({ topRight: 24, bottomRight: 24 })
-      }
-      .width('100%')
-      .height('100%')
-
+  Pill(height: number) {
+    Stack() {
       Stack() {
-        this.Backdrop('album', $r('app.color.card_surface'))
+        if (this.playing()) {
+          this.Glyph(this.glyphs.pauseLight, this.glyphs.pauseDark, '46%', '❚❚')
+        } else {
+          this.Glyph(this.glyphs.playLight, this.glyphs.playDark, '46%', '▶')
+        }
       }
-      .height('100%')
+      .width(height)
+      .height(height)
+      .opacity($r('app.float.card_icon_only'))
+
+      Text(this.playing() ? $r('app.string.card_pause_word') : $r('app.string.card_play_word'))
+        .fontSize(height * 0.42)
+        .fontWeight(this.playing() ? FontWeight.Bold : FontWeight.Medium)
+        .letterSpacing(this.playing() ? 0.5 : 0)
+        .fontColor($r('app.color.card_on_pill'))
+        .maxLines(1)
+        .opacity($r('app.float.card_word_only'))
+    }
+    .width(height * 1.7)
+    .height(height)
+    .borderRadius(height / 2)
+    .backgroundColor($r('app.color.card_pill'))
+    .onClick(() => this.press(this.hero.state === 'resume' ? 'resume' : 'toggle'))
+  }
+
+  /** Next: a quiet round key, only while a song is loaded. */
+  @Builder
+  Next(size: number) {
+    Stack() {
+      this.Glyph(this.glyphs.nextLight, this.glyphs.nextDark, '44%', '▶❙')
+    }
+    .width(size)
+    .height(size)
+    .borderRadius(size / 2)
+    .backgroundColor($r('app.color.card_key'))
+    .onClick(() => this.press('next'))
+  }
+
+  private showsNext(): boolean {
+    return this.hero.state !== 'resume' && this.hero.canSkip;
+  }
+
+  /** Title, then 从「album」继续播放 (resume) or album · artist (playing). No eyebrow. */
+  @Builder
+  Words(titleSize: number, titleLines: number) {
+    if (this.sample) {
+      this.SampleWords(titleSize)
+    } else {
+      this.HeroWords(titleSize, titleLines)
+    }
+  }
+
+  /** The preview's words (Android widget_preview_song / widget_preview_from). */
+  @Builder
+  SampleWords(titleSize: number) {
+    Column() {
+      Text($r('app.string.card_preview_song'))
+        .fontSize(titleSize)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.card_on_surface'))
+        .maxLines(1)
+      Text($r('app.string.card_preview_from'))
+        .fontSize(12)
+        .fontColor($r('app.color.card_on_surface_variant'))
+        .maxLines(2)
+        .margin({ top: 2 })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .onClick(() => this.openApp())
+  }
+
+  @Builder
+  HeroWords(titleSize: number, titleLines: number) {
+    Column() {
+      Text(this.hero.title)
+        .fontSize(titleSize)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.card_on_surface'))
+        .maxLines(titleLines)
+        .textOverflow({ overflow: TextOverflow.Ellipsis })
+      if (this.hero.state === 'resume' && this.hero.from.length > 0) {
+        Text($r('app.string.card_play_from', this.hero.from))
+          .fontSize(12)
+          .fontColor($r('app.color.card_on_surface_variant'))
+          .maxLines(2)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
+      } else if (this.hero.subtitle.length > 0) {
+        Text(this.hero.subtitle)
+          .fontSize(12)
+          .fontColor($r('app.color.card_on_surface_variant'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+          .margin({ top: 2 })
+      }
+    }
+    .alignItems(HorizontalAlign.Start)
+    .onClick(() => this.openHero())
+  }
+
+  /** 1*2: the album's cover and the pill (albums only: a playlist shows its song's album). */
+  @Builder
+  Strip() {
+    Row() {
+      Stack() {
+        this.Cover(this.hero.albumImage, 4)
+      }
+      .height('76%')
       .aspectRatio(1)
+      .onClick(() => this.openHero())
 
-      Row() {
-        Stack() {
-          Stack() {
-            this.Cover(item, 4)
-          }
-          .width('62%')
-          .height('62%')
-        }
-        .height('100%')
-        .aspectRatio(1)
+      Blank()
 
-        Blank()
-
-        Stack() {
-          this.PlayKey(item, 20)
-        }
-        .height('70%')
-        .aspectRatio(1)
-        .margin({ right: '6%' })
-      }
-      .width('100%')
-      .height('100%')
+      this.Pill(40)
     }
     .width('100%')
     .height('100%')
-    .onClick(() => this.open(item))
+    .padding({ left: 10, right: 12 })
   }
 
+  /** 2*2: a big cover, the pill over its top-right corner; next below it while a song is loaded. */
   @Builder
-  StackItem(item: CardItem, fill: ResourceColor) {
-    Stack() {
-      this.Backdrop(item.entity, fill)
-      Stack() {
-        this.Cover(item, 4)
-      }
-      .width('60%')
-      .height('60%')
-    }
-    .width('100%')
-    .height('100%')
-  }
-
-  /** 2*2: up to three backdrops stacked, the newest in front, play in the cleared corner. */
-  @Builder
-  StackLayout() {
+  Square() {
     Stack({ alignContent: Alignment.TopStart }) {
-      if (this.items.length > 2) {
-        Stack() {
-          this.StackItem(this.items[2], $r('app.color.card_backdrop_3'))
-        }
-        .width('42%')
-        .height('42%')
-        .position({ x: '52%', y: '8%' })
-        .onClick(() => this.open(this.items[2]))
-      }
-      if (this.items.length > 1) {
-        Stack() {
-          this.StackItem(this.items[1], $r('app.color.card_backdrop_2'))
-        }
-        .width('46%')
-        .height('46%')
-        .position({ x: '6%', y: '5%' })
-        .onClick(() => this.open(this.items[1]))
-      }
       Stack() {
-        this.StackItem(this.items[0], $r('app.color.card_backdrop_1'))
+        this.Cover(this.hero.image, 6)
       }
-      .width('62%')
-      .height('62%')
-      .position({ x: '7%', y: '33%' })
-      .onClick(() => this.open(this.items[0]))
+      .width('68%')
+      .aspectRatio(1)
+      .position({ x: '9%', y: '18%' })
+      .onClick(() => this.openHero())
 
       Stack() {
-        this.PlayKey(this.items[0], 18)
+        this.Pill(36)
       }
-      .width('27%')
-      .height('27%')
-      .position({ x: '67%', y: '67%' })
+      .position({ x: '52%', y: '9%' })
+
+      if (this.showsNext()) {
+        Stack() {
+          this.Next(32)
+        }
+        .position({ x: '72%', y: '72%' })
+      }
     }
     .width('100%')
     .height('100%')
-    .borderRadius(36)
-    .backgroundColor($r('app.color.card_surface'))
   }
 
-  /** 2*4: hero (latest + play) over a shelf of the next ones; connected segments, seam radius 16. */
+  /** 2*4: the hero over a strip of recent covers (two segments, one background). */
   @Builder
-  Shelf() {
+  Wide() {
     Column() {
       Row() {
         Stack() {
-          this.Cover(this.items[0], 4)
+          this.Cover(this.hero.image, 4)
         }
-        .height('100%')
-        .aspectRatio(1)
+        .width(64)
+        .height(64)
+        .onClick(() => this.openHero())
 
         Column() {
-          Text(this.items[0].title)
-            .fontSize(18)
-            .fontWeight(FontWeight.Medium)
-            .fontColor($r('app.color.card_on_surface'))
-            .maxLines(2)
-            .textOverflow({ overflow: TextOverflow.Ellipsis })
-          if (this.items[0].subtitle.length > 0) {
-            Text(this.items[0].subtitle)
-              .fontSize(13)
-              .fontColor($r('app.color.card_on_surface_variant'))
-              .maxLines(1)
-              .textOverflow({ overflow: TextOverflow.Ellipsis })
-          }
+          this.Words(16, 1)
         }
         .layoutWeight(1)
         .alignItems(HorizontalAlign.Start)
-        .padding({ left: 12, right: 12 })
+        .margin({ left: 12, right: 8 })
 
-        Stack() {
-          this.PlayKey(this.items[0], 20)
+        if (this.showsNext()) {
+          this.Next(36)
         }
-        .height('100%')
-        .aspectRatio(1)
+        Stack() {
+          this.Pill(40)
+        }
+        .margin({ left: 8 })
       }
       .width('100%')
-      .height('54%')
-      .padding(16)
-      .backgroundColor($r('app.color.card_surface'))
-      .borderRadius({ topLeft: 28, topRight: 28, bottomLeft: 16, bottomRight: 16 })
-      .onClick(() => this.open(this.items[0]))
+      .height(64)
 
       Row() {
-        ForEach(this.items.slice(1, 5), (item: CardItem) => {
+        ForEach((this.sample ? SAMPLE_ITEMS : this.items).slice(0, 5), (item: CardItem) => {
           Stack() {
-            this.Cover(item, 4)
+            this.Cover(item.image, 4)
           }
-          .height('100%')
-          .aspectRatio(1)
-          .onClick(() => this.open(item))
-        }, (item: CardItem) => `${item.id}|${item.image}|${item.title}|${item.subtitle}`)
+          .width(48)
+          .height(48)
+          .onClick(() => this.open(item.entity, item.id))
+        }, (item: CardItem) => `${item.id}|${item.image}`)
       }
       .width('100%')
       .layoutWeight(1)
-      .padding({ left: 16, right: 16, top: 12, bottom: 12 })
-      .justifyContent(this.items.length > 2 ? FlexAlign.SpaceBetween : FlexAlign.Start)
-      .backgroundColor($r('app.color.card_shelf'))
-      .borderRadius({ topLeft: 16, topRight: 16, bottomLeft: 28, bottomRight: 28 })
+      .justifyContent(this.items.length > 3 || this.sample ? FlexAlign.SpaceBetween : FlexAlign.Start)
+      .alignItems(VerticalAlign.Bottom)
     }
     .width('100%')
     .height('100%')
+    .padding(12)
+  }
+
+  @Builder
+  Recent(item: CardItem) {
+    Row() {
+      Stack() {
+        this.Cover(item.image, 4)
+      }
+      .width(50)
+      .height(50)
+
+      Column() {
+        Text(item.title)
+          .fontSize(13)
+          .fontWeight(FontWeight.Medium)
+          .fontColor($r('app.color.card_on_surface'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+        Text(item.subtitle)
+          .fontSize(11)
+          .fontColor($r('app.color.card_on_surface_variant'))
+          .maxLines(1)
+          .textOverflow({ overflow: TextOverflow.Ellipsis })
+      }
+      .layoutWeight(1)
+      .alignItems(HorizontalAlign.Start)
+      .margin({ left: 10 })
+    }
+    .width('48%')
+    .onClick(() => this.open(item.entity, item.id))
+  }
+
+  /** 4*4: the hero (cover, words, keys), then recently played in two columns. */
+  @Builder
+  Large() {
+    Column() {
+      Row() {
+        Stack() {
+          this.Cover(this.hero.image, 4)
+        }
+        .width(124)
+        .height(124)
+        .onClick(() => this.openHero())
+
+        Column() {
+          this.Words(18, 2)
+          Blank()
+          Row() {
+            this.Pill(48)
+            if (this.showsNext()) {
+              Stack() {
+                this.Next(40)
+              }
+              .margin({ left: 10 })
+            }
+          }
+        }
+        .layoutWeight(1)
+        .height(124)
+        .alignItems(HorizontalAlign.Start)
+        .margin({ left: 14 })
+      }
+      .width('100%')
+      .alignItems(VerticalAlign.Top)
+
+      if (this.items.length > 0) {
+        Text($r('app.string.card_play_recent'))
+          .fontSize(12)
+          .fontColor($r('app.color.card_on_surface_variant'))
+          .width('100%')
+          .margin({ top: 14, bottom: 8 })
+        Flex({ wrap: FlexWrap.Wrap, justifyContent: FlexAlign.SpaceBetween }) {
+          ForEach(this.items.slice(0, 4), (item: CardItem) => {
+            this.Recent(item)
+          }, (item: CardItem) => `${item.id}|${item.image}`)
+        }
+        .width('100%')
+      }
+    }
+    .width('100%')
+    .height('100%')
+    .padding(14)
   }
 
   @Builder
@@ -312,24 +441,26 @@ struct PlayCard {
     .height('100%')
     .justifyContent(FlexAlign.Center)
     .padding(16)
-    .borderRadius(32)
-    .backgroundColor($r('app.color.card_surface'))
     .onClick(() => this.openApp())
   }
 
   build() {
     Stack() {
-      if (!this.hasItems || this.items.length === 0) {
+      if (!this.hasHero && !this.sample) {
         this.Empty()
       } else if (this.layout === 'strip') {
-        this.Strip(this.items[0])
-      } else if (this.layout === 'shelf') {
-        this.Shelf()
+        this.Strip()
+      } else if (this.layout === 'wide') {
+        this.Wide()
+      } else if (this.layout === 'large') {
+        this.Large()
       } else {
-        this.StackLayout()
+        this.Square()
       }
     }
     .width('100%')
     .height('100%')
+    // One solid background for the whole card; the system draws its corner.
+    .backgroundColor($r('app.color.card_surface'))
   }
 }

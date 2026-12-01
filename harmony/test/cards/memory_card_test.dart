@@ -32,24 +32,28 @@ void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
   group('selectMemoryCandidates', () {
-    test('should_orderByLastHeard_when_poolIsStrengthRanked', () {
+    test('should_keepThePoolsOrder_andListTheMostRecentlyHeardOnTheTimeline', () {
       final out = selectMemoryCandidates([
         _memory('strong', heardAt: 10),
         _memory('recent', heardAt: 30),
         _memory('visitedOnly', lastPlayedAt: 20),
       ]);
-      expect(out.map((c) => c.albumId.rawId), ['recent', 'visitedOnly', 'strong']);
+      expect(out.map((c) => c.albumId.rawId), ['strong', 'recent', 'visitedOnly']);
+      // Android MemoryWidgetPool: the timeline is the most recently heard, newest first.
+      expect(memoryTimeline(out), [1, 2, 0]);
     });
 
     test('should_listEachAlbumOnce_when_latestAlsoInRecall', () {
       final out = selectMemoryCandidates([_memory('a', heardAt: 1), _memory('a', heardAt: 1), _memory('b', heardAt: 2)]);
-      expect(out.map((c) => c.albumId.rawId), ['b', 'a']);
+      expect(out.map((c) => c.albumId.rawId), ['a', 'b']);
     });
 
     test('should_stopAtTheLimit_when_poolIsLarge', () {
-      final out = selectMemoryCandidates([for (var i = 0; i < 20; i++) _memory('a$i', heardAt: i)]);
+      final out = selectMemoryCandidates([for (var i = 0; i < 60; i++) _memory('a$i', heardAt: i)]);
       expect(out, hasLength(memoryCardLimit));
-      expect(out.first.albumId.rawId, 'a19');
+      expect(memoryCardLimit, 48);
+      expect(memoryTimeline(out), hasLength(memoryTimelineLimit));
+      expect(memoryTimeline(out).first, 47);
     });
   });
 
