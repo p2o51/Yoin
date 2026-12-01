@@ -36,44 +36,17 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 
 /**
- * The forward half of the AOSP cross-activity motion: the incoming page's
- * CONTENT slides in from 96dp right on the platform's EMPHASIZED curve,
- * OPAQUE from its first frame — the AOSP push model, which is the only
- * choreography with no blank gap and no ghost:
+ * Forward half of the cross-activity push transition: the incoming detail page slides in opaque
+ * from 96dp right on the platform emphasized curve while the shell mirrors a 96dp recede, so open
+ * and predictive-back follow the same trajectory with no fade ghosting or blank frame.
  *
- *  - a window-wide alpha fade (the old system anim, then a Compose one)
- *    ghosts the whole outgoing page through the incoming one for the fade's
- *    full duration;
- *  - receding Home before the incoming is visible leaves a blank window;
- *  - an opaque slide covers the receding Home progressively, so neither
- *    artifact can exist.
- *
- * The window itself stays transparent by theme (the bar-morph hold shows the
- * shell untouched beneath it — the hold is free once nothing fades). The
- * shell mirrors the slide with its own 96dp recede
- * (rememberDetailBackEnteringModifier's covered rest), so open and
- * predictive-back are the same trajectory run in both directions.
- *
- * [barHandoff] launches from a root section hold the slide for 200ms
- * so the shell bar's nav→split morph reads as the tap feedback before the
- * incoming window covers it. Until Content/Error is ready, the page subtree is
- * not mounted at all: the translucent window contributes only the pixel-aligned
- * bottom bar, so the live source page remains visible instead of being covered
- * by a mostly-empty Loading scaffold. A 700ms fallback deliberately reveals
- * the real Loading state for a genuinely slow/offline request rather than
- * leaving an apparently dead tap forever.
- *
- * The tick that releases the shell's recede fires only after the first mounted,
- * fully opaque page buffer has COMMITTED to the swap chain. A frame-clock
- * callback alone proves neither that the target content was mounted nor that a
- * buffer reached SurfaceFlinger. Now Playing and detail→detail pushes use the same readiness
- * boundary without the shell's 200ms bar hold. Plays once per Activity
- * (rememberSaveable), so rotation doesn't replay it.
- *
- * Pages composed in the shell's detail column ([DetailHostMode.Pane]) skip
- * all of it: the pane itself slides in, and its NavDisplay animates pushes
- * inside it, so a second slide would stack on that one; the page mounts at
- * once (the spinner then waits, see [DetailLoadingIndicator]).
+ * - Root launches ([barHandoff]) hold the slide for 200ms so the bottom bar's nav→split morph
+ *   reads before the translucent Activity covers it.
+ * - Until Content/Error is ready (or the 700ms slow-load fallback fires), the page subtree stays
+ *   unmounted so the live source page remains visible instead of a blank loading scaffold.
+ * - Shell recede is released only after the first mounted opaque buffer commits to the swap chain.
+ * - Plays once per Activity (`rememberSaveable`); skipped entirely in [DetailHostMode.Pane], where
+ *   the detail column and NavDisplay animate pushes themselves.
  */
 @Stable
 class DetailEnterIntroState internal constructor(
