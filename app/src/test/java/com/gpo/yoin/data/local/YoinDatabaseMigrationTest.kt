@@ -5,7 +5,6 @@ import androidx.sqlite.db.SupportSQLiteDatabase
 import androidx.sqlite.db.SupportSQLiteOpenHelper
 import androidx.sqlite.db.framework.FrameworkSQLiteOpenHelperFactory
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.AppContainer
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.testutil.MainDispatcherRule
 import kotlinx.coroutines.flow.first
@@ -57,39 +56,39 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_6_7,
-                AppContainer.MIGRATION_7_8,
-                AppContainer.MIGRATION_8_9,
-                AppContainer.MIGRATION_9_10,
-                AppContainer.MIGRATION_10_11,
-                AppContainer.MIGRATION_11_12,
-                AppContainer.MIGRATION_12_13,
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_6_7,
+                YoinDatabaseMigrations.MIGRATION_7_8,
+                YoinDatabaseMigrations.MIGRATION_8_9,
+                YoinDatabaseMigrations.MIGRATION_9_10,
+                YoinDatabaseMigrations.MIGRATION_10_11,
+                YoinDatabaseMigrations.MIGRATION_11_12,
+                YoinDatabaseMigrations.MIGRATION_12_13,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -168,37 +167,37 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_8_9,
-                AppContainer.MIGRATION_9_10,
-                AppContainer.MIGRATION_10_11,
-                AppContainer.MIGRATION_11_12,
-                AppContainer.MIGRATION_12_13,
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_8_9,
+                YoinDatabaseMigrations.MIGRATION_9_10,
+                YoinDatabaseMigrations.MIGRATION_10_11,
+                YoinDatabaseMigrations.MIGRATION_11_12,
+                YoinDatabaseMigrations.MIGRATION_12_13,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -261,36 +260,36 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_9_10,
-                AppContainer.MIGRATION_10_11,
-                AppContainer.MIGRATION_11_12,
-                AppContainer.MIGRATION_12_13,
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_9_10,
+                YoinDatabaseMigrations.MIGRATION_10_11,
+                YoinDatabaseMigrations.MIGRATION_11_12,
+                YoinDatabaseMigrations.MIGRATION_12_13,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -339,35 +338,35 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_10_11,
-                AppContainer.MIGRATION_11_12,
-                AppContainer.MIGRATION_12_13,
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_10_11,
+                YoinDatabaseMigrations.MIGRATION_11_12,
+                YoinDatabaseMigrations.MIGRATION_12_13,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -440,35 +439,35 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_10_11,
-                AppContainer.MIGRATION_11_12,
-                AppContainer.MIGRATION_12_13,
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_10_11,
+                YoinDatabaseMigrations.MIGRATION_11_12,
+                YoinDatabaseMigrations.MIGRATION_12_13,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -548,34 +547,34 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_11_12,
-                AppContainer.MIGRATION_12_13,
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_11_12,
+                YoinDatabaseMigrations.MIGRATION_12_13,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -633,33 +632,33 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_12_13,
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_12_13,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -713,32 +712,32 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_13_14,
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_13_14,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -794,31 +793,31 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_14_15,
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_14_15,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -870,7 +869,7 @@ class YoinDatabaseMigrationTest {
                     object : SupportSQLiteOpenHelper.Callback(15) {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             createVersion14Schema(db)
-                            AppContainer.MIGRATION_14_15.migrate(db)
+                            YoinDatabaseMigrations.MIGRATION_14_15.migrate(db)
                             db.execSQL(
                                 """
                                 INSERT INTO `song_about_entries`
@@ -899,30 +898,30 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_15_16,
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_15_16,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1023,29 +1022,29 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_16_17,
-                AppContainer.MIGRATION_17_18,
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_16_17,
+                YoinDatabaseMigrations.MIGRATION_17_18,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1103,27 +1102,27 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_18_19,
-                AppContainer.MIGRATION_19_20,
-                AppContainer.MIGRATION_20_21,
-                AppContainer.MIGRATION_21_22,
-                AppContainer.MIGRATION_22_23,
-                AppContainer.MIGRATION_23_24,
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_18_19,
+                YoinDatabaseMigrations.MIGRATION_19_20,
+                YoinDatabaseMigrations.MIGRATION_20_21,
+                YoinDatabaseMigrations.MIGRATION_21_22,
+                YoinDatabaseMigrations.MIGRATION_22_23,
+                YoinDatabaseMigrations.MIGRATION_23_24,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1193,21 +1192,21 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1295,21 +1294,21 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1369,21 +1368,21 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1445,21 +1444,21 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1501,21 +1500,21 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1573,21 +1572,21 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1657,21 +1656,21 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_24_25,
-                AppContainer.MIGRATION_25_26,
-                AppContainer.MIGRATION_26_27,
-                AppContainer.MIGRATION_27_28,
-                AppContainer.MIGRATION_28_29,
-                AppContainer.MIGRATION_29_30,
-                AppContainer.MIGRATION_30_31,
-                AppContainer.MIGRATION_31_32,
-                AppContainer.MIGRATION_32_33,
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_24_25,
+                YoinDatabaseMigrations.MIGRATION_25_26,
+                YoinDatabaseMigrations.MIGRATION_26_27,
+                YoinDatabaseMigrations.MIGRATION_27_28,
+                YoinDatabaseMigrations.MIGRATION_28_29,
+                YoinDatabaseMigrations.MIGRATION_29_30,
+                YoinDatabaseMigrations.MIGRATION_30_31,
+                YoinDatabaseMigrations.MIGRATION_31_32,
+                YoinDatabaseMigrations.MIGRATION_32_33,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1705,15 +1704,15 @@ class YoinDatabaseMigrationTest {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             createVersion24Schema(db)
                             listOf(
-                                AppContainer.MIGRATION_24_25,
-                                AppContainer.MIGRATION_25_26,
-                                AppContainer.MIGRATION_26_27,
-                                AppContainer.MIGRATION_27_28,
-                                AppContainer.MIGRATION_28_29,
-                                AppContainer.MIGRATION_29_30,
-                                AppContainer.MIGRATION_30_31,
-                                AppContainer.MIGRATION_31_32,
-                                AppContainer.MIGRATION_32_33,
+                                YoinDatabaseMigrations.MIGRATION_24_25,
+                                YoinDatabaseMigrations.MIGRATION_25_26,
+                                YoinDatabaseMigrations.MIGRATION_26_27,
+                                YoinDatabaseMigrations.MIGRATION_27_28,
+                                YoinDatabaseMigrations.MIGRATION_28_29,
+                                YoinDatabaseMigrations.MIGRATION_29_30,
+                                YoinDatabaseMigrations.MIGRATION_30_31,
+                                YoinDatabaseMigrations.MIGRATION_31_32,
+                                YoinDatabaseMigrations.MIGRATION_32_33,
                             ).forEach { it.migrate(db) }
                             db.execSQL(
                                 "INSERT INTO playlist_backups (id, name, sourceProvider, sourceProfileLabel, " +
@@ -1739,12 +1738,12 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_33_34,
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_33_34,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -1764,7 +1763,7 @@ class YoinDatabaseMigrationTest {
     @Test
     fun should_createCapTrigger_when_databaseIsCreatedFresh() = runTest {
         val fresh = Room.inMemoryDatabaseBuilder(context, YoinDatabase::class.java)
-            .addCallback(AppContainer.createCallback)
+            .addCallback(YoinDatabaseMigrations.createCallback)
             .allowMainThreadQueries()
             .build()
 
@@ -1779,50 +1778,50 @@ class YoinDatabaseMigrationTest {
 
     private fun createVersion11Schema(db: SupportSQLiteDatabase) {
         createVersion10Schema(db)
-        // 复用 AppContainer.MIGRATION_10_11 创建的 v11 新表结构。直接调
+        // 复用 YoinDatabaseMigrations.MIGRATION_10_11 创建的 v11 新表结构。直接调
         // migrate() 而不是重写 SQL，避免 schema 漂移。
-        AppContainer.MIGRATION_10_11.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_10_11.migrate(db)
     }
 
     private fun createVersion12Schema(db: SupportSQLiteDatabase) {
         createVersion11Schema(db)
-        AppContainer.MIGRATION_11_12.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_11_12.migrate(db)
     }
 
     private fun createVersion13Schema(db: SupportSQLiteDatabase) {
         createVersion12Schema(db)
-        AppContainer.MIGRATION_12_13.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_12_13.migrate(db)
     }
 
     private fun createVersion14Schema(db: SupportSQLiteDatabase) {
         createVersion13Schema(db)
-        AppContainer.MIGRATION_13_14.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_13_14.migrate(db)
     }
 
     private fun createVersion15Schema(db: SupportSQLiteDatabase) {
         createVersion14Schema(db)
-        AppContainer.MIGRATION_14_15.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_14_15.migrate(db)
     }
 
     private fun createVersion16Schema(db: SupportSQLiteDatabase) {
         createVersion15Schema(db)
-        AppContainer.MIGRATION_15_16.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_15_16.migrate(db)
     }
 
     private fun createVersion18Schema(db: SupportSQLiteDatabase) {
         createVersion16Schema(db)
-        AppContainer.MIGRATION_16_17.migrate(db)
-        AppContainer.MIGRATION_17_18.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_16_17.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_17_18.migrate(db)
     }
 
     private fun createVersion24Schema(db: SupportSQLiteDatabase) {
         createVersion18Schema(db)
-        AppContainer.MIGRATION_18_19.migrate(db)
-        AppContainer.MIGRATION_19_20.migrate(db)
-        AppContainer.MIGRATION_20_21.migrate(db)
-        AppContainer.MIGRATION_21_22.migrate(db)
-        AppContainer.MIGRATION_22_23.migrate(db)
-        AppContainer.MIGRATION_23_24.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_18_19.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_19_20.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_20_21.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_21_22.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_22_23.migrate(db)
+        YoinDatabaseMigrations.MIGRATION_23_24.migrate(db)
     }
 
     private fun createVersion10Schema(db: SupportSQLiteDatabase) {
@@ -2048,16 +2047,16 @@ class YoinDatabaseMigrationTest {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             createVersion24Schema(db)
                             listOf(
-                                AppContainer.MIGRATION_24_25,
-                                AppContainer.MIGRATION_25_26,
-                                AppContainer.MIGRATION_26_27,
-                                AppContainer.MIGRATION_27_28,
-                                AppContainer.MIGRATION_28_29,
-                                AppContainer.MIGRATION_29_30,
-                                AppContainer.MIGRATION_30_31,
-                                AppContainer.MIGRATION_31_32,
-                                AppContainer.MIGRATION_32_33,
-                                AppContainer.MIGRATION_33_34,
+                                YoinDatabaseMigrations.MIGRATION_24_25,
+                                YoinDatabaseMigrations.MIGRATION_25_26,
+                                YoinDatabaseMigrations.MIGRATION_26_27,
+                                YoinDatabaseMigrations.MIGRATION_27_28,
+                                YoinDatabaseMigrations.MIGRATION_28_29,
+                                YoinDatabaseMigrations.MIGRATION_29_30,
+                                YoinDatabaseMigrations.MIGRATION_30_31,
+                                YoinDatabaseMigrations.MIGRATION_31_32,
+                                YoinDatabaseMigrations.MIGRATION_32_33,
+                                YoinDatabaseMigrations.MIGRATION_33_34,
                             ).forEach { it.migrate(db) }
                             db.execSQL(
                                 "INSERT INTO home_grid_pool_cache (profileId, provider, itemType, itemId, title, " +
@@ -2080,11 +2079,11 @@ class YoinDatabaseMigrationTest {
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
             .addMigrations(
-                AppContainer.MIGRATION_34_35,
-                AppContainer.MIGRATION_35_36,
-                AppContainer.MIGRATION_36_37,
-                AppContainer.MIGRATION_37_38,
-                AppContainer.MIGRATION_38_39,
+                YoinDatabaseMigrations.MIGRATION_34_35,
+                YoinDatabaseMigrations.MIGRATION_35_36,
+                YoinDatabaseMigrations.MIGRATION_36_37,
+                YoinDatabaseMigrations.MIGRATION_37_38,
+                YoinDatabaseMigrations.MIGRATION_38_39,
                 MIGRATION_LIBRARY_ALBUM_DATES,
             )
             .allowMainThreadQueries()
@@ -2110,17 +2109,17 @@ class YoinDatabaseMigrationTest {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             createVersion24Schema(db)
                             listOf(
-                                AppContainer.MIGRATION_24_25,
-                                AppContainer.MIGRATION_25_26,
-                                AppContainer.MIGRATION_26_27,
-                                AppContainer.MIGRATION_27_28,
-                                AppContainer.MIGRATION_28_29,
-                                AppContainer.MIGRATION_29_30,
-                                AppContainer.MIGRATION_30_31,
-                                AppContainer.MIGRATION_31_32,
-                                AppContainer.MIGRATION_32_33,
-                                AppContainer.MIGRATION_33_34,
-                                AppContainer.MIGRATION_34_35,
+                                YoinDatabaseMigrations.MIGRATION_24_25,
+                                YoinDatabaseMigrations.MIGRATION_25_26,
+                                YoinDatabaseMigrations.MIGRATION_26_27,
+                                YoinDatabaseMigrations.MIGRATION_27_28,
+                                YoinDatabaseMigrations.MIGRATION_28_29,
+                                YoinDatabaseMigrations.MIGRATION_29_30,
+                                YoinDatabaseMigrations.MIGRATION_30_31,
+                                YoinDatabaseMigrations.MIGRATION_31_32,
+                                YoinDatabaseMigrations.MIGRATION_32_33,
+                                YoinDatabaseMigrations.MIGRATION_33_34,
+                                YoinDatabaseMigrations.MIGRATION_34_35,
                             ).forEach { it.migrate(db) }
                         }
 
@@ -2137,7 +2136,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_35_36, AppContainer.MIGRATION_36_37, AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_35_36, YoinDatabaseMigrations.MIGRATION_36_37, YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
             .allowMainThreadQueries()
             .build()
 
@@ -2179,18 +2178,18 @@ class YoinDatabaseMigrationTest {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             createVersion24Schema(db)
                             listOf(
-                                AppContainer.MIGRATION_24_25,
-                                AppContainer.MIGRATION_25_26,
-                                AppContainer.MIGRATION_26_27,
-                                AppContainer.MIGRATION_27_28,
-                                AppContainer.MIGRATION_28_29,
-                                AppContainer.MIGRATION_29_30,
-                                AppContainer.MIGRATION_30_31,
-                                AppContainer.MIGRATION_31_32,
-                                AppContainer.MIGRATION_32_33,
-                                AppContainer.MIGRATION_33_34,
-                                AppContainer.MIGRATION_34_35,
-                                AppContainer.MIGRATION_35_36,
+                                YoinDatabaseMigrations.MIGRATION_24_25,
+                                YoinDatabaseMigrations.MIGRATION_25_26,
+                                YoinDatabaseMigrations.MIGRATION_26_27,
+                                YoinDatabaseMigrations.MIGRATION_27_28,
+                                YoinDatabaseMigrations.MIGRATION_28_29,
+                                YoinDatabaseMigrations.MIGRATION_29_30,
+                                YoinDatabaseMigrations.MIGRATION_30_31,
+                                YoinDatabaseMigrations.MIGRATION_31_32,
+                                YoinDatabaseMigrations.MIGRATION_32_33,
+                                YoinDatabaseMigrations.MIGRATION_33_34,
+                                YoinDatabaseMigrations.MIGRATION_34_35,
+                                YoinDatabaseMigrations.MIGRATION_35_36,
                             ).forEach { it.migrate(db) }
                         }
 
@@ -2207,7 +2206,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_36_37, AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_36_37, YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
             .allowMainThreadQueries()
             .build()
 
@@ -2244,19 +2243,19 @@ class YoinDatabaseMigrationTest {
                         override fun onCreate(db: SupportSQLiteDatabase) {
                             createVersion24Schema(db)
                             listOf(
-                                AppContainer.MIGRATION_24_25,
-                                AppContainer.MIGRATION_25_26,
-                                AppContainer.MIGRATION_26_27,
-                                AppContainer.MIGRATION_27_28,
-                                AppContainer.MIGRATION_28_29,
-                                AppContainer.MIGRATION_29_30,
-                                AppContainer.MIGRATION_30_31,
-                                AppContainer.MIGRATION_31_32,
-                                AppContainer.MIGRATION_32_33,
-                                AppContainer.MIGRATION_33_34,
-                                AppContainer.MIGRATION_34_35,
-                                AppContainer.MIGRATION_35_36,
-                                AppContainer.MIGRATION_36_37,
+                                YoinDatabaseMigrations.MIGRATION_24_25,
+                                YoinDatabaseMigrations.MIGRATION_25_26,
+                                YoinDatabaseMigrations.MIGRATION_26_27,
+                                YoinDatabaseMigrations.MIGRATION_27_28,
+                                YoinDatabaseMigrations.MIGRATION_28_29,
+                                YoinDatabaseMigrations.MIGRATION_29_30,
+                                YoinDatabaseMigrations.MIGRATION_30_31,
+                                YoinDatabaseMigrations.MIGRATION_31_32,
+                                YoinDatabaseMigrations.MIGRATION_32_33,
+                                YoinDatabaseMigrations.MIGRATION_33_34,
+                                YoinDatabaseMigrations.MIGRATION_34_35,
+                                YoinDatabaseMigrations.MIGRATION_35_36,
+                                YoinDatabaseMigrations.MIGRATION_36_37,
                             ).forEach { it.migrate(db) }
                             db.execSQL(
                                 "INSERT INTO home_grid_pool_cache (profileId, provider, itemType, itemId, title, " +
@@ -2289,7 +2288,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
             .allowMainThreadQueries()
             .build()
 
@@ -2384,7 +2383,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_37_38, AppContainer.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_37_38, YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
             .allowMainThreadQueries()
             .build()
         val album = requireNotNull(migrated.spotifyLibraryCacheDao().getAlbum("p1", "al-1"))
@@ -2460,7 +2459,7 @@ class YoinDatabaseMigrationTest {
         helper.close()
 
         val migrated = Room.databaseBuilder(context, YoinDatabase::class.java, dbName)
-            .addMigrations(AppContainer.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
+            .addMigrations(YoinDatabaseMigrations.MIGRATION_38_39, MIGRATION_LIBRARY_ALBUM_DATES)
             .allowMainThreadQueries()
             .build()
         assertEquals(LIBRARY_ALBUM_DATES_FROM + 1, migrated.openHelper.readableDatabase.version)
