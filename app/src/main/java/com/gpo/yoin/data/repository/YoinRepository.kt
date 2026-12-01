@@ -3,10 +3,7 @@ package com.gpo.yoin.data.repository
 import com.gpo.yoin.data.remote.ai.AiProvider
 import java.util.LinkedHashMap
 import java.util.concurrent.ConcurrentHashMap
-import com.gpo.yoin.shared.albumabout.AlbumAiCredits
-import com.gpo.yoin.shared.albumabout.YoinAlbumAbout
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
-import com.gpo.yoin.data.album.toAboutGrounding
 import com.gpo.yoin.data.local.AlbumAboutEntry
 import com.gpo.yoin.data.local.ActivityActionType
 import com.gpo.yoin.data.local.ActivityEntityType
@@ -17,14 +14,11 @@ import com.gpo.yoin.data.local.AlbumNoteKey
 import com.gpo.yoin.data.local.AlbumRating
 import com.gpo.yoin.data.local.AlbumRatingDao
 import com.gpo.yoin.data.local.AiProviderStore
-import com.gpo.yoin.data.local.settingsFor
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.LocalRating
-import com.gpo.yoin.data.local.LyricsCache
 import com.gpo.yoin.data.cache.DetailCacheStore
 import com.gpo.yoin.data.local.LyricsCacheDao
-import com.gpo.yoin.data.local.LyricsTranslationCache
 import com.gpo.yoin.data.local.LyricsTranslationCacheDao
 import com.gpo.yoin.data.local.MemoryCopyCache
 import com.gpo.yoin.data.local.MemoryCopyCacheDao
@@ -42,17 +36,11 @@ import com.gpo.yoin.data.memory.AlbumMemoryCandidate
 import com.gpo.yoin.data.memory.AlbumMemoryCandidateBuilder
 import com.gpo.yoin.shared.albumlink.AlbumLinks
 import com.gpo.yoin.shared.albumlink.AlbumRef
-import com.gpo.yoin.data.lyrics.LrcParser
-import com.gpo.yoin.data.lyrics.LyricPayload
-import com.gpo.yoin.data.lyrics.LyricsCacheBudget
-import com.gpo.yoin.data.lyrics.LyricsCachePolicy
 import com.gpo.yoin.data.lyrics.LyricsProviderRegistry
-import com.gpo.yoin.data.lyrics.isChineseTargetLanguage
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.ArtistIndex
 import com.gpo.yoin.data.model.CoverRef
-import com.gpo.yoin.data.model.LyricLine
 import com.gpo.yoin.data.model.Lyrics
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
@@ -108,10 +96,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.serialization.decodeFromString
-import kotlinx.serialization.encodeToString
-import kotlinx.serialization.json.Json
-import java.security.MessageDigest
 import java.time.Instant
 import kotlin.math.roundToInt
 
@@ -178,6 +162,25 @@ class YoinRepository(
         database = database,
         activeSource = activeSource,
         activeProfileId = activeProfileId,
+        clock = clock,
+    )
+
+    private val lyricsRepository = LyricsRepository(
+        requireSource = ::requireSource,
+        lyricsCacheDao = lyricsCacheDao,
+        lyricsTranslationCacheDao = lyricsTranslationCacheDao,
+        lyricsProviderRegistry = lyricsProviderRegistry,
+        geminiService = geminiService,
+        aiSettings = aiSettings,
+        isrcReleaseNames = isrcReleaseNames,
+        clock = clock,
+    )
+
+    private val aboutRepository = AboutRepository(
+        database = database,
+        songAboutEntryDao = songAboutEntryDao,
+        geminiService = geminiService,
+        aiSettings = aiSettings,
         clock = clock,
     )
 
@@ -2266,32 +2269,13 @@ class YoinRepository(
         source.transferPlayback(deviceId = deviceId, play = play)
     }
 
-    // ── Lyrics ─────────────────────────────────────────────────────────
-
-    /** 整个歌词缓存按总大小封顶（自动行先走，再按最久没用淘汰用户选的行）。 */
-    private val lyricsCacheBudget = LyricsCacheBudget(lyricsCacheDao)
-
-    /**
-     * 优先级：用户选的歌词（手写 / 搜索面板应用 / 接受的切换，见 [LyricsCachePolicy]）→
-     * Subsonic 服务端歌词（`getLyricsBySongId.view`）→ [lyricsCacheDao] 里 30 天内的自动行 →
-     * [LyricsProviderRegistry] 串行兜底（QQ → 网易云 → LRCLIB），把原始 LRC 落表。
-     * Subsonic 没有用户选的行时只用服务端歌词，不走自动兜底。
-     *
-     * 自动兜底需要 [title] + [artist] 做搜索；任一为空就返回 null。[durationMs] 是这首的时长，
-     * 用来在同名同艺人的几条录音里挑长度对得上的。按显示的名字没找到时，见 [fetchLyricUnderAlternateNames]。
-     */
     suspend fun getLyrics(
         trackId: MediaId,
         title: String? = null,
         artist: String? = null,
         durationMs: Long? = null,
-    ): Lyrics? = getLoadedLyrics(trackId, title, artist, durationMs)?.lyrics
+    ): Lyrics? = lyricsRepository.getLyrics(trackId, title, artist, durationMs)
 
-    /**
-     * [askAi]: when no names the service gives find anything, let the online AI name the song as released
-     * ([resolveReleaseNamesWithAi]). Only for the song on screen: prefetches and background passes leave it off,
-     * so a song without lyrics doesn't cost an AI call each time it's queued. [album] helps the AI tell the song.
-     */
     suspend fun getLoadedLyrics(
         trackId: MediaId,
         title: String? = null,
@@ -2299,150 +2283,7 @@ class YoinRepository(
         durationMs: Long? = null,
         album: String? = null,
         askAi: Boolean = false,
-    ): LoadedLyrics? {
-        val source = requireSource()
-        val now = clock()
-        val cached = lyricsCacheDao.get(trackId.provider, trackId.rawId)
-        if (cached != null && LyricsCachePolicy.isUserChosen(cached)) {
-            if (LyricsCachePolicy.needsRecencyRefresh(cached, now)) {
-                lyricsCacheDao.markUsed(trackId.provider, trackId.rawId, usedAt = now)
-            }
-            return cached.toLoadedLyrics()
-        }
-        if (source.id == MediaId.PROVIDER_SUBSONIC) {
-            return source.metadata().getLyrics(trackId)?.let { lyrics ->
-                LoadedLyrics(
-                    lyrics = lyrics,
-                    providerName = MediaId.PROVIDER_SUBSONIC,
-                    providerSongId = trackId.rawId,
-                )
-            }
-        }
-        if (cached != null && LyricsCachePolicy.isUsable(cached, now)) {
-            return cached.toLoadedLyrics()
-        }
-
-        val t = title?.trim().orEmpty()
-        val a = artist?.trim().orEmpty()
-        if (t.isEmpty() || a.isEmpty()) return null
-
-        val hit = lyricsProviderRegistry.fetchLyric(t, a, durationMs)
-            ?: fetchLyricUnderOtherNames(source, trackId, t, a, durationMs, album, askAi)
-            ?: return null
-        writeLyricsCache(
-            trackId = trackId,
-            lyricsProvider = hit.providerName,
-            lyricsProviderSongId = hit.providerSongId,
-            lrc = hit.lrc,
-            userChosen = false,
-        )
-        return LoadedLyrics(
-            lyrics = LrcParser.parse(hit.lrc),
-            providerName = hit.providerName,
-            providerSongId = hit.providerSongId,
-        )
-    }
-
-    /**
-     * The shown names found nothing: services name songs in the listener's language, and lyrics sources index
-     * the names a song came out under. Searches again, each set of names once, stopping at the first hit:
-     *
-     * 1. The service's English names ([com.gpo.yoin.data.source.MusicMetadata.alternateNames]), when the shown
-     *    names carry non-Latin letters: Apple Music's Japan storefront writes Kim Petras as キム・ペトラス. Only
-     *    after the shown names: a Japanese song's English names are translations (晴る / ヨルシカ → Sunny /
-     *    Yorushika) that sources don't have.
-     * 2. The names in the languages the song is from
-     *    ([com.gpo.yoin.data.source.MusicMetadata.nativeNames]): a Japanese Spotify app writes Hebe Tien as
-     *    ヒビ・ティエン, and asked in Chinese, Spotify says 田馥甄.
-     *
-     * The next two only when there's a sign the names are localized (non-Latin letters shown, or the service
-     * names the song differently in another language). Spotify calls 《摩天輪》 "Ferries wheel" in every language:
-     *
-     * 3. The names its ISRC was released under ([isrcReleaseNames], MusicBrainz): TWD950519106 is 摩天輪 / 田馥甄.
-     * 4. With [askAi], the online AI's answer for the title and artist the song was released under. A lyrics
-     *    source still has to find the answer, so a wrong guess finds nothing rather than other lyrics.
-     */
-    private suspend fun fetchLyricUnderOtherNames(
-        source: MusicSource,
-        trackId: MediaId,
-        title: String,
-        artist: String,
-        durationMs: Long?,
-        album: String?,
-        askAi: Boolean,
-    ): LyricsProviderRegistry.Hit? {
-        if (trackId.provider != source.id) return null
-        val shown = TrackNames(title, artist)
-        val tried = mutableSetOf(shown)
-        suspend fun tryNames(names: TrackNames): LyricsProviderRegistry.Hit? {
-            if (names.title.isBlank() || names.artist.isBlank() || !tried.add(names)) return null
-            return lyricsProviderRegistry.fetchLyric(names.title, names.artist, durationMs)
-        }
-        val metadata = source.metadata()
-        val nonLatinShown = hasNonLatinLetter(title) || hasNonLatinLetter(artist)
-        if (nonLatinShown) {
-            orNullOnFailure { metadata.alternateNames(trackId) }?.let { names -> tryNames(names)?.let { return it } }
-        }
-        val native = orNullOnFailure { metadata.nativeNames(trackId) }.orEmpty().filter { it != shown }
-        for (names in native) tryNames(names)?.let { return it }
-        if (!nonLatinShown && native.isEmpty()) return null
-        val isrc = orNullOnFailure { metadata.isrc(trackId) }
-        val released = isrc?.let { code -> orNullOnFailure { isrcReleaseNames(code, durationMs) } }
-        if (released != null) tryNames(released)?.let { return it }
-        if (!askAi) return null
-        val named = resolveReleaseNamesWithAi(trackId, shown, album, durationMs, native) ?: return null
-        return tryNames(named)
-    }
-
-    /** Track → the names the AI said it was released under (null: it wasn't sure); asked once per track a run. */
-    private val releaseNamesByTrack = object : LinkedHashMap<MediaId, TrackNames?>(16, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<MediaId, TrackNames?>?): Boolean =
-            size > RELEASE_NAMES_KEPT
-    }
-
-    /** See [fetchLyricUnderOtherNames] step 4. Null without a ready AI service, or when the call fails. */
-    private suspend fun resolveReleaseNamesWithAi(
-        trackId: MediaId,
-        shown: TrackNames,
-        album: String?,
-        durationMs: Long?,
-        otherNames: List<TrackNames>,
-    ): TrackNames? {
-        synchronized(releaseNamesByTrack) {
-            if (trackId in releaseNamesByTrack) return releaseNamesByTrack[trackId]
-        }
-        val ai = readyAi(geminiConfigDao.getConfig().first()) ?: return null
-        val answer = try {
-            geminiService.resolveReleaseNames(
-                ai = ai,
-                title = shown.title,
-                artist = shown.artist,
-                album = album?.trim()?.takeIf(String::isNotEmpty),
-                durationMs = durationMs,
-                otherNames = otherNames.map { it.title to it.artist },
-            )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (_: Exception) {
-            // Offline, a bad key, a timeout: try again next time the song is on screen.
-            return null
-        }
-        val names = answer?.let { (t, a) -> TrackNames(t, a) }
-        synchronized(releaseNamesByTrack) { releaseNamesByTrack[trackId] = names }
-        return names
-    }
-
-    private suspend fun <T> orNullOnFailure(block: suspend () -> T): T? = try {
-        block()
-    } catch (e: CancellationException) {
-        throw e
-    } catch (_: Exception) {
-        null
-    }
-
-    private fun hasNonLatinLetter(text: String): Boolean = text.codePoints().anyMatch { cp ->
-        Character.isLetter(cp) && Character.UnicodeScript.of(cp) != Character.UnicodeScript.LATIN
-    }
+    ): LoadedLyrics? = lyricsRepository.getLoadedLyrics(trackId, title, artist, durationMs, album, askAi)
 
     suspend fun searchAndApplyLyrics(
         trackId: MediaId,
@@ -2450,128 +2291,24 @@ class YoinRepository(
         artist: String?,
         durationMs: Long? = null,
         album: String? = null,
-    ): Result<LyricsApplyResult> = runCatching {
-        val t = title?.trim().orEmpty()
-        val a = artist?.trim().orEmpty()
-        require(t.isNotEmpty() && a.isNotEmpty()) {
-            "Need title and artist to search lyrics"
-        }
+    ): Result<LyricsApplyResult> = lyricsRepository.searchAndApplyLyrics(trackId, title, artist, durationMs, album)
 
-        val hit = lyricsProviderRegistry.fetchLyric(t, a, durationMs)
-            ?: fetchLyricUnderOtherNames(requireSource(), trackId, t, a, durationMs, album, askAi = true)
-            ?: throw NoSuchElementException("No lyrics found")
-        // 用户主动点了"搜索并应用"：结果算用户选的，不按天数过期。
-        writeLyricsCache(
-            trackId = trackId,
-            lyricsProvider = hit.providerName,
-            lyricsProviderSongId = hit.providerSongId,
-            lrc = hit.lrc,
-            userChosen = true,
-        )
-        LyricsApplyResult(
-            lyrics = LrcParser.parse(hit.lrc),
-            providerName = hit.providerName,
-            providerSongId = hit.providerSongId,
-        )
-    }
-
-    fun lyricsProviderNames(): List<String> = lyricsProviderRegistry.providerNames
+    fun lyricsProviderNames(): List<String> = lyricsRepository.lyricsProviderNames()
 
     suspend fun searchLyricsProviderSections(
         query: String,
-    ): Result<List<LyricsSearchProviderSection>> = runCatching {
-        val q = query.trim()
-        require(q.isNotEmpty()) { "Search query is empty" }
-
-        lyricsProviderRegistry.searchByProvider(
-            title = q,
-            artist = "",
-            limitPerProvider = 3,
-        ).map { providerResult ->
-            LyricsSearchProviderSection(
-                providerName = providerResult.providerName,
-                candidates = providerResult.matches.map { match ->
-                    LyricsSearchCandidate(
-                        providerName = providerResult.providerName,
-                        songId = match.songId,
-                        title = match.title,
-                        artist = match.artist,
-                    )
-                },
-                errorMessage = providerResult.errorMessage,
-            )
-        }
-    }
+    ): Result<List<LyricsSearchProviderSection>> = lyricsRepository.searchLyricsProviderSections(query)
 
     suspend fun applyLyricsSearchResult(
         trackId: MediaId,
         providerName: String,
         songId: String,
-    ): Result<LyricsApplyResult> = runCatching {
-        val hit = lyricsProviderRegistry.fetchSelectedLyric(providerName, songId)
-            ?: throw NoSuchElementException("No lyrics found")
-        // 从搜索面板应用的结果是用户选的：不过期，重新加载时压过自动歌词和 Subsonic 服务端歌词。
-        writeLyricsCache(
-            trackId = trackId,
-            lyricsProvider = hit.providerName,
-            lyricsProviderSongId = hit.providerSongId,
-            lrc = hit.lrc,
-            userChosen = true,
-        )
-        LyricsApplyResult(
-            lyrics = LrcParser.parse(hit.lrc),
-            providerName = hit.providerName,
-            providerSongId = hit.providerSongId,
-        )
-    }
+    ): Result<LyricsApplyResult> = lyricsRepository.applyLyricsSearchResult(trackId, providerName, songId)
 
     suspend fun applyLyrics(
         trackId: MediaId,
         rawLrc: String,
-    ): Result<LyricsApplyResult> = runCatching {
-        val trimmed = rawLrc.trim()
-        require(trimmed.isNotEmpty()) { "Lyrics are empty" }
-        writeLyricsCache(
-            trackId = trackId,
-            lyricsProvider = LyricsCachePolicy.MANUAL_PROVIDER,
-            lyricsProviderSongId = null,
-            lrc = trimmed,
-            userChosen = true,
-        )
-        LyricsApplyResult(
-            lyrics = LrcParser.parse(trimmed),
-            providerName = LyricsCachePolicy.MANUAL_PROVIDER,
-            providerSongId = null,
-        )
-    }
-
-    /** 写一行歌词缓存并记进大小预算。[userChosen] 的行不按天数过期，见 [LyricsCachePolicy]。 */
-    private suspend fun writeLyricsCache(
-        trackId: MediaId,
-        lyricsProvider: String,
-        lyricsProviderSongId: String?,
-        lrc: String,
-        userChosen: Boolean,
-    ) {
-        lyricsCacheDao.upsert(
-            LyricsCachePolicy.entry(
-                trackProvider = trackId.provider,
-                trackRawId = trackId.rawId,
-                lyricsProvider = lyricsProvider,
-                lyricsProviderSongId = lyricsProviderSongId,
-                lrc = lrc,
-                cachedAt = clock(),
-                userChosen = userChosen,
-            ),
-        )
-        lyricsCacheBudget.onWrite(trackId.provider, trackId.rawId, LyricsCachePolicy.utf8Bytes(lrc))
-    }
-
-    private fun LyricsCache.toLoadedLyrics(): LoadedLyrics = LoadedLyrics(
-        lyrics = LrcParser.parse(lrc),
-        providerName = lyricsProvider,
-        providerSongId = LyricsCachePolicy.providerSongId(this),
-    )
+    ): Result<LyricsApplyResult> = lyricsRepository.applyLyrics(trackId, rawLrc)
 
     suspend fun translateLyrics(
         trackId: MediaId,
@@ -2580,656 +2317,74 @@ class YoinRepository(
         lines: List<String>,
         currentLyricsProviderName: String?,
         currentLyricsProviderSongId: String?,
-    ): LyricsTranslationResult {
-        val t = title?.trim().orEmpty()
-        val a = artist?.trim().orEmpty()
-        val sourceLines = lines.map(String::trim).filter(String::isNotEmpty)
-        if (sourceLines.isEmpty()) {
-            return LyricsTranslationResult.Error("No lyrics to translate")
-        }
-        val config = geminiConfigDao.getConfig().first()
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-        if (sourceLines.appearToAlreadyBeTargetLanguage(targetLanguage)) {
-            return LyricsTranslationResult.AlreadyTargetLanguage(targetLanguage)
-        }
-
-        translateLyricsWithProvider(
-            trackId = trackId,
-            title = t,
-            artist = a,
-            sourceLines = sourceLines,
-            targetLanguage = targetLanguage,
-            currentLyricsProviderName = currentLyricsProviderName,
-            currentLyricsProviderSongId = currentLyricsProviderSongId,
-        )?.let { return it }
-
-        val sourceHash = buildLyricsTranslationSourceHash(t, a, sourceLines)
-        // Read once: the model whose cache is looked up is the one that translates and the one the
-        // translation is saved under, even if the service is switched while this runs.
-        val aiSettings = aiProviderStore.settingsFor(config)
-        val translationModel = aiSettings.modelId
-        val cached = lyricsTranslationCacheDao.get(
-            trackProvider = trackId.provider,
-            trackRawId = trackId.rawId,
-            sourceHash = sourceHash,
-            targetLanguage = targetLanguage,
-            model = translationModel,
-        )
-        cached
-            ?.toTranslations(expectedLineCount = sourceLines.size)
-            ?.let { return LyricsTranslationResult.Success(it) }
-
-        val ai = aiSettings.takeIf { it.isReady } ?: return LyricsTranslationResult.ApiKeyMissing
-        return try {
-            val translations = geminiService.translateLyricLines(
-                ai = ai,
-                title = t.ifEmpty { "Unknown song" },
-                artist = a.ifEmpty { "Unknown artist" },
-                lines = sourceLines,
-                targetLanguage = targetLanguage,
-            )
-            val cleanedTranslations = translations.mapValues { (_, translation) ->
-                GeminiService.cleanLineTranslation(translation)
-            }
-            lyricsTranslationCacheDao.upsert(
-                LyricsTranslationCache(
-                    trackProvider = trackId.provider,
-                    trackRawId = trackId.rawId,
-                    sourceHash = sourceHash,
-                    targetLanguage = targetLanguage,
-                    model = translationModel,
-                    translationsJson = lyricTranslationCacheJson.encodeToString(
-                        sourceLines.indices.map { index ->
-                            cleanedTranslations[index].orEmpty()
-                        },
-                    ),
-                    cachedAt = clock(),
-                ),
-            )
-            LyricsTranslationResult.Success(cleanedTranslations)
-        } catch (error: Exception) {
-            LyricsTranslationResult.Error(error.message ?: "Failed to translate lyrics")
-        }
-    }
+    ): LyricsTranslationResult = lyricsRepository.translateLyrics(
+        trackId = trackId,
+        title = title,
+        artist = artist,
+        lines = lines,
+        currentLyricsProviderName = currentLyricsProviderName,
+        currentLyricsProviderSongId = currentLyricsProviderSongId,
+    )
 
     suspend fun applyLyricsTranslationProviderSwitch(
         trackId: MediaId,
         offer: LyricsTranslationProviderSwitchOffer,
-    ) {
-        // 用户点了"切换"：这一套歌词是用户选的，不会在 30 天后被自动兜底换回去。
-        writeLyricsCache(
-            trackId = trackId,
-            lyricsProvider = offer.providerName,
-            lyricsProviderSongId = offer.providerSongId,
-            lrc = offer.rawLrc,
-            userChosen = true,
-        )
-    }
+    ) = lyricsRepository.applyLyricsTranslationProviderSwitch(trackId, offer)
 
-    /**
-     * 歌词源自带的译文。当前歌词源（[currentLyricsProviderName]）自带能服务目标语言的译文
-     * 时先用它，原文也换成它重新拉的那一份；这首歌它给不出，就按 registry 的优先级找
-     * 下一个能给的源，**原文和译文整套**作为切换提议交给用户确认——两个源之间从不按行拼接。
-     * 当前源不自带译文（LRCLIB、手写、Subsonic、不认识的名字）→ null，交给 Gemini。
-     */
-    private suspend fun translateLyricsWithProvider(
-        trackId: MediaId,
-        title: String,
-        artist: String,
-        sourceLines: List<String>,
-        targetLanguage: String,
-        currentLyricsProviderName: String?,
-        currentLyricsProviderSongId: String?,
-    ): LyricsTranslationResult? {
-        val currentProvider = currentLyricsProviderName
-            ?.takeIf { lyricsProviderRegistry.servesNativeTranslation(it, targetLanguage) }
-            ?: return null
-        val current = fetchProviderTranslation(
-            providerName = currentProvider,
-            providerSongId = currentLyricsProviderSongId,
-            title = title,
-            artist = artist,
-            trackId = trackId,
-            targetLanguage = targetLanguage,
-            sourceLinesForFallbackCache = sourceLines,
-            persistLyrics = true,
-        )
-        if (current != null) {
-            return LyricsTranslationResult.Success(
-                translations = current.translations,
-                lyrics = current.lyrics,
-                providerName = current.providerName,
-                providerSongId = current.providerSongId,
-            )
-        }
-
-        for (candidate in lyricsProviderRegistry.translationSwitchCandidates(currentProvider, targetLanguage)) {
-            val offered = fetchProviderTranslation(
-                providerName = candidate,
-                providerSongId = null,
-                title = title,
-                artist = artist,
-                trackId = trackId,
-                targetLanguage = targetLanguage,
-                sourceLinesForFallbackCache = sourceLines,
-                persistLyrics = false,
-            ) ?: continue
-            return LyricsTranslationResult.ProviderSwitchAvailable(
-                LyricsTranslationProviderSwitchOffer(
-                    providerName = offered.providerName,
-                    providerSongId = offered.providerSongId,
-                    lyrics = offered.lyrics,
-                    rawLrc = offered.rawLrc,
-                    translations = offered.translations,
-                ),
-            )
-        }
-        return null
-    }
-
-    private suspend fun fetchProviderTranslation(
-        providerName: String,
-        providerSongId: String?,
-        title: String,
-        artist: String,
-        trackId: MediaId,
-        targetLanguage: String,
-        sourceLinesForFallbackCache: List<String>,
-        persistLyrics: Boolean,
-    ): ProviderTranslation? {
-        val hit = if (
-            providerSongId != null &&
-            lyricsProviderRegistry.canFetch(providerName, providerSongId)
-        ) {
-            lyricsProviderRegistry.fetchSelectedLyricWithTranslation(providerName, providerSongId)
-        } else {
-            lyricsProviderRegistry.searchAndFetchLyricWithTranslation(providerName, title, artist)
-        } ?: return null
-        val translatedLrc = hit.translatedLrc?.takeIf { it.isNotBlank() } ?: return null
-        val lyrics = LrcParser.parse(hit.lrc)
-        if (persistLyrics) {
-            // 重新拉的是当前显示的那一家：用户选的行重拉后仍然算用户选的。
-            val existing = lyricsCacheDao.get(trackId.provider, trackId.rawId)
-            writeLyricsCache(
-                trackId = trackId,
-                lyricsProvider = hit.providerName,
-                lyricsProviderSongId = hit.providerSongId,
-                lrc = hit.lrc,
-                userChosen = existing != null &&
-                    existing.lyricsProvider == hit.providerName &&
-                    LyricsCachePolicy.isUserChosen(existing),
-            )
-        }
-        val providerSourceLines = lyrics.lineTexts().ifEmpty { sourceLinesForFallbackCache }
-        val sourceHash = buildLyricsTranslationSourceHash(title, artist, providerSourceLines)
-        val model = "provider:${hit.providerName}"
-        lyricsTranslationCacheDao.get(
-            trackProvider = trackId.provider,
-            trackRawId = trackId.rawId,
-            sourceHash = sourceHash,
-            targetLanguage = targetLanguage,
-            model = model,
-        )?.toTranslations(expectedLineCount = providerSourceLines.size)?.let { translations ->
-            return ProviderTranslation(
-                providerName = hit.providerName,
-                providerSongId = hit.providerSongId,
-                lyrics = lyrics,
-                rawLrc = hit.lrc,
-                translations = translations,
-            )
-        }
-
-        val translations = buildProviderTranslations(lyrics, translatedLrc)
-        if (translations.isEmpty()) return null
-        val translationsJson = lyricTranslationCacheJson.encodeToString(
-            providerSourceLines.indices.map { index -> translations[index].orEmpty() },
-        )
-        lyricsTranslationCacheDao.upsert(
-            LyricsTranslationCache(
-                trackProvider = trackId.provider,
-                trackRawId = trackId.rawId,
-                sourceHash = sourceHash,
-                targetLanguage = targetLanguage,
-                model = model,
-                translationsJson = translationsJson,
-                cachedAt = clock(),
-            ),
-        )
-        // 免费的自带译文跟着这首歌的歌词行计入大小预算、一起淘汰。
-        lyricsCacheBudget.onWrite(trackId.provider, trackId.rawId, LyricsCachePolicy.utf8Bytes(translationsJson))
-        return ProviderTranslation(
-            providerName = hit.providerName,
-            providerSongId = hit.providerSongId,
-            lyrics = lyrics,
-            rawLrc = hit.lrc,
-            translations = translations,
-        )
-    }
-
-    /**
-     * Observe every About entry (canonical + ask) for the given song,
-     * ordered canonical-first then ask by `updatedAt desc`. The same song
-     * played from a different profile/provider will emit identical rows
-     * because the key is derived from normalized `title + artist + album`.
-     */
     fun observeAbout(
         title: String,
         artist: String,
         album: String,
-    ): Flow<List<SongAboutEntry>> = songAboutEntryDao.observe(
-        titleKey = SongAboutEntry.normalize(title),
-        artistKey = SongAboutEntry.normalize(artist),
-        albumKey = SongAboutEntry.normalize(album),
-    ).map { rows ->
-        // A blank answer is a row removed on the album page's scrapbook ([editAboutEntry]). Questions and
-        // the listener's own entries keep the order they were first written in, so an edit or a
-        // regenerate leaves the row where it was.
-        val (canonical, rest) = rows
-            .filterNot { it.kind != SongAboutEntry.KIND_CANONICAL && it.answerText.isBlank() }
-            .partition { it.kind == SongAboutEntry.KIND_CANONICAL }
-        canonical + rest.sortedWith(compareByDescending<SongAboutEntry> { it.createdAt }.thenByDescending { it.updatedAt })
-    }
+    ): Flow<List<SongAboutEntry>> = aboutRepository.observeAbout(title, artist, album)
 
-    /**
-     * The listener's own edit of one About row from the album page's scrapbook: [answer] (and, on an
-     * ask row, [title]) replace Gemini's text. A blank [answer] removes the row from every view; it
-     * stays as a blank row rather than being deleted, because About deletes never sync and the
-     * row would come back from Drive. Asking the same question again in Now Playing fills it in.
-     */
-    suspend fun editAboutEntry(ref: AlbumScrapbookAboutRef, title: String?, answer: String) {
-        val row = songAboutEntryDao.get(ref.titleKey, ref.artistKey, ref.albumKey, ref.kind, ref.entryKey) ?: return
-        val text = answer.trim()
-        songAboutEntryDao.upsert(
-            row.copy(
-                titleText = when {
-                    row.kind == SongAboutEntry.KIND_CANONICAL || text.isEmpty() -> row.titleText
-                    // The listener's own entry always keeps a heading.
-                    row.kind == SongAboutEntry.KIND_OWN -> title?.trim()?.takeIf(String::isNotEmpty) ?: row.titleText
-                    else -> title?.trim()?.takeIf(String::isNotEmpty)
-                },
-                answerText = text,
-                updatedAt = clock(),
-            ),
-        )
-    }
+    suspend fun editAboutEntry(ref: AlbumScrapbookAboutRef, title: String?, answer: String) =
+        aboutRepository.editAboutEntry(ref, title, answer)
 
-    /**
-     * The listener's own About entry for a song (the scrapbook's "Write", beside "Ask Gemini"): a
-     * [heading] and their [text], filed under the song like Gemini's rows so Now Playing's About shows
-     * it too. Writing the same heading again replaces the text. Blank input writes nothing.
-     *
-     * An entry's key is fixed when it is first written, while its heading can be renamed later
-     * ([editAboutEntry]), so a heading is matched against the live entries' headings, not their keys:
-     * a renamed entry is never overwritten by a new entry under its old heading.
-     */
-    suspend fun writeOwnAboutEntry(title: String, artist: String, album: String, heading: String, text: String) {
-        val head = heading.trim()
-        val body = text.trim()
-        if (head.isEmpty() || body.isEmpty()) return
-        val titleKey = SongAboutEntry.normalize(title)
-        val artistKey = SongAboutEntry.normalize(artist)
-        val albumKey = SongAboutEntry.normalize(album)
-        val headKey = SongAboutEntry.normalize(head)
-        val now = clock()
-        val own = songAboutEntryDao.getOwn(titleKey, artistKey, albumKey)
-        val live = own.filter { it.answerText.isNotBlank() }
-        val existing = live.firstOrNull { SongAboutEntry.normalize(it.titleText.orEmpty()) == headKey }
-        // A removed entry's key is free again; a live entry's key stays its own even after a rename.
-        val entryKey = existing?.entryKey
-            ?: generateSequence(1) { it + 1 }
-                .map { n -> if (n == 1) headKey else "$headKey #$n" }
-                .first { key -> live.none { it.entryKey == key } }
-        songAboutEntryDao.upsert(
-            SongAboutEntry(
-                titleKey = titleKey,
-                artistKey = artistKey,
-                albumKey = albumKey,
-                titleDisplay = title,
-                artistDisplay = artist,
-                albumDisplay = album,
-                kind = SongAboutEntry.KIND_OWN,
-                entryKey = entryKey,
-                promptText = null,
-                titleText = head,
-                answerText = body,
-                createdAt = existing?.createdAt ?: now,
-                updatedAt = now,
-            ),
-        )
-    }
+    suspend fun writeOwnAboutEntry(title: String, artist: String, album: String, heading: String, text: String) =
+        aboutRepository.writeOwnAboutEntry(title, artist, album, heading, text)
 
-    /**
-     * "Regenerate with Gemini" on one About row (owner 2026-10-29: what Gemini said can go out of
-     * date). A question is asked again in its own words; a canonical field is fetched again with the
-     * rest of the song's About, and only that field is written. The row keeps its place (createdAt);
-     * the listener's own entries are never regenerated.
-     */
-    suspend fun regenerateAboutEntry(ref: AlbumScrapbookAboutRef): AboutRegenerateResult {
-        val row = songAboutEntryDao.get(ref.titleKey, ref.artistKey, ref.albumKey, ref.kind, ref.entryKey)
-            ?: return AboutRegenerateResult.NothingNew
-        if (row.kind == SongAboutEntry.KIND_OWN) return AboutRegenerateResult.NothingNew
-        val config = geminiConfigDao.getConfig().first()
-        val ai = readyAi(config) ?: return AboutRegenerateResult.ApiKeyMissing
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-        return runCatching {
-            val (title, answer) = if (row.kind == SongAboutEntry.KIND_ASK) {
-                val reply = geminiService.askAboutSong(
-                    ai = ai,
-                    title = row.titleDisplay,
-                    artist = row.artistDisplay,
-                    album = row.albumDisplay,
-                    question = row.promptText?.takeIf(String::isNotBlank) ?: row.entryKey,
-                    targetLanguage = targetLanguage,
-                )
-                reply.title to reply.answer
-            } else {
-                val values = geminiService.generateCanonicalAbout(
-                    ai = ai,
-                    title = row.titleDisplay,
-                    artist = row.artistDisplay,
-                    album = row.albumDisplay,
-                    targetLanguage = targetLanguage,
-                )
-                row.titleText to values.firstOrNull { it.entryKey == row.entryKey }?.answer.orEmpty()
-            }
-            if (answer.isBlank()) return@runCatching AboutRegenerateResult.NothingNew
-            songAboutEntryDao.upsert(row.copy(titleText = title, answerText = answer.trim(), updatedAt = clock()))
-            AboutRegenerateResult.Success(beforeTitle = row.titleText, beforeAnswer = row.answerText)
-        }.getOrElse { error ->
-            if (error is CancellationException) throw error
-            AboutRegenerateResult.Error(error.message ?: "Failed to ask Gemini")
-        }
-    }
+    suspend fun regenerateAboutEntry(ref: AlbumScrapbookAboutRef): AboutRegenerateResult =
+        aboutRepository.regenerateAboutEntry(ref)
 
-    /**
-     * Ensure the 6 canonical About rows exist for this song. No-op when
-     * canonical rows are already cached unless [retry] is true, in which
-     * case the call re-fetches and overwrites.
-     *
-     * Called lazily on first About open (compact or fullscreen), not per
-     * track change.
-     */
     suspend fun ensureCanonicalAbout(
         title: String,
         artist: String,
         album: String,
         retry: Boolean = false,
-    ): AboutLoadResult {
-        val titleKey = SongAboutEntry.normalize(title)
-        val artistKey = SongAboutEntry.normalize(artist)
-        val albumKey = SongAboutEntry.normalize(album)
+    ): AboutLoadResult = aboutRepository.ensureCanonicalAbout(title, artist, album, retry)
 
-        val existing = if (!retry) {
-            songAboutEntryDao.getCanonical(titleKey, artistKey, albumKey)
-        } else {
-            emptyList()
-        }
-        if (!retry) {
-            val existingKeys = existing.mapTo(mutableSetOf()) { it.entryKey }
-            if (existingKeys.containsAll(SongAboutEntry.CANONICAL_ORDER)) {
-                return AboutLoadResult.Success
-            }
-        }
-
-        val config = geminiConfigDao.getConfig().first()
-        val ai = readyAi(config)
-        if (ai == null) {
-            return if (existing.isNotEmpty()) {
-                AboutLoadResult.Success
-            } else {
-                AboutLoadResult.ApiKeyMissing
-            }
-        }
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-
-        return runCatching {
-            val values = geminiService.generateCanonicalAbout(
-                ai = ai,
-                title = title,
-                artist = artist,
-                album = album,
-                targetLanguage = targetLanguage,
-            )
-            val valuesByKey = values.associate { it.entryKey to it.answer }
-            val now = clock()
-            val rows = SongAboutEntry.CANONICAL_ORDER.map { entryKey ->
-                SongAboutEntry(
-                    titleKey = titleKey,
-                    artistKey = artistKey,
-                    albumKey = albumKey,
-                    titleDisplay = title,
-                    artistDisplay = artist,
-                    albumDisplay = album,
-                    kind = SongAboutEntry.KIND_CANONICAL,
-                    entryKey = entryKey,
-                    promptText = null,
-                    titleText = null,
-                    answerText = valuesByKey[entryKey].orEmpty(),
-                    createdAt = now,
-                    updatedAt = now,
-                )
-            }
-            songAboutEntryDao.upsertAll(rows)
-            AboutLoadResult.Success
-        }.getOrElse { error ->
-            AboutLoadResult.Error(error.message ?: "Failed to load song about info")
-        }
-    }
-
-    /**
-     * Generate a short non-persisted heading for the in-flight Ask Gemini
-     * state. The eventual answer path still owns the persisted title.
-     */
     suspend fun generateAskTitle(
         title: String,
         artist: String,
         album: String,
         question: String,
-    ): AskTitleResult {
-        val trimmedQuestion = question.trim()
-        if (trimmedQuestion.isEmpty()) {
-            return AskTitleResult.Error("Question is empty")
-        }
+    ): AskTitleResult = aboutRepository.generateAskTitle(title, artist, album, question)
 
-        val config = geminiConfigDao.getConfig().first()
-        val ai = readyAi(config) ?: return AskTitleResult.ApiKeyMissing
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-
-        return runCatching {
-            val heading = geminiService.generateAskTitle(
-                ai = ai,
-                title = title,
-                artist = artist,
-                album = album,
-                question = trimmedQuestion,
-                targetLanguage = targetLanguage,
-            )
-            AskTitleResult.Success(heading)
-        }.getOrElse { error ->
-            AskTitleResult.Error(error.message ?: "Failed to load Gemini title")
-        }
-    }
-
-    /**
-     * Ask Gemini a free-form question about the song. On success, upsert
-     * an `ask` row keyed by the normalized question. Re-asking the same
-     * normalized question updates the answer and `updatedAt` while
-     * preserving the original `createdAt`.
-     */
     suspend fun askAboutSong(
         title: String,
         artist: String,
         album: String,
         question: String,
-    ): AskAboutResult {
-        val trimmedQuestion = question.trim()
-        if (trimmedQuestion.isEmpty()) {
-            return AskAboutResult.Error("Question is empty")
-        }
+    ): AskAboutResult = aboutRepository.askAboutSong(title, artist, album, question)
 
-        val config = geminiConfigDao.getConfig().first()
-        val ai = readyAi(config) ?: return AskAboutResult.ApiKeyMissing
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-
-        val titleKey = SongAboutEntry.normalize(title)
-        val artistKey = SongAboutEntry.normalize(artist)
-        val albumKey = SongAboutEntry.normalize(album)
-        val questionKey = SongAboutEntry.normalize(trimmedQuestion)
-
-        return runCatching {
-            val reply = geminiService.askAboutSong(
-                ai = ai,
-                title = title,
-                artist = artist,
-                album = album,
-                question = trimmedQuestion,
-                targetLanguage = targetLanguage,
-            )
-            val now = clock()
-            val existing = songAboutEntryDao.getAsk(titleKey, artistKey, albumKey, questionKey)
-            val row = SongAboutEntry(
-                titleKey = titleKey,
-                artistKey = artistKey,
-                albumKey = albumKey,
-                titleDisplay = title,
-                artistDisplay = artist,
-                albumDisplay = album,
-                kind = SongAboutEntry.KIND_ASK,
-                entryKey = questionKey,
-                promptText = trimmedQuestion,
-                titleText = reply.title,
-                answerText = reply.answer,
-                createdAt = existing?.createdAt ?: now,
-                updatedAt = now,
-            )
-            songAboutEntryDao.upsert(row)
-            AskAboutResult.Success(reply.answer)
-        }.getOrElse { error ->
-            AskAboutResult.Error(error.message ?: "Failed to ask Gemini")
-        }
-    }
-
-    // ── Album About (credits line + editorial card) ─────────────────────
-
-    private val albumAboutDao get() = database.albumAboutEntryDao()
-
-    /** The AI service chosen in Settings (whose name copy shows); Gemini without a store (tests, previews). */
     fun activeAiProvider(): AiProvider = aiSettings.activeAiProvider()
 
-    /** Whether the chosen AI service has its key: without one the album page never shows a writing card. */
     suspend fun isAiReady(): Boolean = aiSettings.isAiReady()
 
-    /** Every About row of one album (canonical first, then questions newest first), live. */
     fun observeAlbumAbout(albumId: MediaId): Flow<List<AlbumAboutEntry>> =
-        albumAboutDao.observe(albumId.provider, albumId.rawId)
+        aboutRepository.observeAlbumAbout(albumId)
 
-    /**
-     * Ensure the album's credits and paragraph exist: one searched AI call when they don't (or when
-     * [retry]), cached per album identity until regenerated or the AI language changes, like the song
-     * About. An answer with nothing in it is still written, so the page doesn't ask again on every visit.
-     */
-    suspend fun ensureAlbumAbout(album: Album, retry: Boolean = false): AboutLoadResult {
-        val existing = albumAboutDao.getCanonical(album.id.provider, album.id.rawId)
-        if (!retry && existing.isNotEmpty()) return AboutLoadResult.Success
-        val config = geminiConfigDao.getConfig().first()
-        val ai = readyAi(config) ?: return if (existing.isNotEmpty()) AboutLoadResult.Success else AboutLoadResult.ApiKeyMissing
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-        return try {
-            val run = geminiService.runAlbumAbout(ai, album.toAboutGrounding(), targetLanguage)
-            writeAlbumAbout(album, run.credits, run.blurb)
-            AboutLoadResult.Success
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            AboutLoadResult.Error(error.message ?: "Failed to load album about info")
-        }
-    }
+    suspend fun ensureAlbumAbout(album: Album, retry: Boolean = false): AboutLoadResult =
+        aboutRepository.ensureAlbumAbout(album, retry)
 
-    /** "Regenerate" from the album's About sheet: asked again; an empty answer keeps what was there. */
-    suspend fun regenerateAlbumAbout(album: Album): AlbumAboutRegenerateResult {
-        val before = albumAboutDao.getCanonical(album.id.provider, album.id.rawId)
-        val config = geminiConfigDao.getConfig().first()
-        val ai = readyAi(config) ?: return AlbumAboutRegenerateResult.ApiKeyMissing
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-        return try {
-            val run = geminiService.runAlbumAbout(ai, album.toAboutGrounding(), targetLanguage)
-            if (run.blurb == null && run.credits.isEmpty) return AlbumAboutRegenerateResult.NothingNew
-            writeAlbumAbout(album, run.credits, run.blurb, createdAt = before.minOfOrNull { it.createdAt })
-            AlbumAboutRegenerateResult.Success(before)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            AlbumAboutRegenerateResult.Error(error.message ?: "Failed to ask Gemini")
-        }
-    }
+    suspend fun regenerateAlbumAbout(album: Album): AlbumAboutRegenerateResult =
+        aboutRepository.regenerateAlbumAbout(album)
 
-    /** Undo of [regenerateAlbumAbout]: the rows as they were, written back now (so they sync as the newest). */
-    suspend fun restoreAlbumAbout(rows: List<AlbumAboutEntry>) {
-        if (rows.isEmpty()) return
-        val now = clock()
-        albumAboutDao.upsertAll(rows.map { it.copy(updatedAt = now) })
-    }
+    suspend fun restoreAlbumAbout(rows: List<AlbumAboutEntry>) =
+        aboutRepository.restoreAlbumAbout(rows)
 
-    private suspend fun writeAlbumAbout(album: Album, credits: AlbumAiCredits, blurb: String?, createdAt: Long? = null) {
-        val now = clock()
-        fun row(entryKey: String, answer: String) = AlbumAboutEntry(
-            provider = album.id.provider,
-            albumId = album.id.rawId,
-            albumDisplay = album.name,
-            artistDisplay = album.artist.orEmpty(),
-            kind = AlbumAboutEntry.KIND_CANONICAL,
-            entryKey = entryKey,
-            promptText = null,
-            titleText = null,
-            answerText = answer,
-            createdAt = createdAt ?: now,
-            updatedAt = now,
-        )
-        albumAboutDao.upsertAll(
-            listOf(
-                row(AlbumAboutEntry.CANON_CREDITS, credits.encode()),
-                row(AlbumAboutEntry.CANON_BLURB, blurb.orEmpty()),
-            ),
-        )
-    }
-
-    /**
-     * Ask Gemini about the album (the About sheet's "Ask Gemini"): the answer is kept as an ask row keyed
-     * by the normalized question; asking again refreshes it and keeps its place.
-     */
-    suspend fun askAboutAlbum(album: Album, question: String): AskAboutResult {
-        val trimmed = question.trim()
-        if (trimmed.isEmpty()) return AskAboutResult.Error("Question is empty")
-        val config = geminiConfigDao.getConfig().first()
-        val ai = readyAi(config) ?: return AskAboutResult.ApiKeyMissing
-        val targetLanguage = GeminiConfig.normalizeTargetLanguage(config?.targetLanguage)
-        val key = YoinAlbumAbout.questionKey(trimmed)
-        return try {
-            val reply = geminiService.askAboutAlbum(ai, album.toAboutGrounding(), trimmed, targetLanguage)
-            val now = clock()
-            val existing = albumAboutDao.get(album.id.provider, album.id.rawId, AlbumAboutEntry.KIND_ASK, key)
-            albumAboutDao.upsert(
-                AlbumAboutEntry(
-                    provider = album.id.provider,
-                    albumId = album.id.rawId,
-                    albumDisplay = album.name,
-                    artistDisplay = album.artist.orEmpty(),
-                    kind = AlbumAboutEntry.KIND_ASK,
-                    entryKey = key,
-                    promptText = trimmed,
-                    titleText = reply.title,
-                    answerText = reply.answer,
-                    createdAt = existing?.createdAt ?: now,
-                    updatedAt = now,
-                ),
-            )
-            AskAboutResult.Success(reply.answer)
-        } catch (error: CancellationException) {
-            throw error
-        } catch (error: Exception) {
-            AskAboutResult.Error(error.message ?: "Failed to ask Gemini")
-        }
-    }
+    suspend fun askAboutAlbum(album: Album, question: String): AskAboutResult =
+        aboutRepository.askAboutAlbum(album, question)
 
     // ── Play history / activity ────────────────────────────────────────
 
@@ -3686,179 +2841,13 @@ private fun collapseToLatestUnique(events: List<ActivityEvent>): List<ActivityEv
     }
 }
 
-private val lyricTranslationCacheJson = Json
-
 /** A track rating's row key ([com.gpo.yoin.data.local.LocalRating]'s primary key). */
 private data class RatingKey(val profileId: String, val provider: String, val songId: String) {
     constructor(rating: LocalRating) : this(rating.profileId, rating.provider, rating.songId)
 }
 
-private data class ProviderTranslation(
-    val providerName: String,
-    val providerSongId: String,
-    val lyrics: Lyrics,
-    val rawLrc: String,
-    val translations: Map<Int, String>,
-)
-
-private fun LyricsTranslationCache.toTranslations(expectedLineCount: Int): Map<Int, String>? =
-    runCatching {
-        lyricTranslationCacheJson.decodeFromString<List<String>>(translationsJson)
-    }.getOrNull()
-        ?.takeIf { it.size == expectedLineCount }
-        ?.mapIndexedNotNull { index, translation ->
-            GeminiService.cleanLineTranslation(translation)
-                .takeIf(String::isNotBlank)
-                ?.let { index to it }
-        }
-        ?.toMap()
-
-/**
- * 把歌词源的译文 LRC 对到原文行号上，按时间戳对齐。同一时间戳下常有多行并排
- * （华为、QQ 的文件开头：标题、"词："、"曲："，有时还有第一句歌词）：
- * - 两边行数相等 → 组内按位置一一配对；
- * - 行数不等 → 沿用旧口径，整组都用该时间戳下最后一句译文。
- * 译文是 [LyricPayload.UNTRANSLATED_LINE] 占位的行算没有翻译。
- * 一个时间戳都对不上时退回按序号配对（旧口径不变）。
- */
-internal fun buildProviderTranslations(
-    lyrics: Lyrics,
-    translatedLrc: String,
-): Map<Int, String> {
-    val translated = LrcParser.parse(translatedLrc)
-    if (lyrics is Lyrics.Synced && translated is Lyrics.Synced) {
-        // LrcParser 用稳定排序，组内顺序就是文件顺序。
-        val offeredByStart = translated.lines.groupBy(LyricLine::startMs)
-        val exact = mutableMapOf<Int, String>()
-        lyrics.lines.withIndex().groupBy { it.value.startMs }.forEach { (startMs, originals) ->
-            val offered = offeredByStart[startMs] ?: return@forEach
-            if (offered.size == originals.size) {
-                originals.zip(offered).forEach { (original, line) ->
-                    line.text.toProviderLineTranslation()?.let { exact[original.index] = it }
-                }
-            } else {
-                val shared = offered.lastOrNull { it.text.isNotBlank() }?.text?.toProviderLineTranslation()
-                    ?: return@forEach
-                originals.forEach { original -> exact[original.index] = shared }
-            }
-        }
-        if (exact.isNotEmpty()) return exact
-    }
-    return lyrics.lineTexts()
-        .zip(translated.lineTexts())
-        .mapIndexedNotNull { index, pair ->
-            pair.second.toProviderLineTranslation()?.let { index to it }
-        }
-        .toMap()
-}
-
-private fun String.toProviderLineTranslation(): String? =
-    takeUnless { it.trim() == LyricPayload.UNTRANSLATED_LINE }
-        ?.let(GeminiService::cleanLineTranslation)
-        ?.takeIf(String::isNotBlank)
-
-private fun Lyrics.lineTexts(): List<String> = when (this) {
-    is Lyrics.Synced -> lines.map(LyricLine::text)
-    is Lyrics.Unsynced -> text.lineSequence()
-        .map(String::trim)
-        .filter(String::isNotEmpty)
-        .toList()
-}
-
-private fun List<String>.appearToAlreadyBeTargetLanguage(targetLanguage: String): Boolean =
-    targetLanguage.isChineseTargetLanguage() && appearsMostlyChinese()
-
-private fun List<String>.appearsMostlyChinese(): Boolean {
-    var han = 0
-    var kana = 0
-    var hangul = 0
-    var latin = 0
-    for (line in this) {
-        for (char in line) {
-            when {
-                char.isHanIdeograph() -> han += 1
-                char.isJapaneseKana() -> kana += 1
-                char.isHangul() -> hangul += 1
-                char.isLatinLetter() -> latin += 1
-            }
-        }
-    }
-    val meaningful = han + kana + hangul + latin
-    if (han < 8 || meaningful < 12) return false
-    if (kana > 0 || hangul > 0) return false
-    val hanRatio = han.toFloat() / meaningful.toFloat()
-    return hanRatio >= 0.72f || (han >= 20 && hanRatio >= 0.60f)
-}
-
-// Classify by fixed Unicode code-point ranges rather than Character.UnicodeBlock:
-// the Extension E–H block constants require API 34/36 and crash with
-// NoSuchFieldError below minSdk (26). The ranges below are immutable Unicode block
-// boundaries, so this is equivalent to the previous UnicodeBlock comparisons while
-// staying API-safe. (A single UTF-16 Char never reaches the supplementary-plane
-// blocks > U+FFFF, exactly as before — the caller iterates Char-by-Char.)
-private fun Char.isHanIdeograph(): Boolean = when (code) {
-    in 0x4E00..0x9FFF, // CJK Unified Ideographs
-    in 0x3400..0x4DBF, // Extension A
-    in 0x20000..0x2A6DF, // Extension B
-    in 0x2A700..0x2B73F, // Extension C
-    in 0x2B740..0x2B81F, // Extension D
-    in 0x2B820..0x2CEAF, // Extension E
-    in 0x2CEB0..0x2EBEF, // Extension F
-    in 0x30000..0x3134F, // Extension G
-    in 0x31350..0x323AF, // Extension H
-    in 0xF900..0xFAFF, // CJK Compatibility Ideographs
-    in 0x2F800..0x2FA1F, // CJK Compatibility Ideographs Supplement
-    -> true
-
-    else -> false
-}
-
-private fun Char.isJapaneseKana(): Boolean {
-    val block = Character.UnicodeBlock.of(this)
-    return block == Character.UnicodeBlock.HIRAGANA ||
-        block == Character.UnicodeBlock.KATAKANA ||
-        block == Character.UnicodeBlock.KATAKANA_PHONETIC_EXTENSIONS
-}
-
-private fun Char.isHangul(): Boolean {
-    val block = Character.UnicodeBlock.of(this)
-    return block == Character.UnicodeBlock.HANGUL_SYLLABLES ||
-        block == Character.UnicodeBlock.HANGUL_JAMO ||
-        block == Character.UnicodeBlock.HANGUL_COMPATIBILITY_JAMO ||
-        block == Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_A ||
-        block == Character.UnicodeBlock.HANGUL_JAMO_EXTENDED_B
-}
-
-private fun Char.isLatinLetter(): Boolean =
-    (this in 'A'..'Z') || (this in 'a'..'z')
-
-private fun buildLyricsTranslationSourceHash(
-    title: String,
-    artist: String,
-    lines: List<String>,
-): String = sha256Hex(
-    buildString {
-        append(title).append('\u001F')
-        append(artist).append('\u001F')
-        lines.forEach { line ->
-            append(line.length).append(':').append(line).append('\u001E')
-        }
-    },
-)
-
-private fun sha256Hex(text: String): String {
-    val bytes = MessageDigest.getInstance("SHA-256")
-        .digest(text.toByteArray(Charsets.UTF_8))
-    return bytes.joinToString(separator = "") { byte ->
-        ((byte.toInt() and 0xff) + 0x100).toString(16).substring(1)
-    }
-}
-
 private fun List<SongNoteKey>.toMediaIdSet(): Set<MediaId> =
     mapTo(linkedSetOf()) { key -> MediaId(key.provider, key.trackId) }
-
-/** Songs whose AI-given release names (see `resolveReleaseNamesWithAi`) are kept for the run. */
-private const val RELEASE_NAMES_KEPT = 128
 
 /** Well under SQLite's old 999-value limit, with room for the query's own values. */
 private const val NOTE_KEYS_PER_QUERY = 500
