@@ -10,15 +10,18 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/model/model.dart';
+import '../data/release/release_marks.dart' show ReleaseKindFilter;
 import '../library/library_cells.dart';
 import '../library/library_filter_row.dart';
 import '../library/library_sort.dart';
 import '../library/library_strings.dart';
+import '../library/library_views.dart' show LibraryKindFilterRow;
 import '../nowplaying/now_playing_pill.dart';
 import '../offline/offline_strings.dart';
 import '../nowplaying/overlay_controller.dart';
 import '../nowplaying/player_snapshot.dart';
 import '../nowplaying/playhead_clock.dart';
+import '../nowplaying/rating_and_heart.dart';
 import '../nowplaying/transport.dart';
 import '../playback/play_mode.dart';
 import '../playback/playhead.dart';
@@ -361,10 +364,11 @@ class DemoSongSheet extends StatelessWidget {
 /// An album page in the phone: its cover and name, then its songs as the
 /// real song rows; each row is a demo target `row<i>`.
 class DemoAlbumPage extends StatelessWidget {
-  const DemoAlbumPage({super.key, required this.album, required this.onLongPressRow});
+  const DemoAlbumPage({super.key, required this.album, required this.onLongPressRow, this.onArtistTap});
 
   final DemoAlbum album;
   final ValueChanged<int> onLongPressRow;
+  final VoidCallback? onArtistTap;
 
   @override
   Widget build(BuildContext context) {
@@ -385,10 +389,23 @@ class DemoAlbumPage extends StatelessWidget {
             textAlign: TextAlign.center,
             style: theme.textTheme.headlineSmall!.copyWith(color: colors.onSurface),
           ),
-          Text(
-            album.artist,
-            textAlign: TextAlign.center,
-            style: theme.textTheme.titleMedium!.copyWith(color: colors.onSurfaceVariant),
+          Center(
+            child: DemoTarget(
+              'albumArtist',
+              child: GestureDetector(
+                onTap: onArtistTap,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 2),
+                  child: Text(
+                    album.artist,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.titleMedium!.copyWith(
+                      color: onArtistTap != null ? colors.primary : colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: TipSceneTokens.albumRowsGap),
           for (var i = 0; i < 6; i++)
@@ -422,12 +439,20 @@ class DemoLibraryPage extends StatelessWidget {
     this.onLibraryLongPress,
     this.section = YoinSection.library,
     this.home,
+    this.showKindFilter = false,
+    this.kindFilter = ReleaseKindFilter.all,
+    this.onKindFilter,
   });
 
   /// The bar's selection; Home shows [home] in place of Library, the two
   /// cross-fading on the effects spring as the shell's pages do.
   final YoinSection section;
   final Widget? home;
+
+  /// Show the album release-kind filter chips under the main Library tabs.
+  final bool showKindFilter;
+  final ReleaseKindFilter kindFilter;
+  final ValueChanged<ReleaseKindFilter>? onKindFilter;
 
   /// A long-press on Library in the bar (its search).
   final VoidCallback? onLibraryLongPress;
@@ -537,6 +562,23 @@ class DemoLibraryPage extends StatelessWidget {
         selected: LibraryTab.albums,
         onSelect: (_) {},
       ),
+      if (showKindFilter)
+        DemoTarget(
+          'kindFilterRow',
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(TipSceneTokens.pagePaddingH, 8, TipSceneTokens.pagePaddingH, 0),
+            child: LibraryKindFilterRow(
+              filters: const [
+                ReleaseKindFilter.all,
+                ReleaseKindFilter.albums,
+                ReleaseKindFilter.singlesAndEps,
+                ReleaseKindFilter.compilations,
+              ],
+              selected: kindFilter,
+              onSelect: onKindFilter ?? (_) {},
+            ),
+          ),
+        ),
       Expanded(child: DemoTarget('libraryBody', child: body?.call(grid) ?? grid)),
     ],
   );
@@ -557,6 +599,12 @@ class DemoNowPlaying extends StatelessWidget {
     this.focus = 0,
     this.noteAnchorsMs = const [],
     this.below,
+    this.rating,
+    this.ratingClear,
+    this.onRatingCommit,
+    this.onRatingClear,
+    this.starred = true,
+    this.onToggleFavorite,
   });
 
   final Track track;
@@ -574,6 +622,14 @@ class DemoNowPlaying extends StatelessWidget {
   /// What sits under the transport (the Write pill, notes).
   final Widget? below;
 
+  /// When [ratingClear] is supplied, draws the rating bar and heart/clear column beside the cover.
+  final double? rating;
+  final RatingClearTarget? ratingClear;
+  final ValueChanged<double>? onRatingCommit;
+  final VoidCallback? onRatingClear;
+  final bool starred;
+  final VoidCallback? onToggleFavorite;
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -581,6 +637,7 @@ class DemoNowPlaying extends StatelessWidget {
     final f = focus.clamp(0.0, 1.0);
     final cover = TipSceneTokens.npCover + (TipSceneTokens.npFocusCover - TipSceneTokens.npCover) * f;
     final away = (1 - f).clamp(0.0, 1.0);
+    final clear = ratingClear;
     return ColoredBox(
       color: colors.surface,
       child: Padding(
@@ -588,14 +645,62 @@ class DemoNowPlaying extends StatelessWidget {
         child: Column(
           children: [
             SizedBox(height: TipSceneTokens.npTop * (1 - f) + TipSceneTokens.npFocusTop * f),
-            DemoTarget(
-              'cover',
-              child: GestureDetector(
-                onTap: onCoverTap,
-                onLongPress: onCoverLongPress,
-                child: CoverArt(cover: track.coverArt, size: cover, radius: ShapeTokens.nowPlayingCover),
+            if (clear == null)
+              DemoTarget(
+                'cover',
+                child: GestureDetector(
+                  onTap: onCoverTap,
+                  onLongPress: onCoverLongPress,
+                  child: CoverArt(cover: track.coverArt, size: cover, radius: ShapeTokens.nowPlayingCover),
+                ),
+              )
+            else
+              SizedBox(
+                height: cover,
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    DemoTarget(
+                      'cover',
+                      child: GestureDetector(
+                        onTap: onCoverTap,
+                        onLongPress: onCoverLongPress,
+                        child: CoverArt(cover: track.coverArt, size: cover, radius: ShapeTokens.nowPlayingCover),
+                      ),
+                    ),
+                    const SizedBox(width: NowPlayingTokens.ratingGap),
+                    SizedBox(
+                      width: NowPlayingTokens.ratingBarWidth,
+                      child: Column(
+                        children: [
+                          Expanded(
+                            child: DemoTarget(
+                              'rating',
+                              child: RatingSlider(
+                                rating: rating,
+                                songKey: track.id.toString(),
+                                onCommit: onRatingCommit ?? (_) {},
+                                clearTarget: clear,
+                                onClear: onRatingClear,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: NowPlayingTokens.ratingToHeartGap),
+                          DemoTarget(
+                            'clear',
+                            child: RatingClearSlot(
+                              target: clear,
+                              starred: starred,
+                              child: FavoriteHeart(starred: starred, onToggle: onToggleFavorite ?? () {}),
+                            ),
+                          ),
+                          const SizedBox(height: NowPlayingTokens.heartBottomGap),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
               ),
-            ),
             SizedBox(height: TipSceneTokens.npTitleGap),
             Opacity(
               opacity: away,

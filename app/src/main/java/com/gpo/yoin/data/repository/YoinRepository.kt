@@ -48,8 +48,11 @@ import com.gpo.yoin.data.local.SpotifyHomeAlbumCache
 import com.gpo.yoin.data.local.SpotifyHomeArtistCache
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
+import com.gpo.yoin.data.local.AlbumLink
 import com.gpo.yoin.data.memory.AlbumMemoryCandidate
 import com.gpo.yoin.data.memory.AlbumMemoryCandidateBuilder
+import com.gpo.yoin.shared.albumlink.AlbumLinks
+import com.gpo.yoin.shared.albumlink.AlbumRef
 import com.gpo.yoin.data.lyrics.LrcParser
 import com.gpo.yoin.data.lyrics.LyricPayload
 import com.gpo.yoin.data.lyrics.LyricsCacheBudget
@@ -783,6 +786,8 @@ class YoinRepository(
         }
         return requireSource().library().getAlbumList(type, size, offset)
     }
+
+    suspend fun getTrack(id: MediaId): Track? = activeSource.value?.library()?.getTrack(id)
 
     suspend fun getAlbum(id: MediaId): Album? = loadCachedDetail(
         kind = "album",
@@ -1747,7 +1752,8 @@ class YoinRepository(
 
     /**
      * Takes [trackId] back to "not rated" (null, never 0.0, which is a score).
-     * Only the album scrapbook's track sheet offers this. The row is kept with
+     * The album scrapbook's track sheet and Now Playing's clear button (the bar
+     * dragged onto it, or TalkBack's "Clear rating") offer this. The row is kept with
      * no score rather than deleted: track ratings don't sync deletes, so a
      * deleted row would come back from the cloud copy. The provider gets 0
      * (Subsonic: remove the rating), as it does for a 0.0.
@@ -2519,7 +2525,7 @@ class YoinRepository(
             songNoteDao = songNoteDao,
             songAboutEntryDao = songAboutEntryDao,
             resolveCoverUrl = { ref, size -> resolveCoverUrl(ref, size) },
-        ).build(limit, includeIneligible)
+        ).build(limit, includeIneligible).withoutLinkedCopies(profileId, source.id)
     }
 
     /**
@@ -2545,7 +2551,27 @@ class YoinRepository(
         songNoteDao = songNoteDao,
         songAboutEntryDao = songAboutEntryDao,
         resolveCoverUrl = resolveCoverUrl,
-    ).build(limit)
+    ).build(limit).withoutLinkedCopies(profileId, provider)
+
+    /**
+     * One candidate per linked group (album links, owner 2026-11-29: a release under two ids is one album in
+     * Memories and Rediscover): the first, strongest, copy of each stays; the others' are dropped. A failed read
+     * of the links leaves the list as it is.
+     */
+    private suspend fun List<AlbumMemoryCandidate>.withoutLinkedCopies(
+        profileId: String,
+        provider: String,
+    ): List<AlbumMemoryCandidate> {
+        val edges = try {
+            database.albumLinkDao().forAccount(profileId, provider).mapNotNull(AlbumLink::toEdge)
+        } catch (cancellation: CancellationException) {
+            throw cancellation
+        } catch (_: Exception) {
+            emptyList()
+        }
+        if (edges.isEmpty()) return this
+        return AlbumLinks.distinctByGroup(this, edges) { AlbumRef(provider, MediaId.storedRawId(provider, it.albumId)) }
+    }
 
     /** [profileId]'s disk copy of album [id]'s detail, never the network; null when Yoin never cached it. */
     suspend fun getCachedAlbumFor(profileId: String, id: MediaId): Album? =
@@ -4023,6 +4049,31 @@ class YoinRepository(
         return ArtistListening(stats.playCount, top)
     }
 
+    /**
+     * What this profile has done with each of [albumIds] in Yoin: plays of its songs and whether one of
+     * them is rated. The artist page keeps, of an explicit release and its clean twin, the one the user
+     * rated, else played more ([com.gpo.yoin.shared.release.ExplicitTwins]). Albums with neither are left
+     * out; empty without an active profile.
+     */
+    suspend fun getAlbumEngagement(albumIds: List<MediaId>): Map<MediaId, AlbumEngagement> {
+        val profileId = activeProfileId.value ?: return emptyMap()
+        val out = mutableMapOf<MediaId, AlbumEngagement>()
+        albumIds.distinct().groupBy { it.provider }.forEach { (provider, ids) ->
+            // SQLite caps a statement's variables; the rated query binds the list twice.
+            ids.map { it.rawId }.chunked(ENGAGEMENT_CHUNK).forEach { raw ->
+                val plays = database.playHistoryDao().getAlbumPlayCounts(profileId, provider, raw)
+                val rated = database.localRatingDao().getRatedAlbumIds(provider, profileId, raw).toSet()
+                plays.forEach { row ->
+                    out[MediaId(provider, row.albumId)] = AlbumEngagement(row.playCount, row.albumId in rated)
+                }
+                (rated - plays.map { it.albumId }.toSet()).forEach { id ->
+                    out[MediaId(provider, id)] = AlbumEngagement(plays = 0, rated = true)
+                }
+            }
+        }
+        return out
+    }
+
     suspend fun recordAlbumVisit(album: Album) {
         val profileId = activeProfileId.value ?: return
         // Fire-and-forget telemetry — a failed insert (disk full, locked DB) must
@@ -4364,6 +4415,9 @@ private const val RELEASE_NAMES_KEPT = 128
 
 /** Well under SQLite's old 999-value limit, with room for the query's own values. */
 private const val NOTE_KEYS_PER_QUERY = 500
+
+/** Album ids per engagement query: the rated query binds them twice, under SQLite's old 999-value limit. */
+private const val ENGAGEMENT_CHUNK = 400
 
 /** Failed sends in a row after which a pass over the waiting ratings gives up (the server can't be reached). */
 private const val RATING_RETRY_MAX_FAILURES = 3

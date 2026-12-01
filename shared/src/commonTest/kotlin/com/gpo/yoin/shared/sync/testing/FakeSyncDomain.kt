@@ -2,6 +2,7 @@ package com.gpo.yoin.shared.sync.testing
 
 import com.gpo.yoin.shared.backup.PlaylistBackupRow
 import com.gpo.yoin.shared.sync.adapters.AlbumAboutEntryRow
+import com.gpo.yoin.shared.sync.adapters.AlbumLinkRow
 import com.gpo.yoin.shared.sync.adapters.AlbumNoteRow
 import com.gpo.yoin.shared.sync.adapters.AlbumRatingRow
 import com.gpo.yoin.shared.sync.adapters.AlbumTitleRow
@@ -42,6 +43,18 @@ class FakeSyncDomain(var language: String = "English") : SyncDomain {
     val lyrics = LinkedHashMap<Pair<String, String>, LyricsCacheRow>()
     val homeLayouts = LinkedHashMap<String, HomeLayoutRow>()
     val playlistBackups = LinkedHashMap<String, PlaylistBackupRow>()
+    val albumLinkRows = LinkedHashMap<List<String>, AlbumLinkRow>()
+
+    override fun albumLinks(profileId: String) = albumLinkRows.filterKeys { it[0] == profileId }.values.toList()
+
+    override fun albumLink(profileId: String, provider: String, albumIdA: String, albumIdB: String) =
+        albumLinkRows[listOf(profileId, provider, albumIdA, albumIdB)]
+
+    override fun putAlbumLink(profileId: String, row: AlbumLinkRow): Boolean {
+        if (failWrites) return false
+        albumLinkRows[listOf(profileId, row.provider, row.albumIdA, row.albumIdB)] = row
+        return true
+    }
 
     override fun profiles() = profileList.toList()
 

@@ -17,6 +17,7 @@ import 'now_playing_view_model.dart';
 import 'nowplaying_strings.dart';
 import 'overlay_controller.dart';
 import 'playhead_clock.dart';
+import 'pull_down_handoff.dart';
 import 'transport_signal.dart';
 import 'up_next_timing.dart';
 
@@ -146,7 +147,19 @@ class LyricsView extends StatelessWidget {
     this.horizontalInset = 0,
     this.linesAbove = NowPlayingFocusTokens.linesAbove,
     this.showTranslation = false,
+    this.pullDown,
+    this.oneLine = false,
   });
+
+  /// Window list where the budget folds the resting lyrics to one line (16:9 phones, the narrow side
+  /// panel; Android OneLineLyricRow): synced lyrics show the current line alone (the next one before the
+  /// first), seated in the middle of the window, so the stage can centre it between the cover and the
+  /// PLAY row (owner 2026-11-30). The others are drawn clear; a line change glides and cross-fades.
+  final bool oneLine;
+
+  /// The resting window's unsynced lyrics, scrolled to the top, hand a further pull to the player's
+  /// pull-down-to-close (the phone's resting column only).
+  final PullDownHandoff? pullDown;
 
   /// Full list: each line's translation shows under it (Android LyricsFullscreenPane).
   final bool showTranslation;
@@ -229,6 +242,8 @@ class LyricsView extends StatelessWidget {
         horizontalInset: horizontalInset,
         linesAbove: linesAbove,
         showTranslation: showTranslation && mode == LyricsListMode.full,
+        pullDown: mode == LyricsListMode.window ? pullDown : null,
+        oneLine: mode == LyricsListMode.window && oneLine,
       ),
     };
   }
@@ -251,8 +266,14 @@ class _LyricsList extends StatefulWidget {
     required this.horizontalInset,
     required this.linesAbove,
     required this.showTranslation,
+    this.pullDown,
+    this.oneLine = false,
   });
 
+  final PullDownHandoff? pullDown;
+
+  /// [LyricsView.oneLine] (window list only).
+  final bool oneLine;
   final bool showTranslation;
   final LyricsListMode mode;
   final String songKey;
@@ -557,6 +578,12 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     if (_scroll.hasClients) _scroll.jumpTo(_glide.value);
   }
 
+  /// One-line window over synced lyrics: one line, seated in the middle.
+  bool get _oneLineSeat => widget.oneLine && widget.sheet.isSynced && widget.sheet.rows.isNotEmpty;
+
+  /// The line a one-line window shows: the current one, or the first before it starts.
+  int get _oneLineShown => math.max(0, _active);
+
   /// The focus row: the active line, or in the full list the header during the intro.
   int get _focus => _active >= 0 ? _active : (_full ? _header : -2);
 
@@ -596,6 +623,14 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
       }
       final top = _rowTop(_upNextHeader);
       return top == null ? current : _seatFull(_upNextHeader, top);
+    }
+    if (_oneLineSeat) {
+      // The shown line's centre at the window's middle: the list's top padding is half the window.
+      final shown = _oneLineShown;
+      final top = _rowTop(shown);
+      final height = _rowHeight(shown);
+      if (top == null || height == null) return current;
+      return top + height / 2;
     }
     final focus = _focus;
     if (focus == -2) return 0;
@@ -719,6 +754,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
     final selecting = full && _selecting;
     final selected = _selection?.selected ?? const <int>{};
     final hasHeader = full && (widget.title?.trim().isNotEmpty ?? false);
+    final oneLineSeat = _oneLineSeat;
 
     final textLocale = cjkLocaleForLines(rows.map((r) => r.text));
     final secondaryLocale = full ? cjkLocaleForLines(rows.map((r) => r.translation ?? '')) : null;
@@ -730,6 +766,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
       final child = _LyricLineView(
         key: key,
         text: line.text,
+        hidden: oneLineSeat && index != _oneLineShown,
         active: active && !selecting,
         distance: synced ? distance : 0,
         above: synced && focus >= 0 && index < focus,
@@ -903,12 +940,16 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
             ? math.min(LyricsPaneMetrics.fade, viewport * LyricsPaneMetrics.fadeMaxShare)
             : (focusMode ? NowPlayingFocusTokens.fadeTop : LyricsPaneMetrics.windowFadeTop);
         final fadeBottom = full ? fadeTop : NowPlayingTokens.lyricsFadeBottom;
-        final list = NotificationListener<ScrollNotification>(
+        final pullDown = !full && !synced ? widget.pullDown : null;
+        Widget list = NotificationListener<ScrollNotification>(
           onNotification: _onScrollNotification,
           child: SingleChildScrollView(
             controller: _scroll,
-            physics: full || !synced ? const BouncingScrollPhysics() : const NeverScrollableScrollPhysics(),
-            padding: padding,
+            // One line: half the window above and below, so any line (the first too) can sit in its middle.
+            padding: oneLineSeat ? EdgeInsets.symmetric(horizontal: side, vertical: viewport / 2) : padding,
+            physics: pullDown != null
+                ? PullDownHandoffPhysics(pullDown)
+                : (full || !synced ? const BouncingScrollPhysics() : const NeverScrollableScrollPhysics()),
             child: NotificationListener<SizeChangedLayoutNotification>(
               onNotification: _onContentResized,
               child: SizeChangedLayoutNotifier(
@@ -932,6 +973,7 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
             ),
           ),
         );
+        if (pullDown != null) list = PullDownHandoffListener(handoff: pullDown, child: list);
         Widget masked(double band) {
           final mask = lyricsEdgeMask(
             viewport,
@@ -970,7 +1012,8 @@ class _LyricsListState extends State<_LyricsList> with TickerProviderStateMixin 
                   animation: _captionBand.animation,
                   builder: (context, _) => masked(math.max(0.0, _captionBand.value)),
                 )
-              : masked(0),
+              // One line alone in its window: no edge fades to eat into it.
+              : (oneLineSeat ? list : masked(0)),
         );
         if (!full) return body;
         return Stack(
@@ -1123,6 +1166,7 @@ class _LyricLineView extends StatefulWidget {
     required this.mode,
     required this.synced,
     required this.stretch,
+    this.hidden = false,
     this.readable = false,
     this.linesAbove = NowPlayingFocusTokens.linesAbove,
     this.secondary,
@@ -1141,6 +1185,9 @@ class _LyricLineView extends StatefulWidget {
   final Locale? secondaryLocale;
   final bool active;
   final int distance;
+
+  /// Not the line a one-line window shows: drawn clear (alpha 0).
+  final bool hidden;
 
   /// Sung already (above the current line): focus fades these out.
   final bool above;
@@ -1283,6 +1330,7 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
   }
 
   double get _targetAlpha {
+    if (widget.hidden) return 0;
     if (_full) {
       if (_emphasized) return 1;
       if (widget.selectMode) {
@@ -1383,12 +1431,15 @@ class _LyricLineViewState extends State<_LyricLineView> with TickerProviderState
         final s = _scale.value;
         final lit = Color.lerp(colors.onSurfaceVariant, colors.primary, _on.value.clamp(0.0, 1.0))!;
         final color = Color.lerp(lit, colors.onPrimaryContainer, _picked.value.clamp(0.0, 1.0))!;
-        final line = Text(widget.text, locale: widget.textLocale, style: style.copyWith(color: color));
+        final line = Text(
+          widget.text,
+          locale: widget.textLocale,
+          style: style.copyWith(color: color),
+        );
         // Focus prints the row through its dots, its translation too (inside
         // the row's own scale, as Android's layer).
-        Widget dotted(Widget row) => focusAnim == null
-            ? row
-            : LyricHalftone(radius: lyricDotRadius(_dots.value, focusAnim.value), child: row);
+        Widget dotted(Widget row) =>
+            focusAnim == null ? row : LyricHalftone(radius: lyricDotRadius(_dots.value, focusAnim.value), child: row);
         return Opacity(
           opacity: _alpha.value.clamp(0.0, 1.0),
           child: Transform(

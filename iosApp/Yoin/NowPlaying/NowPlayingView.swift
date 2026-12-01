@@ -52,9 +52,6 @@ struct NowPlayingView: View, Equatable {
     @State private var expandedFromFocus = false
     /// This player's ⌘[ registration with the shell (NowPlayingStageBack.token).
     @State private var backToken = UUID()
-    /// Android short focus (NowPlayingBudget.ShortFocus): the cover tap's
-    /// focus where the regular one isn't offered. Compact only.
-    @State private var shortFocus = false
     /// The expanded Note page's order (Android NoteSortMode).
     @State private var noteSort: NotesStore.SortMode = .timeline
     @State private var rating: Double? = 6.3
@@ -66,6 +63,9 @@ struct NowPlayingView: View, Equatable {
     @State private var ratingHeld = LaunchConfig.baseScreen == "np-touch"
     /// The song a held rating gesture belongs to (set on touch-down).
     @State private var ratingTarget: PlayableTrack?
+    /// The rating column's clear button (RatingClear.swift): armed and over are read only by the bar and the
+    /// slot, never by this view's body.
+    @State private var ownRatingClear = RatingClearTarget()
     @State private var touching: Set<String> = []
     /// The progress bar is (or was last) the control touched.
     @State private var scrubbing = false
@@ -179,6 +179,14 @@ struct NowPlayingView: View, Equatable {
 
     /// The engine's song; nil = the mock snapshot (screenshots) as before.
     private var engineTrack: PlayableTrack? { demo == nil ? model.player.currentTrack : nil }
+    /// The playing song, its album and the albums that one is linked to (album links), in the account in use's
+    /// provider; nil when there is nothing to read (no song, no album, another provider's song).
+    private var linkedSongsKey: String? {
+        guard let t = engineTrack, let albumId = t.albumId, model.store.isReal, model.store.provider == t.provider
+        else { return nil }
+        let ids = AlbumLinkStore.shared.linkedTo(provider: t.provider, albumId: albumId)
+        return "\(NowPlayingData.key(t))|\(albumId)|\(ids.joined(separator: ","))"
+    }
     /// What the page shows: the engine's song (or the screenshots' mock); the demo phone's made-up one.
     private var playback: PlaybackSnapshot { demo?.snapshot ?? model.playback }
     private var data: NowPlayingData { .shared }
@@ -281,7 +289,6 @@ struct NowPlayingView: View, Equatable {
                             stage = .compact
                         }
                         expandedFromFocus = false
-                        shortFocus = false
                         if tab != NowPlayingDetailPage.lyrics.rawValue { tab = NowPlayingDetailPage.lyrics.rawValue }
                         pagerDrag = 0
                         composing = false
@@ -611,9 +618,10 @@ struct NowPlayingView: View, Equatable {
         }
         #if DEBUG
         .task { await NowPlayingDebugQueue.startIfRequested(model) }
+        .task { await runRatingClearDemo() }
         .task {
             guard !panel, NowPlayingStageLaunch.page != nil || NowPlayingStageLaunch.stage != nil
-                    || NowPlayingStageLaunch.focusDemo || NowPlayingStageLaunch.shortFocus
+                    || NowPlayingStageLaunch.focusDemo
                     || NowPlayingDebugQueue.compose != nil || NowPlayingDebugQueue.editNote
                     || NowPlayingDebugQueue.devices else { return }
             try? await Task.sleep(for: .seconds(4))
@@ -631,8 +639,6 @@ struct NowPlayingView: View, Equatable {
                     try? await Task.sleep(for: .seconds(2.5))
                 }
             }
-            // `-npShortFocus YES`: the short focus (with `-screen np-short`).
-            if NowPlayingStageLaunch.shortFocus { withAnimation(Yoin.spatial) { shortFocus = true } }
             if NowPlayingDebugQueue.devices, model.store.spotify != nil { spotifyDevicesOpen = true }
             if let words = NowPlayingDebugQueue.compose {
                 startWriting()
@@ -663,8 +669,6 @@ struct NowPlayingView: View, Equatable {
         // The song moving on never ends an edit of a saved note: the edit is bound to that note (Save writes
         // to it by id), and ending it here threw the unsaved words away (Codex 11-07). Save or Cancel ends it.
         .onChange(of: stage) { _, s in
-            // Android: short focus belongs to the resting player.
-            if s != .compact { shortFocus = false }
             // The panel's lyrics or focus is a step further in: ⌘[ undoes it first (ShellBackOrder).
             if panel, s != .compact { model.noteBackSurface(.nowPlaying, open: true) }
         }
@@ -693,6 +697,17 @@ struct NowPlayingView: View, Equatable {
         .onChange(of: engineTrack?.id, initial: true) { _, _ in
             guard demo == nil else { return }
             model.sing.onTrackChanged(engineTrack)
+        }
+        // Album links: the playing song's score falls back to the same song's on a linked copy (Android
+        // LinkedSongRatings, owner 2026-11-30); which songs those are is read again when its links change.
+        .task(id: linkedSongsKey) {
+            guard let t = engineTrack, let albumId = t.albumId else { return }
+            let store = model.store
+            let ids = AlbumLinkStore.shared.linkedTo(provider: t.provider, albumId: albumId)
+            await data.resolveLinkedSongs(t, linkedAlbumIds: ids) { id in
+                if store.album(id)?.tracks.isEmpty ?? true { await store.loadAlbum(id) }
+                return store.album(id)?.tracks
+            }
         }
         .onChange(of: about.askState) { _, s in
             // Android: back to idle (answered, or put away) empties the draft.
@@ -932,9 +947,11 @@ struct NowPlayingView: View, Equatable {
         let stage: NowPlayingStage = self.stage == .focus && !focusOffered ? .compact : self.stage
         let pose = stage == .focus ? (budget.focus ?? budget.rest) : budget.rest
         let expanded = stage == .expanded
-        // Short focus: only where the regular focus isn't offered, at rest.
-        let shortOffer = budget.shortFocus(columnWidth: stageWidth - Tokens.np.COLUMN_PADDING.cg * 2)
-        let short = shortFocus && stage == .compact ? shortOffer : nil
+        // Option B by height alone (Android nowPlayingTabsInTopBar, owner 2026-11-27): only where the budget
+        // folds the resting lyrics to one line do Lyrics / About / Note ride the top bar's end, on the expanded
+        // page only (they come and go with the docked cover, owner 2026-11-30); every taller column keeps the
+        // 52 pt button group when expanded.
+        let tabsInBar = NPChrome.tabsInTopBar(lyricOneLine: budget.rest.oneLineLyric)
         // The pager's target page (Android targetPage): the tabs and the
         // bar under the page switch half way through a swipe.
         let page = NowPlayingDetailPage(rawValue: shownTab) ?? .lyrics
@@ -942,9 +959,9 @@ struct NowPlayingView: View, Equatable {
         // top bar, the transport steps away, the page takes what is left.
         let topBarH = expanded ? NowPlayingExpanded.topBar : pose.topBar
         let coverGap = expanded ? NowPlayingExpanded.coverGap : pose.coverGap
-        let tabsH = expanded ? NowPlayingExpanded.tabRow : pose.tabs
-        let tabGap = expanded ? NowPlayingExpanded.tabGap : pose.tabGap
-        let transportH = expanded ? 0 : (short?.transport ?? pose.transport)
+        let tabsH = expanded ? (tabsInBar ? 0 : NowPlayingExpanded.tabRow) : pose.tabs
+        let tabGap = expanded ? (tabsInBar ? 0 : NowPlayingExpanded.tabGap) : pose.tabGap
+        let transportH = expanded ? 0 : pose.transport
         let accessory = expanded
             ? (page == .note || page == .about ? NowPlayingExpanded.writeBar + NowPlayingExpanded.writeBarGap
                 // Idle (Android auto-immersive): the tools step away and
@@ -953,40 +970,41 @@ struct NowPlayingView: View, Equatable {
                     ? (lyricToolsIdle ? NowPlayingExpanded.bareAccessory : NowPlayingExpanded.lyricTools)
                 : NowPlayingExpanded.bareAccessory)
             : pose.pills
-        let slack = expanded ? 0 : (short?.slack ?? pose.slack)
-        let coverH = short?.cover ?? pose.cover
+        let slack = expanded ? 0 : pose.slack
+        let coverH = pose.cover
         let clear = expanded
             ? max(0, column - topBarH - coverGap - tabsH - tabGap - pose.hero - accessory)
             : pose.lyricWindow
         let oneLine = pose.oneLineLyric
         let restCover = budget.rest.cover
         return VStack(alignment: .leading, spacing: 0) {
-            topBar(p, docked: expanded)
+            topBar(p, docked: expanded, tabs: tabsInBar)
                 .frame(height: topBarH)
                 .npFade(open, contentFade)
             // A height-capped cover leaves a band between it and the rating
             // column: the spine reads the song there (Android spineBand).
             let spineBand = NowPlayingSpine.band(stageWidth: stageWidth, cover: restCover, ratingColumn: ratingColumn)
-            coverRow(expanded ? restCover : coverH, retreat: stage != .compact || short != nil,
+            // Focus is the shared Immersive only (Android dropped its private short focus, 2026-11-27): where
+            // the budget offers none, the cover is a plain image.
+            coverRow(expanded ? restCover : coverH, retreat: stage != .compact,
                      dock: expanded && restCover > 0 ? CoverDock(cover: restCover, topBar: NowPlayingExpanded.topBar) : nil,
-                     tappable: focusOffered || shortOffer != nil || stage != .compact,
+                     tappable: focusOffered || stage != .compact,
                      ratingColumn: ratingColumn,
                      spine: spineBand >= NowPlayingSpine.minWidth ? SpineSlot(band: spineBand, length: restCover) : nil) {
-                coverTapped(focusOffered: focusOffered, shortOffered: shortOffer != nil)
+                coverTapped(focusOffered: focusOffered)
             }
-            // Short focus centres the grown cover.
-            .frame(maxWidth: .infinity, alignment: short != nil ? .top : .topLeading)
+            .frame(maxWidth: .infinity, alignment: .topLeading)
             // Expanded, the row folds away and the cover flies on to the bar.
             .frame(height: expanded ? 0 : coverH, alignment: .top)
             .zIndex(1)
             Spacer().frame(height: coverGap)
-            let rowTools = enlargedColumn != nil && page == .lyrics
-            tabsSlot(expanded: expanded, tools: rowTools)
+            tabsSlot(expanded: expanded)
                 .frame(height: tabsH, alignment: .top)
-                // Expanded (and the enlarged column's glass tools at rest), the
-                // clip stands off so the glass keys' own edge light and shadow
-                // aren't cut to a hard line.
-                .clipShape(Rectangle().inset(by: expanded || (rowTools && stage == .compact) ? -64 : 0))
+                // Expanded, the clip stands off so the glass tabs' own edge
+                // light and shadow aren't cut to a hard line.
+                .clipShape(Rectangle().inset(by: expanded && !tabsInBar ? -64 : 0))
+                // The tabs are in the top bar there: the folded slot takes no touch.
+                .allowsHitTesting(!tabsInBar)
                 .npFade(open, contentFade)
             Spacer().frame(height: tabGap)
             // The lyrics run on under the glass transport; the current line
@@ -997,19 +1015,28 @@ struct NowPlayingView: View, Equatable {
                               // OneLineLyricRow: the 32 pt line centered in its slot.
                               ? Self.oneLineAnchor(clear)
                               : clear * Tokens.np.LYRICS_ANCHOR_FRACTION.cg, fadeTop: !oneLine, oneLine: oneLine)
+                // At rest, the one-line lyric sits midway between the cover's bottom edge and the PLAY row
+                // (owner 2026-11-30, Android a56df33e3): its slot starts the cover gap below the cover and ends
+                // on the transport, so it rises by half that gap. The stage spring carries it into Expanded
+                // (the window moves as one, so nothing of the line is clipped); focus keeps its slot centring.
+                .offset(y: oneLine && stage == .compact
+                        ? -Self.oneLineRestRise(coverGap: coverGap, tabs: tabsH, tabGap: tabGap) : 0)
                 .glowAnchor(.lyrics, glow)
                 // The small About window takes its own taps (its Settings /
                 // Retry buttons first, Android SongInfoDisplay in a tap-to-open box).
-                if !expanded && !unsyncedLyricsShown(page, stage: stage) && !(page == .about && stage == .compact) {
+                // The one-line row is always the lyrics (its tabs come with the expanded page, in the top bar).
+                let windowPage: NowPlayingDetailPage = stage == .focus || oneLine ? .lyrics : page
+                if !expanded && !unsyncedLyricsShown(windowPage, stage: stage) && !(windowPage == .about && stage == .compact) {
                     // The small window (and the focused line) open the page.
                     Color.clear
                         .frame(height: clear)
                         .contentShape(.rect)
-                        .onTapGesture { openPage(stage == .focus ? .lyrics : page) }
+                        .onTapGesture { openPage(windowPage) }
                         .accessibilityAddTraits(.isButton)
-                        .accessibilityLabel(stage == .focus ? String(localized: "Lyrics") : page.title)
+                        .accessibilityLabel(windowPage.title)
                 }
-                transport(p, short: short != nil, control: controlSize)
+                // The single column: the time labels under the wave (no width threshold).
+                transport(p, control: controlSize, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: false))
                     .padding(.top, clear)
                     .opacity(expanded ? 0 : 1)
                     .offset(y: expanded ? 48 : 0)
@@ -1027,12 +1054,10 @@ struct NowPlayingView: View, Equatable {
             .npFade(open, contentFade)
             Spacer().frame(height: slack)
             hero(p, inline: budget.inlineHero)
-                // Short focus folds the title away.
-                .opacity(short != nil ? 0 : 1)
-                .allowsHitTesting(short == nil)
                 // StageHeightSlot: content at the top, air below.
-                .frame(height: short != nil ? 0 : pose.hero, alignment: .top)
-            accessorySlot(page: page, expanded: expanded)
+                .frame(height: pose.hero, alignment: .top)
+            accessorySlot(page: page, expanded: expanded,
+                          rowWidth: min(stageWidth, size.width) - Tokens.np.COLUMN_PADDING.cg * 2)
                 // The expanded page's bar rides the swipe (Android's
                 // accessory pager, at most half a page either way); the
                 // pills at rest belong to every page and stay.
@@ -1066,7 +1091,11 @@ struct NowPlayingView: View, Equatable {
     // 1. Top bar: ⌄ + String(localized: "PLAYING FROM ALBUM") / album name. Expanded (Android
     // StageTopBar docked): the chevron turns to point back, the cover lands
     // in the 48 pt slot after it and the label steps 10 aside.
-    private func topBar(_ p: PlaybackSnapshot, docked: Bool) -> some View {
+    /// `tabs`: the column whose resting lyrics fold to one line carries Lyrics / About / Note at the bar's
+    /// end (option B by height, Android `nowPlayingTabsInTopBar`) while the page is expanded: they ride in and
+    /// out with the docked cover (owner 2026-11-30: at rest, up in the corner, they read odd; the 2026-11-27
+    /// rest-state tabs are gone).
+    private func topBar(_ p: PlaybackSnapshot, docked: Bool, tabs: Bool = false) -> some View {
         HStack(spacing: 4) {
             // A glass circle (the transport's secondary glass), so it reads
             // as a control over the page; it rides along with the drag.
@@ -1107,6 +1136,14 @@ struct NowPlayingView: View, Equatable {
             .padding(.horizontal, 4)
             .offset(x: docked ? 10 : 0)
             Spacer(minLength: 0)
+            // In the tree only while docked: hidden tabs take no taps. They fade in and rise 8 pt with the
+            // docked cover, in the stage change's own transaction (Yoin.stageSettle), and leave the same way
+            // (Android StageTopBar endTabs: alpha = detail progress, 8 dp rise).
+            if tabs && docked {
+                topBarTabs()
+                    .layoutPriority(1)
+                    .transition(.opacity.combined(with: .offset(y: 8)))
+            }
             // The side panel's corner button: Full Now Playing (Android topBarAction).
             if demo != nil {
                 // The demo phone is a phone: no panel to open in full.
@@ -1120,6 +1157,34 @@ struct NowPlayingView: View, Equatable {
         // Android: page padding 24 + 4 at the start, and the 48 dp icon button
         // centers its 28 dp glyph, so the glyph starts 10 dp further in.
         .padding(.leading, 4)
+    }
+
+    /// The text tabs at the top bar's end (Android CompactTextTabs in StageTopBar), on the expanded page: they
+    /// follow the pager. Each keeps a 44 pt touch target.
+    private func topBarTabs() -> some View {
+        let position = pagerPosition
+        let shown = shownTab
+        return HStack(spacing: 0) {
+            ForEach(NowPlayingDetailPage.allCases, id: \.self) { page in
+                let i = page.rawValue
+                let on = shown == i
+                let sel = NowPlayingPager.selection(of: i, at: position)
+                Button {
+                    settlePager(on: i)
+                } label: {
+                    Text(page.title)
+                        .yoinRole(Tokens.type.labelLarge, weight: on ? .bold : nil)
+                        .foregroundStyle(scheme.onSurfaceVariant.opacity(0.5 + 0.5 * sel))
+                        .scaleEffect(x: 1 + (Tokens.np.TAB_SELECTED_STRETCH.cg - 1) * sel, y: 1, anchor: .leading)
+                        .fixedSize()
+                        .padding(.horizontal, Tokens.np.TAB_GAP.cg / 2)
+                        .frame(minHeight: 44)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain).pointerHighlight()
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
     }
 
     /// Android PanelToggleButton: a 44 pt secondaryContainer circle with a
@@ -1181,9 +1246,12 @@ struct NowPlayingView: View, Equatable {
             }
             Spacer().frame(width: retreat ? 0 : Tokens.np.RATING_GAP.cg)
             VStack(spacing: 0) {
-                ZStack {
+                // The rating bar and its Sing form are one bar (ColumnBar.swift): turning Sing on slides the fill
+                // from the score to the vocal level and gives the number's slot to the microphone (Android PR #395).
+                SingRatingMorph(showSing: showSingInRatingColumn) {
                     RatingBar(value: ratingBinding, scheme: scheme, held: ratingHeld,
-                              gestureKey: engineTrack.map(NowPlayingData.key) ?? "mock", haptics: demo == nil) { down in
+                              gestureKey: engineTrack.map(NowPlayingData.key) ?? "mock", haptics: demo == nil,
+                              onHold: { down in
                         // One spring lifts and settles the bar (scale, glass, shadow).
                         withAnimation(Yoin.spatial) { ratingHeld = down }
                         touch("rating", down)
@@ -1197,56 +1265,58 @@ struct NowPlayingView: View, Equatable {
                             ratingTarget = nil
                             glowRatingCommitted(value)
                         } else {
+                            // Also a clear (onClear ran first): the bar's light drains away.
                             glowRatingCommitted(ratingBinding.wrappedValue)
                         }
-                    }
+                    }, clearTarget: ratingClear, onClear: clearRating)
                     .glowAnchor(.rating, glow)
+                    .demoTarget("rating")
                     .onChange(of: ratingBinding.wrappedValue) { _, v in glowRatingHold(v) }
                     // A podcast episode is no song: nothing to rate.
-                    .opacity(showSingInRatingColumn ? 0 : (isEpisode ? 0 : 1))
-                    .allowsHitTesting(!showSingInRatingColumn && !isEpisode)
+                    .opacity(isEpisode ? 0 : 1)
+                    .allowsHitTesting(!isEpisode)
                     .animation(Yoin.effects, value: isEpisode)
-
-                    if showSingInRatingColumn {
-                        SingVocalVerticalSlider(
-                            level: model.sing.sliderPosition,
-                            scheme: scheme,
-                            haptics: demo == nil,
-                            onLevelChange: { nextLevel in
-                                model.sing.setSliderPosition(nextLevel)
-                            },
-                            onExit: {
-                                model.sing.exit()
-                            }
-                        )
-                        .transition(.asymmetric(
-                            insertion: .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity),
-                            removal: .scale(scale: 0.94, anchor: .bottom).combined(with: .opacity)
-                        ))
-                    }
+                } sing: { arrived in
+                    SingVocalVerticalSlider(
+                        level: model.sing.sliderPosition,
+                        scheme: scheme,
+                        haptics: demo == nil,
+                        arrived: arrived,
+                        fromRating: ratingBinding.wrappedValue,
+                        onLevelChange: { nextLevel in
+                            model.sing.setSliderPosition(nextLevel)
+                        },
+                        onExit: {
+                            model.sing.exit()
+                        }
+                    )
                 }
                 .frame(width: Tokens.np.RATING_BAR_WIDTH.cg, height: max(0, cover - Tokens.np.RATING_BAR_INSET.cg))
 
                 Spacer().frame(height: Tokens.np.RATING_TO_HEART_GAP.cg)
 
-                SingAwareFavoriteSlot(
-                    showSing: showSingInFavoriteSlot,
-                    isPreparing: model.sing.isPreparing,
-                    isFavorite: isFavorite,
-                    isEpisode: isEpisode,
-                    heartKnown: heartKnown,
-                    scheme: scheme,
-                    haptics: demo == nil,
-                    onExit: { model.sing.exit() }
-                ) {
-                    // Nor to like; a Spotify song whose Liked Songs read hasn't answered shows its heart dimmed
-                    // and still, not an empty heart that would save it.
-                    heart
+                // Holding the rating bar turns the heart (or Sing's key) into the clear button (RatingClear.swift).
+                // Always the same target (an episode's or Sing's bar never arms it), so the slot keeps its structure
+                // and Sing's heart ⇄ microphone morph its state.
+                RatingClearSlot(target: ratingClear, starred: isFavorite, scheme: scheme) {
+                    SingAwareFavoriteSlot(
+                        showSing: showSingInFavoriteSlot,
+                        isPreparing: model.sing.isPreparing,
+                        isFavorite: isFavorite,
+                        isEpisode: isEpisode,
+                        heartKnown: heartKnown,
+                        scheme: scheme,
+                        haptics: demo == nil,
+                        onExit: { model.sing.exit() }
+                    ) {
+                        // Nor to like; a Spotify song whose Liked Songs read hasn't answered shows its heart dimmed
+                        // and still, not an empty heart that would save it.
+                        heart
+                    }
                 }
 
                 Spacer().frame(height: Tokens.np.HEART_BOTTOM_GAP.cg)
             }
-            .animation(Yoin.spatial, value: showSingInRatingColumn)
             // World: pressing the rating lifts the heart with it; their glass
             // shares one container, so the two shapes reach for each other.
             .background(alignment: .top) {
@@ -1255,7 +1325,7 @@ struct NowPlayingView: View, Equatable {
                                     bar: CGSize(width: Tokens.np.RATING_BAR_WIDTH.cg,
                                                 height: max(0, cover - Tokens.np.RATING_BAR_INSET.cg)),
                                     gap: Tokens.np.RATING_TO_HEART_GAP.cg, heart: Tokens.np.HEART_SIZE.cg,
-                                    heartTint: heartSurfaceTint)
+                                    heartTint: heartSurfaceTint, clear: ratingClear)
                 }
             }
             .frame(width: ratingColumn)
@@ -1312,6 +1382,39 @@ struct NowPlayingView: View, Equatable {
             return $rating
         }
         return Binding(get: { data.rating(t) }, set: { data.dragRating($0, ratingTarget ?? t) })
+    }
+
+    /// The rating column's clear button: the Tips demo phone's own, else this page's.
+    private var ratingClear: RatingClearTarget { demo?.ratingClear ?? ownRatingClear }
+
+    /// The finger lifted on the clear button (or VoiceOver's "Clear rating"): the song goes back to not rated
+    /// (never 0.0), the clear goes to the server and to cloud sync as a clear, and Undo puts the score back.
+    /// The song is the one the press went down on.
+    private func clearRating() {
+        let target = ratingTarget ?? engineTrack
+        ratingTarget = nil
+        guard let t = target else {
+            if let demo {
+                withAnimation(Yoin.spatial) { demo.rating = nil }
+            } else if let was = rating {
+                // The signed-out mock song (screenshots): its own score, with the same Undo.
+                withAnimation(Yoin.spatial) { rating = nil }
+                if !ratingHeld { glowRatingCommitted(nil) }
+                PlaylistActions.shared.show(String(localized: "Rating cleared"), action: .init(label: String(localized: "Undo")) {
+                    withAnimation(Yoin.spatial) { rating = was }
+                })
+            }
+            return
+        }
+        let client = model.session.client
+        let store = data
+        let was = withAnimation(Yoin.spatial) { store.clearRating(t, client: client) }
+        // Not from a press (VoiceOver): the light drains here; a press drains it on release.
+        if !ratingHeld { glowRatingCommitted(nil) }
+        guard let was else { return }
+        PlaylistActions.shared.show(String(localized: "Rating cleared"), action: .init(label: String(localized: "Undo")) {
+            withAnimation(Yoin.spatial) { store.restoreRating(was, t, client: client) }
+        })
     }
 
     /// The song changed under a held rating (auto-advance): Android cancels
@@ -1418,36 +1521,17 @@ struct NowPlayingView: View, Equatable {
     /// tertiaryContainer's on-color, as on Android.
     private var heartTinted: Bool { lab.style("heart").tintOn && !lab.neutralTint("heart") }
 
-    private var currentAboutBusy: Bool {
-        guard demo == nil else { return false }
-        let credits = engineTrack.flatMap { data.lyricCredits($0) }
-        switch aboutState(playback) {
-        case .searching(let facts), .pending(_, let facts):
-            return NowPlayingAboutView.hasSourceRows(facts: facts, credits: credits)
-        default:
-            return false
-        }
-    }
-
     // 4. Text tabs.
     // The pager's state is read here and handed to the ForEach as values: its row closure only
     // captures `self` otherwise, and NowPlayingView's `==` (inputs only, never its @State) let
     // SwiftUI keep the old rows, so the highlight stayed on the first tab it was drawn on.
+    // While the AI writes the About, its page holds its own footprint: no indicator in the tab row (Android PR #390).
     private var tabs: some View {
-        let busy = currentAboutBusy
         let position = pagerPosition
         let shown = shownTab
         return HStack(spacing: 0) {
             ForEach(NowPlayingDetailPage.allCases, id: \.self) { page in
                 let i = page.rawValue
-                if page == .note, busy {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .tint(scheme.primary)
-                        .frame(width: 24, height: 18)
-                        .padding(.leading, 6)
-                        .transition(.scale(scale: 0.4).combined(with: .opacity))
-                }
                 let on = shown == i
                 // How selected it reads follows the finger (1 on the page, 0 a page away).
                 let sel = NowPlayingPager.selection(of: i, at: position)
@@ -1460,10 +1544,9 @@ struct NowPlayingView: View, Equatable {
                 }
                 .buttonStyle(.plain).pointerHighlight()
                 .accessibilityAddTraits(on ? .isSelected : [])
-                .padding(.leading, i == 0 ? 0 : (page == .note && busy ? 6 : Tokens.np.TAB_GAP.cg))
+                .padding(.leading, i == 0 ? 0 : Tokens.np.TAB_GAP.cg)
             }
         }
-        .animation(Yoin.spatial, value: busy)
         .frame(height: Tokens.np.TAB_ROW_NOMINAL.cg, alignment: .top)
     }
 
@@ -1472,20 +1555,12 @@ struct NowPlayingView: View, Equatable {
     /// the selected one primary-tinted (label as on the pills), the others
     /// primaryContainer-tinted.
     private var expandedTabs: some View {
-        let busy = currentAboutBusy
         // As in `tabs`: the pager's state goes into the rows as values.
         let position = pagerPosition
         let shown = shownTab
         return GlassEffectContainer(spacing: 8) {
             HStack(spacing: 8) {
                 ForEach(NowPlayingDetailPage.allCases, id: \.self) { page in
-                    if page == .note, busy {
-                        ProgressView()
-                            .controlSize(.small)
-                            .tint(scheme.primary)
-                            .frame(width: 28, height: NowPlayingExpanded.tabRow)
-                            .transition(.scale(scale: 0.4).combined(with: .opacity))
-                    }
                     let on = shown == page.rawValue
                     // The selected pill's tint passes to the next with the finger.
                     let sel = NowPlayingPager.selection(of: page.rawValue, at: position)
@@ -1519,33 +1594,14 @@ struct NowPlayingView: View, Equatable {
                 }
             }
         }
-        .animation(Yoin.spatial, value: busy)
     }
 
-    /// The text tabs at rest, the button group expanded (Android StageTabs).
-    private func tabsSlot(expanded: Bool, tools: Bool = false) -> some View {
+    /// The text tabs at rest, the button group expanded (Android StageTabs). The lyric tools never ride the
+    /// resting tab row, the enlarged column's included (owner 2026-11-27, Android dropped
+    /// `toolsInCompactTabs`): they live on the expanded page's bottom row at every size.
+    private func tabsSlot(expanded: Bool) -> some View {
         ZStack(alignment: .topLeading) {
-            HStack(alignment: .center, spacing: 0) {
-                tabs
-                // The enlarged phone's tool-tab row (Android EnlargedToolTabRow,
-                // TabletPortraitNP): the lyric tools ride beside the tabs at rest.
-                if tools, let t = engineTrack {
-                    Spacer(minLength: 8)
-                    lyricTools(t, keySize: Self.enlargedToolKey)
-                        // Idle, they fade in place (Android LyricToolsIdle); once
-                        // gone, the first tap on them only brings them back.
-                        .opacity(lyricToolsIdle ? 0 : 1)
-                        .lyricKeysInteractive(LyricToolsIdleRules.keysInteractive(hidden: lyricToolsHidden))
-                        .overlay {
-                            if LyricToolsIdleRules.wakeGuardUp(hidden: lyricToolsHidden) {
-                                Color.clear.contentShape(.rect)
-                                    .onTapGesture { wakeLyricTools() }
-                                    .accessibilityHidden(true)
-                            }
-                        }
-                }
-            }
-                .frame(height: tools ? Self.enlargedToolKey : nil)
+            tabs
                 .opacity(expanded ? 0 : 1)
                 .offset(y: expanded ? -6 : 0)
                 .allowsHitTesting(!expanded)
@@ -1556,11 +1612,9 @@ struct NowPlayingView: View, Equatable {
         }
     }
 
-    /// Android EnlargedToolTabRow: the 44 pt row the tabs share with the tools.
-    private static let enlargedToolKey: CGFloat = 44
-
     /// The pills at rest; the expanded Note page's write bar.
-    private func accessorySlot(page: NowPlayingDetailPage, expanded: Bool) -> some View {
+    /// `rowWidth`: the row the bar has (the lyric keys fit it, shared `lyricsKeyFit`).
+    private func accessorySlot(page: NowPlayingDetailPage, expanded: Bool, rowWidth: CGFloat) -> some View {
         ZStack(alignment: .bottomLeading) {
             // The two-column player keeps Queue / Devices / Write in its top bar and is always expanded: no
             // pills under its tools (their glass ignored the zero opacity and the labels showed through,
@@ -1576,7 +1630,7 @@ struct NowPlayingView: View, Equatable {
                     .transition(.opacity.combined(with: .offset(y: 12)))
             }
             if expanded && page == .lyrics, let t = engineTrack {
-                lyricTools(t)
+                lyricTools(t, maxWidth: rowWidth)
                     .opacity(lyricToolsIdle ? 0 : 1)
                     .lyricKeysInteractive(LyricToolsIdleRules.keysInteractive(hidden: lyricToolsHidden))
                     .transition(.opacity.combined(with: .offset(y: 12)))
@@ -1612,8 +1666,7 @@ struct NowPlayingView: View, Equatable {
     /// True when the Lyrics action bar (holding the 5th Sing key / expanded capsule) is visible on screen.
     private var isLyricsSingBarVisible: Bool {
         let lyricsOpen = wide ? (tab == 0 && stage != .focus) : (stage == .expanded && tab == 0)
-        let enlargedTools = model.isPad && !panel && !wide && stage == .compact && tab == 0
-        return (lyricsOpen || enlargedTools) && !lyricsSelecting
+        return lyricsOpen && !lyricsSelecting
     }
 
     /// Single Vocal Control Invariant: morph the rating column beside the cover into Vocal Slider + Exit
@@ -1629,10 +1682,14 @@ struct NowPlayingView: View, Equatable {
         demo == nil && model.sing.isEnabled && !isLyricsSingBarVisible
     }
 
-    /// The four tools (+ 5th Sing key when supported), or — in select mode — the selection keys,
-    /// in the same slot and footprint, cross-faded on the effects spring.
+    /// The lyrics page's bottom row (Android LyricsActionBar, owner 2026-11-27): Sing (where the song can be
+    /// sung) at the far left, then Search · Translate · Back to the current line · Select, Select at the far
+    /// right; no Share key (lines are shared from select mode). On a row `maxWidth` wide the gaps give first,
+    /// then the keys (never under 44), then the open Sing capsule; a row that still can't hold every key hides
+    /// Back to the current line, then Translate (shared `lyricsVisibleKeys` / `lyricsKeyFit`). In select mode
+    /// the selection keys, in the same slot, cross-faded on the effects spring.
     @ViewBuilder
-    private func lyricTools(_ t: PlayableTrack, keySize: CGFloat = 52) -> some View {
+    private func lyricTools(_ t: PlayableTrack, keySize: CGFloat = 52, maxWidth: CGFloat? = nil) -> some View {
         let actions = LyricsActions.shared
         let loaded = loadedLyrics
         let hasLines = !(loaded?.lines.isEmpty ?? true)
@@ -1656,33 +1713,11 @@ struct NowPlayingView: View, Equatable {
                 ], scheme: scheme, size: keySize)
                 .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .leading)))
             } else {
+                let shown = NPChrome.lyricsVisibleKeys(maxWidth: maxWidth, iconSize: keySize, singSupported: showSing)
+                let fit = NPChrome.lyricsKeyFit(maxWidth: maxWidth, iconSize: keySize, keyCount: shown.count,
+                                                singSupported: showSing, singExpanded: showSing && model.sing.isActive)
                 GlassEffectContainer(spacing: 0) {
-                    HStack(spacing: 8) {
-                        LyricKeyRow(keys: [
-                            LyricKey(icon: "search", label: String(localized: "Search lyrics"), enabled: idle) {
-                                actions.openSearch(t)
-                            },
-                            LyricKey(icon: "translate", label: String(localized: "Translate lyrics"), enabled: idle && hasLines,
-                                     busy: actions.inFlight == .translate) {
-                                withAnimation(Yoin.spatial) { actions.translate(t, lines: loaded?.lines ?? []) }
-                            },
-                            // ✓ = select lines; with no lines it opens the editor (paste lyrics).
-                            LyricKey(icon: "check", label: hasLines ? String(localized: "Select lyrics") : String(localized: "Add lyrics"), enabled: idle) {
-                                if hasLines {
-                                    withAnimation(Yoin.effects) {
-                                        lyricsSelected = []
-                                        lyricsSelecting = true
-                                    }
-                                } else {
-                                    openLyricsEditor(t)
-                                }
-                            },
-                            LyricKey(icon: "recenter", label: String(localized: "Return to current line"),
-                                     enabled: idle && !lyricsFollow && (loaded?.synced ?? false)) {
-                                lyricsFollow = true
-                                lyricsRecenterTick += 1
-                            },
-                        ], scheme: scheme, size: keySize)
+                    HStack(spacing: fit.gap) {
                         if showSing {
                             SingLyricsCapsuleKey(
                                 phase: model.sing.phase,
@@ -1690,6 +1725,7 @@ struct NowPlayingView: View, Equatable {
                                 failureTick: model.sing.failureTick,
                                 scheme: scheme,
                                 keySize: keySize,
+                                maxExpandedWidth: maxWidth == nil ? nil : fit.capsuleMax,
                                 haptics: demo == nil,
                                 onToggle: {
                                     model.sing.toggle(track: t, openLyrics: false)
@@ -1702,6 +1738,37 @@ struct NowPlayingView: View, Equatable {
                                 }
                             )
                         }
+                        LyricKeyRow(keys: shown.map { key -> LyricKey in
+                            switch key {
+                            case .search:
+                                LyricKey(icon: "search", label: String(localized: "Search lyrics"), enabled: idle) {
+                                    actions.openSearch(t)
+                                }
+                            case .translate:
+                                LyricKey(icon: "translate", label: String(localized: "Translate lyrics"), enabled: idle && hasLines,
+                                         busy: actions.inFlight == .translate) {
+                                    withAnimation(Yoin.spatial) { actions.translate(t, lines: loaded?.lines ?? []) }
+                                }
+                            case .recenter:
+                                LyricKey(icon: "recenter", label: String(localized: "Return to current line"),
+                                         enabled: idle && !lyricsFollow && (loaded?.synced ?? false)) {
+                                    lyricsFollow = true
+                                    lyricsRecenterTick += 1
+                                }
+                            case .select:
+                                // ✓ = select lines; with no lines it opens the editor (paste lyrics).
+                                LyricKey(icon: "check", label: hasLines ? String(localized: "Select lyrics") : String(localized: "Add lyrics"), enabled: idle) {
+                                    if hasLines {
+                                        withAnimation(Yoin.effects) {
+                                            lyricsSelected = []
+                                            lyricsSelecting = true
+                                        }
+                                    } else {
+                                        openLyricsEditor(t)
+                                    }
+                                }
+                            }
+                        }, scheme: scheme, size: keySize, keyWidth: fit.keyWidth, spacing: fit.gap)
                     }
                 }
                 .animation(Yoin.spatial, value: model.sing.isActive)
@@ -1712,7 +1779,9 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// Android LyricsFullscreenPane on the expanded page.
-    private func expandedLyrics(_ t: PlayableTrack, _ loaded: NowPlayingData.LoadedLyrics) -> some View {
+    /// [wideType]: the two columns' lyric type (nil on the phone column), with its page's height for the tail.
+    private func expandedLyrics(_ t: PlayableTrack, _ loaded: NowPlayingData.LoadedLyrics,
+                                wideType: DualPaneBudget.LyricType?, height: CGFloat) -> some View {
         let actions = LyricsActions.shared
         let translations = actions.shownTranslations(t, count: loaded.lines.count)
         let times = loaded.lyrics.lines.map(\.timeMs)
@@ -1733,8 +1802,11 @@ struct NowPlayingView: View, Equatable {
                 // Two-column focus prints the lyrics through the halftone (Android WidePlayingContent).
                 halftone: wide && stage == .focus,
                 // Two columns (option A): larger lines at a reading measure.
-                lineSize: wide ? DualPaneBudget.lyricSize : 24,
-                translationSize: wide ? DualPaneBudget.lyricTranslationSize : 16,
+                // Two columns (option A): larger lines scaled to the column, running its full height.
+                lineSize: wideType?.size ?? 24,
+                translationSize: wideType?.translation ?? 16,
+                edges: wideType != nil ? ExpandedLyricsList.wideEdges : .standard,
+                tailRoom: wideType != nil ? max(96, height * (1 - ExpandedLyricsList.screenSeat)) : 96,
                 reseatOnResize: wide,
                 onActiveLine: wide ? { _ in if stage == .focus { bandLineTick &+= 1 } } : nil
             )
@@ -1908,6 +1980,27 @@ struct NowPlayingView: View, Equatable {
     }
 
     #if DEBUG
+    /// `-ratingClearDemo YES` (screenshots; `-ratingClearDemoStart <s>`, default 4): the rating bar's clear acted out
+    /// on the page's own clear button, as a finger would: held (the heart turns into the button), over the button
+    /// (it swells into the cookie, the bar previews empty), let go there (not rated, with Undo).
+    private func runRatingClearDemo() async {
+        guard demo == nil, UserDefaults.standard.bool(forKey: "ratingClearDemo") else { return }
+        let start = UserDefaults.standard.double(forKey: "ratingClearDemoStart")
+        try? await Task.sleep(for: .seconds(start > 0 ? start : 4))
+        // Only the page on screen (a resident, hidden one stays still).
+        guard open else { return }
+        let clear = ratingClear
+        withAnimation(Yoin.spatial) { ratingHeld = true }
+        clear.arm()
+        try? await Task.sleep(for: .seconds(1.6))
+        clear.over = true
+        try? await Task.sleep(for: .seconds(1.6))
+        clearRating()
+        withAnimation(Yoin.spatial) { ratingHeld = false }
+        glowRatingCommitted(nil)
+        clear.reset()
+    }
+
     /// `-shareDemo lyrics|about|note`: the sheet open on that tab over the demo song (screenshots).
     private func openShareDemo() {
         guard share == nil, let tab = ShareSheetDemo.tab, let render = ShareSheetDemo.render(album: playback.album)
@@ -1920,13 +2013,8 @@ struct NowPlayingView: View, Equatable {
 
     /// Cover tap (Android CompactPlayingContent): focus ⇄ rest where focus
     /// exists; the docked cover goes back to focus (or rest).
-    private func coverTapped(focusOffered: Bool, shortOffered: Bool = false) {
+    private func coverTapped(focusOffered: Bool) {
         withAnimation(Yoin.stageSettle) {
-            if stage == .compact, !focusOffered {
-                // Android short focus: tap in, tap again to leave.
-                if shortOffered || shortFocus { shortFocus.toggle() }
-                return
-            }
             switch stage {
             case .focus:
                 stage = .compact
@@ -2084,12 +2172,17 @@ struct NowPlayingView: View, Equatable {
                             anchor: solo ? Self.oneLineAnchor(clear) : anchor,
                             fadeTop: solo ? false : fadeTop, wraps: !oneLine && !solo, solo: solo)
                     .transition(.opacity)
-            case .compact:
+            case .compact where oneLine:
                 // The one-line row is not a pager page (Android: swipe only
-                // once the lyric page has room).
+                // once the lyric page has room): it is the current lyric line,
+                // whatever tab the expanded page was left on.
+                compactPage(p, page: .lyrics, clear: clear, under: under, anchor: anchor,
+                            fadeTop: fadeTop, wraps: false, solo: false)
+                    .transition(.opacity)
+            case .compact:
                 detailPager { pg in
                     compactPage(p, page: pg, clear: clear, under: under, anchor: anchor,
-                                fadeTop: fadeTop, wraps: !oneLine, solo: false)
+                                fadeTop: fadeTop, wraps: true, solo: false)
                 }
                 .transition(.opacity)
             }
@@ -2194,8 +2287,15 @@ struct NowPlayingView: View, Equatable {
 
     /// OneLineLyricRow: the 32 pt line (bodyLarge + its pads) centered in
     /// its slot; the anchor is the line's top.
-    private static func oneLineAnchor(_ clear: CGFloat) -> CGFloat {
+    static func oneLineAnchor(_ clear: CGFloat) -> CGFloat {
         (clear - Tokens.type.bodyLarge.lineHeight.cg - 8) / 2 + 4
+    }
+
+    /// How far the resting one-line lyric rises out of its slot's centre: half of what lies between the cover's
+    /// bottom edge and the slot (the cover gap, and the tab row and its gap where a pose keeps them), so the
+    /// line sits midway between the cover and the PLAY row the slot ends on (Android: half the cover gap).
+    static func oneLineRestRise(coverGap: CGFloat, tabs: CGFloat, tabGap: CGFloat) -> CGFloat {
+        (coverGap + tabs + tabGap) / 2
     }
 
     /// Synced lines to show in focus (or the mock's list).
@@ -2227,18 +2327,20 @@ struct NowPlayingView: View, Equatable {
     }
 
     @ViewBuilder
-    private func expandedPage(_ p: PlaybackSnapshot, page: NowPlayingDetailPage, height: CGFloat) -> some View {
+    /// [wideType]: the two columns' lyric type (`DualPaneBudget.Result.lyric`); nil in the phone column.
+    private func expandedPage(_ p: PlaybackSnapshot, page: NowPlayingDetailPage, height: CGFloat,
+                              wideType: DualPaneBudget.LyricType? = nil) -> some View {
         switch page {
         case .lyrics:
             lyricsHandoff(height: height) {
                 if let t = engineTrack, case .lines(let loaded) = data.lyricsState(t) {
-                    expandedLyrics(t, loaded)
+                    expandedLyrics(t, loaded, wideType: wideType, height: height)
                         // New lyrics (a search / edit applied) open as a new list.
                         .id(ObjectIdentifier(loaded.lyrics))
                         .frame(height: height, alignment: .top)
-                } else if wide, engineTrack == nil {
+                } else if let wideType, engineTrack == nil {
                     // The demo song (signed out, screenshots): its lines at the two columns' size.
-                    WideDemoLyrics(lines: p.lyrics, active: p.activeLyric, primary: scheme.primary,
+                    WideDemoLyrics(lines: p.lyrics, active: p.activeLyric, type: wideType, primary: scheme.primary,
                                    ink: scheme.onSurfaceVariant)
                         .frame(height: height, alignment: .top)
                 } else {
@@ -2509,19 +2611,20 @@ struct NowPlayingView: View, Equatable {
     }
 
     // 6. Transport: [PAUSE][Next] … [Repeat] / [Prev] 1:14 ~~~ -2:41
-    /// `short` (Android short focus, prevToTopRow = 1): PREVIOUS glides up
-    /// to the top row's start (PLAY and NEXT make room) and the progress bar
-    /// takes the second row alone, 36 pt tall. One button the whole way, so
-    /// one press state and one glass.
+    /// `labelsBeside` (shared `timeLabelsBeside`, owner 2026-11-27): the two
+    /// columns put the times on the wave's two sides; the single column (phone,
+    /// side panel, enlarged column) puts them on a row of their own under it,
+    /// at every width (the 360 threshold is gone). Height budgets count that row.
     /// `atEase` (Android PlaybackControls atEase, two-column focus at ease):
     /// the buttons and the times step away, the progress bar stays.
     /// `control`: the enlarged column's 60 where it is ≥ 1.4 phone columns
     /// (Android NowPlayingEnlargedSpec.controlSize), else 56.
-    private func transport(_ p: PlaybackSnapshot, short: Bool = false, atEase: Bool = false,
-                           control: CGFloat = Tokens.np.CONTROL_SIZE.cg) -> some View {
+    private func transport(_ p: PlaybackSnapshot, atEase: Bool = false,
+                           control: CGFloat = Tokens.np.CONTROL_SIZE.cg, labelsBeside: Bool) -> some View {
         let gap = Tokens.np.TRANSPORT_GAP.cg
         let rowGap = Tokens.np.CONTROL_ROW_GAP.cg
-        let secondRow = short ? NowPlayingBudget.shortFocusProgressRow : control
+        let secondRow = control
+        let labelRow = labelsBeside ? 0 : Self.timeLabelLine
         // One glass layer: Pause, Next and Prev sit 4–8 pt apart. A 3 pt
         // container spacing keeps them separate at rest (10 bridged Pause and
         // Prev into one blob) and lets neighbours blend as interactive glass
@@ -2567,8 +2670,6 @@ struct NowPlayingView: View, Equatable {
                 .animation(Yoin.standardFastSpatial, value: playing)
                 .animation(Yoin.standardDefaultSpatial, value: pausePressed)
                 .animation(Yoin.standardDefaultSpatial, value: nextPressed)
-                // PREVIOUS's place in this row, opening as it arrives.
-                .padding(.leading, short ? control + gap : 0)
                 roundButton("skip_next_filled", fill: scheme.primary, ink: scheme.onPrimary,
                             label: String(localized: "playback.next", defaultValue: "Next"), touchKey: "Next",
                             width: max(0, nextWidth), size: control) {
@@ -2614,11 +2715,10 @@ struct NowPlayingView: View, Equatable {
             .frame(height: control)
             // The progress row's place: the row itself is drawn over the
             // container (below), so its glass stays behind the times and the bar.
-            Color.clear.frame(height: secondRow)
+            Color.clear.frame(height: secondRow + labelRow)
         }
         .overlay(alignment: .topLeading) {
-            // PREVIOUS: at the start of the progress row at rest, at the
-            // start of the top row in short focus.
+            // PREVIOUS: at the start of the progress row.
             roundButton("skip_previous_filled", fill: scheme.secondary, ink: scheme.onSecondary, label: String(localized: "Previous"),
                         size: control) {
                 guard demo == nil else { return }
@@ -2626,7 +2726,7 @@ struct NowPlayingView: View, Equatable {
                 model.player.previous()
             }
             .glowAnchor(.previous, glow)
-            .offset(y: short ? 0 : control + rowGap + (secondRow - control) / 2)
+            .offset(y: control + rowGap)
         }
         }
         // At ease the keys step away as one layer (their glass is drawn by
@@ -2634,14 +2734,14 @@ struct NowPlayingView: View, Equatable {
         .opacity(atEase ? 0 : 1)
         .overlay(alignment: .bottom) {
             HStack(spacing: 0) {
-                // PREVIOUS's slot narrows to nothing as the button rises.
-                Spacer().frame(width: short ? 0 : control + gap)
-                progress(p, timesAway: atEase)
+                // PREVIOUS's slot (the labels under the wave start after it too).
+                Spacer().frame(width: control + gap)
+                progress(p, timesAway: atEase, labelsBeside: labelsBeside, barRow: secondRow)
             }
             .font(.gsf(14, .medium))
             .monospacedDigit()
             .foregroundStyle(scheme.onSurfaceVariant)
-            .frame(height: secondRow)
+            .frame(height: secondRow + labelRow)
         }
     }
 
@@ -2650,7 +2750,8 @@ struct NowPlayingView: View, Equatable {
     /// (iOS 26 Music's scrubber), and shrinks back a second after release.
     /// The capsule is drawn outside the row, so the bar never changes width
     /// under the finger and rests at Android's width.
-    private func progress(_ p: PlaybackSnapshot, timesAway: Bool = false) -> some View {
+    private func progress(_ p: PlaybackSnapshot, timesAway: Bool = false, labelsBeside: Bool = true,
+                          barRow: CGFloat = Tokens.np.CONTROL_SIZE.cg) -> some View {
         let demoAnchors = demo?.noteAnchors
         let anchorMs = demoAnchors == nil ? noteAnchorMs : []
         let rawDuration = demo?.playhead.durationSec
@@ -2661,14 +2762,9 @@ struct NowPlayingView: View, Equatable {
         return PlaybackPosition(live: npMorph?.mounted != false) { position, duration in
         let anchors = demoAnchors ?? (duration > 0 && !anchorMs.isEmpty
             ? anchorMs.map { Double($0) / 1000 / duration } : [])
-        HStack(spacing: 0) {
-            // PlaybackTimeLabel: labelLarge tabular, min 44 / 52, 8 apart.
-            Text(formatTime(Int(position)))
-                .frame(minWidth: Tokens.np.TIME_LABEL_MIN_START.cg, alignment: .leading)
-                .offset(y: 6)
-                .opacity(timesAway ? 0 : 1)
-            Spacer().frame(width: Tokens.np.TIME_LABEL_GAP.cg)
-            WavyProgressBar(progress: position / duration,
+        let elapsed = formatTime(Int(position))
+        let remaining = "-" + formatTime(max(0, Int(duration) - Int(position)))
+        let bar = WavyProgressBar(progress: position / duration,
                             duration: duration, isPlaying: p.isPlaying && !p.isBuffering,
                             tint: scheme.primary, trackTint: scheme.surfaceContainerHighest,
                             noteAnchors: anchors,
@@ -2688,11 +2784,34 @@ struct NowPlayingView: View, Equatable {
                 .demoTarget("progressBar")
                 // Disable scrubbing in demos AND when duration <= 0 (#61).
                 .allowsHitTesting(canScrub)
-            Spacer().frame(width: Tokens.np.TIME_LABEL_GAP.cg)
-            Text("-" + formatTime(max(0, Int(duration) - Int(position))))
-                .frame(minWidth: Tokens.np.TIME_LABEL_MIN_END.cg, alignment: .trailing)
-                .offset(y: 6)
+        if labelsBeside {
+            HStack(spacing: 0) {
+                // PlaybackTimeLabel: labelLarge tabular, min 44 / 52, 8 apart.
+                Text(elapsed)
+                    .frame(minWidth: Tokens.np.TIME_LABEL_MIN_START.cg, alignment: .leading)
+                    .offset(y: 6)
+                    .opacity(timesAway ? 0 : 1)
+                Spacer().frame(width: Tokens.np.TIME_LABEL_GAP.cg)
+                bar
+                Spacer().frame(width: Tokens.np.TIME_LABEL_GAP.cg)
+                Text(remaining)
+                    .frame(minWidth: Tokens.np.TIME_LABEL_MIN_END.cg, alignment: .trailing)
+                    .offset(y: 6)
+                    .opacity(timesAway ? 0 : 1)
+            }
+        } else {
+            // The single column: the wave has the whole row; the times sit on their own row under it, at
+            // its two ends (Android PlaybackControls, labelsBesideWave false).
+            VStack(spacing: 0) {
+                bar.frame(height: barRow)
+                HStack(spacing: 0) {
+                    Text(elapsed)
+                    Spacer(minLength: Tokens.np.TIME_LABEL_GAP.cg)
+                    Text(remaining)
+                }
+                .frame(height: Self.timeLabelLine)
                 .opacity(timesAway ? 0 : 1)
+            }
         }
         }
         // The glass is a layer of its own BEHIND the row, outside the
@@ -2758,6 +2877,9 @@ struct NowPlayingView: View, Equatable {
         let lang = Bundle.main.preferredLocalizations.first ?? "en"
         return Locale(identifier: lang).language.languageCode?.identifier == "en"
     }
+
+    /// The time labels' own row under the wave (labelLarge's line, Android `labelLine`).
+    static var timeLabelLine: CGFloat { Tokens.type.labelLarge.lineHeight.cg }
 
     /// M3 ButtonGroupDefaults.ExpandedRatio (Android TransportKeyExpandedRatio).
     private static let transportKeyExpandedRatio: CGFloat = 0.15
@@ -3383,8 +3505,9 @@ struct NowPlayingView: View, Equatable {
 }
 
 /// Android RatingSlider: 48 dp capsule, primary fill from the bottom, number
-/// (titleLarge, tabular) at the top in onSurfaceVariant, onPrimary once the
-/// fill passes 80 % of the height.
+/// (titleLarge, tabular) at the top in onSurfaceVariant, onPrimary where the
+/// fill runs behind it. Its form is the shared column bar (ColumnBar.swift),
+/// which Sing's vocal bar also wears, so the two look the same in the column.
 ///
 /// iOS: held, the whole control reads as a glass slider (iOS 26 sliders):
 /// it lifts a touch larger into interactive glass, the fill drawn inset so
@@ -3394,8 +3517,12 @@ struct NowPlayingView: View, Equatable {
 /// Touch-down sets the score at the finger at once (Android RatingSlider)
 /// and the drag carries on from there. nil is "never rated": an empty bar
 /// with no number; the first touch rates it, the number fading / scaling in
-/// (effects) as the fill grows from nothing (spatial). There is no gesture
-/// back to unrated.
+/// (effects) as the fill grows from nothing (spatial). Dragging to the bottom
+/// gives 0.0, a score. Back to unrated is the clear button under the bar
+/// ([clearTarget], RatingClear.swift, Android PR #395): a press held 220 ms or
+/// dragged past slop arms it, over it the bar previews empty, and lifting
+/// there calls [onClear] instead of saving the value; VoiceOver gets the same
+/// clear as the "Clear rating" action.
 struct RatingBar: View {
     @Binding var value: Double?
     var scheme: CoverScheme
@@ -3409,6 +3536,11 @@ struct RatingBar: View {
     @Environment(\.colorScheme) private var colorScheme
     /// Finger down / up.
     var onHold: (Bool) -> Void = { _ in }
+    /// The drop zone that takes the rating back to "not rated" (the clear button under the bar). nil: none.
+    var clearTarget: RatingClearTarget? = nil
+    /// Takes the rating back to "not rated" (the drop zone, and the accessibility action while there is a score).
+    /// Called before `onHold(false)`. nil: the bar offers no clear.
+    var onClear: (() -> Void)? = nil
 
     @State private var down = false
     @State private var downKey: String?
@@ -3416,18 +3548,18 @@ struct RatingBar: View {
     /// first position sets the baseline silently, each step crossed afterwards ticks).
     @State private var downValue: Double?
     @State private var lastStep: Double?
+    /// One per press, so a still press's arm timer only arms its own press.
+    @State private var pressID = 0
     /// A tick per 0.1 step crossed; a confirm when the release leaves a new score (Android ratingBloom).
     @State private var stepTicks = 0
     @State private var commits = 0
 
-    /// The number as the bar draws it, over the whole bar (so a mask in the bar's own frame lines up).
+    /// The number as the bar draws it.
     private func ratingLabel(_ label: String) -> some View {
         Text(label)
             .yoinRole(Tokens.type.titleLarge)
             .monospacedDigit()
             .frame(minWidth: 36)
-            .padding(.top, 8)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
     /// The bar's number: none while unrated, "10" at the top, else one decimal.
@@ -3436,23 +3568,26 @@ struct RatingBar: View {
         return value >= 10 ? "10" : String(format: "%.1f", locale: Locale(identifier: "en_US_POSIX"), value)
     }
 
+    /// Whether this bar offers the clear drop zone.
+    private var clears: Bool { clearTarget != nil && onClear != nil }
+
     var body: some View {
+        // Over the clear button the bar shows what lifting there leaves: nothing.
+        let over = clearTarget?.over ?? false
+        let shown = over ? nil : value
         GeometryReader { geo in
             let h = geo.size.height
-            let fraction = (value ?? 0) / 10
             let inset: CGFloat = held ? 4 : 0
-            let fillHeight = max(48 - inset * 2, (h - inset * 2) * fraction)
+            let fillHeight = ColumnBar.fillHeight(fraction: (shown ?? 0) / 10, length: h, inset: inset,
+                                                  cap: Tokens.np.RATING_BAR_WIDTH.cg)
+            // A bar too short for its number to sit clear of the fill (shared `ratingLabelFits`: under 196
+            // standing) shows it only while a finger sets it (owner 2026-11-27: 8.4 printed on the fill).
+            let labelShown = NPChrome.ratingLabelFits(length: h, vertical: true) || down || held
             ZStack(alignment: .top) {
                 // Track: glass tinted with the container role, so the
                 // background shows through; the fill (the score) stays solid.
-                if GlassLab.shared.extra("liftInFlow") > 0.5 {
-                    // The glass and shadow live in the column (RatingHeartLift).
-                    RatingLift(lifted: held, scheme: scheme)
-                } else {
-                    Capsule().fill(.clear)
-                        .npGlass("ratingTrack", scheme: scheme, auto: scheme.surfaceVariant, held: held, in: Capsule())
-                }
-                if value == nil {
+                ColumnBarTrack(scheme: scheme, held: held)
+                if shown == nil {
                     // Unrated: the empty slot must still read as a bar. The
                     // rest tint sank into dark backgrounds (nearly invisible),
                     // so the empty track carries a tonal fill and an outline
@@ -3464,32 +3599,29 @@ struct RatingBar: View {
                         .transition(.opacity.animation(Yoin.effects))
                         .allowsHitTesting(false)
                 }
-                Capsule()
-                    // Held, the fill goes full strength (World rests it lower).
+                // Held, the fill goes full strength (World rests it lower). Unrated: no fill at all; rated, at least
+                // the 48 pt cap.
+                ColumnBarFillShape(height: shown == nil ? 0 : fillHeight, inset: inset)
                     .fill(scheme.primary.opacity(held ? 1 : GlassLab.shared.extra("ratingFill")))
-                    // Unrated: no fill at all; rated, at least the 48 pt cap.
-                    .frame(height: value == nil ? 0 : fillHeight)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
-                    .padding(inset)
-                    .animation(Yoin.spatial, value: value == nil)
+                    .animation(Yoin.spatial, value: shown == nil)
                 // titleLarge (22/28) tabular, onSurfaceVariant over the track and onPrimary where the fill runs
                 // behind it, split along the fill's own edge. Crossing by the score alone (80 → 100 %, Android
                 // RatingSlider) left 8.6 on a short bar half covered by a fill the number didn't follow.
-                if let label = Self.label(value) {
-                    ZStack(alignment: .top) {
-                        ratingLabel(label).foregroundStyle(scheme.onSurfaceVariant)
-                        ratingLabel(label).foregroundStyle(scheme.onPrimary)
-                            .mask {
-                                Capsule()
-                                    .frame(height: fillHeight)
-                                    .frame(maxHeight: .infinity, alignment: .bottom)
-                                    .padding(inset)
-                            }
+                if let label = Self.label(shown) {
+                    ColumnBarLabel(fillHeight: fillHeight, inset: inset, trackInk: scheme.onSurfaceVariant,
+                                   fillInk: scheme.onPrimary) { ink in
+                        ratingLabel(label).foregroundStyle(ink)
                     }
+                    .opacity(labelShown ? 1 : 0)
+                    .animation(Yoin.effects, value: labelShown)
                     .transition(.opacity.combined(with: .scale(scale: 0.6, anchor: .top)).animation(Yoin.effects))
                 }
             }
             .contentShape(.capsule)
+            // Where the bar is drawn, for the clear button's hit test (a plain field, never observed).
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
+                clearTarget?.barFrame = frame
+            }
             .gesture(
                 DragGesture(minimumDistance: 0)
                     .onChanged { v in
@@ -3498,9 +3630,18 @@ struct RatingBar: View {
                             downKey = gestureKey
                             downValue = value
                             lastStep = nil
+                            pressID &+= 1
                             onHold(true)
+                            armAfterDelay(pressID)
                         }
-                        guard downKey == gestureKey else { return }
+                        guard downKey == gestureKey else {
+                            clearTarget?.reset()
+                            return
+                        }
+                        if clears, trackClear(v, size: geo.size) {
+                            // Over the button the value holds; the bar previews empty.
+                            return
+                        }
                         let raw = Double((1 - v.location.y / h) * 10)
                         let snapped = (min(10.0, max(0.0, raw)) * 10).rounded() / 10
                         if haptics, let lastStep, lastStep != snapped { stepTicks &+= 1 }
@@ -3509,22 +3650,67 @@ struct RatingBar: View {
                     }
                     .onEnded { _ in
                         let own = downKey == gestureKey
+                        let release = RatingClear.release(armed: clearTarget?.armed ?? false,
+                                                          over: clearTarget?.over ?? false)
                         down = false
                         downKey = nil
+                        pressID &+= 1
                         if own {
-                            if haptics, value != downValue { commits &+= 1 }
+                            if clears, release == .clear {
+                                // Lifted on the clear button: not rated, not the value under the finger.
+                                if haptics { UINotificationFeedbackGenerator().notificationOccurred(.success) }
+                                onClear?()
+                            } else if haptics, value != downValue {
+                                commits &+= 1
+                            }
                             onHold(false)
                         }
+                        clearTarget?.reset()
                     }
             )
             .sensoryFeedback(.selection, trigger: stepTicks)
             .sensoryFeedback(.success, trigger: commits)
-            .animation(Yoin.spatialFast, value: value)
+            .animation(Yoin.spatialFast, value: shown)
         }
         .scaleEffect(held ? RatingLift.scale : 1)
         .accessibilityElement()
         .accessibilityLabel("Rating")
         .accessibilityValue(Self.label(value) ?? String(localized: "Not rated"))
+        .accessibilityActions {
+            // The drop zone is a drag: VoiceOver and Switch Control get the same clear as an action.
+            if let onClear, value != nil {
+                Button(String(localized: "Clear rating"), action: onClear)
+            }
+        }
+    }
+
+    /// A still press arms the clear button after a beat (a tap lifts before it does).
+    private func armAfterDelay(_ press: Int) {
+        guard clears, let target = clearTarget else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: RatingClear.armDelay)
+            guard pressID == press, down, downKey == gestureKey else { return }
+            target.arm()
+        }
+    }
+
+    /// Arms on a drag past slop, and tracks whether the finger is over the armed clear button (a haptic in and
+    /// out). True while it is over it.
+    private func trackClear(_ v: DragGesture.Value, size: CGSize) -> Bool {
+        guard let target = clearTarget else { return false }
+        let moved = hypot(v.location.x - v.startLocation.x, v.location.y - v.startLocation.y)
+        if RatingClear.arms(moved: moved, heldFor: 0) { target.arm() }
+        let onBar = v.location.x >= 0 && v.location.x <= size.width && v.location.y >= 0 && v.location.y <= size.height
+        let point = RatingClear.global(v.location, localSize: size, barFrame: target.barFrame)
+        let now = target.armed && RatingClear.hit(button: target.buttonFrame, point: point, onBar: onBar)
+        if now != target.over {
+            target.over = now
+            if haptics {
+                if now { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
+                else { UISelectionFeedbackGenerator().selectionChanged() }
+            }
+        }
+        return now
     }
 }
 
@@ -3565,6 +3751,8 @@ struct RatingHeartLift: View {
     var heart: CGFloat
     /// The heart's surface colour (liked: tertiary), kept inside its glass.
     var heartTint: Color
+    /// The column's clear button: while it is armed the heart has withdrawn into it, so its glass goes too.
+    var clear: RatingClearTarget? = nil
 
     /// Wider than the gap, so the two glasses merge while lifted.
     static let spacing: CGFloat = 24
@@ -3578,7 +3766,7 @@ struct RatingHeartLift: View {
             // Shadows under the glass: blurred shapes straight down.
             VStack(spacing: gap) {
                 Capsule().frame(width: bar.width, height: bar.height).scaleEffect(s)
-                Circle().frame(width: heart, height: heart).scaleEffect(s)
+                Circle().frame(width: heart, height: heart).scaleEffect(s).opacity((clear?.armed ?? false) ? 0 : 1)
             }
             .foregroundStyle(.black.opacity(st.shadowOpacity))
             .blur(radius: st.shadowRadius / 2)
@@ -3599,7 +3787,7 @@ struct RatingHeartLift: View {
                     .frame(width: bar.width, height: bar.height)
                     .scaleEffect(s)
                     ZStack {
-                        if lifted {
+                        if lifted && !(clear?.armed ?? false) {
                             Circle().fill(.clear)
                                 .yGlassEffect(.regular.tint(heartTint.opacity(0.8)).interactive(), solid: heartTint, in: .circle)
                                 .glassEffectTransition(.materialize)
@@ -4039,7 +4227,8 @@ extension NowPlayingView {
                             .npFade(open, contentFade)
                     }
                     Spacer().frame(height: pose.titleToTransport)
-                    transport(p, atEase: atEase)
+                    // Two columns: the time labels on the wave's two sides, at every width.
+                    transport(p, atEase: atEase, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: true))
                         .frame(width: pose.slot)
                         // At ease, the first tap on the hidden buttons only
                         // brings them back (Android lyricToolsInPlaceWakeGuard).
@@ -4059,7 +4248,7 @@ extension NowPlayingView {
                 // RIGHT — the expanded page (its tabs are in the bar): the pager, the tools.
                 VStack(alignment: .leading, spacing: 0) {
                     detailPager { pg in
-                        expandedPage(p, page: pg, height: pagerH)
+                        expandedPage(p, page: pg, height: pagerH, wideType: budget.lyric)
                             // A reading measure: long lines on a 13" screen were hard to follow.
                             .frame(maxWidth: F.lyricMeasure, alignment: .leading)
                             .padding(.horizontal, Self.widePageInset)
@@ -4092,11 +4281,16 @@ extension NowPlayingView {
                     // Focus holds the Lyrics page (its tabs have stepped away).
                     .gesture(pagerPan(enabled: !inFocus && !lyricsSelecting && !composing && !asking))
                     Spacer().frame(height: Self.wideInnerGap)
-                    accessorySlot(page: page, expanded: true)
+                    accessorySlot(page: page, expanded: true, rowWidth: pose.rightColumn - Self.widePageInset * 2)
                         .offset(x: -(pagerPosition - CGFloat(shownTab)) * pagerStride)
                         .padding(.horizontal, Self.widePageInset)
                         .frame(height: accessory, alignment: .bottomLeading)
-                        .modifier(FocusRetreat(away: inFocus, lift: !reduceMotion))
+                        // A fade, not the dots: the slot is all Liquid Glass (lyric keys, Ask Gemini, the write bar),
+                        // which a shader can't draw. Under DotDissolve's `colorEffect` (there even at rest) the glass
+                        // was drawn outside the effect's layer, so the opacity and transitions inside it never reached
+                        // it: idle keys stayed over the last lyric line, and switching to About left them beside Ask
+                        // Gemini.
+                        .modifier(FocusRetreat(away: inFocus, lift: !reduceMotion, dots: false))
                         .overlay(alignment: .bottom) {
                             // Faded tools: the first tap where they stood only brings them back.
                             if LyricToolsIdleRules.wakeGuardUp(hidden: lyricToolsHidden) && !inFocus {
@@ -4129,17 +4323,9 @@ extension NowPlayingView {
                                 titleLine: Tokens.type.headlineMedium.lineHeight.cg, navBottom: bottomInset)
         // The page sits between the system insets; Android's content height
         // runs from under the status bar to the window's foot.
-        let budget = F.resolve(rowWidth: size.width - F.framePadding * 2,
-                               contentHeight: size.height + bottomInset, metrics: metrics)
-        guard budget.rest.slot < F.labelsInlineMinWidth else { return budget }
-        // A narrow block drops the time labels under the wave: measured again with them.
-        let narrow = F.metrics(controlSize: Tokens.np.CONTROL_SIZE.cg, rowGap: Tokens.np.CONTROL_ROW_GAP.cg,
-                               labelLine: Tokens.type.labelLarge.lineHeight.cg,
-                               artistLine: Tokens.type.titleMedium.lineHeight.cg,
-                               titleLine: Tokens.type.headlineMedium.lineHeight.cg, navBottom: bottomInset,
-                               slot: budget.rest.slot)
-        return F.resolve(rowWidth: size.width - F.framePadding * 2, contentHeight: size.height + bottomInset,
-                         metrics: narrow)
+        // Two columns keep the time labels beside the wave at every width (no narrow re-measure).
+        return F.resolve(rowWidth: size.width - F.framePadding * 2,
+                         contentHeight: size.height + bottomInset, metrics: metrics)
     }
 
     /// The right column's x and width in the page (rest or focus pose).

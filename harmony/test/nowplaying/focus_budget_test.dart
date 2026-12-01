@@ -5,7 +5,9 @@ import 'package:yoin/nowplaying/stage_budget.dart';
 import 'package:yoin/theme/tokens.dart';
 
 void main() {
-  StageColumnBudget phone({double width = 412, double height = 828}) =>
+  // A 412 × 892 phone's column less its bars is 828; with the time labels' row under the wave (owner
+  // 2026-11-27) that column's cover can't grow by max(40, 12 %) — a 412 × 924 one (860) can.
+  StageColumnBudget phone({double width = 412, double height = 860}) =>
       resolveStageColumnBudget(width: width, height: height);
 
   test('should_growCoverWithEqualMargins_when_phoneFocuses', () {
@@ -51,33 +53,42 @@ void main() {
     expect(focus.total, closeTo(rest.height, 1));
   });
 
-  test('should_growEnlargedCover_when_mediumFocuses', () {
+  test('should_offerNoFocus_when_tabletEnlargedCoverCannotGrow', () {
+    // 800 wide: the 56 rating column (owner 2026-11-27) gives the cover 572 of the 640 column, so focus
+    // could add only 68 < 12 %: the cover is a plain image there.
     final spec = nowPlayingEnlargedSpec(800);
     final rest = resolveStageColumnBudget(width: 800, height: 1180, enlarged: spec);
+    expect(rest.cover, 572);
+    expect(resolveStageFocus(rest: rest, enlarged: spec), isNull);
+  });
+
+  test('should_growEnlargedCover_when_mediumFocuses', () {
+    final spec = nowPlayingEnlargedSpec(690);
+    final rest = resolveStageColumnBudget(width: 690, height: 1150, enlarged: spec);
     final focus = resolveStageFocus(rest: rest, enlarged: spec);
     expect(focus, isNotNull);
     expect(focus!.cover, greaterThan(rest.cover));
-    expect(focus.stageWidth, lessThanOrEqualTo(800));
+    expect(focus.stageWidth, lessThanOrEqualTo(690));
   });
 
   test('should_evenTheGapsOverTheCoverAndUnderTheTitle_when_focusOnTheEnlargedColumn', () {
     // Android 11-14 (cabd5e434): on a 3:2 tablet the equal side/top margin hung the
     // focus stage low. The gaps over the cover and under the title match now.
-    final spec = nowPlayingEnlargedSpec(800);
-    final rest = resolveStageColumnBudget(width: 800, height: 1180, enlarged: spec);
+    final spec = nowPlayingEnlargedSpec(690);
+    final rest = resolveStageColumnBudget(width: 690, height: 1150, enlarged: spec);
     final focus = resolveStageFocus(rest: rest, enlarged: spec)!;
     expect(focus.top, closeTo(focus.bottom, 1));
-    expect(focus.total, closeTo(1180, 1));
+    expect(focus.total, closeTo(1150, 1));
   });
 
   test('should_keepTheCoverAndLiftTheStage_when_enlargedFocusGapsAreEvened', () {
-    final spec = nowPlayingEnlargedSpec(800);
-    final rest = resolveStageColumnBudget(width: 800, height: 1180, enlarged: spec);
+    final spec = nowPlayingEnlargedSpec(690);
+    final rest = resolveStageColumnBudget(width: 690, height: 1150, enlarged: spec);
     final focus = resolveStageFocus(rest: rest, enlarged: spec)!;
     // The equal side margin still picks the cover; only the vertical gaps move.
     expect(focus.cover, greaterThan(rest.cover));
     expect(focus.lyrics, greaterThanOrEqualTo(0));
-    expect(focus.top, lessThan((800 - focus.cover) / 2));
+    expect(focus.top, lessThan((690 - focus.cover) / 2));
   });
 
   test('should_keepEqualMargins_when_phoneFocuses', () {
@@ -119,11 +130,5 @@ void main() {
     expect(budget.focusCover, isNotNull);
     expect(budget.focusCover!, greaterThan(budget.cover));
     expect(budget.focusCover!, lessThanOrEqualTo(budget.cover * NowPlayingTokens.coverFocusMaxScale));
-  });
-
-  test('should_offerLandscapeFocus_when_wideHandset', () {
-    final l = resolveLandscapeLayout(width: 860, height: 340);
-    expect(l.stacked, isFalse);
-    expect(l.focusColumnX, lessThan(l.columnX + 1), reason: 'the rating column steps away');
   });
 }

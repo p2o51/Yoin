@@ -52,7 +52,14 @@ struct AlbumDetailView: View {
         let initialP: CGFloat = demo != nil ? 1
             : (["album-list", "playlist-list"].contains(LaunchConfig.screen) ? 1
             : LaunchConfig.screen == "album-mid" ? 0.42 : 0)
-        let initialPage: CGFloat = LaunchConfig.screen.hasPrefix("album-scrapbook") ? 1 : 0
+        // Opened to show a memory (a note's mention, Library search, View in Scrapbook, Now Playing's Manage): a
+        // scrapbook request waits for this album, so the page opens on the scrapbook itself. Sliding there from
+        // page 1 as the page arrived carried the hero, its blocks and the cover across the screen (Android
+        // ScrapbookFocusRequest.waitsFor, owner 2026-11-30: 「能不能直接到目的地」). A page already open still slides
+        // (`followScrapFocus`).
+        let opensOnScrapbook = demo == nil && playlist == nil
+            && ScrapbookFocusRequest.shared.waits(for: album.id, songIds: album.tracks.map(\.id))
+        let initialPage: CGFloat = LaunchConfig.screen.hasPrefix("album-scrapbook") || opensOnScrapbook ? 1 : 0
         _motion = State(initialValue: AlbumDetailMotionState(p: initialP, page: initialPage, forcedPageFrac: Self.forcedPageFrac))
         let ready = demo != nil || initialP > 0 || initialPage > 0
             || LaunchConfig.screen != "home" || ScrapbookFocusRequest.shared.pending != nil
@@ -102,6 +109,11 @@ struct AlbumDetailView: View {
     /// The album's rate + review sheet (Android AlbumRateSheet): the pen, the
     /// comment, the emblem and the scrapbook's review all open it.
     @State private var rating = LaunchConfig.screen == "album-rate"
+    /// Album links (Android PR #389): the copies linked to this album, whose records the page also shows (their
+    /// tracks read once per link change, never per frame), and the albums with records the scrapbook's hint picks
+    /// from (read once this album turns out to hold nothing of the listener's).
+    @State private var linkedCopies: [AlbumLinkedCopy] = []
+    @State private var linkOptions: [AlbumLinkOption]?
     /// The rows (by index) whose "Apple Music doesn't stream this song" line is open.
     @State private var notStreamedReasons: Set<Int> = Self.demoNotStreamedReasons
 
@@ -222,6 +234,8 @@ struct AlbumDetailView: View {
         let currentPlays = plays
         let currentBun = bun
         let currentReview = review
+        let currentLinked = linkedCopies
+        let currentHint = linkHint
         let currentTopBar = topBar
         let currentBandFade = bandFade
         let currentStripBar = stripBar
@@ -300,7 +314,8 @@ struct AlbumDetailView: View {
                 }
                 .modifier(AlbumPage0OffsetModifier(motion: motion, width: w))
                 // Android z-order: the flying cover under the scrapbook page (its
-                // emblem and dots on top), the stamp over it; the header on top.
+                // emblem on top; the paper leaves the cover bare while it flies, DotPaper's
+                // hole), the stamp over it; the header on top.
                 AlbumFlyingCover(motion: motion,
                                  album: currentAlbum,
                                  w: w,
@@ -324,11 +339,20 @@ struct AlbumDetailView: View {
                     || ScrapbookFocusRequest.shared.wantsAlbum(routeAlbum.id) {
                     Group {
                         AlbumScrapbookView(album: currentAlbum, plays: currentPlays,
+                                           linked: currentLinked, linkHint: currentHint,
                                            settled: motion.isScrapbookSettled,
                                            topInset: headerContent, pageOffset: 0, pageWidth: w,
                                            coverInFlight: false,
                                            coverFlies: canFlyCover,
                                            motion: motion,
+                                           coverHole: canFlyCover ? { [motion = motion, cover = scrapCover,
+                                                                        tilt = scrapCoverTilt,
+                                                                        header = headerContent] in
+                                               AlbumFlyingCover.inFlight(
+                                                   motion: motion, w: w, side: side, headerContent: header,
+                                                   isPlaylist: false, reduceMotion: false,
+                                                   scrapCover: cover, scrapCoverTilt: tilt)
+                                           } : nil,
                                            onEditReview: { rating = true }) { rect, tilt in
                             scrapCover = rect
                             scrapCoverTilt = tilt
@@ -441,6 +465,30 @@ struct AlbumDetailView: View {
         .onChange(of: ScrapbookFocusRequest.shared.pending, initial: true) { _, _ in followScrapFocus() }
         .onChange(of: ScrapbookFocusRequest.shared.pendingAlbum, initial: true) { _, _ in followScrapFocus() }
         .onChange(of: album.tracks.map(\.id)) { _, _ in followScrapFocus() }
+        // Album links: the linked copies' tracks (and their map onto this album's), again whenever a link or this
+        // album's track list changes; the hint's candidates once this album holds nothing of the listener's.
+        .task(id: linkTaskKey) {
+            guard !isMock, playlist == nil else { return }
+            linkedCopies = await AlbumLinkCenter.shared.linkedCopies(of: album, model: model)
+        }
+        .task(id: "\(routeAlbum.id.rawId)|\(ownLinkEmpty)|\(model.store.generation)") {
+            guard ownLinkEmpty, linkOptions == nil else { return }
+            linkOptions = await AlbumLinkCenter.shared.options(provider: routeAlbum.id.provider, model: model)
+        }
+        #if DEBUG
+        // `-albumLinkPicker YES`: ▾ 链接到…'s picker over this page once its tracks are in; `-albumLinkWith <id>`:
+        // this album linked to that one first (screenshots of a linked page).
+        .task(id: "\(routeAlbum.id.rawId)|\(album.tracks.isEmpty)") {
+            guard !isMock, playlist == nil, !album.tracks.isEmpty else { return }
+            if let other = AlbumLinkDemo.linkWith, other != routeAlbum.id.rawId,
+               !AlbumLinkStore.shared.linkedTo(provider: routeAlbum.id.provider, albumId: routeAlbum.id.rawId).contains(other) {
+                AlbumLinkStore.shared.link(provider: routeAlbum.id.provider, albumId: routeAlbum.id.rawId, other: other)
+            }
+            guard AlbumLinkDemo.opensPicker, AlbumLinkCenter.shared.picker == nil else { return }
+            try? await Task.sleep(for: .milliseconds(1200))
+            AlbumLinkCenter.shared.openPicker(album)
+        }
+        #endif
         .task(id: "\(model.store.generation)|\(routeAlbum.id.rawId)|\(playlist?.title ?? "")") {
             guard !isMock else { return }
             if let playlist {
@@ -480,9 +528,41 @@ struct AlbumDetailView: View {
         settlePage(to: 1, velocity: 0)
     }
 
-    /// The album's plays in Yoin (Data/History); nil for the mock and playlists.
-    private var plays: LibraryStore.AlbumHistory? {
+    /// The album's own plays in Yoin (Data/History); nil for the mock and playlists.
+    private var ownPlays: LibraryStore.AlbumHistory? {
         isMock || playlist != nil ? nil : model.store.albumHistory(routeAlbum)
+    }
+
+    /// The album's plays with the linked copies' added (album links: the receipt and Last Play count them all).
+    private var plays: LibraryStore.AlbumHistory? {
+        let own = ownPlays
+        guard !linkedCopies.isEmpty else { return own }
+        return AlbumLinkMerge.plays(own, linked: linkedCopies.map {
+            (model.store.albumHistory(provider: $0.provider, albumId: $0.albumId), $0)
+        })
+    }
+
+    /// The albums this one is linked to (raw ids), as the store has them now: the linked copies' read follows it.
+    private var linkTaskKey: String {
+        let ids = isMock || playlist != nil ? []
+            : AlbumLinkStore.shared.linkedTo(provider: routeAlbum.id.provider, albumId: routeAlbum.id.rawId)
+        return "\(routeAlbum.id.rawId)|\(album.tracks.count)|\(ids.joined(separator: ","))|\(model.store.generation)"
+    }
+
+    /// This album holds nothing of the listener's and is linked to nothing: the hint may ask (Android linkHint).
+    private var ownLinkEmpty: Bool {
+        guard !isMock, playlist == nil, model.store.isReal, routeAlbum.id.provider == model.store.provider,
+              linkedCopies.isEmpty,
+              !AlbumLinkStore.shared.isLinked(provider: routeAlbum.id.provider, albumId: routeAlbum.id.rawId)
+        else { return false }
+        return !AlbumLinkRules.ownHasRecords(album, plays: ownPlays)
+    }
+
+    /// The scrapbook's dashed hint: another album with records that looks like the same release (`suggest`).
+    private var linkHint: AlbumLinkHint? {
+        guard let linkOptions, ownLinkEmpty else { return nil }
+        return AlbumLinkRules.hint(for: album, ownEmpty: true, options: linkOptions,
+                                   edges: AlbumLinkStore.shared.edges(provider: routeAlbum.id.provider))
     }
 
     /// Last Play's day and time: the mock's hand-set one, else the newest play here.
@@ -785,7 +865,7 @@ struct AlbumDetailView: View {
     }
 
     /// The Bun from the local stores (album rating > local track average > N/A), as page 2 reads it.
-    private var bun: AlbumBun { AlbumBun.of(album) }
+    private var bun: AlbumBun { AlbumBun.of(album, linked: linkedCopies) }
 
     /// AlbumRatedCoverage: "2/4 rated" in labelSmall tabular, onSurfaceVariant.
     private func ratedCoverage(bun: AlbumBun, trackCount: Int) -> some View {
@@ -883,13 +963,12 @@ struct AlbumDetailView: View {
         if isMock {
             return album.rating != nil ? ("A record for the walk home, warm even on the cold tracks", "Yesterday") : nil
         }
-        guard playlist == nil,
-              let record = AlbumMemoryStore.shared.album(provider: album.id.provider, albumId: album.id.rawId),
-              let text = record.review?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
-        let at = record.reviewUpdatedAt.map {
+        // Album links: a linked copy's review shows where this album has none (new writes stay on this one).
+        guard playlist == nil, let shown = AlbumLinkMerge.review(album, linked: linkedCopies) else { return nil }
+        let at = shown.at.map {
             HomeHistory.relativeDay($0, now: Int64(Date().timeIntervalSince1970 * 1000))
         }
-        return (text, at)
+        return (shown.text, at)
     }
 
     private var retryButton: some View {
@@ -1818,7 +1897,12 @@ private struct AlbumFlyingCover: View {
     var scrapCoverTilt: Double
     var onTapStamp: () -> Void
 
-    var body: some View {
+    /// Where the cover is drawn now, in the page's space (`AlbumDetailView.pageSpace`): its frame, its tilt about
+    /// its centre (degrees) and its corner. The hero's middle or the pulled-up stamp, flown on toward the
+    /// scrapbook's cover as the pager turns (or slid off with page 1 when there is no target).
+    static func pose(motion: AlbumDetailMotionState, w: CGFloat, side: CGFloat, headerContent: CGFloat,
+                     isPlaylist: Bool, reduceMotion: Bool, scrapCover: CGRect?,
+                     scrapCoverTilt: Double) -> AlbumCoverHole {
         let e = AlbumDetailView.smooth(motion.p)
         let f = motion.pageFrac
         let heroRect = CGRect(x: (w - side) / 2, y: headerContent + AlbumDetailView.coverTopGap(isPlaylist: isPlaylist),
@@ -1837,20 +1921,43 @@ private struct AlbumFlyingCover: View {
         } else {
             r.offsetBy(dx: -f * w, dy: 0)
         }
+        return AlbumCoverHole(rect: flown, tilt: scrapCoverTilt * Double(toPage),
+                              corner: AlbumDetailView.lerp(Tokens.shape.HERO.cg, Tokens.shape.COVER.cg, e))
+    }
+
+    /// The cover while it flies between the pages (strictly between them, toward a scrapbook cover), else nil:
+    /// the scrapbook's paper keeps its dots off it (Android AlbumPageFlight.coverInFlight, owner 2026-11-30:
+    /// 「album第一页切换到第二页的时候刚开始点状纹理在album art的上方」). Reads only the pager's position until it
+    /// is in the air, so a pull-up never re-renders the paper.
+    static func inFlight(motion: AlbumDetailMotionState, w: CGFloat, side: CGFloat, headerContent: CGFloat,
+                         isPlaylist: Bool, reduceMotion: Bool, scrapCover: CGRect?,
+                         scrapCoverTilt: Double) -> AlbumCoverHole? {
+        guard !isPlaylist, !reduceMotion, scrapCover != nil else { return nil }
+        let f = motion.pageFrac
+        guard f > 0, f < 0.999 else { return nil }
+        return pose(motion: motion, w: w, side: side, headerContent: headerContent, isPlaylist: isPlaylist,
+                    reduceMotion: reduceMotion, scrapCover: scrapCover, scrapCoverTilt: scrapCoverTilt)
+    }
+
+    var body: some View {
+        let e = AlbumDetailView.smooth(motion.p)
+        let f = motion.pageFrac
+        let now = Self.pose(motion: motion, w: w, side: side, headerContent: headerContent, isPlaylist: isPlaylist,
+                            reduceMotion: reduceMotion, scrapCover: scrapCover, scrapCoverTilt: scrapCoverTilt)
+        let flown = now.rect
         let coverFlies = !isPlaylist && !reduceMotion && scrapCover != nil
         Button {
             if e > 0.5 { onTapStamp() }
         } label: {
             CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
                 .frame(width: flown.width, height: flown.height)
-                .clipShape(.rect(cornerRadius: AlbumDetailView.lerp(Tokens.shape.HERO.cg, Tokens.shape.COVER.cg, e),
-                                 style: .continuous))
+                .clipShape(.rect(cornerRadius: now.corner, style: .continuous))
                 .labCoverShadow()
         }
         .buttonStyle(.plain).pointerHighlight()
         .allowsHitTesting(e > 0.5 && f < 0.5)
         .accessibilityLabel("Show cover")
-        .rotationEffect(.degrees(scrapCoverTilt * Double(toPage)))
+        .rotationEffect(.degrees(now.tilt))
         .opacity(coverFlies && f >= 0.999 ? 0 : 1)
         .opacity(isOverview && f < 0.001 ? Double(AlbumDetailView.smooth(motion.listScroll / overviewSide, 0.4, 0.95)) : 1)
         .offset(x: flown.minX, y: flown.minY)

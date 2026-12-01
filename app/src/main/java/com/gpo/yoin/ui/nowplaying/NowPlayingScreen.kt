@@ -1,7 +1,7 @@
 package com.gpo.yoin.ui.nowplaying
+import com.gpo.yoin.ui.component.shownAlbumName
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
-import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.handPointer
 import android.os.SystemClock
@@ -188,6 +188,7 @@ import com.gpo.yoin.ui.component.CastButton
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FavoriteGlyphIcon
+import com.gpo.yoin.ui.component.RatingClearTarget
 import com.gpo.yoin.ui.component.LyricsDisplay
 import com.gpo.yoin.ui.component.NoteDraftState
 import com.gpo.yoin.ui.component.NoteSaveRequest
@@ -281,6 +282,9 @@ fun NowPlayingScreen(
     onLyricsMessage: (String) -> Unit = {},
     // Once per press on the rating bar, with the value it lifts at (NowPlayingRatingBar).
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -635,6 +639,7 @@ fun NowPlayingScreen(
                     onApplyLyrics = glowApplyLyrics,
                     onLyricsMessage = onLyricsMessage,
                     onRatingChange = onRatingChange,
+                    onRatingClear = onRatingClear,
                     onToggleFavorite = onToggleFavorite,
                     onAddCurrentToLibrary = onAddCurrentToLibrary,
                     onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -996,6 +1001,9 @@ private fun PlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -1125,6 +1133,7 @@ private fun PlayingContent(
             onApplyLyrics = onApplyLyrics,
             onLyricsMessage = onLyricsMessage,
             onRatingChange = onRatingChange,
+            onRatingClear = onRatingClear,
             onToggleFavorite = onToggleFavorite,
             onAddCurrentToLibrary = onAddCurrentToLibrary,
             onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -1190,6 +1199,7 @@ private fun PlayingContent(
             onApplyLyrics = onApplyLyrics,
             onLyricsMessage = onLyricsMessage,
             onRatingChange = onRatingChange,
+            onRatingClear = onRatingClear,
             onToggleFavorite = onToggleFavorite,
             onAddCurrentToLibrary = onAddCurrentToLibrary,
             onAddCurrentToPlaylist = onAddCurrentToPlaylist,
@@ -1286,6 +1296,9 @@ private fun CompactPlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -1733,8 +1746,9 @@ private fun CompactPlayingContent(
         val onSelectTab: (NowPlayingDetailPage) -> Unit = { page ->
             pagerScope.launch { pagerState.settleToPage(page.ordinal) }
         }
-        // The top bar's tabs (short windows). At rest they open the page they name; the one line under
-        // the cover is the lyrics, so Lyrics reads as the chosen one until the page has expanded.
+        // The top bar's tabs (short windows). They ride in and out with the docked cover; caught mid-collapse
+        // (the stage already at rest) a tap opens the page it names, and the one line under the cover is the
+        // lyrics, so Lyrics reads as the chosen one until the page has expanded.
         val topBarTabsSelected = if (stageMode == NowPlayingStageMode.Expanded || detailProgress > 0.5f) {
             tabsSelected
         } else {
@@ -1748,8 +1762,6 @@ private fun CompactPlayingContent(
                 onStageModeChange(NowPlayingStageMode.Expanded)
             }
         }
-        val aboutBusy = aboutUiState is AboutUiState.Loading &&
-            rememberAboutHasSourceRows(state.lyricCredits, state.spineFacts)
         val pageShare = rememberPageShares(state, aboutUiState, notesState)
 
         Column(
@@ -1792,15 +1804,11 @@ private fun CompactPlayingContent(
                         CompactTextTabs(
                             selected = topBarTabsSelected,
                             onSelect = onSelectTopBarTab,
-                            aboutBusy = aboutBusy,
                         )
                     }
                 } else {
                     null
                 },
-                // The one-line column has no tab row at rest: its tabs stay up here, so About and Note
-                // are one tap away there too (owner 2026-11-27).
-                endTabsAtRest = tabsInTopBar,
                 // Clean focus: the bar steps up and away; its slot keeps only
                 // a little air above the grown cover (owner 2026-11-03). The
                 // row keeps its touch height and the slot clips it.
@@ -1974,6 +1982,8 @@ private fun CompactPlayingContent(
                                         stageMode == NowPlayingStageMode.Expanded
                                     val showPortraitSingInRating = portraitSing?.isActive == true && !portraitLyricsSingVisible
                                     val showPortraitSingInFavorite = portraitSing?.isEnabled == true && !portraitLyricsSingVisible
+                                    // Hold the bar: the heart turns into the clear button (RatingClearSlot).
+                                    val ratingClear = remember(state.songId) { RatingClearTarget() }
                                     SingAwareRatingBarSlot(
                                         showSing = showPortraitSingInRating,
                                         sing = portraitSing,
@@ -1985,12 +1995,15 @@ private fun CompactPlayingContent(
                                             songId = state.songId,
                                             rating = state.rating,
                                             onRatingCommit = onRatingChange,
+                                            clear = ratingClear,
+                                            onRatingClear = onRatingClear,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
 
                                     Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
 
+                                    RatingClearSlot(target = ratingClear, starred = state.isStarred) {
                                     SingAwareFavoriteSlot(
                                         showSing = showPortraitSingInFavorite,
                                         sing = portraitSing,
@@ -2021,6 +2034,7 @@ private fun CompactPlayingContent(
                                             }
                                         }
                                     }
+                                    }
 
                                     // Room for the heart's tap-bounce (scales to
                                     // 1.25×) so its overflow isn't cut by the
@@ -2041,7 +2055,6 @@ private fun CompactPlayingContent(
                         // 16:9: the row folds away at rest; expanded, the tabs ride the top bar.
                         textOnly = lyricOneLine,
                         expandedInTopBar = tabsInTopBar,
-                        aboutBusy = aboutBusy,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding)
                             .dotDissolve { immersiveProgress },
@@ -2234,8 +2247,16 @@ private fun CompactPlayingContent(
                                 // the text needs 32), focus included.
                                 modifier = Modifier
                                     .align(Alignment.CenterStart)
-                                    // Centred in the slot, not in the run-on below it.
-                                    .offset { IntOffset(0, -focusLyricOverflowPx / 2) }
+                                    // Centred in the slot, not in the run-on below it. At rest,
+                                    // centred between the cover's bottom edge and the transport's
+                                    // top (owner 2026-11-30): the slot starts a cover gap below the
+                                    // cover and ends right on the PLAY row, so it rises by half that
+                                    // gap. The gap's own spring carries it into Expanded, and focus
+                                    // keeps its slot centring.
+                                    .offset {
+                                        val rest = coverSpacerHeight.toPx() * (1f - immersiveProgress) / 2f
+                                        IntOffset(0, -focusLyricOverflowPx / 2 - rest.roundToInt())
+                                    }
                                     .fillMaxWidth()
                                     .heightIn(max = OneLineLyricRowHeight)
                                     .padding(horizontal = horizontalPadding)
@@ -2615,6 +2636,9 @@ private fun TwoColumnPlayingContent(
     onApplyLyrics: (String) -> Unit = {},
     onLyricsMessage: (String) -> Unit = {},
     onRatingChange: (Float) -> Unit,
+    // The rating dragged onto the clear button under the bar (back to not rated, RatingClearSlot),
+    // with the stored score it had (null: none stored yet) for the snackbar's Undo.
+    onRatingClear: (was: Float?) -> Unit = {},
     onToggleFavorite: () -> Unit,
     onAddCurrentToLibrary: () -> Unit = {},
     onAddCurrentToPlaylist: () -> Unit,
@@ -2814,6 +2838,8 @@ private fun TwoColumnPlayingContent(
     // The standard rating column: the bar, the heart under it; it retreats in focus.
     val ratingColumn: @Composable (Modifier) -> Unit = { columnModifier ->
         Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = columnModifier) {
+            // Hold the bar: the heart turns into the clear button (RatingClearSlot).
+            val ratingClear = remember(state.songId) { RatingClearTarget() }
             SingAwareRatingBarSlot(
                 showSing = singInRating,
                 sing = sing,
@@ -2825,17 +2851,21 @@ private fun TwoColumnPlayingContent(
                     songId = state.songId,
                     rating = state.rating,
                     onRatingCommit = onRatingChange,
+                    clear = ratingClear,
+                    onRatingClear = onRatingClear,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
-            Spacer(modifier = Modifier.height(8.dp))
-            SingAwareFavoriteSlot(showSing = singInFavorite, sing = sing, isStarred = state.isStarred) {
-                TwoColumnFavoriteButtons(
-                    state = state,
-                    onToggleFavorite = onToggleFavorite,
-                    onAddCurrentToPlaylist = onAddCurrentToPlaylist,
-                    onAddCurrentToLibrary = onAddCurrentToLibrary,
-                )
+            Spacer(modifier = Modifier.height(YoinTokens.NowPlaying.RATING_TO_HEART_GAP.dp))
+            RatingClearSlot(target = ratingClear, starred = state.isStarred) {
+                SingAwareFavoriteSlot(showSing = singInFavorite, sing = sing, isStarred = state.isStarred) {
+                    TwoColumnFavoriteButtons(
+                        state = state,
+                        onToggleFavorite = onToggleFavorite,
+                        onAddCurrentToPlaylist = onAddCurrentToPlaylist,
+                        onAddCurrentToLibrary = onAddCurrentToLibrary,
+                    )
+                }
             }
             // Room for the heart's tap-bounce (scales to 1.25×).
             Spacer(modifier = Modifier.height(6.dp))
@@ -3899,11 +3929,10 @@ internal fun StageTopBar(
     // the "playing from" slot beside the docked cover (0 → 1, read at draw
     // time). Null = never.
     trackTitleFraction: (() -> Float)? = null,
-    // Short windows (option B): the text tabs at the bar's end. Null: the tabs keep their row under the bar.
+    // Short windows (option B): the text tabs at the bar's end, arriving with the docked cover as the page
+    // expands and leaving with it as it collapses (owner 2026-11-30: at rest they read odd up there, so the
+    // 2026-11-27 rest-state tabs are gone). Null: the tabs keep their row under the bar.
     endTabs: (@Composable () -> Unit)? = null,
-    // The tabs stay in the bar at rest too (the one-line column's way to About and Note, owner 2026-11-27);
-    // false: they arrive with the docked cover as the page expands.
-    endTabsAtRest: Boolean = false,
 ) {
     val dockProgress = detailProgress
     val dockCoverAlpha = if (dockProgress >= 1f - HiddenLayerVisibilityThreshold) 1f else 0f
@@ -3970,9 +3999,6 @@ internal fun StageTopBar(
                 onAlbumClick = onAlbumClick,
                 onArtistClick = onArtistClick,
                 onPlaylistClick = onPlaylistClick,
-                // The tabs at rest AND a trailing control (the narrow side panel's toggle) leave the
-                // label a sliver: only the one centred name line stays (owner review of PR 2).
-                nameOnly = endTabs != null && endTabsAtRest && trailingAction != null,
                 modifier = Modifier
                     .fillMaxWidth()
                     .graphicsLayer { alpha = 1f - (trackTitleFraction?.invoke() ?: 0f) },
@@ -4012,16 +4038,12 @@ internal fun StageTopBar(
             }
         }
         // Composed only while shown: invisible tabs must not take taps.
-        if (endTabs != null && (endTabsAtRest || dockProgress > HiddenLayerVisibilityThreshold)) {
+        if (endTabs != null && dockProgress > HiddenLayerVisibilityThreshold) {
             Spacer(modifier = Modifier.width(12.dp))
             Box(
-                modifier = if (endTabsAtRest) {
-                    Modifier
-                } else {
-                    Modifier.graphicsLayer {
-                        alpha = dockProgress
-                        translationY = 8.dp.toPx() * (1f - dockProgress)
-                    }
+                modifier = Modifier.graphicsLayer {
+                    alpha = dockProgress
+                    translationY = 8.dp.toPx() * (1f - dockProgress)
                 },
             ) {
                 endTabs()
@@ -4117,9 +4139,6 @@ internal fun StageTabs(
     // swapping to the big button group. The lyric tools never ride this row:
     // they live at the expanded page's foot on every size (owner 2026-11-27).
     textOnly: Boolean = false,
-    // Gemini is loading About over credits / facts already shown: a small
-    // indicator sits between the About and Note tabs (owner 2026-11-16).
-    aboutBusy: Boolean = false,
     // Option B: the expanded page's tabs ride the top bar's end, so this row only ever holds the resting
     // text tabs (and fades them as the page expands); there is no button group.
     expandedInTopBar: Boolean = false,
@@ -4138,7 +4157,7 @@ internal fun StageTabs(
                 modifier = Modifier.fillMaxSize(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompactTextTabs(selected = selected, onSelect = onSelect, aboutBusy = aboutBusy)
+                CompactTextTabs(selected = selected, onSelect = onSelect)
             }
             return@Box
         }
@@ -4155,14 +4174,13 @@ internal fun StageTabs(
                     },
                 verticalAlignment = Alignment.Top,
             ) {
-                CompactTextTabs(selected = selected, onSelect = onSelect, aboutBusy = aboutBusy)
+                CompactTextTabs(selected = selected, onSelect = onSelect)
             }
         }
         if (detailProgress > 0f && !expandedInTopBar) {
             FullscreenTabGroup(
                 selected = selected,
                 onSelect = onSelect,
-                aboutBusy = aboutBusy,
                 modifier = Modifier.graphicsLayer {
                     alpha = detailProgress
                     translationY = 8.dp.toPx() * (1f - detailProgress)
@@ -4177,41 +4195,16 @@ private fun CompactTextTabs(
     selected: NowPlayingDetailPage,
     onSelect: (NowPlayingDetailPage) -> Unit,
     modifier: Modifier = Modifier,
-    aboutBusy: Boolean = false,
 ) {
-    val busyProgress by animateFloatAsState(
-        targetValue = if (aboutBusy) 1f else 0f,
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-        label = "aboutBusy",
-    )
     val lyricsLabel = stringResource(R.string.np_text_tab_lyrics)
     val aboutLabel = stringResource(R.string.np_text_tab_about)
     val noteLabel = stringResource(R.string.np_text_tab_note)
     Row(
         modifier = modifier,
-        // Gaps are each tab's own start padding, so the About indicator can
-        // open from nothing without a spacer's gap popping in.
+        // Gaps are each tab's own start padding.
         verticalAlignment = Alignment.CenterVertically,
     ) {
         NowPlayingDetailPage.entries.forEach { page ->
-            if (page == NowPlayingDetailPage.Note && busyProgress > 0f) {
-                Box(
-                    modifier = Modifier.width(CompactTabBusySlot * busyProgress.coerceAtLeast(0f)),
-                    contentAlignment = Alignment.CenterEnd,
-                ) {
-                    YoinLoadingIndicator(
-                        size = CompactTabBusySize,
-                        modifier = Modifier
-                            .wrapContentSize(unbounded = true)
-                            .graphicsLayer {
-                                val p = busyProgress.coerceIn(0f, 1f)
-                                alpha = p
-                                scaleX = p
-                                scaleY = p
-                            },
-                    )
-                }
-            }
             val isSelected = page == selected
             // Same language as the title/artist rows: a left-anchored
             // text-width stretch (press dips, selection widens) instead of a
@@ -4259,6 +4252,9 @@ private fun CompactTextTabs(
 
 /** Test tag of each Lyrics / About / Note text tab. */
 internal const val TextTabTag = "np_text_tab"
+
+/** The resting one-line lyric row (its text is centred in it). */
+internal const val OneLineLyricTag = "np_one_line_lyric"
 
 @Composable
 private fun CompactDetailPage(
@@ -4499,6 +4495,7 @@ internal fun OneLineLyricRow(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier = modifier
+            .testTag(OneLineLyricTag)
             .semantics(mergeDescendants = true) { role = Role.Button }
             .pointerPressPreview(interaction)
             .noRippleClickable(interactionSource = interaction) {
@@ -5368,7 +5365,7 @@ private fun PlayingFromLabel(
     when (activityContext) {
         is ActivityContext.Album -> {
             kindLabel = stringResource(R.string.np_from_album)
-            nameLabel = activityContext.albumName
+            nameLabel = activityContext.shownAlbumName
             clickAction = { onAlbumClick(activityContext.albumId) }
         }
         is ActivityContext.Playlist -> {
@@ -6092,5 +6089,3 @@ private val RunOnFadeStops = listOf(1f, 0.896f, 0.648f, 0.352f, 0.104f, 0f).map 
 private const val LyricsRevealWaitMs = 15_000L
 
 /** The compact text tabs' About-loading slot (indicator + its gap) and indicator size. */
-private val CompactTabBusySlot = 32.dp
-private val CompactTabBusySize = 20.dp

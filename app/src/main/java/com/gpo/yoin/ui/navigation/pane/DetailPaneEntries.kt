@@ -46,6 +46,7 @@ import com.gpo.yoin.ui.detail.detailShareText
 import com.gpo.yoin.ui.detail.rememberDetailShare
 import com.gpo.yoin.ui.detail.hasQueueableSongs
 import com.gpo.yoin.ui.detail.playArtist
+import com.gpo.yoin.ui.detail.rememberAlbumLinkHost
 import com.gpo.yoin.ui.detail.rememberDetailMenu
 import com.gpo.yoin.ui.detail.rememberDetailWebLink
 import com.gpo.yoin.ui.navigation.trackCoverArtId
@@ -150,6 +151,8 @@ internal fun AlbumPaneEntry(
         playFrom(startIndex = index, shuffle = false)
     }
     val webLink = rememberDetailWebLink(app.container, WebLinkKind.Album, route.albumId)
+    // ▾ 链接到… / 取消链接, and the picker while it is open (album links).
+    val albumLink = rememberAlbumLinkHost(viewModel)
     val menu = rememberDetailMenu(
         container = app.container,
         link = webLink,
@@ -166,6 +169,7 @@ internal fun AlbumPaneEntry(
             tracks = { viewModel.getAlbumSongs() },
             onMessage = onMessage,
         ),
+        albumLink = albumLink,
     )
     val currentOnOpenArtist by rememberUpdatedState(onOpenArtist)
     val currentOnAddToPlaylist by rememberUpdatedState(onAddToPlaylist)

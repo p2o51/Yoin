@@ -83,6 +83,11 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.Outline
@@ -451,6 +456,10 @@ private fun ScrapbookPaper(
     // Once the pager rests here, the album's About is written if it never was (cached after that).
     val latestEnsure by rememberUpdatedState(onEdit)
     LaunchedEffect(settled) { if (settled) latestEnsure(ScrapEdit.EnsureAlbumAbout) }
+    // The About card stays on the paper while it folds away after a failed first try (ScrapAboutExit).
+    val aboutExit = remember { ScrapAboutExit() }
+    var aboutExitTick by remember { mutableIntStateOf(0) }
+    val pieces = remember(book.pieces, aboutExitTick) { aboutExit.step(book.pieces) }
     // Where each piece sits in the scrolling column, for "View in Scrapbook".
     val pieceTops = remember { mutableStateMapOf<String, Int>() }
     var masonryTop by remember { mutableIntStateOf(0) }
@@ -514,6 +523,19 @@ private fun ScrapbookPaper(
         }
     }
 
+    // The hero's cover in flight over this page (AlbumPageFlight.coverInFlight), in the paper's own space.
+    val flight = LocalAlbumPageFlight.current
+    val paperCoordinates = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val coverHole: (() -> Pair<Rect, Float>?)? = remember(flight) {
+        flight?.let { f ->
+            hole@{
+                val (rect, tilt) = f.coverInFlight() ?: return@hole null
+                val paper = paperCoordinates[0]?.takeIf { it.isAttached } ?: return@hole null
+                val at = paper.positionInRoot() - f.origin
+                rect.translate(-at.x, -at.y) to tilt
+            }
+        }
+    }
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val gutter = if (maxWidth >= ScrapbookLayout.WideFrom) ScrapbookLayout.GutterWide else ScrapbookLayout.Gutter
         val contentWidth = minOf(maxWidth - gutter * 2, ScrapbookLayout.MaxWidth)
@@ -549,8 +571,9 @@ private fun ScrapbookPaper(
                             }
                         }
                     }
-                    // The paper scrolls with the pieces.
-                    .dottedPaper(colors.dots)
+                    // The paper scrolls with the pieces; none of its dots on the hero's cover flying in.
+                    .onPlaced { paperCoordinates[0] = it }
+                    .dottedPaper(colors.dots, hole = coverHole)
                     // 4 + the dots' own cell inset ≈ the 16dp above the dots.
                     .padding(top = 4.dp, bottom = 112.dp + navBottom),
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -562,7 +585,7 @@ private fun ScrapbookPaper(
                         .width(contentWidth)
                         .onPlaced { masonryTop = it.positionInParent().y.roundToInt() },
                 ) {
-                    book.pieces.forEach { piece ->
+                    pieces.forEach { piece ->
                         val slot = Modifier
                             .scrapSpan(piece.fullLine)
                             .onPlaced { pieceTops[piece.key] = it.positionInParent().y.roundToInt() }
@@ -638,10 +661,23 @@ private fun ScrapbookPaper(
                                 albumName = content.albumName,
                                 colors = colors,
                                 onClick = { aboutSheetOpen = true },
+                                leaving = piece === aboutExit.leaving,
+                                onLeft = {
+                                    aboutExit.finish()
+                                    aboutExitTick++
+                                },
                                 modifier = slot,
                             )
                             is ScrapPiece.NotYet -> NotYet(piece, colors, onSongClick, slot)
                             is ScrapPiece.Receipt -> Receipt(piece, colors, slot)
+                            is ScrapPiece.LinkHint -> ScrapLinkHint(
+                                piece = piece,
+                                colors = colors,
+                                onLink = { id -> onEdit(ScrapEdit.LinkAlbum(id)) },
+                                onDismiss = { id -> onEdit(ScrapEdit.DismissLinkHint(id)) },
+                                modifier = slot,
+                            )
+                            is ScrapPiece.Linked -> ScrapLinkedLine(piece, colors, slot)
                         }
                     }
                 }
@@ -2158,8 +2194,11 @@ internal fun ScrapSheet(
 // Paper, rail, shapes.
 // ---------------------------------------------------------------------------
 
-/** The dot grid (16dp pitch) as one repeated tile: a single draw call however long the page. */
-private fun Modifier.dottedPaper(color: Color): Modifier = drawWithCache {
+/**
+ * The dot grid (16dp pitch) as one repeated tile: a single draw call however long the page. [hole]: a rect (and
+ * its tilt about its centre, degrees) in this node's space to leave bare — read while drawing only.
+ */
+private fun Modifier.dottedPaper(color: Color, hole: (() -> Pair<Rect, Float>?)? = null): Modifier = drawWithCache {
     val pitch = ScrapbookLayout.DotPitch.toPx().roundToInt().coerceAtLeast(2)
     val tile = ImageBitmap(pitch, pitch)
     Canvas(tile).drawCircle(
@@ -2168,7 +2207,18 @@ private fun Modifier.dottedPaper(color: Color): Modifier = drawWithCache {
         paint = Paint().apply { this.color = color },
     )
     val brush = ShaderBrush(ImageShader(tile, TileMode.Repeated, TileMode.Repeated))
-    onDrawBehind { drawRect(brush) }
+    onDrawBehind {
+        val (rect, tilt) = hole?.invoke() ?: run {
+            drawRect(brush)
+            return@onDrawBehind
+        }
+        // Clip in the cover's own tilted frame, then draw the grid back in the page's (the dots stay put).
+        rotate(tilt, pivot = rect.center) {
+            clipRect(rect.left, rect.top, rect.right, rect.bottom, ClipOp.Difference) {
+                rotate(-tilt, pivot = rect.center) { drawRect(brush) }
+            }
+        }
+    }
 }
 
 /** The journal rail down a notes clipping's leading edge (the rail is the track notes' mark alone). */
@@ -2392,3 +2442,38 @@ private fun ScrapPiece.holds(songId: String): Boolean = when (this) {
 private val ScrapbookFocusMargin = 24.dp
 private const val ScrapbookFocusSwell = 0.04f
 
+/**
+ * Keeps the album About card on the paper while it folds away. The piece leaves the book outright when the
+ * AI's first try fails (nothing was stored, so there is no dashed circle to turn into): without this the card
+ * would vanish in one frame and the tracks under it jump up. [step] runs once per new list of pieces and
+ * hands back the list with the leaving card still at its place; [finish] drops it once it has folded.
+ */
+internal class ScrapAboutExit {
+    private var lastPending: IndexedValue<ScrapPiece.AlbumAbout>? = null
+    private var leavingAt = 0
+
+    /** The card folding away, if any (the same instance [step] put back in the list). */
+    var leaving: ScrapPiece.AlbumAbout? = null
+        private set
+
+    fun step(pieces: List<ScrapPiece>): List<ScrapPiece> {
+        val index = pieces.indexOfFirst { it is ScrapPiece.AlbumAbout }
+        if (index >= 0) {
+            val about = pieces[index] as ScrapPiece.AlbumAbout
+            lastPending = if (about.pending) IndexedValue(index, about) else null
+            leaving = null
+            return pieces
+        }
+        lastPending?.let { gone ->
+            leaving = gone.value
+            leavingAt = gone.index
+            lastPending = null
+        }
+        val gone = leaving ?: return pieces
+        return pieces.toMutableList().apply { add(leavingAt.coerceAtMost(size), gone) }
+    }
+
+    fun finish() {
+        leaving = null
+    }
+}

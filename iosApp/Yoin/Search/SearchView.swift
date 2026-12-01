@@ -108,6 +108,15 @@ struct SearchView: View {
     @State private var offsetBox = OffsetBox()
     /// Results have scrolled under the pinned header (scrollLitTrack).
     @State private var scrolledUnder = false
+    /// Active URL -> keyword morph state inside the field when Enter resolves a music link.
+    @State private var activeRewrite: (id: Int, from: String, to: String)?
+    @State private var rewriteProgress: CGFloat = 1
+    @State private var rewriteSerial = 0
+    @State private var linkResolveTask: Task<Bool, Never>?
+    @State private var resolvingQuery: String?
+    @State private var immediateSearchQuery: String?
+    @State private var rewriteAnimTask: Task<Void, Never>?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The open staging: false on the first frame, then true on the effects
     /// spring. The field never waits on it (it is the object that moves); the
     /// surface fades in over the page, the rest a beat behind it, so the
@@ -227,17 +236,40 @@ struct SearchView: View {
         // Source search once typing pauses (300 ms); a scope change asks again. The ledger is local: its hits
         // land first (Android observeSearch), every account's whatever the scope.
         .task(id: "\(model.store.generation)|\(scope)|\(query)") {
-            let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
+            let currentQuery = query
+            let trimmed = currentQuery.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let rq = resolvingQuery, rq != currentQuery {
+                linkResolveTask?.cancel()
+                resolvingQuery = nil
+            }
+            if let active = activeRewrite, currentQuery != active.from && currentQuery != active.to {
+                rewriteAnimTask?.cancel()
+                activeRewrite = nil
+                rewriteProgress = 1
+            }
+            let skipDebounce = immediateSearchQuery == currentQuery
+            if skipDebounce { immediateSearchQuery = nil }
             if trimmed.isEmpty {
+                immediateSearchQuery = nil
+                linkResolveTask?.cancel()
+                resolvingQuery = nil
                 memories.clear()
                 if model.store.isReal { await model.store.runSearch("", scope: scope.store) }
                 return
             }
-            try? await Task.sleep(for: .milliseconds(300))
-            guard !Task.isCancelled else { return }
+            if !skipDebounce {
+                try? await Task.sleep(for: .milliseconds(300))
+                guard !Task.isCancelled else { return }
+            }
+            if let inFlight = linkResolveTask, resolvingQuery == currentQuery {
+                if await inFlight.value { return }
+            } else if OpenInLink.parse(trimmed) != nil {
+                let task = startLinkResolve(currentQuery, allowEmbedded: false)
+                if let handled = await task?.value, handled { return }
+            }
             memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
             guard model.store.isReal else { return }
-            await model.store.runSearch(query, scope: scope.store)
+            await model.store.runSearch(currentQuery, scope: scope.store)
         }
     }
 
@@ -389,10 +421,20 @@ struct SearchView: View {
                 // 16 type, 56 tall, 16 in), so from there nothing moves.
                 HStack(spacing: 12) {
                     YoinIcon("search", size: 24).foregroundStyle(Yoin.inkVariant)
-                    TextField(scope == .library ? String(localized: "Search library") : String(localized: "Search \(catalogName)"), text: $query)
-                        .font(.gsf(16))
-                        .focused($focused)
-                        .submitLabel(.search)
+                    ZStack(alignment: .leading) {
+                        TextField(scope == .library ? String(localized: "Search library") : String(localized: "Search \(catalogName)"), text: $query)
+                            .font(.gsf(16))
+                            .focused($focused)
+                            .submitLabel(.search)
+                            .opacity(activeRewrite == nil ? 1 : 0)
+                            .onSubmit {
+                                _ = startLinkResolve(query, allowEmbedded: true)
+                            }
+                        if let active = activeRewrite {
+                            SearchLinkRewriteText(fromQuery: active.from, toQuery: active.to, progress: rewriteProgress, scheme: scheme)
+                                .allowsHitTesting(false)
+                        }
+                    }
                     // Android InputField trailingIcon: Close (clear) once
                     // there is text, nothing before. No mic: Android has
                     // no voice search.
@@ -675,6 +717,13 @@ struct SearchView: View {
         withAnimation(Yoin.spatial) { model.searchActive = false }
     }
 
+    private var currentSearchService: OpenInLink.Service? {
+        guard model.store.isReal else { return nil }
+        if model.store.spotify != nil { return .spotify }
+        if model.store.apple != nil { return .appleMusic }
+        return nil
+    }
+
     /// What the tiles do (Android SearchTileActions): a song plays the songs found from it, a note plays from its
     /// second or opens its album (noteTarget), an album with a memory opens on its scrapbook.
     private func tileActions(_ r: SearchResultSet) -> SearchTileActions {
@@ -903,6 +952,113 @@ struct SearchView: View {
         }
     }
 
+    @discardableResult
+    private func startLinkResolve(_ submitted: String, allowEmbedded: Bool) -> Task<Bool, Never>? {
+        let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard OpenInLink.parse(trimmed) != nil || (allowEmbedded && OpenInLink.findFirst(submitted) != nil) else {
+            return nil
+        }
+        if resolvingQuery == submitted, let inFlight = linkResolveTask {
+            return inFlight
+        }
+        linkResolveTask?.cancel()
+        resolvingQuery = submitted
+        let task = Task { @MainActor in
+            let handled = await resolveMusicLink(submitted, allowEmbedded: allowEmbedded)
+            if resolvingQuery == submitted {
+                resolvingQuery = nil
+            }
+            return handled
+        }
+        linkResolveTask = task
+        return task
+    }
+
+    private func resolveMusicLink(_ submitted: String, allowEmbedded: Bool) async -> Bool {
+        let trimmed = submitted.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let parsed = OpenInLink.parse(trimmed) ?? (allowEmbedded ? OpenInLink.findFirst(submitted) : nil) else {
+            return false
+        }
+        let resolved: OpenInLink?
+        if parsed.needsRedirectResolution {
+            resolved = await model.openIn.lookup.resolve(parsed)
+        } else {
+            resolved = parsed
+        }
+        guard !Task.isCancelled, query == submitted, let resolved else { return false }
+        if let action = OpenInRouting.directSearchAction(resolved, currentService: currentSearchService) {
+            switch action {
+            case .openAlbum(let id):
+                await model.store.loadAlbum(id)
+                if !Task.isCancelled, query == submitted, let album = model.store.album(id) {
+                    leaveSearch()
+                    query = ""
+                    model.open(album)
+                    return true
+                }
+            case .openArtist(let id):
+                let meta = await model.openIn.lookup.metadata(resolved)
+                guard !Task.isCancelled, query == submitted else { return false }
+                leaveSearch()
+                query = ""
+                model.openArtist(meta?.title ?? "", id: id)
+                return true
+            case .openPlaylist(let id):
+                leaveSearch()
+                query = ""
+                model.openPlaylist(id)
+                return true
+            case .lookupTrackAlbum(let service, let trackId):
+                let entry: PlaylistEntry? = switch service {
+                case .spotify: try? await model.store.spotify?.track(trackId)
+                case .appleMusic: await model.store.apple?.catalogEntry(trackId)
+                }
+                if !Task.isCancelled, query == submitted, let entry {
+                    let albumId = entry.album.id.rawId
+                    await model.store.loadAlbum(albumId)
+                    guard !Task.isCancelled, query == submitted else { return false }
+                    let album = model.store.album(albumId) ?? entry.album
+                    leaveSearch()
+                    query = ""
+                    model.open(album)
+                    return true
+                }
+            }
+        }
+        guard !Task.isCancelled, query == submitted else { return false }
+        let meta = await model.openIn.lookup.metadata(resolved)
+        guard !Task.isCancelled, query == submitted else { return false }
+        let keyword = OpenInMatcher.searchKeyword(meta) ?? OpenInMatcher.offlineKeyword(for: resolved)
+        guard let keyword, !keyword.isEmpty else { return false }
+        playLinkRewrite(from: submitted, to: keyword)
+        return true
+    }
+
+    private func playLinkRewrite(from: String, to: String) {
+        rewriteAnimTask?.cancel()
+        immediateSearchQuery = to
+        query = to
+        guard !reduceMotion, from != to else {
+            activeRewrite = nil
+            rewriteProgress = 1
+            return
+        }
+        rewriteSerial += 1
+        let id = rewriteSerial
+        activeRewrite = (id: id, from: from, to: to)
+        rewriteProgress = 0
+        rewriteAnimTask = Task { @MainActor in
+            await Task.yield()
+            guard !Task.isCancelled, activeRewrite?.id == id else { return }
+            withAnimation(Yoin.effects) {
+                rewriteProgress = 1
+            }
+            try? await Task.sleep(for: .milliseconds(Int(520 / LaunchConfig.animationSpeed)))
+            guard !Task.isCancelled, activeRewrite?.id == id else { return }
+            activeRewrite = nil
+        }
+    }
+
     private func close() {
         // The keyboard goes down first, on this frame (a ~30 ms stall), so the
         // fold's first frames don't carry it.
@@ -941,5 +1097,49 @@ struct SearchView: View {
             .ignoresSafeArea()
             .allowsHitTesting(false)
         }
+    }
+}
+
+/// Morphs a pasted music link into its resolved search keyword inside SearchView and SearchByLinkDemo.
+struct SearchLinkRewriteText: View, @preconcurrency Animatable {
+    var fromQuery: String
+    var toQuery: String
+    var progress: CGFloat
+    var scheme: CoverScheme
+
+    var animatableData: CGFloat {
+        get { progress }
+        set { progress = newValue }
+    }
+
+    var body: some View {
+        let clamped = min(max(progress, 0), 1)
+        let outP = min(max(clamped / 0.45, 0), 1)
+        let inP = min(max((clamped - 0.25) / 0.75, 0), 1)
+        let sweepAlpha = sin(clamped * .pi) * 0.14
+        ZStack(alignment: .leading) {
+            if sweepAlpha > 0.002 {
+                RoundedRectangle(cornerRadius: 8, style: .continuous)
+                    .fill(scheme.primary.opacity(sweepAlpha))
+                    .padding(.vertical, 6)
+            }
+            if outP < 1 {
+                Text(fromQuery)
+                    .font(.gsf(16))
+                    .lineLimit(1)
+                    .foregroundStyle(Yoin.inkVariant.opacity(1 - outP))
+                    .offset(y: -10 * outP)
+                    .scaleEffect(1 - 0.04 * outP, anchor: .leading)
+            }
+            if inP > 0 {
+                Text(toQuery)
+                    .font(.gsf(16))
+                    .lineLimit(1)
+                    .foregroundStyle(Yoin.ink.opacity(inP))
+                    .offset(y: 10 * (1 - inP))
+                    .scaleEffect(0.96 + 0.04 * inP, anchor: .leading)
+            }
+        }
+        .clipped()
     }
 }

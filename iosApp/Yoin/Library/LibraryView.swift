@@ -1387,7 +1387,8 @@ struct LibraryGridCellFace<Backdrop: View>: View {
             Spacer().frame(height: Tokens.library.COVER_TO_TITLE.cg)
             // AlbumCard / ArtistGridItem: titleSmall over bodySmall (12).
             if let album = item.album, !isArtist {
-                AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg) { name in
+                AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
+                                  plainTag: true) { name in
                     Text(name)
                         .lineLimit(1)
                         .yoinRole(Tokens.type.titleSmall)
@@ -2144,7 +2145,8 @@ private struct SecondaryEntityMenuContent: View {
         let page = model.artistPage(ArtistRef(name, id: id))
         let limit = model.store.provider == MediaRef.companion.PROVIDER_SUBSONIC ? Int.max : 100
         var out: [PlaylistEntry] = []
-        for release in page.releases where out.count < limit {
+        // One edition of an explicit / clean pair, as the artist page lists it.
+        for release in model.discography(page) where out.count < limit {
             let full = await model.store.fullAlbum(release)
             out += full.tracks.map { PlaylistEntry(album: full, track: $0) }
         }

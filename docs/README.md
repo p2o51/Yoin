@@ -19,6 +19,7 @@ Yoin/
 │   ├── adaptive-principles.md     # Window classes, feedDensity & responsive column rules
 │   ├── cloud-sync.md              # Google Drive appDataFolder sync across platforms
 │   ├── continue-on.md             # Android Continue On / Apple Handoff / HarmonyOS 应用接续
+│   ├── wear.md                    # Yoin on Wear OS: the watch companion and its Data Layer bridge
 │   ├── haptic-feedback.md         # Multi-platform tactile system & vibration compositions
 │   ├── playlist-transfer.md       # Cross-provider playlist cloud backup & restore
 │   ├── open-in-yoin.md            # Share target + clipboard music links (hit / found routing)
@@ -56,6 +57,7 @@ Yoin/
 | :--- | :--- | :--- |
 | [cloud-sync.md](cloud-sync.md) | Google Drive `appDataFolder` sync protocol, per-platform Drive clients (`SyncEngine` / `CloudSyncCore`), identity binding & AI/credential exclusions | Current (0.6.3+) |
 | [continue-on.md](continue-on.md) | Cross-device handoff: Android 17 `ContinueOnPauseServer`, Apple Handoff (`com.gpo.yoin.playing`), HarmonyOS 应用接续 (`ContinueOnPlugin.ets`) | Current (0.6.3+) |
+| [wear.md](wear.md) | Yoin on Wear OS (`:wear`): P1 watch companion (Home = Now Playing / Continue playing, Memories, crown volume, rating mode, heart, tile), the phone's Data Layer bridge (`app/.../wear/`), the `:shared` protocol, limits and P2–P4 | Current (Android / Wear OS only) |
 | [playlist-transfer.md](playlist-transfer.md) | Cross-provider playlist snapshots in Drive, fuzzy `TrackMatcher`, `RestoreReview`, Live Updates / Live Activities, Spotify 2026-02 / Apple limits | Current |
 | [open-in-yoin.md](open-in-yoin.md) | "Open in Yoin" share target and clipboard music-link prompt: `:shared` link parser, no-login metadata, hit vs found routing by the user's accounts, clipboard gating & privacy | Current (Android, iOS; HarmonyOS gap) |
 | [spotoolfy-migration.md](spotoolfy-migration.md) | Spotoolfy export/archive migration path into Yoin | Current |

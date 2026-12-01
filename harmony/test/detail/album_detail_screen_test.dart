@@ -228,6 +228,70 @@ void main() {
     await _close(tester);
   });
 
+  // Android 721f131: a page opened for a memory starts on page 2; one already open slides there.
+  testWidgets('should_openOnScrapbookWithoutSliding_when_memoryRequestWaitsAtOpen', (tester) async {
+    final engine = FakePlaybackEngine();
+    final c = ProviderContainer(
+      overrides: [
+        activeSourceProvider.overrideWith((ref) async => LibraryFakeSource(albumDetails: {_album.id: _album})),
+        keyValueStoreProvider.overrideWithValue(InMemoryStore()),
+        secretStoreProvider.overrideWithValue(InMemoryStore()),
+        activityLogProvider.overrideWith((ref) async => null),
+        playbackEngineProvider.overrideWithValue(engine),
+      ],
+    );
+    addTearDown(c.dispose);
+    // Library search's memory hit / a note's album mention: the album's own id.
+    ScrapbookFocusRequest.request(c, _album.id);
+    await tester.pumpWidget(
+      UncontrolledProviderScope(
+        container: c,
+        child: MaterialApp(
+          theme: yoinTheme(Brightness.light),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: Center(
+                child: TextButton(
+                  onPressed: () => DetailRoutes.openAlbum(context, _album.id),
+                  child: const Text('open'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('open'));
+    final seen = <double>[];
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+      final pagers = find.byType(PageView);
+      if (pagers.evaluate().isEmpty) continue;
+      final controller = tester.widget<PageView>(pagers).controller!;
+      if (controller.hasClients && controller.position.haveDimensions) seen.add(controller.page!);
+    }
+    expect(seen, isNotEmpty);
+    expect(seen.every((p) => (p - 1).abs() < 0.001), isTrue, reason: 'never shown on page 1 first: $seen');
+    expect(c.read(scrapbookFocusRequestProvider), isNull, reason: 'the album page still took it');
+    await _close(tester);
+  });
+
+  testWidgets('should_slideToScrapbook_when_requestComesToAnOpenPage', (tester) async {
+    final (c, _) = await _open(tester);
+    final controller = tester.widget<PageView>(find.byType(PageView)).controller!;
+    expect(controller.page, closeTo(0, 0.001));
+    ScrapbookFocusRequest.request(c, MediaId.subsonic('t2'));
+    final seen = <double>[];
+    for (var i = 0; i < 30; i++) {
+      await tester.pump(const Duration(milliseconds: 16));
+      seen.add(controller.page!);
+    }
+    await _settle(tester);
+    expect(controller.page, closeTo(1, 0.01));
+    expect(seen.any((p) => p > 0.05 && p < 0.95), isTrue, reason: 'slides there: $seen');
+    await _close(tester);
+  });
+
   testWidgets('should_queueAlbumAndConfirm_when_addToQueueChosen', (tester) async {
     final (c, engine) = await _open(tester);
     final messages = <String>[];

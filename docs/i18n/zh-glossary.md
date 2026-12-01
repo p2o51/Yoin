@@ -26,6 +26,7 @@
 | `All Memories` | **`全部 Memories`** | 首页区段与全量账本页面标题 |
 | `Scrapbook` | **`剪贴簿`** | 专辑第 2 页手写感图文拼贴界面（**禁用「手账」**） |
 | `Widget` | **`微件`** | 产品与 Android 标准词；说明 HarmonyOS 桌面入口时可注明「服务卡片」，iOS/macOS 可注明「小组件」 |
+| `Continue playing`（微件） | **`继续播放`** | 桌面微件名（原「播放」，方案里一度叫「接着听」，2026-11-29 owner 改）；副标题「从「专辑或歌单」继续播放」。首页区段 `Jump Back In` 仍是「接着听」 |
 | `What others say` | **`别人怎么说`** | 专辑页查看 NeoDB 众人评价的入口；页面标题为 `NeoDB 上别人怎么说` |
 | `Explicit`（歌曲 / 专辑的 E 标） | **`含不雅内容`** | 只用于 E 标的读屏文字（`cmp_explicit_badge_cd`）；标本身就是字母 E，不翻译。2026-11-25 Claude 暂拟，2026-11-26 owner 认可 |
 | `Made For You` | **`为你推荐`** | Spotify（daylist / Daily Mix / Blend 等）与 Apple Music 个人混合歌单首页区段 |
@@ -43,7 +44,8 @@
 | `Library` | **`资料库`** | 一级 Tab 与音乐藏品视图 |
 | `Home` | **`首页`** | 一级 Tab |
 | `Jump Back In` | **`接着听`** | 首页常驻推荐区段 |
-| `Rediscover` | **`重温`** | 首页高分/有记述但久未播放的专辑与单曲区段 |
+| `Rediscover` | **`重温`** | 首页高分/有记述但久未播放的专辑与单曲区段（2026-11-30 起 Android 上并入「回响」，只在回响那天没有内容时出现在回响的一排里；iOS / 鸿蒙仍是单独一栏） |
+| `Echoes` | **`回响`** | 首页「往年的今天」区段（Android 上占「重温」的位置） |
 | `Recently Added` / `Recently Played` | **`最近添加`** / **`最近播放`** | 首页标准区段 |
 | `Your Playlists` | **`你的播放列表`** | 首页歌单区段；通用名词 `Playlist` 译为 **`播放列表`**（或简短口语场景「歌单」，界面主导航与标题统一用「播放列表」） |
 | `On Your Other Accounts` | **`在你的其他资料里`** | 首页展示其他已连接音乐账号最常听的内容 |
@@ -54,10 +56,12 @@
 | 专辑制作信息行（`Label` / `Producer` / `Mastering` / `Mix` / `Recorded` / `Source` / `First released`） | **`厂牌` / `制作` / `母带` / `混音` / `录制` / `原作` / `首版`** | 剪贴簿标题下一行（2026-11-25 owner + Carbon 拟定，**待 Rebecca / Argon 定稿**）；项间「 · 」，名字间中文「、」 |
 | `Review` / `Short comment` | **`评论`** / **`短评`** | 专辑长评（>360 字）与 NeoDB 短评（<=360 字） |
 | `Note` | **`笔记`** / **`手记`** | 带播放时间戳的单曲随手记与手记记录 |
+| `Continue playing`（手表首页、卡片）/ `Play` / `Done` / `Turn the crown to rate` / `Note`（听写一条） / `Accounts` | **`继续播放`** / **`播放`** / **`完成`** / **`转动表冠调分`** / **`说一句`** / **`账号`** | Yoin on Wear OS（[wear.md](../wear.md)，2026-11-30 Claude 暂拟，**待 Rebecca / Argon 定稿**）；手表上的 Memories 仍写 `Memories` |
 | `Volume leveling` | **`音量平衡`** | 设置中控制 Subsonic ReplayGain 的入口 |
 | `Screen corners` / `Scroll edge` | **`屏幕圆角`** / **`滚动边缘`** | `设置 › 外观` 下的视觉设置 |
 | `Continue On` | **跨设备接力** / **应用接续** / **Handoff** | Android 用「跨设备接力」/ Continue On，HarmonyOS 用「应用接续」，Apple 用「Handoff」 |
 | `Open in Yoin` / `Choose a match` / `Listen` | **`在 Yoin 中打开`** / **`选择匹配结果`** / **`收听`** | 分享入口、找到链接后的搜索结果页、剪贴板卡片按钮（Rebecca 2026-11-24，[open-in-yoin.md](../open-in-yoin.md)） |
+| `Link to…` / `Unlink` / `Link them` / `Not the same` / `another version` | **`链接到…`** / **`取消链接`** / **`链接起来`** / **`不是同一张`** / **`另一个版本`** | 专辑链接：同一张发行在几个专辑 id 下（剪贴簿的虚线提醒、专辑页 ▾ 菜单，2026-11-29 Claude 暂拟，**待 Rebecca / Argon 定稿**，[design.md](../design.md)「专辑链接」） |
 | Now Playing 引导句与功能提示 | **`音犹未尽？`** / **`歌词看看`** / **`背景看看`** / **`别人看看`** | 分别对应展开收尾引导、歌词、背景/关于、NeoDB 别人怎么说 |
 
 ---

@@ -38,8 +38,10 @@ import androidx.room.RoomDatabase
         PlaylistBackup::class,
         LyricHighlight::class,
         AlbumAboutEntry::class,
+        AlbumLink::class,
+        LibraryAlbumDate::class,
     ],
-    version = 38,
+    version = LIBRARY_ALBUM_DATES_FROM + 1,
     exportSchema = true,
 )
 abstract class YoinDatabase : RoomDatabase() {
@@ -100,6 +102,12 @@ abstract class YoinDatabase : RoomDatabase() {
     abstract fun lyricHighlightDao(): LyricHighlightDao
 
     abstract fun noteMentionDao(): NoteMentionDao
+
+    abstract fun albumLinkDao(): AlbumLinkDao
+
+    abstract fun libraryAlbumDateDao(): LibraryAlbumDateDao
+
+    abstract fun echoesDao(): EchoesDao
 
     abstract fun syncDomainDao(): com.gpo.yoin.data.sync.domain.SyncDomainDao
 }

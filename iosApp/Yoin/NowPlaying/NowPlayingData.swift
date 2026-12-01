@@ -55,6 +55,10 @@ final class NowPlayingData {
     private(set) var serverRating: [String: Int] = [:]
     /// The rating under the finger, until it is committed on release.
     private(set) var draftRating: [String: Double] = [:]
+    /// Album links (Android `LinkedSongRatings`, owner 2026-11-30: 「音乐链接好像歌曲评分没有链接」): per song (`key`),
+    /// the songs on the copies its album is linked to that are it (raw ids in its provider, in link order), read by
+    /// `resolveLinkedSongs`. A song without a score of its own shows the first of theirs that has one.
+    private(set) var linkedSongs: [String: [String]] = [:]
 
     /// The About page's server facts per song (`getSong` on Subsonic; the
     /// queue entry elsewhere). `AboutState` (NowPlayingAbout.swift) adds Gemini.
@@ -732,10 +736,43 @@ final class NowPlayingData {
     /// rating; nil = never rated. The server's stars alone don't count: Android
     /// NP reads local_ratings only, so a song is unrated until it is rated here
     /// (or on a synced device). 0 is a rating, distinct from nil.
+    /// Without one of its own, the score the same song has on a copy its album is linked to (album links,
+    /// `linkedSongs`); a score given here still lands on this song, and from then on its own wins.
     func rating(_ t: PlayableTrack) -> Double? {
         let k = Self.key(t)
         if let d = draftRating[k] { return d }
-        return ratings.rating(provider: t.provider, songId: t.id)
+        if let own = ratings.rating(provider: t.provider, songId: t.id) { return own }
+        return linkedRating(t)
+    }
+
+    /// The first score among the songs on [t]'s linked album copies that are [t] (nil: unlinked, or none scored).
+    func linkedRating(_ t: PlayableTrack) -> Double? {
+        for id in linkedSongs[Self.key(t)] ?? [] {
+            if let r = ratings.rating(provider: t.provider, songId: id) { return r }
+        }
+        return nil
+    }
+
+    /// Reads which songs on the copies [t]'s album is linked to ([linkedAlbumIds], raw ids in its provider) are
+    /// [t], pairing each copy's track list with its own album's (`AlbumLinkRules.counterpart`, the album page's
+    /// pairing). [albumTracks] gives an album's tracks (the store's kept page, loaded when missing); nil when it
+    /// can't be read. Run again whenever the song or its links change.
+    func resolveLinkedSongs(_ t: PlayableTrack, linkedAlbumIds: [String],
+                            albumTracks: (String) async -> [Track]?) async {
+        let k = Self.key(t)
+        guard let albumId = t.albumId, !albumId.isEmpty, !albumId.hasPrefix("song:"), !linkedAlbumIds.isEmpty,
+              let current = await albumTracks(albumId), !current.isEmpty else {
+            if !Task.isCancelled { linkedSongs[k] = nil }
+            return
+        }
+        var found: [String] = []
+        for id in linkedAlbumIds where id != albumId {
+            guard let other = await albumTracks(id),
+                  let match = AlbumLinkRules.counterpart(of: t.id, current: current, other: other) else { continue }
+            found.append(match)
+        }
+        guard !Task.isCancelled else { return }
+        linkedSongs[k] = found.isEmpty ? nil : found
     }
 
     func dragRating(_ value: Double?, _ t: PlayableTrack) {
@@ -755,6 +792,32 @@ final class NowPlayingData {
         let k = Self.key(t)
         guard let value = draftRating.removeValue(forKey: k) else { return }
         ratings.set(value, provider: t.provider, songId: t.id)
+        sendRating(t, client: client)
+    }
+
+    /// Back to not rated (the rating bar dropped on its clear button, or VoiceOver's "Clear rating"; Android
+    /// `clearRating`, PR #395): any held value is dropped, the row stays as "not rated" so cloud sync sends a clear
+    /// (the bare `rating: 0`, never a 0.0 or a delete), and Subsonic gets 0 stars. Returns the score it had, for
+    /// Undo; nil when there was none (nothing changes).
+    @discardableResult
+    func clearRating(_ t: PlayableTrack, client: SubsonicClient?) -> Double? {
+        draftRating[Self.key(t)] = nil
+        guard let was = ratings.rating(provider: t.provider, songId: t.id) else { return nil }
+        ratings.clear(provider: t.provider, songId: t.id)
+        sendRating(t, client: client)
+        return was
+    }
+
+    /// Undo of a clear: the score it had, stored and sent again.
+    func restoreRating(_ value: Double, _ t: PlayableTrack, client: SubsonicClient?) {
+        draftRating[Self.key(t)] = nil
+        ratings.set(value, provider: t.provider, songId: t.id)
+        sendRating(t, client: client)
+    }
+
+    /// The song's stored score (or its clear) to its Subsonic server through the outbox.
+    private func sendRating(_ t: PlayableTrack, client: SubsonicClient?) {
+        let k = Self.key(t)
         guard t.provider == MediaRef.companion.PROVIDER_SUBSONIC, let scope = AccountScope.shared.subsonic else { return }
         let entry = RatingOutbox.Entry(scope: scope, songId: t.id)
         outbox.mark(entry)

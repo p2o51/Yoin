@@ -7,6 +7,10 @@ import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.transfer.MatchDecision
 import com.gpo.yoin.data.transfer.TrackMatcher
+import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import java.net.URLDecoder
 import kotlin.math.max
 
 /**
@@ -43,6 +47,44 @@ object OpenInMatcher {
         userRating = null,
         extras = metadata.isrc?.let { mapOf(Track.EXTRA_ISRC to it) }.orEmpty(),
     )
+
+    /**
+     * Readable search keywords derived from [metadata] for a Library Search URL paste:
+     * tracks strip decorations and guest features via [TrackMatcher.searchQuery], albums pair
+     * title with artist, and artists / playlists use the bare title so curators don't pollute queries.
+     */
+    fun searchKeyword(metadata: MusicLinkMetadata?): String? {
+        metadata ?: return null
+        val cleanTitle = metadata.title?.trim()?.takeIf(String::isNotBlank)
+        val cleanArtist = metadata.artist?.trim()?.takeIf(String::isNotBlank)
+        return when (metadata.kind) {
+            YoinMusicLinkKind.Track -> TrackMatcher.searchQuery(sourceTrack(metadata)) ?: cleanTitle
+            YoinMusicLinkKind.Album -> listOfNotNull(cleanTitle, cleanArtist)
+                .joinToString(" ")
+                .takeIf(String::isNotBlank)
+            YoinMusicLinkKind.Artist,
+            YoinMusicLinkKind.Playlist,
+            YoinMusicLinkKind.ShortLink -> cleanTitle
+        }
+    }
+
+    /** Offline keyword fallback from an Apple Music URL slug when metadata lookup yields nothing. */
+    fun offlineKeywordFromLink(link: YoinMusicLink): String? {
+        if (link.service != YoinMusicLinkService.AppleMusic) return null
+        val path = link.url.substringBefore('?').substringBefore('#')
+        val segments = path.split('/').filter(String::isNotEmpty)
+        val kindIndex = segments.indexOfFirst { it.lowercase() in APPLE_KIND_SEGMENTS }
+        if (kindIndex < 0) return null
+        val rest = segments.drop(kindIndex + 1)
+        if (rest.size < 2) return null
+        val rawSlug = rest[rest.size - 2]
+        val decoded = try {
+            URLDecoder.decode(rawSlug, "UTF-8")
+        } catch (_: IllegalArgumentException) {
+            rawSlug
+        }
+        return decoded.replace('-', ' ').trim().takeIf(String::isNotBlank)
+    }
 
     /**
      * [byIsrc]: the account's tracks sharing the link's ISRC; [searched]: its title search. ISRC matches lead,
@@ -103,4 +145,5 @@ object OpenInMatcher {
     }
 
     private const val SOURCE_PROVIDER = "openin"
+    private val APPLE_KIND_SEGMENTS = setOf("song", "album", "playlist", "artist")
 }

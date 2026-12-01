@@ -156,6 +156,7 @@ import com.gpo.yoin.ui.home.HomeViewModel
 import com.gpo.yoin.ui.home.LocalMemoryBubbleShell
 import com.gpo.yoin.ui.home.LyricHighlightViewModel
 import com.gpo.yoin.ui.home.MadeForYouViewModel
+import com.gpo.yoin.ui.echoes.EchoesViewModel
 import com.gpo.yoin.ui.home.OtherProfilesViewModel
 import com.gpo.yoin.ui.memories.ledger.MemoryLedgerViewModel
 import com.gpo.yoin.ui.home.edit.HomeEditExitReason
@@ -1178,9 +1179,18 @@ private fun YoinShell(
             openIn.requests.collect { request ->
                 when (request) {
                     is OpenInRequest.OpenHit -> currentOpenInHit(request)
-                    is OpenInRequest.ShowResults -> shellContext.startActivity(
-                        OpenInResultsActivity.intent(shellContext, request.link.canonicalUrl, request.metadata),
-                    )
+                    is OpenInRequest.ShowResults -> {
+                        val launchResults: () -> Unit = {
+                            shellContext.startActivity(
+                                OpenInResultsActivity.intent(shellContext, request.link.canonicalUrl, request.metadata),
+                            )
+                        }
+                        if (request.target.profileId == app.container.profileManager.activeProfileId.value) {
+                            launchResults()
+                        } else {
+                            accountSwitcher.switchTo(request.target.profileId, onLanded = launchResults)
+                        }
+                    }
                     is OpenInRequest.SearchLibrary -> {
                         homeEdit.snapExit()
                         currentOpenLibrarySearchFor(request.query)
@@ -1197,6 +1207,8 @@ private fun YoinShell(
     val memoryLedger: MemoryLedgerViewModel = viewModel(factory = MemoryLedgerViewModel.Factory(app.container))
     // Home's Made For You: Spotify's playlists for the account, read from the Spotify app.
     val madeForYou: MadeForYouViewModel = viewModel(factory = MadeForYouViewModel.Factory(app.container, app))
+    // Home's 回响 / Echoes: on this day in years past (read only while the section is on).
+    val echoes: EchoesViewModel = viewModel(factory = EchoesViewModel.Factory(app.container, app))
     val switchFailedMessage by rememberUpdatedState(stringResource(R.string.settings_switch_failed))
     LaunchedEffect(accountSwitcher) {
         accountSwitcher.switchFailures.collect {
@@ -1382,6 +1394,7 @@ private fun YoinShell(
                                 lyricHighlights = lyricHighlights,
                                 memoryLedger = memoryLedger,
                                 madeForYou = madeForYou,
+                                echoes = echoes,
                                 isPlaying = isPlaying,
                                 activeSongId = currentTrack?.id?.toString(),
                                 // Something above Home owns the screen (Now
@@ -1954,6 +1967,7 @@ private fun YoinShell(
             OpenInCard(
                 prompt = openInPrompt.takeUnless { showNowPlaying && !npPanel.panelOpen },
                 onAccept = openIn::accept,
+                onAcceptProfile = openIn::acceptProfile,
                 onDismiss = openIn::dismiss,
                 currentProvider = app.container.profileManager.activeSource.collectAsState().value?.id,
                 modifier = Modifier.padding(bottom = shellChromeInsets.calculateBottomPadding()),

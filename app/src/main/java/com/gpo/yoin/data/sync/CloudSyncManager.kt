@@ -1285,6 +1285,7 @@ class CloudSyncManager(
             "song_about_entries",
             "album_about_entries",
             "album_memory_titles",
+            "album_links",
             "playlist_backups",
             "profiles",
         )

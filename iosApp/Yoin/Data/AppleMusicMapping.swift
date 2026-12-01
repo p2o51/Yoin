@@ -464,14 +464,18 @@ enum AppleMusicMapping {
     }
 
     /// A loose song's album as far as the song knows it: no tracks, its own cover.
+    /// Its name without Apple's " - Single" / " - EP" (owner 2026-11-27), the kind read from that suffix as the shared
+    /// rule reads it; with neither, the kind stays unknown.
     static func albumOf(_ s: AMSong) -> Album {
-        Album(id: MediaId(provider: provider, rawId: s.albumId ?? "song:\(s.rawId)"),
-              title: s.album,
+        let (kind, title) = release(title: s.album, isSingle: nil, isCompilation: nil)
+        return Album(id: MediaId(provider: provider, rawId: s.albumId ?? "song:\(s.rawId)"),
+              title: title,
               artist: s.artist,
               year: year(s.releaseDate),
               palette: palette(s.artwork, key: s.albumId ?? s.rawId),
               tracks: [],
-              kindKnown: false,
+              kind: kind ?? .album,
+              kindKnown: kind != nil,
               artistId: s.artistId,
               genre: s.genre)
     }
@@ -508,7 +512,11 @@ enum AppleMusicMapping {
 
     /// Releases newest first; Most Played = Apple's top songs (top 5).
     static func artistPage(_ a: AMArtist, albums: [Album], topSongs: [AMSong]) -> ArtistPage {
-        let releases = uniqueById(albums).sorted { ($0.year, $0.title) > ($1.year, $1.title) }
+        // Newest first by date (a day sorts before a bare year inside that year), then by title: the explicit /
+        // clean twins collapse keeps each row in its place, so the list must be in date order (tablet 11-30).
+        let releases = uniqueById(albums).sorted {
+            ($0.year, $0.releaseDate ?? "", $0.title) > ($1.year, $1.releaseDate ?? "", $1.title)
+        }
         return ArtistPage(id: MediaId(provider: provider, rawId: a.rawId), name: a.name, starred: false,
                           palette: a.artwork != nil ? palette(a.artwork, key: a.rawId)
                               : releases.first?.palette ?? palette(nil, key: a.rawId),

@@ -176,6 +176,9 @@ class NowPlayingStrings {
   String get cdRemoveFavorite => _zh ? '取消收藏' : 'Remove from favorites'; // np_cd_remove_favorite
   String ratingState(String value) => _zh ? '评分 $value / 10' : 'Rated $value out of 10'; // cmp_rating_state
   String get ratingUnrated => _zh ? '未评分' : 'Not rated'; // cmp_rating_state_unrated
+  String get ratingClear => _zh ? '清除评分' : 'Clear rating'; // cmp_rating_clear
+  String get ratingCleared => _zh ? '已清除评分' : 'Rating cleared'; // np_rating_cleared
+  String get ratingClearDrop => _zh ? '松手即清除评分' : 'Release to clear rating'; // np_cd_rating_clear_drop
 
   // Transport.
   String get pauseWord => 'PAUSE'; // np_transport_pause_word (not translatable)
@@ -236,6 +239,7 @@ class NowPlayingStrings {
     'review' => _zh ? '关于' : 'About',
     _ => key,
   };
+  String get aboutEmpty => _zh ? '这首歌还没有资料。' : 'Nothing about this song yet.'; // detail_scrap_about_empty
   String get aboutReview => _zh ? '关于' : 'About'; // np_about_review
   String get aboutDuration => _zh ? '时长' : 'Length'; // np_about_duration
   String get aboutChannels => _zh ? '声道' : 'Channels'; // np_about_channels

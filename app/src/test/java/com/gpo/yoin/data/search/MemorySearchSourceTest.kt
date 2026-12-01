@@ -33,6 +33,7 @@ class MemorySearchSourceTest {
         override suspend fun albumRatings(): List<AlbumRating> = emptyList()
         override suspend fun trackRatings(): List<LedgerTrackRatingRow> = emptyList()
         override suspend fun titles(): List<AlbumMemoryTitle> = emptyList()
+        override suspend fun albumLinks(): List<com.gpo.yoin.data.local.AlbumLink> = emptyList()
         override suspend fun aiTitles(): List<LedgerAiTitleRow> = ai
         override suspend fun albumFacts(): List<LedgerAlbumFactRow> = facts
         override fun changes(): Flow<Long> = stamp

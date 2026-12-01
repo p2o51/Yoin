@@ -60,6 +60,26 @@ interface LocalRatingDao {
         limit: Int,
     ): List<AlbumTrackSignalAggregate>
 
+    /**
+     * Which of [albumIds] (raw ids) hold a track this profile rated, the album known as in
+     * [getRatedAlbumAggregates] (play history, else track_album_links). The artist page keeps the
+     * rated one of an explicit release and its clean twin.
+     */
+    @Query(
+        "SELECT DISTINCT ph.albumId FROM local_ratings r " +
+            "JOIN (SELECT songId, albumId FROM play_history " +
+            "WHERE profileId = :profileId AND provider = :provider AND albumId IN (:albumIds) " +
+            "UNION SELECT trackId AS songId, albumId FROM track_album_links " +
+            "WHERE profileId = :profileId AND provider = :provider AND albumId IN (:albumIds)) ph " +
+            "ON ph.songId = r.songId " +
+            "WHERE r.profileId = :profileId AND r.provider = :provider AND r.rating IS NOT NULL",
+    )
+    suspend fun getRatedAlbumIds(
+        provider: String,
+        profileId: String,
+        albumIds: List<String>,
+    ): List<String>
+
     @Query(
         "SELECT * FROM local_ratings " +
             "WHERE profileId = :profileId AND provider = :provider AND needsSync = 1",

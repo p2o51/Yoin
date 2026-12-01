@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.ui.component.shownAlbum
 import com.gpo.yoin.ui.component.aiProviderNameText
 import com.gpo.yoin.ui.component.transcodedFrom
 import com.gpo.yoin.ui.component.playingFormatTags
@@ -13,6 +14,7 @@ import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
 import com.gpo.yoin.data.album.AlbumScrapbookAboutRef
+import com.gpo.yoin.data.album.LinkedSongRatings
 import com.gpo.yoin.data.album.aboutRef
 import com.gpo.yoin.data.local.SongAboutEntry
 import com.gpo.yoin.data.local.SongNote
@@ -65,6 +67,7 @@ import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.runningFold
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -106,6 +109,7 @@ class NowPlayingViewModel(
     private val spatialAudio: StateFlow<SpatialAudioState> = MutableStateFlow(SpatialAudioState()),
     private val spotifyDeviceMemory: SpotifyDeviceMemory = SpotifyDeviceMemory.InMemory(),
     private val clock: () -> Long = System::currentTimeMillis,
+    private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
 ) : ViewModel() {
 
     private val _lyrics = MutableStateFlow<List<LyricLine>>(emptyList())
@@ -190,6 +194,11 @@ class NowPlayingViewModel(
      * to one column reopens it. Held here, so an Activity recreated by the rotation still knows.
      */
     internal var expandedBeforeTwoColumns: Boolean = false
+    private val _ratingCleared = MutableSharedFlow<RatingCleared>(extraBufferCapacity = 4)
+
+    /** A rating taken back to "not rated" ([clearRating]), for the snackbar's Undo. */
+    val ratingCleared: SharedFlow<RatingCleared> = _ratingCleared.asSharedFlow()
+
     private val _aboutRegenerated = MutableSharedFlow<AboutRegenerated>(extraBufferCapacity = 4)
     val aboutRegenerated: SharedFlow<AboutRegenerated> = _aboutRegenerated.asSharedFlow()
 
@@ -373,13 +382,21 @@ class NowPlayingViewModel(
         }
     }
 
-    private val ratingFlow = currentSongId.flatMapLatest { songId ->
-        if (songId != null) {
-            repository.getRating(songId).map { it?.rating }
-        } else {
-            flowOf(null)
+    // The song's own score; without one, the score it has on a copy its album is linked to (album links,
+    // owner 2026-11-30: 「歌曲评分没有链接」). A score given here lands on the playing song and wins.
+    private val ratingFlow = playbackManager.playbackState
+        .map { it.currentTrack }
+        .distinctUntilChanged { old, new -> old?.id == new?.id && old?.albumId == new?.albumId }
+        .flatMapLatest { track ->
+            if (track != null) {
+                combine(
+                    repository.getRating(track.id).map { it?.rating },
+                    linkedSongRatings.observe(track).onStart { emit(null) },
+                ) { own, linked -> own ?: linked }
+            } else {
+                flowOf(null)
+            }
         }
-    }
 
     // The heart: the repository's one favorite read for the playing track (the
     // user's write, Spotify's answer, the saved-tracks mirror, the track's own
@@ -566,7 +583,7 @@ class NowPlayingViewModel(
             song != null -> NowPlayingUiState.Playing(
                 songTitle = song.title.orEmpty(),
                 artist = song.artist.orEmpty(),
-                albumName = song.album.orEmpty(),
+                albumName = song.shownAlbum,
                 coverArtUrl = repository.resolveCoverUrl(song.coverArt, com.gpo.yoin.data.model.CoverSizes.heroPx),
                 isPlaying = state.playWhenReady,
                 durationMs = state.duration,
@@ -621,7 +638,7 @@ class NowPlayingViewModel(
                 NowPlayingUiState.Launching(
                     songTitle = pending.title.orEmpty(),
                     artist = pending.artist.orEmpty(),
-                    albumName = pending.album.orEmpty(),
+                    albumName = pending.shownAlbum,
                     coverArtUrl = repository.resolveCoverUrl(pending.coverArt, com.gpo.yoin.data.model.CoverSizes.heroPx),
                     durationMs = pending.durationSec?.times(1_000L) ?: 0L,
                     hint = UiText.Res(R.string.np_msg_connecting_spotify),
@@ -1093,6 +1110,25 @@ class NowPlayingViewModel(
         val currentId = playbackManager.playbackState.value.currentTrack?.id ?: return
         if (currentId.toString() != songId) return
         repository.setRating(currentId, rating)
+    }
+
+    /**
+     * Takes the playing song back to "not rated" — the bar's value dragged onto the clear button
+     * under it (NowPlayingRatingBar / RatingClearSlot), or TalkBack's "Clear rating". Never 0.0,
+     * which is a score: the repository keeps the row with no score, and cloud sync carries it as a
+     * clear ([YoinRepository.clearRating]). Written even when [was] is null (a score the same press
+     * committed may still be on its way); [ratingCleared] offers Undo only when there was one.
+     */
+    fun clearRating(songId: String, was: Float?) {
+        val currentId = playbackManager.playbackState.value.currentTrack?.id ?: return
+        if (currentId.toString() != songId) return
+        repository.clearRating(currentId)
+        if (was != null) _ratingCleared.tryEmit(RatingCleared(currentId, was))
+    }
+
+    /** The snackbar's Undo after [clearRating]: the score comes back. */
+    fun undoRatingClear(done: RatingCleared) {
+        repository.setRating(done.trackId, done.was)
     }
 
     fun toggleFavorite() {
@@ -1821,6 +1857,7 @@ class NowPlayingViewModel(
                 dlnaManager = container.dlnaManager,
                 spatialAudio = container.spatialAudio.state,
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
+                linkedSongRatings = container.linkedSongRatings,
             ) as T
     }
 }
@@ -2024,6 +2061,9 @@ private fun lyricsTranslatedFrom(providerName: String): UiText = when (providerN
     "lrclib" -> UiText.Res(R.string.np_msg_lyrics_translated_lrclib)
     else -> UiText.Res(R.string.np_msg_lyrics_translated_from, listOf(providerName))
 }
+
+/** A rating [clearRating] took back to "not rated"; [was] is the score Undo puts back. */
+data class RatingCleared(val trackId: MediaId, val was: Float)
 
 /** An About row Gemini wrote again; [beforeTitle] / [beforeAnswer] put it back (Undo). */
 data class AboutRegenerated(

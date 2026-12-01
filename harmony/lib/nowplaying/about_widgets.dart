@@ -8,7 +8,6 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/about/song_about_store.dart';
@@ -17,12 +16,13 @@ import '../home/widgets/spring_height.dart';
 import '../shell/bar_suppression.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
+import '../ui/component/about_generating.dart';
 import '../ui/component/ai_service_scope.dart';
 import '../ui/component/spring_cross_fade.dart';
-import '../ui/component/yoin_loading_indicator.dart';
 import 'about_logic.dart';
 import 'haptics.dart';
 import 'nowplaying_strings.dart';
+import 'pull_down_handoff.dart';
 import 'share_content.dart';
 import 'share_sheet.dart';
 
@@ -269,19 +269,26 @@ class _ReceiptLine extends StatelessWidget {
               ),
             ),
             Expanded(
-              child: thinking
-                  ? Align(
-                      alignment: AlignmentDirectional.centerEnd,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 6),
-                        child: ThinkingDots(color: colors.primary),
-                      ),
-                    )
-                  : Text.rich(
-                      markdownBoldSpan(value),
-                      textAlign: TextAlign.end,
-                      style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
-                    ),
+              // Written again by the AI: the value's line shimmers in place, then the new value draws in.
+              child: AboutReveal(
+                generating: thinking,
+                alignment: AlignmentDirectional.topEnd,
+                placeholder: (_) => AboutPlaceholderLines(
+                  lines: 1,
+                  style: theme.textTheme.bodyMedium,
+                  color: colors.tertiary,
+                  lengths: const [0.55],
+                  alignEnd: true,
+                ),
+                content: (_) => SizedBox(
+                  width: double.infinity,
+                  child: Text.rich(
+                    markdownBoldSpan(value),
+                    textAlign: TextAlign.end,
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+                  ),
+                ),
+              ),
             ),
           ],
         ),
@@ -460,22 +467,21 @@ class AboutParagraphSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(paragraph.label, style: theme.textTheme.labelLarge?.copyWith(color: colors.primary)),
-            if (thinking)
-              Padding(
-                padding: const EdgeInsets.only(top: 10, bottom: 6),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: ThinkingDots(color: colors.primary),
-                ),
-              )
-            else
-              Padding(
+            // Written again by the AI: shimmering lines in its place, then the new text draws in.
+            AboutReveal(
+              generating: thinking,
+              placeholder: (_) => Padding(
+                padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
+                child: AboutPlaceholderLines(lines: 3, style: theme.textTheme.bodyMedium, color: colors.tertiary),
+              ),
+              content: (_) => Padding(
                 padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
                 child: Text.rich(
                   markdownBoldSpan(paragraph.text),
                   style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
                 ),
               ),
+            ),
           ],
         ),
       ),
@@ -483,190 +489,194 @@ class AboutParagraphSection extends StatelessWidget {
   }
 }
 
-/// The collapsed About: [pages] one at a time, turning on their own every
-/// seven seconds. No page indicator and no tap of its own: a tap falls
-/// through to the pager page, which expands About. [songKey] starts it over.
-class AboutCarousel extends StatefulWidget {
-  const AboutCarousel({super.key, required this.pages, required this.songKey});
+/// The collapsed About's geometry (AboutReceipt.kt CollapsedAboutList; private vals there).
+abstract final class CollapsedAboutMetrics {
+  /// The edge fades, each only while there is more beyond its edge (at most a quarter of the window).
+  static const double fade = 24;
+  static const double fadeMaxShare = 0.25;
 
-  final List<AboutCarouselPage> pages;
-  final String songKey;
+  /// Between the receipt (or a paragraph) and the next paragraph.
+  static const double paragraphTop = 12;
 
-  @override
-  State<AboutCarousel> createState() => _AboutCarouselState();
+  /// The last line's air, so it clears the bottom fade once scrolled to the end.
+  static const double endAir = 4;
 }
 
-class _AboutCarouselState extends State<AboutCarousel> {
-  int _index = 0;
-  Timer? _timer;
+/// The collapsed About (CollapsedAboutList, owner 2026-11-27 PR 2: 「读起来很累，要等很久」): one column
+/// read by scrolling, no seven-second paging — the receipt's credit lines, a dashed rule between them,
+/// then each paragraph in full. Centred when it fits, from the top when it doesn't; each edge fades only
+/// while there is more beyond it. No tap of its own: a tap falls through to the pager page (which expands
+/// About), a horizontal swipe still pages. [pullDown] hands a pull past the top on to pull-down-to-close
+/// (pushing back up first takes it back); null where the page doesn't close by pulling (expanded, two
+/// columns, the side panel). [songKey] starts it at the top again.
+class CollapsedAboutList extends StatefulWidget {
+  const CollapsedAboutList({
+    super.key,
+    required this.rows,
+    required this.paragraphs,
+    required this.songKey,
+    this.pullDown,
+    this.generating = false,
+  });
+
+  final List<ReceiptRow> rows;
+  final List<AboutParagraph> paragraphs;
+  final String songKey;
+  final PullDownHandoff? pullDown;
+
+  /// The AI is writing the About: its footprint shimmers under whatever is already known, then reveals.
+  final bool generating;
+
+  @override
+  State<CollapsedAboutList> createState() => _CollapsedAboutListState();
+}
+
+class _CollapsedAboutListState extends State<CollapsedAboutList> with TickerProviderStateMixin {
+  ScrollController _scroll = ScrollController();
+  late final SpringValue _top = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
+  late final SpringValue _bottom = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultEffects);
 
   @override
   void initState() {
     super.initState();
-    _arm();
+    _scroll.addListener(_syncFades);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFades());
   }
 
   @override
-  void didUpdateWidget(AboutCarousel old) {
+  void didUpdateWidget(CollapsedAboutList old) {
     super.didUpdateWidget(old);
     if (old.songKey != widget.songKey) {
-      _index = 0;
-      _arm();
-    } else if (old.pages.length != widget.pages.length) {
-      _arm();
+      _scroll.removeListener(_syncFades);
+      final previous = _scroll;
+      WidgetsBinding.instance.addPostFrameCallback((_) => previous.dispose());
+      _scroll = ScrollController()..addListener(_syncFades);
     }
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFades());
   }
 
-  void _arm() {
-    _timer?.cancel();
-    if (widget.pages.length < 2) return;
-    _timer = Timer.periodic(NowPlayingAboutTokens.carouselDwell, (_) {
-      if (mounted) setState(() => _index++);
-    });
+  void _syncFades() {
+    if (!mounted || !_scroll.hasClients) return;
+    final position = _scroll.position;
+    if (!position.hasContentDimensions) return;
+    final above = position.extentBefore > 1 ? 1.0 : 0.0;
+    final below = position.extentAfter > 1 ? 1.0 : 0.0;
+    if (MediaQuery.disableAnimationsOf(context)) {
+      _top.snapTo(above);
+      _bottom.snapTo(below);
+    } else {
+      _top.animateTo(above);
+      _bottom.animateTo(below);
+    }
   }
 
   @override
   void dispose() {
-    _timer?.cancel();
+    _scroll
+      ..removeListener(_syncFades)
+      ..dispose();
+    _top.dispose();
+    _bottom.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    if (widget.pages.isEmpty) return const SizedBox.shrink();
-    final current = _index % widget.pages.length;
-    final page = widget.pages[current];
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final Widget body = switch (page) {
-      AboutCarouselLines(:final rows) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          for (final (i, row) in rows.indexed) ...[
-            if (i > 0) const DashedRule(),
-            _ReceiptLine(label: row.label, value: row.value),
-          ],
+    final rows = widget.rows;
+    final paragraphs = widget.paragraphs;
+    if (rows.isEmpty && paragraphs.isEmpty && !widget.generating) return const SizedBox.shrink();
+    final content = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final (i, row) in rows.indexed) ...[
+          if (i > 0) const DashedRule(),
+          _ReceiptLine(label: row.label, value: row.value),
         ],
-      ),
-      AboutCarouselParagraph(:final paragraph) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(paragraph.label, style: theme.textTheme.labelLarge?.copyWith(color: colors.primary)),
+        for (final (i, paragraph) in paragraphs.indexed)
           Padding(
-            padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
-            child: Text.rich(
-              markdownBoldSpan(paragraph.text),
-              maxLines: NowPlayingAboutTokens.carouselParagraphLines,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+            padding: EdgeInsets.only(top: i == 0 && rows.isEmpty ? 0 : CollapsedAboutMetrics.paragraphTop),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(paragraph.label, style: theme.textTheme.labelLarge?.copyWith(color: colors.primary)),
+                Padding(
+                  padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
+                  child: Text.rich(
+                    markdownBoldSpan(paragraph.text),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurface),
+                  ),
+                ),
+              ],
             ),
           ),
-        ],
-      ),
-    };
-    // Centred on the window's height; a page taller than the window (a long
-    // credits line, a landscape handset's few lines) starts at the top and
-    // fades out downward instead of being cut at both ends (Android 11-16).
-    return SpringCrossFade(
-      childKey: '${widget.songKey}#$current',
-      child: AboutCarouselFrame(fade: NowPlayingAboutTokens.carouselOverflowFade, child: body),
+      ],
     );
-  }
-}
-
-/// A compact About page in its window (AboutCarousel): centred when it fits;
-/// taller than the window, it starts at the top, clipped, with its bottom
-/// [fade] dp fading out. The page is laid out at its own height, never squeezed.
-class AboutCarouselFrame extends SingleChildRenderObjectWidget {
-  const AboutCarouselFrame({super.key, required this.fade, required Widget super.child});
-
-  final double fade;
-
-  @override
-  RenderObject createRenderObject(BuildContext context) => RenderAboutCarouselFrame(fade);
-
-  @override
-  void updateRenderObject(BuildContext context, RenderAboutCarouselFrame renderObject) => renderObject.fade = fade;
-}
-
-/// smoothstep sampled at six points (EdgeFade.kt easedMaskColors).
-const _easedFadeStops = [0.0, 0.104, 0.352, 0.648, 0.896, 1.0];
-
-/// [AboutCarouselFrame]'s box: lays the page out unbounded, centres or tops it, clips and fades an overflow.
-class RenderAboutCarouselFrame extends RenderShiftedBox {
-  RenderAboutCarouselFrame(this._fade) : super(null);
-
-  double _fade;
-  set fade(double value) {
-    if (value == _fade) return;
-    _fade = value;
-    markNeedsPaint();
-  }
-
-  bool _overflows = false;
-
-  /// The page is taller than the window: it starts at the top and fades out downward.
-  bool get overflows => _overflows;
-
-  final LayerHandle<ClipRectLayer> _clip = LayerHandle<ClipRectLayer>();
-  final LayerHandle<ShaderMaskLayer> _mask = LayerHandle<ShaderMaskLayer>();
-
-  @override
-  bool get alwaysNeedsCompositing => child != null;
-
-  @override
-  void performLayout() {
-    final page = child;
-    if (page == null) {
-      size = constraints.smallest;
-      return;
-    }
-    page.layout(constraints.copyWith(minHeight: 0, maxHeight: double.infinity), parentUsesSize: true);
-    size = constraints.constrain(
-      Size(
-        constraints.hasBoundedWidth ? constraints.maxWidth : page.size.width,
-        constraints.hasBoundedHeight ? constraints.maxHeight : page.size.height,
+    final column = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AboutReveal(
+          generating: widget.generating,
+          placeholder: (_) => _CollapsedWritingPlaceholder(rows: rows),
+          content: (_) => content,
+        ),
+        const SizedBox(height: CollapsedAboutMetrics.endAir),
+      ],
+    );
+    final pullDown = widget.pullDown;
+    Widget list = LayoutBuilder(
+      builder: (context, constraints) => SingleChildScrollView(
+        key: const ValueKey('np-collapsed-about'),
+        controller: _scroll,
+        physics: pullDown == null
+            ? const AlwaysScrollableScrollPhysics(parent: ClampingScrollPhysics())
+            : PullDownHandoffPhysics(pullDown),
+        child: ConstrainedBox(
+          // Centred while it fits; from the top once it is taller than the window.
+          constraints: BoxConstraints(minHeight: constraints.maxHeight),
+          child: Align(alignment: AlignmentDirectional.centerStart, child: column),
+        ),
       ),
     );
-    _overflows = page.size.height > size.height + 0.5;
-    // The page fills the width (its columns stretch), so only its y moves.
-    (page.parentData! as BoxParentData).offset = Offset(0, _overflows ? 0 : (size.height - page.size.height) / 2);
-  }
-
-  @override
-  void paint(PaintingContext context, Offset offset) {
-    if (child == null) return;
-    if (!_overflows) {
-      _clip.layer = null;
-      _mask.layer = null;
-      super.paint(context, offset);
-      return;
-    }
-    _clip.layer = context.pushClipRect(needsCompositing, offset, Offset.zero & size, (context, offset) {
-      final layer = _mask.layer ??= ShaderMaskLayer();
-      final start = size.height <= 0 ? 1.0 : (1 - _fade / size.height).clamp(0.0, 1.0);
-      // Opaque down to the fade, then out on a smoothstep ramp (edgeFade's
-      // eased stops), so the fade has no visible onset line.
-      layer
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [const Color(0xFFFFFFFF), for (final t in _easedFadeStops) Color.fromRGBO(255, 255, 255, 1 - t)],
-          stops: [0, for (final t in _easedFadeStops) start + (1 - start) * t],
-        ).createShader(Offset.zero & size)
-        ..maskRect = offset & size
-        ..blendMode = BlendMode.dstIn;
-      context.pushLayer(layer, super.paint, offset);
-    }, oldLayer: _clip.layer);
-  }
-
-  @override
-  void dispose() {
-    _clip.layer = null;
-    _mask.layer = null;
-    super.dispose();
+    if (pullDown != null) list = PullDownHandoffListener(handoff: pullDown, child: list);
+    return AnimatedBuilder(
+      animation: Listenable.merge([_top.animation, _bottom.animation]),
+      child: NotificationListener<ScrollMetricsNotification>(
+        onNotification: (_) {
+          _syncFades();
+          return false;
+        },
+        child: list,
+      ),
+      builder: (context, child) {
+        final top = _top.value.clamp(0.0, 1.0);
+        final bottom = _bottom.value.clamp(0.0, 1.0);
+        if (top <= 0.001 && bottom <= 0.001) return child!;
+        return ShaderMask(
+          blendMode: BlendMode.dstIn,
+          shaderCallback: (rect) {
+            final fade = rect.height <= 0
+                ? 0.0
+                : (CollapsedAboutMetrics.fade / rect.height).clamp(0.0, CollapsedAboutMetrics.fadeMaxShare);
+            return LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.white.withValues(alpha: 1 - top),
+                Colors.white,
+                Colors.white,
+                Colors.white.withValues(alpha: 1 - bottom),
+              ],
+              stops: [0, fade, 1 - fade, 1],
+            ).createShader(rect);
+          },
+          child: child,
+        );
+      },
+    );
   }
 }
 
@@ -684,6 +694,7 @@ class SongInfoDisplay extends StatelessWidget {
     this.credits,
     this.facts,
     this.songKey = '',
+    this.pullDown,
   });
 
   final AboutUiState state;
@@ -695,6 +706,9 @@ class SongInfoDisplay extends StatelessWidget {
   final AboutSourceFacts? facts;
   final String songKey;
 
+  /// A pull past the list's top closes the player (the phone's resting column only).
+  final PullDownHandoff? pullDown;
+
   @override
   Widget build(BuildContext context) {
     final strings = NowPlayingStrings.of(context);
@@ -702,21 +716,57 @@ class SongInfoDisplay extends StatelessWidget {
       AboutReady(:final entries) => entries,
       _ => const <SongAboutEntry>[],
     };
-    final pages = aboutCarouselPages(
-      aboutReceiptRows(entries, credits, facts, NowPlayingAboutLabels(strings)),
-      aboutParagraphs(entries, strings.aboutReview),
-    );
+    final rows = aboutReceiptRows(entries, credits, facts, NowPlayingAboutLabels(strings));
+    final paragraphs = aboutParagraphs(entries, strings.aboutReview);
     final status = _AboutStatus(state: state, onRetry: onRetry, onOpenSettings: onOpenSettings);
-    if (pages.isEmpty) return Align(alignment: AlignmentDirectional.centerStart, child: status);
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Expanded(
-          child: AboutCarousel(pages: pages, songKey: songKey),
-        ),
-        // Loading over content shows in the tab row (between About and Note), not under it.
-        if (state is AboutKeyMissing || state is AboutError) status,
-      ],
+    // While the AI writes, the list holds its own footprint (shimmering lines under whatever is already
+    // known) and the answer draws itself in (AboutReveal, PR #390).
+    final generating = state is AboutLoading;
+    final showList = generating || rows.isNotEmpty || paragraphs.isNotEmpty;
+    return SpringCrossFade(
+      childKey: showList,
+      child: !showList
+          ? Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: state is AboutReady && _aboutHasNothing(rows, paragraphs, credits)
+                  ? const AboutEmptyLine()
+                  : status,
+            )
+          : Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Expanded(
+                  child: CollapsedAboutList(
+                    rows: rows,
+                    paragraphs: paragraphs,
+                    songKey: songKey,
+                    pullDown: pullDown,
+                    generating: generating,
+                  ),
+                ),
+                if (state is AboutKeyMissing || state is AboutError) status,
+              ],
+            ),
+    );
+  }
+}
+
+/// Ready, and nothing to show: no credit, no fact, no answer (owner 2026-11-27).
+bool _aboutHasNothing(List<ReceiptRow> rows, List<AboutParagraph> paragraphs, LyricCredits? credits) =>
+    rows.isEmpty && paragraphs.isEmpty && (credits == null || (credits.others.isEmpty && credits.notices.isEmpty));
+
+/// 「这首歌还没有资料。」 where About is ready but empty, collapsed and expanded alike (the album
+/// scrapbook's detail_scrap_about_empty, as Android reuses it).
+class AboutEmptyLine extends StatelessWidget {
+  const AboutEmptyLine({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return Text(
+      NowPlayingStrings.of(context).aboutEmpty,
+      key: const ValueKey('np-about-empty'),
+      style: theme.textTheme.bodyMedium?.copyWith(color: theme.colorScheme.onSurfaceVariant),
     );
   }
 }
@@ -736,14 +786,8 @@ class _AboutStatus extends StatelessWidget {
     final muted = theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant);
     final Widget child = switch (state) {
       AboutIdle() => TextButton(onPressed: onRetry, child: Text(strings.songInfoTapLoad)),
-      AboutLoading() => Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const YoinLoadingIndicator(size: NowPlayingAboutTokens.statusIndicator),
-          const SizedBox(width: NowPlayingAboutTokens.statusGap),
-          Flexible(child: Text(strings.songInfoSearching, style: muted)),
-        ],
-      ),
+      // Loading is the list's own placeholder (CollapsedAboutList), never this status line.
+      AboutLoading() => const SizedBox.shrink(),
       AboutKeyMissing() => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -836,64 +880,65 @@ class AboutPane extends StatelessWidget {
     }
 
     // Credits / server facts already in hand: show them while the AI is still
-    // to come or loading (the tab row carries the wait), instead of a blank
-    // page or a lone spinner. Same key as Ready, so the AI's rows join in
-    // place rather than cross-fading the page (Android 11-16).
-    final AboutUiState shown = (state is AboutIdle || state is AboutLoading) && aboutHasSourceRows(credits, facts)
-        ? const AboutReady([])
-        : state;
-    final Widget body = switch (shown) {
-      AboutIdle() => const SizedBox.expand(),
-      AboutLoading() => Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const YoinLoadingIndicator(),
-            const SizedBox(height: NowPlayingAboutTokens.loadingGap),
-            Text(strings.aboutSearching, style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant)),
-          ],
-        ),
-      ),
-      AboutKeyMissing() => SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            sourceReceipt(),
-            Text(
-              strings.aiNoKey(AiServiceScope.of(context)),
-              style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+    // to come or loading. While the AI writes, the page holds its own footprint
+    // (AboutWritingPlaceholder) and its answer reveals over it (AboutReveal,
+    // PR #390); loading and ready share one content key so it reveals rather
+    // than crossfading the whole page.
+    final bool showBody =
+        state is AboutLoading || state is AboutReady || (state is AboutIdle && aboutHasSourceRows(credits, facts));
+    final Object bodyKey = showBody ? _aboutBodyKey : state.runtimeType;
+    final Widget body = showBody
+        ? _ReadyAbout(
+            entries: switch (state) {
+              AboutReady(:final entries) => entries,
+              _ => const <SongAboutEntry>[],
+            },
+            generating: state is AboutLoading,
+            credits: credits,
+            facts: facts,
+            actions: actions,
+            bottomPadding: bottomPadding,
+          )
+        : switch (state) {
+            AboutIdle() => const SizedBox.expand(),
+            AboutKeyMissing() => SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  sourceReceipt(),
+                  Text(
+                    strings.aiNoKey(AiServiceScope.of(context)),
+                    style: theme.textTheme.bodyMedium?.copyWith(color: colors.onSurfaceVariant),
+                  ),
+                  TextButton(onPressed: onOpenSettings, child: Text(strings.aboutOpenSettings)),
+                ],
+              ),
             ),
-            TextButton(onPressed: onOpenSettings, child: Text(strings.aboutOpenSettings)),
-          ],
-        ),
-      ),
-      AboutError(:final message) => SingleChildScrollView(
-        padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            sourceReceipt(),
-            Text(message, style: theme.textTheme.bodyMedium?.copyWith(color: colors.error)),
-            TextButton(onPressed: onRetry, child: Text(strings.aboutRetry)),
-          ],
-        ),
-      ),
-      AboutReady(:final entries) => _ReadyAbout(
-        entries: entries,
-        credits: credits,
-        facts: facts,
-        actions: actions,
-        bottomPadding: bottomPadding,
-      ),
-    };
-    return SpringCrossFade(childKey: shown.runtimeType, child: body);
+            AboutError(:final message) => SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.paneStatusPadV),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  sourceReceipt(),
+                  Text(message, style: theme.textTheme.bodyMedium?.copyWith(color: colors.error)),
+                  TextButton(onPressed: onRetry, child: Text(strings.aboutRetry)),
+                ],
+              ),
+            ),
+            AboutLoading() || AboutReady() => const SizedBox.expand(),
+          };
+    return SpringCrossFade(childKey: bodyKey, child: body);
   }
 }
+
+/// Content key uniting AboutLoading and AboutReady so the switch is an in-place [AboutReveal].
+const _aboutBodyKey = Object();
 
 class _ReadyAbout extends StatefulWidget {
   const _ReadyAbout({
     required this.entries,
+    required this.generating,
     required this.credits,
     required this.facts,
     required this.actions,
@@ -901,6 +946,7 @@ class _ReadyAbout extends StatefulWidget {
   });
 
   final List<SongAboutEntry> entries;
+  final bool generating;
   final LyricCredits? credits;
   final AboutSourceFacts? facts;
   final AboutEntryActions? actions;
@@ -994,38 +1040,211 @@ class _ReadyAboutState extends State<_ReadyAbout> with TickerProviderStateMixin 
         child: SingleChildScrollView(
           controller: _scroll,
           padding: EdgeInsets.only(top: NowPlayingAboutTokens.paneTop, bottom: widget.bottomPadding),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              AboutReceipt(
-                rows: rows,
-                credits: widget.credits,
-                thinking: (entry) => regenerating.contains(entry.ref),
-                onLongPress: actions == null ? null : (row) => _open(row.entry!, row.label),
-              ),
-              // The review, the answers and the listener's own entries (written in the scrapbook).
-              for (final (i, p) in paragraphs.indexed) ...[
-                if (i > 0)
-                  const Padding(
-                    padding: EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
-                    child: DashedRule(),
-                  ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
-                  child: AboutParagraphSection(
-                    paragraph: p,
-                    thinking: regenerating.contains(p.entry.ref),
-                    onLongPress: actions == null ? null : () => _open(p.entry, p.label),
-                  ),
+          child: AboutReveal(
+            generating: widget.generating,
+            placeholder: (_) => AboutWritingPlaceholder(credits: widget.credits, facts: widget.facts),
+            content: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                AboutReceipt(
+                  rows: rows,
+                  credits: widget.credits,
+                  thinking: (entry) => regenerating.contains(entry.ref),
+                  onLongPress: actions == null ? null : (row) => _open(row.entry!, row.label),
                 ),
+                // Nothing at all to show (no credits, facts or answers): say so rather than a blank page.
+                if (_aboutHasNothing(rows, paragraphs, widget.credits))
+                  const Padding(
+                    padding: EdgeInsets.symmetric(
+                      horizontal: NowPlayingAboutTokens.paragraphInset,
+                      vertical: NowPlayingAboutTokens.paneStatusPadV,
+                    ),
+                    child: Align(alignment: AlignmentDirectional.topStart, child: AboutEmptyLine()),
+                  ),
+                // The review, the answers and the listener's own entries (written in the scrapbook).
+                for (final (i, p) in paragraphs.indexed) ...[
+                  if (i > 0)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
+                      child: DashedRule(),
+                    ),
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: NowPlayingAboutTokens.paragraphInset),
+                    child: AboutParagraphSection(
+                      paragraph: p,
+                      thinking: regenerating.contains(p.entry.ref),
+                      onLongPress: actions == null ? null : () => _open(p.entry, p.label),
+                    ),
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
   }
 }
+
+/// The expanded About page's footprint while the AI writes (Android `AboutWritingPlaceholder`).
+///
+/// Shows the real receipt when source rows/credits already exist, or a 4-line shimmering receipt
+/// card otherwise, followed by a 5-line shimmering review paragraph — all sharing one shimmer clock.
+class AboutWritingPlaceholder extends StatelessWidget {
+  const AboutWritingPlaceholder({super.key, this.credits, this.facts});
+
+  final LyricCredits? credits;
+  final AboutSourceFacts? facts;
+
+  @override
+  Widget build(BuildContext context) {
+    final strings = NowPlayingStrings.of(context);
+    final colors = Theme.of(context).colorScheme;
+    final sourceRows = aboutReceiptRows(const [], credits, facts, NowPlayingAboutLabels(strings));
+    final c = credits;
+    final knows = sourceRows.isNotEmpty || (c != null && (c.others.isNotEmpty || c.notices.isNotEmpty));
+    return AboutShimmerScope(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (knows)
+            AboutReceipt(rows: sourceRows, credits: credits)
+          else
+            DecoratedBox(
+              decoration: ShapeDecoration(
+                color: colors.surfaceContainerLow,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(NowPlayingAboutTokens.receiptCorner)),
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: NowPlayingAboutTokens.receiptPadH,
+                  vertical: NowPlayingAboutTokens.receiptPadV,
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < _writingReceiptLines; i++) ...[
+                      if (i > 0) const DashedRule(),
+                      _ReceiptLinePlaceholder(index: i),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: NowPlayingAboutTokens.paragraphInset,
+              vertical: NowPlayingAboutTokens.paragraphPadV,
+            ),
+            child: _ParagraphPlaceholder(lines: 5),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The collapsed About's version of [AboutWritingPlaceholder]: no receipt card, 3 lines each.
+class _CollapsedWritingPlaceholder extends StatelessWidget {
+  const _CollapsedWritingPlaceholder({required this.rows});
+
+  final List<ReceiptRow> rows;
+
+  @override
+  Widget build(BuildContext context) => AboutShimmerScope(
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (rows.isNotEmpty)
+          for (final (i, row) in rows.indexed) ...[
+            if (i > 0) const DashedRule(),
+            _ReceiptLine(label: row.label, value: row.value),
+          ]
+        else
+          for (var i = 0; i < _collapsedWritingLines; i++) ...[
+            if (i > 0) const DashedRule(),
+            _ReceiptLinePlaceholder(index: i),
+          ],
+        const Padding(
+          padding: EdgeInsets.only(top: CollapsedAboutMetrics.paragraphTop),
+          child: _ParagraphPlaceholder(lines: 3),
+        ),
+      ],
+    ),
+  );
+}
+
+class _ReceiptLinePlaceholder extends StatelessWidget {
+  const _ReceiptLinePlaceholder({required this.index});
+
+  final int index;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = theme.colorScheme.tertiary;
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: NowPlayingAboutTokens.receiptLinePadV),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          SizedBox(
+            width: NowPlayingAboutTokens.receiptLabelWidth,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.only(
+                top: NowPlayingAboutTokens.receiptLabelTop,
+                end: NowPlayingAboutTokens.receiptLabelGap,
+              ),
+              child: AboutPlaceholderLines(
+                lines: 1,
+                style: theme.textTheme.labelMedium,
+                color: ink,
+                lengths: [_placeholderLabelLengths[index % _placeholderLabelLengths.length]],
+              ),
+            ),
+          ),
+          Expanded(
+            child: AboutPlaceholderLines(
+              lines: 1,
+              style: theme.textTheme.bodyMedium,
+              color: ink,
+              lengths: [_placeholderValueLengths[index % _placeholderValueLengths.length]],
+              alignEnd: true,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ParagraphPlaceholder extends StatelessWidget {
+  const _ParagraphPlaceholder({required this.lines});
+
+  final int lines;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final ink = theme.colorScheme.tertiary;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        AboutPlaceholderLines(lines: 1, style: theme.textTheme.labelLarge, color: ink, lengths: const [0.22]),
+        Padding(
+          padding: const EdgeInsets.only(top: NowPlayingAboutTokens.paragraphGap),
+          child: AboutPlaceholderLines(lines: lines, style: theme.textTheme.bodyMedium, color: ink),
+        ),
+      ],
+    );
+  }
+}
+
+const int _writingReceiptLines = 4;
+const int _collapsedWritingLines = 3;
+const List<double> _placeholderLabelLengths = [0.62, 0.5, 0.7, 0.55];
+const List<double> _placeholderValueLengths = [0.46, 0.6, 0.38, 0.52];
 
 /// The long-pressed row's sheet (AboutEntrySheet): its heading and the start
 /// of its text, then Manage in Scrapbook (when the song has an album page),

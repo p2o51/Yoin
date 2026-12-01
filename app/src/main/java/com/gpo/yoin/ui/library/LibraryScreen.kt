@@ -1,11 +1,13 @@
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.ui.component.shownAlbum
 import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
 import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
@@ -115,7 +117,10 @@ import com.gpo.yoin.ui.component.AlbumCard
 import com.gpo.yoin.ui.component.AlbumVersionTitle
 import com.gpo.yoin.ui.component.ReleaseKindFilter
 import com.gpo.yoin.ui.component.releaseKindFilterLabel
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.topBarsPadding
+import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.home.AccountSwitcherViewModel
 import com.gpo.yoin.ui.home.HomeAccountAvatarHold
 import com.gpo.yoin.ui.home.HomeAccountButton
@@ -375,6 +380,17 @@ fun LibraryScreen(
             onPlaylistClick(id)
         }
     }
+    var searchCollapseTrigger by remember { mutableStateOf(0L) }
+    LaunchedEffect(viewModel) {
+        viewModel.searchNavigations.collect { navigation ->
+            searchCollapseTrigger += 1L
+            when (navigation) {
+                is LibrarySearchNavigation.OpenAlbum -> openSearchAlbum(navigation.id.toString())
+                is LibrarySearchNavigation.OpenArtist -> openSearchArtist(navigation.id.toString())
+                is LibrarySearchNavigation.OpenPlaylist -> openSearchPlaylist(navigation.id.toString())
+            }
+        }
+    }
 
     // The account in use in the header's corner, as on Home (owner 2026-10-13:
     // 资料库也要显示当前的账号). Same card, minus Home's own Edit Home.
@@ -434,6 +450,7 @@ fun LibraryScreen(
                 onSearchScopeSelected = viewModel::selectSearchScope,
                 onSearchFilterSelected = viewModel::selectSearchFilter,
                 onSearchQueryChanged = viewModel::search,
+                onSearchSubmitted = viewModel::submitSearch,
                 onClearSearch = viewModel::clearSearch,
                 onRetrySearch = viewModel::retrySearch,
                 onLoadMoreSearch = viewModel::loadMoreSearchResults,
@@ -454,6 +471,7 @@ fun LibraryScreen(
                 onSearchLedgerAlbumClick = onSearchLedgerAlbumClick,
                 onSongLongClick = onSongLongClick,
                 collapseSearchOnOpen = collapseSearchOnOpen,
+                searchCollapseTrigger = searchCollapseTrigger,
                 onAddSongToLibrary = viewModel::addSongToLibrary,
                 onCreatePlaylist = viewModel::createPlaylist,
                 onRetry = viewModel::refresh,
@@ -490,6 +508,7 @@ fun LibraryContent(
     onSearchScopeSelected: (LibrarySearchScope) -> Unit = {},
     onSearchFilterSelected: (LibrarySearchFilter) -> Unit = {},
     onSearchQueryChanged: (String) -> Unit,
+    onSearchSubmitted: (String) -> Unit = onSearchQueryChanged,
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit = {},
     // A search type's next page, where the service has more (SearchResults.more).
@@ -521,6 +540,7 @@ fun LibraryContent(
     // A memory found by search on an album only the ledger knows (perhaps another account's): its scrapbook.
     onSearchLedgerAlbumClick: (MemoryLedgerAlbum) -> Unit = {},
     collapseSearchOnOpen: Boolean = false,
+    searchCollapseTrigger: Long = 0L,
     onSongLongClick: (song: Track, leave: () -> Unit) -> Unit = { _, _ -> },
     onAddSongToLibrary: (Track) -> Unit = {},
     onCreatePlaylist: (name: String) -> Unit = {},
@@ -614,6 +634,7 @@ fun LibraryContent(
                             onSearchScopeSelected = onSearchScopeSelected,
                             onSearchFilterSelected = onSearchFilterSelected,
                             onSearchQueryChanged = onSearchQueryChanged,
+                            onSearchSubmitted = onSearchSubmitted,
                             onClearSearch = onClearSearch,
                             onRetrySearch = onRetrySearch,
                             onLoadMoreSearch = onLoadMoreSearch,
@@ -638,6 +659,7 @@ fun LibraryContent(
                             onRefresh = onRefresh,
                             coverArtUrlBuilder = coverArtUrlBuilder,
                             collapseSearchOnOpen = collapseSearchOnOpen,
+                            searchCollapseTrigger = searchCollapseTrigger,
                             headerAction = headerAction,
                             allGridState = allGridState,
                         )
@@ -663,6 +685,7 @@ private fun LibraryContentBody(
     onSearchScopeSelected: (LibrarySearchScope) -> Unit,
     onSearchFilterSelected: (LibrarySearchFilter) -> Unit,
     onSearchQueryChanged: (String) -> Unit,
+    onSearchSubmitted: (String) -> Unit = onSearchQueryChanged,
     onClearSearch: () -> Unit,
     onRetrySearch: () -> Unit,
     onLoadMoreSearch: () -> Unit,
@@ -687,6 +710,7 @@ private fun LibraryContentBody(
     onRefresh: (() -> Unit)?,
     coverArtUrlBuilder: ((String) -> String)?,
     collapseSearchOnOpen: Boolean = false,
+    searchCollapseTrigger: Long = 0L,
     headerAction: (@Composable (Modifier) -> Unit)? = null,
     allGridState: LazyGridState? = null,
 ) {
@@ -740,15 +764,24 @@ private fun LibraryContentBody(
     // Queries the field sent that the VM may still echo back, late. Plain set,
     // not state: only these two effects touch it.
     val sentQueries = remember { mutableSetOf<String>() }
+    var activeRewrite by remember { mutableStateOf<SearchLinkRewrite?>(null) }
+    val rewriteProgress = remember { Animatable(1f) }
+    val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val rewriteSpec = YoinMotion.slowEffectsSpec<Float>(YoinMotionRole.Expressive)
     // Field text → debounced VM search (mirrors the old per-keystroke onValueChange).
     LaunchedEffect(Unit) {
         snapshotFlow { textFieldState.text.toString() }
             .collect { query ->
+                val ongoing = activeRewrite
+                if (ongoing != null && query != ongoing.fromQuery && query != ongoing.toQuery) {
+                    activeRewrite = null
+                    rewriteProgress.snapTo(1f)
+                }
                 sentQueries += query
                 onSearchQueryChanged(query)
             }
     }
-    // External query resets (clear) → field, so the two never drift apart. A
+    // External query resets (clear / link rewrite) → field, so the two never drift apart. A
     // late echo of an earlier keystroke is NOT a reset: writing it back ate
     // characters while typing ("you seem pretty sad" → "yo sem prtt sd",
     // device QA 2026-10-05).
@@ -762,6 +795,19 @@ private fun LibraryContentBody(
                 textFieldState.setTextAndPlaceCursorAtEnd(query)
             }
         }
+    }
+    // Animate the pasted/submitted music URL morphing into readable keywords.
+    LaunchedEffect(state.searchLinkRewrite?.id, reducedMotion) {
+        val rewrite = state.searchLinkRewrite
+        if (rewrite == null || reducedMotion || rewrite.fromQuery == rewrite.toQuery) {
+            activeRewrite = null
+            rewriteProgress.snapTo(1f)
+            return@LaunchedEffect
+        }
+        activeRewrite = rewrite
+        rewriteProgress.snapTo(0f)
+        rewriteProgress.animateTo(targetValue = 1f, animationSpec = rewriteSpec)
+        activeRewrite = null
     }
     // A focus request from elsewhere (e.g. a "search" shortcut) opens the bar.
     LaunchedEffect(state.searchFocusRequestId) {
@@ -788,6 +834,12 @@ private fun LibraryContentBody(
             scope.launch { searchBarState.animateToCollapsed() }
         }
     }
+    LaunchedEffect(searchCollapseTrigger) {
+        if (searchCollapseTrigger > 0L && collapseSearchOnOpen && searchBarState.currentValue == SearchBarValue.Expanded) {
+            keepQueryOnCollapse = false
+            searchBarState.animateToCollapsed()
+        }
+    }
     val fromSearch: ((String) -> Unit) -> (String) -> Unit = { open ->
         { id ->
             leaveSearch()
@@ -796,48 +848,73 @@ private fun LibraryContentBody(
     }
 
     val inputField: @Composable () -> Unit = {
-        SearchBarDefaults.InputField(
-            textFieldState = textFieldState,
-            searchBarState = searchBarState,
-            onSearch = { onSearchQueryChanged(it) },
-            placeholder = { Text(state.searchScope.placeholder()) },
-            leadingIcon = {
-                if (expanded) {
-                    IconButton(
-                        onClick = {
-                            haptics.performTick()
-                            scope.launch { searchBarState.animateToCollapsed() }
-                        },
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Icon(
-                            imageVector = YoinSymbols.Back,
-                            contentDescription = stringResource(R.string.library_cd_close_search),
-                        )
+        val rewrite = activeRewrite
+        val animatingRewrite = rewrite != null
+        val defaultInputColors = SearchBarDefaults.inputFieldColors()
+        val inputColors = if (animatingRewrite) {
+            SearchBarDefaults.inputFieldColors(
+                focusedTextColor = Color.Transparent,
+                unfocusedTextColor = Color.Transparent,
+                cursorColor = Color.Transparent,
+            )
+        } else {
+            defaultInputColors
+        }
+        Box {
+            SearchBarDefaults.InputField(
+                textFieldState = textFieldState,
+                searchBarState = searchBarState,
+                onSearch = { onSearchSubmitted(it) },
+                placeholder = { Text(state.searchScope.placeholder()) },
+                colors = inputColors,
+                leadingIcon = {
+                    if (expanded) {
+                        IconButton(
+                            onClick = {
+                                haptics.performTick()
+                                scope.launch { searchBarState.animateToCollapsed() }
+                            },
+                            modifier = Modifier.handPointer(),
+                        ) {
+                            Icon(
+                                imageVector = YoinSymbols.Back,
+                                contentDescription = stringResource(R.string.library_cd_close_search),
+                            )
+                        }
+                    } else {
+                        Icon(imageVector = YoinSymbols.Search, contentDescription = null)
                     }
-                } else {
-                    Icon(imageVector = YoinSymbols.Search, contentDescription = null)
-                }
-            },
-            trailingIcon = {
-                if (state.isSearching) {
-                    YoinLoadingIndicator(modifier = Modifier.size(18.dp), size = 18.dp)
-                } else if (textFieldState.text.isNotEmpty()) {
-                    IconButton(
-                        onClick = {
-                            haptics.performTick()
-                            textFieldState.setTextAndPlaceCursorAtEnd("")
-                        },
-                        modifier = Modifier.handPointer(),
-                    ) {
-                        Icon(
-                            imageVector = YoinSymbols.Close,
-                            contentDescription = stringResource(R.string.library_cd_clear_search),
-                        )
+                },
+                trailingIcon = {
+                    if (state.isSearching) {
+                        YoinLoadingIndicator(modifier = Modifier.size(18.dp), size = 18.dp)
+                    } else if (textFieldState.text.isNotEmpty()) {
+                        IconButton(
+                            onClick = {
+                                haptics.performTick()
+                                textFieldState.setTextAndPlaceCursorAtEnd("")
+                            },
+                            modifier = Modifier.handPointer(),
+                        ) {
+                            Icon(
+                                imageVector = YoinSymbols.Close,
+                                contentDescription = stringResource(R.string.library_cd_clear_search),
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+            if (rewrite != null) {
+                SearchLinkRewriteText(
+                    fromQuery = rewrite.fromQuery,
+                    toQuery = rewrite.toQuery,
+                    progress = rewriteProgress.value,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .padding(start = 52.dp, end = 48.dp),
+                )
+            }
+        }
     }
 
     Column(
@@ -1647,6 +1724,7 @@ private fun AlbumsTabContent(
                         selectedItem = activeFilter,
                         label = { filterLabels.getValue(it) },
                         onSelectedChange = { filter = it },
+                        modifier = Modifier.demoTarget("kindFilterRow"),
                     )
                 }
             }
@@ -1974,7 +2052,7 @@ private fun SongsTabContent(
                     SongListItem(
                         title = song.title.orEmpty(),
                         artist = song.artist.orEmpty(),
-                        album = song.album.orEmpty(),
+                        album = song.shownAlbum,
                         durationSeconds = song.durationSec,
                         coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
                         // Known limit (Subsonic, read a page at a time): the queue is the rows read
@@ -2380,7 +2458,7 @@ private fun FavoritesTabContent(
                 SongListItem(
                     title = song.title.orEmpty(),
                     artist = song.artist.orEmpty(),
-                    album = song.album.orEmpty(),
+                    album = song.shownAlbum,
                     durationSeconds = song.durationSec,
                     coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
                     onClick = {
@@ -2919,7 +2997,7 @@ private fun SearchSongRow(
         SongListItem(
             title = song.title.orEmpty(),
             artist = song.artist.orEmpty(),
-            album = song.album.orEmpty(),
+            album = song.shownAlbum,
             durationSeconds = song.durationSec,
             coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
             onClick = onClick,

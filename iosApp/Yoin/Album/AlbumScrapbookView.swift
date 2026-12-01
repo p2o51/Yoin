@@ -19,6 +19,10 @@ struct AlbumScrapbookView: View {
     var album: Album
     /// The album's plays in Yoin (Data/History); nil = the mock's hand-set ones.
     var plays: LibraryStore.AlbumHistory? = nil
+    /// Album links: the copies linked to this album, whose records the page shows too (AlbumLinkMerge), and the hint
+    /// offering one when this album holds nothing yet. Values from the host (read once per link change).
+    var linked: [AlbumLinkedCopy] = []
+    var linkHint: AlbumLinkHint? = nil
     var settled: Bool
 
     /// The album header's height: the page scrolls under it.
@@ -32,6 +36,9 @@ struct AlbumScrapbookView: View {
     var coverFlies = false
     /// Isolated pager motion state so 120Hz drags don't rebuild the scrapbook body.
     var motion: AlbumDetailMotionState? = nil
+    /// The hero's cover flying in under this page (`AlbumFlyingCover.inFlight`, in the album page's space): the
+    /// paper leaves it bare. Read while the paper draws only.
+    var coverHole: (() -> AlbumCoverHole?)? = nil
     /// Opens the album's rate + review sheet (the review clipping, the blank pen).
     var onEditReview: (() -> Void)? = nil
     /// The cover's resting rect in `space` and its tilt (the flight's target).
@@ -47,6 +54,7 @@ struct AlbumScrapbookView: View {
         Rectangle().fill(.white.opacity(0.01)).frame(height: height).allowsHitTesting(false)
     }
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(AppModel.self) private var model
     /// The ticket whose track sheet is open (Android ScrapSheetOpen).
     @State private var trackSheet: ScrapSheetOpen?
@@ -76,6 +84,8 @@ struct AlbumScrapbookView: View {
     @State private var aboutEnsured = false
     /// What came of writing the About again, said in the open sheet ("<service> had nothing new").
     @State private var aboutNotice: String?
+    /// The hint answered (its other album's id): it folds away first, then the answer is written (Android).
+    @State private var hintAnswered: String?
     /// The opening cluster's scroll id (a tap on bare paper brings the new sticky into view).
     private static let openingID = "scrap-opening"
 
@@ -98,20 +108,20 @@ struct AlbumScrapbookView: View {
 
     /// Android scrapTitle: the listener's title, else the AI's; nil = none yet.
     private var memoryTitle: String? {
-        isMock ? String(localized: "Paper moons and late buses") : memories.memoryTitle(provider: provider, albumId: album.id.rawId)
+        isMock ? String(localized: "Paper moons and late buses")
+            : linked.isEmpty ? memories.memoryTitle(provider: provider, albumId: album.id.rawId)
+            : AlbumLinkMerge.memoryTitle(album, linked: linked, memories: memories)
     }
     private var review: String? {
         if isMock {
             return "Warm even on the cold tracks. The middle stretch from 余韻 to Kites in July is the reason I keep coming back; it sounds like the walk home after the last train."
         }
-        let text = memories.album(provider: provider, albumId: album.id.rawId)?.review?
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return text?.isEmpty == false ? text : nil
+        return AlbumLinkMerge.review(album, linked: linked, memories: memories)?.text
     }
     /// When the review was written (Android reviewAt: "Today", "Oct 5"…).
     private var reviewAt: String? {
         if isMock { return "Yesterday" }
-        guard let at = memories.album(provider: provider, albumId: album.id.rawId)?.reviewUpdatedAt else { return nil }
+        guard let at = AlbumLinkMerge.review(album, linked: linked, memories: memories)?.at else { return nil }
         return HomeHistory.relativeDay(at, now: Int64(Date().timeIntervalSince1970 * 1000))
     }
     /// The album's notes (Android album_notes, synced as `album_note`), oldest first; the mock's hand-set one.
@@ -121,7 +131,7 @@ struct AlbumScrapbookView: View {
                               content: String(localized: "Bought on a rainy Tuesday in Shimokitazawa."),
                               createdAt: 0, updatedAt: 0, albumName: album.title, artist: album.artist)]
         }
-        return AlbumNotesStore.shared.notes(provider: provider, albumId: album.id.rawId)
+        return AlbumLinkMerge.albumNotes(album, linked: linked)
     }
     /// Every album note as a sticky, leaning against the review and then each other (Android buildAlbumScrapbook).
     private var stickies: [ScrapSticky] {
@@ -139,7 +149,7 @@ struct AlbumScrapbookView: View {
             default: return nil
             }
         }
-        let list = NotesStore.shared.notes(provider: provider, trackId: t.id.rawId)
+        let list = AlbumLinkMerge.notes(t, linked: linked)
         return list.isEmpty ? nil : list.map {
             Note(time: $0.positionMs.map(NotesStore.formatPosition) ?? "", text: $0.content, positionMs: $0.positionMs,
                  id: $0.id)
@@ -155,9 +165,7 @@ struct AlbumScrapbookView: View {
         let demo = false
         #endif
         guard !isMock || demo else { return .none }
-        let store = SongAboutStore.shared
-        let k = store.filed(title: t.title, artist: t.artist ?? album.artist, album: album.title)
-        return ScrapAboutPieces.of(store.entries(SongAboutStore.key(title: k.title, artist: k.artist, album: k.album)))
+        return ScrapAboutPieces.of(AlbumLinkMerge.aboutEntries(t, album: album, linked: linked))
     }
 
     /// The listener's own papers (review, stickies, track notes; 51 2026-11-25): primaryContainer with its words
@@ -182,7 +190,7 @@ struct AlbumScrapbookView: View {
         return !isMock
     }
     private var aboutContent: AlbumAboutContent {
-        aboutShown ? AlbumAboutStore.shared.content(AlbumAboutStore.key(album)) : YoinAlbumAbout.shared.content(rows: [])
+        aboutShown ? AlbumLinkMerge.aboutContent(album, linked: linked) : YoinAlbumAbout.shared.content(rows: [])
     }
     /// The credits line's items: the service's label and dates first, then the AI's credits.
     private func creditItems(_ content: AlbumAboutContent) -> [AlbumCreditItem] {
@@ -200,7 +208,8 @@ struct AlbumScrapbookView: View {
         guard settled, !aboutEnsured, !isMock else { return }
         aboutEnsured = true
         let loader = AlbumAboutLoader.shared
-        guard loader.isAiReady, !AlbumAboutStore.shared.content(AlbumAboutStore.key(album)).generated else { return }
+        // A linked copy's About already shown stands in (Android: the merged page has one).
+        guard loader.isAiReady, !AlbumLinkMerge.aboutContent(album, linked: linked).generated else { return }
         let target = album
         Task { await loader.ensure(target) }
     }
@@ -243,34 +252,35 @@ struct AlbumScrapbookView: View {
         }
     }
 
-    /// The About piece after the opening cluster (Android ScrapPiece.AlbumAbout): the paragraph card, the dots, the
-    /// newest question, or the ✦ circle.
+    /// The About piece after the opening cluster (Android ScrapPiece.AlbumAbout): the paragraph card (the shimmering
+    /// lines while it is first written, then the text drawing in, in the same card), the newest question, or the ✦
+    /// circle. Changing form crossfades with the height on the spatial spring (the paper's own animation).
     @ViewBuilder
     private func aboutPieceView(_ piece: AlbumAboutPiece) -> some View {
         let tiltValue = tilt("albumabout", Tilt.card)
-        switch piece {
-        case .paragraph(let text, let fromService, let asks):
-            AlbumAboutParagraphCard(text: text, fromService: fromService, hasQuestions: !asks.isEmpty,
-                                    albumName: album.title, scheme: s) { aboutSheetOpen = true }
+        switch piece.paperForm {
+        case .card:
+            // One card for writing and written, so the text reveals in place (AboutReveal), never a swap.
+            let text: String? = if case .paragraph(let t, _, _) = piece { t } else { nil }
+            let asks: [AlbumAboutAsk] = if case .paragraph(_, _, let a) = piece { a } else { [] }
+            AlbumAboutParagraphCard(text: text, fromService: piece.fromService, hasQuestions: !asks.isEmpty,
+                                    albumName: album.title, scheme: s) { if text != nil { aboutSheetOpen = true } }
                 .frame(maxWidth: AlbumAboutLayout.cardMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(layer(tiltValue, depth: 0.35))
-        case .pending:
-            AlbumAboutParagraphCard(text: nil, fromService: false, hasQuestions: false, albumName: album.title,
-                                    scheme: s) {}
-                .frame(maxWidth: AlbumAboutLayout.cardMaxWidth, alignment: .leading)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .modifier(layer(tiltValue, depth: 0.35))
-        case .questions(let asks):
+                .transition(.opacity)
+        case .ask:
             // No paragraph, but questions about the album: the newest as the Ask index card songs get.
-            if let ask = asks.first {
+            if case .questions(let asks) = piece, let ask = asks.first {
                 askIndexCard(question: ask.question, title: ask.title, answer: ask.answer, more: asks.count - 1,
                              tiltValue: tiltValue, subject: album.title) { aboutSheetOpen = true }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.opacity)
             }
         case .empty:
             AlbumAboutEmptyMark(scheme: s) { aboutSheetOpen = true }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .transition(.opacity)
         }
     }
 
@@ -287,7 +297,7 @@ struct AlbumScrapbookView: View {
     }
     private func starred(_ t: Track) -> Bool { isMock ? [2, 3].contains(t.number) : t.starred }
     /// The Bun's inputs from the local stores (AlbumBun: what page 1 reads too).
-    private var bun: AlbumBun { AlbumBun.of(album, memories: memories) }
+    private var bun: AlbumBun { AlbumBun.of(album, memories: memories, linked: linked) }
     /// The track's score: this device's (or a synced) rating; Android never shows the server's here.
     private func score(_ t: Track, in scores: [Double?]) -> Double? {
         guard let i = album.tracks.firstIndex(where: { $0.id == t.id }), scores.indices.contains(i) else { return nil }
@@ -312,10 +322,22 @@ struct AlbumScrapbookView: View {
             VStack(alignment: .leading, spacing: Tokens.detail.SCRAPBOOK_PIECE_GAP.cg) {
                 opening(bun: currentBun, credits: credits)
                     .id(Self.openingID)
+                // Album links, right under the opening: the hint (at most one), or the linked page's quiet line.
+                if let linkHint, hintAnswered != linkHint.albumId {
+                    linkHintCard(linkHint)
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)),
+                                                removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top))))
+                }
+                if !linked.isEmpty {
+                    AlbumLinkedLine(names: linked.compactMap { $0.name.nonBlank }, scheme: s)
+                        .transition(.opacity)
+                }
                 // The album's About: after the opening, before the tracks (owner + Carbon 2026-11-25).
+                // A card the AI starts on while the page is open grows into the paper (the tickets under it move
+                // down); a first try that fails folds it away (the piece leaves the book). A cached one just shows.
                 if let piece {
                     aboutPieceView(piece)
-                        .transition(.opacity)
+                        .transition(piece == .pending ? AboutPresence.transition(reduceMotion: reduceMotion) : .opacity)
                 }
                 ForEach(Array(builtBlocks.enumerated()), id: \.offset) { i, b in
                     block(b, mirrored: (i + mirrorSeed).isMultiple(of: 2),
@@ -333,9 +355,13 @@ struct AlbumScrapbookView: View {
             .padding(.top, 4)
             .padding(.bottom, 112)
             .animation(Yoin.spatial, value: piece)
+            .animation(Yoin.spatial, value: linkHint)
+            .animation(Yoin.spatial, value: linked.map(\.albumId))
             .frame(minHeight: paperMinHeight, alignment: .top)
             .background {
-                DotPaper(color: s.outlineVariant.opacity(colorScheme == .dark ? 0.35 : 0.45))
+                // None of its dots on the hero's cover flying in under the page (Android dottedPaper's hole).
+                DotPaper(color: s.outlineVariant.opacity(colorScheme == .dark ? 0.35 : 0.45),
+                         hole: coverHole, holeSpace: AlbumDetailView.pageSpace)
                     .contentShape(.rect)
                     // A tap on bare paper starts an album note at the top (Android prototype scenario 5);
                     // the pieces take their own taps first.
@@ -463,6 +489,32 @@ struct AlbumScrapbookView: View {
                   let t = album.tracks.first(where: { $0.id == focus.songId }) else { return }
             guard focus.openSheet else { return pointedOut = t.id }
             trackSheet = ScrapSheetOpen(track: t, editing: focus.edit)
+        }
+    }
+
+    // MARK: Album links
+
+    /// The hint, leaning half the paper's tilt (Android `tilt("linkhint") / 2`). An answer folds it away first
+    /// (spatial spring), then writes: 链接起来 links the two, 不是同一张 remembers the pair.
+    private func linkHintCard(_ hint: AlbumLinkHint) -> some View {
+        AlbumLinkHintCard(hint: hint, scheme: s,
+                          onLink: { answerHint(hint, link: true) },
+                          onDismiss: { answerHint(hint, link: false) })
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .modifier(layer(tilt("linkhint", Tilt.paper) / 2, depth: 0.35))
+    }
+
+    private func answerHint(_ hint: AlbumLinkHint, link: Bool) {
+        guard hintAnswered != hint.albumId, !isMock else { return }
+        withAnimation(Yoin.spatial) { hintAnswered = hint.albumId }
+        let target = album
+        Task {
+            try? await Task.sleep(for: .milliseconds(360))
+            if link {
+                AlbumLinkCenter.shared.link(target, to: hint.albumId)
+            } else {
+                AlbumLinkCenter.shared.dismissHint(target, otherId: hint.albumId)
+            }
         }
     }
 
@@ -1318,16 +1370,38 @@ struct ReceiptShape: Shape {
     }
 }
 
+/// The album cover as drawn over the scrapbook while it flies there: its frame (in `holeSpace`), its tilt about
+/// its centre (degrees) and its corner.
+struct AlbumCoverHole: Equatable {
+    var rect: CGRect
+    var tilt: Double
+    var corner: CGFloat
+}
+
 /// 16 pt tiles with a 1.2 pt dot at the centre.
+///
+/// [hole]: the album's hero cover flying in under the scrapbook (Android `dottedPaper(hole:)`, owner 2026-11-30).
+/// The cover flies under the pager (above it the pull-up's touches would land on it, and the page's emblem must
+/// stay over the landing cover), so the sliding-in paper printed its dots over the art; the paper now leaves the
+/// cover's current frame bare, in its own tilt. The page's pieces still draw over it. Read in this view's own
+/// body only, so the pager's frames re-render the paper alone, and only while the cover is in the air.
 struct DotPaper: View {
     var color: Color
+    var hole: (() -> AlbumCoverHole?)? = nil
+    /// The named space [hole]'s frame is in.
+    var holeSpace: String = ""
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         let tile = Self.tileImage(color: color, scale: displayScale)
-        Rectangle()
+        let paper = Rectangle()
             .fill(ImagePaint(image: Image(uiImage: tile)))
             .padding(.horizontal, -16)
+        if let cover = hole?() {
+            paper.mask { DotPaperHole(cover: cover, space: holeSpace) }
+        } else {
+            paper
+        }
     }
 
     private struct TileKey: Hashable {
@@ -1777,4 +1851,26 @@ struct AlbumRateSheet: View {
 
     /// Review words a failed save left, per album, until the sheet opens again (this run).
     @MainActor static var unsaved: [MediaId: String] = [:]
+}
+
+/// The paper's mask while the cover flies over it: everything but the cover's frame (rounded as the cover is,
+/// turned by its tilt about its centre), placed from the cover's space into the paper's own.
+private struct DotPaperHole: View {
+    var cover: AlbumCoverHole
+    var space: String
+
+    var body: some View {
+        GeometryReader { geo in
+            let origin = geo.frame(in: .named(space)).origin
+            let r = cover.rect.offsetBy(dx: -origin.x, dy: -origin.y)
+            Path { p in
+                p.addRect(CGRect(origin: .zero, size: geo.size))
+                let shape = RoundedRectangle(cornerRadius: cover.corner, style: .continuous)
+                    .path(in: CGRect(x: -r.width / 2, y: -r.height / 2, width: r.width, height: r.height))
+                p.addPath(shape, transform: CGAffineTransform(rotationAngle: cover.tilt * .pi / 180)
+                    .concatenating(CGAffineTransform(translationX: r.midX, y: r.midY)))
+            }
+            .fill(style: FillStyle(eoFill: true))
+        }
+    }
 }

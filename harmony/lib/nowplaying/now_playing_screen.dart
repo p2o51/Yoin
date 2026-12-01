@@ -4,7 +4,13 @@ import 'dart:ui' show lerpDouble;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show OverflowBoxFit;
+import 'package:flutter/rendering.dart'
+    show
+        BoxHitTestResult,
+        ContainerBoxParentData,
+        ContainerRenderObjectMixin,
+        OverflowBoxFit,
+        RenderBoxContainerDefaultsMixin;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
@@ -70,6 +76,7 @@ import 'note_controller.dart';
 import 'note_logic.dart';
 import 'note_page.dart';
 import 'note_write_bar.dart';
+import 'now_playing_chrome.dart';
 import 'now_playing_presentation.dart';
 import 'now_playing_spine.dart';
 import 'now_playing_view_model.dart';
@@ -77,18 +84,19 @@ import 'nowplaying_strings.dart';
 import 'overlay_controller.dart';
 import 'play_mode_cycle.dart';
 import 'playhead_clock.dart';
+import 'pull_down_handoff.dart';
 import '../library/add_to_playlist_flow.dart';
 import '../ui/component/track_menu_sheet.dart';
 import 'queue_sheet.dart';
 import 'rating_and_heart.dart';
 import 'stage_budget.dart';
 import 'stage_tabs.dart';
-import 'tabletop_strings.dart';
 import 'transport.dart';
 import 'transport_pulse.dart';
 import 'transport_signal.dart';
 
 part 'now_playing_tabletop.dart';
+part 'now_playing_two_column.dart';
 
 double _smooth(double edge0, double edge1, double x) {
   final t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
@@ -149,6 +157,10 @@ class _Mapped extends Animation<double> with AnimationWithParentMixin<double> {
   @override
   double get value => map(parent.value);
 }
+
+/// The one-line window's top bar keeps this much beside its tabs: the 4 + 48 chevron, the 58 docked
+/// cover slot, a 56 sliver of the context label and the 24 end padding.
+const double _topBarTabsReserve = 4 + 48 + 4 + 58 + 56 + NowPlayingTokens.columnPadding;
 
 /// Expanded top bar's docked cover (44 in a 48 slot after the 48 chevron).
 const double _dockedCover = 44;
@@ -372,7 +384,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     final lyricsPage = _pageTarget == NowPlayingDetailPage.lyrics;
     final toolsOnScreen = switch (presentation) {
       NowPlayingPresentation.dualPane || NowPlayingPresentation.landscape => c.stage != NowPlayingStage.immersive,
-      _ => c.stage == NowPlayingStage.expanded || (_enlargedSpec() != null && c.stage == NowPlayingStage.compact),
+      _ => c.stage == NowPlayingStage.expanded,
     };
     final eligible = lyricToolsIdleEligible(
       isPlaying: state is NowPlayingContent && state.isPlaying,
@@ -427,7 +439,7 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
       onEdit: () => _openLyricsEditor(sheet),
       onCopy: () => _copyLyrics(content, sheet),
       onShare: () => _shareLyrics(content, sheet),
-      // The enlarged phone's tab-row tools: select mode lives on the expanded page.
+      // Select mode lives on the expanded page (the two columns are always expanded).
       onBeforeSelect: () {
         final c = widget.controller;
         if (c.stage != NowPlayingStage.expanded &&
@@ -783,13 +795,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     _gateFocus();
   }
 
-  /// Landscape has no Expanded stage: Write opens the Note page in place.
-  void _writeLandscape() {
-    _notes.requestWriting();
-    _selectPage(NowPlayingDetailPage.note);
-    _gateFocus();
-  }
-
   void _onBarHeight(double height) {
     if (!mounted) return;
     if (_reduced) {
@@ -868,7 +873,8 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
     final spec = nowPlayingEnlargedSpec(frame.windowWidth);
     return NowPlayingEnlargedSpec(
       columnWidth: spec.columnWidth,
-      ratingColumn: NowPlayingTokens.phoneRatingColumn + (spec.ratingColumn - NowPlayingTokens.phoneRatingColumn) * f,
+      // 56 everywhere, the enlarged column too (owner 2026-11-27).
+      ratingColumn: NowPlayingChrome.ratingColumn,
       controlSize: f > 0.5 ? spec.controlSize : NowPlayingTokens.controlSize,
     );
   }
@@ -1015,21 +1021,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                       ),
                     ),
                     NowPlayingContent() when widget.controller.frame.presentation == NowPlayingPresentation.tabletop =>
-                      _TabletopPane(
+                      _HingePane(
                         state: state,
                         controller: widget.controller,
                         insets: padding,
-                        pressed: _pressed,
-                        autoFollow: _autoFollow,
-                        notes: _notes,
-                        onOfferFocus: _offerFocus,
-                      ),
-                    NowPlayingContent() when widget.controller.frame.presentation == NowPlayingPresentation.landscape =>
-                      _LandscapePane(
-                        state: state,
-                        controller: widget.controller,
-                        insets: insets,
-                        metrics: _metrics(context),
                         pressed: _pressed,
                         autoFollow: _autoFollow,
                         notes: _notes,
@@ -1038,7 +1033,25 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                         onSelectPage: _selectPage,
                         onPageDrag: _onPageDrag,
                         onPageDragEnd: _onPageDragEnd,
-                        onWrite: _writeLandscape,
+                        onWrite: _write,
+                        onBarHeight: _onBarHeight,
+                        barHeight: _barHeight.animation,
+                        askSlot: _askSlot.animation,
+                        onOfferFocus: _offerFocus,
+                      ),
+                    NowPlayingContent() when widget.controller.frame.presentation == NowPlayingPresentation.landscape =>
+                      _DensePane(
+                        state: state,
+                        controller: widget.controller,
+                        insets: padding,
+                        pressed: _pressed,
+                        autoFollow: _autoFollow,
+                        notes: _notes,
+                        page: _page.animation,
+                        pageTarget: _pageTarget,
+                        onSelectPage: _selectPage,
+                        onPageDrag: _onPageDrag,
+                        onPageDragEnd: _onPageDragEnd,
                         onBarHeight: _onBarHeight,
                         barHeight: _barHeight.animation,
                         askSlot: _askSlot.animation,
@@ -1109,7 +1122,6 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                             onBarHeight: _onBarHeight,
                             imeLift: imeLift,
                             toolsAway: _toolsAway.animation,
-                            enlarged: _enlargedSpec() != null,
                           );
                         },
                       ),
@@ -1175,9 +1187,8 @@ class _StageDelegate extends MultiChildLayoutDelegate {
   /// The keyboard's height over the column's bottom inset (Expanded Note / a focused Ask bar only).
   final double imeLift;
 
-  /// The Expanded Lyrics page's tools slot closing (0 → 1): idle tools, or
-  /// the 16:9 page whose tools ride the tab row. The title sinks onto it and
-  /// the lyrics grow.
+  /// The Expanded Lyrics page's tools slot closing (0 → 1): idle tools. The
+  /// title sinks onto it and the lyrics grow.
   final Animation<double> toolsCollapse;
 
   @override
@@ -1251,7 +1262,12 @@ class _StageDelegate extends MultiChildLayoutDelegate {
     final lyrics = math.max(0.0, size.height - imeLift - lyricsTop - s.controls - heroH - accessoryH);
     // The resting window keeps the resting width (no re-wrap while focus narrows the column).
     layoutChild(_Slot.lyricsWindow, BoxConstraints.tight(Size(budget.stageWidth, lyrics)));
-    positionChild(_Slot.lyricsWindow, Offset(restX, lyricsTop));
+    // One line (its line seated in the window's middle): the window starts a cover gap under the cover
+    // and ends on the PLAY row, so at rest it rises by half that gap and the line sits midway between
+    // the cover's bottom edge and the transport's top (Android a56df33, owner 2026-11-30). The gap's
+    // own stage interpolation carries it into Expanded; toward focus the rise gives way.
+    final oneLineRise = budget.lyricFrame == LyricFrame.oneLine ? s.coverGap * (1 - f) / 2 : 0.0;
+    positionChild(_Slot.lyricsWindow, Offset(restX, lyricsTop - oneLineRise));
     if (hasChild(_Slot.lyricsFocus) && fp != null) {
       // Laid out at its focus width; at ease it runs on under the transport's first row.
       final runOn = atEase.value.clamp(0.0, 1.0) * (NowPlayingTokens.controlSize + NowPlayingTokens.controlRowGap);
@@ -1357,16 +1373,12 @@ class _Stage extends ConsumerWidget {
     required this.onBarHeight,
     required this.imeLift,
     required this.toolsAway,
-    required this.enlarged,
   });
 
   final StageColumnBudget budget;
 
   /// The idle lyric tools stepping away (0 → 1).
   final Animation<double> toolsAway;
-
-  /// The enlarged phone: the lyric tools ride the tab row at rest.
-  final bool enlarged;
 
   /// The focus pose, or null: the cover is a plain image (no tap).
   final StageFocusPose? focus;
@@ -1430,7 +1442,7 @@ class _Stage extends ConsumerWidget {
     // Idle tools collapse their slot and the title sinks onto it: the first
     // tap where title + tools stood only wakes the tools.
     return LyricToolsWakeGuard(
-      enabled: expandedStage && lyricsPage && !oneLine,
+      enabled: expandedStage && lyricsPage,
       band: budget.hero + LyricToolsMetrics.expandedAccessory,
       child: CustomMultiChildLayout(
         delegate: _StageDelegate(
@@ -1444,8 +1456,7 @@ class _Stage extends ConsumerWidget {
           barHeight: barHeight,
           askSlot: askSlot,
           imeLift: imeLift,
-          // 16:9: the tools ride the tab row, so the Expanded page has no tools slot.
-          toolsCollapse: oneLine ? const AlwaysStoppedAnimation(1.0) : toolsAway,
+          toolsCollapse: toolsAway,
         ),
         children: [
           LayoutId(
@@ -1457,6 +1468,45 @@ class _Stage extends ConsumerWidget {
                 controller: controller,
                 context0: state.context,
                 onContextTap: _contextTarget(state.context, controller),
+                // Only where the budget folds the resting lyrics to one line do the text tabs ride
+                // the top bar's end (NowPlayingChrome.tabsInTopBar), and only with the expanded page:
+                // they arrive with the docked cover as it expands (alpha = its progress, a short rise)
+                // and leave with it on collapse (owner 2026-11-30: at rest the three tabs up in the
+                // corner read odd; 2026-11-27 had kept them there). Not laid out while hidden, so the
+                // context label has the bar at rest; not tappable unless expanded.
+                trailing: [
+                  if (NowPlayingChrome.tabsInTopBar(lyricOneLine: oneLine))
+                    AnimatedBuilder(
+                      animation: detail,
+                      builder: (context, child) {
+                        final d = detail.value.clamp(0.0, 1.0);
+                        if (d < NowPlayingTokens.topBarTabsShownFrom) return const SizedBox.shrink();
+                        return IgnorePointer(
+                          ignoring: !expandedStage,
+                          child: Opacity(
+                            opacity: d,
+                            child: Transform.translate(
+                              offset: Offset(0, NowPlayingTokens.topBarTabsRise * (1 - d)),
+                              child: child,
+                            ),
+                          ),
+                        );
+                      },
+                      child: ConstrainedBox(
+                        // The context label keeps a little room; a narrow bar scales the tabs down a touch.
+                        constraints: BoxConstraints(maxWidth: math.max(0.0, budget.stageWidth - _topBarTabsReserve)),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: AlignmentDirectional.centerEnd,
+                          child: NowPlayingTextTabs(
+                            key: const ValueKey('np-topbar-tabs'),
+                            selected: pageTarget,
+                            onSelect: onSelectPage,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
             ),
           ),
@@ -1492,18 +1542,14 @@ class _Stage extends ConsumerWidget {
                       ),
                     );
                   },
-                  child: Column(
-                    children: [
-                      Expanded(
-                        // Local 0–10 rating (shown for every source, like Android's local_ratings).
-                        child: RatingSlider(rating: state.rating, songKey: state.songKey, onCommit: vm.commitRating),
-                      ),
-                      if (state.canFavorite) ...[
-                        const SizedBox(height: NowPlayingTokens.ratingToHeartGap - 2),
-                        FavoriteHeart(starred: state.isStarred, onToggle: vm.toggleFavorite),
-                      ],
-                      const SizedBox(height: NowPlayingTokens.heartBottomGap - 2),
-                    ],
+                  child: RatingColumn(
+                    rating: state.rating,
+                    songKey: state.songKey,
+                    starred: state.isStarred,
+                    canFavorite: state.canFavorite,
+                    onCommit: vm.commitRating,
+                    onClear: () => _clearRatingWithUndo(context, ref, vm),
+                    onToggleFavorite: vm.toggleFavorite,
                   ),
                 ),
               ),
@@ -1543,27 +1589,12 @@ class _Stage extends ConsumerWidget {
             child: ClipRect(
               child: _Retreat(
                 progress: retreat,
-                child: Consumer(
-                  builder: (context, ref, _) => StageTabs(
-                    selected: pageTarget,
-                    detail: detail,
-                    onSelect: onSelectPage,
-                    aboutBusy: ref.watch(_aboutBusyProvider),
-                    textOnly: oneLine,
-                    // The enlarged phone at rest (44) and the 16:9 expanded page
-                    // (40, fading in with the stage) carry the lyric tools at the
-                    // row's end; they fade in place when idle.
-                    tools: !lyricsPage
-                        ? null
-                        : oneLine
-                        ? FadeTransition(
-                            opacity: detail,
-                            child: const LyricToolsBar(iconSize: LyricToolsMetrics.shortTabKey),
-                          )
-                        : enlarged
-                        ? const LyricToolsBar(iconSize: LyricToolsMetrics.enlargedTabKey)
-                        : null,
-                  ),
+                // The text tabs at rest, the 52 tab group expanded (none on one-line windows: their
+                // tabs ride the top bar). The lyric tools never ride this row.
+                child: StageTabs(
+                  selected: pageTarget,
+                  detail: detail,
+                  onSelect: onSelectPage,
                 ),
               ),
             ),
@@ -1590,7 +1621,9 @@ class _Stage extends ConsumerWidget {
                       songKey: state.songKey,
                       clock: clock,
                       child: LyricsView(
+                        key: const ValueKey('np-lyrics-window'),
                         mode: LyricsListMode.window,
+                        oneLine: oneLine,
                         lyrics: state.lyrics,
                         songKey: state.songKey,
                         clock: clock,
@@ -1598,7 +1631,7 @@ class _Stage extends ConsumerWidget {
                       ),
                     ),
                   ),
-                  about: _AboutCompactPage(controller: controller, track: track),
+                  about: _AboutCompactPage(controller: controller, track: track, pullDown: _pullDown(controller)),
                   note: ListenableBuilder(
                     listenable: notes,
                     builder: (context, _) => NoteCompactPane(notes: notes.notes, clock: clock),
@@ -1663,8 +1696,7 @@ class _Stage extends ConsumerWidget {
                       songKey: state.songKey,
                       clock: clock,
                       onSeek: _lineSeek(context, vm),
-                      title: track.title,
-                      artist: track.artist,
+                      // No title card on top: the title is beside or under the page already (owner 2026-11-27).
                       autoFollow: autoFollow,
                       upNext: state.upNext,
                       durationMs: state.durationMs,
@@ -1672,8 +1704,7 @@ class _Stage extends ConsumerWidget {
                           windowTop +
                           NowPlayingTokens.topBarNominal +
                           NowPlayingTokens.coverGapMin +
-                          NowPlayingTokens.expandedTabRow +
-                          NowPlayingTokens.expandedTabGap,
+                          (oneLine ? 0 : NowPlayingTokens.expandedTabRow + NowPlayingTokens.expandedTabGap),
                     ),
                   ),
                   about: _AboutFullPage(controller: controller, track: track),
@@ -1754,7 +1785,6 @@ class _Stage extends ConsumerWidget {
               controller: controller,
               compact: compact,
               retreat: retreat,
-              toolsInTabs: oneLine,
               onSkip: vm.skipTo,
               page: page,
               notes: notes,
@@ -1768,6 +1798,20 @@ class _Stage extends ConsumerWidget {
     );
   }
 }
+
+/// The resting single column's pull-down hand-off (NowPlayingOverlayHost pullDownToClose): a page
+/// scrolled to its top hands a further pull to the player's drag-to-dismiss. Not in the side panel, the
+/// expanded page or the two columns (the latter two never show the resting page).
+PullDownHandoff? _pullDown(NowPlayingOverlayController controller) =>
+    controller.frame.presentation == NowPlayingPresentation.panel
+    ? null
+    : PullDownHandoff(
+        dragged: () => controller.dragDy.value,
+        onDrag: (dy) {
+          controller.dragUpdate(dy);
+        },
+        onEnd: controller.dragEnd,
+      );
 
 /// A lyric line's seek: the background is told first — the player may
 /// buffer at the new spot and that dip is the seek's, not a play/pause — and
@@ -2374,21 +2418,16 @@ final _lyricCreditsProvider = Provider.autoDispose<LyricCredits?>(
   (ref) => ref.watch(nowPlayingViewModelProvider.select((s) => s is NowPlayingContent ? s.lyricCredits : null)),
 );
 
-/// The AI is loading About over the credits / server facts already shown: the
-/// tab row's small indicator between About and Note (Android aboutBusy).
-final _aboutBusyProvider = Provider.autoDispose<bool>((ref) {
-  if (ref.watch(nowPlayingAboutProvider.select((a) => a.about)) is! AboutLoading) return false;
-  final track = ref.watch(playbackControllerProvider.select((s) => s.current));
-  return aboutHasSourceRows(ref.watch(_lyricCreditsProvider), track == null ? null : AboutSourceFacts.of(track));
-});
-
 /// The playing song's About in the resting window (SongInfoDisplay): read-only;
 /// a tap falls through to the pager, which expands About.
 class _AboutCompactPage extends ConsumerWidget {
-  const _AboutCompactPage({required this.controller, required this.track});
+  const _AboutCompactPage({required this.controller, required this.track, this.pullDown});
 
   final NowPlayingOverlayController controller;
   final Track track;
+
+  /// A pull past the list's top closes the player (the phone's resting column only).
+  final PullDownHandoff? pullDown;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2403,6 +2442,7 @@ class _AboutCompactPage extends ConsumerWidget {
         credits: credits,
         facts: AboutSourceFacts.of(track),
         songKey: '${track.title ?? ''}\u0000${track.artist ?? ''}\u0000${track.album ?? ''}',
+        pullDown: pullDown,
       ),
     );
   }
@@ -2412,10 +2452,13 @@ class _AboutCompactPage extends ConsumerWidget {
 /// long-press sheet: Manage in Scrapbook (the album's page 2, on that row's
 /// editor) and Regenerate (with Undo on the snackbar).
 class _AboutFullPage extends ConsumerWidget {
-  const _AboutFullPage({required this.controller, required this.track});
+  const _AboutFullPage({required this.controller, required this.track, this.inset = NowPlayingTokens.columnPadding});
 
   final NowPlayingOverlayController controller;
   final Track track;
+
+  /// The page's side inset (the dense two columns: 16).
+  final double inset;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2424,7 +2467,7 @@ class _AboutFullPage extends ConsumerWidget {
     final strings = NowPlayingStrings.of(context);
     final say = ref.read(playbackControllerProvider.notifier).showMessage;
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
+      padding: EdgeInsets.symmetric(horizontal: inset),
       child: AboutPane(
         state: about.about,
         onRetry: vm.retry,
@@ -2470,7 +2513,10 @@ class _AboutFullPage extends ConsumerWidget {
 
 /// The Ask bar bound to the playing song's About.
 class _AskAccessory extends ConsumerWidget {
-  const _AskAccessory();
+  const _AskAccessory({this.focusedHeight});
+
+  /// The open card's height at most (the two columns); null: the full card.
+  final double? focusedHeight;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -2483,6 +2529,7 @@ class _AskAccessory extends ConsumerWidget {
       onCollapse: vm.onAskCollapse,
       onDismissError: vm.dismissAskError,
       asked: askedQuestions(about.about),
+      focusedHeight: focusedHeight,
     );
   }
 }
@@ -2509,14 +2556,13 @@ class _PagerPage extends StatelessWidget {
 }
 
 /// The accessory row: Queue and Write at rest; in Expanded the page's tools,
-/// paged with the detail pager — the lyric tools under Lyrics (unless they
-/// ride the tab row), the Ask bar under About, the write bar under Note.
+/// paged with the detail pager — the lyric tools under Lyrics (at every size),
+/// the Ask bar under About, the write bar under Note.
 class _Accessory extends StatelessWidget {
   const _Accessory({
     required this.controller,
     required this.compact,
     required this.retreat,
-    required this.toolsInTabs,
     required this.onSkip,
     required this.page,
     required this.notes,
@@ -2531,8 +2577,6 @@ class _Accessory extends StatelessWidget {
   /// Focus: the pills step away (fade and sink).
   final Animation<double> retreat;
 
-  /// 16:9: the lyric tools moved up beside the tabs.
-  final bool toolsInTabs;
   final ValueChanged<int> onSkip;
   final Animation<double> page;
   final NowPlayingNotes notes;
@@ -2590,10 +2634,7 @@ class _Accessory extends StatelessWidget {
                         children: _pagedChildren(page.value.clamp(0.0, _lastPage), constraints.maxWidth, [
                           Padding(
                             padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-                            child: Align(
-                              alignment: AlignmentDirectional.bottomStart,
-                              child: toolsInTabs ? const SizedBox.shrink() : const LyricToolsBar(),
-                            ),
+                            child: Align(alignment: AlignmentDirectional.bottomStart, child: const LyricToolsBar()),
                           ),
                           const Padding(
                             padding: EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
@@ -2668,13 +2709,10 @@ class NowPlayingWritePill extends StatelessWidget {
 /// pill is pressed in a labelled row it widens and the others fold their
 /// labels, so the row keeps its width.
 class _PillsRow extends ConsumerStatefulWidget {
-  const _PillsRow({required this.onSkip, required this.onWrite, this.showWrite = true});
+  const _PillsRow({required this.onSkip, required this.onWrite});
 
   final ValueChanged<int> onSkip;
   final VoidCallback onWrite;
-
-  /// The kickstand deck leaves Write out (BottomPills showWrite = false).
-  final bool showWrite;
 
   @override
   ConsumerState<_PillsRow> createState() => _PillsRowState();
@@ -2706,8 +2744,7 @@ class _PillsRowState extends ConsumerState<_PillsRow> {
           final layout = bottomPillsLayout(
             maxWidth: constraints.maxWidth,
             labelWidths: [
-              for (final label in [strings.pillQueue, devicesLabel, if (widget.showWrite) strings.pillWrite])
-                pillLabelWidth(context, label),
+              for (final label in [strings.pillQueue, devicesLabel, strings.pillWrite]) pillLabelWidth(context, label),
             ],
             castWidth: castName == null ? 0 : castChipWidth(context, castName),
           );
@@ -2748,19 +2785,17 @@ class _PillsRowState extends ConsumerState<_PillsRow> {
                   pressWiden: layout.labelled,
                   onPressedChanged: _pressOf(1),
                 ),
-                if (widget.showWrite) ...[
-                  const SizedBox(width: NowPlayingTokens.pillGap),
-                  NowPlayingWritePill(
-                    onTap: () {
-                      YoinHaptics.contextClick();
-                      onWrite();
-                    },
-                    showLabel: labelShown(2),
-                    labelOnPress: pressOpens(strings.pillWrite),
-                    pressWiden: layout.labelled,
-                    onPressedChanged: _pressOf(2),
-                  ),
-                ],
+                const SizedBox(width: NowPlayingTokens.pillGap),
+                NowPlayingWritePill(
+                  onTap: () {
+                    YoinHaptics.contextClick();
+                    onWrite();
+                  },
+                  showLabel: labelShown(2),
+                  labelOnPress: pressOpens(strings.pillWrite),
+                  pressWiden: layout.labelled,
+                  onPressedChanged: _pressOf(2),
+                ),
               ],
             ),
           );
@@ -3005,26 +3040,14 @@ class _DualPane extends ConsumerWidget {
                                                     ),
                                                     SizedBox(
                                                       width: DualPaneTokens.ratingColumn,
-                                                      child: Column(
-                                                        children: [
-                                                          Expanded(
-                                                            child: RatingSlider(
-                                                              rating: state.rating,
-                                                              songKey: state.songKey,
-                                                              onCommit: vm.commitRating,
-                                                            ),
-                                                          ),
-                                                          if (state.canFavorite) ...[
-                                                            const SizedBox(
-                                                              height: NowPlayingTokens.ratingToHeartGap - 2,
-                                                            ),
-                                                            FavoriteHeart(
-                                                              starred: state.isStarred,
-                                                              onToggle: vm.toggleFavorite,
-                                                            ),
-                                                          ],
-                                                          const SizedBox(height: NowPlayingTokens.heartBottomGap - 2),
-                                                        ],
+                                                      child: RatingColumn(
+                                                        rating: state.rating,
+                                                        songKey: state.songKey,
+                                                        starred: state.isStarred,
+                                                        canFavorite: state.canFavorite,
+                                                        onCommit: vm.commitRating,
+                                                        onClear: () => _clearRatingWithUndo(context, ref, vm),
+                                                        onToggleFavorite: vm.toggleFavorite,
                                                       ),
                                                     ),
                                                   ],
@@ -3056,7 +3079,7 @@ class _DualPane extends ConsumerWidget {
                                       playMode: state.playMode,
                                       clock: clock,
                                       durationMs: state.durationMs,
-                                      labelsUnder: budget.slot < transportLabelsInlineMinWidth,
+                                      labelsUnder: !NowPlayingChrome.timeLabelsBeside(twoColumns: true),
                                       waveVisible: true,
                                       atEase: atEase,
                                       onPlayPause: vm.togglePlayPause,
@@ -3131,75 +3154,83 @@ class _DualPane extends ConsumerWidget {
                         child: LyricToolsWakeGuard(
                           enabled: pageTarget == NowPlayingDetailPage.lyrics,
                           band: DualPaneTokens.accessoryHeight + insets.bottom,
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              SizedBox(
-                                height: NowPlayingTokens.tabRowNominal,
-                                child: Consumer(
-                                  builder: (context, ref, _) => StageTabs(
+                          child: LayoutBuilder(
+                            builder: (context, column) => Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  height: NowPlayingTokens.tabRowNominal,
+                                  child: StageTabs(
                                     selected: pageTarget,
                                     detail: const AlwaysStoppedAnimation(0),
                                     onSelect: onSelectPage,
-                                    aboutBusy: ref.watch(_aboutBusyProvider),
                                   ),
                                 ),
-                              ),
-                              const SizedBox(height: DualPaneTokens.rightGap),
-                              Expanded(
-                                child: _PagerSurface(
-                                  page: page,
-                                  swipe: true,
-                                  onDrag: onPageDrag,
-                                  onDragEnd: onPageDragEnd,
-                                  lyrics: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-                                    // The lyrics stay beside a focused cover and lead there too
-                                    // (WidePlayingContent), printing through focus's dots.
-                                    child: LyricsSurfaceReporter(
-                                      primary: pageTarget == NowPlayingDetailPage.lyrics,
-                                      landingFromTop: NowPlayingEffectTokens.lyricsPageLandingFromTop,
-                                      clipLight: true,
-                                      child: LyricHalftoneScope(
-                                        focus: budget.focusCover != null
-                                            ? controller.focus.animation
-                                            : const AlwaysStoppedAnimation<double>(0),
-                                        child: LyricsView(
-                                          mode: LyricsListMode.full,
-                                          showTranslation: state.showTranslation,
-                                          lyrics: state.lyrics,
-                                          songKey: state.songKey,
-                                          clock: clock,
-                                          onSeek: _lineSeek(context, vm),
-                                          title: track.title,
-                                          artist: track.artist,
-                                          autoFollow: autoFollow,
-                                          windowTop:
-                                              insets.top +
-                                              budget.frameTop +
-                                              DualPaneTokens.topBarHeight +
-                                              budget.barGap +
-                                              NowPlayingTokens.tabRowNominal +
-                                              DualPaneTokens.rightGap,
+                                const SizedBox(height: DualPaneTokens.rightGap),
+                                Expanded(
+                                  child: _PagerSurface(
+                                    page: page,
+                                    swipe: true,
+                                    onDrag: onPageDrag,
+                                    onDragEnd: onPageDragEnd,
+                                    lyrics: Padding(
+                                      padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
+                                      // The lyrics stay beside a focused cover and lead there too
+                                      // (WidePlayingContent), printing through focus's dots.
+                                      child: LyricsSurfaceReporter(
+                                        primary: pageTarget == NowPlayingDetailPage.lyrics,
+                                        landingFromTop: NowPlayingEffectTokens.lyricsPageLandingFromTop,
+                                        clipLight: true,
+                                        child: LyricHalftoneScope(
+                                          focus: budget.focusCover != null
+                                              ? controller.focus.animation
+                                              : const AlwaysStoppedAnimation<double>(0),
+                                          child: LyricsView(
+                                            mode: LyricsListMode.full,
+                                            showTranslation: state.showTranslation,
+                                            lyrics: state.lyrics,
+                                            songKey: state.songKey,
+                                            clock: clock,
+                                            onSeek: _lineSeek(context, vm),
+                                            autoFollow: autoFollow,
+                                            windowTop:
+                                                insets.top +
+                                                budget.frameTop +
+                                                DualPaneTokens.topBarHeight +
+                                                budget.barGap +
+                                                NowPlayingTokens.tabRowNominal +
+                                                DualPaneTokens.rightGap,
+                                          ),
                                         ),
                                       ),
                                     ),
+                                    about: _AboutFullPage(controller: controller, track: track),
+                                    note: NotePage(notes: notes, clock: clock),
                                   ),
-                                  about: _AboutFullPage(controller: controller, track: track),
-                                  note: NotePage(notes: notes, clock: clock),
                                 ),
-                              ),
-                              const SizedBox(height: DualPaneTokens.rightGap),
-                              _DualTools(
-                                page: page,
-                                notes: notes,
-                                clock: clock,
-                                onBarHeight: onBarHeight,
-                                barHeight: barHeight,
-                                askSlot: askSlot,
-                                bottom: insets.bottom,
-                              ),
-                            ],
+                                const SizedBox(height: DualPaneTokens.rightGap),
+                                _DualTools(
+                                  page: page,
+                                  notes: notes,
+                                  clock: clock,
+                                  onBarHeight: onBarHeight,
+                                  barHeight: barHeight,
+                                  askSlot: askSlot,
+                                  bottom: insets.bottom,
+                                  // The open Ask card grows upward, never past the tabs (never from the top bar).
+                                  askCap:
+                                      (column.maxHeight -
+                                              NowPlayingTokens.tabRowNominal -
+                                              DualPaneTokens.rightGap * 2 -
+                                              insets.bottom -
+                                              _askFocusedSlack)
+                                          .clamp(0.0, NowPlayingAboutTokens.askFocusedHeight),
+                                  focus: budget.focusCover != null
+                                      ? controller.focus.animation
+                                      : const AlwaysStoppedAnimation<double>(0),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
@@ -3215,10 +3246,11 @@ class _DualPane extends ConsumerWidget {
   }
 }
 
-/// The right column's foot, paged with the pager: the lyric tools under
-/// Lyrics (idle, they step away and their slot closes — the lyrics grow
-/// into it), the Ask bar under About (focused, it grows the slot), the
-/// write bar under Note.
+/// The right column's foot (the page's action row), paged with the pager: the lyric tools under Lyrics
+/// (idle or in focus, they step away and their slot closes — the lyrics grow into it), the Ask bar
+/// under About (focused, it grows the slot upward, never past [askCap] — the room between the page's
+/// foot and its top row; AskGeminiBar(focusedHeight)), the write bar under Note. The same row in every
+/// two-column form (Wide, dense, hinge); dense keys are 48 and its write bar one line.
 class _DualTools extends StatelessWidget {
   const _DualTools({
     required this.page,
@@ -3228,6 +3260,12 @@ class _DualTools extends StatelessWidget {
     required this.barHeight,
     required this.askSlot,
     required this.bottom,
+    this.slot = DualPaneTokens.accessoryHeight,
+    this.keySize = LyricToolsMetrics.keySize,
+    this.inset = NowPlayingTokens.columnPadding,
+    this.askCap,
+    this.focus,
+    this.inlineWrite = false,
   });
 
   final Animation<double> barHeight;
@@ -3238,494 +3276,105 @@ class _DualTools extends StatelessWidget {
   final ValueChanged<double> onBarHeight;
   final double bottom;
 
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: EdgeInsets.only(bottom: bottom),
-    child: LayoutBuilder(
-      builder: (context, constraints) => LyricToolsAwayBuilder(
-        builder: (context, away) => AnimatedBuilder(
-          animation: Listenable.merge([page, barHeight, askSlot]),
-          builder: (context, _) {
-            final p = page.value.clamp(0.0, _lastPage);
-            final width = constraints.maxWidth;
-            // The open write bar grows the slot on the Note page, the focused Ask bar on About.
-            final bar = barHeight.value + NowPlayingNoteTokens.barTopGap;
-            const slot = DualPaneTokens.accessoryHeight;
-            final height =
-                slot * (1 - away * _share(p, NowPlayingDetailPage.lyrics)) +
-                _share(p, NowPlayingDetailPage.note) * math.max(0.0, bar - slot) +
-                _share(p, NowPlayingDetailPage.about) * math.max(0.0, askSlot.value - slot);
-            return SizedBox(
-              height: height,
-              child: ClipRect(
-                child: Stack(
-                  fit: StackFit.expand,
-                  alignment: AlignmentDirectional.bottomStart,
-                  children: _pagedChildren(p, width, [
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-                      child: Align(alignment: AlignmentDirectional.bottomStart, child: LyricToolsBar()),
-                    ),
-                    const Padding(
-                      padding: EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-                      child: Align(alignment: AlignmentDirectional.bottomStart, child: _AskAccessory()),
-                    ),
-                    Padding(
-                      padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-                      child: Align(
-                        alignment: AlignmentDirectional.bottomStart,
-                        child: NoteWriteBar(notes: notes, clock: clock, onNaturalHeight: onBarHeight),
-                      ),
-                    ),
-                  ]),
-                ),
-              ),
-            );
-          },
-        ),
-      ),
-    ),
-  );
-}
+  /// The row's height at rest, the lyric keys' size, the side inset.
+  final double slot;
+  final double keySize;
+  final double inset;
 
-/// A landscape handset (LandscapeNP, rest pose): cover on the start side
-/// with the rating column at its end. Wide windows put header, tabs, a few
-/// lyric lines, the transport and the title in the right column; stacked
-/// (narrower) windows put the transport and title under the cover and give
-/// the right column a full page of lyrics. Queue and Write ride the header.
-class _LandscapePane extends ConsumerWidget {
-  const _LandscapePane({
-    required this.atEase,
-    required this.onOfferFocus,
-    required this.state,
-    required this.controller,
-    required this.insets,
-    required this.metrics,
-    required this.pressed,
-    required this.autoFollow,
-    required this.notes,
-    required this.page,
-    required this.pageTarget,
-    required this.onSelectPage,
-    required this.onPageDrag,
-    required this.onPageDragEnd,
-    required this.onWrite,
-    required this.onBarHeight,
-    required this.barHeight,
-    required this.askSlot,
-  });
+  /// The open Ask card's height at most (null: the full card).
+  final double? askCap;
 
-  final NowPlayingContent state;
-  final NowPlayingOverlayController controller;
-  final EdgeInsets insets;
-  final StageMetrics metrics;
-  final ValueNotifier<TransportKey> pressed;
-  final ValueNotifier<bool> autoFollow;
-  final NowPlayingNotes notes;
-  final Animation<double> page;
-  final NowPlayingDetailPage pageTarget;
-  final void Function(NowPlayingDetailPage page) onSelectPage;
-  final void Function(double dx, double width) onPageDrag;
-  final void Function(double velocity, double width) onPageDragEnd;
-  final VoidCallback onWrite;
-  final ValueChanged<double> onBarHeight;
-  final Animation<double> barHeight;
-  final Animation<double> askSlot;
+  /// Focus shown (0 → 1): the lyric tools step away with it.
+  final Animation<double>? focus;
 
-  /// Focus at ease as shown (the transport's buttons step away).
-  final Animation<double> atEase;
-
-  /// Tells the controller whether this body's cover can focus (always, in landscape).
-  final ValueChanged<bool> onOfferFocus;
+  /// The one-line write bar (Save at its end).
+  final bool inlineWrite;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final vm = ref.read(nowPlayingViewModelProvider.notifier);
-    final clock = ref.watch(playheadClockProvider);
-    final colors = Theme.of(context).colorScheme;
-    final text = Theme.of(context).textTheme;
-    final strings = NowPlayingStrings.of(context);
-    final track = state.track;
-    // Focus works on every landscape window (the header, tabs and rating step away).
-    onOfferFocus(true);
-    final inFocus = controller.stage == NowPlayingStage.immersive;
-    final restStage = controller.stage == NowPlayingStage.compact;
-    // Side insets: the cutout side's inset, at least the column padding.
-    final padding = EdgeInsets.fromLTRB(
-      math.max(insets.left, NowPlayingTokens.columnPadding),
-      insets.top + 8,
-      math.max(insets.right, NowPlayingTokens.columnPadding),
-      math.max(insets.bottom, 8),
-    );
-
-    // [request]: decoded once at the larger of the rest / focus edges.
-    Widget cover(double edge, double request) => FlightSlot(
-      element: FlightElement.cover,
-      pill: false,
-      child: SizedBox.square(
-        dimension: edge,
-        child: _StageCover(
-          state: state,
-          detail: const AlwaysStoppedAnimation(0),
-          requestEdge: request,
-          onTap: controller.toggleFocus,
-          onLongPress: () => _coverMenu(context, controller, state.track),
-        ),
-      ),
-    );
-
-    // The rating column with its gap; focus fades it and ([closes]) closes its slot.
-    Widget ratingColumn(double f, {bool closes = true}) => SizedBox(
-      width: (LandscapeTokens.ratingGap + LandscapeTokens.ratingColumn) * (closes ? 1 - f : 1),
-      child: ClipRect(
-        child: OverflowBox(
-          alignment: AlignmentDirectional.centerEnd,
-          minWidth: LandscapeTokens.ratingGap + LandscapeTokens.ratingColumn,
-          maxWidth: LandscapeTokens.ratingGap + LandscapeTokens.ratingColumn,
-          child: IgnorePointer(
-            ignoring: !restStage,
-            child: Opacity(
-              opacity: (1 - f).clamp(0.0, 1.0),
-              child: Padding(
-                padding: const EdgeInsetsDirectional.only(start: LandscapeTokens.ratingGap),
-                child: Column(
-                  children: [
-                    Expanded(
-                      child: RatingSlider(rating: state.rating, songKey: state.songKey, onCommit: vm.commitRating),
-                    ),
-                    if (state.canFavorite) ...[
-                      const SizedBox(height: NowPlayingTokens.ratingToHeartGap - 2),
-                      FavoriteHeart(starred: state.isStarred, onToggle: vm.toggleFavorite),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    // What steps away in focus: its slot closes from [height] and it fades.
-    Widget retreating(double f, double height, Widget child) => SizedBox(
-      height: height * (1 - f),
-      child: ClipRect(
-        child: OverflowBox(
-          alignment: Alignment.bottomCenter,
-          minHeight: height,
-          maxHeight: height,
-          child: IgnorePointer(
-            ignoring: !restStage,
-            child: Opacity(opacity: (1 - f).clamp(0.0, 1.0), child: child),
-          ),
-        ),
-      ),
-    );
-
-    Widget transport(double width) => SizedBox(
-      width: width,
-      height: transportHeightAt(width + 2 * NowPlayingTokens.columnPadding, metrics),
-      child: OverflowBox(
-        alignment: Alignment.topCenter,
-        minWidth: width + 2 * NowPlayingTokens.columnPadding,
-        maxWidth: width + 2 * NowPlayingTokens.columnPadding,
-        child: TransportControls(
-          noteAnchorsMs: [for (final n in notes.notes) ?n.positionMs],
-          isPlaying: state.isPlaying,
-          isWavePlaying: state.isWavePlaying,
-          playMode: state.playMode,
-          clock: clock,
-          durationMs: state.durationMs,
-          labelsUnder: width < transportLabelsInlineMinWidth,
-          waveVisible: true,
-          atEase: atEase,
-          onPlayPause: vm.togglePlayPause,
-          onNext: vm.next,
-          onPrevious: vm.previous,
-          onSetPlayMode: vm.setPlayMode,
-          showPlayModeSplitOnFullCycle: ref.watch(playModeSplitHintProvider),
-          onShowedPlayModeSplit: ref.read(playModeSplitHintProvider.notifier).markShown,
-          onSeek: _barSeek(context, vm),
-          pressed: pressed,
-        ),
-      ),
-    );
-
-    Widget title() => SizedBox(
-      height: LandscapeTokens.titleRow,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.center,
-        children: [
-          Flexible(
-            child: GestureDetector(
-              onTap: switch (track.albumId) {
-                final id? => () => _leaveTo(controller, (nav) => DetailRoutes.openAlbum(nav, id)),
-                null => null,
-              },
-              child: NowPlayingExplicitLine(
-                text: track.title ?? '',
-                style: text.titleLarge!,
-                explicit: track.isExplicit,
-                child: Marquee(
-                  text: track.title ?? '',
-                  style: text.titleLarge!.copyWith(color: colors.onSurface),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 200),
-            child: GestureDetector(
-              onTap: switch (track.artistId) {
-                final id? => () => _leaveTo(controller, (nav) => DetailRoutes.openArtist(nav, id, name: track.artist)),
-                null => null,
-              },
-              child: Text(
-                track.artist ?? '',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: text.titleSmall!.copyWith(color: colors.onSurfaceVariant),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-
-    Widget header() => SizedBox(
-      height: LandscapeTokens.headerHeight,
-      child: OverflowBox(
-        alignment: AlignmentDirectional.centerStart,
-        maxHeight: 48,
-        child: _TopBar(
-          controller: controller,
-          context0: state.context,
-          onContextTap: _contextTarget(state.context, controller),
-          onClose: controller.close,
-          trailing: [
-            const _TopBarCastChip(),
-            IconButton(
-              tooltip: strings.queueTitle,
-              onPressed: () {
-                YoinHaptics.contextClick();
-                showQueueSheet(context, onSkip: vm.skipTo);
-              },
-              icon: Icon(YoinSymbols.queue, color: colors.onSurfaceVariant),
-            ),
-            const _TopBarDevices(),
-            IconButton(
-              tooltip: strings.pillWrite,
-              onPressed: () {
-                YoinHaptics.contextClick();
-                onWrite();
-              },
-              icon: Icon(YoinSymbols.editNote, color: colors.onSurfaceVariant),
-            ),
-          ],
-        ),
-      ),
-    );
-
-    Widget tabs() => SizedBox(
-      height: LandscapeTokens.tabRow,
-      child: Align(
-        alignment: Alignment.centerLeft,
-        child: SizedBox(
-          height: NowPlayingTokens.tabRowNominal,
-          child: Consumer(
-            builder: (context, ref, _) => StageTabs(
-              selected: pageTarget,
-              detail: const AlwaysStoppedAnimation(0),
-              onSelect: onSelectPage,
-              aboutBusy: ref.watch(_aboutBusyProvider),
-            ),
-          ),
-        ),
-      ),
-    );
-
-    Widget pager({required bool full}) => _PagerSurface(
-      page: page,
-      swipe: true,
-      onDrag: onPageDrag,
-      onDragEnd: onPageDragEnd,
-      lyrics: full
-          ? Padding(
-              padding: const EdgeInsets.symmetric(horizontal: NowPlayingTokens.columnPadding),
-              child: LyricsSurfaceReporter(
-                primary: pageTarget == NowPlayingDetailPage.lyrics && !inFocus,
-                landingFromTop: NowPlayingEffectTokens.lyricsPageLandingFromTop,
-                clipLight: true,
-                child: LyricsView(
-                  mode: LyricsListMode.full,
-                  showTranslation: state.showTranslation,
-                  lyrics: state.lyrics,
-                  songKey: state.songKey,
-                  clock: clock,
-                  onSeek: _lineSeek(context, vm),
-                  autoFollow: autoFollow,
-                  windowTop: padding.top + LandscapeTokens.headerHeight + LandscapeTokens.tabRow,
-                ),
-              ),
-            )
-          : LyricsSurfaceReporter(
-              primary: pageTarget == NowPlayingDetailPage.lyrics && !inFocus,
-              landingFromTop: NowPlayingEffectTokens.lyricsWindowLandingFromTop,
-              clipLight: true,
-              child: LyricsView(
-                mode: LyricsListMode.window,
-                lyrics: state.lyrics,
-                songKey: state.songKey,
-                clock: clock,
-                onSeek: _lineSeek(context, vm),
-              ),
-            ),
-      about: full
-          ? _AboutFullPage(controller: controller, track: track)
-          : _AboutCompactPage(controller: controller, track: track),
-      note: NotePage(notes: notes, clock: clock),
-    );
-
-    // The Ask bar under About, the write bar under Note (the Lyrics page keeps its Recenter key).
-    Widget tools() => _DualTools(
-      page: page,
-      notes: notes,
-      clock: clock,
-      onBarHeight: onBarHeight,
-      barHeight: barHeight,
-      askSlot: askSlot,
-      bottom: 0,
-    );
-
-    // Focus: the focus lyrics (current line on the third row, two above it
-    // fading) take the pager's place; the resting pager fades out under it.
-    Widget focusLyrics(double f) => Opacity(
-      opacity: _smooth(0.15, 1, f),
-      child: IgnorePointer(
-        ignoring: !inFocus,
-        child: LyricsSurfaceReporter(
-          primary: false,
-          landingFromTop: NowPlayingEffectTokens.lyricsWindowLandingFromTop,
-          clipLight: true,
-          child: LyricsView(
-            mode: LyricsListMode.focus,
-            lyrics: state.lyrics,
-            songKey: state.songKey,
-            clock: clock,
-            onSeek: _lineSeek(context, vm),
-            upNext: state.upNext,
-            durationMs: state.durationMs,
-            linesAbove: 2,
-          ),
-        ),
-      ),
-    );
-
-    Widget pagerOrFocus({required bool full, required double f}) {
-      if (f <= 0.001) return pager(full: full);
-      return Stack(
-        fit: StackFit.expand,
-        children: [
-          if (f < 0.999)
-            IgnorePointer(
-              ignoring: !restStage,
-              child: Opacity(
-                opacity: (1 - f).clamp(0.0, 1.0),
-                child: pager(full: full),
-              ),
-            ),
-          focusLyrics(f),
-        ],
-      );
-    }
-
+  Widget build(BuildContext context) {
+    final focus = this.focus ?? const AlwaysStoppedAnimation<double>(0);
+    final cap = askCap;
+    final askMax = cap == null ? double.infinity : cap + _askFocusedSlack;
     return Padding(
-      padding: padding,
+      padding: EdgeInsets.only(bottom: bottom),
       child: LayoutBuilder(
-        builder: (context, constraints) => AnimatedBuilder(
-          animation: controller.focus.animation,
-          builder: (context, _) {
-            final l = resolveLandscapeLayout(
-              width: constraints.maxWidth,
-              height: constraints.maxHeight,
-              metrics: metrics,
-            );
-            final f = controller.focus.value.clamp(0.0, 1.0);
-            final request = math.max(l.cover, l.focusCover);
-            final coverEdge = l.stacked ? l.cover : lerpDouble(l.cover, l.focusCover, f)!;
-            final columnX = lerpDouble(l.columnX, l.focusColumnX, f)!;
-            final rightWidth = constraints.maxWidth - columnX;
-            final left = l.stacked
-                ? SizedBox(
-                    width: l.leftWidth,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        SizedBox(
-                          height: l.cover,
-                          child: Row(children: [cover(l.cover, request), ratingColumn(f, closes: false)]),
-                        ),
-                        const SizedBox(height: LandscapeTokens.coverToTransport),
-                        transport(l.leftWidth),
-                        const SizedBox(height: LandscapeTokens.transportToTitle),
-                        title(),
-                      ],
-                    ),
-                  )
-                : SizedBox(
-                    width: coverEdge + (LandscapeTokens.ratingGap + LandscapeTokens.ratingColumn) * (1 - f),
-                    height: coverEdge,
-                    child: Row(children: [cover(coverEdge, request), ratingColumn(f)]),
-                  );
-            final right = SizedBox(
-              width: rightWidth,
-              // Stacked, the lyric tools close their slot at the column's foot and the lyrics sink into it:
-              // once they are gone the first tap there only wakes them (Android PR #334).
-              child: LyricToolsWakeGuard(
-                enabled: l.stacked && pageTarget == NowPlayingDetailPage.lyrics,
-                band: DualPaneTokens.accessoryHeight,
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    retreating(f, LandscapeTokens.headerHeight, header()),
-                    retreating(f, LandscapeTokens.tabRow, tabs()),
-                    Expanded(
-                      child: pagerOrFocus(full: l.stacked, f: f),
-                    ),
-                    if (!l.stacked) ...[
-                      // The Ask bar and the write bar open under About and Note only.
-                      AnimatedBuilder(
-                        animation: page,
-                        builder: (context, child) => ClipRect(
-                          child: Align(
-                            alignment: Alignment.topCenter,
-                            heightFactor: (math.min(1.0, page.value) * (1 - f)).clamp(0.0, 1.0),
-                            child: child,
+        builder: (context, constraints) => LyricToolsAwayBuilder(
+          builder: (context, away) => AnimatedBuilder(
+            animation: Listenable.merge([page, barHeight, askSlot, focus]),
+            builder: (context, _) {
+              final p = page.value.clamp(0.0, _lastPage);
+              final width = constraints.maxWidth;
+              final f = focus.value.clamp(0.0, 1.0);
+              final gone = math.max(away, f);
+              // The open write bar grows the slot on the Note page, the focused Ask bar on About.
+              final bar = barHeight.value + NowPlayingNoteTokens.barTopGap;
+              final ask = math.min(askSlot.value, askMax);
+              final height =
+                  slot * (1 - gone * _share(p, NowPlayingDetailPage.lyrics)) +
+                  _share(p, NowPlayingDetailPage.note) * math.max(0.0, bar - slot) +
+                  _share(p, NowPlayingDetailPage.about) * math.max(0.0, ask - slot);
+              return SizedBox(
+                height: height,
+                child: ClipRect(
+                  child: Stack(
+                    fit: StackFit.expand,
+                    alignment: AlignmentDirectional.bottomStart,
+                    children: _pagedChildren(p, width, [
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: Align(
+                          alignment: AlignmentDirectional.bottomStart,
+                          child: IgnorePointer(
+                            ignoring: f > 0.5,
+                            child: Opacity(
+                              opacity: (1 - f).clamp(0.0, 1.0),
+                              child: LyricToolsBar(iconSize: keySize),
+                            ),
                           ),
                         ),
-                        child: tools(),
                       ),
-                      const SizedBox(height: LandscapeTokens.lyricsToTransport),
-                      transport(rightWidth),
-                      title(),
-                    ] else
-                      retreating(f, DualPaneTokens.accessoryHeight, tools()),
-                  ],
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: Align(
+                          alignment: AlignmentDirectional.bottomStart,
+                          child: _AskAccessory(focusedHeight: cap),
+                        ),
+                      ),
+                      Padding(
+                        padding: EdgeInsets.symmetric(horizontal: inset),
+                        child: Align(
+                          alignment: AlignmentDirectional.bottomStart,
+                          child: NoteWriteBar(
+                            notes: notes,
+                            clock: clock,
+                            onNaturalHeight: onBarHeight,
+                            inline: inlineWrite,
+                          ),
+                        ),
+                      ),
+                    ]),
+                  ),
                 ),
-              ),
-            );
-            return Row(
-              crossAxisAlignment: l.stacked ? CrossAxisAlignment.start : CrossAxisAlignment.center,
-              children: [
-                left,
-                const SizedBox(width: LandscapeTokens.columnGap),
-                right,
-              ],
-            );
-          },
+              );
+            },
+          ),
         ),
       ),
     );
   }
+}
+
+/// Clears the playing song's rating back to "not rated" and offers Undo on the snackbar
+/// (Android NowPlayingOverlayHost `ratingCleared`).
+Future<void> _clearRatingWithUndo(BuildContext context, WidgetRef ref, NowPlayingViewModel vm) async {
+  final strings = NowPlayingStrings.of(context);
+  final playback = ref.read(playbackControllerProvider.notifier);
+  final cleared = await vm.clearRating();
+  if (cleared == null) return;
+  playback.showMessage(
+    strings.ratingCleared,
+    actionLabel: strings.noteUndo,
+    long: true,
+    onAction: () => unawaited(vm.restoreRating(cleared.trackId, cleared.previous)),
+  );
 }

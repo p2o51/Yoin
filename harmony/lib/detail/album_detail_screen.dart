@@ -1,8 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../app/providers.dart';
+import '../data/albumlink/album_link_store.dart';
 import '../data/model/model.dart';
 import '../data/release/release_marks.dart';
 import '../data/offline/offline_model.dart';
@@ -18,7 +21,9 @@ import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/navigation/pane/detail_pane.dart';
 import 'album_detail_view_model.dart';
 import 'album_hero_marks.dart';
+import 'album_link_widgets.dart';
 import 'album_release_date.dart';
+import 'album_scrapbook.dart';
 import 'album_scrapbook_page.dart';
 import 'detail_layout.dart';
 import 'detail_listening.dart';
@@ -52,6 +57,13 @@ class AlbumDetailScreen extends ConsumerStatefulWidget {
 class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
   /// "View in Scrapbook": the song page 2 brings into view; cleared once it has.
   final _scrapbookFocus = ValueNotifier<ScrapbookFocus?>(null);
+
+  /// Opened to show a memory (Library search's memory hits, a note's mention, View / Manage in
+  /// Scrapbook): a fresh request for this album or one of its songs waits as the album first shows, and
+  /// the page opens on the scrapbook itself. Sliding there from page 1 carried the hero, its butterfly and
+  /// the cover across the screen as the page arrived (Android 721f131, owner 2026-11-30:
+  /// 「能不能直接到目的地」). Decided once; a request for a page already open still slides.
+  bool? _opensOnScrapbook;
 
   MediaId get albumId => widget.albumId;
 
@@ -207,6 +219,10 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     // In the detail column the page's sides are not screen edges: the blocks hug the cover whole
     // instead of bleeding off the sides (albumBarGeometry pageEdgesAreScreenEdges).
     final inColumn = DetailPane.isInColumn(context);
+    // Only looks: the page's ScrapbookFocusTaker still takes it, its openPage(1) then a no-op.
+    _opensOnScrapbook ??=
+        (ModalRoute.isCurrentOf(context) ?? true) &&
+        ref.read(scrapbookFocusRequestProvider.notifier).waitsFor([albumId, for (final t in tracks) t.id]);
     return ReshapeContent(
       coverUrl: coverUrl,
       fallbackIcon: YoinSymbols.album,
@@ -267,8 +283,24 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
         ),
       ),
       // Page 2: the scrapbook of what the listener left on this album.
-      secondPage: (context, page) =>
+      opensOnSecondPage: _opensOnScrapbook!,
+      secondPage: (context, page) => Stack(
+        fit: StackFit.expand,
+        children: [
           AlbumScrapbookPage(album: state.album, coverUrl: coverUrl, page: page, focus: _scrapbookFocus),
+          // A page that opened on the scrapbook never builds page 1 (its takers): this one takes it.
+          Positioned(
+            left: 0,
+            top: 0,
+            child: Builder(
+              builder: (takerContext) => ScrapbookFocusTaker(
+                songIds: [albumId, for (final t in tracks) t.id],
+                onTake: (focus) => _viewInScrapbook(takerContext, focus),
+              ),
+            ),
+          ),
+        ],
+      ),
       heroBelow: (links) => Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -393,6 +425,8 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
     onMessage: message,
   );
   final canAdd = playlistAbilities(ref.watch(activeSourceProvider).value).canAdd && state.tracks.isNotEmpty;
+  final memoryStore = ref.watch(memoryStoreProvider).value;
+  final albumLinked = ref.watch(albumLinkedProvider(album.id));
   final link = ref.watch(detailWebLinkProvider((WebLinkKind.album, album.id))).value;
   final openIn = openInLabel(link, strings);
   final container = ProviderScope.containerOf(context, listen: false);
@@ -408,6 +442,44 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
         },
       ),
     if (offline != null) DetailMenuAction(icon: offline.icon, label: offline.label, onTap: offline.onTap),
+    if (memoryStore != null) ...[
+      DetailMenuAction(
+        icon: YoinSymbols.link,
+        label: strings.menuLinkAlbum,
+        onTap: () {
+          if (!context.mounted) return;
+          final kv = container.read(keyValueStoreProvider);
+          final profileId = memoryStore.profileId;
+          unawaited(
+            showAlbumLinkPickerSheet(
+              context,
+              album: album,
+              onPicked: (otherId) => unawaited(() async {
+                try {
+                  await AlbumLinkStore.shared(kv, profileId).link(album.id, otherId);
+                  message(strings.albumLinkDone);
+                } catch (_) {}
+              }()),
+            ),
+          );
+        },
+      ),
+      if (albumLinked)
+        DetailMenuAction(
+          icon: YoinSymbols.close,
+          label: strings.menuUnlinkAlbum,
+          onTap: () {
+            final kv = container.read(keyValueStoreProvider);
+            final profileId = memoryStore.profileId;
+            unawaited(() async {
+              try {
+                await AlbumLinkStore.shared(kv, profileId).unlink(album.id);
+                message(strings.albumUnlinkDone);
+              } catch (_) {}
+            }());
+          },
+        ),
+    ],
     if ((link, openIn) case (final url?, final label?))
       DetailMenuAction(icon: YoinSymbols.launch, label: label, onTap: () => openDetailLink(container, url)),
     if (artistId != null)

@@ -47,12 +47,13 @@
 | 你改过的专辑标题 | 按音乐账号 | 最后修改为准，始终优先于 AI 标题；「恢复 AI 标题」会同步 |
 | 歌曲「关于」/ 问一问回答（`song_about`，含你自己问的问题） | 全局 | 每条带生成时的语言，只写进同语言的设备；切换语言清表不会同步成删除，换到那个语言后自动补回 |
 | 专辑「关于」（`album_about`：制作信息、背景段落、问这张专辑的回答；2026-11-25 Android，2026-11-26 起 iOS（走共享的 `AlbumAboutSyncAdapter`）与 HarmonyOS） | 全局，按 provider + 专辑 id | 同歌曲「关于」：每条带生成时的语言，只写进同语言的设备；切换语言清表不会同步成删除 |
+| 专辑链接（`album_link`，2026-11-29 Android：哪几个专辑 id 是同一张发行，见 `docs/design.md` 剪贴簿「专辑链接」） | 按音乐账号，一对专辑一条（key = provider␟较小 id␟较大 id） | 最后修改为准；**不删**：取消链接是这对的 `removed` 状态、「不是同一张」是 `dismissed` 状态，和清掉的单曲评分一样当普通值同步，所以没有墓碑。键和字段来自 `:shared` 的 `AlbumLinkSync`（`provider`、`albumIdA`、`albumIdB`、`state`、`updatedAt`）；不认识的状态（更新的版本）跳过、不改写。iOS（2026-11-30 起）走共享的 `AlbumLinkSyncAdapter`（`:shared` `sync/adapters/`，同一套键和字段），存在 `Yoin/album_links.json`；HarmonyOS 还没有适配器，原样带着再发布 |
 | 账号描述（服务类型、名称、Subsonic「用户名 @ 主机」、Apple Music 店面） | 全局 | 用来在新设备上提示「Drive 里有这些账号的数据」 |
 | 歌单备份（歌名/艺人/专辑/时长/ISRC/原 ID、没能备份的条目和原因、恢复记录；见 `docs/playlist-transfer.md`） | 全局（`playlist_backup`，artifacts 分片） | 删除会同步（墓碑）；两台设备同时改，后改的为准；一边删、另一边同时恢复了它，**留着**（备份删了就没法重做） |
 
 笔记和长评里的格式和提及（`[@名字](yoin:…)`，见 `docs/design.md` 专辑详情「笔记的文字格式」）就是文字的一部分，原样同步；两台设备同时改长评时拼接两段也不会弄坏格式。
 
-**不同步**：密码、Token、API Key（音源 / NeoDB / 在线 AI / 外部搜索）、Apple Music 服务地址、当前激活的账号、头像、播放历史/活动记录（每台设备各自保留）、各种音频与封面缓存、`ScreenCorners`（每台设备屏幕物理圆角不同）、手打的歌词（v1 暂不；从搜索面板选的歌词会随 AI 译文的快照带过去，带「用户选择」标记）。
+**不同步**：密码、Token、API Key（音源 / NeoDB / 在线 AI / 外部搜索）、Apple Music 服务地址、当前激活的账号、头像、播放历史/活动记录（每台设备各自保留）、各种音频与封面缓存、回响的专辑发行日期表（`library_album_dates`，每台设备在后台自己补）、`ScreenCorners`（每台设备屏幕物理圆角不同）、手打的歌词（v1 暂不；从搜索面板选的歌词会随 AI 译文的快照带过去，带「用户选择」标记）。
 
 ## 怎么存
 

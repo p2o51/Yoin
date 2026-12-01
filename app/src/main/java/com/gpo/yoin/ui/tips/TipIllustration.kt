@@ -59,6 +59,16 @@ internal fun TipIllustration(
         contentAlignment = Alignment.Center,
     ) {
         when (tip) {
+            HomeBubbleTip.SearchByLink -> SearchByLinkDemo(playing)
+            HomeBubbleTip.OpenInYoin -> OpenInYoinDemo(playing)
+            HomeBubbleTip.AlbumLinks -> AlbumLinksDemo(playing)
+            HomeBubbleTip.ShareCards -> ShareCardsDemo(playing)
+            HomeBubbleTip.LongPressNote -> LongPressNoteDemo(playing)
+            HomeBubbleTip.AlbumArtistLink -> AlbumArtistLinkDemo(playing)
+            HomeBubbleTip.SingMode -> SingModeDemo(playing)
+            HomeBubbleTip.AlbumAbout -> AlbumAboutDemo(playing)
+            HomeBubbleTip.LibraryKindFilter -> LibraryKindFilterDemo(playing)
+            HomeBubbleTip.ClearRating -> RatingClearDemo(playing)
             HomeBubbleTip.AppleMusicSongNames -> AppleMusicSongNamesDemo(playing)
             HomeBubbleTip.NoteMentions -> NoteMentionsDemo(playing)
             HomeBubbleTip.AlbumStickies -> AlbumStickiesDemo(playing)

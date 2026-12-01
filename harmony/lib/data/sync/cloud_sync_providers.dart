@@ -23,11 +23,13 @@ import '../../settings/licenses.dart' show yoinVersionCode, yoinVersionName;
 import '../../ui/component/seam/seam_style.dart' show seamTopStyleProvider;
 import '../about/album_about_store.dart';
 import '../about/song_about_store.dart';
+import '../albumlink/album_link_store.dart';
 import '../memory/memory_copy_cache.dart';
 import '../memory/memory_store.dart';
 import '../model/media_id.dart';
 import '../profile/profile_repository.dart';
 import 'adapters/account_descriptor_sync_adapter.dart';
+import 'adapters/album_link_sync_adapter.dart';
 import 'adapters/home_layout_sync_adapter.dart';
 import 'adapters/lyrics_translation_sync_adapter.dart';
 import 'adapters/memory_copy_sync_adapters.dart';
@@ -63,6 +65,7 @@ bool isSyncedKey(String key) =>
     key.startsWith('memory_titles.v1.') ||
     key.startsWith('memory_copy_cache.v1.') ||
     key.startsWith('home_layout.v1.') ||
+    key.startsWith(AlbumLinkStore.keyPrefix) ||
     key == SongAboutStore.key ||
     key == AlbumAboutStore.key ||
     key == AiSettingsStore.prefsKey ||
@@ -113,6 +116,7 @@ List<SyncAdapter> yoinSyncAdapters({
     store: AlbumAboutStore.shared(store),
     language: aboutLanguage ?? () async => AiLanguages.defaultTarget,
   ),
+  AlbumLinkSyncAdapter((profileId) => AlbumLinkStore.shared(store, profileId)),
 ];
 
 /// Song scores as sync (and backups, Transfer Memories) read and write them:

@@ -4,10 +4,13 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../data/albumlink/album_link_store.dart';
+import '../data/albumlink/linked_song_ratings.dart';
 import '../data/lyrics/lyrics_cache.dart';
 import '../data/lyrics/lyrics_repository.dart';
 import '../data/model/model.dart';
 import '../data/source/music_source.dart';
+import '../detail/detail_cache.dart';
 import '../platform/playback/playback_engine.dart';
 import '../playback/local_ratings.dart';
 import '../playback/playback_context.dart';
@@ -25,6 +28,29 @@ import '../theme/tokens.dart';
 final upNextPrefetchDelayProvider = Provider<Duration>(
   (ref) => const Duration(milliseconds: NowPlayingFocusTokens.upNextPrefetchDelayMs),
 );
+
+/// The playing song's counterparts on the copies its album is linked to ([LinkedSongRatings]): Now
+/// Playing falls back to their score when the song has none of its own (Android 3e141db, owner
+/// 2026-11-30: 「音乐链接好像歌曲评分没有链接」). Read again when a link changes; empty while
+/// unknown, without an account or when anything can't be read (best-effort: never the own score's way).
+final linkedSongCounterpartsProvider = FutureProvider.autoDispose
+    .family<List<MediaId>, ({MediaId song, MediaId? album})>((ref, key) async {
+      if (key.album == null) return const [];
+      try {
+        final store = await ref.watch(memoryStoreProvider.future);
+        if (store == null) return const [];
+        final links = AlbumLinkStore.shared(ref.read(keyValueStoreProvider), store.profileId);
+        final changes = links.changes.listen((_) => ref.invalidateSelf());
+        ref.onDispose(changes.cancel);
+        final cache = ref.read(detailCacheProvider);
+        return await LinkedSongRatings(
+          edges: (provider) => links.edges(provider: provider),
+          albumTracks: (id) async => (cache.cachedAlbum(id) ?? await cache.album(id))?.tracks,
+        ).counterparts(key.song, key.album);
+      } catch (_) {
+        return const [];
+      }
+    });
 
 /// The lyrics of the playing song.
 sealed class LyricsState {
@@ -281,8 +307,9 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
       durationMs: snapshot.durationMs,
       // Local ratings only (local_ratings, per account): Android never seeds
       // the slider from the server's userRating, so an unrated song shows an
-      // empty bar and no number.
-      rating: ref.watch(localRatingsProvider.select((m) => m[track.id]?.rating)),
+      // empty bar and no number. Without its own, the score the song has on a
+      // copy its album is linked to (album links); its own always wins.
+      rating: _ratingOf(track),
       // One heart owner (favoriteOverridesProvider): album rows, the system
       // heart and this one stay in step.
       isStarred: ref.watch(favoriteOverridesProvider.select((m) => m[track.id])) ?? track.isStarred,
@@ -297,6 +324,24 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
       upNext: upNext,
       showTranslation: _showTranslationFor == key,
       translating: _translatingFor == key,
+    );
+  }
+
+  /// The first linked copy's score for [track], as last read (null: none or unlinked).
+  double? _linkedRatingOf(Track track) {
+    if (track.albumId == null) return null;
+    final linked = ref.read(linkedSongCounterpartsProvider((song: track.id, album: track.albumId))).value;
+    if (linked == null || linked.isEmpty) return null;
+    final ratings = ref.read(localRatingsProvider);
+    return LinkedSongRatings.linkedScoreOf(linked, (id) => ratings[id]?.rating);
+  }
+
+  double? _ratingOf(Track track) {
+    final linked = track.albumId == null
+        ? const <MediaId>[]
+        : ref.watch(linkedSongCounterpartsProvider((song: track.id, album: track.albumId))).value ?? const <MediaId>[];
+    return ref.watch(
+      localRatingsProvider.select((m) => LinkedSongRatings.scoreOf(track.id, linked, (id) => m[id]?.rating)),
     );
   }
 
@@ -709,12 +754,50 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     }
   }
 
+  /// Clears the playing song's rating back to "not rated" (null, never 0.0).
+  /// Returns the cleared track and previous score so the UI can offer Undo;
+  /// returns null when the song had no stored score (no Undo needed).
+  Future<({MediaId trackId, double previous})?> clearRating() async {
+    final current = state;
+    if (current is! NowPlayingContent) return null;
+    final trackId = current.track.id;
+    final own = ref.read(localRatingsProvider.notifier).ratingOf(trackId);
+    // A linked copy's score (shown while the song has none of its own) isn't this song's to clear.
+    if (own == null && current.rating != null && current.rating == _linkedRatingOf(current.track)) return null;
+    final previous = own ?? current.rating;
+    if (previous == null) return null;
+    state = _copy(current, clearRating: true);
+    try {
+      await ref.read(localRatingsProvider.notifier).clearRating(trackId);
+    } catch (e) {
+      debugPrint('clearRating failed: $e');
+    }
+    return (trackId: trackId, previous: previous);
+  }
+
+  /// Restores a previously cleared rating (Undo snackbar). Safe if the user
+  /// skipped tracks in the meantime: writes to [trackId], and updates UI state
+  /// only when [trackId] is still the playing song.
+  Future<void> restoreRating(MediaId trackId, double rating) async {
+    final value = (rating * 10).round() / 10;
+    final current = state;
+    if (current is NowPlayingContent && current.track.id == trackId) {
+      state = _copy(current, rating: value);
+    }
+    try {
+      await ref.read(localRatingsProvider.notifier).setRating(trackId, value);
+    } catch (e) {
+      debugPrint('restoreRating failed: $e');
+    }
+  }
+
   NowPlayingContent _copy(
     NowPlayingContent c, {
     Track? track,
     LyricsState? lyrics,
     bool? isStarred,
     double? rating,
+    bool clearRating = false,
     UpNextLyrics? upNext,
     bool? showTranslation,
     bool? translating,
@@ -723,7 +806,7 @@ class NowPlayingViewModel extends Notifier<NowPlayingUiState> {
     isPlaying: c.isPlaying,
     isWavePlaying: c.isWavePlaying,
     durationMs: c.durationMs,
-    rating: rating ?? c.rating,
+    rating: clearRating ? null : (rating ?? c.rating),
     isStarred: isStarred ?? c.isStarred,
     canFavorite: c.canFavorite,
     canRate: c.canRate,
