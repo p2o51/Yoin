@@ -91,8 +91,12 @@ export interface MemoryCardEntry {
   score: string;
   lastHeard: string;
   title: string;
+  /** The 4×4's excerpt (whole sentences that fit; '' for none) and the 2×4's narrower one. */
   excerpt: string;
+  excerptSingle: string;
   spotify: boolean;
+  /** Its place among the most recently heard (0 = newest) on the 4×4 timeline; -1 when not on it. */
+  heardRank: number;
   light: MemoryTone;
   dark: MemoryTone;
   image: string;
@@ -116,7 +120,9 @@ export interface MemoryPublishItem {
   lastHeard: string;
   title: string;
   excerpt: string;
+  excerptSingle: string;
   spotify: boolean;
+  heardRank: number;
   light: MemoryTone;
   dark: MemoryTone;
   cover: Uint8Array | null;
@@ -126,7 +132,7 @@ export interface MemoryPublishItem {
   shuffleDark: Uint8Array | null;
 }
 
-/** One cover on the 4×4 Memories card's timeline. */
+/** One cover on the 4×4 Memories card's timeline ([index] = its place in the daily order). */
 export interface MemoryTimelineEntry {
   index: number;
   image: string;
@@ -134,8 +140,9 @@ export interface MemoryTimelineEntry {
   current: boolean;
 }
 
-interface MemoryOffset {
-  offset: number;
+/** Each placed Memories card's own Shuffle offset (Android keeps it per widget in Glance state). */
+interface MemoryOffsets {
+  offsets: Record<string, number>;
 }
 
 /** form_config.json names. */
@@ -185,8 +192,8 @@ export function localDay(nowMs: number): number {
 }
 
 /**
- * Which memory shows on [day] after [offset] Shuffles: one a day, in the published order (most recently heard
- * first). The same rule as Dart memoryCardIndex and iOS WidgetMemoryPick (docs/platforms.md "Widgets").
+ * Which memory shows on [day] after this card's [offset] Shuffles: `order[floorMod(day + offset, count)]` over the
+ * published fixed daily order (Dart memoryDailyOrder; Android MemoryWidgetPick.index, iOS WidgetMemoryPick).
  */
 export function memoryIndex(count: number, day: number, offset: number): number {
   if (count <= 0) {
@@ -347,7 +354,9 @@ export class CardStore {
         lastHeard: item.lastHeard,
         title: item.title,
         excerpt: item.excerpt,
+        excerptSingle: item.excerptSingle,
         spotify: item.spotify,
+        heardRank: item.heardRank,
         light: item.light,
         dark: item.dark,
         image: CardStore.image(dir, `memory_${rev}_${i}`, item.cover),
@@ -365,36 +374,50 @@ export class CardStore {
     hilog.info(DOMAIN, TAG, 'memory card saved: %{public}d items', entries.length);
   }
 
-  /** The Shuffle offset (cards/memory_offset.json). */
-  static memoryOffset(ctx: common.Context): number {
-    const saved = CardStore.readJson(`${CardStore.dir(ctx)}/memory_offset.json`) as MemoryOffset | null;
-    return saved === null || typeof saved.offset !== 'number' ? 0 : saved.offset;
+  /** Every Memories card's Shuffle offset (cards/memory_offsets.json): formId → offset. */
+  private static memoryOffsets(ctx: common.Context): Record<string, number> {
+    const saved = CardStore.readJson(`${CardStore.dir(ctx)}/memory_offsets.json`) as MemoryOffsets | null;
+    return saved === null || saved.offsets === undefined ? {} : saved.offsets;
   }
 
-  private static setMemoryOffset(ctx: common.Context, offset: number): void {
+  /** This card's Shuffle offset (0 for a card never shuffled). */
+  static memoryOffset(ctx: common.Context, formId: string): number {
+    const offset = CardStore.memoryOffsets(ctx)[formId];
+    return typeof offset === 'number' ? offset : 0;
+  }
+
+  private static setMemoryOffset(ctx: common.Context, formId: string, offset: number | null): void {
     const dir = CardStore.ensureDir(ctx);
-    const value: MemoryOffset = { offset: offset };
-    CardStore.writeJson(`${dir}/memory_offset.json`, value);
+    const offsets = CardStore.memoryOffsets(ctx);
+    const kept: Record<string, number> = {};
+    Object.keys(offsets).filter((id: string) => id !== formId).forEach((id: string) => {
+      kept[id] = offsets[id];
+    });
+    if (offset !== null) {
+      kept[formId] = offset;
+    }
+    const value: MemoryOffsets = { offsets: kept };
+    CardStore.writeJson(`${dir}/memory_offsets.json`, value);
   }
 
-  /** 换一张 (Shuffle): the next memory, on every Memories card. */
-  static shuffleMemory(ctx: common.Context): void {
-    CardStore.setMemoryOffset(ctx, CardStore.memoryOffset(ctx) + 1);
+  /** 换一张 (Shuffle) on one card: its next memory (Android MemoryWidgetPick.shuffled); other cards keep theirs. */
+  static shuffleMemory(ctx: common.Context, formId: string): void {
+    CardStore.setMemoryOffset(ctx, formId, CardStore.memoryOffset(ctx, formId) + 1);
   }
 
-  /** A cover on the 4×4 timeline: that memory, for today. */
-  static showMemory(ctx: common.Context, index: number): void {
+  /** A cover on one 4×4 card's timeline: the memory at [orderIndex], for today (Android offsetFor). */
+  static showMemory(ctx: common.Context, formId: string, orderIndex: number): void {
     const saved = CardStore.readJson(`${CardStore.dir(ctx)}/memory.json`) as MemorySaved | null;
     const count = saved === null ? 0 : saved.items.length;
     if (count === 0) {
       return;
     }
     const day = localDay(Date.now());
-    CardStore.setMemoryOffset(ctx, ((index - day) % count + count) % count);
+    CardStore.setMemoryOffset(ctx, formId, ((orderIndex - day) % count + count) % count);
   }
 
   /** The binding data for one Memories card, plus the fds it opened. */
-  static memoryBinding(ctx: common.Context, layout: string): BindingWithFds {
+  static memoryBinding(ctx: common.Context, layout: string, formId: string = '', preview: boolean = false): BindingWithFds {
     const dir = CardStore.dir(ctx);
     const saved = CardStore.readJson(`${dir}/memory.json`) as MemorySaved | null;
     const fds: number[] = [];
@@ -416,7 +439,7 @@ export class CardStore {
       }
     };
     const all: MemoryCardEntry[] = saved === null ? [] : saved.items;
-    const index = memoryIndex(all.length, localDay(Date.now()), CardStore.memoryOffset(ctx));
+    const index = memoryIndex(all.length, localDay(Date.now()), CardStore.memoryOffset(ctx, formId));
     const items: MemoryCardEntry[] = [];
     let memory: MemoryCardEntry | null = null;
     if (all.length > 0) {
@@ -428,8 +451,11 @@ export class CardStore {
         score: m.score,
         lastHeard: m.lastHeard,
         title: m.title ?? '',
-        excerpt: m.excerpt ?? '',
+        // The size's own excerpt: whole sentences that fit it, chosen by Dart (never cut, never an ellipsis).
+        excerpt: (layout === 'single' ? m.excerptSingle : m.excerpt) ?? '',
+        excerptSingle: m.excerptSingle ?? '',
         spotify: m.spotify === true,
+        heardRank: typeof m.heardRank === 'number' ? m.heardRank : -1,
         light: m.light ?? NEUTRAL_LIGHT,
         dark: m.dark ?? NEUTRAL_DARK,
         image: open(m.image),
@@ -442,7 +468,16 @@ export class CardStore {
     }
     const timeline: MemoryTimelineEntry[] = [];
     if (layout === 'timeline') {
-      all.slice(0, TIMELINE_LIMIT).forEach((m: MemoryCardEntry, i: number) => {
+      // The most recently heard, newest first; each tap shows that one (its place in the daily order).
+      const ranked: number[] = [];
+      all.forEach((m: MemoryCardEntry, i: number) => {
+        if (typeof m.heardRank === 'number' && m.heardRank >= 0) {
+          ranked.push(i);
+        }
+      });
+      ranked.sort((a: number, b: number) => all[a].heardRank - all[b].heardRank);
+      ranked.slice(0, TIMELINE_LIMIT).forEach((i: number) => {
+        const m = all[i];
         timeline.push({ index: i, image: open(m.image), lastHeard: m.lastHeard, current: i === index });
       });
     }
@@ -452,6 +487,8 @@ export class CardStore {
       'items': items,
       'hasItems': items.length > 0,
       'timeline': timeline,
+      // The picker's preview before Yoin wrote anything: a sample layout, never a blank or failed card.
+      'sample': preview && items.length === 0,
       'formImages': images,
     };
     if (memory !== null) {
@@ -460,18 +497,22 @@ export class CardStore {
     return { binding: formBindingData.createFormBindingData(data), fds: fds };
   }
 
-  /** The binding for a placed card of form [name]. */
-  static bindingFor(ctx: common.Context, name: string, dimension: number): BindingWithFds {
+  /**
+   * The binding for card [formId] of form [name]; [preview] (the picker's temporary card) shows a sample layout
+   * while there is no data yet (Android's static previewLayout), never the empty state.
+   */
+  static bindingFor(ctx: common.Context, name: string, dimension: number, formId: string = '',
+    preview: boolean = false): BindingWithFds {
     return name === MEMORY_FORM ?
-      CardStore.memoryBinding(ctx, memoryLayoutFor(dimension)) :
-      CardStore.binding(ctx, layoutFor(dimension));
+      CardStore.memoryBinding(ctx, memoryLayoutFor(dimension), formId, preview) :
+      CardStore.binding(ctx, layoutFor(dimension), preview);
   }
 
   /**
    * The binding data for one Continue playing card, plus the fds it opened (formImages). The caller closes
    * them once the system has the data.
    */
-  static binding(ctx: common.Context, layout: string): BindingWithFds {
+  static binding(ctx: common.Context, layout: string, preview: boolean = false): BindingWithFds {
     const dir = CardStore.dir(ctx);
     const saved = CardStore.readJson(`${dir}/play.json`) as PlaySaved | null;
     const fds: number[] = [];
@@ -519,6 +560,7 @@ export class CardStore {
       'layout': layout,
       'items': items,
       'hasHero': hero !== null,
+      'sample': preview && hero === null,
       'formImages': images,
     };
     if (hero !== null) {
@@ -528,6 +570,20 @@ export class CardStore {
       data['glyphs'] = glyphs;
     }
     return { binding: formBindingData.createFormBindingData(data), fds: fds };
+  }
+
+  /** A sample card that reads no file (the fallback when the data can't be read). */
+  static sampleBinding(name: string, dimension: number): BindingWithFds {
+    const data: Record<string, Object> = {
+      'layout': name === MEMORY_FORM ? memoryLayoutFor(dimension) : layoutFor(dimension),
+      'items': [] as Object[],
+      'hasHero': false,
+      'hasItems': false,
+      'timeline': [] as Object[],
+      'sample': true,
+      'formImages': {} as Record<string, number>,
+    };
+    return { binding: formBindingData.createFormBindingData(data), fds: [] };
   }
 
   static closeFds(fds: number[]): void {
@@ -561,6 +617,9 @@ export class CardStore {
 
   static removeForm(ctx: common.Context, formId: string): void {
     const dir = CardStore.ensureDir(ctx);
+    if (CardStore.memoryOffsets(ctx)[formId] !== undefined) {
+      CardStore.setMemoryOffset(ctx, formId, null);
+    }
     [PLAY_FORM, MEMORY_FORM].forEach((name: string) => {
       const forms = CardStore.forms(ctx, name);
       if (forms[formId] === undefined) {
@@ -579,7 +638,7 @@ export class CardStore {
     const memory = CardStore.forms(ctx, MEMORY_FORM)[formId];
     const name = memory !== undefined ? MEMORY_FORM : PLAY_FORM;
     const dimension = memory !== undefined ? memory : CardStore.forms(ctx)[formId];
-    const b = CardStore.bindingFor(ctx, name, dimension ?? formInfo.FormDimension.Dimension_2_2);
+    const b = CardStore.bindingFor(ctx, name, dimension ?? formInfo.FormDimension.Dimension_2_2, formId);
     try {
       await formProvider.updateForm(formId, b.binding);
     } catch (e) {

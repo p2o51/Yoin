@@ -1,6 +1,6 @@
 /// Yoin's HarmonyOS service cards over the `yoin/cards` method channel
 /// (ohos/entry/src/main/ets/yoin/cards/CardsPlugin.ets). Dart publishes what
-/// the Jump Back In (接着听) and Memories cards show; the host calls back when
+/// the Continue playing (继续播放) and Memories cards show; the host calls back when
 /// a card is tapped or one of its keys is pressed.
 library;
 
@@ -108,7 +108,9 @@ final class MemoryCardItem {
     this.cover,
     this.title,
     this.excerpt,
+    this.excerptSingle,
     this.spotify = false,
+    this.heardRank,
     this.light,
     this.dark,
     this.emblemLight,
@@ -117,7 +119,8 @@ final class MemoryCardItem {
     this.shuffleDark,
   });
 
-  /// The memory's stable id (what Memories opens on).
+  /// The memory's stable id (what Memories opens on). Items come in the
+  /// card's fixed daily order (memoryDailyOrder); the card picks the day's.
   final int sessionId;
   final String album;
   final String? artist;
@@ -132,8 +135,16 @@ final class MemoryCardItem {
   /// The memory's title (yours, else Yoin's), when there is one.
   final String? title;
 
-  /// Whole sentences from your review (else your newest note) that fit the 4×4 card.
+  /// Whole sentences from your review (else a note) that fit the 4×4 card
+  /// (the first excerpt candidate that fits; never cut, never an ellipsis).
   final String? excerpt;
+
+  /// The same for the 2×4 card's narrower, two-line room.
+  final String? excerptSingle;
+
+  /// Its place among the most recently heard (0 = newest) when it is on the
+  /// 4×4 card's timeline; null when it isn't.
+  final int? heardRank;
 
   /// Spotify artwork: nothing is drawn over it (the emblem sits beside the cover).
   final bool spotify;
@@ -157,7 +168,9 @@ final class MemoryCardItem {
         'cover': cover,
         'title': title ?? '',
         'excerpt': excerpt ?? '',
+        'excerptSingle': excerptSingle ?? '',
         'spotify': spotify,
+        'heardRank': heardRank ?? -1,
         'light': light?.toMap(),
         'dark': dark?.toMap(),
         'emblemLight': emblemLight,
@@ -194,15 +207,17 @@ final class CardOpen extends CardAction {
   final String id;
 }
 
-/// Jump Back In's play: carry on where the listener stopped (the restored
-/// queue), else play the album / playlist from its first track (an artist opens its page).
+/// Continue playing's play: carry on where the listener stopped — the restored
+/// queue, else the saved resume point (WidgetResumePoint: the song, by id, at
+/// its second; the next song when it had all but ended) — else the album /
+/// playlist from its first track.
 final class CardPlay extends CardAction {
   const CardPlay(this.entity, this.id);
   final String entity;
   final String id;
 }
 
-/// Pause, or play again (Jump Back In while something is loaded); with nothing
+/// Pause, or play again (Continue playing while something is loaded); with nothing
 /// loaded it resumes [entity] [id] as [CardPlay] does.
 final class CardToggle extends CardAction {
   const CardToggle(this.entity, this.id);
@@ -228,13 +243,13 @@ final class CardOpenApp extends CardAction {
 
 /// The host side of the service cards.
 abstract interface class CardsHost {
-  /// Replaces the Jump Back In card's content: the [hero] (null = nothing yet)
+  /// Replaces the Continue playing card's content: the [hero] (null = nothing yet)
   /// and the recent [items]. [glyphs] are Yoin Symbols rendered for each theme
   /// (the card cannot draw the symbol font itself): `playLight`, `playDark`,
   /// `pauseLight`, `pauseDark`, `nextLight`, `nextDark`.
   Future<void> publishPlay(List<PlayCardItem> items, {PlayCardHero? hero, required Map<String, Uint8List> glyphs});
 
-  /// Replaces the Memory card's content (newest heard first).
+  /// Replaces the Memory card's content, in the fixed daily order (each card picks its memory of the day).
   Future<void> publishMemory(List<MemoryCardItem> items);
 
   /// Starts delivering card taps to [handler] (including one that cold-started the app).

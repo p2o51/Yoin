@@ -4,7 +4,9 @@
 // the hero (where the listener stopped — the song, 从「album」继续播放 — or the song playing / paused) and the
 // recent items. The keys are a `call` (CardsPlugin yoinCardPlay): play, pause and next run with Yoin in the
 // background. The pill spells PLAY / PAUSE in English and shows the symbol in other languages, as the app's
-// transport does (card_word_only / card_icon_only). No eyebrow label; the 1*2 shows albums only.
+// transport does (card_word_only / card_icon_only). No eyebrow label; the 1*2 shows albums only. Album names
+// come without Apple Music's " - Single" / " - EP" (Dart cardAlbumName). The picker's preview before Yoin wrote
+// anything (sample) is the layout with placeholder covers and sample words, never a blank card.
 
 interface CardItem {
   entity: string;
@@ -40,6 +42,12 @@ const EMPTY_HERO: CardHero = {
 };
 const EMPTY_GLYPHS: CardGlyphs = { playLight: '', playDark: '', pauseLight: '', pauseDark: '', nextLight: '', nextDark: '' };
 
+/** The preview's recent strip: placeholder covers. */
+const SAMPLE_ITEMS: CardItem[] = [0, 1, 2, 3, 4].map((i: number): CardItem => {
+  const item: CardItem = { entity: 'album', id: `sample${i}`, title: '', subtitle: '', image: '' };
+  return item;
+});
+
 const storage = new LocalStorage();
 
 @Entry(storage)
@@ -50,12 +58,17 @@ struct PlayCard {
   @LocalStorageProp('hasHero') hasHero: boolean = false;
   @LocalStorageProp('hero') hero: CardHero = EMPTY_HERO;
   @LocalStorageProp('glyphs') glyphs: CardGlyphs = EMPTY_GLYPHS;
+  @LocalStorageProp('sample') sample: boolean = false;
 
   private playing(): boolean {
     return this.hero.state === 'playing';
   }
 
   private open(entity: string, id: string): void {
+    if (this.sample) {
+      this.openApp();
+      return;
+    }
     postCardAction(this, {
       action: 'router',
       abilityName: 'EntryAbility',
@@ -77,6 +90,10 @@ struct PlayCard {
    * background if needed. Resume carries on where the listener stopped; toggle pauses or plays; next skips.
    */
   private press(op: string): void {
+    if (this.sample) {
+      this.openApp();
+      return;
+    }
     postCardAction(this, {
       action: 'call',
       abilityName: 'EntryAbility',
@@ -109,15 +126,18 @@ struct PlayCard {
     }
   }
 
-  /** A theme's glyph pair, [pct] of the box. */
+  /** A theme's glyph pair, [pct] of the box; [fallback] (a plain symbol) before Yoin drew them (the preview). */
   @Builder
-  Glyph(light: string, dark: string, pct: string) {
+  Glyph(light: string, dark: string, pct: string, fallback: string) {
     Stack() {
       if (light.length > 0) {
         Image('memory://' + light).width(pct).height(pct).opacity($r('app.float.card_light_only'))
       }
       if (dark.length > 0) {
         Image('memory://' + dark).width(pct).height(pct).opacity($r('app.float.card_dark_only'))
+      }
+      if (light.length === 0 && dark.length === 0) {
+        Text(fallback).fontSize(16).fontColor($r('app.color.card_on_pill'))
       }
     }
     .width('100%')
@@ -130,9 +150,9 @@ struct PlayCard {
     Stack() {
       Stack() {
         if (this.playing()) {
-          this.Glyph(this.glyphs.pauseLight, this.glyphs.pauseDark, '46%')
+          this.Glyph(this.glyphs.pauseLight, this.glyphs.pauseDark, '46%', '❚❚')
         } else {
-          this.Glyph(this.glyphs.playLight, this.glyphs.playDark, '46%')
+          this.Glyph(this.glyphs.playLight, this.glyphs.playDark, '46%', '▶')
         }
       }
       .width(height)
@@ -158,7 +178,7 @@ struct PlayCard {
   @Builder
   Next(size: number) {
     Stack() {
-      this.Glyph(this.glyphs.nextLight, this.glyphs.nextDark, '44%')
+      this.Glyph(this.glyphs.nextLight, this.glyphs.nextDark, '44%', '▶❙')
     }
     .width(size)
     .height(size)
@@ -174,6 +194,34 @@ struct PlayCard {
   /** Title, then 从「album」继续播放 (resume) or album · artist (playing). No eyebrow. */
   @Builder
   Words(titleSize: number, titleLines: number) {
+    if (this.sample) {
+      this.SampleWords(titleSize)
+    } else {
+      this.HeroWords(titleSize, titleLines)
+    }
+  }
+
+  /** The preview's words (Android widget_preview_song / widget_preview_from). */
+  @Builder
+  SampleWords(titleSize: number) {
+    Column() {
+      Text($r('app.string.card_preview_song'))
+        .fontSize(titleSize)
+        .fontWeight(FontWeight.Medium)
+        .fontColor($r('app.color.card_on_surface'))
+        .maxLines(1)
+      Text($r('app.string.card_preview_from'))
+        .fontSize(12)
+        .fontColor($r('app.color.card_on_surface_variant'))
+        .maxLines(2)
+        .margin({ top: 2 })
+    }
+    .alignItems(HorizontalAlign.Start)
+    .onClick(() => this.openApp())
+  }
+
+  @Builder
+  HeroWords(titleSize: number, titleLines: number) {
     Column() {
       Text(this.hero.title)
         .fontSize(titleSize)
@@ -280,7 +328,7 @@ struct PlayCard {
       .height(64)
 
       Row() {
-        ForEach(this.items.slice(0, 5), (item: CardItem) => {
+        ForEach((this.sample ? SAMPLE_ITEMS : this.items).slice(0, 5), (item: CardItem) => {
           Stack() {
             this.Cover(item.image, 4)
           }
@@ -291,7 +339,7 @@ struct PlayCard {
       }
       .width('100%')
       .layoutWeight(1)
-      .justifyContent(this.items.length > 3 ? FlexAlign.SpaceBetween : FlexAlign.Start)
+      .justifyContent(this.items.length > 3 || this.sample ? FlexAlign.SpaceBetween : FlexAlign.Start)
       .alignItems(VerticalAlign.Bottom)
     }
     .width('100%')
@@ -398,7 +446,7 @@ struct PlayCard {
 
   build() {
     Stack() {
-      if (!this.hasHero) {
+      if (!this.hasHero && !this.sample) {
         this.Empty()
       } else if (this.layout === 'strip') {
         this.Strip()

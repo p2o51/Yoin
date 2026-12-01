@@ -25,7 +25,9 @@ import '../data/source/music_source.dart';
 import '../data/memory/memory_copy_cache.dart';
 import '../data/memory/memory_store.dart';
 import '../home/widgets/cover_palette.dart';
+import '../data/notes/note_markup.dart';
 import '../memories/copy/memory_copy.dart';
+import '../memories/copy/memory_voice.dart';
 import '../memories/emblem/groove_emblem.dart';
 import '../memories/emblem/groove_geometry.dart';
 import '../memories/home_memory_pill.dart';
@@ -33,40 +35,140 @@ import '../memories/palette/memory_palette.dart';
 import '../theme/theme.dart';
 import 'play_card.dart' show renderSymbolPng;
 import '../platform/cards/cards_channel.dart';
+import 'widget_resume.dart' show cardAlbumName;
 import '../ui/component/artwork_image.dart';
 import '../ui/component/artwork_retry.dart';
 
-/// Memories the card holds (Android memoryItems: the timeline shows up to a dozen; the card's widest row fits 4).
-const memoryCardLimit = 8;
+/// Memories the card holds (Android MemoryWidgetPool POOL_LIMIT: the account's eligible memories, up to 48).
+const memoryCardLimit = 48;
+
+/// Memories on the 4×4 card's timeline (Android MemoryWidgetPool.TIMELINE_LIMIT).
+const memoryTimelineLimit = 6;
 
 /// Cover edge requested for the card (Android loads 128dp).
 const memoryCardCoverPx = 320;
 
-/// The card's memories: one per album, the most recently heard first
-/// (Android sorts by the last real play, then the first). [candidates] come
-/// strength-ranked; ties keep that order.
+/// The ScoreEmblem's drawn size: the 2×2 shows it about 96 vp across (110 of 184), the larger sizes smaller.
+const memoryCardEmblemDp = 96.0;
+
+/// The card's pool: one per album, at most [limit], in the candidates' own
+/// (strength) order; [memoryDailyOrder] then puts them in the card's fixed order.
 List<AlbumMemoryCandidate> selectMemoryCandidates(List<AlbumMemoryCandidate> candidates, {int limit = memoryCardLimit}) {
   final seen = <String>{};
-  final unique = [
+  return [
     for (final c in candidates)
       if (seen.add(c.albumId.toString())) c,
-  ];
-  int heard(AlbumMemoryCandidate c) => c.plays?.lastPlayedAt ?? c.lastPlayedAt ?? c.firstPlayedAt ?? 0;
-  final order = {for (var i = 0; i < unique.length; i++) unique[i]: i};
-  unique.sort((a, b) {
-    final newer = heard(b).compareTo(heard(a));
-    return newer != 0 ? newer : order[a]!.compareTo(order[b]!);
-  });
-  return unique.take(limit).toList();
+  ].take(limit).toList();
 }
 
-/// Which memory the card shows on [day] (local days since 1970) after the
-/// listener's [offset] Shuffles: one a day, in the published order (most
-/// recently heard first). The same rule as iOS (WidgetMemoryPick) and the
-/// ArkTS card (CardStore.memoryIndex); docs/platforms.md "Widgets".
+/// When a memory was last heard in Yoin (Android: the last real play, then the first).
+int memoryHeardAt(AlbumMemoryCandidate c) => c.plays?.lastPlayedAt ?? c.lastPlayedAt ?? c.firstPlayedAt ?? 0;
+
+/// The stable key the fixed order starts from (Android sorts by session id;
+/// HarmonyOS and iOS by `provider:albumId`, the same on every device).
+String memoryOrderKey(AlbumMemoryCandidate c) => c.albumId.toString();
+
+/// Kotlin's `kotlin.random.Random(seed)` (XorWowRandom), so the card walks the
+/// pool in the same kind of order Android's `shuffled(Random(seed))` does.
+final class KotlinXorWow {
+  KotlinXorWow(int seed) {
+    final s1 = _s32(seed);
+    final s2 = s1 >> 31;
+    _x = s1 & _m;
+    _y = s2 & _m;
+    _z = 0;
+    _w = 0;
+    _v = (~s1) & _m;
+    _addend = ((s1 << 10) ^ ((s2 & _m) >> 4)) & _m;
+    for (var i = 0; i < 64; i++) {
+      nextInt();
+    }
+  }
+
+  static const _m = 0xFFFFFFFF;
+  late int _x, _y, _z, _w, _v, _addend;
+
+  static int _s32(int v) {
+    v &= _m;
+    return v >= 0x80000000 ? v - 0x100000000 : v;
+  }
+
+  /// A signed 32-bit int (Kotlin nextInt()).
+  int nextInt() {
+    var t = _x;
+    t ^= t >> 2;
+    _x = _y;
+    _y = _z;
+    _z = _w;
+    final v0 = _v;
+    _w = v0;
+    t = ((t ^ ((t << 1) & _m)) ^ v0 ^ ((v0 << 4) & _m)) & _m;
+    _v = t;
+    _addend = (_addend + 362437) & _m;
+    return _s32(t + _addend);
+  }
+
+  int _nextBits(int bits) => ((nextInt() & _m) >> (32 - bits)) & (_s32(-bits) >> 31) & _m;
+
+  /// 0 ≤ result < [until] (Kotlin nextInt(until)).
+  int nextIntBelow(int until) {
+    if (until & -until == until) return _nextBits(until.bitLength - 1);
+    while (true) {
+      final bits = (nextInt() & _m) >> 1;
+      final v = bits % until;
+      if (_s32(bits - v + (until - 1)) >= 0) return v;
+    }
+  }
+}
+
+/// Kotlin's `list.shuffled(Random(seed))`.
+List<T> kotlinShuffled<T>(List<T> list, int seed) {
+  final random = KotlinXorWow(seed);
+  final out = [...list];
+  for (var i = out.length - 1; i >= 1; i--) {
+    final j = random.nextIntBelow(i + 1);
+    final t = out[i];
+    out[i] = out[j];
+    out[j] = t;
+  }
+  return out;
+}
+
+/// Android MemoryWidgetPick.ORDER_SEED ("YOIN").
+const memoryOrderSeed = 0x594F494E;
+
+/// The card's fixed order (Android MemoryWidgetPick.dailyOrder): by [key]
+/// (ordinal), then a seeded shuffle, so the day's memory doesn't jump when a
+/// play reorders "recently heard"; it moves on by one a day and walks the
+/// whole pool before one comes back.
+List<T> memoryDailyOrder<T>(List<T> pool, String Function(T) key) {
+  final sorted = [...pool]..sort((a, b) => key(a).compareTo(key(b)));
+  return kotlinShuffled(sorted, memoryOrderSeed);
+}
+
+/// Which memory the card shows on [day] (local days since 1970) with the
+/// card's own Shuffle [offset]: `order[floorMod(day + offset, count)]`
+/// (Android MemoryWidgetPick.index; iOS WidgetMemoryPick; ArkTS CardStore.memoryIndex).
 int memoryCardIndex({required int count, required int day, required int offset}) {
   if (count <= 0) return 0;
   return ((day + offset) % count + count) % count;
+}
+
+/// The offset that shows [target] today (a tap on the 4×4 timeline; Android offsetFor).
+int memoryCardOffsetFor({required int target, required int count, required int day}) {
+  if (count <= 0) return 0;
+  return ((target - day) % count + count) % count;
+}
+
+/// The [memoryTimelineLimit] most recently heard memories, as indices into [order].
+List<int> memoryTimeline(List<AlbumMemoryCandidate> order) {
+  final indices = [for (var i = 0; i < order.length; i++) i];
+  // Stable: ties keep the order's.
+  indices.sort((a, b) {
+    final c = memoryHeardAt(order[b]).compareTo(memoryHeardAt(order[a]));
+    return c != 0 ? c : a.compareTo(b);
+  });
+  return indices.take(memoryTimelineLimit).toList();
 }
 
 /// Whole sentences from the start of [text]'s first paragraph, as many as fit
@@ -75,34 +177,76 @@ String? memoryCardExcerpt(String? text, {int maxChars = 40}) {
   final t = text?.trim() ?? '';
   if (t.isEmpty) return null;
   final paragraph = t.split('\n').firstWhere((l) => l.trim().isNotEmpty, orElse: () => t).trim();
-  const stops = {'。', '！', '？', '!', '?', '.'};
-  const closers = {'"', '”', '’', '」', '）', ')'};
-  final chars = paragraph.split('');
-  final sentences = <String>[];
-  var current = StringBuffer();
-  for (var i = 0; i < chars.length; i++) {
-    current.write(chars[i]);
-    final next = i + 1 < chars.length ? chars[i + 1] : null;
-    final decimal = chars[i] == '.' && next != null && RegExp(r'\d').hasMatch(next);
-    if (stops.contains(chars[i]) && !decimal) {
-      while (i + 1 < chars.length && (closers.contains(chars[i + 1]) || stops.contains(chars[i + 1]))) {
-        current.write(chars[++i]);
-      }
-      sentences.add(current.toString().trim());
-      current = StringBuffer();
-    }
-  }
-  if (current.toString().trim().isNotEmpty) sentences.add(current.toString().trim());
+  final sentences = MemorySentences.split(paragraph);
   String? best;
-  var joined = '';
-  for (final sentence in sentences) {
-    final cjk = joined.isEmpty || joined.codeUnitAt(joined.length - 1) >= 0x2E80;
-    final candidate = joined.isEmpty ? sentence : '$joined${cjk ? '' : ' '}$sentence';
+  for (var k = 1; k <= sentences.length; k++) {
+    final candidate = MemorySentences.join(sentences.take(k).toList());
     if (candidate.length > maxChars) break;
-    joined = candidate;
     best = candidate;
   }
   return best;
+}
+
+/// The excerpt's candidates, best first (Android MemoryWidgetPool: MemoryExcerpt's
+/// capped teaser candidates): whole sentences from the review's first
+/// paragraph (two, then one), else the first song note, then the shortest note.
+/// Empty when nothing is written.
+List<String> memoryExcerptCandidates({String? review, int? reviewWrittenAt, required List<SongNote> notes, required int nowMs}) {
+  final oldestFirst = [
+    for (final n in notes)
+      if (n.content.trim().isNotEmpty) n,
+  ]..sort((a, b) => a.updatedAt.compareTo(b.updatedAt));
+  final input = MemoryCopyInput(
+    albumName: '',
+    review: review == null || review.trim().isEmpty ? null : NoteMarkup.plainText(review),
+    reviewWrittenOn: reviewWrittenAt == null ? null : localMemoryDay(reviewWrittenAt),
+    notes: [
+      for (final n in oldestFirst)
+        MemoryCopyNote(
+          text: NoteMarkup.plainText(n.content),
+          writtenOn: localMemoryDay(n.updatedAt),
+          track: MemoryCopyTrack(number: 1 << 30, title: n.title),
+          positionMs: n.positionMs,
+        ),
+    ],
+  );
+  final out = <String>[];
+  for (final c in MemoryExcerpt.candidates(input, capped: true, today: localMemoryDay(nowMs))) {
+    final text = c.text?.trim();
+    if (text != null && text.isNotEmpty && !out.contains(text)) out.add(text);
+  }
+  return out;
+}
+
+/// The first of [candidates] that fits [lines] lines of [widthVp] at [fontFp]
+/// (Android MemoryCard.excerptFor: a Han character one em, Latin half, 15% to
+/// spare); null when none does — never an ellipsis.
+String? memoryExcerptFor(List<String> candidates, {required double widthVp, required double fontFp, required int lines}) {
+  if (lines <= 0) return null;
+  final budget = widthVp / fontFp * lines * memoryExcerptFill;
+  for (final c in candidates) {
+    if (MemorySentences.weightedLength(c) <= budget) return c;
+  }
+  return null;
+}
+
+const memoryExcerptFill = 0.85;
+
+/// The excerpt's room on each card size (MemoryCard.ets, a 2×4 card ~ 328 ×
+/// 156 vp on a phone): the 2×4's words column beside the 132 vp cover at 13 fp
+/// ([memorySingleExcerptLines] says how many lines are left under the title);
+/// the 4×4's full width under the cover at 14 fp, three lines.
+const memorySingleExcerptRoom = (widthVp: 158.0, fontFp: 13.0, lines: 2);
+const memoryTimelineExcerptRoom = (widthVp: 296.0, fontFp: 14.0, lines: 3);
+
+/// Lines the 2×4's excerpt has under the "Heard" row (30 vp), a title of one or
+/// two lines (17 fp, ~22 vp each, estimated by MemorySentences' weighting as
+/// Android's 4×2 does) and the album line (~18 vp), in the cover's 132 vp: its
+/// last line sits on the cover's foot.
+int memorySingleExcerptLines(String title) {
+  final titleLines = MemorySentences.weightedLength(title) * 17 * 1.05 > memorySingleExcerptRoom.widthVp ? 2 : 1;
+  final left = 132 - 30 - titleLines * 22 - 18 - 6;
+  return (left / 18.2).floor().clamp(0, 3);
 }
 
 /// The card's colours for one memory and theme (#AARRGGBB): a pale wash of the
@@ -210,28 +354,37 @@ final class MemoryCardPublisher {
     } catch (_) {
       source = null;
     }
-    final pool = [?state.latest, ...state.recall];
-    final chosen = source == null ? const <AlbumMemoryCandidate>[] : selectMemoryCandidates(pool);
+    final pool = state.pool.isNotEmpty ? state.pool : [?state.latest, ...state.recall];
+    // The fixed daily order (Android MemoryWidgetPick.dailyOrder); the card picks the day's from it.
+    final chosen = source == null
+        ? const <AlbumMemoryCandidate>[]
+        : memoryDailyOrder(selectMemoryCandidates(pool), memoryOrderKey);
+    final timeline = memoryTimeline(chosen);
     final now = _nowMs();
     final zh = PlatformDispatcher.instance.locale.languageCode == 'zh';
+    final words = await _words(chosen);
     final worded = [
       for (final c in chosen)
         (
           candidate: c,
+          album: cardAlbumName(c.albumName, c.albumId.provider),
           score: memoryCardScore(c),
           lastHeard: lastHeardText(c.plays?.lastPlayedAt, now, zh: zh),
+          title: words[c.albumId]?.title,
+          excerpts: words[c.albumId]?.excerpts ?? const <String>[],
         ),
     ];
     final signature = [
       source?.provider,
       for (final w in worded)
-        '${w.candidate.sessionId}|${w.candidate.albumName}|${w.candidate.artistName}|${w.score}|${w.lastHeard}|'
-            '${w.candidate.coverArt?.storageKey}',
+        '${w.candidate.sessionId}|${w.album}|${w.candidate.artistName}|${w.score}|${w.lastHeard}|'
+            '${w.candidate.coverArt?.storageKey}|${w.title}|${w.excerpts.join('/')}|'
+            '${w.candidate.ratedTrackCount}/${w.candidate.totalTracks}',
+      timeline.join(','),
     ].join('\n');
     if (signature == _lastSignature) return;
 
     final covers = await Future.wait([for (final w in worded) _cover(source!, w.candidate.coverArt)]);
-    final words = await _words(chosen);
     final items = <MemoryCardItem>[];
     for (var i = 0; i < worded.length; i++) {
       final c = worded[i].candidate;
@@ -242,9 +395,13 @@ final class MemoryCardPublisher {
       // One ring per track, the rated ones cut (the card has the count, not which songs).
       final rated = [for (var t = 0; t < (c.totalTracks < 1 ? 1 : c.totalTracks); t++) t < c.ratedTrackCount];
       Future<Uint8List?> emblem(Brightness b) async {
+        final key = '${c.albumId}|${worded[i].score}|$kind|${c.ratedTrackCount}/${c.totalTracks}|'
+            '${palette.base.toARGB32()}|$b|$zh';
+        final cached = _emblems[key];
+        if (cached != null) return cached;
         try {
-          return await renderGrooveEmblemPng(
-            size: 56,
+          final png = await renderGrooveEmblemPng(
+            size: memoryCardEmblemDp,
             ratedTracks: rated,
             kind: kind,
             scoreText: worded[i].score,
@@ -252,6 +409,9 @@ final class MemoryCardPublisher {
             brightness: b,
             zh: zh,
           );
+          if (_emblems.length > memoryCardLimit * 2) _emblems.remove(_emblems.keys.first);
+          _emblems[key] = png;
+          return png;
         } catch (e) {
           debugPrint('cards: emblem failed: ${e.runtimeType}');
           return null;
@@ -260,17 +420,31 @@ final class MemoryCardPublisher {
 
       final light = memoryCardTone(palette, dark: false);
       final dark = memoryCardTone(palette, dark: true);
+      final excerpts = worded[i].excerpts;
+      final heardRank = timeline.indexOf(i);
       items.add(
         MemoryCardItem(
           sessionId: c.sessionId,
-          album: c.albumName,
+          album: worded[i].album,
           artist: c.artistName,
           score: worded[i].score,
           lastHeard: worded[i].lastHeard,
           cover: covers[i],
-          title: words[c.albumId]?.title,
-          excerpt: words[c.albumId]?.excerpt,
-          spotify: c.albumId.provider == 'spotify',
+          title: worded[i].title,
+          excerpt: memoryExcerptFor(
+            excerpts,
+            widthVp: memoryTimelineExcerptRoom.widthVp,
+            fontFp: memoryTimelineExcerptRoom.fontFp,
+            lines: memoryTimelineExcerptRoom.lines,
+          ),
+          excerptSingle: memoryExcerptFor(
+            excerpts,
+            widthVp: memorySingleExcerptRoom.widthVp,
+            fontFp: memorySingleExcerptRoom.fontFp,
+            lines: memorySingleExcerptLines(worded[i].title ?? worded[i].album),
+          ),
+          spotify: c.albumId.provider == MediaId.providerSpotify,
+          heardRank: heardRank < 0 ? null : heardRank,
           light: light,
           dark: dark,
           emblemLight: await emblem(Brightness.light),
@@ -279,8 +453,9 @@ final class MemoryCardPublisher {
           shuffleDark: await _glyph(dark.chipInk),
         ),
       );
+      if (generation != _generation) return; // a newer change is on its way
     }
-    if (generation != _generation) return; // a newer change is on its way
+    if (generation != _generation) return;
     _coversMissing = [
       for (var i = 0; i < worded.length; i++) worded[i].candidate.coverArt != null && covers[i] == null,
     ].any((m) => m);
@@ -294,9 +469,13 @@ final class MemoryCardPublisher {
     }
   }
 
-  /// The memory's title (yours, else Yoin's) and excerpt (your review, else your newest note).
-  Future<Map<MediaId, ({String? title, String? excerpt})>> _words(List<AlbumMemoryCandidate> chosen) async {
-    final out = <MediaId, ({String? title, String? excerpt})>{};
+  /// Emblems already drawn, by what they show.
+  final Map<String, Uint8List> _emblems = {};
+
+  /// The memory's title (yours, else Yoin's) and its excerpt candidates
+  /// (your review's whole sentences, else your notes; [memoryExcerptCandidates]).
+  Future<Map<MediaId, ({String? title, List<String> excerpts})>> _words(List<AlbumMemoryCandidate> chosen) async {
+    final out = <MediaId, ({String? title, List<String> excerpts})>{};
     MemoryStore? store;
     try {
       store = await _ref.read(memoryStoreProvider.future);
@@ -314,6 +493,7 @@ final class MemoryCardPublisher {
       } catch (_) {
         copy = null;
       }
+      final now = _nowMs();
       for (final c in chosen) {
         final own = titles[c.albumId]?.title.trim();
         String? ai;
@@ -324,11 +504,15 @@ final class MemoryCardPublisher {
             ai = null;
           }
         }
-        final review = ratings[c.albumId]?.review;
-        final note = notes.where((n) => n.albumId == c.albumId && n.content.trim().isNotEmpty).firstOrNull;
+        final rating = ratings[c.albumId];
         out[c.albumId] = (
           title: (own != null && own.isNotEmpty) ? own : ((ai != null && ai.isNotEmpty) ? ai : null),
-          excerpt: memoryCardExcerpt(review) ?? memoryCardExcerpt(note?.content),
+          excerpts: memoryExcerptCandidates(
+            review: rating?.review,
+            reviewWrittenAt: rating?.reviewUpdatedAt,
+            notes: [for (final n in notes) if (n.albumId == c.albumId) n],
+            nowMs: now,
+          ),
         );
       }
     } catch (e) {

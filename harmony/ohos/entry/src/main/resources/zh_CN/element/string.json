@@ -30,7 +30,7 @@
     },
     {
       "name": "card_memory_description",
-      "value": "每天一张你的专辑回忆，点一下换一张"
+      "value": "每天一张你的专辑 Memories，也可以换一张"
     },
     {
       "name": "card_memory_empty",
@@ -63,6 +63,26 @@
     {
       "name": "card_memory_unrated",
       "value": "未评分"
+    },
+    {
+      "name": "card_preview_song",
+      "value": "歌曲名"
+    },
+    {
+      "name": "card_preview_album",
+      "value": "专辑名"
+    },
+    {
+      "name": "card_preview_artist",
+      "value": "艺人"
+    },
+    {
+      "name": "card_preview_memory_title",
+      "value": "一段你写下的 Memories"
+    },
+    {
+      "name": "card_preview_from",
+      "value": "从「专辑名」继续播放"
     }
   ]
 }
