@@ -25,13 +25,16 @@ import androidx.wear.compose.material3.VerticalPageIndicator
 import androidx.wear.compose.material3.VerticalPagerScaffold
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearMemory
+import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.wear.data.WearUiState
 import com.gpo.yoin.wear.ui.VolumeLevel
 import com.gpo.yoin.wear.ui.components.crownInput
+import com.gpo.yoin.wear.ui.components.watchUsable
 import com.gpo.yoin.wear.ui.components.stepTick
 import com.gpo.yoin.wear.ui.library.LibraryPage
 import com.gpo.yoin.wear.ui.nowplaying.NowPlayingActions
 import com.gpo.yoin.wear.ui.nowplaying.NowPlayingPage
+import com.gpo.yoin.wear.ui.nowplaying.PlaceInfo
 import com.gpo.yoin.wear.ui.song.SongPage
 import com.gpo.yoin.wear.ui.theme.YoinWearTheme
 import kotlinx.coroutines.delay
@@ -54,6 +57,8 @@ class HomeActions(
     val onStartMemory: (WearMemory) -> Unit = {},
     val onAddNote: () -> Unit = {},
     val onOpenProfiles: () -> Unit = {},
+    /** P2: the 「手机 | 手表」 switch on Continue and the Library page. */
+    val onChoosePlace: (WearPlace) -> Unit = {},
 )
 
 /**
@@ -108,6 +113,13 @@ fun HomeScreen(
     } else {
         Modifier
     }
+    // P2: a start on the watch (from the Library or Continue) lands on its player, like Spotify's watch app.
+    val playingOnWatch = state.playingOn == WearPlace.WATCH
+    LaunchedEffect(playingOnWatch) {
+        if (playingOnWatch && pagerState.currentPage == HomePages.LIBRARY) {
+            pagerState.animateScrollToPage(HomePages.PLAYER)
+        }
+    }
     val pageActions = actions.withVolume { volumeTurns++ }
     Box(modifier.fillMaxSize().then(crown)) {
         VerticalPagerScaffold(
@@ -134,6 +146,7 @@ private fun HomeActions.withVolume(show: () -> Unit) = HomeActions(
             nowPlaying.onShowVolume()
             show()
         },
+        onChoosePlace = nowPlaying.onChoosePlace,
     ),
     onAdjustVolume = onAdjustVolume,
     onStartContinue = onStartContinue,
@@ -141,6 +154,7 @@ private fun HomeActions.withVolume(show: () -> Unit) = HomeActions(
     onStartMemory = onStartMemory,
     onAddNote = onAddNote,
     onOpenProfiles = onOpenProfiles,
+    onChoosePlace = onChoosePlace,
 )
 
 @Composable
@@ -174,6 +188,7 @@ private fun HomePage(
                 onOpenProfiles = actions.onOpenProfiles,
                 onStart = actions.onStartLibraryItem,
                 onStartMemory = actions.onStartMemory,
+                onChoosePlace = actions.onChoosePlace,
                 nowMs = nowMs?.invoke() ?: System.currentTimeMillis(),
             )
         }
@@ -189,6 +204,7 @@ private fun HomePage(
                         volumeShown = volumeShown,
                         actions = actions.nowPlaying,
                         nowMs = nowMs,
+                        place = PlaceInfo(state.playingOn, state.canChoosePlace, state.watch),
                     )
                 }
                 continueCard != null -> YoinWearTheme(continueCard.item.seedArgb) {
@@ -198,6 +214,9 @@ private fun HomePage(
                         notice = state.notice,
                         starting = state.starting,
                         onPlay = actions.onStartContinue,
+                        place = state.nextPlace.takeIf { state.canChoosePlace },
+                        watchUsable = state.readiness.watchUsable,
+                        onChoosePlace = actions.onChoosePlace,
                     )
                 }
                 else -> YoinWearTheme(null) { EmptyPage(state.status, state.notice) }

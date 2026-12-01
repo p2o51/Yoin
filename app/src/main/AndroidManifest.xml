@@ -59,7 +59,7 @@
             android:exported="false" android:foregroundServiceType="mediaPlayback">
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService" /></intent-filter>
         </service>
-        <!-- Yoin on Wear OS (docs/wear.md): the watch's commands and its rating / heart inbox. -->
+        <!-- Yoin on Wear OS (docs/wear.md): the watch's commands, sign-in requests and its rating / heart / note / play inbox. -->
         <service
             android:name=".wear.WearListenerService"
             android:exported="true">
@@ -68,6 +68,14 @@
                 <data
                     android:host="*"
                     android:path="/yoin/command"
+                    android:scheme="wear" />
+            </intent-filter>
+            <!-- P2: the watch's sign-in request for streaming a Subsonic account itself (token + salt, never the password). -->
+            <intent-filter>
+                <action android:name="com.google.android.gms.wearable.REQUEST_RECEIVED" />
+                <data
+                    android:host="*"
+                    android:path="/yoin/login"
                     android:scheme="wear" />
             </intent-filter>
             <intent-filter>

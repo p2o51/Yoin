@@ -25,6 +25,8 @@ internal object EntityPlayback {
         id: MediaId,
         title: String,
         subtitle: String?,
+        startTrackId: MediaId? = null,
+        positionMs: Long = 0L,
     ): Boolean {
         val repository = container.repository
         val source = repository.awaitActiveSource(SOURCE_TIMEOUT_MS) ?: return false
@@ -53,15 +55,19 @@ internal object EntityPlayback {
         }
         if (tracks.isEmpty()) return false
         val playback = container.playbackManager
-        // Nobody picked a song: an Apple Music import first in line gives way to the next that plays, and
-        // that song is the one to wait for.
-        val wanted = playableQueue(tracks, startIndex = 0, explicitStart = false).let { it.tracks[it.startIndex].id }
+        // The watch moving its song over (docs/wear.md, P2) names it; otherwise nobody picked a song: an Apple
+        // Music import first in line gives way to the next that plays, and that song is the one to wait for.
+        val startIndex = startTrackId?.let { wantedId -> tracks.indexOfFirst { it.id == wantedId } }
+            ?.takeIf { it >= 0 } ?: 0
+        val explicit = startIndex > 0
+        val wanted = playableQueue(tracks, startIndex = startIndex, explicitStart = explicit)
+            .let { it.tracks[it.startIndex].id }
         playback.play(
             tracks = tracks,
-            startIndex = 0,
+            startIndex = startIndex,
             source = source,
             activityContext = context,
-            explicitStart = false
+            explicitStart = explicit
         )
         // Wait until the REQUESTED track plays — the widget's Activity stays meanwhile as Spotify's App Remote
         // host. Only states about that track count: something already playing (or an old error) must not end
@@ -72,7 +78,9 @@ internal object EntityPlayback {
                 aboutWanted && (state.isPlaying || state.connectionPhase == ConnectionPhase.Error)
             }
         }
-        return outcome != null && outcome.connectionPhase != ConnectionPhase.Error
+        val started = outcome != null && outcome.connectionPhase != ConnectionPhase.Error
+        if (started && positionMs > 0L) playback.seekTo(positionMs)
+        return started
     }
 
     private const val SOURCE_TIMEOUT_MS = 8_000L

@@ -482,6 +482,9 @@ class ProfileManager(
         return decoded
     }
 
+    /** [id]'s credentials, read as [decodeCredentials] does; null for no such profile or unreadable ones. */
+    suspend fun credentialsFor(id: String): ProfileCredentials? = profileDao.getById(id)?.let(::decodeCredentials)
+
     suspend fun getActiveProfileSnapshot(): Profile? {
         val activeId = _activeProfileId.value
         return if (activeId != null) {

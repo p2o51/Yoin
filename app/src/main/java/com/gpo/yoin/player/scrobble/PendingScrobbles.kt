@@ -1,5 +1,6 @@
 package com.gpo.yoin.player.scrobble
 
+import com.gpo.yoin.shared.scrobble.ScrobbleTracker
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.json.Json
