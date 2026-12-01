@@ -668,7 +668,7 @@ private fun ScrapbookPaper(
                                 },
                                 modifier = slot,
                             )
-                            is ScrapPiece.NotYet -> NotYet(piece, colors, onSongClick, slot)
+                            is ScrapPiece.NotYet -> NotYet(colors, slot)
                             is ScrapPiece.Receipt -> Receipt(piece, colors, slot)
                             is ScrapPiece.LinkHint -> ScrapLinkHint(
                                 piece = piece,
@@ -2062,9 +2062,7 @@ private fun FactTag(
 
 @Composable
 private fun NotYet(
-    @Suppress("UNUSED_PARAMETER") piece: ScrapPiece.NotYet,
     colors: ScrapbookColors,
-    @Suppress("UNUSED_PARAMETER") onPlay: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // No label, no moulds, no instructions: one line, and the tracks stay on page 1.

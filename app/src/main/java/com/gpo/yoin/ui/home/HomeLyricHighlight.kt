@@ -64,6 +64,7 @@ import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.ui.component.elasticPress
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
 import com.gpo.yoin.ui.component.noRippleClickable
+import com.gpo.yoin.shared.home.homeGridContentDp
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
 import com.gpo.yoin.ui.home.edit.homeEditInteractive

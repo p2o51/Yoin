@@ -1,7 +1,31 @@
 package com.gpo.yoin.ui.home.edit
 
+import com.gpo.yoin.shared.home.DragArrangement
+import com.gpo.yoin.shared.home.DragRowBand
 import com.gpo.yoin.shared.home.DragSideStep
+import com.gpo.yoin.shared.home.HomeDragLane
+import com.gpo.yoin.shared.home.HomeDragRuleTokens
 import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.dragAutoScrollSpeed
+import com.gpo.yoin.shared.home.dragEdgeGuardHolds
+import com.gpo.yoin.shared.home.dragEdgeOf
+import com.gpo.yoin.shared.home.dragExitKeepsDrop
+import com.gpo.yoin.shared.home.dragInOwnRow
+import com.gpo.yoin.shared.home.dragInsertRow
+import com.gpo.yoin.shared.home.dragLaneOf
+import com.gpo.yoin.shared.home.dragLaneWidth
+import com.gpo.yoin.shared.home.dragLayoutFollows
+import com.gpo.yoin.shared.home.dragPairSide
+import com.gpo.yoin.shared.home.dragPairZone
+import com.gpo.yoin.shared.home.dragPlaceBeside
+import com.gpo.yoin.shared.home.dragRel
+import com.gpo.yoin.shared.home.dragRescaleGrabX
+import com.gpo.yoin.shared.home.dragRowIndexOf
+import com.gpo.yoin.shared.home.dragRowPart
+import com.gpo.yoin.shared.home.dragSideAllowed
+import com.gpo.yoin.shared.home.dragSwapDir
+import com.gpo.yoin.shared.home.dragSwapRow
+import com.gpo.yoin.shared.home.dragSideStep
 import com.gpo.yoin.ui.home.HomeGoldenPin
 import com.gpo.yoin.ui.home.HomeGoldenPin.bool
 import com.gpo.yoin.ui.home.HomeGoldenPin.float
@@ -120,7 +144,7 @@ class HomeDragPinTest {
     @Test
     fun should_useThePinnedTokens() {
         val c = golden.obj("constants")
-        close("rowBuffer", c["rowBuffer"], num(HomeDragRuleTokens.RowBuffer.value))
+        close("rowBuffer", c["rowBuffer"], num(HomeDragRuleTokens.RowBuffer))
         close("autoScrollEdge", c["autoScrollEdge"], num(HomeDragTokens.AutoScrollEdge.value))
         close("autoScrollEdgeMaxFraction", c["autoScrollEdgeMaxFraction"], num(HomeDragTokens.AutoScrollEdgeMaxFraction))
         close("autoScrollMin", c["autoScrollMin"], num(HomeDragTokens.AutoScrollMin.value))

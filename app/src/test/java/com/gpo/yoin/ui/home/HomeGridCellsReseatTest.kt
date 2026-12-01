@@ -14,6 +14,9 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.shared.home.homeGridCellX
+import com.gpo.yoin.shared.home.homeGridPack
+import com.gpo.yoin.shared.home.homeGridReseats
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule

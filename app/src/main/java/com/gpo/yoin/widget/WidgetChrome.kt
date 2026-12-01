@@ -1,6 +1,5 @@
 package com.gpo.yoin.widget
 
-import android.content.Context
 import android.os.Build
 import androidx.annotation.DrawableRes
 import androidx.compose.runtime.Composable
@@ -27,20 +26,6 @@ import com.gpo.yoin.symbols.R as SymbolsR
  * keys keep Yoin's shape language — the play key a rounded square (24/64 of its size) that becomes a circle while
  * playing, the secondary keys circles. Before Android 12 the corners come from tinted shape drawables.
  */
-
-/** The launcher's widget corner, in dp (24dp before Android 12, where launchers don't round widgets). */
-internal fun widgetOuterRadius(context: Context): Dp {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 24.dp
-    val res = context.resources
-    return (res.getDimension(android.R.dimen.system_app_widget_background_radius) / res.displayMetrics.density).dp
-}
-
-/** The launcher's radius for a piece inside the widget (a segment, a panel), in dp. */
-internal fun widgetInnerRadius(context: Context): Dp {
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return 16.dp
-    val res = context.resources
-    return (res.getDimension(android.R.dimen.system_app_widget_inner_radius) / res.displayMetrics.density).dp
-}
 
 /** The widget's own surface: [color] with the system's widget corner. */
 internal fun GlanceModifier.widgetSurface(color: ColorProvider): GlanceModifier =

@@ -2,6 +2,12 @@ package com.gpo.yoin.ui.home
 
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.homeGridPack
+import com.gpo.yoin.shared.home.homeGridTrackColumns
+import com.gpo.yoin.shared.home.homeGridTrackRowDp
+import com.gpo.yoin.shared.home.homeGridTrackRows
+import com.gpo.yoin.shared.home.homeRowUnitRange
+import com.gpo.yoin.shared.home.sections
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.ui.component.handPointer
 import android.content.res.Resources
@@ -215,7 +221,6 @@ import com.gpo.yoin.ui.home.edit.dragZIndex
 import com.gpo.yoin.ui.home.edit.HomeRowKeys
 import com.gpo.yoin.ui.home.edit.homeSectionItemKey
 import com.gpo.yoin.ui.home.edit.rememberHomeRowKeys
-import com.gpo.yoin.ui.home.edit.sections
 import com.gpo.yoin.ui.home.edit.homeAllHiddenItem
 import com.gpo.yoin.ui.home.edit.homeEditCard
 import com.gpo.yoin.ui.home.edit.homeEditExclusion
@@ -876,7 +881,7 @@ internal fun HomeEditorialContent(
                 spanDrag.snap()
                 unitDrag.snap()
                 rowsEngine.onExit()
-                engine.onExit(reason, press)
+                engine.onExit(press)
             }
 
             override fun onSnapExit() {
@@ -2677,66 +2682,6 @@ private fun ActivityUnitGrid(
 }
 
 private val ActivityBentoGap = 10.dp
-
-/**
- * Activities on the grid: the title row, then [units] rows of cards, each
- * exactly one unit tall. The lead (the hero, when there is one) and every
- * other card after it span two columns, the rest one ([homeGridActivitySpans]);
- * the last card takes what is left of its row. No strips: a one-line strip
- * can't fill a unit, so those entries are small cards here.
- */
-@Composable
-private fun ActivityUnitRows(
-    hero: HomeMomentEntry?,
-    candidates: List<HomeMomentEntry>,
-    units: Int,
-    heroFootnoteExtra: List<MetaGroup>,
-    heroVersion: String?,
-    heroExplicit: Boolean,
-    extractBackdropColors: Boolean,
-    onEntryClick: (HomeEntryTarget) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        HomeSectionTitle(text = stringResource(HomeSection.Activities.titleRes))
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = homeGridActivityColumns(maxWidth.value)
-            val entries = remember(hero, candidates) { listOfNotNull(hero) + candidates }
-            val cells = remember(entries.size, columns, units) {
-                homeGridPack(homeGridActivitySpans(entries.size, columns), columns, units)
-            }
-            HomeGridCells(cells = cells, columns = columns, gap = HomeGridTokens.ColumnGap, stretchLast = true) { cell ->
-                val entry = entries[cell.index]
-                val onClick = { onEntryClick(entry.target) }
-                val editCard = Modifier.homeEditCard(cell.index)
-                when {
-                    hero != null && cell.index == 0 -> ActivityHeroCard(
-                        entry = entry,
-                        footnoteExtra = heroFootnoteExtra,
-                        version = heroVersion,
-                        explicit = heroExplicit,
-                        extractBackdropColors = extractBackdropColors,
-                        onClick = onClick,
-                        modifier = editCard,
-                    )
-                    cell.span >= 2 -> ActivityWideCard(
-                        entry = entry,
-                        extractBackdropColors = extractBackdropColors,
-                        onClick = onClick,
-                        modifier = editCard,
-                    )
-                    else -> ActivitySmallCard(
-                        entry = entry,
-                        extractBackdropColors = extractBackdropColors,
-                        onClick = onClick,
-                        modifier = editCard,
-                        poster = true,
-                    )
-                }
-            }
-        }
-    }
-}
 
 internal data class ActivityCardColors(
     val container: Color,
