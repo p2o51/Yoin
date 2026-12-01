@@ -9,7 +9,7 @@ import SwiftUI
  *
  * It gives way to whatever shares the span between the title and the account button:
  * - edit mode: it fades with the header icons through P (gone by P .5); "Edit Home" overhangs into its place;
- * - the Memories bubble (Android PR #419, owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）就可以
+ * - the Memories bubble (Android PRs #419 / #421, owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）就可以
  *   往右移动隐藏」): it is said once. As the bubble's mark first comes out (news or idle, out of the island too) it
  *   slides right through its own right edge (its full width, clipped 4 pt past its box, inside the gap before the
  *   account button) on the slow standard spatial spring, fading from 40 % of the slide, never closer to the title
@@ -75,8 +75,8 @@ struct HomeGreetingLine: View {
         }
     }
 
-    /// The slide follows the latch: away, it goes (on appearing, it is already gone); up again (a new time of day,
-    /// a new visit), it comes back in from the right.
+    /// The slide follows the latch: away, it goes (on appearing, it is already gone); up again (a new time of day),
+    /// it comes back in from the right.
     private func sync(animated: Bool) {
         guard let bubble else { return }
         let away = latch.isAway(dayPart)
@@ -128,35 +128,19 @@ enum HomeDayPart: Hashable, Sendable {
 }
 
 /// Whether Home's greeting has slid away, process-wide (a trip to Library, Now Playing, a rotation, the iPad shell's
-/// rebuild keep it away): [awayFor] the time of day it went in (Android `HomeGreetingAwayLatch`, PR #419). It shows
-/// again when the time of day moves on (a new greeting) or when the app comes back to the front after
-/// [returnAfter] or more in the background (a new visit). A cold start always shows it (with the intro).
+/// rebuild, the app going to the background and back keep it away): [awayFor] the time of day it went in (Android
+/// `HomeGreetingAwayLatch`, PRs #419 / #421, owner 2026-12-01: 「换时段或者重新打开 App 时」). It shows again only when
+/// the time of day moves on (a new greeting; Home rereads it at the top of each hour and whenever the scene becomes
+/// active, so a change while Yoin was away is caught) or on a cold start (with the intro). Coming back from the
+/// background never shows it again on its own.
 @MainActor
 @Observable
 final class HomeGreetingAwayLatch {
     static let shared = HomeGreetingAwayLatch()
 
     var awayFor: HomeDayPart?
-    /// When the app last went to the background; nil in the front.
-    @ObservationIgnored private(set) var stoppedAt: Date?
-
-    /// Away this long, coming back to Yoin is a new visit (Android HomeGreetingReturnAfterMs).
-    nonisolated static let returnAfter: TimeInterval = 10 * 60
 
     func isAway(_ part: HomeDayPart) -> Bool { awayFor == part }
-
-    func didEnterBackground(at now: Date = Date()) { stoppedAt = now }
-
-    func didBecomeActive(at now: Date = Date()) {
-        if Self.backAfterBackground(stoppedAt: stoppedAt, now: now) { awayFor = nil }
-        stoppedAt = nil
-    }
-
-    /// Back in the front at [now] after going to the background at [stoppedAt]: a new visit? Pure.
-    nonisolated static func backAfterBackground(stoppedAt: Date?, now: Date) -> Bool {
-        guard let stoppedAt else { return false }
-        return now.timeIntervalSince(stoppedAt) >= returnAfter
-    }
 }
 
 enum HomeGreetingMetrics {

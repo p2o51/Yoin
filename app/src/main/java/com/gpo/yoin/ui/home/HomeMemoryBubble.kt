@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.home
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -477,19 +476,11 @@ internal class MemoryBubbleShell {
 
 internal val LocalMemoryBubbleShell = staticCompositionLocalOf<MemoryBubbleShell?> { null }
 
-/**
- * The shell's [MemoryBubbleShell]: the app going to the background frees the idle reminder again —
- * and, away long enough, brings Home's greeting back ([HomeGreetingAwayLatch]).
- */
+/** The shell's [MemoryBubbleShell]: the app going to the background frees the idle reminder again. */
 @Composable
 internal fun rememberMemoryBubbleShell(): MemoryBubbleShell {
     val shell = remember { MemoryBubbleShell() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        shell.spokeThisForeground = false
-        HomeGreetingAwayLatch.onStop(SystemClock.elapsedRealtime())
-    }
-    // Back after a while: a new visit, and Home's greeting shows again.
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { HomeGreetingAwayLatch.onStart(SystemClock.elapsedRealtime()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shell.spokeThisForeground = false }
     return shell
 }
 
@@ -720,8 +711,8 @@ private const val GreetingBackFromFly = 0.6f
  * Home's greeting is said once (owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）
  * 就可以往右移动隐藏」): as the bubble's mark first comes out — news or idle — the greeting slides off to the
  * right on the slow standard spatial spring (reduced motion: fades on the effects spring), and stays away when
- * the bubble has gone ([HomeGreetingAwayLatch]: back for a new day part, or a return to the app after a
- * while). Null with no bubble (the trial's pill entry): the greeting simply stays.
+ * the bubble has gone ([HomeGreetingAwayLatch]: back only for a new day part or a fresh start of the
+ * app). Null with no bubble (the trial's pill entry): the greeting simply stays.
  */
 @Composable
 internal fun rememberHomeGreetingSlide(controller: MemoryBubbleController?, greeting: HomeGreeting): HomeGreetingSlide? {
@@ -748,7 +739,7 @@ internal fun rememberHomeGreetingSlide(controller: MemoryBubbleController?, gree
             slide.progress.animateTo(1f, currentSpec)
             return@LaunchedEffect
         }
-        // Up (again — a new day part, a new visit): it comes back in from the right.
+        // Up (again — a new day part): it comes back in from the right.
         slide.progress.animateTo(0f, currentSpec)
         snapshotFlow { controller.markIn.value > 0f }.first { it }
         // The mark is out: away for this day part (the effect restarts and slides it off).

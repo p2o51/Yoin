@@ -1,14 +1,12 @@
 import XCTest
 @testable import Yoin
 
-/// Home's greeting said once (Android PR #419): it slides off right as the bubble's mark comes out and stays away
-/// until the time of day moves on or the app comes back after a long while; the first idle wait is about 3 s while
-/// it is up.
+/// Home's greeting said once (Android PRs #419 / #421): it slides off right as the bubble's mark comes out and stays
+/// away until the time of day moves on (or a cold start); the first idle wait is about 3 s while it is up.
 @MainActor
 final class HomeGreetingSlideTests: XCTestCase {
     override func tearDown() async throws {
         HomeGreetingAwayLatch.shared.awayFor = nil
-        HomeGreetingAwayLatch.shared.didBecomeActive()
     }
 
     func testSlidesItsFullWidthPastTheClipEdge() {
@@ -48,16 +46,17 @@ final class HomeGreetingSlideTests: XCTestCase {
         XCTAssertFalse(latch.isAway(.noon), "a new time of day: a new greeting, shown again")
     }
 
-    func testComesBackOnlyAfterALongWhileInTheBackground() {
+    func testComingBackFromTheBackgroundKeepsItAway() {
+        // #421: only a new time of day (or a cold start) shows it again. Coming to the front rereads the time of day;
+        // the same time of day as when it went keeps it away however long Yoin was in the background.
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "Asia/Tokyo")!
+        let left = c.date(from: DateComponents(year: 2026, month: 12, day: 1, hour: 19, minute: 5))!
         let latch = HomeGreetingAwayLatch.shared
-        let t0 = Date(timeIntervalSince1970: 1_800_000_000)
-        latch.awayFor = .evening
-        latch.didEnterBackground(at: t0)
-        latch.didBecomeActive(at: t0.addingTimeInterval(9 * 60))
-        XCTAssertTrue(latch.isAway(.evening), "a short trip away keeps it away")
-        latch.didEnterBackground(at: t0)
-        latch.didBecomeActive(at: t0.addingTimeInterval(10 * 60))
-        XCTAssertFalse(latch.isAway(.evening), "back after 10 min: a new visit")
-        XCTAssertFalse(HomeGreetingAwayLatch.backAfterBackground(stoppedAt: nil, now: t0))
+        latch.awayFor = HomeDayPart.of(left, calendar: c)
+        let backHoursLater = left.addingTimeInterval(3 * 3600)
+        XCTAssertTrue(latch.isAway(HomeDayPart.of(backHoursLater, calendar: c)), "still evening: away")
+        let nextMorning = c.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 8))!
+        XCTAssertFalse(latch.isAway(HomeDayPart.of(nextMorning, calendar: c)), "a new time of day: shown again")
     }
 }

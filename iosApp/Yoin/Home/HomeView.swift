@@ -184,12 +184,12 @@ struct HomeView: View {
         #endif
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { spotifyElsewhere.look(model) } else if phase == .background { spotifyElsewhere.reset() }
-            // The greeting: a new time of day while away, or back after a long while (a new visit), shows it again.
+            // The greeting: the time of day read again on coming to the front (the hourly wait runs on a clock that
+            // stops while the device sleeps), so a new time of day while away shows it again; the return itself never
+            // does (Android #421).
             if phase == .active {
-                dayPart = .of(Date())
-                HomeGreetingAwayLatch.shared.didBecomeActive()
-            } else if phase == .background {
-                HomeGreetingAwayLatch.shared.didEnterBackground()
+                let part = HomeDayPart.of(Date())
+                if part != dayPart { dayPart = part }
             }
             // Off to the background: a drag rolls back, then edit mode closes (design.md 退出).
             if phase == .background {
