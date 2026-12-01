@@ -17,6 +17,9 @@ struct HomeView: View {
     private var edit: HomeEditController { model.homeEditor }
     /// The Memories bubble's motion and turns (HomeMemoryBubble.swift).
     @State private var bubble = MemoryBubbleController()
+    /// The time of day the greeting says (read again at the top of each hour and on coming back to the front):
+    /// the greeting that slid away comes back when it moves on (HomeGreetingAwayLatch).
+    @State private var dayPart = HomeDayPart.of(Date())
     /// Another Spotify account's playback, shown 5 s in the header (HomeSpotifyElsewhere.swift).
     @State private var spotifyElsewhere = SpotifyElsewhereWatch()
     @Environment(\.scenePhase) private var scenePhase
@@ -171,11 +174,28 @@ struct HomeView: View {
         }
         // One look each time the app opens or comes back; none outlives leaving or a switch.
         .task { spotifyElsewhere.look(model) }
+        // The time of day, read again at the top of each hour while Home is up.
+        .task {
+            while !Task.isCancelled {
+                let now = Date()
+                try? await Task.sleep(for: .seconds(max(HomeDayPart.nextChange(after: now).timeIntervalSince(now), 1)))
+                guard !Task.isCancelled else { return }
+                let part = HomeDayPart.of(Date())
+                if part != dayPart { dayPart = part }
+            }
+        }
         #if DEBUG
         .task { await OnDeviceAIDemo.runGreetingIfRequested(model) }
         #endif
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { spotifyElsewhere.look(model) } else if phase == .background { spotifyElsewhere.reset() }
+            // The greeting: the time of day read again on coming to the front (the hourly wait runs on a clock that
+            // stops while the device sleeps), so a new time of day while away shows it again; the return itself never
+            // does (Android #421).
+            if phase == .active {
+                let part = HomeDayPart.of(Date())
+                if part != dayPart { dayPart = part }
+            }
             // Off to the background: a drag rolls back, then edit mode closes (design.md 退出).
             if phase == .background {
                 edit.cancelDrag()
@@ -663,6 +683,7 @@ struct HomeView: View {
         // LocalHomeGreetingOverride).
         if let demo = UserDefaults.standard.string(forKey: "greetingDemo") { return demo }
         #endif
+        _ = dayPart
         let now = Date.now
         if LyricHighlightStore.shared.greetingsEnabled,
            let line = HomeGreetingStore.shared.text(at: now, profileId: model.profiles.active?.id) {
@@ -721,7 +742,7 @@ struct HomeView: View {
                 .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
             // The span between the title and the account button: the greeting, and Spotify's pill over it.
             ZStack(alignment: .trailing) {
-                HomeGreetingLine(text: greeting, edit: edit, bubble: bubble, intro: intro,
+                HomeGreetingLine(text: greeting, edit: edit, bubble: bubble, intro: intro, dayPart: dayPart,
                                  pillUp: spotifyElsewhereUp, scheme: scheme)
                     .padding(.trailing, HomeGreetingMetrics.endGap)
                 if spotifyElsewhereUp, let e = spotifyElsewhere.shown {
