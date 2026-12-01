@@ -225,7 +225,9 @@ class NowPlayingViewModel(
     // Held here — not in the composition — so a detail Activity recreated by
     // rotation keeps the user's choice (MainActivity never recreates; the
     // model survives either way).
-    private val _mediumFullscreen = MutableStateFlow(false)
+    // Starts where an open lands (full window unless the user keeps the panel), so a cold first open
+    // never shows a panel frame before resetFullscreenForOpen() runs.
+    private val _mediumFullscreen = MutableStateFlow(!panelPreference.panelPreferred())
     val mediumFullscreen: StateFlow<Boolean> = _mediumFullscreen.asStateFlow()
 
     // The user keeps the side panel (its corner toggle); off by default, so Now

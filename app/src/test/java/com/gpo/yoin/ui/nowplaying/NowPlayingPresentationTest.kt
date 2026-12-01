@@ -12,9 +12,10 @@ class NowPlayingPresentationTest {
 
     @Test
     fun should_sizeThePanelLikeAPhone_when_foldOrTabletPortrait() {
-        assertEquals(360.dp, nowPlayingPanelWidth(690.dp))
-        assertEquals(400.dp, nowPlayingPanelWidth(800.dp))
-        assertEquals(420.dp, nowPlayingPanelWidth(900.dp))
+        assertEquals(360.dp, nowPlayingPanelWidth(1104.dp))
+        assertEquals(390.dp, nowPlayingPanelWidth(1134.dp))
+        assertEquals(420.dp, nowPlayingPanelWidth(1164.dp))
+        assertEquals(420.dp, nowPlayingPanelWidth(1280.dp))
     }
 
     @Test
@@ -102,14 +103,15 @@ class NowPlayingPresentationTest {
     }
 
     @Test
-    fun should_skipThePanel_when_twoColumnsCannotFitBesideIt() {
-        // Pixel Tablet landscape: 1280 − 420 = 860 ≥ 744 → the panel fits beside the shell and the
-        // detail column; a 1104 window (684 beside it) doesn't while a column is open.
+    fun should_keepTwoColumnsBesideThePanel_when_wideAtAll() {
+        // The panel takes what two phone columns and their gutter leave (layout v4), so from 1104
+        // (360 + 744) the shell's detail column always fits beside it.
         val twoColumns = 360.dp * 2 + 24.dp
-        assertTrue(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1280.dp, minContentWidth = twoColumns))
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1104.dp, minContentWidth = twoColumns))
+        for (w in listOf(1104, 1134, 1164, 1280, 1440)) {
+            assertTrue("$w", canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = w.dp, minContentWidth = twoColumns))
+        }
         assertEquals(
-            NowPlayingPresentation.DualPane,
+            NowPlayingPresentation.Panel,
             resolveNowPlayingPresentation(LayoutMode.Wide, true, 1104.dp, 800.dp, fullscreen = false, minContentWidth = twoColumns),
         )
     }

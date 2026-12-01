@@ -196,8 +196,12 @@ internal fun rememberShownNowPlayingFrame(expanded: Boolean, liveFrame: NowPlayi
     return if (expanded) liveFrame else shown[0] ?: liveFrame
 }
 
-/** Panel width: half the window, clamped to phone widths (fold 690 → 360, tablet 800 → 400). */
-fun nowPlayingPanelWidth(windowWidth: Dp): Dp = (windowWidth * 0.5f).coerceIn(PanelMinWidth, PanelMaxWidth)
+/**
+ * Panel width: what the window has beyond two phone columns and their gutter (744), clamped to phone
+ * widths, so the panel exists from [NowPlayingStage.WIDE_MIN_WIDTH] (1104 = 360 + 744) and reaches 420
+ * by 1164.
+ */
+fun nowPlayingPanelWidth(windowWidth: Dp): Dp = (windowWidth - PanelStageMinWidth).coerceIn(PanelMinWidth, PanelMaxWidth)
 
 /**
  * The content beside the panel must keep at least a phone column: 360, the
@@ -209,6 +213,7 @@ fun nowPlayingPanelWidth(windowWidth: Dp): Dp = (windowWidth * 0.5f).coerceIn(Pa
 val NowPlayingPanelMinContentWidth = 360.dp
 private val PanelMinWidth = 360.dp
 private val PanelMaxWidth = 420.dp
+private val PanelStageMinWidth = 744.dp
 
 /**
  * Whether a side panel can open at all here: a tall window from
