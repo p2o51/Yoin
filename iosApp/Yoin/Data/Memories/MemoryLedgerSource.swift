@@ -40,6 +40,8 @@ final class MemoryLedgerSource {
     static let shared = MemoryLedgerSource()
 
     private(set) var state: LedgerState?
+    /// Bumps on every read (回响 reads its day again from it).
+    private(set) var revision = 0
 
     /// The ledger account a profile's rows are kept under.
     static func account(of p: Profile) -> LedgerAccount? {
@@ -82,6 +84,7 @@ final class MemoryLedgerSource {
         state = LedgerState(entries: entries, stats: MemoryLedger.stats(entries) { linked[$0.key] ?? $0.key },
                             grid: MemoryGrid.build(entries, today: now, calendar: calendar),
                             covers: covers, profiles: ledgerProfiles, activeAccount: activeAccount, today: now)
+        revision &+= 1
     }
 
     /// Songs nothing on the device names the album of, asked of their own Subsonic server or, for the

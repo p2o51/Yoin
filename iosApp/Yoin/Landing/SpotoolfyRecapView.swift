@@ -443,7 +443,7 @@ private struct RecapMinePage: View {
     private var join: some View {
         VStack(alignment: .leading, spacing: 0) {
             if fromSettings {
-                Text("They're all in your Yoin: Now Playing's notes, the album scrapbook, Memories and Rediscover.")
+                Text("They're all in your Yoin: Now Playing's notes, the album scrapbook, Memories and Echoes.")
                     .yoinRole(Tokens.type.bodyMedium)
                     .foregroundStyle(scheme.onSurface)
                     .fixedSize(horizontal: false, vertical: true)
@@ -453,7 +453,7 @@ private struct RecapMinePage: View {
                 Text("Bring them into Yoin")
                     .yoinRole(Tokens.type.titleLarge, weight: .semibold)
                     .foregroundStyle(scheme.onSurface)
-                Text("Once Spotify is connected, these notes and ratings go into your Yoin and turn up in Now Playing, the album scrapbook, Memories and Rediscover.")
+                Text("Once Spotify is connected, these notes and ratings go into your Yoin and turn up in Now Playing, the album scrapbook, Memories and Echoes.")
                     .yoinRole(Tokens.type.bodyMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
