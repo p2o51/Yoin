@@ -28,6 +28,10 @@ import 'package:yoin/ui/component/seam/seam_style.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/detail/detail_track_rows.dart' show TrackCountLine;
 import 'package:yoin/detail/reshape_scaffold.dart' show DetailBarHeader;
+import 'package:yoin/detail/album_about_sheet.dart' show AlbumAboutSheetBody;
+import 'package:yoin/detail/album_detail_screen.dart';
+import 'package:yoin/detail/artist_detail_screen.dart';
+import 'package:yoin/nowplaying/share_sheet.dart' show ShareSheet;
 import 'package:yoin/shell/bar_suppression.dart';
 import 'package:yoin/shell/yoin_section.dart';
 import 'package:yoin/settings/tips.dart';
@@ -607,6 +611,68 @@ void main() {
       await frames(tester, const Duration(seconds: 8));
       expect(selected(), held);
       expect(tester.takeException(), isNull);
+      await leave(tester);
+    });
+
+    // The tips redrawn on the real pages (Android TipPageScenesTest): each ends on the app's own answer.
+    testWidgets('should_openTheRealArtistPage_when_theArtistLinkDemoTapsTheName', (tester) async {
+      await pumpDemo(tester, HomeBubbleTip.albumArtistLink);
+      expect(await playUntil(tester, () => find.byType(AlbumDetailScreen).evaluate().isNotEmpty), isTrue);
+      expect(await playUntil(tester, () => find.byType(ArtistDetailScreen).evaluate().isNotEmpty), isTrue);
+      // Her albums: the one this was, and the other.
+      expect(await playUntil(tester, () => find.text('Golden Hour').evaluate().isNotEmpty), isTrue);
+      await leave(tester);
+    });
+
+    testWidgets('should_answerTheQuestion_when_theAlbumAboutDemoAsksInTheRealSheet', (tester) async {
+      await pumpDemo(tester, HomeBubbleTip.albumAbout);
+      expect(await playUntil(tester, () => find.byType(AlbumAboutSheetBody).evaluate().isNotEmpty), isTrue);
+      expect(find.text('Harbour Records'), findsWidgets);
+      expect(await playUntil(tester, () => find.text('Where was it recorded?').evaluate().isNotEmpty), isTrue);
+      expect(
+        await playUntil(tester, () => find.text('Bayside, in three evenings').evaluate().isNotEmpty),
+        isTrue,
+        reason: 'the AI answered on a card of its own',
+      );
+      await leave(tester);
+    });
+
+    testWidgets('should_narrowTheShelfAndBringItBack_when_theKindFilterDemoTapsTheRealChips', (tester) async {
+      await pumpDemo(tester, HomeBubbleTip.libraryKindFilter);
+      final albums = find.text('Harbour Lights');
+      final single = find.text('Low Tide');
+      expect(await playUntil(tester, () => albums.evaluate().isNotEmpty && single.evaluate().isNotEmpty), isTrue);
+      // Singles & EPs: the album goes.
+      expect(await playUntil(tester, () => albums.evaluate().isEmpty && single.evaluate().isNotEmpty), isTrue);
+      // Albums: the single goes, the album is back.
+      expect(await playUntil(tester, () => albums.evaluate().isNotEmpty && single.evaluate().isEmpty), isTrue);
+      // All: the whole shelf.
+      expect(await playUntil(tester, () => albums.evaluate().isNotEmpty && single.evaluate().isNotEmpty), isTrue);
+      await leave(tester);
+    });
+
+    testWidgets('should_fileTheNoteAtThisSecond_when_theNoteDemoEditsAndAlignsIt', (tester) async {
+      await pumpDemo(tester, HomeBubbleTip.longPressNote);
+      final edited = find.text('The guitar drops out right before the chorus, every time', findRichText: true);
+      expect(await playUntil(tester, () => find.text('0:42', findRichText: true).evaluate().isNotEmpty), isTrue);
+      expect(await playUntil(tester, () => edited.evaluate().isNotEmpty, limit: const Duration(seconds: 14)), isTrue);
+      // Saved: the bar is back to its capsule and the note's time is no longer 0:42 but the playhead's.
+      expect(
+        await playUntil(tester, () => find.text('0:42', findRichText: true).evaluate().isEmpty),
+        isTrue,
+        reason: 'the held note now reads the moment it was aligned to',
+      );
+      await leave(tester);
+    });
+
+    testWidgets('should_endOnTheAboutReceipt_when_theShareDemoTapsTheRealSheet', (tester) async {
+      await pumpDemo(tester, HomeBubbleTip.shareCards);
+      expect(await playUntil(tester, () => find.byType(ShareSheet).evaluate().isNotEmpty), isTrue);
+      // The About tab's receipt: the song's credits.
+      expect(
+        await playUntil(tester, () => find.text('Mira Sol, Theo Lind').evaluate().isNotEmpty),
+        isTrue,
+      );
       await leave(tester);
     });
 
