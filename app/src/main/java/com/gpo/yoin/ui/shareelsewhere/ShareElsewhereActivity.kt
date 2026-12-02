@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -28,6 +29,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -74,18 +76,19 @@ class ShareElsewhereActivity : ComponentActivity() {
                     onDismissRequest = { finish() },
                     sheetState = sheetState,
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                    // The navigation bar is padded inside the scroll, so the last row clears it.
-                    contentWindowInsets = {
-                        BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                    },
+                    // The top is the content's own (ShareSheetTop): it clears the status bar only once the sheet
+                    // reaches it. The navigation bar is padded inside the scroll, so the last row clears it.
+                    contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Horizontal) },
+                    dragHandle = null,
                 ) {
                     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                    ShareElsewhereContent(
-                        state = state,
-                        actions = actions,
-                        bottomPadding = navBottom,
+                    val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+                    ShareSheetTop(
+                        clearancePx = { sheetTopClearancePx(statusBar, runCatching { sheetState.requireOffset() }.getOrNull()) },
                         modifier = Modifier.fillMaxHeight(SHEET_HEIGHT),
-                    )
+                    ) {
+                        ShareElsewhereContent(state = state, actions = actions, bottomPadding = navBottom)
+                    }
                 }
                 // A card's 搜索: a second sheet over the panel, for that service alone.
                 val repickService = repick?.let { name -> YoinMusicLinkService.entries.firstOrNull { it.name == name } }
@@ -96,22 +99,28 @@ class ShareElsewhereActivity : ComponentActivity() {
                         onDismissRequest = { repick = null },
                         sheetState = repickSheet,
                         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                        contentWindowInsets = {
-                            BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-                        },
+                        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Horizontal) },
+                        dragHandle = null,
                     ) {
                         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-                        RepickContent(
-                            service = repickService,
-                            state = state,
-                            onSearch = { query -> session.searchService(repickService, query) },
-                            onPick = { candidate ->
-                                session.pick(repickService, candidate)
-                                scope.launch { repickSheet.hide() }.invokeOnCompletion { repick = null }
+                        val statusBar = WindowInsets.statusBars.getTop(LocalDensity.current).toFloat()
+                        ShareSheetTop(
+                            clearancePx = {
+                                sheetTopClearancePx(statusBar, runCatching { repickSheet.requireOffset() }.getOrNull())
                             },
-                            onRetry = { session.retry(repickService) },
-                            bottomPadding = navBottom,
-                        )
+                        ) {
+                            RepickContent(
+                                service = repickService,
+                                state = state,
+                                onSearch = { query -> session.searchService(repickService, query) },
+                                onPick = { candidate ->
+                                    session.pick(repickService, candidate)
+                                    scope.launch { repickSheet.hide() }.invokeOnCompletion { repick = null }
+                                },
+                                onRetry = { session.retry(repickService) },
+                                bottomPadding = navBottom,
+                            )
+                        }
                     }
                 }
             }

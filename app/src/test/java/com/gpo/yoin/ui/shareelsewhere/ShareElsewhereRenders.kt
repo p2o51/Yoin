@@ -71,6 +71,7 @@ abstract class ShareElsewhereRenderBase {
         heightDp: Int,
         scenario: Scenario,
         keylines: Boolean = false,
+        fullHeight: Boolean = false,
     ) {
         val dir = requireOut()
         val state = fixtures(dir).state(scenario)
@@ -79,7 +80,7 @@ abstract class ShareElsewhereRenderBase {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = widthDp, heightDp = heightDp) {
                     androidx.compose.runtime.CompositionLocalProvider(LocalTileKeylines provides keylines) {
-                        SheetFrame(rises = false) { bottom ->
+                        SheetFrame(rises = false, fullHeight = fullHeight) { bottom ->
                             ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
                         }
                     }
@@ -87,7 +88,7 @@ abstract class ShareElsewhereRenderBase {
             }
         }
         settle()
-        save(dir, "tiles-${scenario.key}-$device-$theme-$lang" + if (keylines) "-keylines" else "")
+        save(dir, "tiles-${scenario.key}-$device-$theme-$lang" + (if (keylines) "-keylines" else "") + (if (fullHeight) "-fullheight" else ""))
     }
 
     /** A card's 搜索: the re-pick sheet over the panel, for [service] in [scenario]. */
@@ -187,10 +188,15 @@ abstract class ShareElsewhereRenderBase {
      * modal sheet does.
      */
     @Composable
-    private fun SheetFrame(rises: Boolean, content: @Composable (bottom: androidx.compose.ui.unit.Dp) -> Unit) {
+    private fun SheetFrame(
+        rises: Boolean,
+        fullHeight: Boolean = false,
+        content: @Composable (bottom: androidx.compose.ui.unit.Dp) -> Unit,
+    ) {
         val rise = remember { Animatable(if (rises) 1f else 0f) }
         val spec = YoinMotion.defaultSpatialSpec<Float>(YoinMotionRole.Standard)
         if (rises) LaunchedEffect(Unit) { rise.animateTo(0f, spec) }
+        val statusBar = with(androidx.compose.ui.platform.LocalDensity.current) { StatusBarHeight.toPx() }
         Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface)) {
             FakePage()
             Box(
@@ -203,7 +209,7 @@ abstract class ShareElsewhereRenderBase {
                     .align(Alignment.BottomCenter)
                     .widthIn(max = 640.dp)
                     .fillMaxWidth()
-                    .fillMaxHeight(0.9f)
+                    .fillMaxHeight(if (fullHeight) 1f else 0.9f)
                     .layout { measurable, constraints ->
                         val placeable = measurable.measure(constraints)
                         layout(placeable.width, placeable.height) {
@@ -213,16 +219,32 @@ abstract class ShareElsewhereRenderBase {
                     .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
-                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    Box(
-                        Modifier
-                            .padding(vertical = 14.dp)
-                            .size(width = 32.dp, height = 4.dp)
-                            .clip(RoundedCornerShape(2.dp))
-                            .background(MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.4f)),
-                    )
+                // The app's own top (ShareSheetTop): at full height the sheet's top is the window's, under the bar.
+                ShareSheetTop(clearancePx = { sheetTopClearancePx(statusBar, if (fullHeight) 0f else Float.MAX_VALUE) }) {
+                    content(16.dp)
                 }
-                content(16.dp)
+            }
+            if (fullHeight) FakeStatusBar()
+        }
+    }
+
+    /** A status bar over the window (time and icons), to show the sheet's content clears it at full height. */
+    @Composable
+    private fun FakeStatusBar() {
+        androidx.compose.foundation.layout.Row(
+            Modifier.fillMaxWidth().height(StatusBarHeight).padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            androidx.compose.material3.Text("12:30", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface)
+            androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+            repeat(3) {
+                Box(
+                    Modifier
+                        .padding(start = 6.dp)
+                        .size(12.dp)
+                        .clip(RoundedCornerShape(3.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.8f)),
+                )
             }
         }
     }
@@ -237,6 +259,7 @@ abstract class ShareElsewhereRenderBase {
     }
 
     private companion object {
+        val StatusBarHeight = 36.dp
         val MOTION_FRAMES = listOf(60L, 140L, 240L, 400L, 700L)
     }
 }
@@ -272,6 +295,13 @@ class ShareElsewhereRendersPhoneDarkZh(private val scenario: Scenario) : ShareEl
 @Config(qualifiers = "w412dp-h915dp-notnight-xxhdpi")
 class ShareElsewhereRendersPhoneLightEn : ShareElsewhereRenderBase() {
     @Test fun track() = render("phone", "light", "en", 412, 915, Scenario.Track)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
+class ShareElsewhereRendersFullHeight : ShareElsewhereRenderBase() {
+    @Test fun track() = render("phone", "light", "zh", 412, 915, Scenario.Track, fullHeight = true)
 }
 
 @RunWith(RobolectricTestRunner::class)

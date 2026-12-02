@@ -50,6 +50,17 @@ name and the match, and the "其余" line keeps its room), so the matches of a r
 `LocalTileKeylines` draws these lines in the review render (`tiles-*-keylines.png`). The panel says "NetEase Music"
 so no name is cut.
 
+**Service logos**: the services' own logos from Simple Icons (CC0; NOTICE) — Spotify, Apple Music, TIDAL, LINE,
+NetEase Cloud Music — as single-colour vector drawables (`res/drawable/ic_service_*.xml`, `ui/brand/ServiceLogos.kt`,
+shared with Smart assist's Music links list later), tinted with the brand colour pulled toward the theme's ink for
+contrast (TIDAL's black mark takes the ink). Simple Icons has no Amazon Music, Qobuz or QQ Music: those keep a
+monogram.
+
+**The sheet's top**: the panel draws its own handle (M3's size and colour) inside its content and steps it down by
+the part of the status bar the sheet's top has slid under (`sheetTopClearancePx`, following the drag), so at full
+height nothing sits under the status bar. The corners stay rounded at full height, as on every Yoin sheet. The tiles
+scroll inside M3's sheet nested scroll: a drag scrolls the tiles first and moves the sheet once they are at the top.
+
 **分享** sends `title — artist\nlink` for what the tile shows (song.link's sends the subject's title). **搜索** opens
 the re-pick: a second sheet with the service's search field (prefilled with title + artist) and its candidates; a
 search runs on that service alone, a tap puts the result on the tile.
