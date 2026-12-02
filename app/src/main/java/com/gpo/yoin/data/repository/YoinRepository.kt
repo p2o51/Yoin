@@ -337,6 +337,14 @@ class YoinRepository(
     suspend fun readCachedLikedSongs(size: Int = 100, offset: Int = 0): List<Track>? =
         libraryCatalog.readCachedLikedSongs(size, offset)
 
+    /** Library's Songs as last kept for [profileId]'s [provider] account ([keepLibrarySongs]), or null. */
+    suspend fun readKeptLibrarySongs(profileId: String, provider: String): List<Track>? =
+        detailCache.readLibrarySongs(profileId, provider)
+
+    /** Keeps [songs] so Library's Songs opens with them next time (written in the background). */
+    fun keepLibrarySongs(profileId: String, provider: String, songs: List<Track>) =
+        detailCache.keepLibrarySongs(profileId, provider, songs)
+
     suspend fun getStarred(): Starred = libraryCatalog.getStarred()
     suspend fun getRandomSongs(size: Int = 20): List<Track> = libraryCatalog.getRandomSongs(size)
     suspend fun getRecentlyPlayedAlbums(size: Int): List<Album> = libraryCatalog.getRecentlyPlayedAlbums(size)
