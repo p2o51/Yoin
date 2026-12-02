@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.navigation.pane
 
+import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
 import android.content.Intent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
@@ -198,6 +199,7 @@ internal fun AlbumPaneEntry(
     val barScheme = rememberCoverColorScheme(content?.coverArtUrl) ?: MaterialTheme.colorScheme
     val goToArtist = stringResource(R.string.shell_pane_album_go_to_artist)
     val shareAlbum = stringResource(R.string.shell_pane_album_share)
+    val shareElsewhereLabel = stringResource(R.string.share_elsewhere_entry)
     PublishPaneBarActions(
         registry = registry,
         key = route,
@@ -210,7 +212,30 @@ internal fun AlbumPaneEntry(
                 artistId?.let { id ->
                     BarExtraAction(icon = YoinSymbols.Artist, label = goToArtist) { onOpenArtist(id) }
                 },
-                BarExtraAction(icon = YoinSymbols.Share, label = shareAlbum, onClick = share),
+                BarExtraAction(
+                    icon = YoinSymbols.Share,
+                    label = shareAlbum,
+                    onLongClick = content?.let { album ->
+                        {
+                            ShareElsewhere.open(
+                                context,
+                                ShareElsewhere.albumSubject(
+                                    context,
+                                    app.container,
+                                    albumId = route.albumId,
+                                    name = album.albumName,
+                                    artist = album.artistName,
+                                    year = album.year,
+                                    trackCount = album.songCount,
+                                    coverUrl = album.coverArtUrl,
+                                    webLink = webLink,
+                                ),
+                            )
+                        }
+                    },
+                    longClickLabel = shareElsewhereLabel,
+                    onClick = share,
+                ),
             ),
             menuItems = { dismissMenu -> DetailMenuRows(menu, dismissMenu) },
         ),
@@ -317,6 +342,15 @@ internal fun ArtistPaneEntry(
                 BarExtraAction(
                     icon = YoinSymbols.Share,
                     label = stringResource(R.string.shell_pane_artist_share),
+                    onLongClick = content?.let { artist ->
+                        {
+                            ShareElsewhere.open(
+                                context,
+                                ShareElsewhere.artistSubject(context, app.container, route.artistId, artist.artistName, artist.heroUrl, webLink),
+                            )
+                        }
+                    },
+                    longClickLabel = stringResource(R.string.share_elsewhere_entry),
                     onClick = share,
                 ),
             ),
@@ -514,7 +548,7 @@ private fun rememberPaneBarActions(
     val currentShuffle by rememberUpdatedState(onShuffle)
     val currentMenu by rememberUpdatedState(menuItems)
     val currentPromotable by rememberUpdatedState(promotable)
-    val promotableKey = promotable.map { it.label }
+    val promotableKey = promotable.map { it.label to (it.onLongClick != null) }
     return remember(playContainer, playContent, promotableKey) {
         BarPlaySplitActions(
             playContainer = playContainer,
@@ -523,7 +557,14 @@ private fun rememberPaneBarActions(
             onShuffle = { currentShuffle() },
             menuItems = { dismissMenu -> currentMenu(this, dismissMenu) },
             promotable = currentPromotable.map { action ->
-                BarExtraAction(icon = action.icon, label = action.label) {
+                BarExtraAction(
+                    icon = action.icon,
+                    label = action.label,
+                    onLongClick = action.onLongClick?.let {
+                        { currentPromotable.firstOrNull { it.label == action.label }?.onLongClick?.invoke() }
+                    },
+                    longClickLabel = action.longClickLabel,
+                ) {
                     currentPromotable.firstOrNull { it.label == action.label }?.onClick?.invoke()
                 }
             },

@@ -534,6 +534,7 @@ internal fun serviceNameRes(service: YoinMusicLinkService): Int = when (service)
     YoinMusicLinkService.NetEaseMusic -> R.string.open_in_service_netease
     YoinMusicLinkService.AmazonMusic -> R.string.open_in_service_amazon
     YoinMusicLinkService.LineMusic -> R.string.open_in_service_line
+    YoinMusicLinkService.Deezer -> R.string.open_in_service_deezer
 }
 
 @Composable

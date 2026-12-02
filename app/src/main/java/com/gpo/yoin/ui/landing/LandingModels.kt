@@ -26,6 +26,9 @@ enum class LandingStep {
 
     /** The screen's corner radius (ScreenCorners): Android only, right after the edge. */
     Corners,
+
+    /** "What do your friends listen on?" (0.6.4): the apps holding Share puts first (docs/share-elsewhere.md). */
+    Friends,
     Ready,
     ;
 
@@ -66,6 +69,7 @@ internal fun landingSteps(picked: Set<SetupService>, hasAccount: Boolean): List<
     if (hasAccount) add(LandingStep.Home)
     add(LandingStep.Edge)
     add(LandingStep.Corners)
+    add(LandingStep.Friends)
     add(LandingStep.Ready)
 }
 
@@ -80,6 +84,8 @@ internal data class LandingUiState(
     val hasAccount: Boolean,
     val layout: HomeLayout,
     val edge: SeamTopStyle,
+    /** The friends' music apps picked on [LandingStep.Friends], in the order picked. */
+    val friends: List<com.gpo.yoin.shared.openin.YoinMusicLinkService> = emptyList(),
     /** "Open Yoin" was pressed: the hand-off into the shell is running. */
     val finishing: Boolean = false,
 ) {

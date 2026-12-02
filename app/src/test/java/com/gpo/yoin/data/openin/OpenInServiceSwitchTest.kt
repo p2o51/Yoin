@@ -87,6 +87,7 @@ class OpenInServiceSwitchTest(private val service: YoinMusicLinkService, private
                 YoinMusicLinkService.NetEaseMusic to "https://music.163.com/#/artist?id=6452",
                 YoinMusicLinkService.AmazonMusic to "https://music.amazon.co.jp/albums/B076YSK8CS",
                 YoinMusicLinkService.LineMusic to "https://music.line.me/album/mb0000000001740a8f",
+                YoinMusicLinkService.Deezer to "https://www.deezer.com/fr/track/4034974241",
             )
             // Every service the parser knows has a case: a new one fails here until it is added.
             assertEquals(YoinMusicLinkService.entries.toSet(), urls.keys)

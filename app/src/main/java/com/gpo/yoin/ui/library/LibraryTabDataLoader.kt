@@ -17,6 +17,7 @@ import com.gpo.yoin.ui.component.diagnosticReport
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -25,6 +26,10 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.takeWhile
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 
 /**
  * Owns Library tab caches, initial loading, tab selection, paginated album batching, newest-album
@@ -73,6 +78,9 @@ internal class LibraryTabDataLoader(
 
     /** Album IDs fetched in background batches held out of sorting until [releaseHeldAlbums]. */
     private var albumsHeldBack: Set<MediaId> = emptySet()
+
+    /** [cachedSongs] is the list kept from an earlier read ([loadSongPages]); the service isn't read yet. */
+    private var songsAreKept = false
 
     private var songsPager: NewestAlbumSongsPager? = null
     private var songsMoreState = LibrarySongsMore.None
@@ -185,6 +193,10 @@ internal class LibraryTabDataLoader(
                         keepAlbums(albums)
                     }
                     LibraryTab.Songs -> {
+                        if ((cachedSongs == null || songsAreKept) && librarySongsPage() != null) {
+                            loadSongPages(::isCurrent)
+                            return@launch
+                        }
                         val pager = if (cachedSongs == null && songsFromNewestAlbums()) {
                             songsPager ?: newestAlbumSongsPager().also { songsPager = it }
                         } else {
@@ -248,7 +260,7 @@ internal class LibraryTabDataLoader(
             LibraryTab.All -> allSettled
             LibraryTab.Artists -> cachedArtists != null
             LibraryTab.Albums -> cachedAlbums != null
-            LibraryTab.Songs -> cachedSongs != null
+            LibraryTab.Songs -> cachedSongs != null && !songsAreKept
             LibraryTab.Playlists -> cachedPlaylists != null
             LibraryTab.Favorites -> cachedFavorites != null
         }
@@ -416,6 +428,7 @@ internal class LibraryTabDataLoader(
 
     fun updateCachedSongs(songs: List<Track>) {
         cachedSongs = songs
+        songsAreKept = false
         updateContent { copy(songs = songs) }
     }
 
@@ -675,16 +688,109 @@ internal class LibraryTabDataLoader(
         updateContent { copy(songsMore = more) }
     }
 
-    suspend fun readLibrarySongs(): List<Track> {
-        val songs = repository.getLibrarySongs(size = LIBRARY_SONGS_SIZE)
-        val features = ServiceFeatureCatalog.forProvider(repository.currentProviderId())
-        if (!features.songsByTitle) return songs
+    /**
+     * Library's Songs, up to [LIBRARY_SONGS_SIZE], in the order Library lists them. Where the service
+     * pages them ([ServiceFeatures.librarySongsPage]) the pages are read at once and [onPage] gets the
+     * songs read so far, ordered, each time a page lands; a complete read is kept for the account
+     * ([YoinRepository.keepLibrarySongs]) so Songs opens with it next time.
+     */
+    suspend fun readLibrarySongs(onPage: (suspend (List<Track>) -> Unit)? = null): List<Track> {
+        val providerId = repository.currentProviderId()
+        val features = ServiceFeatureCatalog.forProvider(providerId)
         val articles = if (features.sortIgnoresArticles) LibraryIgnoredArticles else emptyList()
-        return sortPipeline.sortSongsByTitle(songs, articles)
+        suspend fun ordered(songs: List<Track>): List<Track> =
+            if (features.songsByTitle) sortPipeline.sortSongsByTitle(songs, articles) else songs
+        val pageSize = features.librarySongsPage
+            ?: return ordered(repository.getLibrarySongs(size = LIBRARY_SONGS_SIZE))
+        val profileId = repository.currentProfileId()
+        val songs = ordered(readSongPages(pageSize) { soFar -> onPage?.let { show -> show(ordered(soFar)) } })
+        if (profileId != null && providerId != null) repository.keepLibrarySongs(profileId, providerId, songs)
+        return songs
+    }
+
+    /**
+     * Reads [LIBRARY_SONGS_SIZE] songs as pages of [pageSize], at most [LIBRARY_SONGS_PAGE_PARALLELISM]
+     * at once, handing [onArrived] the songs read so far (in page order) as each lands. A short page
+     * is the library's end: the reads past it are cancelled and whatever they bring (or fail with)
+     * is dropped. Any other failed page fails the read once the rest have settled; cancelling the
+     * caller cancels every read still out.
+     */
+    private suspend fun readSongPages(pageSize: Int, onArrived: suspend (List<Track>) -> Unit): List<Track> {
+        val pageCount = (LIBRARY_SONGS_SIZE + pageSize - 1) / pageSize
+        val lock = Mutex()
+        val arrived = sortedMapOf<Int, List<Track>>()
+        val failures = sortedMapOf<Int, Throwable>()
+        var lastPage = pageCount - 1
+        fun soFar(): List<Track> = arrived.filterKeys { it <= lastPage }.values.flatten().distinctBy(Track::id)
+        val permits = Semaphore(LIBRARY_SONGS_PAGE_PARALLELISM)
+        coroutineScope {
+            lateinit var reads: List<Job>
+            reads = List(pageCount) { index ->
+                launch(start = CoroutineStart.LAZY) {
+                    val page = permits.withPermit {
+                        runSuspendCatching { repository.getLibrarySongs(size = pageSize, offset = index * pageSize) }
+                    }
+                    lock.withLock {
+                        if (index > lastPage) return@withLock
+                        page.onSuccess { songs ->
+                            arrived[index] = songs
+                            if (songs.size < pageSize) {
+                                lastPage = index
+                                reads.drop(index + 1).forEach(Job::cancel)
+                            }
+                            onArrived(soFar())
+                        }.onFailure { error -> failures[index] = error }
+                    }
+                }
+            }
+            reads.forEach(Job::start)
+        }
+        failures.entries.firstOrNull { it.key <= lastPage }?.let { throw it.value }
+        return soFar()
+    }
+
+    /**
+     * Songs for a service that pages them: the list kept from the last read shows at once, then the
+     * service is read again and replaces it. With nothing kept, each page shows as it lands. A failed
+     * read leaves a kept list as it is; one that failed part-way keeps the pages read and says so.
+     */
+    private suspend fun loadSongPages(isCurrent: () -> Boolean) {
+        val profileId = repository.currentProfileId()
+        val providerId = repository.currentProviderId()
+        if (cachedSongs == null && profileId != null && providerId != null) {
+            val kept = repository.readKeptLibrarySongs(profileId, providerId)?.takeIf { it.isNotEmpty() }
+            if (!isCurrent()) return
+            if (kept != null) showSongs(kept, kept = true)
+        }
+        val refreshesKept = songsAreKept
+        val songs = try {
+            readLibrarySongs(
+                onPage = { soFar -> if (!refreshesKept && isCurrent()) showSongs(soFar, kept = false) },
+            )
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            if (!isCurrent() || cachedSongs == null) throw e
+            Log.w(TAG, "Library songs couldn't be read in full; the list on screen stays", e)
+            if (!refreshesKept) {
+                messages.tryEmit(
+                    copyResolver.snackbarOr(e, LibraryTab.Songs.loadFailureRes(), "Failed to load Songs"),
+                )
+            }
+            return
+        }
+        if (!isCurrent()) return
+        showSongs(songs, kept = false)
+    }
+
+    private fun showSongs(songs: List<Track>, kept: Boolean) {
+        cachedSongs = songs.applySongsOverrides(repository.favoriteOverrides.value, songsAreLikedSongs())
+        songsAreKept = kept
+        updateContent { copy(songs = cachedSongs, songsMore = songsMoreState) }
     }
 
     private fun forgetSongs() {
         cachedSongs = null
+        songsAreKept = false
         songsPager = null
         onCancelRefresh(true)
         songsMoreState = LibrarySongsMore.None
@@ -692,6 +798,9 @@ internal class LibraryTabDataLoader(
 
     private fun NewestAlbumSongsPager.moreState(): LibrarySongsMore =
         if (reachedEnd) LibrarySongsMore.None else LibrarySongsMore.Available
+
+    private fun librarySongsPage(): Int? =
+        ServiceFeatureCatalog.forProvider(repository.currentProviderId()).librarySongsPage
 
     fun songsFromNewestAlbums(): Boolean =
         ServiceFeatureCatalog.forProvider(repository.currentProviderId()).songsFromNewestAlbums
@@ -738,6 +847,9 @@ internal class LibraryTabDataLoader(
         private const val TAG = "LibraryTabDataLoader"
         private const val ACTIVE_SOURCE_WAIT_MS = 4_000L
         internal const val LIBRARY_SONGS_SIZE = 500
+
+        /** Song pages read at once: Apple Music's other fan-outs (ISRCs, regional names) also stop at 4. */
+        internal const val LIBRARY_SONGS_PAGE_PARALLELISM = 4
         private const val SUBSONIC_ALBUMS_BATCH = 500
         private const val APPLE_ALBUMS_BATCH = 100
         private const val APPLE_LIBRARY_ALBUMS = "alphabeticalByName"

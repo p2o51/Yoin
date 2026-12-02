@@ -277,8 +277,8 @@ private fun elsewhere(): List<DoodleMark> = listOf(
 )
 
 /**
- * The doodle for the landing page about links between Yoin and friends' music apps (owner 2026-12-02; the page is
- * on its own branch): drop it over the page's title, sized with [doodleSize].
+ * The doodle for the landing page about links between Yoin and friends' music apps (owner 2026-12-02): drawn over
+ * the 「新功能」 page's title.
  */
 @Composable
 internal fun ElsewhereDoodle(modifier: Modifier = Modifier) {

@@ -26,10 +26,11 @@
     <string name="open_in_service_qq_music">QQ Music</string>
     <string name="open_in_service_netease">NetEase Cloud Music</string>
     <string name="open_in_service_amazon">Amazon Music</string>
+    <string name="open_in_service_deezer">Deezer</string>
     <string name="open_in_service_line">LINE MUSIC</string>
 
     <!-- Settings › Features and appearance › Music links: the row (its summary says whether clipboard detection is on) and its page. -->
-    <string name="settings_music_links_title">Magic links</string>
+    <string name="settings_music_links_title">Magic links &amp; sharing</string>
     <string name="settings_music_links_summary_on">Clipboard detection on</string>
     <string name="settings_music_links_summary_off">Clipboard detection off</string>
     <!-- Music links page: the toggle. -->

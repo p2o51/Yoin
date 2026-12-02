@@ -68,6 +68,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
 import androidx.compose.foundation.layout.union
@@ -144,7 +145,6 @@ import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FirstBaseline
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.layout.Placeable
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -181,6 +181,7 @@ import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.player.SpatialPlayback
+import com.gpo.yoin.shared.nowplaying.NowPlayingStage
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
@@ -229,7 +230,6 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
-import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -1485,9 +1485,10 @@ private fun CompactPlayingContent(
     // A touch, a manual lyrics scroll (recenter lit), a pause or select mode
     // brings them straight back.
     val lyricToolsIdle = rememberLyricToolsIdleState()
-    // Focus at ease (owner 2026-11-05): FocusIdleMs without a touch while the
-    // lyrics play, the transport and its times step away and the lyrics
-    // spread down into their place; a touch brings them back.
+    // Focus at ease (owner 2026-11-05, layout v4): FocusIdleMs without a touch
+    // while the lyrics play, both transport rows and the progress bar fade
+    // together and the lyrics run on into their place; the first touch only
+    // brings them back.
     val focusIdle = rememberLyricToolsIdleState()
     val lyricsSelection = rememberLyricsSelectionState(state.songId, state.lyrics)
 
@@ -1495,24 +1496,39 @@ private fun CompactPlayingContent(
         modifier = modifier
             .fillMaxSize()
             .voteHighFrameRate(stageMoving)
+            // Focus at ease: the first tap anywhere only brings the controls back.
+            .lyricToolsInPlaceWakeGuard(focusIdle)
             .lyricToolsTouchTracker(lyricToolsIdle)
             .lyricToolsTouchTracker(focusIdle)
             .padding(stageColumnInsets()),
     ) {
         val horizontalPadding = YoinTokens.NowPlaying.COLUMN_PADDING.dp
+        // The enlarged column only where its cover is bigger than the phone
+        // column's (layout v4: widening a window never shrinks the cover).
+        val column = enlarged?.takeIf { spec ->
+            val specMetrics = rememberStageColumnMetrics(
+                minOf(maxWidth, spec.columnWidth + horizontalPadding * 2),
+                spec.controlSize,
+            )
+            remember(maxWidth, maxHeight, specMetrics, spec) {
+                enlargedColumnWins(maxWidth, maxHeight, specMetrics, spec)
+            }
+        }
         // Enlarged phone: the column is centred at its own width; every width
         // below reads stageWidth. A phone keeps reading maxWidth, unchanged.
-        val stageMaxWidth = enlarged?.let { minOf(maxWidth, it.columnWidth + horizontalPadding * 2) } ?: maxWidth
-        val ratingColumn = enlarged?.ratingColumn ?: YoinTokens.NowPlaying.PHONE_RATING_COLUMN.dp
-        val stageControlSize = enlarged?.controlSize ?: YoinTokens.NowPlaying.CONTROL_SIZE.dp
+        val stageMaxWidth = column?.let { minOf(maxWidth, it.columnWidth + horizontalPadding * 2) } ?: maxWidth
+        val ratingColumn = column?.ratingColumn ?: YoinTokens.NowPlaying.PHONE_RATING_COLUMN.dp
+        val stageControlSize = column?.controlSize ?: YoinTokens.NowPlaying.CONTROL_SIZE.dp
         // Height budget (adaptive-principles §6, NowPlayingBudget.kt): measured
         // content + compressible gaps. Short windows spend the air under the
         // cover first, then the upper gaps, then fold the lyrics to ONE
         // tappable line (the 16:9 gate, §3.1), and only then shrink the cover.
         val lastLyricFrame = remember { arrayOfNulls<LyricFrame>(1) }
         val firstMetrics = rememberStageColumnMetrics(stageMaxWidth, stageControlSize)
-        val firstBudget = remember(maxWidth, maxHeight, firstMetrics, enlarged) {
-            resolveStageColumnBudget(maxWidth, maxHeight, firstMetrics, enlarged, lastLyricFrame[0])
+        // No lyrics (none found, or an instrumental): focus is the cover alone (layout v4).
+        val hasLyrics = state.lyrics.isNotEmpty() || state.lyricsLoading
+        val firstBudget = remember(maxWidth, maxHeight, firstMetrics, column, hasLyrics) {
+            resolveStageColumnBudget(maxWidth, maxHeight, firstMetrics, column, lastLyricFrame[0], hasLyrics)
         }
         // A height-bound enlarged cover pulls the stage in with it, which can
         // move the time labels under the wave: measure again at that width.
@@ -1520,15 +1536,14 @@ private fun CompactPlayingContent(
         val budget = if (metrics == firstMetrics) {
             firstBudget
         } else {
-            remember(maxWidth, maxHeight, metrics, enlarged) {
-                resolveStageColumnBudget(maxWidth, maxHeight, metrics, enlarged, lastLyricFrame[0])
+            remember(maxWidth, maxHeight, metrics, column, hasLyrics) {
+                resolveStageColumnBudget(maxWidth, maxHeight, metrics, column, lastLyricFrame[0], hasLyrics)
             }
         }
         SideEffect { lastLyricFrame[0] = budget.rest.lyricFrame }
         val restPose = budget.rest
-        // Focus (tap the cover) exists only where the cover visibly grows;
-        // elsewhere the cover is a plain image and a stale Immersive drops
-        // back to Compact.
+        // Focus (tap the cover) exists wherever there is a cover; without one
+        // a stale Immersive drops back to Compact.
         val focusOffered = budget.focusOffered
         val focusPose = budget.focus ?: restPose
         LaunchedEffect(focusOffered, stageMode) {
@@ -1576,33 +1591,24 @@ private fun CompactPlayingContent(
             animationSpec = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard),
             label = "npFocusIdle",
         )
-        // Capped by the focus itself: leaving focus at ease, the stacked hero,
-        // the lift and the run-on unwind on the focus's own clock, as one move
-        // with the cover and the transport, instead of trailing it on their
-        // slower idle clock (the Fold outer screen's two-row title read as a
-        // jump on the way out, owner 2026-11-05).
+        // Capped by the focus itself: leaving focus at ease, the run-on
+        // unwinds on the focus's own clock, as one move with the cover and the
+        // transport, instead of trailing it on the slower idle clock.
         val focusIdleShown =
             (minOf(focusIdleProgress, immersiveProgress) * (1f - detailProgress)).coerceIn(0f, 1f)
         val focusLyricInset = budget.focusLyricInset * compactFocusProgress
-        // At ease a one-row hero stacks: the artist lifts over the title into
-        // the transport's room, the progress bar moving up with it (owner
-        // 2026-11-05 「显示按键的时候还是要一行」).
-        val heroLiftFull = if (budget.focusHeroStacked) {
-            (metrics.hero - metrics.heroOneLine).coerceAtLeast(0.dp)
-        } else {
-            0.dp
-        }
-        val heroLift = heroLiftFull * focusIdleShown
-        // At ease the run-on reaches down through the transport's first row,
-        // which steps away; the progress bar stays (「按键没了也应该显示进度条」).
-        val focusLyricOverflow = lerpDp(
-            budget.focusLyricOverflow * compactFocusProgress,
-            (minOf(transportTopRowHeight(stageControlSize), focusPose.controls) - heroLiftFull)
-                .coerceAtLeast(0.dp),
-            focusIdleShown,
-        )
+        // Awake, the lyrics fade out just above the transport; at ease it
+        // fades and the lyrics run on through its whole slot to the title,
+        // which stays put (layout v4).
+        val focusLyricOverflow = focusPose.controls * focusIdleShown
         val focusLyricOverflowPx = with(LocalDensity.current) { focusLyricOverflow.roundToPx() }
-        val focusRunOnFade = RunOnFadeShare + (RunOnFadeShareAtEase - RunOnFadeShare) * focusIdleShown
+        // Awake, the lyrics are clear well above the transport's first row; at
+        // ease only the run-on's last stretch fades, over the title.
+        val focusLyricFadePx = with(LocalDensity.current) {
+            val shown = if (focusKeepsList) (immersiveProgress * (1f - detailProgress)).coerceIn(0f, 1f) else 0f
+            val awake = FocusLyricsEndFade.toPx() * shown
+            awake + (focusLyricOverflowPx * RunOnFadeShareAtEase - awake) * focusIdleShown
+        }
         // Rest ⇄ focus by immersive, then ⇄ the Expanded layout by detail.
         fun stage(rest: Dp, focus: Dp, expanded: Dp): Dp =
             lerpDp(lerpDp(rest, focus, immersiveProgress), expanded, detailProgress)
@@ -1621,7 +1627,7 @@ private fun CompactPlayingContent(
         // rating bar: the spine (书脊, NowPlayingSpine) reads the song there, one
         // fact at a time — the cached About credits and, on Subsonic, the
         // server's facts (owner 2026-10-30 / 2026-11-03).
-        val spineBand = stageWidth - horizontalPadding * 2 - 12.dp - ratingColumn - restPose.cover
+        val spineBand = spineBand(stageWidth - horizontalPadding * 2 - ratingColumn - restPose.cover)
         val showSpine = spineBand >= SpineMinWidth
         val ratingSlotWidth = lerpDp(ratingColumn, 0.dp, ratingRetreatProgress)
         val lyricsPageSelected = detailPage == NowPlayingDetailPage.Lyrics
@@ -1690,13 +1696,13 @@ private fun CompactPlayingContent(
             label = "nowPlayingBottomAccessoryHeight",
         )
         val bottomAccessoryHeight = stage(restPose.accessory, focusPose.accessory, expandedAccessoryHeight)
-        val controlsHeight = stage(restPose.controls, focusPose.controls, 0.dp) - heroLift
+        val controlsHeight = stage(restPose.controls, focusPose.controls, 0.dp)
         val coverSpacerHeight = stage(restPose.coverGap, focusPose.coverGap, ExpandedCoverGap)
         // The title keeps its resting slot in Expanded — unless the Note
         // composer owns the bottom edge (keyboard up).
         val expandedHeroHeight = lerpDp(restPose.hero, 0.dp, noteHeroYield.coerceIn(0f, 1f))
         // The short arrangement keeps the title row exactly as the focus has it.
-        val heroHeight = stage(restPose.hero, focusPose.hero, expandedHeroHeight) + heroLift
+        val heroHeight = stage(restPose.hero, focusPose.hero, expandedHeroHeight)
         // Add back the space the surrounding slots will release at Expanded.
         // Round each slot separately, exactly as their layout modifiers do, so
         // the lazy list receives identical pixel constraints on every frame.
@@ -1881,27 +1887,8 @@ private fun CompactPlayingContent(
                                 ),
                             ) {
                                 if (showSpine) {
-                                    val spineLabels = rememberSpineLabels()
-                                    val aboutEntries = (aboutUiState as? AboutUiState.Ready)?.entries.orEmpty()
-                                    val spineItems = remember(
-                                        aboutEntries,
-                                        state.lyricCredits,
-                                        state.spineFacts,
-                                        state.songId,
-                                        spineLabels,
-                                    ) {
-                                        spineItems(
-                                            entries = aboutEntries,
-                                            credits = state.lyricCredits,
-                                            facts = state.spineFacts,
-                                            albumName = state.albumName,
-                                            artist = state.artist,
-                                            title = state.songTitle,
-                                            labels = spineLabels,
-                                        )
-                                    }
                                     NowPlayingSpine(
-                                        items = spineItems,
+                                        items = rememberNowPlayingSpineItems(state, aboutUiState),
                                         songKey = state.songId,
                                         length = restPose.cover,
                                         thickness = spineBand,
@@ -2096,7 +2083,7 @@ private fun CompactPlayingContent(
                                 clipLight = false,
                             )
                             .edgeFade(start = pagerEdgeFade, end = pagerEdgeFade)
-                            .fadeRunOn(focusLyricOverflowPx, focusRunOnFade),
+                            .fadeBottom(focusLyricFadePx),
                     ) {
                         HorizontalPager(
                             state = pagerState,
@@ -2318,16 +2305,10 @@ private fun CompactPlayingContent(
                             prevToTopRow = compactFocusProgress,
                             atEase = focusIdleShown,
                             modifier = Modifier
-                                // At ease, the first tap on the hidden
-                                // transport only brings it back.
-                                .lyricToolsInPlaceWakeGuard(focusIdle)
                                 .padding(horizontal = horizontalPadding)
-                                // At ease the slot gives the hero's artist line
-                                // from its bottom: the progress bar moves up with
-                                // it, the stepped-away first row clipping above.
                                 .wrapContentHeight(align = Alignment.Top, unbounded = true)
                                 .graphicsLayer {
-                                    translationY = 48.dp.toPx() * detailProgress - heroLift.toPx()
+                                    translationY = 48.dp.toPx() * detailProgress
                                 },
                         )
                     }
@@ -2347,17 +2328,6 @@ private fun CompactPlayingContent(
                         height = heroHeight,
                         alpha = 1f - noteHeroYield.coerceIn(0f, 1f),
                         oneLine = budget.heroOneLine,
-                        // Focus stacks the one-row hero back (owner 2026-11-05).
-                        stackable = budget.focusHeroStacked,
-                        stacking = if (budget.focusHeroStacked) {
-                            focusIdleShown
-                        } else {
-                            0f
-                        },
-                        // Stacked, it lines up with the cover's edges like the
-                        // lyrics (owner 2026-11-05 「跟上面那个封面平齐」).
-                        stackInset = budget.focusLyricInset,
-                        stackLift = heroLift,
                         modifier = Modifier.padding(horizontal = horizontalPadding),
                     )
 
@@ -2590,10 +2560,10 @@ private enum class TwoColumnForm {
 
     /**
      * [NowPlayingPresentation.Landscape]: any window under 480dp tall (a phone on its side), whatever
-     * its width. The cover leads the left column with the controls always under it (one title row,
-     * one progress row with the times beside it, one row of keys); the right column's single top row
+     * its width. The cover leads the left column with the controls always under it (the title over
+     * the artist, one progress row with the times beside it, one row of keys); the right column's top row
      * carries the back arrow, the album, the tabs and the queue / devices icons, and its foot the
-     * page's actions. Focus left at ease folds the controls to the progress row and the title.
+     * page's actions. Focus left at ease fades the controls in place.
      */
     Dense,
 
@@ -2610,7 +2580,7 @@ private enum class TwoColumnForm {
  * (Lyrics, About or Note) at all times, so there is no Expanded stage here (the host turns a stale
  * one back to Compact), no CoverTransitionOverlay and no pull-down on the page. Tapping the cover is
  * the shared focus: the rating, the tabs and the lyric tools step away and the lyrics print as
- * halftone; left FocusIdleMs without a touch, the controls step away too, and a tap brings them back.
+ * halftone; left FocusIdleMs without a touch, the controls fade too, and a tap brings them back.
  * State is LOCAL: the single- and two-column bodies are mutually exclusive in the dispatcher.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -2750,8 +2720,9 @@ private fun TwoColumnPlayingContent(
         onMessage = onLyricsMessage,
     )
     val lyricToolsAlpha by rememberLyricToolsAlpha(lyricToolsIdle, label = "twoColumnLyricToolsAlpha")
-    // Focus at ease (owner 2026-11-05 / 11-08): FocusIdleMs without a touch while synced lyrics
-    // play, the controls' buttons and times step away and the progress bar stays.
+    // Focus at ease (owner 2026-11-05, layout v4): FocusIdleMs without a touch while synced lyrics
+    // play, the controls and the progress bar fade together, in place; the first touch only brings
+    // them back.
     val inFocus = stageMode == NowPlayingStageMode.Immersive
     val focusIdle = rememberLyricToolsIdleState()
     val focusIdleEligible = inFocus && state.isPlaying && hasSyncedLyrics && !lyricsSelection.active
@@ -2779,10 +2750,9 @@ private fun TwoColumnPlayingContent(
     val singInRating = sing?.isActive == true && !lyricsSingVisible
     val singInFavorite = sing?.isEnabled == true && !lyricsSingVisible
 
-    // Focus offered here (the window's budget decides; set below) and the focus progress the
-    // retreating layers read in the draw phase.
-    // Dense always offers it (focus is also what lets its controls step away); the hinge never does.
-    var focusOffered by remember(form) { mutableStateOf(form != TwoColumnForm.Hinge) }
+    // Focus is always offered (layout v4), except on the hinge; the retreating layers read its
+    // progress in the draw phase.
+    val focusOffered = form != TwoColumnForm.Hinge
     LaunchedEffect(focusOffered, stageMode) {
         if (!focusOffered && stageMode == NowPlayingStageMode.Immersive) {
             onStageModeChange(NowPlayingStageMode.Compact)
@@ -2874,10 +2844,32 @@ private fun TwoColumnPlayingContent(
         }
     }
     // The cover with the rating column at its right: the rating retreats in focus, the cover
-    // takes its place.
-    val coverWithRating: @Composable (Dp, Dp) -> Unit = { coverSide, ratingSide ->
+    // takes its place. Where the column leaves room between them at rest ([spineRoom]), the spine
+    // fills it; the rating column keeps its standard width.
+    val coverWithRating: @Composable (Dp, Dp, Dp) -> Unit = { coverSide, ratingSide, spineRoom ->
         Row(modifier = Modifier.height(coverSide)) {
             cover(Modifier.size(coverSide))
+            val band = spineBand(spineRoom)
+            if (band >= SpineMinWidth) {
+                Box(
+                    modifier = Modifier
+                        .width((spineRoom - (DualPaneRatingSide - DualPaneRatingColumn)) * (1f - focus))
+                        .fillMaxHeight()
+                        .clipToBounds(),
+                    contentAlignment = Alignment.CenterEnd,
+                ) {
+                    NowPlayingSpine(
+                        items = rememberNowPlayingSpineItems(state, aboutUiState),
+                        songKey = state.songId,
+                        length = coverSide,
+                        thickness = band,
+                        modifier = Modifier
+                            .requiredWidth(band)
+                            .fillMaxHeight()
+                            .graphicsLayer { alpha = 1f - focusNow() },
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .width(ratingSide)
@@ -2922,8 +2914,7 @@ private fun TwoColumnPlayingContent(
             prevToTopRow = if (dense) 1f else 0f,
             progressFirst = dense,
             atEase = if (form == TwoColumnForm.Hinge) 0f else atEase,
-            // At ease, the first tap on the hidden buttons only brings them back.
-            modifier = transportModifier.lyricToolsInPlaceWakeGuard(focusIdle),
+            modifier = transportModifier,
         )
     }
     val tabs: @Composable (Modifier) -> Unit = { tabsModifier ->
@@ -3127,6 +3118,8 @@ private fun TwoColumnPlayingContent(
         // own content (a blanket systemBars padding showed the window background as a band).
         modifier = modifier
             .fillMaxSize()
+            // Focus at ease: the first tap anywhere only brings the controls back.
+            .lyricToolsInPlaceWakeGuard(focusIdle)
             .lyricToolsTouchTracker(lyricToolsIdle)
             .lyricToolsTouchTracker(focusIdle),
     ) {
@@ -3138,27 +3131,42 @@ private fun TwoColumnPlayingContent(
                 val sideInsets = with(density) {
                     (frameInsets.getLeft(density, layoutDirection) + frameInsets.getRight(density, layoutDirection)).toDp()
                 }
+                // A wide window (layout v4): the background stays full-bleed, the two columns
+                // keep a centred maximum width and the cover grows with the height.
+                val wide = NowPlayingStage.isWide(maxWidth.value)
+                val contentWidth = minOf(maxWidth, NowPlayingStage.WIDE_MAX_CONTENT.dp)
                 // The left stack is ALWAYS laid out at DualPaneStackWidth: the cover takes the
                 // height the measured stack leaves, never the stack's width.
-                val budget = remember(maxWidth, maxHeight, topInset, sideInsets, dualMetrics) {
+                // No lyrics (none found, or an instrumental): focus centres the left stack in the
+                // window, the empty page stepping away (layout v4).
+                val hasLyrics = state.lyrics.isNotEmpty() || state.lyricsLoading
+                val budget = remember(contentWidth, maxHeight, topInset, sideInsets, dualMetrics, wide, hasLyrics) {
                     resolveDualPaneBudget(
-                        rowWidth = maxWidth - sideInsets - WideFramePadding * 2,
+                        rowWidth = contentWidth - sideInsets - WideFramePadding * 2,
                         contentHeight = maxHeight - topInset,
                         barHeight = WideTopBarHeight,
                         metrics = dualMetrics,
+                        wide = wide,
+                        lyrics = hasLyrics,
                     )
                 }
-                SideEffect { focusOffered = budget.focusOffered }
+                val centred = if (hasLyrics) 0f else focus
+                val centredNow by rememberUpdatedState(centred)
                 val restPose = budget.rest
-                val focusPose = budget.focus ?: restPose
+                val focusPose = budget.focus
                 val titleInBar = budget.titleForm == DualPaneTitleForm.TopBar
-                // A short window keeps its bar in focus: it carries the title.
+                // A short window keeps its bar in focus: it carries the title. Elsewhere the bar
+                // steps away and gives its height to the cover.
                 val barStays by rememberUpdatedState(titleInBar)
                 val barRetreat: () -> Float = { if (barStays) 0f else focusNow() }
+                val barShown = if (titleInBar) 1f else 1f - focus
+                val focusLift = budget.focusLift * focus
                 val actionsHeight = pageActionsHeight(AskBarFocusedHeight, WideAccessoryHeight)
                 Column(
                     modifier = Modifier
-                        .fillMaxSize()
+                        .align(Alignment.TopCenter)
+                        .fillMaxHeight()
+                        .widthIn(max = contentWidth)
                         .windowInsetsPadding(frameInsets)
                         .padding(
                             start = WideFramePadding,
@@ -3181,12 +3189,22 @@ private fun TwoColumnPlayingContent(
                         onPlaylistClick = onPlaylistClick,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(
+                                if (titleInBar) {
+                                    Modifier
+                                } else {
+                                    Modifier
+                                        .height(WideTopBarHeight * barShown)
+                                        .clipToBounds()
+                                        .wrapContentHeight(Alignment.Bottom, unbounded = true)
+                                },
+                            )
                             .focusRetreat(barRetreat),
                         // The queue / devices / write icons next to the panel toggle (owner
                         // 2026-11-06: 「左下角的三个按钮移到右上角」).
                         trailingAction = topIcons,
                     )
-                    Spacer(modifier = Modifier.height(budget.barGap))
+                    Spacer(modifier = Modifier.height(budget.barGap * barShown))
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3196,8 +3214,10 @@ private fun TwoColumnPlayingContent(
                         // LEFT (owner 2026-11-06, prototype v10): the cover with the rating column
                         // at its right, the controls under them, the title set at the bottom.
                         val slotWidth = lerpDp(restPose.slot, focusPose.slot, focus)
+                        val rowWidth = contentWidth - sideInsets - WideFramePadding * 2
                         Column(
                             modifier = Modifier
+                                .offset(x = (rowWidth - slotWidth) / 2 * centred)
                                 .width(slotWidth + WideColumnGap)
                                 .fillMaxHeight()
                                 .padding(end = WideColumnGap)
@@ -3205,9 +3225,11 @@ private fun TwoColumnPlayingContent(
                                 .navigationBarsPadding(),
                             horizontalAlignment = Alignment.Start,
                         ) {
+                            Spacer(modifier = Modifier.height(focusLift))
                             coverWithRating(
                                 lerpDp(restPose.cover, focusPose.cover, focus),
                                 lerpDp(restPose.ratingSide, focusPose.ratingSide, focus),
+                                restPose.slot - restPose.cover - DualPaneRatingColumn,
                             )
                             Spacer(
                                 modifier = Modifier.height(
@@ -3227,12 +3249,15 @@ private fun TwoColumnPlayingContent(
                                     modifier = Modifier.width(slotWidth),
                                 )
                             }
+                            Spacer(modifier = Modifier.height(focusLift))
                         }
                         // RIGHT: the tabs, the page, its action row.
                         Column(
                             modifier = Modifier
                                 .weight(1f)
                                 .fillMaxHeight()
+                                .graphicsLayer { alpha = 1f - centred }
+                                .retreatInput { centredNow }
                                 // Idle tools collapse their slot and the lyrics grow into it: the
                                 // first tap there only wakes the tools.
                                 .lyricToolsWakeGuard(
@@ -3243,7 +3268,10 @@ private fun TwoColumnPlayingContent(
                         ) {
                             tabs(Modifier.padding(start = pageInset).focusRetreat(focusNow))
                             Spacer(modifier = Modifier.height(12.dp))
-                            pager(Modifier.weight(1f).fillMaxWidth())
+                            // A wide window's broad column sets the lyrics a type step up.
+                            CompositionLocalProvider(LocalLyricsLargeType provides wide) {
+                                pager(Modifier.weight(1f).fillMaxWidth())
+                            }
                             Spacer(modifier = Modifier.height(12.dp))
                             pageActions(
                                 Modifier
@@ -3270,15 +3298,18 @@ private fun TwoColumnPlayingContent(
                 BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                     val endCutout = WindowInsets.displayCutout.only(WindowInsetsSides.End).asPaddingValues()
                         .calculateEndPadding(LocalLayoutDirection.current)
-                    val titleRow = with(density) { MaterialTheme.typography.titleLarge.lineHeight.toDp() }
-                    val controlsFull = titleRow + DenseTitleToProgress + shortFocusControlsHeight(DenseControlSize)
-                    val controlsAtEase = titleRow + DenseTitleToProgress + ShortFocusProgressRowHeight
-                    val geometry = remember(maxWidth, maxHeight, endCutout, controlsFull, controlsAtEase) {
+                    val typography = MaterialTheme.typography
+                    val titleRow = with(density) {
+                        typography.titleLarge.lineHeight.toDp() + typography.labelLarge.lineHeight.toDp()
+                    }
+                    val controls = titleRow + DenseTitleToProgress + shortFocusControlsHeight(DenseControlSize)
+                    val geometry = remember(maxWidth, maxHeight, endCutout, controls) {
                         resolveDenseTwoColumn(
                             rowWidth = maxWidth - endCutout,
                             height = maxHeight,
-                            controls = controlsFull,
-                            controlsAtEase = controlsAtEase,
+                            controls = controls,
+                            // Nothing folds at ease (layout v4): the controls fade where they are.
+                            controlsAtEase = controls,
                         )
                     }
                     // The open Ask card takes what the right column leaves under its top row (one line,
@@ -3292,19 +3323,20 @@ private fun TwoColumnPlayingContent(
                             .fillMaxSize()
                             .backPreviewTransform(backPreview),
                     ) {
-                        // LEFT: the cover leads; the controls never leave (only at ease in focus
-                        // do the keys step away, the progress row and the title staying).
+                        // LEFT: the cover leads, the title and the controls under it (at ease in
+                        // focus the controls fade where they are).
                         Column(
                             modifier = Modifier
                                 .width(geometry.leftWidth)
                                 .fillMaxHeight(),
                         ) {
                             coverWithRating(
-                                lerpDp(lerpDp(geometry.restCover, geometry.focusCover, focus), geometry.easeCover, atEase),
+                                lerpDp(geometry.restCover, geometry.focusCover, focus),
                                 lerpDp(DualPaneRatingSide, 0.dp, focus),
+                                geometry.leftWidth - geometry.restCover - DualPaneRatingColumn,
                             )
                             Spacer(modifier = Modifier.weight(1f))
-                            DenseTitleRow(
+                            DenseTitleBlock(
                                 state = state,
                                 albumRoute = albumRoute,
                                 artistRoute = artistRoute,
@@ -3313,19 +3345,7 @@ private fun TwoColumnPlayingContent(
                                     .height(titleRow),
                             )
                             Spacer(modifier = Modifier.height(DenseTitleToProgress))
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    // At ease the keys' row folds away under the progress row.
-                                    .height(lerpDp(shortFocusControlsHeight(DenseControlSize), ShortFocusProgressRowHeight, atEase))
-                                    .clipToBounds(),
-                            ) {
-                                transport(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .wrapContentHeight(align = Alignment.Top, unbounded = true),
-                                )
-                            }
+                            transport(Modifier.fillMaxWidth())
                         }
                         Spacer(modifier = Modifier.width(DenseColumnGap))
                         // RIGHT: one top row (back, album, tabs, icons), the page, its actions.
@@ -3421,7 +3441,7 @@ private fun TwoColumnPlayingContent(
                             val coverSide = minOf(maxHeight, maxWidth * HingeCoverShare - DualPaneRatingSide)
                                 .coerceAtLeast(0.dp)
                             Row(modifier = Modifier.fillMaxSize()) {
-                                coverWithRating(coverSide, DualPaneRatingSide)
+                                coverWithRating(coverSide, DualPaneRatingSide, 0.dp)
                                 Spacer(modifier = Modifier.width(WideColumnGap - pageInset))
                                 Column(
                                     modifier = Modifier
@@ -3637,17 +3657,17 @@ private fun WideTitleBlock(
 }
 
 /**
- * The dense left column's title row: the title (a marquee line, to the album), the artist (to the
- * artist page) and the quality tags, all on one line.
+ * The dense left column's title: the title (a marquee line, to the album) over the artist (to the
+ * artist page) and the quality tags (layout v4: two lines, the cover gives the room).
  */
 @Composable
-private fun DenseTitleRow(
+private fun DenseTitleBlock(
     state: NowPlayingUiState.Playing,
     albumRoute: NowPlayingRouteInteraction?,
     artistRoute: NowPlayingRouteInteraction?,
     modifier: Modifier = Modifier,
 ) {
-    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
+    Column(modifier = modifier) {
         NowPlayingMarqueeTitle(
             text = state.songTitle,
             explicit = state.isExplicit,
@@ -3655,23 +3675,22 @@ private fun DenseTitleRow(
             color = MaterialTheme.colorScheme.onSurface,
             stretchScale = 1f,
             modifier = Modifier
-                .weight(1f, fill = false)
-                .alignByBaseline()
+                .fillMaxWidth()
                 .routeTap(albumRoute),
         )
-        Spacer(modifier = Modifier.width(HeroOneLineGap))
-        Text(
-            text = state.artist,
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .maxWidthFraction(HeroOneLineArtistShare)
-                .alignByBaseline()
-                .routeTap(artistRoute),
-        )
-        NowPlayingFormatTags(state)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = state.artist,
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .routeTap(artistRoute),
+            )
+            NowPlayingFormatTags(state)
+        }
     }
 }
 
@@ -4787,17 +4806,6 @@ internal fun CompactBottomHero(
     // Short windows (the height budget's one-row hero): title, then the
     // artist on the same baseline.
     oneLine: Boolean = false,
-    // [oneLine] windows whose focus sets the identity as everywhere else,
-    // artist over title (owner 2026-11-05): one layout for the row and the
-    // stack, so the title (and its marquee) carries on through the glide.
-    stackable: Boolean = false,
-    // [stackable] only, 0 = the row .. 1 = the stack.
-    stacking: Float = 0f,
-    // [stackable]: the stack's inset on each side (the cover's edges).
-    stackInset: Dp = 0.dp,
-    // [stackable]: how far the slot has grown at its top for the artist's
-    // line; the title stays put under it.
-    stackLift: Dp = 0.dp,
 ) {
     // Reopened before its close finished, Now Playing keeps this composition,
     // and the one-row hero's reused title/artist bounds then settle on the
@@ -4902,36 +4910,7 @@ internal fun CompactBottomHero(
             } else {
                 1.03f
             }
-            if (oneLine && stackable) {
-                HeroRowToStack(
-                    stacking = stacking.coerceIn(0f, 1f),
-                    stackInset = stackInset,
-                    stackLift = stackLift,
-                    // The title's stretch and press scale, which the artist
-                    // rides in the row (see the row below).
-                    titleGrowth = {
-                        (titleStretchScale * (titleRouteInteraction?.scaleX ?: 1f) - 1f).coerceAtLeast(0f)
-                    },
-                    title = { titleClip ->
-                        Box(modifier = titleClip.then(titleModifier).then(titleClickModifier)) {
-                            NowPlayingMarqueeTitle(
-                                text = state.songTitle,
-                                explicit = state.isExplicit,
-                                style = MaterialTheme.typography.displaySmall,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                stretchScale = titleStretchScale,
-                                overflowStretchScale = titlePlayingStretchScale,
-                            )
-                        }
-                    },
-                    artist = {
-                        Box(modifier = Modifier.then(artistModifier).then(artistClickModifier)) {
-                            artistText(Modifier)
-                        }
-                    },
-                    tags = { NowPlayingFormatTags(state) },
-                )
-            } else if (oneLine) {
+            if (oneLine) {
                 // The title's stretch (playing) and press scale grow it past its
                 // layout box from the start edge; the artist rides that growth
                 // so the gap holds instead of the title running onto the artist
@@ -5043,115 +5022,23 @@ internal fun CompactBottomHero(
     }
 }
 
-/**
- * The one-row hero ([stacking] 0: title, then the artist on its baseline)
- * gliding into the stacked one ([stacking] 1: the artist and its format
- * tags over the title, as on every other Now Playing). Both texts keep
- * their size; only their places and the title's width move, and the tags
- * fade in with the stack. The moves are staggered so the artist never
- * crosses the title: it lifts (and the title drops) first, then it slides
- * to the start; leaving, it slides back first and then settles.
- */
+/** What the spine reads for [state]: the cached About credits and the server's facts. */
 @Composable
-private fun HeroRowToStack(
-    stacking: Float,
-    stackInset: Dp,
-    stackLift: Dp,
-    titleGrowth: () -> Float,
-    title: @Composable (Modifier) -> Unit,
-    artist: @Composable () -> Unit,
-    tags: @Composable () -> Unit,
-) {
-    // Snapshot states (not plain arrays): drawWithContent and graphicsLayer
-    // must observe ridePx / titleScrolls so animating titleStretchScale updates
-    // the clip edge even when titleP's own layout size doesn't change.
-    val ridePx = remember { mutableFloatStateOf(0f) }
-    val titleScrolls = remember { mutableStateOf(false) }
-    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
-    val titleClip = Modifier
-        .graphicsLayer {
-            // A scrolling title takes its new width at the glide's middle,
-            // which starts its marquee over: it fades through there, so the
-            // restart never shows as a jump.
-            if (titleScrolls.value) alpha = abs(1f - 2f * stacking)
-        }
-        .drawWithContent {
-            if (!ltr) {
-                drawContent()
-                return@drawWithContent
-            }
-            // The row clips the grown title at the artist; the stack lets it run.
-            val end = size.width + ridePx.floatValue + size.width * stacking
-            clipRect(left = -size.width, top = -size.height, right = end, bottom = size.height * 2f) {
-                this@drawWithContent.drawContent()
-            }
-        }
-    Layout(
-        contents = listOf(
-            { title(titleClip) },
-            artist,
-            { Box(Modifier.graphicsLayer { alpha = stacking }) { tags() } },
-        ),
-        modifier = Modifier.fillMaxSize(),
-    ) { (titleM, artistM, tagsM), constraints ->
-        // The box keeps the row's full width throughout; the stack insets
-        // inside it, so the row's title never changes width (or restarts its
-        // marquee) until it fades through the glide's middle.
-        val width = constraints.maxWidth
-        val inset = stackInset.roundToPx().coerceIn(0, width / 4)
-        val stackWidth = width - inset * 2
-        val gap = HeroOneLineGap.roundToPx()
-        val loose = Constraints(maxWidth = stackWidth)
-        val tagsP = tagsM.first().measure(loose)
-        // The row caps the artist at its share and the title takes the rest;
-        // the stack gives the artist the line beside its tags and the title
-        // the whole width.
-        // Vertical first, then across.
-        val lift = (stacking / HeroStackSplit).coerceIn(0f, 1f)
-        val across = ((stacking - (1f - HeroStackSplit)) / HeroStackSplit).coerceIn(0f, 1f)
-        val artistRowMax = (width * HeroOneLineArtistShare).roundToInt()
-        // The artist widens only as it slides to the start, never past the edge.
-        val artistMax = lerpPx(artistRowMax, (stackWidth - tagsP.width).coerceAtLeast(0), across)
-        val artistP = artistM.first().measure(Constraints(maxWidth = artistMax))
-        // What the row would give it (no intrinsics: the shared bounds wrap it).
-        val artistRowW = minOf(artistP.width, artistRowMax)
-        val titleRowMax = (width - gap - artistRowW).coerceAtLeast(0)
-        val titleP = titleM.first().measure(
-            Constraints(maxWidth = if (stacking < 0.5f) titleRowMax else stackWidth),
+private fun rememberNowPlayingSpineItems(state: NowPlayingUiState.Playing, aboutUiState: AboutUiState): List<SpineItem> {
+    val labels = rememberSpineLabels()
+    val aboutEntries = (aboutUiState as? AboutUiState.Ready)?.entries.orEmpty()
+    return remember(aboutEntries, state.lyricCredits, state.spineFacts, state.songId, labels) {
+        spineItems(
+            entries = aboutEntries,
+            credits = state.lyricCredits,
+            facts = state.spineFacts,
+            albumName = state.albumName,
+            artist = state.artist,
+            title = state.songTitle,
+            labels = labels,
         )
-        titleScrolls.value = titleP.width >= titleRowMax
-
-        fun baseline(p: Placeable): Int =
-            p[FirstBaseline].takeIf { it != AlignmentLine.Unspecified } ?: p.height
-        // Row: the title at the top, the artist after it on its baseline,
-        // riding the title's growth into the row's free end.
-        val titleRowW = minOf(titleP.width, titleRowMax)
-        val rowFree = (width - titleRowW - gap - artistRowW).coerceAtLeast(0)
-        val ride = if (ltr) minOf(ceil(titleRowW * titleGrowth()), rowFree.toFloat()) else 0f
-        ridePx.floatValue = ride
-        val rowArtistX = titleRowW + gap + ride.roundToInt()
-        val rowArtistY = baseline(titleP) - baseline(artistP)
-        // Stack: the artist line (centred with its tags), 2dp, the title.
-        val artistLine = maxOf(artistP.height, tagsP.height)
-        val stackArtistY = (artistLine - artistP.height) / 2
-        // The slot grows at its top by [stackLift] as the artist lifts: the
-        // title holds its place on screen.
-        val titleY = stackLift.roundToPx()
-        val artistX = lerpPx(rowArtistX, inset, across)
-        val artistY = lerpPx(titleY + rowArtistY, stackArtistY, lift)
-        layout(width, constraints.maxHeight) {
-            titleP.placeRelative(lerpPx(0, inset, lift), titleY)
-            artistP.placeRelative(artistX, artistY)
-            tagsP.placeRelative(
-                artistX + artistP.width,
-                artistY + (artistP.height - tagsP.height) / 2,
-            )
-        }
     }
 }
-
-private fun lerpPx(start: Int, end: Int, fraction: Float): Int =
-    (start + (end - start) * fraction).roundToInt()
 
 @Composable
 private fun DockedAlbumCover(
@@ -5265,8 +5152,6 @@ private fun Modifier.maxWidthFraction(fraction: Float): Modifier = layout { meas
 /** The one-row hero: gap after the title; the artist takes at most this share. */
 private val HeroOneLineGap = 12.dp
 
-/** [HeroRowToStack]: each move's share of the glide (they overlap by 2x - 1). */
-private const val HeroStackSplit = 0.6f
 private const val HeroOneLineArtistShare = 0.4f
 
 /** Enlarged phone: the lyric tools at the end of the tab row. */
@@ -6050,15 +5935,15 @@ private fun Modifier.runOnBelow(runOnPx: Int): Modifier = if (runOnPx <= 0) {
 }
 
 /**
- * Fades the [runOnBelow] extra out (its last [share]), on the content's own
- * alpha. Sits inside an offscreen layer (edgeFade's).
+ * Fades the content's last [fadePx] out, on its own alpha. Sits inside an
+ * offscreen layer (edgeFade's).
  */
-private fun Modifier.fadeRunOn(runOnPx: Int, share: Float = RunOnFadeShare): Modifier = if (runOnPx <= 0) {
+private fun Modifier.fadeBottom(fadePx: Float): Modifier = if (fadePx <= 0f) {
     this
 } else {
     drawWithContent {
         drawContent()
-        val fade = runOnPx * share
+        val fade = fadePx.coerceAtMost(size.height)
         val top = size.height - fade
         drawRect(
             brush = Brush.verticalGradient(
@@ -6073,11 +5958,11 @@ private fun Modifier.fadeRunOn(runOnPx: Int, share: Float = RunOnFadeShare): Mod
     }
 }
 
-// Short enough that the dotted lines still read behind the buttons.
-private const val RunOnFadeShare = 0.45f
-
 // At ease the lines are the content there: only the last stretch fades.
 private const val RunOnFadeShareAtEase = 0.3f
+
+// Focus, awake: the lyrics fade out over this much above the transport.
+private val FocusLyricsEndFade = 48.dp
 
 /** Focus at ease: this long without a touch, the transport steps away. */
 private const val FocusIdleMs = 4_000L

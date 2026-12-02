@@ -53,7 +53,8 @@ object OpenInRouting {
         YoinMusicLinkService.QQMusic,
         YoinMusicLinkService.NetEaseMusic,
         YoinMusicLinkService.AmazonMusic,
-        YoinMusicLinkService.LineMusic -> null
+        YoinMusicLinkService.LineMusic,
+        YoinMusicLinkService.Deezer -> null
     }
 
     /**

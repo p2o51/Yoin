@@ -342,6 +342,9 @@ private val VerticalSplitInnerRadius = 8.dp
 class BarExtraAction(
     val icon: ImageVector,
     val label: String,
+    /** A hold on the round button does something else (Share's Share elsewhere); TalkBack hears [longClickLabel]. */
+    val onLongClick: (() -> Unit)? = null,
+    val longClickLabel: String? = null,
     val onClick: () -> Unit,
 )
 

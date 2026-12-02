@@ -646,7 +646,7 @@ private fun YoinShell(
             )
             if (!panelFitsBesideColumns) {
                 experienceSessionStore.setNowPlayingExpanded(false)
-            } else if (npFrame.presentation == NowPlayingPresentation.DualPane) {
+            } else if (npFrame.presentation != NowPlayingPresentation.Panel) {
                 nowPlayingViewModel.setMediumFullscreen(false)
             }
         }
