@@ -80,7 +80,7 @@ final class OpenInTests: XCTestCase {
                        .found(profileId: "sub", profileName: "Navidrome", service: .subsonic))
         XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "sp"),
                        .hit(profileId: "sp", profileName: "51", service: .spotify))
-        XCTAssertEqual(OpenInRouting.hitAction(link), .playTrack("003vvx7Niy0yvhvHt4a68B"))
+        XCTAssertEqual(OpenInRouting.hitAction(link), .openTrack("003vvx7Niy0yvhvHt4a68B"))
     }
 
     func testNoAccountReturnsNilAndNoActiveFallsBackToOldest() throws {
@@ -629,5 +629,21 @@ final class OpenInTests: XCTestCase {
             box.requests,
             [.searchTarget(profileId: "am", service: .appleMusic, query: "", metadata: nil, unresolvedLink: amazon)]
         )
+    }
+
+    @MainActor
+    func testAlbumTrackFocusRequestWaitsAndConsumesOnce() {
+        let album1 = MediaId(provider: "spotify", rawId: "album-1")
+        let album2 = MediaId(provider: "spotify", rawId: "album-2")
+        let song1 = MediaId(provider: "spotify", rawId: "song-1")
+        let song2 = MediaId(provider: "spotify", rawId: "song-2")
+        let focus = AlbumTrackFocusRequest.shared
+        focus.request(songId: song2, albumId: album1)
+        XCTAssertTrue(focus.waits(for: album1))
+        XCTAssertFalse(focus.waits(for: album2))
+        XCTAssertNil(focus.take(for: album1, songIds: []))
+        XCTAssertNil(focus.take(for: album2, songIds: [song2]))
+        XCTAssertEqual(focus.take(for: album1, songIds: [song1, song2]), song2)
+        XCTAssertNil(focus.take(for: album1, songIds: [song1, song2]))
     }
 }

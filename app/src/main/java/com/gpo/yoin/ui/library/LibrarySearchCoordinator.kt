@@ -595,7 +595,7 @@ internal class LibrarySearchCoordinator(
         YoinMusicLinkKind.Playlist -> LibrarySearchNavigation.OpenPlaylist(MediaId(provider, link.id))
         YoinMusicLinkKind.Track -> {
             val track = runSuspendCatching { repository.getTrack(MediaId(provider, link.id)) }.getOrNull()
-            track?.albumId?.let(LibrarySearchNavigation::OpenAlbum)
+            track?.albumId?.let { albumId -> LibrarySearchNavigation.OpenAlbum(albumId, focusTrackId = track.id) }
         }
         YoinMusicLinkKind.ShortLink -> null
     }

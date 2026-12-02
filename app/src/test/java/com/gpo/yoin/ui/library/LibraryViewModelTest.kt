@@ -2600,7 +2600,7 @@ class LibraryViewModelTest {
         assertEquals(
             listOf(
                 LibrarySearchNavigation.OpenAlbum(albumId),
-                LibrarySearchNavigation.OpenAlbum(albumId),
+                LibrarySearchNavigation.OpenAlbum(albumId, focusTrackId = MediaId.spotify("0VjIjW4GlUZAMYd2vXMi3b")),
                 LibrarySearchNavigation.OpenArtist(MediaId.spotify("1Xyo4u8uXC1ZmMpatF05PJ")),
             ),
             navigations,
@@ -2679,7 +2679,10 @@ class LibraryViewModelTest {
         assertEquals(
             listOf(
                 LibrarySearchNavigation.OpenAlbum(songAlbumId),
-                LibrarySearchNavigation.OpenAlbum(songAlbumId),
+                LibrarySearchNavigation.OpenAlbum(
+                    songAlbumId,
+                    focusTrackId = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378116"),
+                ),
                 LibrarySearchNavigation.OpenArtist(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "479756766")),
                 LibrarySearchNavigation.OpenPlaylist(
                     MediaId(MediaId.PROVIDER_APPLE_MUSIC, "pl.f4d106fed2bd41149aaacabb233eb5eb"),

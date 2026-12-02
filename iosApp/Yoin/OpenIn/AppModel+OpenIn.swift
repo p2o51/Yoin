@@ -87,7 +87,7 @@ extension AppModel {
             return
         }
         switch action {
-        case .playTrack(let id):
+        case .openTrack(let id):
             let entry: PlaylistEntry? = switch link.service {
             case .spotify: try? await store.spotify?.track(id)
             case .appleMusic: await store.apple?.catalogEntry(id)
@@ -97,8 +97,11 @@ extension AppModel {
                 PlaylistActions.shared.show(String(localized: "Couldn't load this song here."))
                 return
             }
-            // The song alone, as Android plays it (playSearchResults(listOf(track))).
-            play([entry], startAt: 0)
+            stepAsideForOpenIn()
+            await store.loadAlbum(entry.album.id.rawId)
+            let album = store.album(entry.album.id.rawId) ?? entry.album
+            AlbumTrackFocusRequest.shared.request(songId: entry.track.id, albumId: album.id)
+            open(album)
         case .openAlbum(let id):
             stepAsideForOpenIn()
             await store.loadAlbum(id)

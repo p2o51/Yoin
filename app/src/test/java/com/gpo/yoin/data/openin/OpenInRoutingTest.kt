@@ -59,13 +59,13 @@ class OpenInRoutingTest {
     }
 
     @Test
-    fun should_playSongsAndOpenEverythingElse_when_hitOpens() {
+    fun should_openTracksInAlbumAndOpenEverythingElse_when_hitOpens() {
         assertEquals(
-            OpenInHitAction.PlayTrack(MediaId(MediaId.PROVIDER_SPOTIFY, "0VjIjW4GlUZAMYd2vXMi3b")),
+            OpenInHitAction.OpenTrack(MediaId(MediaId.PROVIDER_SPOTIFY, "0VjIjW4GlUZAMYd2vXMi3b")),
             OpenInRouting.hitAction(spotifyTrack),
         )
         assertEquals(
-            OpenInHitAction.PlayTrack(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378615")),
+            OpenInHitAction.OpenTrack(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378615")),
             OpenInRouting.hitAction(appleSong),
         )
         assertEquals(

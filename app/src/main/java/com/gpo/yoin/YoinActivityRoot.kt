@@ -12,7 +12,13 @@ import androidx.compose.runtime.Composable
 import androidx.core.view.WindowCompat
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gpo.yoin.ui.openin.OpenInCard
 import com.gpo.yoin.ui.notes.editor.LocalWindowTaps
 import com.gpo.yoin.ui.notes.editor.WindowTaps
 import com.gpo.yoin.ui.notes.editor.windowTapSource
@@ -222,6 +228,12 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
     val shellChromeInsets = rememberShellChromeInsets(windowInfo)
     val activity = LocalContext.current.findActivityOrNull()
     val windowCovered = remember(activity) { CoveredWindowAnimationGate.coveredState(activity) }
+    val windowFocused = LocalWindowInfo.current.isWindowFocused
+    if (app != null && activity != null && activity !is MainActivity) {
+        LaunchedEffect(app, windowFocused) {
+            if (windowFocused) app.container.clipboardLinkWatcher.onShellFocused()
+        }
+    }
 
     // Notes: mentions resolve for the account in use and open what they name; editors' @ rows.
     val noteScope = rememberCoroutineScope()
@@ -277,6 +289,33 @@ private fun YoinAppEnvironment(content: @Composable () -> Unit) {
         Box(modifier = Modifier.windowTapSource(windowTaps), propagateMinConstraints = true) {
             // This window's floating bar, for the seams' bottom field (dissolve-final §1.2).
             ProvideSeamBarField(content = content)
+            if (app != null && activity != null && activity !is MainActivity) {
+                val openIn = app.container.openInCoordinator
+                val openInPrompt by openIn.prompt.collectAsState()
+                val activeSource by app.container.profileManager.activeSource.collectAsState()
+                val lifecycleState by LocalLifecycleOwner.current.lifecycle.currentStateFlow.collectAsState()
+                val isResumed = lifecycleState.isAtLeast(Lifecycle.State.RESUMED)
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .navigationBarsPadding(),
+                    contentAlignment = Alignment.BottomCenter,
+                ) {
+                    OpenInCard(
+                        prompt = openInPrompt.takeIf { isResumed && !windowCovered.value },
+                        onAccept = {
+                            openIn.accept()
+                            MainActivity.bringToFrontForOpenIn(activity)
+                        },
+                        onAcceptProfile = { profileId ->
+                            openIn.acceptProfile(profileId)
+                            MainActivity.bringToFrontForOpenIn(activity)
+                        },
+                        onDismiss = openIn::dismiss,
+                        currentProvider = activeSource?.id,
+                    )
+                }
+            }
         }
     }
 }

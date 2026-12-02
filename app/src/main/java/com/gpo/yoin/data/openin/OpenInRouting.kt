@@ -36,7 +36,7 @@ sealed interface OpenInTarget {
 sealed interface OpenInHitAction {
     val id: MediaId
 
-    data class PlayTrack(override val id: MediaId) : OpenInHitAction
+    data class OpenTrack(override val id: MediaId) : OpenInHitAction
     data class OpenAlbum(override val id: MediaId) : OpenInHitAction
     data class OpenArtist(override val id: MediaId) : OpenInHitAction
     data class OpenPlaylist(override val id: MediaId) : OpenInHitAction
@@ -84,7 +84,7 @@ object OpenInRouting {
         val provider = providerOf(link.service) ?: return null
         val id = MediaId(provider, link.id)
         return when (link.kind) {
-            YoinMusicLinkKind.Track -> OpenInHitAction.PlayTrack(id)
+            YoinMusicLinkKind.Track -> OpenInHitAction.OpenTrack(id)
             YoinMusicLinkKind.Album -> OpenInHitAction.OpenAlbum(id)
             YoinMusicLinkKind.Artist -> OpenInHitAction.OpenArtist(id)
             YoinMusicLinkKind.Playlist -> OpenInHitAction.OpenPlaylist(id)

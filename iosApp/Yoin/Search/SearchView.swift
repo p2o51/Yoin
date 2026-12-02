@@ -1077,6 +1077,7 @@ struct SearchView: View {
                     let album = model.store.album(albumId) ?? entry.album
                     leaveSearch()
                     query = ""
+                    AlbumTrackFocusRequest.shared.request(songId: entry.track.id, albumId: album.id)
                     model.open(album)
                     return true
                 }

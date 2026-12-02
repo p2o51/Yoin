@@ -174,7 +174,7 @@ enum OpenInTarget: Hashable, Sendable {
 
 /// What a hit does with its item, by the raw id on the link's own service.
 enum OpenInHitAction: Hashable, Sendable {
-    case playTrack(String)
+    case openTrack(String)
     case openAlbum(String)
     case openArtist(String)
     case openPlaylist(String)
@@ -228,7 +228,7 @@ enum OpenInRouting {
     static func hitAction(_ link: OpenInLink) -> OpenInHitAction? {
         guard link.service.profileService != nil else { return nil }
         return switch link.kind {
-        case .track: .playTrack(link.id)
+        case .track: .openTrack(link.id)
         case .album: .openAlbum(link.id)
         case .artist: .openArtist(link.id)
         case .playlist: .openPlaylist(link.id)

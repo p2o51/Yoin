@@ -180,7 +180,7 @@ enum class LibrarySearchScope { CurrentLibrary, SpotifyGlobal, AppleMusicGlobal 
 
 /** One-shot navigation when a pasted music link resolves directly to a detail page. */
 sealed interface LibrarySearchNavigation {
-    data class OpenAlbum(val id: MediaId) : LibrarySearchNavigation
+    data class OpenAlbum(val id: MediaId, val focusTrackId: MediaId? = null) : LibrarySearchNavigation
     data class OpenArtist(val id: MediaId) : LibrarySearchNavigation
     data class OpenPlaylist(val id: MediaId) : LibrarySearchNavigation
 }

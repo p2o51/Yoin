@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.navigation
 import com.gpo.yoin.data.memory.mediaId
 import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.ui.library.seekWhenCurrent
+import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.shared.data.model.MediaRef
 import com.gpo.yoin.shared.search.NoteOpenAction
@@ -33,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -1164,13 +1166,28 @@ private fun YoinShell(
     // and other shared text searches the Library.
     val openIn = app.container.openInCoordinator
     val openInPrompt by openIn.prompt.collectAsState()
+    val openInSongLoadError = stringResource(R.string.detail_album_error_load)
     val openInHit: (OpenInRequest.OpenHit) -> Unit = { request ->
         val action = OpenInRouting.hitAction(request.link)
         if (action != null) {
             val open: () -> Unit = {
-                if (action !is OpenInHitAction.PlayTrack) closeCoveringNowPlaying()
+                closeCoveringNowPlaying()
                 when (action) {
-                    is OpenInHitAction.PlayTrack -> shellScope.launch { app.container.playOpenInTrack(action.id) }
+                    is OpenInHitAction.OpenTrack -> shellScope.launch {
+                        app.container.openOpenInTrack(
+                            id = action.id,
+                            openAlbum = { albumId, songId ->
+                                AlbumTrackFocusRequest.request(songId = songId.toString(), albumId = albumId.toString())
+                                navigateToAlbumFromShell(albumId.toString(), null)
+                            },
+                            openSearchFallback = { query ->
+                                openSearchFor(action.id.provider, query, request.target.profileId, null, null)
+                            },
+                            onLoadError = {
+                                snackbarHostState.showSnackbar(openInSongLoadError)
+                            },
+                        )
+                    }
                     is OpenInHitAction.OpenAlbum -> navigateToAlbumFromShell(action.id.toString(), null)
                     is OpenInHitAction.OpenArtist -> navigateToArtistFromShell(action.id.toString(), null)
                     is OpenInHitAction.OpenPlaylist -> navigateToPlaylistFromShell(action.id.toString(), null)
@@ -1984,14 +2001,18 @@ private fun YoinShell(
                 .besideNowPlayingPanel(npPanel),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            // The clipboard prompt; not over a Now Playing that covers the window.
+            val windowCovered = LocalWindowCovered.current.value
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val openInBottom = maxOf(shellChromeInsets.calculateBottomPadding(), navBottom)
+            // Show over every shell surface (Home, Library, Search, Memories, Now Playing);
+            // only suppress when a detail/settings Activity is covering MainActivity (which draws its own).
             OpenInCard(
-                prompt = openInPrompt.takeUnless { showNowPlaying && !npPanel.panelOpen },
+                prompt = openInPrompt.takeUnless { windowCovered },
                 onAccept = openIn::accept,
                 onAcceptProfile = openIn::acceptProfile,
                 onDismiss = openIn::dismiss,
                 currentProvider = app.container.profileManager.activeSource.collectAsState().value?.id,
-                modifier = Modifier.padding(bottom = shellChromeInsets.calculateBottomPadding()),
+                modifier = Modifier.padding(bottom = openInBottom),
             )
             YoinSnackbarHost(
                 hostState = snackbarHostState,
@@ -2089,7 +2110,16 @@ internal fun AppContainer.playSearchResults(songs: List<Track>, startIndex: Int)
  * account is the one in use: read whole where the service can, else started by its id alone (Spotify and
  * Apple Music start by id; the player fills in the rest).
  */
-internal suspend fun AppContainer.playOpenInTrack(id: MediaId) {
+/**
+ * Resolves a song link on its own service and opens its album with the track highlighted instead of
+ * starting playback automatically. Falls back to Search if the track carries a title without an album ID.
+ */
+internal suspend fun AppContainer.openOpenInTrack(
+    id: MediaId,
+    openAlbum: (albumId: MediaId, songId: MediaId) -> Unit,
+    openSearchFallback: (query: String) -> Unit,
+    onLoadError: suspend () -> Unit,
+) {
     // Just switched (or started cold by a share): the account's source may still be on its way.
     val source = withTimeoutOrNull(OPEN_IN_SOURCE_WAIT_MS) {
         profileManager.activeSource.first { it?.id == id.provider }
@@ -2100,21 +2130,19 @@ internal suspend fun AppContainer.playOpenInTrack(id: MediaId) {
         throw cancelled
     } catch (_: Exception) {
         null
-    } ?: Track(
-        id = id,
-        title = null,
-        artist = null,
-        artistId = null,
-        album = null,
-        albumId = null,
-        coverArt = null,
-        durationSec = null,
-        trackNumber = null,
-        year = null,
-        genre = null,
-        userRating = null,
-    )
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { playSearchResults(listOf(track), 0) }
+    }
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        val albumId = track?.albumId
+        val fallbackQuery = listOfNotNull(track?.title, track?.artist)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .joinToString(" ")
+        when {
+            albumId != null -> openAlbum(albumId, track.id)
+            fallbackQuery.isNotBlank() -> openSearchFallback(fallbackQuery)
+            else -> onLoadError()
+        }
+    }
 }
 
 private const val OPEN_IN_SOURCE_WAIT_MS = 10_000L

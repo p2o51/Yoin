@@ -148,6 +148,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
+import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.data.search.buildSearchPage
@@ -374,7 +375,12 @@ fun LibraryScreen(
         viewModel.searchNavigations.collect { navigation ->
             searchCollapseTrigger += 1L
             when (navigation) {
-                is LibrarySearchNavigation.OpenAlbum -> openSearchAlbum(navigation.id.toString())
+                is LibrarySearchNavigation.OpenAlbum -> {
+                    navigation.focusTrackId?.let { songId ->
+                        AlbumTrackFocusRequest.request(songId.toString(), navigation.id.toString())
+                    }
+                    openSearchAlbum(navigation.id.toString())
+                }
                 is LibrarySearchNavigation.OpenArtist -> openSearchArtist(navigation.id.toString())
                 is LibrarySearchNavigation.OpenPlaylist -> openSearchPlaylist(navigation.id.toString())
             }
