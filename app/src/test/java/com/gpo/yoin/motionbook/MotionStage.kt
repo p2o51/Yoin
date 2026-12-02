@@ -12,6 +12,10 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.ComposeContentTestRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.unit.dp
+import androidx.core.graphics.Insets
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -93,6 +97,30 @@ class MotionStage(
                 view.rootView.background = null
                 (view.context as? android.app.Activity ?: view.rootView.context as? android.app.Activity)
                     ?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            }
+        }
+
+        /**
+         * A phone's status bar and gesture bar (Robolectric's window has neither), handed to the
+         * composition as real window insets, so a screen that pads for `WindowInsets.systemBars` sits
+         * as it does on a device while its background runs edge to edge. Call inside setContent.
+         */
+        @Composable
+        fun SystemBars(top: androidx.compose.ui.unit.Dp = 32.dp, bottom: androidx.compose.ui.unit.Dp = 24.dp) {
+            val view = LocalView.current
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                // After the first frame: Compose's insets listener is on the view by then.
+                androidx.compose.runtime.withFrameNanos { }
+                val topPx = with(density) { top.roundToPx() }
+                val bottomPx = with(density) { bottom.roundToPx() }
+                val insets = WindowInsetsCompat.Builder()
+                    .setInsets(WindowInsetsCompat.Type.statusBars(), Insets.of(0, topPx, 0, 0))
+                    .setInsets(WindowInsetsCompat.Type.navigationBars(), Insets.of(0, 0, 0, bottomPx))
+                    .setVisible(WindowInsetsCompat.Type.statusBars(), true)
+                    .setVisible(WindowInsetsCompat.Type.navigationBars(), true)
+                    .build()
+                ViewCompat.dispatchApplyWindowInsets(view, insets)
             }
         }
 

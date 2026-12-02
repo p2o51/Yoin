@@ -1,8 +1,10 @@
 #!/usr/bin/env bash
 # Motion book: turn a 60 fps PNG sequence with alpha (app/src/test/java/com/gpo/yoin/motionbook) into
 #   <name>_alpha.mov      ProRes 4444 with alpha (for the editor)
-#   <name>_on_white.mp4   H.264 preview over white
-#   <name>_on_dark.mp4    H.264 preview over #121212
+#   <name>_on_white.mp4   H.264 preview over white (CRF 10)
+#   <name>_on_dark.mp4    H.264 preview over #121212 (CRF 10)
+#   <name>_on_white.mov   HEVC preview over white (10-bit, near-lossless, tagged hvc1 for QuickTime)
+#   <name>_on_dark.mov    HEVC preview over #121212
 #   <name>_contact.png    ~8 frames across the moving part, over a checkerboard, frame numbers under each
 #
 # usage: scripts/motion-book-encode.sh <frames_dir> <out_dir> <name> [contact_first-contact_last]
@@ -26,8 +28,12 @@ for bg in white:white dark:0x121212; do
   color=${bg#*:}
   "$FFMPEG" -loglevel error -y -framerate $FPS -i "$FRAMES/%04d.png" \
     -filter_complex "color=c=$color:s=$SIZE:r=$FPS[bg];[bg][0:v]overlay=shortest=1:format=auto,setsar=1,format=yuv420p" \
-    -c:v libx264 -crf 14 -preset slow -r $FPS -movflags +faststart \
+    -c:v libx264 -crf 10 -preset slow -r $FPS -movflags +faststart \
     "$OUT/${NAME}_on_${label}.mp4"
+  "$FFMPEG" -loglevel error -y -framerate $FPS -i "$FRAMES/%04d.png" \
+    -filter_complex "color=c=$color:s=$SIZE:r=$FPS[bg];[bg][0:v]overlay=shortest=1:format=auto,setsar=1,format=yuv420p10le" \
+    -c:v libx265 -crf 8 -preset slow -tag:v hvc1 -x265-params log-level=error -r $FPS -movflags +faststart \
+    "$OUT/${NAME}_on_${label}.mov"
 done
 
 python3 - "$FRAMES" "$OUT/${NAME}_contact.png" "${4:-}" <<'PY'
