@@ -76,6 +76,38 @@ class MusicLinksPageTest {
         ).forEach { text -> rule.onNodeWithText(text).performScrollTo().assertIsDisplayed() }
     }
 
+    @Test
+    fun should_listEveryAppOnByDefault_andTurnOneOff_when_itsRowIsTapped() {
+        val changes = mutableListOf<Pair<String, Boolean>>()
+        rule.setContent {
+            YoinTheme {
+                var off by remember { mutableStateOf(emptySet<String>()) }
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    MusicLinksPageBody(
+                        enabled = true,
+                        onEnabledChange = {},
+                        disabledServices = off,
+                        onServiceChange = { name, on ->
+                            changes += name to on
+                            off = if (on) off - name else off + name
+                        },
+                    )
+                }
+            }
+        }
+        listOf("Spotify", "Apple Music", "TIDAL", "Qobuz", "QQ Music", "NetEase Cloud Music", "Amazon Music", "LINE MUSIC")
+            .forEach { name ->
+                rule.onNode(hasText(name).and(isSwitch())).performScrollTo()
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            }
+
+        rule.onNode(hasText("Apple Music").and(isSwitch())).performScrollTo().performClick()
+
+        rule.onNode(hasText("Apple Music").and(isSwitch()))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+        rule.runOnIdle { assertEquals(listOf("AppleMusic" to false), changes) }
+    }
+
     private fun isSwitch() = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)
 
     private fun showPage(changes: MutableList<Boolean> = mutableListOf()) {

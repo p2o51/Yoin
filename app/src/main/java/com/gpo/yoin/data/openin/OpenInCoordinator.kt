@@ -4,6 +4,7 @@ import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -72,6 +73,8 @@ class OpenInCoordinator(
     private val lookup: MusicLinkLookup,
     private val profiles: suspend () -> List<Profile>,
     private val activeProfileId: () -> String?,
+    /** Settings › Smart assist › Music links: whether links from a service are read at all (all on by default). */
+    private val serviceEnabled: (YoinMusicLinkService) -> Boolean = { true },
 ) {
     private val _prompt = MutableStateFlow<OpenInPrompt?>(null)
     val prompt: StateFlow<OpenInPrompt?> = _prompt.asStateFlow()
@@ -208,6 +211,11 @@ class OpenInCoordinator(
         if (trimmed.isEmpty()) return
         scope.launch {
             val found = YoinMusicLinkParser.findFirst(trimmed)
+            // A service turned off: its link is left alone, as a link that led nowhere (the rest is searched).
+            if (found != null && !serviceEnabled(found.service)) {
+                searchRequest(trimmed, found)?.let { requestChannel.send(it) }
+                return@launch
+            }
             if (found != null) {
                 val resolved = if (found.needsRedirectResolution) lookup.resolve(found) else found
                 if (resolved != null) {

@@ -65,7 +65,7 @@ internal fun AiServicesDemo(playing: Boolean) {
                     .focusProperties { canFocus = false }
                     .padding(start = 16.dp, end = 16.dp, bottom = 24.dp),
             ) {
-                SettingsHeadline(title = stringResource(R.string.settings_gemini_title_page))
+                SettingsHeadline(title = stringResource(R.string.assist_ai_service_title))
                 AiSettingsPageBody(
                     state = state.value,
                     actions = actions,

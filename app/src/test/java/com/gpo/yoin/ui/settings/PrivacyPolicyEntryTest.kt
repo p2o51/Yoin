@@ -102,14 +102,12 @@ class PrivacyPolicyEntryTest {
     }
 
     @Test
-    fun should_showThreeGroupsAndSevenRows_when_rootSettingsOpened() {
+    fun should_showThreeGroupsAndSixRows_when_rootSettingsOpened() {
         showSettings(openUri = {})
         listOf(
             "Features and appearance",
-            "AI features",
+            "Smart assist",
             "Appearance",
-            "Music links",
-            "Clipboard detection on",
             "Sync and storage",
             "Sync and backups",
             "Storage",
@@ -120,6 +118,8 @@ class PrivacyPolicyEntryTest {
             rule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
         rule.onNodeWithText("Spotoolfy recap").assertDoesNotExist()
+        // Music links now lives inside Smart assist.
+        rule.onNodeWithText("Music links").assertDoesNotExist()
     }
 
     /** Settings › About Yoin (v4): version, website, privacy policy, and open source licenses. */
