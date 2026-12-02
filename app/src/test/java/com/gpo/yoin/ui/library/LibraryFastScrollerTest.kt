@@ -345,22 +345,20 @@ class LibraryFastScrollerTest {
 
     @Test
     @Config(qualifiers = "w412dp-h915dp")
-    fun should_showNoScroller_when_playlistsOrSongsAreOn() {
-        var tab by mutableStateOf(LibraryTab.Playlists)
+    fun should_showNoScroller_when_songsAreOn() {
+        var tab by mutableStateOf(LibraryTab.Songs)
         setLibrary(tabOf = { tab }, window = previewYoinWindowInfo(412, 915))
         rule.waitForIdle()
         rule.onNodeWithTag(LIBRARY_FAST_SCROLLER_TAG).assertDoesNotExist()
         rule.onNodeWithTag(FastScrollerTags.THUMB).assertDoesNotExist()
 
-        tab = LibraryTab.Songs
-        rule.waitForIdle()
-        rule.onNodeWithTag(LIBRARY_FAST_SCROLLER_TAG).assertDoesNotExist()
-        rule.onNodeWithTag(FastScrollerTags.THUMB).assertDoesNotExist()
-
-        // The same library's Artists has one.
+        // The same library's Artists has one, and Playlists too (owner 2026-12-02).
         tab = LibraryTab.Artists
         rule.waitForIdle()
         rule.onNodeWithTag(FastScrollerTags.THUMB).assertExists()
+        tab = LibraryTab.Playlists
+        rule.waitForIdle()
+        rule.onNodeWithTag(LIBRARY_FAST_SCROLLER_TAG).assertExists()
     }
 
     // ── The width-change anchor a jump leaves (pure) ────────────────────

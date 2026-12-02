@@ -2,9 +2,11 @@
 
 package com.gpo.yoin.ui.library
 
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -90,6 +92,16 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.launch
 
+/**
+ * The grid ↔ list switch morphs each cell (LibraryMorphCell: the cover resizes on its way to its new
+ * slot). On probation (owner 2026-12-02): false swaps it for a plain cross-fade of the two layouts
+ * ([LibraryLayoutCrossfade]), nothing else changing.
+ */
+internal const val LibraryLayoutMorph = true
+
+private val GridProgress: () -> Float = { 0f }
+private val ListProgress: () -> Float = { 1f }
+
 /** Past Compact, list rows sit side by side, each about this wide at least. */
 private val LibraryListMinWidth = 320.dp
 
@@ -167,7 +179,6 @@ internal fun LibraryCollection(
     }
     val metrics = remember { LibraryMorphMetrics() }
     val progress: () -> Float = remember(morph) { { morph.value } }
-    val isList = layout == LibraryLayout.List
 
     val readColors = libraryColorGate(gridState)
     val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
@@ -191,11 +202,6 @@ internal fun LibraryCollection(
     BoxWithConstraints(modifier = modifier.fillMaxSize().nestedScroll(fabScroll)) {
         val windowInfo = LocalYoinWindowInfo.current
         val viewportHeight = if (constraints.hasBoundedHeight) maxHeight - 8.dp - bottomPadding else Dp.Unspecified
-        val columns = if (isList) {
-            libraryListCells(compact = windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight)
-        } else {
-            libraryGridCells(itemCount = model.itemCount, viewportHeight = viewportHeight, leading = LibrarySparseSortRow)
-        }
         // One decode size for a cover in either layout (a grid cell's, about): the switch then finds every
         // cover already in memory at the size it asks for, and never re-reads one mid-morph.
         val density = LocalDensity.current
@@ -210,152 +216,170 @@ internal fun LibraryCollection(
         }
         val effects = YoinMotion.effectsSpring<Float>()
         val placement = YoinMotion.spatialSpring<IntOffset>()
-        LazyVerticalGrid(
-            columns = columns,
-            state = gridState,
-            // Items dissolve (artwork) and fade (text) into the chips above
-            // instead of being cut at the grid's top edge.
-            modifier = Modifier
-                .fillMaxSize()
-                .seamDissolveViewport(
-                    background = expressivePageSeamBackground(),
-                    remainingPx = { gridState.seamRemainingPx() },
-                ) { gridState.seamScrolledPx() },
-            contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = bottomPadding),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(if (isList) LibraryListRowGap else LibraryGridRowGap),
-        ) {
-            items(
-                items = model.cells,
-                key = { it.key },
-                span = { cell -> if (cell is LibraryCell.Wide) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
-                contentType = { it.contentType },
-            ) { cell ->
-                val itemModifier = Modifier.animateItem(
-                    fadeInSpec = effects,
-                    placementSpec = if (reducedMotion) null else placement,
-                    fadeOutSpec = effects,
-                )
-                when (cell) {
-                    LibraryCell.Head -> LibraryCollectionHead(
-                        sort = state.sorts[tab],
-                        options = state.sortOptions[tab].orEmpty(),
-                        onSortSelected = { picked -> onSortSelected(tab, picked) },
-                        layout = layout,
-                        onLayoutChange = onLayoutChange,
-                        modifier = itemModifier,
+        // One layout's grid: [shown] laid out over [state], its cells at [cellProgress] (0 grid, 1 list).
+        val collectionGrid: @Composable (shown: LibraryLayout, lazyState: LazyGridState, cellProgress: () -> Float) -> Unit =
+            { shown, lazyState, cellProgress ->
+            val shownList = shown == LibraryLayout.List
+            val columns = if (shownList) {
+                libraryListCells(compact = windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight)
+            } else {
+                libraryGridCells(itemCount = model.itemCount, viewportHeight = viewportHeight, leading = LibrarySparseSortRow)
+            }
+            LazyVerticalGrid(
+                columns = columns,
+                state = lazyState,
+                // Items dissolve (artwork) and fade (text) into the chips above
+                // instead of being cut at the grid's top edge.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .seamDissolveViewport(
+                        background = expressivePageSeamBackground(),
+                        remainingPx = { lazyState.seamRemainingPx() },
+                    ) { lazyState.seamScrolledPx() },
+                contentPadding = PaddingValues(start = 16.dp, top = 8.dp, end = 16.dp, bottom = bottomPadding),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(if (shownList) LibraryListRowGap else LibraryGridRowGap),
+            ) {
+                items(
+                    items = model.cells,
+                    key = { it.key },
+                    span = { cell -> if (cell is LibraryCell.Wide) GridItemSpan(maxLineSpan) else GridItemSpan(1) },
+                    contentType = { it.contentType },
+                ) { cell ->
+                    val itemModifier = Modifier.animateItem(
+                        fadeInSpec = effects,
+                        placementSpec = if (reducedMotion) null else placement,
+                        fadeOutSpec = effects,
                     )
-                    LibraryCell.KindFilter -> {
-                        val kindLabels = kindFilters.associateWith { releaseKindFilterLabel(it) }
-                        ExpressiveSegmentedTabs(
-                        items = kindFilters,
-                        selectedItem = kindFilter.takeIf { it in kindFilters } ?: ReleaseKindFilter.All,
-                        label = { kindLabels.getValue(it) },
-                        onSelectedChange = { kindFilter = it },
-                        modifier = itemModifier.demoTarget("kindFilterRow"),
-                    )
-                    }
-                    LibraryCell.RandomMix -> RandomMixHeader(
-                        onReshuffle = {
-                            onReshuffleSongs()
-                            // A fresh sample shares nothing with the old one.
-                            scope.launch { gridState.scrollToItem(0) }
-                        },
-                        modifier = itemModifier,
-                    )
-                    is LibraryCell.Section -> SectionHeader(
-                        title = stringResource(
-                            when (cell.section) {
-                                LibraryFavoritesSection.Artists -> R.string.library_favorites_section_artists
-                                LibraryFavoritesSection.Albums -> R.string.library_favorites_section_albums
-                                LibraryFavoritesSection.Songs -> R.string.library_favorites_section_songs
-                            },
-                        ),
-                        // The grid's own margin is the page's: no second 16dp.
-                        horizontalPadding = 0.dp,
-                        modifier = itemModifier,
-                    )
-                    is LibraryCell.Status -> Box(
-                        modifier = itemModifier.fillMaxWidth().height(statusHeight),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (cell.loading) {
-                            YoinLoadingIndicator()
-                        } else {
-                            EmptyState(message = stringResource(cell.tab.emptyMessageRes()), horizontalPadding = 0.dp)
+                    when (cell) {
+                        LibraryCell.Head -> LibraryCollectionHead(
+                            sort = state.sorts[tab],
+                            options = state.sortOptions[tab].orEmpty(),
+                            onSortSelected = { picked -> onSortSelected(tab, picked) },
+                            layout = layout,
+                            onLayoutChange = onLayoutChange,
+                            modifier = itemModifier,
+                        )
+                        LibraryCell.KindFilter -> {
+                            val kindLabels = kindFilters.associateWith { releaseKindFilterLabel(it) }
+                            ExpressiveSegmentedTabs(
+                            items = kindFilters,
+                            selectedItem = kindFilter.takeIf { it in kindFilters } ?: ReleaseKindFilter.All,
+                            label = { kindLabels.getValue(it) },
+                            onSelectedChange = { kindFilter = it },
+                            modifier = itemModifier.demoTarget("kindFilterRow"),
+                        )
                         }
-                    }
-                    is LibraryCell.Foot -> LibrarySongsFoot(
-                        failed = cell.more == LibrarySongsMore.Failed,
-                        onRetry = onLoadMoreSongs,
-                        modifier = itemModifier,
-                    )
-                    is LibraryCell.ArtistCell -> ArtistCell(
-                        artist = cell.artist,
-                        inAll = tab == LibraryTab.All,
-                        coverArtUrl = libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
-                        requestSizePx = requestSizePx,
-                        progress = progress,
-                        list = isList,
-                        metrics = metrics,
-                        onClick = { onArtistClick(cell.artist.id.toString()) },
-                        modifier = itemModifier,
-                    )
-                    is LibraryCell.AlbumCell -> AlbumCell(
-                        album = cell.album,
-                        inAll = tab == LibraryTab.All,
-                        coverArtUrl = libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
-                            ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                                ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                        requestSizePx = requestSizePx,
-                        extractColors = readColors.value,
-                        progress = progress,
-                        list = isList,
-                        metrics = metrics,
-                        onClick = { onAlbumClick(cell.album.id.toString()) },
-                        modifier = itemModifier,
-                    )
-                    is LibraryCell.PlaylistCell -> PlaylistCell(
-                        playlist = cell.playlist,
-                        inAll = tab == LibraryTab.All,
-                        coverArtUrl = playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
-                        requestSizePx = requestSizePx,
-                        extractColors = readColors.value,
-                        progress = progress,
-                        list = isList,
-                        metrics = metrics,
-                        onClick = { onPlaylistClick(cell.playlist.id.toString()) },
-                        modifier = itemModifier,
-                    )
-                    is LibraryCell.SongCell -> SongCell(
-                        song = cell.track,
-                        coverArtUrl = libraryCoverArtUrl(cell.track.coverArt, coverArtUrlBuilder),
-                        requestSizePx = requestSizePx,
-                        extractColors = readColors.value,
-                        isCurrent = cell.track.id.toString() == activeSongId,
-                        isPlaying = isPlaying,
-                        hasNote = cell.track.id.toString() in notedSongIds,
-                        progress = progress,
-                        list = isList,
-                        metrics = metrics,
-                        onClick = {
-                            if (cell.favorite) {
-                                onFavoriteSongClick(cell.track, state.favorites?.tracks.orEmpty(), cell.index)
+                        LibraryCell.RandomMix -> RandomMixHeader(
+                            onReshuffle = {
+                                onReshuffleSongs()
+                                // A fresh sample shares nothing with the old one.
+                                scope.launch { lazyState.scrollToItem(0) }
+                            },
+                            modifier = itemModifier,
+                        )
+                        is LibraryCell.Section -> SectionHeader(
+                            title = stringResource(
+                                when (cell.section) {
+                                    LibraryFavoritesSection.Artists -> R.string.library_favorites_section_artists
+                                    LibraryFavoritesSection.Albums -> R.string.library_favorites_section_albums
+                                    LibraryFavoritesSection.Songs -> R.string.library_favorites_section_songs
+                                },
+                            ),
+                            // The grid's own margin is the page's: no second 16dp.
+                            horizontalPadding = 0.dp,
+                            modifier = itemModifier,
+                        )
+                        is LibraryCell.Status -> Box(
+                            modifier = itemModifier.fillMaxWidth().height(statusHeight),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            if (cell.loading) {
+                                YoinLoadingIndicator()
                             } else {
-                                // Known limit (Subsonic, read a page at a time): the queue is the rows read
-                                // so far, around this one (startWindowQueue's 100); pages read later don't
-                                // join it. Spotify plays its Liked Songs context; Apple Music's list is whole.
-                                onSongsListClick(cell.track, state.songs.orEmpty(), cell.index)
+                                EmptyState(message = stringResource(cell.tab.emptyMessageRes()), horizontalPadding = 0.dp)
                             }
-                        },
-                        onLongClick = onSongLongClick?.let { open -> { open(cell.track) } },
-                        modifier = itemModifier,
-                    )
+                        }
+                        is LibraryCell.Foot -> LibrarySongsFoot(
+                            failed = cell.more == LibrarySongsMore.Failed,
+                            onRetry = onLoadMoreSongs,
+                            modifier = itemModifier,
+                        )
+                        is LibraryCell.ArtistCell -> ArtistCell(
+                            artist = cell.artist,
+                            inAll = tab == LibraryTab.All,
+                            coverArtUrl = libraryCoverArtUrl(cell.artist.coverArt, coverArtUrlBuilder),
+                            requestSizePx = requestSizePx,
+                            progress = cellProgress,
+                            list = shownList,
+                            metrics = metrics,
+                            onClick = { onArtistClick(cell.artist.id.toString()) },
+                            modifier = itemModifier,
+                        )
+                        is LibraryCell.AlbumCell -> AlbumCell(
+                            album = cell.album,
+                            inAll = tab == LibraryTab.All,
+                            coverArtUrl = libraryCoverArtUrl(cell.album.coverArt, coverArtUrlBuilder)
+                                ?: cell.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
+                                    ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
+                            requestSizePx = requestSizePx,
+                            extractColors = readColors.value,
+                            progress = cellProgress,
+                            list = shownList,
+                            metrics = metrics,
+                            onClick = { onAlbumClick(cell.album.id.toString()) },
+                            modifier = itemModifier,
+                        )
+                        is LibraryCell.PlaylistCell -> PlaylistCell(
+                            playlist = cell.playlist,
+                            inAll = tab == LibraryTab.All,
+                            coverArtUrl = playlistBackdropArtUrl(cell.playlist, coverArtUrlBuilder),
+                            requestSizePx = requestSizePx,
+                            extractColors = readColors.value,
+                            progress = cellProgress,
+                            list = shownList,
+                            metrics = metrics,
+                            onClick = { onPlaylistClick(cell.playlist.id.toString()) },
+                            modifier = itemModifier,
+                        )
+                        is LibraryCell.SongCell -> SongCell(
+                            song = cell.track,
+                            coverArtUrl = libraryCoverArtUrl(cell.track.coverArt, coverArtUrlBuilder),
+                            requestSizePx = requestSizePx,
+                            extractColors = readColors.value,
+                            isCurrent = cell.track.id.toString() == activeSongId,
+                            isPlaying = isPlaying,
+                            hasNote = cell.track.id.toString() in notedSongIds,
+                            progress = cellProgress,
+                            list = shownList,
+                            metrics = metrics,
+                            onClick = {
+                                if (cell.favorite) {
+                                    onFavoriteSongClick(cell.track, state.favorites?.tracks.orEmpty(), cell.index)
+                                } else {
+                                    // Known limit (Subsonic, read a page at a time): the queue is the rows read
+                                    // so far, around this one (startWindowQueue's 100); pages read later don't
+                                    // join it. Spotify plays its Liked Songs context; Apple Music's list is whole.
+                                    onSongsListClick(cell.track, state.songs.orEmpty(), cell.index)
+                                }
+                            },
+                            onLongClick = onSongLongClick?.let { open -> { open(cell.track) } },
+                            modifier = itemModifier,
+                        )
+                    }
                 }
             }
+            }
+        if (LibraryLayoutMorph) {
+            collectionGrid(layout, gridState, progress)
+        } else {
+            LibraryLayoutCrossfade(layout = layout, gridState = gridState) { shown, state ->
+                collectionGrid(shown, state, if (shown == LibraryLayout.List) ListProgress else GridProgress)
+            }
         }
-        // All, Artists and Albums, as before: the views read by name or by when they were opened.
-        if (tab == LibraryTab.All || tab == LibraryTab.Artists || tab == LibraryTab.Albums) {
+        // The views read by name or by when they were opened, and Playlists (owner 2026-12-02); not
+        // Songs (a service's own order) nor Favorites (three short groups).
+        if (tab == LibraryTab.All || tab == LibraryTab.Artists || tab == LibraryTab.Albums || tab == LibraryTab.Playlists) {
             LibraryGridFastScroller(
             state = gridState,
             sections = model.sections,
@@ -404,6 +428,33 @@ internal fun LibraryCollection(
                 onCreatePlaylist(name)
             },
         )
+    }
+}
+
+/**
+ * The plain switch ([LibraryLayoutMorph] off): the old layout fades out over the new one fading in.
+ * The new layout takes [gridState] (it opens on the same first cell, the lazy index both share); the
+ * old one, on its way out, holds where it was on a state of its own.
+ */
+@Composable
+private fun LibraryLayoutCrossfade(
+    layout: LibraryLayout,
+    gridState: LazyGridState,
+    content: @Composable (shown: LibraryLayout, state: LazyGridState) -> Unit,
+) {
+    AnimatedContent(
+        targetState = layout,
+        transitionSpec = {
+            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+        },
+        label = "libraryLayout",
+    ) { shown ->
+        val leaving = shown != layout
+        val held = remember(leaving) {
+            if (leaving) LazyGridState(gridState.firstVisibleItemIndex, gridState.firstVisibleItemScrollOffset) else null
+        }
+        content(shown, held ?: gridState)
     }
 }
 
