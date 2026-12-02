@@ -52,6 +52,13 @@ class ActionGlowTest {
     }
 
     @Test
+    fun should_skipNoteSaveGlow_when_noteLandsOnPreviousSong() {
+        assertTrue(shouldGlowNoteSave(targetSongId = "spotify:track-1", currentSongId = "spotify:track-1"))
+        assertTrue(shouldGlowNoteSave(targetSongId = null, currentSongId = "spotify:track-2"))
+        assertFalse(shouldGlowNoteSave(targetSongId = "spotify:track-1", currentSongId = "spotify:track-2"))
+    }
+
+    @Test
     fun should_runLonger_when_ratingIsFullMarks() {
         assertEquals(1300, ActionGlowKind.RatingCommit.durationFor(8f))
         assertEquals(1700, ActionGlowKind.RatingCommit.durationFor(10f))

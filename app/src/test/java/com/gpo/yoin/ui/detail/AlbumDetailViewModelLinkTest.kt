@@ -135,7 +135,9 @@ class AlbumDetailViewModelLinkTest {
         )
         val book = book(viewModel)
         assertTrue(book.pieces.none { it is ScrapPiece.LinkHint })
-        assertEquals(listOf("Lover"), book.pieces.filterIsInstance<ScrapPiece.Linked>().single().names)
+        val linkedPiece = book.pieces.filterIsInstance<ScrapPiece.Linked>().single()
+        assertEquals(listOf("Lover"), linkedPiece.names)
+        assertEquals(listOf(ScrapPiece.LinkedCopy(OTHER, "Lover")), linkedPiece.copies)
         assertTrue(viewModel.albumLinked.value)
         // The other copy's album score shows here while this one has none.
         assertEquals(8.5f, (viewModel.uiState.value as AlbumDetailUiState.Content).userRating)
