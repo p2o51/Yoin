@@ -53,8 +53,8 @@ object ShareElsewhereMatcher {
         if (isrc != null && theirs != null && isrc.equals(theirs, ignoreCase = true)) {
             return ShareMatch.SameRecording to ISRC_SCORE
         }
-        val source = subject.asTrack().copy(title = bareTitle(subject.title))
-        val other = candidate.asTrack().copy(title = bareTitle(candidate.title))
+        val source = subject.asTrack().copy(title = coreTitle(subject.title))
+        val other = candidate.asTrack().copy(title = coreTitle(candidate.title))
         val sameVersion = versionTags(subject.title) == versionTags(candidate.title)
         val direct = TrackMatcher.score(source, other)
         val score = if (direct > 0.0) direct else crossScriptScore(subject, candidate)
@@ -74,7 +74,7 @@ object ShareElsewhereMatcher {
 
     private fun rateAlbum(subject: ShareSubject, candidate: ShareCandidate): Pair<ShareMatch, Double> {
         if (candidate.viaAggregate) return ShareMatch.Likely to AGGREGATE_SCORE
-        val title = TrackMatcher.titleSimilarity(bareTitle(subject.title), bareTitle(candidate.title))
+        val title = TrackMatcher.titleSimilarity(coreTitle(subject.title), coreTitle(candidate.title))
         val artist = if (subject.artist.isNullOrBlank()) 0.6 else TrackMatcher.artistSimilarity(subject.artist, candidate.artist)
         val sameVersion = versionTags(subject.title) == versionTags(candidate.title)
         val crossScript = artist < ARTIST_FLOOR && crossScript(subject.artist, candidate.artist)
@@ -95,7 +95,7 @@ object ShareElsewhereMatcher {
     /** A title that agrees with a lead artist named in another script, with the length to back it. */
     private fun crossScriptScore(subject: ShareSubject, candidate: ShareCandidate): Double {
         if (!crossScript(subject.artist, candidate.artist)) return 0.0
-        if (TrackMatcher.titleSimilarity(bareTitle(subject.title), bareTitle(candidate.title)) < CROSS_SCRIPT_TITLE_FLOOR) {
+        if (TrackMatcher.titleSimilarity(coreTitle(subject.title), coreTitle(candidate.title)) < CROSS_SCRIPT_TITLE_FLOOR) {
             return 0.0
         }
         val gap = gap(subject.durationSec, candidate.durationSec) ?: return CROSS_SCRIPT_UNCONFIRMED
@@ -111,13 +111,11 @@ object ShareElsewhereMatcher {
             EXTRA_VERSION.findAll(title.orEmpty()).map { canonicalVersion(it.value) }.toSet()
 
     /**
-     * [title] without bracketed asides that don't name a version: a catalogue's translated title
-     * ("夜に駆ける (向夜晚奔去)") or a film credit compares as the title itself.
+     * [title] without its bracketed asides and " - …" tail, what the title / artist / length score compares: a catalogue's
+     * translated title ("夜に駆ける (向夜晚奔去)") or a version word ("(伴奏)") is read apart, through [versionTags].
      */
-    internal fun bareTitle(title: String): String {
-        val bare = BRACKETED.replace(title) { aside -> if (versionTags(aside.value).isEmpty()) " " else aside.value }
-        return bare.replace(SPACES, " ").trim().ifEmpty { title }
-    }
+    internal fun coreTitle(title: String): String =
+        BRACKETED.replace(title, " ").replace(DASH_SUFFIX, "").replace(SPACES, " ").trim().ifEmpty { title }
 
     private fun canonicalVersion(word: String): String = when (word.lowercase().trim()) {
         "伴奏", "纯音乐", "純音楽", "off vocal", "inst", "inst." -> "instrumental"
@@ -169,6 +167,7 @@ object ShareElsewhereMatcher {
     private const val MAX_LATIN = 0x024F
     private val BRACKETED = Regex("[(\\[（【「『][^)\\]）】」』]*[)\\]）】」』]")
     private val SPACES = Regex("\\s+")
+    private val DASH_SUFFIX = Regex("\\s[-–—]\\s.+$")
     private val EXTRA_VERSION = Regex(
         "(?i)(伴奏|纯音乐|純音楽|现场|現場|ライブ|翻唱|カバー|\\boff vocal\\b|\\binst\\.?(?=$|[\\s)）\\]])|\\bcover\\b|" +
             "\\btv (size|ver\\.?|version)\\b|\\bthe first take\\b|\\benglish ver(sion|\\.)?|(?<!original )\\bmix\\b)",
