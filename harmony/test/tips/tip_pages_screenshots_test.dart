@@ -47,12 +47,12 @@ Future<void> _loadFonts() async {
 
 /// The moments to keep (ms into the page), per tip.
 const _moments = <HomeBubbleTip, List<int>>{
-  HomeBubbleTip.albumArtistLink: [1200, 2400, 3000, 3600, 4400, 6000],
-  HomeBubbleTip.albumAbout: [1200, 2400, 3400, 4600, 6000, 8000],
-  HomeBubbleTip.libraryKindFilter: [1200, 2400, 3400, 4600, 6000, 8000],
-  HomeBubbleTip.longPressNote: [1200, 2400, 3400, 4600, 6000, 8000],
-  HomeBubbleTip.shareCards: [1200, 2400, 3400, 4600, 6000, 8000],
-  HomeBubbleTip.albumLinks: [1200, 2400, 3400, 4600, 6000, 8000],
+  HomeBubbleTip.albumLinks: [1000, 2600, 3900, 5600, 7000, 9000],
+  HomeBubbleTip.shareCards: [1000, 2250, 3500, 5250, 7750, 9500],
+  HomeBubbleTip.longPressNote: [1300, 2300, 3400, 5250, 6750, 9000],
+  HomeBubbleTip.albumArtistLink: [1200, 1900, 2300, 2700, 3400, 5000],
+  HomeBubbleTip.albumAbout: [1200, 1750, 2500, 4300, 6250, 10000],
+  HomeBubbleTip.libraryKindFilter: [700, 1800, 3000, 4800, 6200, 9500],
 };
 
 void main() {
