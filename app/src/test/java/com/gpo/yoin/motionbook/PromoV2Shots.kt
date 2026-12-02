@@ -672,12 +672,15 @@ class PromoV2Shots {
                 // it (same box, same corner) — then gone in the frame the phone shows it.
                 for (k in 1..3) {
                     if (t < flyStart(k) || t >= landing(k)) continue
-                    val p = s(calm, t - flyStart(k))
+                    // Seated exactly a few frames before it hands off (the spring's last 3 % is not waited for).
+                    val p = (s(calm, t - flyStart(k)) / 0.97f).coerceAtMost(1f)
                     val fromCx = xs[k] - 62f + 124f * (0.28f + 0.36f)
                     val fromCy = 14f + 124f * (0.28f + 0.36f)
                     val toCx = left + coverCenter.x * ps
                     val toCy = phoneTop + coverCenter.y * ps
-                    val scale = mix(124f * 0.72f / coverSide, ps, p)
+                    // A hair larger than the slot while it settles (gone by the landing), so the held song's cover
+                    // never shows at its edge in the spring's last pixels.
+                    val scale = mix(124f * 0.72f / coverSide, ps, p) * (1f + 0.04f * (1f - p).coerceIn(0f, 1f))
                     Box(
                         Modifier
                             .offset((mix(fromCx, toCx, p) - coverSide / 2f).dp, (mix(fromCy, toCy, p) - coverSide / 2f).dp)

@@ -192,7 +192,7 @@ def main():
     # The delivery file from the master: 4:2:0 only here, at the last step.
     subprocess.run(
         ["ffmpeg", "-loglevel", "error", "-y", "-i", str(master), "-vf", f"{to_yuv},format=yuv420p",
-         "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-profile:v", "high", "-level:v", "5.2", *tags,
+         "-c:v", "libx264", "-preset", "slow", "-crf", "4", "-tune", "animation", "-profile:v", "high", "-level:v", "5.2", *tags,
          "-movflags", "+faststart", str(OUT)],
         check=True,
     )
