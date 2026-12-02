@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
 import com.gpo.yoin.player.continueon.ContinueOnWindows
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import android.content.Context
@@ -198,6 +199,14 @@ class ArtistDetailActivity : ComponentActivity() {
                             putExtra(Intent.EXTRA_TEXT, text)
                         }
                         context.startActivity(Intent.createChooser(send, null))
+                    },
+                    onShareElsewhere = (uiState as? ArtistDetailUiState.Content)?.let { content ->
+                        {
+                            ShareElsewhere.open(
+                                context,
+                                ShareElsewhere.artistSubject(context, app.container, artistId, content.artistName, content.heroUrl, webLink),
+                            )
+                        }
                     },
                     isPlaying = isPlaying,
                     onOpenNowPlaying = { nowPlayingOpen = true },
