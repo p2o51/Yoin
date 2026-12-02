@@ -49,8 +49,10 @@ struct AlbumDetailView: View {
         self.padColumn = padColumn
         routePlaylist = playlist
         self.demo = demo
+        let opensOnTrack = demo == nil && playlist == nil
+            && AlbumTrackFocusRequest.shared.waits(for: album.id)
         let initialP: CGFloat = demo != nil ? 1
-            : (["album-list", "playlist-list"].contains(LaunchConfig.screen) ? 1
+            : (["album-list", "playlist-list"].contains(LaunchConfig.screen) || opensOnTrack ? 1
             : LaunchConfig.screen == "album-mid" ? 0.42 : 0)
         // Opened to show a memory (a note's mention, Library search, View in Scrapbook, Now Playing's Manage): a
         // scrapbook request waits for this album, so the page opens on the scrapbook itself. Sliding there from
@@ -63,7 +65,7 @@ struct AlbumDetailView: View {
         _motion = State(initialValue: AlbumDetailMotionState(p: initialP, page: initialPage, forcedPageFrac: Self.forcedPageFrac))
         let ready = demo != nil || initialP > 0 || initialPage > 0
             || LaunchConfig.screen != "home" || ScrapbookFocusRequest.shared.pending != nil
-            || ScrapbookFocusRequest.shared.wantsAlbum(album.id)
+            || ScrapbookFocusRequest.shared.wantsAlbum(album.id) || opensOnTrack
         _deferredReady = State(initialValue: ready)
     }
 
@@ -116,6 +118,8 @@ struct AlbumDetailView: View {
     @State private var linkOptions: [AlbumLinkOption]?
     /// The rows (by index) whose "Apple Music doesn't stream this song" line is open.
     @State private var notStreamedReasons: Set<Int> = Self.demoNotStreamedReasons
+    /// Song opened directly from a music link (Open in Yoin or Library Search), highlighted without auto-play.
+    @State private var highlightedSongId: MediaId? = nil
 
     /// `-notStreamedDemo open` (DEBUG): the demo's third row opens with its reason.
     private static var demoNotStreamedReasons: Set<Int> {
@@ -464,7 +468,11 @@ struct AlbumDetailView: View {
         // page 2; the scrapbook takes the request there. The tracks may land after the push.
         .onChange(of: ScrapbookFocusRequest.shared.pending, initial: true) { _, _ in followScrapFocus() }
         .onChange(of: ScrapbookFocusRequest.shared.pendingAlbum, initial: true) { _, _ in followScrapFocus() }
-        .onChange(of: album.tracks.map(\.id)) { _, _ in followScrapFocus() }
+        .onChange(of: AlbumTrackFocusRequest.shared.pending, initial: true) { _, _ in followTrackFocus() }
+        .onChange(of: album.tracks.map(\.id)) { _, _ in
+            followScrapFocus()
+            followTrackFocus()
+        }
         // Album links: the linked copies' tracks (and their map onto this album's), again whenever a link or this
         // album's track list changes; the hint's candidates once this album holds nothing of the listener's.
         .task(id: linkTaskKey) {
@@ -526,6 +534,17 @@ struct AlbumDetailView: View {
         guard playlist == nil, forSong || focus.wantsAlbum(routeAlbum.id), motion.pageTarget < 1 else { return }
         if !deferredReady { deferredReady = true }
         settlePage(to: 1, velocity: 0)
+    }
+
+    private func followTrackFocus() {
+        guard demo == nil, playlist == nil else { return }
+        guard let songId = AlbumTrackFocusRequest.shared.take(for: routeAlbum.id, songIds: album.tracks.map(\.id)) else {
+            return
+        }
+        highlightedSongId = songId
+        if !deferredReady { deferredReady = true }
+        if motion.pageTarget != 0 { settlePage(to: 0, velocity: 0) }
+        if motion.p < 0.99 { settlePull(to: 1, velocity: 0) }
     }
 
     /// The album's own plays in Yoin (Data/History); nil for the mock and playlists.
@@ -992,7 +1011,7 @@ struct AlbumDetailView: View {
         let overview = isOverview(w)
         let deferRows = !deferredReady && !motion.isPullActive && !overview
         let rowBlur = AlbumBandBlurMotion(motion: motion, topBar: topBar, zoneTop: headerContent, zoneHeight: bandFade)
-        return ScrollView {
+        return ScrollViewReader { scrollProxy in ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if overview {
                     overviewRow(album: album, plays: plays, bun: bun, review: review, lastPlay: lastPlay, w: w)
@@ -1072,8 +1091,14 @@ struct AlbumDetailView: View {
                                         settlePage(to: 1, velocity: 0)
                                     })) {
                                         // A song Apple won't stream doesn't play: its tap says why (Android AlbumTrackRow).
-                                        if t.notStreamed { toggleNotStreamedReason(i) } else { playAlbum(from: i) }
+                                        if t.notStreamed {
+                                            toggleNotStreamedReason(i)
+                                        } else {
+                                            highlightedSongId = nil
+                                            playAlbum(from: i)
+                                        }
                                     }
+                                    .id(t.id)
                             }
                         }
                         // The release date closes the list, as precisely as the service dates it (Android
@@ -1134,6 +1159,14 @@ struct AlbumDetailView: View {
         }
         .scrollDisabled(!motion.listInteractive)
         .frame(width: w)
+        .task(id: "\(highlightedSongId?.rawId ?? "")|\(album.tracks.count)|\(deferredReady)") {
+            guard let target = highlightedSongId, deferredReady, album.tracks.contains(where: { $0.id == target }) else {
+                return
+            }
+            await Task.yield()
+            withAnimation(Yoin.spatial) { scrollProxy.scrollTo(target, anchor: .center) }
+        }
+        }
     }
 
     /// Shows or hides the reason under row [index] (a song Apple won't stream).
@@ -1167,6 +1200,7 @@ struct AlbumDetailView: View {
 
     private func trackRowLine(_ t: Track, index: Int, albumArtist: String) -> some View {
         let playing = model.playback.track.id == t.id
+        let highlighted = highlightedSongId == t.id
         return HStack(spacing: 12) {
             Group {
                 if playing {
@@ -1185,7 +1219,7 @@ struct AlbumDetailView: View {
                         Text(t.title)
                             .lineLimit(1)
                             .yoinRole(Tokens.type.titleMedium)
-                            .foregroundStyle(playing ? s.primary : app.onSurface)
+                            .foregroundStyle((playing || highlighted) ? s.primary : app.onSurface)
                     }
                     // The song has notes (they live on the scrapbook page).
                     if hasNote(t) {
@@ -1220,6 +1254,10 @@ struct AlbumDetailView: View {
         .padding(.horizontal, 8)
         .padding(.vertical, 10)
         .frame(minHeight: 56)
+        .background(
+            RoundedRectangle(cornerRadius: Tokens.shape.LIST_ROW.cg)
+                .fill(highlighted ? s.primary.opacity(0.14) : .clear)
+        )
         .opacity(t.notStreamed ? Self.notStreamedAlpha : 1)
         .contentShape(.rect(cornerRadius: Tokens.shape.LIST_ROW.cg))
     }

@@ -1821,7 +1821,7 @@ final class LibraryStore {
     /// Whether this source searches a catalog apart from its library.
     var searchesCatalog: Bool { apple != nil || spotify != nil }
 
-    func runSearch(_ query: String, scope: SearchScope = .library) async {
+    func runSearch(_ query: String, scope: SearchScope = .library, matchMetadata: MusicLinkMetadata? = nil) async {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard isReal, !q.isEmpty else {
             if search != nil { search = nil }
@@ -1838,7 +1838,7 @@ final class LibraryStore {
         setFailureReport("search", error: nil)
         searchPaging = [:]
         do {
-            let hits: SearchHits
+            var hits: SearchHits
             if let apple {
                 // Android searchWithScope: the catalog, or the saved library.
                 let r = request.scope == .catalog ? try await apple.search(q) : try await apple.searchLibrary(q)
@@ -1861,6 +1861,22 @@ final class LibraryStore {
                                   songs: r.songs.enumerated().map { mapping.entry($1, index: $0) },
                                   playlists: [])
             } else { return }
+            if request.scope == .catalog,
+               let matchMetadata,
+               matchMetadata.kind == .track,
+               !OpenInMatcher.hasPinnedTrackMatch(metadata: matchMetadata, entries: hits.songs),
+               let titleFallback = OpenInMatcher.titleKeyword(matchMetadata),
+               titleFallback.caseInsensitiveCompare(q) != .orderedSame {
+                let extraSongs: [PlaylistEntry] = if let apple {
+                    (try? await apple.search(titleFallback))?.songs ?? []
+                } else if let spotify {
+                    (try? await spotify.search(titleFallback))?.songs ?? []
+                } else { [] }
+                if !extraSongs.isEmpty {
+                    let seen = Set(hits.songs.map { $0.track.id })
+                    hits.songs.append(contentsOf: extraSongs.filter { !seen.contains($0.track.id) })
+                }
+            }
             guard !Task.isCancelled, searchRequest == request else { return }
             search = hits
             searchPhase = .loaded
@@ -1896,35 +1912,6 @@ final class LibraryStore {
             return SearchHits(query: q, scope: .library, artists: r.artists.map(mapping.artistItem),
                               albums: r.albums.map(mapping.album),
                               songs: r.songs.enumerated().map { mapping.entry($1, index: $0) }, playlists: [])
-        }
-        return nil
-    }
-
-    /// A music link from another service, searched here (Open in Yoin's Choose a match, docs/open-in-yoin.md):
-    /// the service's catalogue where it has one, a server's search3 otherwise. Its own answer: the Search
-    /// page's results and phase are left alone. Nil when there is no account in use or the search failed.
-    func openInSearch(_ query: String) async -> SearchHits? {
-        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard isReal, !q.isEmpty else { return nil }
-        do {
-            if let apple {
-                let r = try await apple.search(q)
-                return SearchHits(query: q, scope: .catalog, artists: r.artists, albums: r.albums, songs: r.songs,
-                                  playlists: r.playlists)
-            }
-            if let spotify {
-                let r = try await spotify.search(q)
-                return SearchHits(query: q, scope: .catalog, artists: r.artists, albums: r.albums, songs: r.songs,
-                                  playlists: r.playlists)
-            }
-            if let client, let mapping {
-                let r = try await client.search3(query: q, artistCount: 20, albumCount: 20, songCount: 40)
-                return SearchHits(query: q, scope: .library, artists: r.artists.map(mapping.artistItem),
-                                  albums: r.albums.map(mapping.album),
-                                  songs: r.songs.enumerated().map { mapping.entry($1, index: $0) }, playlists: [])
-            }
-        } catch {
-            log.error("open-in search failed: \(self.message(for: error), privacy: .public)")
         }
         return nil
     }

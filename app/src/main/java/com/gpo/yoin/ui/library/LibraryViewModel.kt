@@ -10,6 +10,7 @@ import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.openin.MusicLinkLookup
+import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
 import com.gpo.yoin.data.repository.LibraryRecentsSource
 import com.gpo.yoin.data.repository.YoinRepository
@@ -241,8 +242,19 @@ class LibraryViewModel(
 
     fun showLibraryHome() = searchCoordinator.showLibraryHome()
 
-    fun openSearchShortcut(scope: LibrarySearchScope, query: String = "") =
-        searchCoordinator.openSearchShortcut(scope, query)
+    fun openSearchShortcut(
+        scope: LibrarySearchScope,
+        query: String = "",
+        targetProfileId: String? = null,
+        matchMetadata: MusicLinkMetadata? = null,
+        unresolvedUrl: String? = null,
+    ) = searchCoordinator.openSearchShortcut(
+        scope = scope,
+        query = query,
+        targetProfileId = targetProfileId,
+        matchMetadata = matchMetadata,
+        unresolvedUrl = unresolvedUrl,
+    )
 
     fun selectSearchScope(scope: LibrarySearchScope) = searchCoordinator.selectSearchScope(scope)
 

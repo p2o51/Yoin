@@ -82,6 +82,7 @@ import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.ui.home.WidgetShapeKind
 import androidx.compose.runtime.State
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -140,9 +141,18 @@ import com.gpo.yoin.data.model.Track
 // pre-smoothed playbackSignal from AudioVisualizerManager instead.
 import com.gpo.yoin.symbols.YoinSymbols
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.data.search.buildSearchPage
+import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.shared.search.SearchSection
 import com.gpo.yoin.shared.search.SearchQuery
 import com.gpo.yoin.shared.search.NoteSearchHit
@@ -186,6 +196,7 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.first
@@ -364,7 +375,12 @@ fun LibraryScreen(
         viewModel.searchNavigations.collect { navigation ->
             searchCollapseTrigger += 1L
             when (navigation) {
-                is LibrarySearchNavigation.OpenAlbum -> openSearchAlbum(navigation.id.toString())
+                is LibrarySearchNavigation.OpenAlbum -> {
+                    navigation.focusTrackId?.let { songId ->
+                        AlbumTrackFocusRequest.request(songId.toString(), navigation.id.toString())
+                    }
+                    openSearchAlbum(navigation.id.toString())
+                }
                 is LibrarySearchNavigation.OpenArtist -> openSearchArtist(navigation.id.toString())
                 is LibrarySearchNavigation.OpenPlaylist -> openSearchPlaylist(navigation.id.toString())
             }
@@ -789,20 +805,50 @@ private fun LibraryContentBody(
         activeRewrite = null
     }
     // A focus request from elsewhere (e.g. a "search" shortcut) opens the bar.
+    var handledFocusRequestId by remember { mutableStateOf(0L) }
     LaunchedEffect(state.searchFocusRequestId) {
-        if (state.searchFocusRequestId > 0L) {
+        val requestId = state.searchFocusRequestId
+        if (requestId <= 0L) {
+            handledFocusRequestId = 0L
+        } else if (requestId > handledFocusRequestId) {
+            handledFocusRequestId = requestId
+            // Wait a frame so freshly mounted SearchBar pills have laid out before animating open.
+            withFrameNanos { }
             searchBarState.animateToExpanded()
+        }
+    }
+    // Auto-run Open in Yoin / link-morph searches shouldn't leave the soft keyboard over results.
+    var handledHideKeyboardId by remember { mutableStateOf(0L) }
+    var pendingHideKeyboard by remember { mutableStateOf(false) }
+    var inputFocusTick by remember { mutableStateOf(0) }
+    LaunchedEffect(state.searchHideKeyboardRequestId) {
+        val requestId = state.searchHideKeyboardRequestId
+        if (requestId <= 0L) {
+            handledHideKeyboardId = 0L
+            pendingHideKeyboard = false
+        } else if (requestId > handledHideKeyboardId) {
+            handledHideKeyboardId = requestId
+            pendingHideKeyboard = true
         }
     }
     // Collapsing the bar (back gesture / close) leaves the search context —
     // the query and the type filter — except when a result opened the Wide
     // shell's detail column, which keeps both for the way back.
     var keepQueryOnCollapse by remember { mutableStateOf(false) }
+    var wasSearchExpanded by remember { mutableStateOf(searchBarState.currentValue != SearchBarValue.Collapsed) }
     LaunchedEffect(searchBarState.currentValue) {
-        if (searchBarState.currentValue == SearchBarValue.Collapsed) {
+        if (searchBarState.currentValue != SearchBarValue.Collapsed) {
+            wasSearchExpanded = true
+        } else if (wasSearchExpanded) {
+            wasSearchExpanded = false
+            pendingHideKeyboard = false
             if (keepQueryOnCollapse) {
                 keepQueryOnCollapse = false
-            } else if (state.searchQuery.isNotBlank() || state.searchFilter != LibrarySearchFilter.All) {
+            } else if (
+                state.searchQuery.isNotBlank() ||
+                state.searchFilter != LibrarySearchFilter.All ||
+                state.searchUnresolvedUrl != null
+            ) {
                 onClearSearch()
             }
         }
@@ -839,7 +885,13 @@ private fun LibraryContentBody(
         } else {
             defaultInputColors
         }
-        Box {
+        Box(
+            modifier = Modifier.onFocusChanged { focusState ->
+                if (focusState.hasFocus && pendingHideKeyboard) {
+                    inputFocusTick += 1
+                }
+            },
+        ) {
             SearchBarDefaults.InputField(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
@@ -1158,6 +1210,32 @@ private fun LibraryContentBody(
         ) {
             // Full bleed, unlike the results column below: the chips rest on the
             // results' left edge and scroll out under the surface's edges.
+            // A non-editable focus target inside the Search dialog holds focus while auto-run
+            // searches settle so Android View focus search never bounces focus back to InputField.
+            val neutralFocus = remember { FocusRequester() }
+            val dialogKeyboard = LocalSoftwareKeyboardController.current
+            Box(
+                modifier = Modifier
+                    .size(1.dp)
+                    .focusRequester(neutralFocus)
+                    .focusable(),
+            )
+            LaunchedEffect(pendingHideKeyboard, searchBarState.currentValue, inputFocusTick) {
+                if (pendingHideKeyboard && searchBarState.currentValue == SearchBarValue.Expanded) {
+                    withFrameNanos { }
+                    neutralFocus.requestFocus()
+                    dialogKeyboard?.hide()
+                }
+            }
+            LaunchedEffect(pendingHideKeyboard, searchBarState.currentValue) {
+                if (pendingHideKeyboard && searchBarState.currentValue == SearchBarValue.Expanded) {
+                    delay(350L)
+                    withFrameNanos { }
+                    neutralFocus.requestFocus()
+                    dialogKeyboard?.hide()
+                    pendingHideKeyboard = false
+                }
+            }
             LibrarySearchFilterRow(
                 catalogScope = when {
                     state.canSearchAppleMusicCatalog -> LibrarySearchScope.AppleMusicGlobal
@@ -1172,6 +1250,16 @@ private fun LibraryContentBody(
                 fillCanvas = fillCanvas,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
+            val unresolvedUrl = state.searchUnresolvedUrl?.takeIf { state.searchQuery.isEmpty() }
+            if (unresolvedUrl != null) {
+                val uriHandler = LocalUriHandler.current
+                UnresolvedLinkSearchNote(
+                    onOpenInBrowser = { openHttpUrlSafely(uriHandler, unresolvedUrl) },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .libraryPageWidth(fillCanvas),
+                )
+            }
             SearchResultsContent(
                 searchResults = state.searchResults,
                 isSearching = state.isSearching,
@@ -1201,6 +1289,8 @@ private fun LibraryContentBody(
                 memoryAttachments = state.searchMemoryAttachments,
                 profileId = state.searchProfileId,
                 providerName = state.searchProviderName,
+                pinnedBest = state.searchPinnedBest,
+                pinnedRelevantKeys = state.searchPinnedRelevantKeys,
                 onNoteClick = { note, track -> leaveSearch(); onSearchNoteClick(note, track) },
                 onMemoryAlbumClick = { albumId ->
                     ScrapbookFocusRequest.requestAlbum(albumId)
@@ -2542,6 +2632,8 @@ private fun SearchResultsContent(
     profileId: String? = null,
     // The service's name, for "N less relevant from Spotify"; null hides that line.
     providerName: String? = null,
+    pinnedBest: SearchPageBest? = null,
+    pinnedRelevantKeys: Set<String> = emptySet(),
     onNoteClick: (note: NoteSearchHit, track: Track?) -> Unit = { _, _ -> },
     onMemoryAlbumClick: (albumId: String) -> Unit = onAlbumClick,
     onLedgerAlbumClick: (MemoryLedgerAlbum) -> Unit = {},
@@ -2631,8 +2723,16 @@ private fun SearchResultsContent(
         // Only the type the chips show now reads more; one fading out keeps its foot still.
         val shownMore = if (shownFilter == filter) more else LibrarySongsMore.None
         val query = remember(resultsQuery) { SearchQuery(resultsQuery) }
-        val page = remember(query, results, memories, memoryAttachments, profileId) {
-            buildSearchPage(query, results, memories, memoryAttachments, profileId)
+        val page = remember(query, results, memories, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
+            buildSearchPage(
+                query = query,
+                results = results,
+                memories = memories,
+                attachments = memoryAttachments,
+                activeProfileId = profileId,
+                pinnedBest = pinnedBest,
+                pinnedRelevantKeys = pinnedRelevantKeys,
+            )
         }
         val actions = remember(results, onSongClick, onAlbumClick, onMemoryAlbumClick, onLedgerAlbumClick, onNoteClick) {
             SearchTileActions(
@@ -3271,4 +3371,44 @@ internal fun searchFieldSync(vmQuery: String, fieldText: String, sent: Set<Strin
     fieldText -> SearchFieldSync.InSync
     in sent -> SearchFieldSync.LateEcho
     else -> SearchFieldSync.ExternalReset
+}
+
+@Composable
+private fun UnresolvedLinkSearchNote(
+    onOpenInBrowser: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.open_in_unresolved_link_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onOpenInBrowser,
+                modifier = Modifier.handPointer(),
+            ) {
+                Text(text = stringResource(R.string.open_in_open_in_browser))
+            }
+        }
+    }
+}
+
+private fun openHttpUrlSafely(uriHandler: UriHandler, url: String) {
+    val safe = url.trim().takeIf {
+        it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+    } ?: return
+    runCatching { uriHandler.openUri(safe) }
 }
