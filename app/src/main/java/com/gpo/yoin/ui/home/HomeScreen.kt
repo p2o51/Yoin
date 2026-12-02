@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +43,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleStartEffect
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.data.source.spotify.MadeForYouPlaylist
 import com.gpo.yoin.data.source.spotify.SpotifyElsewhere
 import com.gpo.yoin.data.local.ActivityActionType
@@ -565,9 +568,11 @@ fun HomeContent(
                 }
 
                 uiState is HomeUiState.Error -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center,
+                    // The cut cable over the message, where there is room for it.
+                    EmptyDoodleColumn(
+                        doodle = EmptyDoodle.Offline,
+                        reserve = 140.dp,
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Text(

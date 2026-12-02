@@ -187,6 +187,10 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamRemainingPx
 import com.gpo.yoin.ui.component.seamScrolledPx
 import com.gpo.yoin.ui.component.yoinPageContentWidth
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
+import com.gpo.yoin.ui.component.doodle.EmptyStateDoodle
+import com.gpo.yoin.ui.component.doodle.doodleSize
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -575,11 +579,13 @@ fun LibraryContent(
                     }
 
                     is LibraryUiState.Error -> {
-                        Box(
+                        // The cut cable over the message, where there is room for it.
+                        EmptyDoodleColumn(
+                            doodle = EmptyDoodle.Offline,
+                            reserve = ErrorReserve,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 24.dp),
-                            contentAlignment = Alignment.Center,
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2770,7 +2776,7 @@ private fun SearchResultsContent(
                 bottomReserve = SearchResultsBottomReserve,
             )
             shownFilter == LibrarySearchFilter.All && page.isEmpty ->
-                EmptyState(message = stringResource(R.string.library_empty_search))
+                EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
             shownFilter == LibrarySearchFilter.All -> SearchAllTiles(
                 page = page,
                 query = query,
@@ -2781,7 +2787,7 @@ private fun SearchResultsContent(
                 columns = searchTileColumns(),
                 bottomReserve = SearchResultsBottomReserve,
             )
-            shown.isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search))
+            shown.isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
             shownFilter == LibrarySearchFilter.Artists || shownFilter == LibrarySearchFilter.Albums ->
                 SearchResultsGrid(
                     results = shown,
@@ -3112,44 +3118,62 @@ private fun TabLoadingState(modifier: Modifier = Modifier) {
  * [pullable]: a view's empty state inside Library's pull box. Nothing scrolls
  * here, so it takes the drag the way a list at its top would and hands it on:
  * an empty view can be pulled to read it again like any other. It never moves
- * (no range, no overscroll).
+ * (no range, no overscroll). [doodle] draws over the panel where the view has
+ * room for it (an empty crate for a view, the magnifier for a search).
  */
 @Composable
 private fun EmptyState(
     message: String,
     modifier: Modifier = Modifier,
     pullable: Boolean = false,
+    doodle: EmptyDoodle = EmptyDoodle.EmptyLibrary,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (pullable) {
-                    Modifier.verticalScroll(state = rememberScrollState(), overscrollEffect = null)
-                } else {
-                    Modifier
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        ExpressiveSectionPanel(
+    // Measured outside the scroll: inside it the height is unbounded.
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val doodleSize = doodleSize(maxWidth - 32.dp, maxHeight, reserve = EmptyPanelReserve)
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = YoinContainerShapes.Card,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-            tonalElevation = 1.dp,
-            shadowElevation = 0.dp,
+                .fillMaxSize()
+                .then(
+                    if (pullable) {
+                        Modifier.verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (doodleSize != null) {
+                    EmptyStateDoodle(doodle, Modifier.size(doodleSize))
+                    Spacer(Modifier.height(16.dp))
+                }
+                ExpressiveSectionPanel(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                    shape = YoinContainerShapes.Card,
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
+                    tonalElevation = 1.dp,
+                    shadowElevation = 0.dp,
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
+                    )
+                }
+            }
         }
     }
 }
+
+/** Room an empty view keeps for its panel (and some air) under the doodle. */
+private val EmptyPanelReserve = 160.dp
+
+/** Room the error keeps for its message, buttons and diagnostics under the doodle. */
+private val ErrorReserve = 180.dp
 
 // ── Previews ────────────────────────────────────────────────────────────
 

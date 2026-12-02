@@ -114,7 +114,7 @@ flowchart LR
 
 | Opt-In Switch | Suites Enabled | Purpose |
 | :--- | :--- | :--- |
-| `YOIN_RENDER_OUT=<dir>` (env var) | `*Renders.kt` (`AboutMotionRenders`, `AlbumHeaderRenders`, `AlbumLinkRenders`, `ArtistDiscographyRenders`, `ArtistHeaderRingRenders`, `CoverBandLabelRenders`, `EchoesHomeRenders`, `HomeGreetingSlideRenders`, `HomeTwoColumnRenders`, `NowPlayingChromeRenders`, `RatingColumnRenders`, `WidgetRenders`) | Robolectric PNG visual inspection snapshots |
+| `YOIN_RENDER_OUT=<dir>` (env var) | `*Renders.kt` (`AboutMotionRenders`, `AlbumHeaderRenders`, `AlbumLinkRenders`, `ArtistDiscographyRenders`, `ArtistHeaderRingRenders`, `CoverBandLabelRenders`, `EchoesHomeRenders`, `EmptyDoodleRenders`, `HomeGreetingSlideRenders`, `HomeTwoColumnRenders`, `NowPlayingChromeRenders`, `RatingColumnRenders`, `WidgetRenders`) | Robolectric PNG visual inspection snapshots |
 | `YOIN_SHARE_RENDER_DIR=<dir>` (env var) | `ShareRenderTest.kt` | Share-card bitmap output verification |
 | `YOIN_MEASURE_LIBRARY_PALETTE=1` (env var) | `LibraryPaletteGateTest.kt` | Robolectric frame-time measurement for Library palette gating |
 | `YoinPerf.enabled` | `YoinPerfTest.kt`, `HomeSnapshotViewModelTest.kt` perf marks | Debug trace marker assertions |
