@@ -50,7 +50,8 @@ class AlbumCoverFlightMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
-        val (original, loader) = MotionStage.serveCover(MotionSong.CoverResource)
+        MotionSong.use(MotionSong.Book)
+        val (original, loader) = MotionStage.serveCovers()
         try {
             stage(File(root!!, name))
         } finally {
@@ -60,7 +61,7 @@ class AlbumCoverFlightMotion {
     }
 
     private fun stage(dir: File) {
-        val scheme = MotionStage.coverScheme(MotionStage.loadBitmap(MotionSong.CoverResource))
+        val scheme = MotionStage.coverScheme(MotionSong.cover())
         MotionStage.useMillisecondFrames(rule)
         rule.mainClock.autoAdvance = false
         rule.setContent {

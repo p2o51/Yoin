@@ -190,6 +190,27 @@ class MotionStage(
             }
         }
 
+        /**
+         * Serve every song's artwork (MotionSong.all, by its cover URL; anything else gets the current
+         * song's), as Coil would from the network.
+         */
+        fun serveCovers(): Pair<ImageLoader, ImageLoader> {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val original = SingletonImageLoader.get(context)
+            val bitmaps = MotionSong.all.associate { it.coverUrl to it.cover() }
+            val fallback = MotionSong.cover()
+            val loader = ImageLoader.Builder(context).memoryCache(null).diskCache(null).components {
+                add(
+                    Interceptor { chain ->
+                        val bitmap = bitmaps[chain.request.data.toString()] ?: fallback
+                        SuccessResult(bitmap.asImage(), chain.request, DataSource.MEMORY)
+                    },
+                )
+            }.build()
+            SingletonImageLoader.setUnsafe(loader)
+            return original to loader
+        }
+
         /** Serve every image request with [cover] (a test resource), as Coil would from the network. */
         fun serveCover(resource: String): Pair<ImageLoader, ImageLoader> {
             val context = ApplicationProvider.getApplicationContext<Context>()

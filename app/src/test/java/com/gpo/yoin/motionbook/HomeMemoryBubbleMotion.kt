@@ -87,7 +87,8 @@ class HomeMemoryBubbleMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
-        val (original, loader) = MotionStage.serveCover(MotionSong.CoverResource)
+        MotionSong.useLead()
+        val (original, loader) = MotionStage.serveCovers()
         try {
             stage(File(root!!, name))
         } finally {
@@ -97,7 +98,7 @@ class HomeMemoryBubbleMotion {
     }
 
     private fun stage(dir: File) {
-        val scheme = MotionStage.coverScheme(MotionStage.loadBitmap(MotionSong.CoverResource))
+        val scheme = MotionStage.coverScheme(MotionSong.cover())
         HomeGreetingAwayLatch.awayFor = null
         MotionStage.useMillisecondFrames(rule)
         rule.mainClock.autoAdvance = false
@@ -106,7 +107,7 @@ class HomeMemoryBubbleMotion {
             MotionStage.SystemBars()
             CompositionLocalProvider(
                 LocalMotionProfile provides MotionProfile.Full,
-                LocalHomeGreetingOverride provides "The Meridians playing often",
+                LocalHomeGreetingOverride provides "${MotionSong.Artist} playing often",
                 LocalWindowInfo provides FocusedWindow,
                 LocalMemoryBubbleIdleMs provides 3_000L,
                 LocalMemoryBubbleChatterDwellMs provides 2_500L,

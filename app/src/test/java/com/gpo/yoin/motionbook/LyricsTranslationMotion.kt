@@ -57,7 +57,8 @@ class LyricsTranslationMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
-        val (original, loader) = MotionStage.serveCover(MotionSong.CoverResource)
+        MotionSong.use(MotionSong.Book)
+        val (original, loader) = MotionStage.serveCovers()
         try {
             stage(File(root!!, name))
         } finally {
@@ -67,7 +68,7 @@ class LyricsTranslationMotion {
     }
 
     private fun stage(dir: File) {
-        val cover = MotionStage.loadBitmap(MotionSong.CoverResource)
+        val cover = MotionSong.cover()
         val scheme = MotionStage.coverScheme(cover)
         var state by mutableStateOf(MotionSong.playing(showTranslation = false))
         // Just after line 5 starts; the take ends before line 6.

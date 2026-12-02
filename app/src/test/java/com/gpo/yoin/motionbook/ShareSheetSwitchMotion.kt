@@ -24,11 +24,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import coil3.SingletonImageLoader
+import com.gpo.yoin.shared.share.ShareCredit
 import com.gpo.yoin.shared.share.ShareLayout
 import com.gpo.yoin.shared.share.ShareSong
 import com.gpo.yoin.shared.share.ShareTab
 import com.gpo.yoin.shared.share.ShareTone
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
+import com.gpo.yoin.ui.nowplaying.AboutSharePick
 import com.gpo.yoin.ui.nowplaying.LocalShareLayoutStore
 import com.gpo.yoin.ui.nowplaying.LyricsShareFormat
 import com.gpo.yoin.ui.nowplaying.LyricsSharePick
@@ -77,7 +79,8 @@ class ShareSheetSwitchMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
-        val (original, loader) = MotionStage.serveCover(MotionSong.CoverResource)
+        MotionSong.useLead()
+        val (original, loader) = MotionStage.serveCovers()
         try {
             stage(File(root!!, name))
         } finally {
@@ -87,7 +90,7 @@ class ShareSheetSwitchMotion {
     }
 
     private fun stage(dir: File) {
-        val scheme = MotionStage.coverScheme(MotionStage.loadBitmap(MotionSong.CoverResource))
+        val scheme = MotionStage.coverScheme(MotionSong.cover())
         val lines = MotionSong.lyrics(withTranslation = false)
         val content = ShareContent(
             song = ShareSong(
@@ -98,10 +101,20 @@ class ShareSheetSwitchMotion {
                 albumName = MotionSong.Album,
                 durationMs = MotionSong.DurationMs,
             ),
-            lyrics = LyricsSharePick(lines = listOf(lines[4], lines[5])),
+            // The book's song shares two of its lines; a real song shares its About (credits and a
+            // line of fact written for the book — no lyrics).
+            lyrics = if (lines.size > 5) LyricsSharePick(lines = listOf(lines[4], lines[5])) else null,
+            about = if (lines.size > 5) null else AboutSharePick(
+                credits = aboutCredits(),
+                heading = "About",
+                paragraph = aboutParagraph(),
+            ),
         )
-        var layout by mutableStateOf(ShareLayout.LyricsClassic)
-        var tone by mutableStateOf(YoinShareCards.defaultTone(ShareTab.Lyrics))
+        val tab = if (content.lyrics != null) ShareTab.Lyrics else ShareTab.About
+        val from = if (tab == ShareTab.Lyrics) ShareLayout.LyricsClassic else ShareLayout.AboutReceipt
+        val to = if (tab == ShareTab.Lyrics) ShareLayout.LyricsPoster else ShareLayout.AboutQuote
+        var layout by mutableStateOf(from)
+        var tone by mutableStateOf(YoinShareCards.defaultTone(tab))
         MotionStage.useMillisecondFrames(rule)
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -127,7 +140,7 @@ class ShareSheetSwitchMotion {
                                 ShareSheetBody(
                                     content = content,
                                     tabs = content.tabs,
-                                    tab = ShareTab.Lyrics,
+                                    tab = tab,
                                     layout = layout,
                                     format = LyricsShareFormat.Card,
                                     tone = tone,
@@ -161,12 +174,23 @@ class ShareSheetSwitchMotion {
             stage.frame { node.performTouchInput { up() } }
         }
         stage.frames(HoldFrames)
-        tap(rule.onNodeWithTag("$ShareThumbTagPrefix${ShareLayout.LyricsPoster.name}"))
+        tap(rule.onNodeWithTag("$ShareThumbTagPrefix${to.name}"))
         stage.frames(BetweenFrames)
         tap(rule.onNodeWithContentDescription("Deep colours", useUnmergedTree = true))
         stage.frames(AfterFrames)
         println("motion-book ${dir.name}: ${stage.frames} frames @60fps = ${"%.3f".format(stage.frames / 60.0)} s; $layout $tone")
     }
+
+    // Plain facts from the fixture (artist, album, year): no AI text is invented for a real song.
+    private fun aboutCredits(): List<ShareCredit> = listOfNotNull(
+        ShareCredit("Artist", MotionSong.Artist),
+        ShareCredit("Album", MotionSong.Album),
+        MotionSong.current.year?.let { ShareCredit("Released", it.toString()) },
+    )
+
+    private fun aboutParagraph(): String =
+        "${MotionSong.Title} is on ${MotionSong.Artist}'s ${MotionSong.Album}" +
+            (MotionSong.current.year?.let { " ($it)" } ?: "") + "."
 
     private companion object {
         const val HoldFrames = 30

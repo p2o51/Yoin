@@ -64,7 +64,8 @@ class NavBarMorphMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
-        val (original, loader) = MotionStage.serveCover(CoverResource)
+        MotionSong.useLead()
+        val (original, loader) = MotionStage.serveCovers()
         try {
             stage(File(root!!, name))
         } finally {
@@ -74,7 +75,7 @@ class NavBarMorphMotion {
     }
 
     private fun stage(dir: File) {
-        val cover = MotionStage.loadBitmap(CoverResource)
+        val cover = MotionSong.cover()
         val store = ExperienceSessionStore()
         var detail by mutableStateOf(false)
         val scheme = MotionStage.coverScheme(cover)
@@ -91,9 +92,9 @@ class NavBarMorphMotion {
                                 form = ShellChromeForm.PortraitBar,
                                 selectedSection = YoinSection.HOME,
                                 currentTrackId = "motion-1",
-                                currentTrackTitle = "Glass Orchard",
-                                currentTrackArtist = "The Meridians",
-                                currentTrackCoverArtUrl = "https://motion.book/cover.png",
+                                currentTrackTitle = MotionSong.Title,
+                                currentTrackArtist = MotionSong.Artist,
+                                currentTrackCoverArtUrl = MotionSong.CoverUrl,
                                 isPlaybackReady = true,
                                 connectionErrorMessage = null,
                                 playbackProgress = 0.38f,
@@ -162,6 +163,5 @@ class NavBarMorphMotion {
 
     private companion object {
         const val HoldFrames = 30
-        const val CoverResource = "palette/mock-covers/al1.png"
     }
 }

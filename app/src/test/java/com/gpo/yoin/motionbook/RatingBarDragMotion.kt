@@ -68,7 +68,8 @@ class RatingBarDragMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
-        val cover = MotionStage.loadBitmap("palette/mock-covers/al1.png")
+        MotionSong.useLead()
+        val cover = MotionSong.cover()
         var rating by mutableStateOf<Float?>(6.4f)
         val scheme = MotionStage.coverScheme(cover)
         MotionStage.useMillisecondFrames(rule)

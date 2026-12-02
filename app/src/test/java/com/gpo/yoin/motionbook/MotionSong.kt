@@ -1,23 +1,85 @@
 package com.gpo.yoin.motionbook
 
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.ui.nowplaying.LyricLine
 import com.gpo.yoin.ui.nowplaying.NowPlayingUiState
 import com.gpo.yoin.ui.nowplaying.QueueItem
+import java.io.File
+import org.json.JSONArray
+
+/** One song the motion book plays: real (a fixture) or the book's own. */
+internal data class SongFixture(
+    val key: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val durationMs: Long,
+    val year: Int? = null,
+    /** The song's share link (a fixture's Apple Music / Spotify URL). */
+    val link: String? = null,
+    /** A fixture's artwork on disk; null for the book's own song (a test resource). */
+    val coverFile: File? = null,
+) {
+    val coverUrl: String get() = "https://motion.book/cover/$key.jpg"
+
+    fun cover(): Bitmap = coverFile?.let { BitmapFactory.decodeFile(it.path) }
+        ?: MotionStage.loadBitmap(MotionSong.BookCoverResource)
+}
 
 /**
- * The motion book's one song (made up: lyrics and their Chinese translation written for the book, no
- * real song's words), as Now Playing receives it from the view model.
+ * The song a take plays. With `YOIN_MOTION_FIXTURES` naming a folder (songs.json + artwork, copied from
+ * the owner's demo pack and kept out of the repo) the takes play real songs, the first one
+ * leading; otherwise the book's own made-up song. Real songs carry no lyrics (their words are not ours
+ * to print): only the book's song has lines, so the lyric takes choose it ([use] [Book]).
  */
 internal object MotionSong {
-    const val Title = "Glass Orchard"
-    const val Artist = "The Meridians"
-    const val Album = "Paper Lanterns"
-    const val CoverUrl = "https://motion.book/cover.png"
-    const val CoverResource = "palette/mock-covers/al1.png"
-    const val DurationMs = 214_000L
+    const val BookCoverResource = "palette/mock-covers/al1.png"
+
+    val Book = SongFixture("book", "Glass Orchard", "The Meridians", "Paper Lanterns", 214_000L)
+
+    /** The fixture songs, in order (empty without YOIN_MOTION_FIXTURES). */
+    val fixtures: List<SongFixture> by lazy {
+        val dir = System.getenv("YOIN_MOTION_FIXTURES")?.let(::File) ?: return@lazy emptyList()
+        val json = JSONArray(File(dir, "songs.json").readText())
+        (0 until json.length()).map { i ->
+            val s = json.getJSONObject(i)
+            SongFixture(
+                key = s.getString("key"),
+                title = s.getString("title"),
+                artist = s.getString("artist"),
+                album = s.getString("album"),
+                durationMs = s.getLong("durationMs"),
+                year = s.optInt("year").takeIf { it > 0 },
+                link = s.optString("link").takeIf { it.isNotBlank() },
+                coverFile = File(dir, s.getString("cover")),
+            )
+        }
+    }
+
+    /** Every song a take may show, the book's included (served by MotionStage.serveCovers). */
+    val all: List<SongFixture> get() = listOf(Book) + fixtures
+
+    var current: SongFixture = fixtures.firstOrNull() ?: Book
+        private set
+
+    /** Choose the take's song; every take sets it (the object outlives one test). */
+    fun use(song: SongFixture) {
+        current = song
+    }
+
+    fun useLead() = use(fixtures.firstOrNull() ?: Book)
+
+    val Title get() = current.title
+    val Artist get() = current.artist
+    val Album get() = current.album
+    val CoverUrl get() = current.coverUrl
+    val DurationMs get() = current.durationMs
+
+    fun cover(): Bitmap = current.cover()
 
     private val words = listOf(
         "Morning comes in through the orchard glass" to "晨光穿过果园的玻璃",
@@ -40,9 +102,13 @@ internal object MotionSong {
         "Paper lanterns, carry me home" to "纸灯笼，带我回家",
     )
 
-    /** One line every ~4.6 s from 0:12, as a synced LRC would land. */
-    fun lyrics(withTranslation: Boolean = true): List<LyricLine> = words.mapIndexed { i, (text, zh) ->
-        LyricLine(startMs = LineStartMs(i), text = text, translation = zh.takeIf { withTranslation })
+    /** The book's song: one line every ~4.6 s from 0:12. A real song: none. */
+    fun lyrics(withTranslation: Boolean = true): List<LyricLine> = if (current != Book) {
+        emptyList()
+    } else {
+        words.mapIndexed { i, (text, zh) ->
+            LyricLine(startMs = LineStartMs(i), text = text, translation = zh.takeIf { withTranslation })
+        }
     }
 
     @Suppress("FunctionName")
@@ -52,29 +118,33 @@ internal object MotionSong {
         showTranslation: Boolean = false,
         rating: Float? = 8.4f,
         lyrics: List<LyricLine> = lyrics(),
-    ) = NowPlayingUiState.Playing(
-        songTitle = Title,
-        artist = Artist,
-        albumName = Album,
-        coverArtUrl = CoverUrl,
-        isPlaying = true,
-        durationMs = DurationMs,
-        songId = "motion-1",
-        rating = rating,
-        isStarred = true,
-        lyrics = lyrics,
-        showLyricsTranslation = showTranslation,
-        lyricsActionInFlight = null,
-        lyricsLoading = false,
-        queue = listOf(
-            QueueItem("motion-1", Title, Artist, CoverUrl),
-            QueueItem("motion-2", "Afterglow", Artist, CoverUrl),
-        ),
-        currentQueueIndex = 0,
-        playMode = PlayMode.RepeatAll,
-        albumId = "album-1",
-        artistId = "artist-1",
-        activityContext = ActivityContext.None,
-        serviceFeatures = ServiceFeatureCatalog.subsonic,
-    )
+        song: SongFixture = current,
+    ): NowPlayingUiState.Playing {
+        val next = all.getOrNull(all.indexOf(song) + 1) ?: Book
+        return NowPlayingUiState.Playing(
+            songTitle = song.title,
+            artist = song.artist,
+            albumName = song.album,
+            coverArtUrl = song.coverUrl,
+            isPlaying = true,
+            durationMs = song.durationMs,
+            songId = "motion-${song.key}",
+            rating = rating,
+            isStarred = true,
+            lyrics = lyrics,
+            showLyricsTranslation = showTranslation,
+            lyricsActionInFlight = null,
+            lyricsLoading = false,
+            queue = listOf(
+                QueueItem("motion-${song.key}", song.title, song.artist, song.coverUrl),
+                QueueItem("motion-${next.key}", next.title, next.artist, next.coverUrl),
+            ),
+            currentQueueIndex = 0,
+            playMode = PlayMode.RepeatAll,
+            albumId = "album-${song.key}",
+            artistId = "artist-${song.key}",
+            activityContext = ActivityContext.None,
+            serviceFeatures = ServiceFeatureCatalog.subsonic,
+        )
+    }
 }

@@ -89,7 +89,8 @@ class OpenNowPlayingMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
-        val (original, loader) = MotionStage.serveCover(MotionSong.CoverResource)
+        MotionSong.useLead()
+        val (original, loader) = MotionStage.serveCovers()
         try {
             stage(File(root!!, name))
         } finally {
@@ -115,7 +116,7 @@ class OpenNowPlayingMotion {
     }
 
     private fun stage(dir: File) {
-        val cover = MotionStage.loadBitmap(MotionSong.CoverResource)
+        val cover = MotionSong.cover()
         val scheme = MotionStage.coverScheme(cover)
         val state = MotionSong.playing()
         var open by mutableStateOf(false)

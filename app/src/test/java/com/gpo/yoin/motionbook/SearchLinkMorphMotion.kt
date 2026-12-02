@@ -54,11 +54,12 @@ class SearchLinkMorphMotion {
     private fun record(name: String) {
         val root = MotionStage.outRoot
         assumeTrue("YOIN_MOTION_OUT not set", root != null)
+        MotionSong.useLead()
         stage(File(root!!, name))
     }
 
     private fun stage(dir: File) {
-        val scheme = MotionStage.coverScheme(MotionStage.loadBitmap(MotionSong.CoverResource))
+        val scheme = MotionStage.coverScheme(MotionSong.cover())
         var state by mutableStateOf(
             LibraryUiState.Content(
                 selectedTab = LibraryTab.Chips.first(),
@@ -134,11 +135,12 @@ class SearchLinkMorphMotion {
         println("motion-book ${dir.name}: ${stage.frames} frames @60fps = ${"%.3f".format(stage.frames / 60.0)} s; query '${state.searchQuery}'")
     }
 
+    private val Link get() = MotionSong.current.link ?: "https://music.apple.com/us/album/glass-orchard/1740000001?i=1740000002"
+    private val Keywords get() = "${MotionSong.Title} ${MotionSong.Artist}"
+
     private companion object {
         const val HoldFrames = 30
         const val ResolveFrames = 21
         const val MorphFrames = 60
-        const val Link = "https://music.apple.com/us/album/glass-orchard/1740000001?i=1740000002"
-        const val Keywords = "${MotionSong.Title} ${MotionSong.Artist}"
     }
 }
