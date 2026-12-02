@@ -113,8 +113,16 @@ void main() {
       expect(bottomPillsLayout(maxWidth: 200, labelWidths: [40, 50, 35]).fitsPressedLabel(60), isFalse);
     });
 
-    test('should_countTheCastChip_when_aCastDevicePlays', () {
-      expect(bottomPillsLayout(maxWidth: 364, labelWidths: [40, 50, 35], castWidth: 140).labelled, isFalse);
+    test('should_keepLabels_when_onlyQueueAndWriteShow', () {
+      // An Apple Music song: no Devices pill, so two labels fit where three didn't.
+      expect(bottomPillsLayout(maxWidth: 250, labelWidths: [40, 35]).labelled, isTrue);
+    });
+
+    test('should_offerDevices_when_theSongIsNotAppleMusic', () {
+      expect(devicesShownFor(MediaId.providerSubsonic), isTrue);
+      expect(devicesShownFor(MediaId.providerSpotify), isTrue);
+      expect(devicesShownFor(null), isTrue);
+      expect(devicesShownFor(MediaId.providerAppleMusic), isFalse);
     });
   });
 
@@ -268,11 +276,7 @@ void main() {
         MaterialApp(
           home: Scaffold(
             body: DevicesSheetBody(
-              state: const DevicesSheetState(
-                providerId: MediaId.providerSubsonic,
-                devices: [device],
-                loading: true,
-              ),
+              state: const DevicesSheetState(providerId: MediaId.providerSubsonic, devices: [device], loading: true),
               onRefresh: () {},
               onSelect: (_) {},
             ),
