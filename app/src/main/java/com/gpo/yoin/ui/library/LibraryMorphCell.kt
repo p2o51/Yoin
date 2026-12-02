@@ -28,15 +28,29 @@ import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinMotion
-import kotlin.math.PI
 import kotlin.math.roundToInt
-import kotlin.math.sin
 
-/** The title's opacity at morph [progress]: whole at either end, down to a fifth halfway. */
-private fun travellingTextAlpha(progress: Float): Float =
-    1f - TravellingTextDip * sin(PI.toFloat() * progress.coerceIn(0f, 1f))
+/*
+ * Text never travels (owner review 2026-12-02: no text on text mid-morph). Mid-morph the cells
+ * cross each other's paths, so the labels leave in the first part of the morph and come back in
+ * the last, the covers alone carrying the motion between. Both ways: [progress] runs 0 → 1 to the
+ * list and 1 → 0 back to the grid.
+ */
 
-private const val TravellingTextDip = 0.8f
+/** The title: out over the first [TextLeave] of the way, back over the last. */
+internal fun titleAlpha(progress: Float): Float {
+    val p = progress.coerceIn(0f, 1f)
+    return maxOf(1f - p / TextLeave, (p - (1f - TextLeave)) / TextLeave).coerceIn(0f, 1f)
+}
+
+/** The grid's subtitle, gone sooner than the title. */
+internal fun gridOnlyAlpha(progress: Float): Float = (1f - progress / SubtitleLeave).coerceIn(0f, 1f)
+
+/** The list's subtitle and end marks, back later than the title. */
+internal fun listOnlyAlpha(progress: Float): Float = ((progress - (1f - SubtitleLeave)) / SubtitleLeave).coerceIn(0f, 1f)
+
+private const val TextLeave = 0.3f
+private const val SubtitleLeave = 0.25f
 
 /** A list row's artwork: the row's height. */
 internal val LibraryListThumb = 56.dp
@@ -168,27 +182,23 @@ internal fun LibraryMorphCell(
 
         layout(own, if (list) thumb else gridHeight) {
             artPlaceable?.placeRelative(0, 0)
-            // The title stays, dimmed while it travels: mid-morph the cells cross each other's
-            // paths, and the covers carry the motion.
             titlePlaceable?.let {
-                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = travellingTextAlpha(progress()) }
+                it.placeRelativeWithLayer(textX + centring(it.width), textY) { alpha = titleAlpha(progress()) }
             }
-            // The subtitles take turns, never both at once: the old one out in the first half, the
-            // new one in over the second.
             val subtitleY = textY + titleHeight
             gridSubPlaceable?.let {
                 it.placeRelativeWithLayer(textX + centring(it.width), subtitleY) {
-                    alpha = (1f - 2f * progress()).coerceIn(0f, 1f)
+                    alpha = gridOnlyAlpha(progress())
                 }
             }
             listSubPlaceable?.let {
                 it.placeRelativeWithLayer(textX + centring(it.width), subtitleY) {
-                    alpha = (2f * progress() - 1f).coerceIn(0f, 1f)
+                    alpha = listOnlyAlpha(progress())
                 }
             }
             endPlaceable?.let {
                 it.placeRelativeWithLayer(row - it.width, (thumb - it.height) / 2) {
-                    alpha = (2f * progress() - 1f).coerceIn(0f, 1f)
+                    alpha = listOnlyAlpha(progress())
                 }
             }
         }
