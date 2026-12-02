@@ -44,6 +44,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
+import com.gpo.yoin.ui.nowplaying.StageCoverTag
+import kotlin.math.abs
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
@@ -252,6 +259,8 @@ class PromoV2Shots {
                     scaleY = scale
                     shape = RoundedCornerShape(28.dp)
                     clip = true
+                    // Its own offscreen layer: a phone fading over another never lets the two bleed.
+                    compositingStrategy = CompositingStrategy.Offscreen
                 },
             ) { ProvidePreviewWindow(widthDp = 412, heightDp = 915) { content() } }
         }
@@ -562,85 +571,125 @@ class PromoV2Shots {
         val xs = listOf(165f, 375f, 585f, 795f)
         val step = 1250L
         val first = 550L
-        // Phone at 0.4: its cover sits 24..320 × 116..412 dp (with the 28 dp bar) of the 412-wide screen.
         val ps = 0.42f
         val phoneTop = 150f
-        val coverCx = (172f - 206f) * ps
-        val coverCy = phoneTop + 264f * ps
-        val coverSize = 296f * ps
-        var shown by mutableIntStateOf(0)
-        var previous by mutableIntStateOf(0)
+        // The flight runs on the calm (Standard default) spatial spring; it has landed once it is within 0.1 %.
+        val flightMs = (0..2000).first { ms -> (ms..2000 step 10).all { abs(1f - s(calm, it.toLong())) < 0.001f } }.toLong()
+        fun flyStart(k: Int) = first + (k - 1) * step + 300
+        fun landing(k: Int) = flyStart(k) + flightMs
+        // Measured once, at rest: the Now Playing cover's box inside the phone (dp, unscaled phone coordinates).
+        var coverCenter = Offset(172f, 264f)
+        var coverSide = 296f
+        // The artist + title lines (unscaled phone dp): the incoming song's words also wait for the hand-off.
+        var titleBand = 0f to 0f
         take(
             "s05",
             frames = 270,
             bars = true,
-            script = { f ->
-                val ms = f * 1000L / 60
-                for (k in 1..3) {
-                    val arrive = first + (k - 1) * step + 760
-                    if (ms >= arrive && shown < k) {
-                        previous = shown
-                        shown = k
-                    }
-                }
+            prepare = {
+                // Bounds in the stage (the phone's scale included), back to the unscaled 412×915 screen.
+                val b = rule.onAllNodesWithTag(StageCoverTag, useUnmergedTree = true)[0].getBoundsInRoot()
+                val left0 = xs[0] - 412f * ps / 2f
+                coverSide = (b.right.value - b.left.value) / ps
+                coverCenter = Offset(((b.left.value + b.right.value) / 2f - left0) / ps, ((b.top.value + b.bottom.value) / 2f - phoneTop) / ps)
+                // The hero title is the lowest node carrying the song's title (the queue carries it too).
+                val titles = rule.onAllNodesWithText(song(keys[0]).title, useUnmergedTree = true).fetchSemanticsNodes()
+                titles.forEach { println("motion-book s05 title node: ${it.boundsInRoot}") }
+                val hero = titles.maxBy { it.boundsInRoot.bottom }.boundsInRoot
+                val dp = rule.density.density
+                titleBand = ((hero.top / dp - phoneTop) / ps - 24f) to ((hero.bottom / dp - phoneTop) / ps + 4f)
+                println("motion-book s05 cover: side $coverSide dp at $coverCenter, title band $titleBand")
             },
         ) {
+            // Which song Now Playing holds: the last one whose cover has landed.
+            val shown = (1..3).count { t >= landing(it) }
+            fun phoneX(): Float {
+                var x = xs[0]
+                for (k in 1..3) x = mix(x, xs[k], s(default, t - (first + (k - 1) * step)))
+                return x
+            }
             Box(Modifier.fillMaxSize().background(Color(0xFF101014))) {
-                // The phone's position: under the song it is taking in.
-                fun phoneX(): Float {
-                    var x = xs[0]
-                    for (k in 1..3) x = mix(x, xs[k], s(default, t - (first + (k - 1) * step)))
-                    return x
-                }
-                // The covers, on their shape colours, in a row above.
+                // The covers, on their shape colours, in a row above; a taken one stays as its shape's ghost.
                 keys.forEachIndexed { i, key ->
-                    val taken = i <= shown
-                    val fly = if (i == 0) 1f else s(fast, t - (first + (i - 1) * step + 300))
-                    Box(
-                        Modifier
-                            .offset((xs[i] - 62f).dp, 14.dp)
-                            .size(124.dp)
-                            .graphicsLayer { alpha = if (i == 0 || fly >= 1f && taken) 0.35f else 1f },
-                    ) {
+                    val gone = i == 0 || t >= flyStart(i)
+                    Box(Modifier.offset((xs[i] - 62f).dp, 14.dp).size(124.dp).graphicsLayer { alpha = if (gone) 0.35f else 1f }) {
                         WidgetBackdropArtwork(model = song(key).coverUrl, kind = kinds[i], contentDescription = "", extractBackdropColors = true, modifier = Modifier.fillMaxSize())
                     }
                 }
-                // Now Playing: the last song under, the new one cross-fading over it as it is taken in.
-                val arrived = first + (shown - 1) * step + 760
-                val blend = if (shown == 0) 1f else ((t - arrived) / 320f).coerceIn(0f, 1f)
-                Box(Modifier.offset((phoneX() - 412f * ps / 2f).dp, phoneTop.dp)) {
-                    if (blend < 1f) {
-                        SongTheme(keys[previous]) { Phone(ps) { NowPlaying(keys[previous]) } }
+                // Now Playing, one composed per song (each at rest, so a song change never rides a cover in under
+                // the flying one). The one it holds is opaque; the next one fades in over it while its cover is in
+                // flight, with its own cover cut out — and takes over whole in the frame the flying cover lands.
+                val left = phoneX() - 412f * ps / 2f
+                keys.forEachIndexed { k, key ->
+                    val incoming = k == shown + 1 && t >= flyStart(k)
+                    val alpha = when {
+                        k == shown -> 1f
+                        incoming -> s(calm, t - flyStart(k)).coerceIn(0f, 1f)
+                        else -> 0f
                     }
-                    Box(Modifier.graphicsLayer { alpha = blend }) {
-                        SongTheme(keys[shown]) { Phone(ps) { NowPlaying(keys[shown]) } }
+                    Box(
+                        Modifier
+                            .offset(left.dp, phoneTop.dp)
+                            .graphicsLayer {
+                                this.alpha = alpha
+                                compositingStrategy = CompositingStrategy.Offscreen
+                            }
+                            .drawWithContent {
+                                drawContent()
+                                if (incoming) {
+                                    val k = ps * density
+                                    val side = coverSide * k
+                                    drawRect(
+                                        color = Color.Black,
+                                        topLeft = Offset(coverCenter.x * k - side / 2f, coverCenter.y * k - side / 2f),
+                                        size = Size(side, side),
+                                        blendMode = BlendMode.Clear,
+                                    )
+                                    // The words' band, feathered top and bottom so its edge never shows.
+                                    val top = titleBand.first * k
+                                    val bottom = titleBand.second * k
+                                    val feather = 14f * k
+                                    drawRect(
+                                        brush = Brush.verticalGradient(
+                                            0f to Color.Transparent,
+                                            0.22f to Color.Black,
+                                            0.78f to Color.Black,
+                                            1f to Color.Transparent,
+                                            startY = top - feather,
+                                            endY = bottom + feather,
+                                        ),
+                                        topLeft = Offset(0f, top - feather),
+                                        size = Size(412f * k, bottom - top + 2 * feather),
+                                        blendMode = BlendMode.DstOut,
+                                    )
+                                }
+                            },
+                    ) {
+                        SongTheme(key) { Phone(ps) { NowPlaying(key) } }
                     }
                 }
-                // The copies that fly down into the phone's cover — over the phone.
-                keys.forEachIndexed { i, key ->
-                    val taken = i <= shown
-                    val fly = if (i == 0) 1f else s(fast, t - (first + (i - 1) * step + 300))
-                    if (i > 0 && fly > 0f && !(taken && t > first + (i - 1) * step + 1200)) {
-                        val px = phoneX()
-                        val sx = xs[i] - 62f + 124f * (0.28f + 0.36f)
-                        val sy = 14f + 124f * (0.28f + 0.36f)
-                        val tx = px + coverCx
-                        val ty = coverCy
-                        val k = mix(124f * 0.72f, coverSize, fly) / 108f
+                // The cover in flight: from its place on the shape down onto Now Playing's cover, landing exactly on
+                // it (same box, same corner) — then gone in the frame the phone shows it.
+                for (k in 1..3) {
+                    if (t < flyStart(k) || t >= landing(k)) continue
+                    val p = s(calm, t - flyStart(k))
+                    val fromCx = xs[k] - 62f + 124f * (0.28f + 0.36f)
+                    val fromCy = 14f + 124f * (0.28f + 0.36f)
+                    val toCx = left + coverCenter.x * ps
+                    val toCy = phoneTop + coverCenter.y * ps
+                    val scale = mix(124f * 0.72f / coverSide, ps, p)
+                    Box(
+                        Modifier
+                            .offset((mix(fromCx, toCx, p) - coverSide / 2f).dp, (mix(fromCy, toCy, p) - coverSide / 2f).dp)
+                            .requiredSize(coverSide.dp)
+                            .graphicsLayer { scaleX = scale; scaleY = scale }
+                            .clip(YoinArtworkShapes.NowPlayingCover),
+                    ) {
                         Image(
-                            bitmap = remember(key) { song(key).cover().asImageBitmap() },
+                            bitmap = remember(k) { song(keys[k]).cover().asImageBitmap() },
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .offset((mix(sx, tx, fly) - 54f).dp, (mix(sy, ty, fly) - 54f).dp)
-                                .size(108.dp)
-                                .graphicsLayer {
-                                    scaleX = k
-                                    scaleY = k
-                                    // It stays over the slot while the new song rides in under it, then lets go.
-                                    alpha = if (taken) (1f - (t - (first + (i - 1) * step + 900)) / 300f).coerceIn(0f, 1f) else 1f
-                                }
-                                .clip(YoinArtworkShapes.Thumb),
+                            modifier = Modifier.fillMaxSize(),
                         )
                     }
                 }

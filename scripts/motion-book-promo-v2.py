@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Motion book promo v2: joins the PromoV2Shots takes (3840x2160, real components) into the 1920x1080 60 fps cut.
+"""Motion book promo v2: joins the PromoV2Shots takes (3840x2160, real components) into the 4K 60 fps cut.
 
 usage: scripts/motion-book-promo-v2.py <motion-book dir> <out.mp4> [frame,frame,… to save probes instead]
+
+Writes <out>.mov (ProRes 422 HQ, the master) from full-resolution RGB, then <out> (H.264 High, 4:2:0) from the
+master; chroma is subsampled once, at each encode's last step, with full-chroma Lanczos scaling (BT.709).
 
 The opening — Material Symbols melting into Yoin Symbols, the last glyph melting into the album's shape — is
 drawn here at 2x from the two icon sets (rendered to 2048 px masks: promo/icons2k) and lands exactly on the
@@ -17,7 +20,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
 
-W, H, FPS = 1920, 1080, 60
+W, H, FPS = 3840, 2160, 60
 ROOT = Path(sys.argv[1])
 OUT = Path(sys.argv[2])
 V2 = ROOT / "promo/v2"
@@ -114,7 +117,7 @@ def s01_colours():
 
 def opening(f):
     """0–179: four Material → Yoin pairs (40 frames each), then the Yoin play glyph melts into the album's Bun."""
-    cw, ch = W * S2, H * S2
+    cw, ch = W, H
     pair, k = divmod(f, 40)
     if pair < 4:
         m, y, bg, fg = PAIRS[pair]
@@ -159,7 +162,8 @@ def frame(n):
                 im = opening(n)
             else:
                 im = Image.open(V2 / name / f"{first + n:04d}.png")
-            return im.convert("RGB").resize((W, H), Image.LANCZOS, reducing_gap=3.0)
+            im = im.convert("RGB")
+            return im if im.size == (W, H) else im.resize((W, H), Image.LANCZOS)
         n -= length
     raise IndexError(n)
 
@@ -170,10 +174,13 @@ def main():
             frame(n).save(OUT.parent / f"probe_{n:04d}.png")
         return
     OUT.parent.mkdir(parents=True, exist_ok=True)
+    master = OUT.with_suffix(".mov")
+    to_yuv = "scale=out_color_matrix=bt709:out_range=tv:flags=lanczos+accurate_rnd+full_chroma_int"
+    tags = ["-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709"]
     ff = subprocess.Popen(
         ["ffmpeg", "-loglevel", "error", "-y", "-f", "rawvideo", "-pix_fmt", "rgb24", "-s", f"{W}x{H}", "-r", str(FPS),
-         "-i", "-", "-c:v", "libx264", "-preset", "slow", "-crf", "12", "-pix_fmt", "yuv420p", "-profile:v", "high",
-         "-movflags", "+faststart", str(OUT)],
+         "-i", "-", "-vf", f"{to_yuv},format=yuv422p10le", "-c:v", "prores_ks", "-profile:v", "3", "-vendor", "apl0",
+         *tags, str(master)],
         stdin=subprocess.PIPE,
     )
     for n in range(TOTAL):
@@ -182,6 +189,13 @@ def main():
             print(f"frame {n}/{TOTAL}", flush=True)
     ff.stdin.close()
     ff.wait()
+    # The delivery file from the master: 4:2:0 only here, at the last step.
+    subprocess.run(
+        ["ffmpeg", "-loglevel", "error", "-y", "-i", str(master), "-vf", f"{to_yuv},format=yuv420p",
+         "-c:v", "libx264", "-preset", "slow", "-crf", "10", "-profile:v", "high", "-level:v", "5.2", *tags,
+         "-movflags", "+faststart", str(OUT)],
+        check=True,
+    )
     starts, at = {}, 0
     for name, _, length in TIMELINE:
         starts[name] = at
