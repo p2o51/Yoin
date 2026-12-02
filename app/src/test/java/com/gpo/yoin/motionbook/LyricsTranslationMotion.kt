@@ -34,11 +34,12 @@ import org.robolectric.annotation.GraphicsMode
  * scripted finger taps the translate key in the lyric tools; the tap flips the state as the view model
  * would, and the screen does the rest: the pluck glow on the key, each row opening its translation on
  * the unroll spring, the wave travelling down the page from the focus line, the focus line held in place.
- * The playhead runs on the test clock (no line change inside the take). The whole phone screen, its
- * own background included (the screen paints it edge to edge, so the frames are opaque), under a 32 dp
- * status bar and a 24 dp gesture bar given to it as window insets. Not a check: skipped unless YOIN_MOTION_OUT is set.
+ * The playhead ticks on the test clock as the app's does (no line change inside the take). The whole
+ * phone screen, its own background included (the screen paints it edge to edge, so the frames are
+ * opaque), with the cover's room behind (MotionStage.ProvideCoverRoom), under a 32 dp status bar and a
+ * 24 dp gesture bar given to it as window insets. Not a check: skipped unless YOIN_MOTION_OUT is set.
  *
- * `YOIN_MOTION_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*LyricsTranslationMotion'`
+ * `YOIN_MOTION_OUT=/path/motion-book ./gradlew :app:testDebugUnitTest --tests '*LyricsTranslationMotion'`
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -48,10 +49,10 @@ class LyricsTranslationMotion {
     val rule = createComposeRule()
 
     @Config(qualifiers = "en-w412dp-h915dp-notnight-xxxhdpi")
-    @Test fun translationLight() = record("translation_frames")
+    @Test fun translationLight() = record("translation/translation_frames")
 
     @Config(qualifiers = "en-w412dp-h915dp-night-xxxhdpi")
-    @Test fun translationDark() = record("translation_dark_frames")
+    @Test fun translationDark() = record("translation/translation_dark_frames")
 
     private fun record(name: String) {
         val root = MotionStage.outRoot
@@ -66,22 +67,23 @@ class LyricsTranslationMotion {
     }
 
     private fun stage(dir: File) {
-        val scheme = MotionStage.coverScheme(MotionStage.loadBitmap(MotionSong.CoverResource))
+        val cover = MotionStage.loadBitmap(MotionSong.CoverResource)
+        val scheme = MotionStage.coverScheme(cover)
         var state by mutableStateOf(MotionSong.playing(showTranslation = false))
         // Just after line 5 starts; the take ends before line 6.
         val baseMs = MotionSong.LineStartMs(5) + 300L
         MotionStage.useMillisecondFrames(rule)
         rule.mainClock.autoAdvance = false
-        val clockStart = rule.mainClock.currentTime
         rule.setContent {
             MotionStage.TransparentWindow()
             MotionStage.SystemBars()
+            val playhead = MotionStage.playhead(takeStartMs = baseMs)
             YoinTheme(colorSchemeOverride = scheme) {
-                ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
+                MotionStage.ProvideCoverRoom(cover) { ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
                     Box(Modifier.fillMaxSize().testTag(MotionStage.StageTag)) {
                         NowPlayingScreen(
                             uiState = state,
-                            positionMs = { baseMs + (rule.mainClock.currentTime - clockStart - 2_000L).coerceAtLeast(0L) },
+                            positionMs = playhead,
                             bufferedMs = { 120_000L },
                             hasAudioSpectrum = false,
                             onTogglePlayPause = {},
@@ -99,7 +101,7 @@ class LyricsTranslationMotion {
                             presentation = NowPlayingPresentation.Phone,
                         )
                     }
-                }
+                } }
             }
         }
         rule.mainClock.advanceTimeBy(2_000L, ignoreFrameDuration = true)
