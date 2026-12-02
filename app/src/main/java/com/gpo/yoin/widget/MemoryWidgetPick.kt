@@ -74,7 +74,7 @@ internal data class MemoryAnchorLayout(val cover: AnchorRect, val emblem: Anchor
         fun of(overlayAllowed: Boolean): MemoryAnchorLayout = if (overlayAllowed) {
             MemoryAnchorLayout(cover = AnchorRect(0f, 64f, 120f), emblem = AnchorRect(74f, 0f, 110f))
         } else {
-            MemoryAnchorLayout(cover = AnchorRect(0f, 72f, 112f), emblem = AnchorRect(116f, 0f, 68f))
+            MemoryAnchorLayout(cover = AnchorRect(0f, 66f, 118f), emblem = AnchorRect(112f, 0f, 72f))
         }
     }
 }

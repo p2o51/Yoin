@@ -314,19 +314,21 @@ private fun MemoryCard.albumLine(): String = listOfNotNull(albumName.takeIf { ti
 // ── layouts ──────────────────────────────────────────────────────────────────────────────────────────────
 
 /**
- * 2×2: transparent (owner decision kept) — a big cover bottom-left and the ScoreEmblem top-right, kept clear of the
- * launcher's corner clip ([widgetCornerClearance]). The emblem bites the cover's corner, except on a Spotify cover,
- * where both are smaller and apart ([MemoryAnchorLayout]).
+ * 2×2: framed on the album's own tinted card surface — a big cover bottom-left and the ScoreEmblem top-right.
+ * The emblem bites the cover's corner when overlays are allowed, or stays cleanly apart on Spotify covers
+ * ([MemoryAnchorLayout]).
  */
 @Composable
 private fun MemoryAnchor(size: DpSize, shown: MemoryShown) {
     val context = LocalContext.current
     val card = shown.ui.card
-    val s = (min(size.width.value, size.height.value) - 2 * widgetCornerClearance(context).value).dp
+    val ink = shown.palette.ink()
+    val s = (min(size.width.value, size.height.value) - 24f).coerceAtLeast(80f).dp
     val u = s.value / MemoryAnchorLayout.GRID
     val layout = MemoryAnchorLayout.of(card.coverTakesOverlay)
     Box(
-        modifier = GlanceModifier.fillMaxSize().clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
+        modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg)
+            .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
         contentAlignment = Alignment.Center,
     ) {
         Box(modifier = GlanceModifier.size(s)) {
@@ -340,84 +342,132 @@ private fun MemoryAnchor(size: DpSize, shown: MemoryShown) {
     }
 }
 
-/** 4×2: one memory — cover (+ emblem), when you heard it, the title, the album, an excerpt; shuffle. */
+/**
+ * Safe excerpt line count for [MemoryWide] using CJK-realistic line metrics so the last line never clips
+ * vertically at the bottom edge of 3×2 or 4×2 cells.
+ */
+internal fun memoryWideExcerptLines(
+    availableHeightDp: Float,
+    topRowHeightDp: Float,
+    titleLines: Int,
+    titleSizeSp: Float,
+    hasAlbumLine: Boolean,
+): Int {
+    val titleLineHeight = titleSizeSp * 1.52f
+    val albumHeight = if (hasAlbumLine) 20f else 0f
+    val remaining = availableHeightDp - topRowHeightDp - titleLines * titleLineHeight - albumHeight - 8f
+    return (remaining / 21f).toInt().coerceIn(0, 2)
+}
+
+/** 3×2 & 4×2: one memory — cover (+ emblem), when you heard it, the title, the album, an excerpt; shuffle. */
 @Composable
 private fun MemoryWide(size: DpSize, shown: MemoryShown) {
     val context = LocalContext.current
     val card = shown.ui.card
     val ink = shown.palette.ink()
-    val cover = (size.height.value - 48f).coerceIn(80f, 136f).dp
-    val textWidth = size.width.value - 32f - cover.value - (if (card.coverTakesOverlay) 15.6f else 0f) - 14f
-    // The words stop at the cover's bottom: the excerpt gets the lines left under the title (1–2 lines of 19sp,
-    // estimated by MemorySentences' weighting) and the album line.
-    val titleLines = if (MemorySentences.weightedLength(card.title) * 19f * 1.05f > textWidth) 2 else 1
-    val left = cover.value - 34f - titleLines * 25f - 17f
-    val excerpt = card.excerptFor(textWidth, 13f, (left / 17.5f).toInt().coerceIn(0, 3))
+    val narrow = size.width < 300.dp
+    val verticalPad = 14f
+    val innerHeight = (size.height.value - verticalPad * 2f).coerceAtLeast(80f)
+    val cover = min(innerHeight, size.width.value * if (narrow) 0.36f else 0.40f).coerceIn(76f, 128f).dp
+    val horizontalPad = if (narrow) 12f else 16f
+    val gap = if (narrow) 10f else 14f
+    val textWidth = (size.width.value - horizontalPad * 2f - cover.value - (if (card.coverTakesOverlay) 14f else 0f) - gap)
+        .coerceAtLeast(80f)
+    val titleSize = if (narrow || textWidth < 155f) 16f else 18f
+    val titleLines = if (MemorySentences.weightedLength(card.title) * titleSize * 1.08f > textWidth) 2 else 1
+    val topControlSize = if (narrow) 30.dp else 34.dp
+    val album = card.albumLine()
+    val excerptLines = memoryWideExcerptLines(
+        availableHeightDp = innerHeight,
+        topRowHeightDp = topControlSize.value,
+        titleLines = titleLines,
+        titleSizeSp = titleSize,
+        hasAlbumLine = album.isNotBlank(),
+    )
+    val excerpt = card.excerptFor(textWidth, 12.5f, excerptLines)
     Box(
         modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg)
             .clickable(actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))),
         contentAlignment = Alignment.CenterStart,
     ) {
-        // The words run from the cover's top to its bottom: the excerpt's last line sits on the cover's bottom edge
-        // (owner, 2026-11-29: 「和专辑下面对齐」).
-        Row(modifier = GlanceModifier.fillMaxWidth().padding(horizontal = 16.dp), verticalAlignment = Alignment.Top) {
-            MemoryCoverWithEmblem(shown, cover, emblem = 52.dp)
-            Spacer(modifier = GlanceModifier.width(14.dp))
-            Column(modifier = GlanceModifier.defaultWeight().height(cover)) {
+        Row(
+            modifier = GlanceModifier.fillMaxSize().padding(horizontal = horizontalPad.dp, vertical = verticalPad.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            MemoryCoverWithEmblem(shown, cover, emblem = if (narrow) 44.dp else 50.dp)
+            Spacer(modifier = GlanceModifier.width(gap.dp))
+            Column(modifier = GlanceModifier.defaultWeight().fillMaxHeight()) {
                 Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Text(context.heardText(card.lastHeardAt).orEmpty(), maxLines = 1, style = widgetText(ink.sub, 12.sp), modifier = GlanceModifier.defaultWeight())
+                    Text(
+                        context.heardText(card.lastHeardAt).orEmpty(),
+                        maxLines = 1,
+                        style = widgetText(ink.sub, if (narrow) 11.sp else 12.sp),
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
                     if (!card.coverTakesOverlay) {
-                        // A Spotify cover carries nothing: the emblem sits up here instead, as tall as the shuffle key.
-                        MemoryEmblem(shown, 34.dp)
-                        Spacer(modifier = GlanceModifier.width(8.dp))
+                        MemoryEmblem(shown, topControlSize)
+                        Spacer(modifier = GlanceModifier.width(if (narrow) 6.dp else 8.dp))
                     }
-                    ShuffleKey(shown, ink, 34.dp)
+                    ShuffleKey(shown, ink, topControlSize)
                 }
-                TitleText(shown, ink, 19f, 2)
-                val album = card.albumLine()
+                Spacer(modifier = GlanceModifier.height(2.dp))
+                TitleText(shown, ink, titleSize, 2)
                 if (album.isNotBlank()) Text(album, maxLines = 1, style = widgetText(ink.sub, 12.sp))
-                Spacer(modifier = GlanceModifier.defaultWeight())
-                excerpt?.let { Text(it, maxLines = 3, style = widgetText(ink.ink, 13.sp)) }
+                if (excerpt != null && excerptLines > 0) {
+                    Spacer(modifier = GlanceModifier.defaultWeight())
+                    Text(excerpt, maxLines = excerptLines, style = widgetText(ink.ink, 12.5.sp))
+                }
             }
         }
     }
 }
 
-/** 4×4: the memory large with its excerpt, and a timeline of recent memories (tap one to show it here). */
+/** 4×3 & 4×4: the memory large with its excerpt, and a timeline of recent memories (tap one to show it here). */
 @Composable
 private fun MemoryLarge(size: DpSize, shown: MemoryShown) {
     val context = LocalContext.current
     val card = shown.ui.card
     val ink = shown.palette.ink()
-    val cover = min((size.width.value - 36f) * 0.48f, size.height.value * 0.42f).coerceIn(96f, 160f).dp
+    val hasTimeline = shown.ui.timeline.size > 1
+    val cover = min((size.width.value - 36f) * 0.42f, size.height.value * if (hasTimeline) 0.36f else 0.42f)
+        .coerceIn(88f, 144f).dp
     val open = actionStartActivity(WidgetIntents.openMemory(context, card.sessionId))
+    val excerptLines = if (hasTimeline && size.height < 340.dp) 2 else 3
     Column(
-        modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg).padding(18.dp),
+        modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetSurface(ink.bg).padding(16.dp),
     ) {
-        Row(modifier = GlanceModifier.fillMaxWidth()) {
-            MemoryCoverWithEmblem(shown, cover, emblem = 62.dp, modifier = GlanceModifier.clickable(open))
+        Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
+            MemoryCoverWithEmblem(shown, cover, emblem = 56.dp, modifier = GlanceModifier.clickable(open))
             Spacer(modifier = GlanceModifier.width(12.dp))
             Column(modifier = GlanceModifier.defaultWeight().clickable(open)) {
-                Row(modifier = GlanceModifier.fillMaxWidth()) {
-                    Spacer(modifier = GlanceModifier.defaultWeight())
+                Row(modifier = GlanceModifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        context.heardText(card.lastHeardAt).orEmpty(),
+                        maxLines = 1,
+                        style = widgetText(ink.sub, 12.sp),
+                        modifier = GlanceModifier.defaultWeight(),
+                    )
+                    if (!card.coverTakesOverlay) {
+                        MemoryEmblem(shown, 36.dp)
+                        Spacer(modifier = GlanceModifier.width(6.dp))
+                    }
                     ShuffleKey(shown, ink, 36.dp)
                 }
-                Text(context.heardText(card.lastHeardAt).orEmpty(), maxLines = 1, style = widgetText(ink.sub, 12.sp))
-                TitleText(shown, ink, 18f, 4)
+                Spacer(modifier = GlanceModifier.height(4.dp))
+                TitleText(shown, ink, 18f, 3)
                 val album = card.albumLine()
-                if (album.isNotBlank()) Text(album, maxLines = 2, style = widgetText(ink.sub, 12.sp))
-                if (!card.coverTakesOverlay) {
-                    Spacer(modifier = GlanceModifier.height(8.dp))
-                    MemoryEmblem(shown, 46.dp)
+                if (album.isNotBlank()) {
+                    Spacer(modifier = GlanceModifier.height(2.dp))
+                    Text(album, maxLines = 2, style = widgetText(ink.sub, 12.sp))
                 }
             }
         }
-        card.excerptFor(size.width.value - 36f, 15f, 3)?.let {
-            Spacer(modifier = GlanceModifier.height(14.dp))
-            Text(it, maxLines = 3, style = widgetText(ink.ink, 15.sp), modifier = GlanceModifier.clickable(open))
+        card.excerptFor(size.width.value - 32f, 14f, excerptLines)?.let {
+            Spacer(modifier = GlanceModifier.height(10.dp))
+            Text(it, maxLines = excerptLines, style = widgetText(ink.ink, 14.sp), modifier = GlanceModifier.clickable(open))
         }
         Spacer(modifier = GlanceModifier.defaultWeight())
-        if (shown.ui.timeline.size > 1) MemoryTimeline(size, shown, ink)
+        if (hasTimeline) MemoryTimeline(size, shown, ink)
     }
 }
 
