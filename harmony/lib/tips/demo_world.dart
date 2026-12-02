@@ -10,6 +10,7 @@ library;
 
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -25,6 +26,7 @@ import '../data/profile/profile.dart';
 import '../data/profile/profile_repository.dart';
 import '../data/source/music_source.dart';
 import '../platform/playback/playback_engine.dart';
+import '../platform/share/image_share.dart';
 import '../platform/storage/stores.dart';
 import '../playback/now_playing_state.dart';
 import '../playback/play_mode.dart';
@@ -32,6 +34,7 @@ import '../playback/playback_context.dart';
 import '../playback/playback_controller.dart';
 import '../ui/component/artwork_image.dart';
 import 'demo_data.dart';
+import 'demo_phone.dart' show demoTapText;
 
 /// The demo library's provider (a Subsonic server, as the app's own demo albums are).
 const String _provider = MediaId.providerSubsonic;
@@ -340,7 +343,7 @@ class DemoAiClient implements AiClient {
 
 /// What one demo's world holds besides the library: the player's state, the stores to seed, an AI.
 class DemoWorldSetup {
-  const DemoWorldSetup({this.player, this.seed, this.ai, this.overrides = const []});
+  const DemoWorldSetup({this.player, this.seed, this.ai, this.overrides = const [], this.prepare});
 
   /// The player (null: nothing playing).
   final NowPlayingState? player;
@@ -353,6 +356,9 @@ class DemoWorldSetup {
 
   /// Anything else the demo's page needs in place.
   final List<Override> overrides;
+
+  /// Sets the page up once it is laid out, before it shows (Now Playing turned to its Note page).
+  final Future<void> Function(DemoWorldState world)? prepare;
 }
 
 /// The profile the demo world's records belong to.
@@ -392,6 +398,8 @@ class DemoWorldState extends State<DemoWorld> {
         () => DemoPlaybackController(widget.setup.player ?? const NowPlayingState()),
       ),
       if (widget.setup.ai case final ai?) aiClientProvider.overrideWithValue(ai),
+      // Save and Share in a demo's share sheet go nowhere.
+      imageShareProvider.overrideWithValue(const _NoImageShare()),
       ...widget.setup.overrides,
     ],
   );
@@ -399,6 +407,16 @@ class DemoWorldState extends State<DemoWorld> {
   /// The phone's navigator.
   final GlobalKey<NavigatorState> navigator = GlobalKey(debugLabel: 'demo navigator');
   bool _ready = false;
+  bool _shown = false;
+
+  /// The world's root element (for a quiet tap while it is set up).
+  final GlobalKey _root = GlobalKey(debugLabel: 'demo world');
+
+  /// A quiet tap on the line of text reading [words] (see [demoTapText]).
+  bool tapText(String words) {
+    final root = _root.currentContext;
+    return root is Element && demoTapText(root, words);
+  }
 
   @override
   void initState() {
@@ -416,7 +434,15 @@ class DemoWorldState extends State<DemoWorld> {
     ]);
     store.values[ProfileRepository.activeKey] = demoProfileId;
     await widget.setup.seed?.call(this);
-    if (mounted) setState(() => _ready = true);
+    if (!mounted) return;
+    setState(() => _ready = true);
+    final prepare = widget.setup.prepare;
+    if (prepare != null) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      await prepare(this);
+    }
+    if (mounted) setState(() => _shown = true);
   }
 
   /// Back to the first page (a demo starting over).
@@ -433,27 +459,48 @@ class DemoWorldState extends State<DemoWorld> {
     if (!_ready) return const SizedBox.expand();
     return UncontrolledProviderScope(
       container: container,
-      child: Overlay(
-        initialEntries: [
-          OverlayEntry(
-            builder: (context) => Stack(
-              fit: StackFit.expand,
-              children: [
-                HeroControllerScope.none(
-                  child: Navigator(
-                    key: navigator,
-                    onGenerateRoute: (settings) =>
-                        PageRouteBuilder<void>(pageBuilder: (context, _, _) => widget.home(context)),
-                  ),
+      // No field on the phone takes the keyboard: a demo writing into one never raises it over the tip.
+      child: ExcludeFocus(
+        child: Opacity(
+          key: _root,
+          // Set up out of sight.
+          opacity: _shown ? 1 : 0,
+          child: Overlay(
+            initialEntries: [
+              OverlayEntry(
+                builder: (context) => Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    HeroControllerScope.none(
+                      child: Navigator(
+                        key: navigator,
+                        onGenerateRoute: (settings) =>
+                            PageRouteBuilder<void>(pageBuilder: (context, _, _) => widget.home(context)),
+                      ),
+                    ),
+                    if (widget.over case final over?) Builder(builder: over),
+                  ],
                 ),
-                if (widget.over case final over?) Builder(builder: over),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
   }
+}
+
+class _NoImageShare implements ImageShare {
+  const _NoImageShare();
+
+  @override
+  bool get canSave => true;
+
+  @override
+  Future<bool> share(Uint8List png, {required String fileName, String? caption}) async => false;
+
+  @override
+  Future<bool> save(Uint8List png, {required String fileName}) async => false;
 }
 
 /// Sets the world's AI up (Gemini, as a listener who added a key has it), so the page's AI controls show.

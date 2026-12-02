@@ -63,13 +63,13 @@ class DemoTargets {
   /// As [fraction], for the first element under the screen that [test]
   /// picks (a real component's own key, or a line of text by its words):
   /// the scene needs no hook inside a shared component.
-  Offset? fractionWhere(bool Function(Element element) test, {double fx = 0.5, double fy = 0.5}) {
+  Offset? fractionWhere(bool Function(Element element) test, {double fx = 0.5, double fy = 0.5, bool last = false}) {
     final screenElement = _root.currentContext;
     final screen = screenElement?.findRenderObject();
     if (screenElement is! Element || screen is! RenderBox || !screen.attached || !screen.hasSize) return null;
     RenderBox? found;
     void visit(Element element) {
-      if (found != null) return;
+      if (found != null && !last) return;
       if (test(element)) {
         final box = element.findRenderObject();
         if (box is RenderBox && box.attached && box.hasSize) {
@@ -329,6 +329,23 @@ class DemoFinger {
     });
   }
 
+  /// The first [W] on the screen (a real component the demo reads), if it is there.
+  W? widgetOf<W extends Widget>() {
+    W? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget is W) {
+        found = element.widget as W;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    final root = _targets._root.currentContext;
+    if (root is Element) root.visitChildElements(visit);
+    return found;
+  }
+
   /// The widget keyed [key] on the screen (a real component's own key), if it is there.
   W? widgetKeyed<W extends Widget>(Key key) {
     W? found;
@@ -346,9 +363,10 @@ class DemoFinger {
     return found;
   }
 
-  /// Goes to the line of text reading [words].
-  Future<void> moveToText(String words, {double fx = 0.5, double fy = 0.5}) {
-    final p = _found(_targets.fractionWhere((e) => demoText(e, words), fx: fx, fy: fy), '"$words"');
+  /// Goes to the line of text reading [words] ([last]: the last such line, where a page keeps a second copy
+  /// out of sight before it).
+  Future<void> moveToText(String words, {double fx = 0.5, double fy = 0.5, bool last = false}) {
+    final p = _found(_targets.fractionWhere((e) => demoText(e, words), fx: fx, fy: fy, last: last), '"$words"');
     return moveToPoint(p.dx, p.dy);
   }
 
@@ -440,8 +458,6 @@ class DemoFinger {
   HapticsHost? _haptics;
   static int _nextPointer = 0x7D00;
 
-  /// Whether the phone is feeding its own touch to the page now (its listener leaves the phone to the demo).
-  bool sending = false;
 
   /// Where the dot is, in the window's coordinates.
   Offset? _globalPoint() {
@@ -455,14 +471,7 @@ class DemoFinger {
     return context == null ? 0 : View.maybeOf(context)?.viewId ?? 0;
   }
 
-  void _send(PointerEvent event) {
-    sending = true;
-    try {
-      GestureBinding.instance.handlePointerEvent(event);
-    } finally {
-      sending = false;
-    }
-  }
+  void _send(PointerEvent event) => demoSend(event);
 
   /// A real touch goes down where the dot is: the page under it sees a finger, as it would the user's. The
   /// phone keeps quiet meanwhile (no haptics from a demo).
@@ -546,6 +555,52 @@ class DemoFinger {
     ring.value = 0;
     ripple.value = 1;
   }
+}
+
+/// How deep the demo is in feeding its own touches to a page (a demo phone's listener leaves those alone).
+int _demoSending = 0;
+
+/// Feeds [event] to the window as a touch, marked as the demo's own (never the user's taking the phone).
+void demoSend(PointerEvent event) {
+  _demoSending++;
+  try {
+    GestureBinding.instance.handlePointerEvent(event);
+  } finally {
+    _demoSending--;
+  }
+}
+
+/// A quiet tap (no dot, no haptics) on the first line of text reading [words] under [root]: a demo setting its
+/// page up before it shows (Now Playing turned to its Note page). False when there is no such line.
+bool demoTapText(Element root, String words) {
+  RenderBox? found;
+  void visit(Element element) {
+    if (found != null) return;
+    if (demoText(element, words)) {
+      final box = element.findRenderObject();
+      if (box is RenderBox && box.attached && box.hasSize) {
+        found = box;
+        return;
+      }
+    }
+    element.visitChildElements(visit);
+  }
+
+  root.visitChildElements(visit);
+  final box = found;
+  if (box == null) return false;
+  final at = box.localToGlobal(box.size.center(Offset.zero));
+  final viewId = View.maybeOf(root)?.viewId ?? 0;
+  final haptics = YoinHaptics.host;
+  YoinHaptics.host = const NoHapticsHost();
+  final pointer = DemoFinger._nextPointer++;
+  try {
+    demoSend(PointerDownEvent(pointer: pointer, position: at, viewId: viewId));
+    demoSend(PointerUpEvent(pointer: pointer, position: at, viewId: viewId));
+  } finally {
+    YoinHaptics.host = haptics;
+  }
+  return true;
 }
 
 /// A script: plays the gesture once, putting the scene back at rest first.
@@ -642,6 +697,13 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
   }
 
   @override
+  void deactivate() {
+    // A touch the demo still holds lets go while the page under it is whole (its gestures end on a live tree).
+    _finger._cancelTouch();
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _takeover?.cancel();
     _run++;
@@ -674,7 +736,7 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
 
   void _onUserDown(PointerDownEvent _) {
     // The demo's own touch on a real page is not the user's.
-    if (_finger.sending) return;
+    if (_demoSending > 0) return;
     if (!_userHas) {
       _userHas = true;
       _sync();
