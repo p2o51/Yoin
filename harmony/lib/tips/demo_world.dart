@@ -92,11 +92,9 @@ Album demoAlbum(int index, {bool again = false, bool withKind = true}) {
   );
 }
 
-/// Library's shelf (Android demoLibraryAlbums): every album, then again backwards — twelve cells.
-List<Album> demoShelf() => [
-  for (var i = 0; i < demoAlbums.length; i++) demoAlbum(i),
-  for (var i = demoAlbums.length - 1; i >= 0; i--) demoAlbum(i, again: true),
-];
+/// Library's shelf: every demo album once (Library keeps one cell per album and artist, so Android's shelf
+/// of each album twice would show six anyway).
+List<Album> demoShelf() => [for (var i = 0; i < demoAlbums.length; i++) demoAlbum(i)];
 
 /// The demo library as a music source: [demoAlbums], their artists and songs, the demo lyrics. It answers
 /// at once and writes nothing.
@@ -409,6 +407,9 @@ class DemoWorldState extends State<DemoWorld> {
   }
 
   Future<void> _seed() async {
+    // Out of the build that mounted the world: the seed may write providers.
+    await Future<void>.delayed(Duration.zero);
+    if (!mounted) return;
     // One account, the demo's: everything kept per account finds it.
     store.values[ProfileRepository.profilesKey] = jsonEncode([
       const Profile(id: demoProfileId, provider: _provider, displayName: 'Yoin').toJson(),

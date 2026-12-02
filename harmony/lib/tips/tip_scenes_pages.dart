@@ -15,9 +15,13 @@ import '../detail/album_about_sheet.dart' show AlbumAboutSheetBody;
 import '../detail/album_detail_screen.dart';
 import '../detail/detail_strings.dart';
 import '../detail/scrapbook_focus.dart';
+import '../data/release/release_marks.dart' show ReleaseKindFilter;
+import '../library/library_screen.dart';
+import '../library/library_view_model.dart';
 import '../playback/local_ratings.dart';
 import '../shell/bar_suppression.dart';
 import '../shell/detail_chrome.dart';
+import '../shell/shell_state.dart';
 import '../shell/yoin_bottom_bar.dart';
 import '../shell/yoin_section.dart';
 import '../theme/tokens.dart';
@@ -185,11 +189,12 @@ class _AlbumAboutDemoState extends State<AlbumAboutDemo> {
   }
 
   Future<void> _script(DemoFinger f) async {
+    final about = DetailStrings.of(context).scrapAbout;
     _world.currentState?.popToHome();
     await _forget();
     await f.wait(1000);
     // The About card, by its heading (the paragraph under it runs long in a big font).
-    await f.moveToText(DetailStrings.of(context).scrapAbout, fx: 1.4);
+    await f.moveToText(about, fx: 1.4);
     await f.wait(250);
     await f.tapPage();
     await f.lift();
@@ -223,6 +228,75 @@ class _AlbumAboutDemoState extends State<AlbumAboutDemo> {
       ),
       home: (_) => AlbumDetailScreen(albumId: demoAlbumId(0)),
       over: demoDetailBar,
+    ),
+  );
+}
+
+/// The window's one bar in its nav pose, Library chosen.
+Widget demoLibraryBar(BuildContext context) => const Positioned(
+  left: 0,
+  right: 0,
+  bottom: TipSceneTokens.barBottom,
+  child: YoinBottomBar(selected: YoinSection.library, onSelect: _none),
+);
+
+void _none(YoinSection _) {}
+
+/// Filter by release type: Library › Albums keeps albums, singles and EPs, compilations on one shelf; its
+/// kind chips narrow it. Singles & EPs, then Albums, then All again — the real chips on the real page.
+class LibraryKindFilterDemo extends StatefulWidget {
+  const LibraryKindFilterDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<LibraryKindFilterDemo> createState() => _LibraryKindFilterDemoState();
+}
+
+class _LibraryKindFilterDemoState extends State<LibraryKindFilterDemo> {
+  final GlobalKey<DemoWorldState> _world = GlobalKey();
+
+  /// Library on screen, on its Albums view.
+  static Future<void> _seed(DemoWorldState world) async {
+    final container = world.container;
+    container.read(shellSectionProvider.notifier).select(YoinSection.library);
+    for (var i = 0; i < 40 && container.read(libraryViewModelProvider) is! LibraryContent; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+    }
+    await container.read(libraryViewModelProvider.notifier).selectTab(LibraryTab.albums);
+  }
+
+  LibraryContent? get _content => switch (_world.currentState?.container.read(libraryViewModelProvider)) {
+    final LibraryContent content => content,
+    _ => null,
+  };
+
+  LibraryViewModel? get _library => _world.currentState?.container.read(libraryViewModelProvider.notifier);
+
+  Future<void> _script(DemoFinger f) async {
+    // Library › Albums, the whole shelf.
+    if (_content case final content? when content.selected != LibraryTab.albums) {
+      await _library?.selectTab(LibraryTab.albums);
+    }
+    _library?.selectAlbumKindFilter(ReleaseKindFilter.all);
+    await f.wait(1000);
+    for (final kind in [ReleaseKindFilter.singlesAndEps, ReleaseKindFilter.albums, ReleaseKindFilter.all]) {
+      await f.moveToKey(ValueKey('library-kind-${kind.name}'));
+      await f.wait(250);
+      await f.tapPage();
+      await f.wait(kind == ReleaseKindFilter.all ? 1200 : 1900);
+    }
+    await f.lift();
+  }
+
+  @override
+  Widget build(BuildContext context) => DemoPhone(
+    playing: widget.playing,
+    script: _script,
+    child: DemoWorld(
+      key: _world,
+      setup: const DemoWorldSetup(seed: _seed),
+      home: (_) => const LibraryScreen(),
+      over: demoLibraryBar,
     ),
   );
 }

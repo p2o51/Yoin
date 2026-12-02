@@ -49,6 +49,7 @@ Future<void> _loadFonts() async {
 const _moments = <HomeBubbleTip, List<int>>{
   HomeBubbleTip.albumArtistLink: [1200, 2400, 3000, 3600, 4400, 6000],
   HomeBubbleTip.albumAbout: [1200, 2400, 3400, 4600, 6000, 8000],
+  HomeBubbleTip.libraryKindFilter: [1200, 2400, 3400, 4600, 6000, 8000],
 };
 
 void main() {
