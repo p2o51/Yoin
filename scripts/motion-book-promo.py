@@ -370,7 +370,7 @@ def shot_navmorph(f):
 def shot_rating(f):
     c = field(PINK)
     im = take("rating", 34 + f)
-    place(c, im, W / 2 - 330, H / 2, 0.80)
+    place(c, im, W / 2 - 330, H / 2, 0.64)
     text(c, "rate", W / 2 + 260, H / 2, 260, CREAM, wght=300 + 6 * min(f, 100), rond=100)
     return c
 
@@ -503,9 +503,9 @@ def shot_end(f):
     p = sp("expressive_default_spatial", f - 6)
     q = sp("expressive_default_spatial", f - 26)
     m = mark()
-    place(c, m, W / 2 - 330 * min(1.0, q), H / 2, 360 / m.height * max(0.01, p), rot=(1 - p) * 40)
+    place(c, m, W / 2 - 360 * min(1.0, q), H / 2, 360 / m.height * max(0.01, p), rot=(1 - p) * 40)
     if q > 0:
-        text(c, "Yoin", W / 2 - 100 + 60 * (1 - q), H / 2 + 6, 230, WHITE, wght=300 + 400 * min(1, q), anchor="lm", alpha=255 * min(1, q * 1.4))
+        text(c, "Yoin", W / 2 - 50 + 60 * (1 - q), H / 2 + 6, 230, WHITE, wght=300 + 400 * min(1, q), anchor="lm", alpha=255 * min(1, q * 1.4))
     return c
 
 
