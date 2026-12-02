@@ -50,12 +50,14 @@ class LibrarySongsHeadTest {
     fun should_showTheNewFirstRowOnTop_when_itLandsWhileTheListRestsAtTheTop() {
         setLibrary()
         val firstTop = topOf("Song 0")
+        val firstLeft = leftOf("Song 0")
 
         songs = listOf(newLike) + liked
         rule.waitForIdle()
 
         assertEquals("the new row takes the top", firstTop, topOf("New like"), 1f)
-        assertTrue("the old first row moved down", topOf("Song 0") > firstTop + 1f)
+        // The grid's first cell is taken: the old first song moved on to the next one.
+        assertTrue("the old first row moved along", leftOf("Song 0") > firstLeft + 1f || topOf("Song 0") > firstTop + 1f)
     }
 
     @Test
@@ -93,6 +95,8 @@ class LibrarySongsHeadTest {
     }
 
     private fun topOf(title: String): Float = rule.onNodeWithText(title).fetchSemanticsNode().boundsInRoot.top
+
+    private fun leftOf(title: String): Float = rule.onNodeWithText(title).fetchSemanticsNode().boundsInRoot.left
 
     private fun setLibrary() {
         rule.setContent {
