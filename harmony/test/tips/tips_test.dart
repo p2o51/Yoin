@@ -1,6 +1,8 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -38,8 +40,18 @@ import 'package:yoin/ui/component/system_reduce_motion_scope.dart';
 
 import '../support/fake_music_source.dart';
 
+/// The app's text face: the demo phones lay real pages out, and a page set in the test font (every glyph an
+/// em square) runs far longer than the app's, pushing what a demo touches under the bar.
+Future<void> _loadAppFont() async {
+  final file = File('assets/fonts/GoogleSansFlex-Variable.ttf');
+  if (!file.existsSync()) return;
+  await (FontLoader('GoogleSansFlex')..addFont(Future.value(ByteData.sublistView(file.readAsBytesSync())))).load();
+}
+
 void main() {
   late InMemoryStore store;
+
+  setUpAll(_loadAppFont);
 
   List<Override> overrides() => [
     keyValueStoreProvider.overrideWithValue(store),

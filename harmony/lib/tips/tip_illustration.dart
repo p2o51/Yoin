@@ -16,6 +16,7 @@ import 'tip_scenes_detail.dart';
 import 'tip_scenes_home.dart';
 import 'tip_scenes_library.dart';
 import 'tip_scenes_now_playing.dart';
+import 'tip_scenes_pages.dart';
 import 'tip_scenes_settings.dart';
 
 class TipIllustration extends StatelessWidget {
