@@ -370,6 +370,19 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
             }
         }
 
+        /**
+         * Brings [MainActivity] above any pushed detail/settings Activities so [YoinNavHost]
+         * can execute a pending [com.gpo.yoin.data.openin.OpenInRequest] accepted from another page.
+         */
+        fun bringToFrontForOpenIn(context: Context) {
+            runCatching {
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
+            }
+        }
+
         fun welcomeGuideIntent(context: Context): Intent =
             Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)

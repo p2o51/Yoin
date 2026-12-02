@@ -171,7 +171,7 @@ class LibrarySearchCoordinatorTest {
             assertEquals("", (uiState.value as LibraryUiState.Content).searchQuery)
 
             coordinator.submitSearch("https://open.spotify.com/track/0VjIjW4GlUZAMYd2vXMi3b")
-            assertEquals(LibrarySearchNavigation.OpenAlbum(albumId), awaitItem())
+            assertEquals(LibrarySearchNavigation.OpenAlbum(albumId, focusTrackId = trackId), awaitItem())
             cancelAndIgnoreRemainingEvents()
         }
     }
