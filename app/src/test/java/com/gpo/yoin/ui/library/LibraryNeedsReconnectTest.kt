@@ -4,8 +4,8 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.testYoinRepository
 import com.gpo.yoin.ui.common.UiText
-import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
@@ -13,6 +13,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
@@ -29,6 +30,13 @@ class LibraryNeedsReconnectTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val viewModels = LibraryTestViewModelStore()
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+    }
 
     @Test
     fun should_sayTheAccountNeedsReconnecting_when_theAccountInUseHasNoSourceComing() = runTest {
@@ -70,29 +78,19 @@ class LibraryNeedsReconnectTest {
     }
 
     /** A real repository whose source has settled without coming, for an account in use. */
-    private fun TestScope.sourcelessRepository(needsReconnect: MutableStateFlow<Boolean>) = YoinRepository(
+    private fun TestScope.sourcelessRepository(needsReconnect: MutableStateFlow<Boolean>) = testYoinRepository(
         activeSource = MutableStateFlow<MusicSource?>(null),
         activeProfileId = MutableStateFlow<String?>("restored"),
         activeSourceSettled = flowOf(true),
         activeNeedsReconnect = needsReconnect,
-        database = mockk(relaxed = true),
-        geminiService = mockk(relaxed = true),
-        songAboutEntryDao = mockk(relaxed = true),
-        geminiConfigDao = mockk(relaxed = true),
-        lyricsCacheDao = mockk(relaxed = true),
-        lyricsTranslationCacheDao = mockk(relaxed = true),
-        songNoteDao = mockk(relaxed = true),
-        albumNoteDao = mockk(relaxed = true),
-        albumRatingDao = mockk(relaxed = true),
-        memoryCopyCacheDao = mockk(relaxed = true),
-        neoDbSyncService = mockk(relaxed = true),
-        repositoryScope = backgroundScope
     )
 
-    private fun libraryViewModel(repository: YoinRepository) = LibraryViewModel(
-        repository = repository,
-        sortDispatcher = mainDispatcherRule.dispatcher,
-        nameOrder = { String.CASE_INSENSITIVE_ORDER },
-        scrollIndex = { JvmLibraryScrollIndex }
-    )
+    private fun libraryViewModel(repository: YoinRepository) = viewModels.track {
+        LibraryViewModel(
+            repository = repository,
+            sortDispatcher = mainDispatcherRule.dispatcher,
+            nameOrder = { String.CASE_INSENSITIVE_ORDER },
+            scrollIndex = { JvmLibraryScrollIndex }
+        )
+    }
 }

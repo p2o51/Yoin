@@ -1,0 +1,705 @@
+package com.gpo.yoin.ui.library
+
+import android.util.Log
+import com.gpo.yoin.R
+import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.Artist
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.SearchResults
+import com.gpo.yoin.data.model.Starred
+import com.gpo.yoin.data.openin.MusicLinkLookup
+import com.gpo.yoin.data.openin.OpenInMatcher
+import com.gpo.yoin.data.openin.OpenInRouting
+import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.data.search.MemorySearchSource
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.shared.openin.YoinMusicLink
+import com.gpo.yoin.shared.openin.YoinMusicLinkKind
+import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.search.MemoryAttachment
+import com.gpo.yoin.shared.search.MemorySearchMatches
+import com.gpo.yoin.util.runSuspendCatching
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+
+/**
+ * Coordinates Library search execution, debounce/latest-wins cancellation, scoped catalog and
+ * saved-library matching, pasted music-link resolution, local memory search, and result paging.
+ *
+ * Every query update writes to [searchRequestFlow], where `debounce` + `collectLatest` guarantees
+ * that newer typing, scope changes, or explicit submissions cancel any in-flight search. Explicit
+ * retries and IME submissions bump `attempt` so identical `(query, scope)` pairs re-fire across
+ * `StateFlow` equality checks.
+ */
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+internal class LibrarySearchCoordinator(
+    private val scope: CoroutineScope,
+    private val repository: YoinRepository,
+    private val uiState: MutableStateFlow<LibraryUiState>,
+    private val messages: MutableSharedFlow<String>,
+    private val copyResolver: LibraryCopyResolver,
+    private val memorySearch: MemorySearchSource?,
+    private val musicLinkLookup: MusicLinkLookup?,
+    private val currentDataGeneration: () -> Long,
+    private val isDataLoadCurrent: (generation: Long, profileId: String?) -> Boolean,
+    private val cachedArtists: () -> List<Artist>?,
+    private val cachedFavorites: () -> Starred?,
+    private val cachedPlaylists: () -> List<Playlist>?,
+    private val visiblePlaylists: (List<Playlist>) -> List<Playlist>,
+    private val debounceMs: Long = SEARCH_DEBOUNCE_MS,
+) {
+    private val _searchNavigations = Channel<LibrarySearchNavigation>(Channel.BUFFERED)
+    val searchNavigations: Flow<LibrarySearchNavigation> = _searchNavigations.receiveAsFlow()
+
+    private val searchRequestFlow = MutableStateFlow(
+        LibrarySearchRequest("", LibrarySearchScope.CurrentLibrary),
+    )
+
+    private var searchMoreJob: Job? = null
+    private var pendingSearchShortcutScope: LibrarySearchScope? = null
+    private var pendingSearchShortcutQuery: String = ""
+    private var searchFocusRequestCounter = 0L
+    private var searchLinkRewriteCounter = 0L
+    private var searchAttemptCounter = 0
+
+    fun start() {
+        observeSearch()
+        observeProviderSearchAvailability()
+        observeSearchLibraryMembership()
+    }
+
+    fun resetForReload() {
+        searchMoreJob?.cancel()
+        pendingSearchShortcutScope = null
+        pendingSearchShortcutQuery = ""
+        searchAttemptCounter += 1
+        searchRequestFlow.value = LibrarySearchRequest(
+            "",
+            LibrarySearchScope.CurrentLibrary,
+            searchAttemptCounter,
+        )
+    }
+
+    fun cancelSearchPaging() {
+        searchMoreJob?.cancel()
+    }
+
+    fun consumePendingShortcut(): PendingSearchShortcut {
+        val hasPending = pendingSearchShortcutScope != null
+        val pendingScope = pendingSearchShortcutScope
+            ?.let(::normaliseSearchScope)
+            ?: LibrarySearchScope.CurrentLibrary
+        val pendingQuery = pendingSearchShortcutQuery
+        pendingSearchShortcutScope = null
+        pendingSearchShortcutQuery = ""
+        return PendingSearchShortcut(
+            scope = pendingScope,
+            query = pendingQuery,
+            focusRequestId = if (hasPending) nextSearchFocusRequestId() else 0L,
+        )
+    }
+
+    fun dispatchInitialSearch(shortcut: PendingSearchShortcut) {
+        searchRequestFlow.value = LibrarySearchRequest(shortcut.query, shortcut.scope)
+    }
+
+    fun showLibraryHome() {
+        pendingSearchShortcutScope = null
+        pendingSearchShortcutQuery = ""
+        searchRequestFlow.value = LibrarySearchRequest("", LibrarySearchScope.CurrentLibrary)
+        updateContent {
+            copy(
+                searchScope = LibrarySearchScope.CurrentLibrary,
+                searchQuery = "",
+                searchResults = null,
+                isSearching = false,
+                searchError = null,
+                searchFilter = LibrarySearchFilter.All,
+                // Reset one-shot focus trigger so remounting Library does not reopen Search.
+                searchFocusRequestId = 0L,
+            ).withSearchFilters(repository.currentCapabilities())
+        }
+    }
+
+    /**
+     * Opens Search in [scope], empty or already searching [query]. If initial library content has
+     * not loaded yet, holds the request until [consumePendingShortcut] applies it.
+     */
+    fun openSearchShortcut(scope: LibrarySearchScope, query: String = "") {
+        val current = uiState.value as? LibraryUiState.Content
+        if (current == null) {
+            pendingSearchShortcutScope = scope
+            pendingSearchShortcutQuery = query
+            return
+        }
+        val effectiveScope = normaliseSearchScope(scope)
+        searchRequestFlow.value = LibrarySearchRequest(query, effectiveScope)
+        uiState.value = current.copy(
+            searchScope = effectiveScope,
+            searchQuery = query,
+            searchResults = null,
+            isSearching = query.isNotBlank(),
+            searchError = null,
+            searchFilter = LibrarySearchFilter.All,
+            searchFocusRequestId = nextSearchFocusRequestId(),
+        ).withSearchFilters(repository.currentCapabilities())
+    }
+
+    fun selectSearchScope(scope: LibrarySearchScope) {
+        val current = uiState.value as? LibraryUiState.Content ?: return
+        val effectiveScope = normaliseSearchScope(scope)
+        if (current.searchScope == effectiveScope) return
+
+        uiState.value = current.copy(
+            searchScope = effectiveScope,
+            searchResults = null,
+            isSearching = current.searchQuery.isNotBlank(),
+            searchError = null,
+        ).withSearchFilters(repository.currentCapabilities())
+        searchRequestFlow.value = LibrarySearchRequest(current.searchQuery, effectiveScope)
+    }
+
+    /** Narrows displayed search results to [filter] when offered in the active scope. */
+    fun selectSearchFilter(filter: LibrarySearchFilter) {
+        updateContent {
+            if (filter == searchFilter || filter !in availableSearchFilters) this else copy(searchFilter = filter)
+        }
+    }
+
+    fun search(query: String) {
+        val scope = (uiState.value as? LibraryUiState.Content)
+            ?.searchScope
+            ?.let(::normaliseSearchScope)
+            ?: LibrarySearchScope.CurrentLibrary
+        updateContent {
+            if (searchQuery == query) {
+                this
+            } else {
+                copy(
+                    searchQuery = query,
+                    searchResults = searchResults.takeIf { query.isNotBlank() },
+                    isSearching = if (query.isBlank()) false else isSearching,
+                    searchError = null,
+                    searchLinkRewrite = null,
+                )
+            }
+        }
+        val currentRequest = searchRequestFlow.value
+        if (currentRequest.query == query && currentRequest.scope == scope) return
+        searchRequestFlow.value = LibrarySearchRequest(query, scope)
+    }
+
+    /**
+     * Runs [query] immediately on IME Search / Enter, bypassing typing debounce so pasted links
+     * or text containing a music link are recognized right away.
+     */
+    fun submitSearch(query: String) {
+        val scope = (uiState.value as? LibraryUiState.Content)
+            ?.searchScope
+            ?.let(::normaliseSearchScope)
+            ?: LibrarySearchScope.CurrentLibrary
+        updateContent {
+            if (searchQuery == query && (query.isBlank() || isSearching)) {
+                this
+            } else {
+                copy(
+                    searchQuery = query,
+                    searchResults = searchResults.takeIf { query.isNotBlank() },
+                    isSearching = query.isNotBlank(),
+                    searchError = null,
+                    searchLinkRewrite = if (searchQuery == query) searchLinkRewrite else null,
+                )
+            }
+        }
+        searchAttemptCounter += 1
+        searchRequestFlow.value = LibrarySearchRequest(
+            query = query,
+            scope = scope,
+            attempt = searchAttemptCounter,
+            immediate = true,
+        )
+    }
+
+    fun clearSearch() {
+        val scope = (uiState.value as? LibraryUiState.Content)
+            ?.searchScope
+            ?.let(::normaliseSearchScope)
+            ?: LibrarySearchScope.CurrentLibrary
+        searchRequestFlow.value = LibrarySearchRequest("", scope)
+        searchMoreJob?.cancel()
+        updateContent {
+            copy(
+                searchQuery = "",
+                searchResults = null,
+                isSearching = false,
+                searchError = null,
+                searchLinkRewrite = null,
+                searchFilter = LibrarySearchFilter.All,
+                searchPaging = emptyMap(),
+            )
+        }
+    }
+
+    /**
+     * Loads the next page for the active typed search filter when the provider reports more
+     * results. Only one paging read runs at a time; starting a new search cancels it.
+     */
+    fun loadMoreSearchResults() {
+        val current = uiState.value as? LibraryUiState.Content ?: return
+        val filter = current.searchFilter
+        val type = filter.resultType ?: return
+        val results = current.searchResults ?: return
+        val more = searchMoreFor(results, filter, current.searchPaging)
+        if (more != LibrarySongsMore.Available && more != LibrarySongsMore.Failed) return
+        val query = current.searchQuery
+        val scope = current.searchScope
+        val generation = currentDataGeneration()
+        val profileId = repository.currentProfileId()
+        fun LibraryUiState.Content.answers(): Boolean = searchQuery == query && searchScope == scope
+        updateContent { copy(searchPaging = searchPaging + (type to LibrarySongsMore.Loading)) }
+        searchMoreJob = this.scope.launch {
+            try {
+                val page = repository.searchMore(query, type, offset = results.countOf(type))
+                    .applyFavoriteOverrides(repository.favoriteOverrides.value)
+                if (!isDataLoadCurrent(generation, profileId)) return@launch
+                updateContent {
+                    val shown = searchResults
+                    if (!answers() || shown == null) {
+                        this
+                    } else {
+                        copy(searchResults = shown.appending(type, page), searchPaging = searchPaging - type)
+                    }
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) {
+                    updateContent {
+                        val stillLoading = searchPaging[type] == LibrarySongsMore.Loading
+                        if (stillLoading) copy(searchPaging = searchPaging - type) else this
+                    }
+                    throw e
+                }
+                if (!isDataLoadCurrent(generation, profileId)) return@launch
+                updateContent {
+                    if (answers()) copy(searchPaging = searchPaging + (type to LibrarySongsMore.Failed)) else this
+                }
+            }
+        }
+    }
+
+    /** Re-runs the current non-blank query after a failed search or underlying library update. */
+    fun retrySearch() {
+        val current = uiState.value as? LibraryUiState.Content ?: return
+        if (current.searchQuery.isBlank()) return
+        updateContent { copy(isSearching = true, searchError = null) }
+        searchAttemptCounter += 1
+        searchRequestFlow.value = LibrarySearchRequest(
+            query = current.searchQuery,
+            scope = normaliseSearchScope(current.searchScope),
+            attempt = searchAttemptCounter,
+        )
+    }
+
+    fun canSearchCatalog(providerId: String): Boolean =
+        repository.currentProviderId() == providerId &&
+            Capability.CATALOG_SEARCH in repository.currentCapabilities()
+
+    fun normaliseSearchScope(scope: LibrarySearchScope): LibrarySearchScope = when (scope) {
+        LibrarySearchScope.CurrentLibrary -> scope
+        LibrarySearchScope.SpotifyGlobal -> scope.takeIf { canSearchCatalog(MediaId.PROVIDER_SPOTIFY) }
+            ?: LibrarySearchScope.CurrentLibrary
+        LibrarySearchScope.AppleMusicGlobal -> scope.takeIf { canSearchCatalog(MediaId.PROVIDER_APPLE_MUSIC) }
+            ?: LibrarySearchScope.CurrentLibrary
+    }
+
+    private fun observeSearch() {
+        scope.launch {
+            searchRequestFlow
+                .debounce { request -> if (request.immediate) 0L else debounceMs }
+                .distinctUntilChanged()
+                .collectLatest { request ->
+                    val query = request.query
+                    if (query.isBlank()) {
+                        updateContent {
+                            copy(
+                                searchResults = null,
+                                isSearching = false,
+                                searchError = null,
+                                searchMemories = MemorySearchMatches.Empty,
+                                searchMemoryAttachments = emptyMap(),
+                            )
+                        }
+                        return@collectLatest
+                    }
+
+                    val generation = currentDataGeneration()
+                    val profileId = repository.currentProfileId()
+                    searchMoreJob?.cancel()
+                    updateContent {
+                        copy(
+                            isSearching = true,
+                            searchError = null,
+                            searchPaging = emptyMap(),
+                            searchProfileId = profileId,
+                            searchProviderName = when (repository.currentProviderId()) {
+                                MediaId.PROVIDER_SPOTIFY -> "Spotify"
+                                MediaId.PROVIDER_APPLE_MUSIC -> "Apple Music"
+                                else -> null
+                            },
+                        )
+                    }
+                    if (handleMusicLinkSearch(query, request, generation, profileId)) {
+                        return@collectLatest
+                    }
+                    // Local ledger hits publish before the remote search finishes.
+                    val memories = searchMemories(query, profileId)
+                    updateContent {
+                        copy(
+                            searchMemories = if (searchQuery == query) memories else searchMemories,
+                        )
+                    }
+                    runSuspendCatching {
+                        searchWithScope(query, request.scope)
+                            .applyFavoriteOverrides(repository.favoriteOverrides.value)
+                    }.onSuccess { results ->
+                        if (!isDataLoadCurrent(generation, profileId)) return@collectLatest
+                        val attachments = memoryAttachments(results.albums, profileId)
+                        updateContent {
+                            if (
+                                searchQuery != query ||
+                                searchScope != normaliseSearchScope(request.scope)
+                            ) {
+                                this
+                            } else {
+                                copy(
+                                    searchResults = results,
+                                    isSearching = false,
+                                    searchError = null,
+                                    searchMemoryAttachments = attachments,
+                                )
+                            }
+                        }
+                    }.onFailure { error ->
+                        if (!isDataLoadCurrent(generation, profileId)) return@collectLatest
+                        messages.tryEmit(
+                            copyResolver.snackbarOr(error, R.string.library_error_search_snackbar, "Search failed"),
+                        )
+                        // Null results paired with searchError distinguish failure from zero matches.
+                        updateContent {
+                            if (
+                                searchQuery != query ||
+                                searchScope != normaliseSearchScope(request.scope)
+                            ) {
+                                this
+                            } else {
+                                copy(
+                                    searchResults = null,
+                                    isSearching = false,
+                                    searchError = copyResolver.searchFailure(error),
+                                )
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
+    /**
+     * Recognizes a pasted Spotify or Apple Music URL:
+     * - Same-service URLs navigate directly to the album, artist, playlist, or track's album.
+     * - Cross-service URLs or fallback lookups rewrite the query via CAS to extracted keywords
+     *   (or offline URL slugs) and trigger an immediate search.
+     */
+    private suspend fun handleMusicLinkSearch(
+        query: String,
+        request: LibrarySearchRequest,
+        generation: Long,
+        profileId: String?,
+    ): Boolean {
+        val parsed = YoinMusicLinkParser.parse(query.trim())
+            ?: (if (request.immediate) YoinMusicLinkParser.findFirst(query) else null)
+            ?: return false
+        val resolved = runSuspendCatching { musicLinkLookup?.resolve(parsed) }.getOrNull()
+            ?: parsed.takeUnless { it.needsRedirectResolution }
+            ?: return false
+        if (!isDataLoadCurrent(generation, profileId)) return true
+
+        val effectiveScope = normaliseSearchScope(request.scope)
+        val searchProvider = when (effectiveScope) {
+            LibrarySearchScope.SpotifyGlobal -> MediaId.PROVIDER_SPOTIFY
+            LibrarySearchScope.AppleMusicGlobal -> MediaId.PROVIDER_APPLE_MUSIC
+            LibrarySearchScope.CurrentLibrary -> repository.currentProviderId()
+        }
+        val linkProvider = OpenInRouting.providerOf(resolved.service)
+
+        if (searchProvider == linkProvider) {
+            val navigation = resolveDirectSearchNavigation(linkProvider, resolved)
+            if (!isDataLoadCurrent(generation, profileId)) return true
+            if (navigation != null) {
+                if (clearSearchIfCurrent(query, effectiveScope)) {
+                    _searchNavigations.trySend(navigation)
+                }
+                return true
+            }
+        }
+
+        val metadata = runSuspendCatching { musicLinkLookup?.metadata(resolved) }.getOrNull()
+        if (!isDataLoadCurrent(generation, profileId)) return true
+        val keyword = OpenInMatcher.searchKeyword(metadata) ?: OpenInMatcher.offlineKeywordFromLink(resolved)
+        if (keyword == null) {
+            return !isSearchQueryCurrent(query, effectiveScope)
+        }
+        if (!replaceSearchQueryIfCurrent(query, effectiveScope, keyword)) return true
+        searchRequestFlow.value = LibrarySearchRequest(
+            query = keyword,
+            scope = effectiveScope,
+            attempt = request.attempt,
+            immediate = true,
+        )
+        return true
+    }
+
+    private suspend fun resolveDirectSearchNavigation(
+        provider: String,
+        link: YoinMusicLink,
+    ): LibrarySearchNavigation? = when (link.kind) {
+        YoinMusicLinkKind.Album -> LibrarySearchNavigation.OpenAlbum(MediaId(provider, link.id))
+        YoinMusicLinkKind.Artist -> LibrarySearchNavigation.OpenArtist(MediaId(provider, link.id))
+        YoinMusicLinkKind.Playlist -> LibrarySearchNavigation.OpenPlaylist(MediaId(provider, link.id))
+        YoinMusicLinkKind.Track -> {
+            val track = runSuspendCatching { repository.getTrack(MediaId(provider, link.id)) }.getOrNull()
+            track?.albumId?.let(LibrarySearchNavigation::OpenAlbum)
+        }
+        YoinMusicLinkKind.ShortLink -> null
+    }
+
+    private fun isSearchQueryCurrent(expectedQuery: String, expectedScope: LibrarySearchScope): Boolean {
+        val current = uiState.value as? LibraryUiState.Content ?: return false
+        return current.searchQuery == expectedQuery && normaliseSearchScope(current.searchScope) == expectedScope
+    }
+
+    private fun replaceSearchQueryIfCurrent(
+        expectedQuery: String,
+        expectedScope: LibrarySearchScope,
+        replacement: String,
+    ): Boolean {
+        while (true) {
+            val current = uiState.value as? LibraryUiState.Content ?: return false
+            if (current.searchQuery != expectedQuery || normaliseSearchScope(current.searchScope) != expectedScope) {
+                return false
+            }
+            val rewriteId = searchLinkRewriteCounter + 1L
+            val next = current.copy(
+                searchQuery = replacement,
+                searchError = null,
+                searchLinkRewrite = if (expectedQuery == replacement) {
+                    null
+                } else {
+                    SearchLinkRewrite(rewriteId, expectedQuery, replacement)
+                },
+            )
+            if (uiState.compareAndSet(current, next)) {
+                if (expectedQuery != replacement) searchLinkRewriteCounter = rewriteId
+                return true
+            }
+        }
+    }
+
+    private fun clearSearchIfCurrent(
+        expectedQuery: String,
+        expectedScope: LibrarySearchScope,
+    ): Boolean {
+        while (true) {
+            val current = uiState.value as? LibraryUiState.Content ?: return false
+            if (current.searchQuery != expectedQuery || normaliseSearchScope(current.searchScope) != expectedScope) {
+                return false
+            }
+            val next = current.copy(
+                searchQuery = "",
+                searchResults = null,
+                isSearching = false,
+                searchError = null,
+                searchLinkRewrite = null,
+                searchFilter = LibrarySearchFilter.All,
+                searchPaging = emptyMap(),
+            )
+            if (uiState.compareAndSet(current, next)) {
+                searchRequestFlow.value = LibrarySearchRequest("", expectedScope)
+                searchMoreJob?.cancel()
+                return true
+            }
+        }
+    }
+
+    private suspend fun searchMemories(query: String, profileId: String?): MemorySearchMatches {
+        val source = memorySearch ?: return MemorySearchMatches.Empty
+        return runSuspendCatching { source.search(query, profileId) }.getOrElse { error ->
+            Log.w(TAG, "Memory search failed", error)
+            MemorySearchMatches.Empty
+        }
+    }
+
+    private suspend fun memoryAttachments(albums: List<Album>, profileId: String?): Map<MediaId, MemoryAttachment> {
+        val source = memorySearch ?: return emptyMap()
+        return runSuspendCatching { source.attachments(albums, profileId) }.getOrElse { error ->
+            Log.w(TAG, "Memory attachments failed", error)
+            emptyMap()
+        }
+    }
+
+    private suspend fun searchWithScope(
+        query: String,
+        scope: LibrarySearchScope,
+    ): SearchResults = when (normaliseSearchScope(scope)) {
+        LibrarySearchScope.SpotifyGlobal, LibrarySearchScope.AppleMusicGlobal -> repository.search(query)
+        LibrarySearchScope.CurrentLibrary -> {
+            if (repository.currentProviderId() == MediaId.PROVIDER_SPOTIFY) {
+                searchSpotifySavedLibrary(query)
+            } else {
+                repository.searchCurrentLibrary(query).withLoadedArtistPortraits()
+            }
+        }
+    }
+
+    /** Backfills missing search artist portraits from the already-loaded Artists list without extra calls. */
+    private fun SearchResults.withLoadedArtistPortraits(): SearchResults {
+        if (artists.none { it.coverArt == null }) return this
+        val portraits = cachedArtists().orEmpty()
+            .mapNotNull { artist -> artist.coverArt?.let { artist.id to it } }
+            .toMap()
+        if (portraits.isEmpty()) return this
+        return copy(
+            artists = artists.map { artist ->
+                val portrait = portraits[artist.id]
+                if (artist.coverArt == null && portrait != null) artist.copy(coverArt = portrait) else artist
+            },
+        )
+    }
+
+    private suspend fun searchSpotifySavedLibrary(query: String): SearchResults {
+        val needle = query.normaliseForSearch()
+        val snapshot = repository.getSpotifyLocalSearchSnapshot() ?: return SearchResults()
+        val favorites = (cachedFavorites() ?: snapshot.starred)
+            .applyFavoriteOverrides(repository.favoriteOverrides.value)
+        val artists = snapshot.artists
+            .plus(favorites.artists)
+            .distinctBy(Artist::id)
+        val albums = snapshot.albums
+            .plus(favorites.albums)
+            .distinctBy(Album::id)
+        val songs = snapshot.tracks.ifEmpty { favorites.tracks }
+        val playlists = visiblePlaylists(cachedPlaylists() ?: snapshot.playlists)
+
+        return SearchResults(
+            artists = artists.filter { artist -> artist.matchesSearchToken(needle) },
+            albums = albums.filter { album -> album.matchesSearchToken(needle) },
+            tracks = songs.filter { track -> track.matchesSearchToken(needle) },
+            playlists = playlists.filter { playlist -> playlist.matchesSearchToken(needle) },
+        )
+    }
+
+    private fun observeProviderSearchAvailability() {
+        scope.launch {
+            combine(repository.activeProviderId, repository.capabilities) { providerId, capabilities ->
+                providerId to capabilities
+            }
+                .distinctUntilChanged()
+                .collectLatest { (providerId, capabilities) ->
+                    val canSearchSpotifyCatalog = providerId == MediaId.PROVIDER_SPOTIFY &&
+                        Capability.CATALOG_SEARCH in capabilities
+                    val canSearchAppleMusicCatalog = providerId == MediaId.PROVIDER_APPLE_MUSIC &&
+                        Capability.CATALOG_SEARCH in capabilities
+                    val current = uiState.value as? LibraryUiState.Content
+                        ?: return@collectLatest
+                    val nextScope = normaliseSearchScope(current.searchScope)
+                    val scopeChanged = nextScope != current.searchScope
+                    uiState.value = current.copy(
+                        canSearchSpotifyCatalog = canSearchSpotifyCatalog,
+                        canSearchAppleMusicCatalog = canSearchAppleMusicCatalog,
+                        searchScope = nextScope,
+                        searchResults = current.searchResults.takeUnless { scopeChanged },
+                        isSearching = if (scopeChanged) false else current.isSearching,
+                        searchError = current.searchError.takeUnless { scopeChanged },
+                    ).withSearchFilters(capabilities)
+                    if (current.searchQuery.isNotBlank() && scopeChanged) {
+                        searchRequestFlow.value = LibrarySearchRequest(current.searchQuery, nextScope)
+                    }
+                }
+        }
+    }
+
+    private fun observeSearchLibraryMembership() {
+        scope.launch {
+            val requests = Semaphore(3)
+            uiState.map { state ->
+                (state as? LibraryUiState.Content)
+                    ?.takeIf { it.canAddToLibrary }
+                    ?.searchResults?.tracks.orEmpty()
+            }.distinctUntilChanged().collectLatest { tracks ->
+                coroutineScope {
+                    tracks.forEach { track ->
+                        launch {
+                            requests.withPermit {
+                                repository.refreshLibraryMembership(track)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private fun nextSearchFocusRequestId(): Long {
+        searchFocusRequestCounter += 1
+        return searchFocusRequestCounter
+    }
+
+    private inline fun updateContent(
+        transform: LibraryUiState.Content.() -> LibraryUiState.Content,
+    ) {
+        val current = uiState.value as? LibraryUiState.Content ?: return
+        uiState.value = current.transform()
+    }
+
+    companion object {
+        private const val TAG = "LibrarySearchCoordinator"
+        internal const val SEARCH_DEBOUNCE_MS = 300L
+    }
+}
+
+internal data class PendingSearchShortcut(
+    val scope: LibrarySearchScope,
+    val query: String,
+    val focusRequestId: Long,
+)
+
+private data class LibrarySearchRequest(
+    val query: String,
+    val scope: LibrarySearchScope,
+    /** Bumped by retry or explicit submit so identical query/scope pairs re-fire across StateFlow. */
+    val attempt: Int = 0,
+    val immediate: Boolean = false,
+)
+
+/** Re-derives the available search filter chips for this scope and normalizes the active filter. */
+internal fun LibraryUiState.Content.withSearchFilters(capabilities: Set<Capability>): LibraryUiState.Content {
+    val available = searchFiltersFor(capabilities, searchScope)
+    return copy(availableSearchFilters = available, searchFilter = searchFilter.normalisedTo(available))
+}

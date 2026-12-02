@@ -7,7 +7,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
-import com.gpo.yoin.player.CastState
 import com.gpo.yoin.ui.nowplaying.BottomPills
 import com.gpo.yoin.ui.sampleSettingsState
 import com.gpo.yoin.ui.settings.DeleteConfirmState
@@ -57,35 +56,35 @@ class ServiceFeaturesTest {
     }
 
     @Test
-    fun should_hideYoinCastForSpotify_when_castDeviceIsAvailable() {
+    fun should_offerDevices_when_theServiceHasThem() {
         rule.setContent {
             YoinTheme {
                 BottomPills(
                     onQueueClick = {},
                     onDevicesClick = {},
                     onWriteClick = {},
-                    castState = CastState.Available,
-                    supportsYoinCast = ServiceFeatureCatalog.spotify.supportsYoinCast
+                    showDevices = ServiceFeatureCatalog.spotify.hasDevices,
                 )
             }
         }
-        rule.onNodeWithContentDescription("Cast to device").assertDoesNotExist()
         rule.onNodeWithText("Devices").assertIsDisplayed()
     }
 
+    // Owner 2026-12-01: no Devices for Apple Music, and no cast icon beside the pills for any service.
     @Test
-    fun should_keepYoinCastForSubsonic_when_castDeviceIsAvailable() {
+    fun should_offerNoDevicesNorCastIcon_when_appleMusicPlays() {
         rule.setContent {
             YoinTheme {
                 BottomPills(
                     onQueueClick = {},
                     onDevicesClick = {},
                     onWriteClick = {},
-                    castState = CastState.Available,
-                    supportsYoinCast = ServiceFeatureCatalog.subsonic.supportsYoinCast
+                    showDevices = ServiceFeatureCatalog.appleMusic.hasDevices,
                 )
             }
         }
-        rule.onNodeWithContentDescription("Cast to device").assertIsDisplayed()
+        rule.onNodeWithContentDescription("Devices").assertDoesNotExist()
+        rule.onNodeWithContentDescription("Cast to device").assertDoesNotExist()
+        rule.onNodeWithText("Queue").assertIsDisplayed()
     }
 }

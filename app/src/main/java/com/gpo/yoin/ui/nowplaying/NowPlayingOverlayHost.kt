@@ -76,7 +76,6 @@ import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.AddToPlaylistSheet
-import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.QueueEditActions
 import com.gpo.yoin.ui.component.ShowAppNotices
 import com.gpo.yoin.ui.component.YoinSnackbarHost
@@ -88,7 +87,6 @@ import com.gpo.yoin.ui.experience.LocalShellChromeInsets
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.navigation.back.OverlayPlayerVisibility
-import com.gpo.yoin.ui.theme.ProvideYoinMotionRole
 import com.gpo.yoin.ui.theme.ScreenCorners
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -145,7 +143,6 @@ fun NowPlayingOverlayHost(
     val notesState by viewModel.notesState.collectAsState()
     val devicesState by viewModel.devicesState.collectAsState()
     val lyricsSearchState by viewModel.lyricsSearchState.collectAsState()
-    val castState by container.castManager.castState.collectAsState()
     val skipDirection by viewModel.skipDirection.collectAsState()
     val singMode by container.singController.mode.collectAsState()
     val singVocalLevel by container.singController.vocalLevel.collectAsState()
@@ -651,12 +648,6 @@ fun NowPlayingOverlayHost(
                 }
             }
         }
-        // Cast lives in the devices sheet (the Chromecast rows carry the cast
-        // status), so the Cast pill opens the same sheet the Devices pill
-        // does. That pill's open flag is private to NowPlayingScreen, so the
-        // host mounts its own instance of the shared sheet over the overlay,
-        // bound to the same devicesState / refresh / select flow.
-        var showCastDevicesSheet by remember { mutableStateOf(false) }
 
         BoxWithConstraints(
             modifier = Modifier
@@ -819,8 +810,6 @@ fun NowPlayingOverlayHost(
                         devicesState = devicesState,
                         onRefreshDevices = viewModel::refreshDevices,
                         onSelectDevice = viewModel::selectDevice,
-                        castState = castState,
-                        onCastClick = { showCastDevicesSheet = true },
                         // The pill → cover morph wherever the player covers the bar
                         // (PillMorph); the side panel opens beside it and drops it.
                         sharedTransitionScope = sharedTransitionScope.takeIf {
@@ -904,23 +893,6 @@ fun NowPlayingOverlayHost(
                         onMessage = viewModel::postMessage,
                         container = container,
                     )
-                }
-
-                if (showCastDevicesSheet) {
-                    // Pixel-twin of NowPlayingScreen's own Devices-pill mount:
-                    // same component, same motion role, same callbacks.
-                    ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
-                        DevicesSheet(
-                            providerId = devicesState.providerId,
-                            devices = devicesState.devices.localizedForSheet(),
-                            loading = devicesState.loading,
-                            busyDeviceId = devicesState.busyDeviceId,
-                            errorMessage = devicesState.errorMessage?.asString(),
-                            onRefresh = viewModel::refreshDevices,
-                            onSelect = viewModel::selectDevice,
-                            onDismiss = { showCastDevicesSheet = false },
-                        )
-                    }
                 }
             }
         }

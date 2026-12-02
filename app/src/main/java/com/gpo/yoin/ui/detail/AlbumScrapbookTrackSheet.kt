@@ -122,8 +122,8 @@ import com.gpo.yoin.ui.theme.YoinShapeTokens
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 /*
- * Page 2's track sheet, v2 (owner-approved prototype v3, 2026-11-02). One sheet per track: the number, the
- * title and the score as a pill (tap it for the bar), then Now Playing's button group — About | Note · N.
+ * Scrapbook track sheet: displays track number, title, and tappable score pill above the
+ * About | Note · N segmented group.
  *
  * About: every fact and question, each with a pencil; a long press opens the editor too. The editor has
  * Delete, Regenerate with Gemini (not on the listener's own entries) and Done; a delete or a regenerate can be
@@ -202,8 +202,7 @@ internal fun ScrapTrackSheet(
     }
     val gemini by feeds.gemini.collectAsState()
 
-    // Edge to edge (owner 2026-11-05): the sheet's paper runs under the navigation bar; the scroll pads for
-    // the bar at its end instead of the sheet stopping short of the screen's foot.
+    // Edge-to-edge sheet paper running behind the navigation bar; inner scroll pads for bottom insets.
     ScrapSheet(onDismiss = onDismiss, padBottomInset = false) {
         // The notice takes its own room under the scroll, so it never covers the buttons at the foot.
         Column(
@@ -211,8 +210,7 @@ internal fun ScrapTrackSheet(
                 .fillMaxWidth()
                 .imePadding(),
         ) {
-            // The track's name and score stay put (owner 2026-11-06); everything under them scrolls and sinks
-            // under the tide line at the scroll's top instead of being cut flat under the handle.
+            // Track name and score stay pinned while content below scrolls under the top tide line.
             Column(modifier = Modifier.fillMaxWidth().padding(horizontal = SheetGutter)) {
                 ScoreHeader(track = track, colors = colors, onEdit = onEdit, onNotice = onNotice)
             }
@@ -292,10 +290,6 @@ internal fun ScrapTrackSheet(
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Header: number, title, the score pill and its bar.
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun ScoreHeader(
@@ -399,8 +393,7 @@ private fun ScoreHeader(
                 unratedHint = stringResource(R.string.detail_scrap_rate_hint),
                 modifier = Modifier.weight(1f),
             )
-            // Back to "not rated", never 0.0 (owner 2026-11-04); Undo puts the score back. Now Playing clears by
-            // dragging the bar onto the clear button under it (RatingClearSlot).
+            // Clears back to unrated (never 0.0) with Undo support; Now Playing uses RatingClearSlot instead.
             ClearScoreButton(
                 visible = live != null,
                 onClick = {
@@ -417,8 +410,8 @@ private fun ScoreHeader(
 }
 
 /**
- * "Clear rating" beside the slider. Unrated, it takes no room and the bar runs the full row (owner
- * 2026-11-06); a first score makes room for it, a clear folds it away again.
+ * "Clear rating" action beside the slider; collapses to zero width while unrated so the bar
+ * spans the full row.
  */
 @Composable
 private fun ClearScoreButton(visible: Boolean, onClick: () -> Unit) {
@@ -434,10 +427,6 @@ private fun ClearScoreButton(visible: Boolean, onClick: () -> Unit) {
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// About.
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun AboutTab(
@@ -498,7 +487,7 @@ private fun AboutTab(
     val shownKeys = asks.filterNot { it.own }.mapTo(HashSet()) { SongAboutEntry.normalize(it.question) }
 
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Nothing about the track yet: offer Gemini's About in one tap (owner 2026-11-05).
+        // Offer one-tap AI About generation when no facts exist yet.
         if (facts.isEmpty()) {
             GenerateAbout(
                 generating = songId in gemini.generating,
@@ -1125,10 +1114,6 @@ private fun NewEntry(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Note.
-// ---------------------------------------------------------------------------
-
 @Composable
 private fun NotesTab(
     target: ScrapTrackSheetTarget,
@@ -1271,7 +1256,7 @@ private fun NotesTab(
             }
         }
         if (notes.isEmpty() && draft == null && !lyrics.loading) {
-            // Only the label: no how-to line (owner 2026-10-08, the same as Now Playing's Note page).
+            // Label only without instructional subtitle, matching Now Playing's Note page.
             SheetHint(stringResource(R.string.detail_scrap_notes_empty), Modifier.padding(top = 12.dp))
         }
         // Without timed lyrics there is no line to start from: a note without a moment.
@@ -1433,10 +1418,6 @@ private fun NoteEditor(
         modifier = Modifier.padding(vertical = 6.dp),
     )
 }
-
-// ---------------------------------------------------------------------------
-// Shared bits.
-// ---------------------------------------------------------------------------
 
 /** Keeps [requester]'s item in view while the keyboard moves (only while [active]). */
 @Composable

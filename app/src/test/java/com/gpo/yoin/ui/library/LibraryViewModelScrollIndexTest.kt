@@ -43,6 +43,7 @@ class LibraryViewModelScrollIndexTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
+    private val viewModels = LibraryTestViewModelStore()
     private lateinit var savedLocale: Locale
 
     @Before
@@ -53,6 +54,7 @@ class LibraryViewModelScrollIndexTest {
 
     @After
     fun restoreTheLocale() {
+        viewModels.clear()
         Locale.setDefault(savedLocale)
     }
 
@@ -60,10 +62,12 @@ class LibraryViewModelScrollIndexTest {
 
     @Test
     fun should_orderAndCutByThePlatformAlphabet_when_theIndexIsTheDefault() = runTest {
-        val viewModel = LibraryViewModel(
-            repository = subsonicLibrary(),
-            sortDispatcher = mainDispatcherRule.dispatcher
-        )
+        val viewModel = viewModels.track {
+            LibraryViewModel(
+                repository = subsonicLibrary(),
+                sortDispatcher = mainDispatcherRule.dispatcher
+            )
+        }
         advanceUntilIdle()
         viewModel.selectTab(LibraryTab.Artists)
         viewModel.selectSort(LibraryTab.Artists, LibrarySort.Alphabetical)
@@ -83,11 +87,13 @@ class LibraryViewModelScrollIndexTest {
 
     @Test
     fun should_keepTheSortersOrderWithTheHandleAlone_when_theIndexCannotBeBuilt() = runTest {
-        val viewModel = LibraryViewModel(
-            repository = subsonicLibrary(),
-            sortDispatcher = mainDispatcherRule.dispatcher,
-            scrollIndex = { BrokenScrollIndex }
-        )
+        val viewModel = viewModels.track {
+            LibraryViewModel(
+                repository = subsonicLibrary(),
+                sortDispatcher = mainDispatcherRule.dispatcher,
+                scrollIndex = { BrokenScrollIndex }
+            )
+        }
         advanceUntilIdle()
         viewModel.selectTab(LibraryTab.Artists)
         viewModel.selectSort(LibraryTab.Artists, LibrarySort.Alphabetical)

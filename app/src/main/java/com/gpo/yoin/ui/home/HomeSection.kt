@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.home
 import androidx.annotation.StringRes
 import com.gpo.yoin.R
 import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.homeCanPair
 
 // The section catalog and the layout model live in :shared (com.gpo.yoin.shared.home, parity p4 step A):
 // iOS and HarmonyOS answer as they do (golden home-layout.json). The app keeps the strings and these names.

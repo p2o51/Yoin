@@ -13,7 +13,7 @@ import com.gpo.yoin.shared.tokens.YoinTokens
 /*
  * Content minimums for the height budgets (NowPlayingBudget.kt), read from
  * the real text styles at the current font scale — once per window / font
- * scale / Cast state, never per frame. A larger font grows a slot instead
+ * scale, never per frame. A larger font grows a slot instead
  * of clipping it.
  */
 
@@ -22,13 +22,12 @@ import com.gpo.yoin.shared.tokens.YoinTokens
 internal fun rememberStageColumnMetrics(
     width: Dp,
     controlSize: Dp,
-    castVisible: Boolean,
 ): StageColumnMetrics {
     val typography = MaterialTheme.typography
     val density = LocalDensity.current
     val transportWidth = (width - ColumnContentInset * 2).coerceAtLeast(0.dp)
     val fit = rememberPlaybackControlsFit(maxWidth = transportWidth, controlSize = controlSize)
-    return remember(transportWidth, fit, castVisible, typography, density) {
+    return remember(transportWidth, fit, typography, density) {
         StageColumnMetrics(
             tabText = typography.labelLarge.lineDp(density),
             // The single column: the time labels under the wave, at every width.
@@ -39,7 +38,7 @@ internal fun rememberStageColumnMetrics(
             ),
             hero = typography.titleMedium.lineDp(density) + HeroLineGap + typography.displaySmall.lineDp(density),
             heroOneLine = typography.displaySmall.lineDp(density),
-            pills = pillRowHeight(castVisible),
+            pills = YoinTokens.NowPlaying.PILL_HEIGHT.dp,
             oneLineContent = typography.bodyLarge.lineDp(density) + LyricLinePads,
             lyric = lyricWindowMetrics(typography.bodyLarge, typography.bodyMedium, density),
             compactTransport = shortFocusControlsHeight(fit.controlSize),
@@ -79,10 +78,6 @@ private fun lyricWindowMetrics(active: TextStyle, inactive: TextStyle, density: 
     activeLine = active.lineDp(density) + LyricLinePads,
     inactiveLine = inactive.lineDp(density) + LyricLinePads,
 )
-
-/** The pills are 44; the Cast button's 48dp touch target sets the row when it shows. */
-private fun pillRowHeight(castVisible: Boolean): Dp =
-    if (castVisible) YoinTokens.NowPlaying.PILL_ROW_WITH_CAST.dp else YoinTokens.NowPlaying.PILL_HEIGHT.dp
 
 /** The column's side padding the transport and pills sit inside. */
 private val ColumnContentInset = YoinTokens.NowPlaying.COLUMN_PADDING.dp

@@ -8,9 +8,7 @@ import com.gpo.yoin.player.SpotifyAppRemotePlayer.ProbeLeft
 import com.gpo.yoin.testutil.MainDispatcherRule
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
@@ -54,9 +52,7 @@ class PlaybackManagerLibraryStateProbeTest {
 
     @After
     fun tearDown() {
-        val field = PlaybackManager::class.java.getDeclaredField("scope")
-        field.isAccessible = true
-        (field.get(manager) as CoroutineScope).cancel()
+        manager.closeForTest()
     }
 
     @Test

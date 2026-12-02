@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -37,6 +38,11 @@ class HomeAlbumMemoryMarkViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    @After
+    fun tearDown() {
+        HomeViewModel.clearHomeContentCacheForTest()
+    }
 
     @Test
     fun should_markTheCoversOfAlbumsWithMemories_when_signalsBuild() = runTest {
@@ -207,7 +213,8 @@ class HomeAlbumMemoryMarkViewModelTest {
         activeProfileId = MutableStateFlow(PROFILE),
         homeLayoutStore = mockk<HomeLayoutStore>(relaxed = true).also { store ->
             every { store.documentFlow(any()) } returns flowOf(null)
-        }
+        },
+        nowMillis = { NOW },
     )
 
     private fun pools(vararg albumRawIds: String): YoinRepository.HomeGridPoolSnapshot =
@@ -234,7 +241,7 @@ class HomeAlbumMemoryMarkViewModelTest {
 
     /** A library album saved an hour ago: inside Recently Added's window. */
     private fun recentlyAdded(rawId: String): Album =
-        subsonicAlbum(rawId).copy(addedAt = Instant.now().minus(1, ChronoUnit.HOURS).toString())
+        subsonicAlbum(rawId).copy(addedAt = Instant.ofEpochMilli(NOW).minus(1, ChronoUnit.HOURS).toString())
 
     private fun candidate(
         albumId: String,
@@ -272,5 +279,6 @@ class HomeAlbumMemoryMarkViewModelTest {
 
     private companion object {
         const val PROFILE = "subsonic-marks"
+        const val NOW = 1_800_000_000_000L
     }
 }

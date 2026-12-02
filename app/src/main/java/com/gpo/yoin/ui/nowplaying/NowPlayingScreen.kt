@@ -179,13 +179,11 @@ import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.data.model.YoinDevice
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.source.Capability
-import com.gpo.yoin.player.CastState
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.player.SpatialPlayback
 import com.gpo.yoin.shared.nowplaying.NowPlayingStage
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.CastButton
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FavoriteGlyphIcon
@@ -323,8 +321,6 @@ fun NowPlayingScreen(
     devicesState: DevicesSheetState = DevicesSheetState(),
     onRefreshDevices: () -> Unit = {},
     onSelectDevice: (YoinDevice) -> Unit = {},
-    castState: CastState = CastState.NotAvailable,
-    onCastClick: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // Which frame this window gives Now Playing (断点交接 §3.4): the phone
@@ -674,8 +670,6 @@ fun NowPlayingScreen(
                     devicesState = devicesState,
                     onRefreshDevices = onRefreshDevices,
                     onSelectDevice = glowSelectDevice,
-                    castState = castState,
-                    onCastClick = onCastClick,
                     sharedTransitionScope = sharedTransitionScope,
                     animatedVisibilityScope = animatedVisibilityScope,
                     backPreview = backPreview,
@@ -1038,8 +1032,6 @@ private fun PlayingContent(
     devicesState: DevicesSheetState = DevicesSheetState(),
     onRefreshDevices: () -> Unit = {},
     onSelectDevice: (YoinDevice) -> Unit = {},
-    castState: CastState = CastState.NotAvailable,
-    onCastClick: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     presentation: NowPlayingPresentation = NowPlayingPresentation.Phone,
@@ -1168,8 +1160,6 @@ private fun PlayingContent(
             devicesState = devicesState,
             onRefreshDevices = onRefreshDevices,
             onSelectDevice = onSelectDevice,
-            castState = castState,
-            onCastClick = onCastClick,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             topBarAction = topBarAction,
@@ -1234,8 +1224,6 @@ private fun PlayingContent(
             devicesState = devicesState,
             onRefreshDevices = onRefreshDevices,
             onSelectDevice = onSelectDevice,
-            castState = castState,
-            onCastClick = onCastClick,
             sharedTransitionScope = sharedTransitionScope,
             animatedVisibilityScope = animatedVisibilityScope,
             enlarged = if (presentation == NowPlayingPresentation.Enlarged) enlarged else null,
@@ -1333,8 +1321,6 @@ private fun CompactPlayingContent(
     devicesState: DevicesSheetState = DevicesSheetState(),
     onRefreshDevices: () -> Unit = {},
     onSelectDevice: (YoinDevice) -> Unit = {},
-    castState: CastState = CastState.NotAvailable,
-    onCastClick: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // Medium's "enlarged phone" (断点交接 §3.4): the same column, centred and
@@ -1496,14 +1482,12 @@ private fun CompactPlayingContent(
             .padding(stageColumnInsets()),
     ) {
         val horizontalPadding = YoinTokens.NowPlaying.COLUMN_PADDING.dp
-        val castVisible = state.serviceFeatures.supportsYoinCast && castState !is CastState.NotAvailable
         // The enlarged column only where its cover is bigger than the phone
         // column's (layout v4: widening a window never shrinks the cover).
         val column = enlarged?.takeIf { spec ->
             val specMetrics = rememberStageColumnMetrics(
                 minOf(maxWidth, spec.columnWidth + horizontalPadding * 2),
                 spec.controlSize,
-                castVisible,
             )
             remember(maxWidth, maxHeight, specMetrics, spec) {
                 enlargedColumnWins(maxWidth, maxHeight, specMetrics, spec)
@@ -1519,7 +1503,7 @@ private fun CompactPlayingContent(
         // cover first, then the upper gaps, then fold the lyrics to ONE
         // tappable line (the 16:9 gate, §3.1), and only then shrink the cover.
         val lastLyricFrame = remember { arrayOfNulls<LyricFrame>(1) }
-        val firstMetrics = rememberStageColumnMetrics(stageMaxWidth, stageControlSize, castVisible)
+        val firstMetrics = rememberStageColumnMetrics(stageMaxWidth, stageControlSize)
         // No lyrics (none found, or an instrumental): focus is the cover alone (layout v4).
         val hasLyrics = state.lyrics.isNotEmpty() || state.lyricsLoading
         val firstBudget = remember(maxWidth, maxHeight, firstMetrics, column, hasLyrics) {
@@ -1527,7 +1511,7 @@ private fun CompactPlayingContent(
         }
         // A height-bound enlarged cover pulls the stage in with it, which can
         // move the time labels under the wave: measure again at that width.
-        val metrics = rememberStageColumnMetrics(firstBudget.stageWidth, stageControlSize, castVisible)
+        val metrics = rememberStageColumnMetrics(firstBudget.stageWidth, stageControlSize)
         val budget = if (metrics == firstMetrics) {
             firstBudget
         } else {
@@ -2351,8 +2335,8 @@ private fun CompactPlayingContent(
                             contentAlignment = Alignment.BottomStart,
                         ) {
                             BottomPills(
-                                supportsYoinCast = state.serviceFeatures.supportsYoinCast,
-                playingOn = state.playingOn,
+                                showDevices = state.serviceFeatures.hasDevices,
+                                playingOn = state.playingOn,
                                 onQueueClick = { showQueue = true },
                                 onDevicesClick = { showDevicesSheet = true },
                                 onWriteClick = {
@@ -2360,8 +2344,6 @@ private fun CompactPlayingContent(
                                     onDetailPageChange(NowPlayingDetailPage.Note)
                                     onStageModeChange(NowPlayingStageMode.Expanded)
                                 },
-                                castState = castState,
-                                onCastClick = onCastClick,
                                 // Pure crossfade with the accessory pager — no
                                 // downward translation. The slot clipToBounds sits
                                 // at the bottom safe-area edge, so sliding the pills
@@ -2644,8 +2626,6 @@ private fun TwoColumnPlayingContent(
     devicesState: DevicesSheetState = DevicesSheetState(),
     onRefreshDevices: () -> Unit = {},
     onSelectDevice: (YoinDevice) -> Unit = {},
-    castState: CastState = CastState.NotAvailable,
-    onCastClick: () -> Unit = {},
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     // The panel's corner toggle (back to the side panel), at the end of the
@@ -2926,15 +2906,13 @@ private fun TwoColumnPlayingContent(
     val topIcons: @Composable () -> Unit = {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TopBarActionIcons(
-                supportsYoinCast = state.serviceFeatures.supportsYoinCast,
+                showDevices = state.serviceFeatures.hasDevices,
                 onQueueClick = { showQueue = true },
                 onDevicesClick = { showDevicesSheet = true },
                 onWriteClick = {
                     noteBar.requestWriting()
                     onDetailPageChange(NowPlayingDetailPage.Note)
                 },
-                castState = castState,
-                onCastClick = onCastClick,
                 playingOn = state.playingOn,
                 // Dense: the Note tab's write bar is the way to write; the row keeps its room for the tabs.
                 showWrite = !dense,

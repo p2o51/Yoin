@@ -380,16 +380,6 @@ abstract final class NowPlayingTokens {
 
   /// The Devices pill's corner (RoundedCornerShape(20.dp); the others are capsules).
   static const double devicesPillCorner = 20;
-
-  /// CastButton connected: a 40 tall tonal button, 24 side padding, 18 icon, 6 gap; 6 to the pills.
-  static const double castChipHeight = 40;
-  static const double castChipPaddingH = 24;
-  static const double castChipIcon = 18;
-  static const double castChipIconGap = 6;
-  static const double castChipRowGap = 6;
-
-  /// TopBarDeviceNameMax: the cast name in the top bar's chip.
-  static const double topBarDeviceNameMax = 96;
 }
 
 /// The 16:9 one-line lyric row's once-a-day unfold hint (NowPlayingScreen.kt

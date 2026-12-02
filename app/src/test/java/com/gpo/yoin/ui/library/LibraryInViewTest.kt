@@ -11,9 +11,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import com.gpo.yoin.ui.experience.LocalPaneWidthInMotion
 import org.junit.Assert.assertEquals
 import org.junit.Rule
@@ -37,7 +36,7 @@ class LibraryInViewTest {
     private var shown = 0
     private var columnWidth by mutableStateOf(400.dp)
     private val widthInMotion = mutableStateOf(false)
-    private val owner = TestOwner()
+    private val owner = TestLifecycleOwner()
 
     private fun setLibrary(state: Lifecycle.State = Lifecycle.State.STARTED) {
         owner.registry.currentState = state
@@ -126,9 +125,4 @@ class LibraryInViewTest {
         assertEquals(1, shown)
     }
 
-    private class TestOwner : LifecycleOwner {
-        val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-
-        override val lifecycle: Lifecycle get() = registry
-    }
 }
