@@ -23,6 +23,9 @@ struct ShareSheetView: View {
     var initialFormat: ShareFormat = .card
     var initialTone: ShareTone? = nil
     var onShared: () -> Void = {}
+    /// The tip page's demo phone: what its script picks (each new serial is applied as the listener's taps would
+    /// be), and Save / Share do nothing.
+    var demoPick: ShareSheetDemoPick? = nil
 
     @Environment(\.dismiss) private var dismiss
     @State private var render: ShareRender
@@ -41,8 +44,9 @@ struct ShareSheetView: View {
 
     init(item: ShareSheetItem, scheme: CoverScheme, store: ShareLayoutStore = ShareLayoutStore(),
          window: CGSize? = nil, initialFormat: ShareFormat = .card, initialTone: ShareTone? = nil,
-         onShared: @escaping () -> Void = {}) {
+         onShared: @escaping () -> Void = {}, demoPick: ShareSheetDemoPick? = nil) {
         self.item = item
+        self.demoPick = demoPick
         self.scheme = scheme
         self.store = store
         self.window = window
@@ -81,10 +85,17 @@ struct ShareSheetView: View {
         .background(scheme.surfaceContainer.ignoresSafeArea())
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Text("Share as image"))
-        .sensoryFeedback(.selection, trigger: ticks)
+        // Not for the demo phone's scripted picks.
+        .sensoryFeedback(.selection, trigger: demoPick == nil ? ticks : 0)
         .sensoryFeedback(.success, trigger: saved)
         .sensoryFeedback(.error, trigger: failed)
         .task { await loadCovers() }
+        .onChange(of: demoPick, initial: true) { _, p in
+            guard let p else { return }
+            pick(tab: p.tab)
+            pick(layout: p.layout)
+            pick(tone: p.tone)
+        }
         #if DEBUG
         .task { await tour() }
         #endif
@@ -94,30 +105,44 @@ struct ShareSheetView: View {
 
     /// The tabs stay put at the top; everything under them scrolls beneath, softening into the sheet's top edge
     /// (the system's scroll edge under a bar) instead of being cut flat under the grabber (Android #360's tide line).
+    @ViewBuilder
     private func phoneBody(_ layout: ShareLayout) -> some View {
-        ScrollView {
+        if demoPick != nil {
+            // The demo phone: the tabs over the rest, no bar (the system draws a bar's edge at the window's scale,
+            // which blurred the tabs on the scaled phone).
             VStack(alignment: .leading, spacing: 0) {
-                layoutLabel.padding(.top, 12)
-                thumbs(thumbWidth: Self.thumbWidth, rows: 1)
-                preview(layout, box: CGSize(width: max(windowSize.width - 48, 1),
-                                            height: windowSize.height * Self.previewHeightFraction), maxScale: 1)
-                    .padding(.top, 16)
-                formatToggle.padding(.top, 16)
-                swatches.padding(.top, 12)
-                actions.padding(.top, 16)
+                phoneTabs
+                phoneControls(layout)
             }
+        } else {
+            ScrollView { phoneControls(layout) }
+                .scrollBounceBehavior(.basedOnSize)
+                .safeAreaBar(edge: .top, spacing: 0) { phoneTabs }
+                .scrollEdgeEffectStyle(.soft, for: .top)
+        }
+    }
+
+    private var phoneTabs: some View {
+        tabRow
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 24)
-            .padding(.bottom, 16)
+            .padding(.top, 24)
+    }
+
+    private func phoneControls(_ layout: ShareLayout) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            layoutLabel.padding(.top, 12)
+            thumbs(thumbWidth: Self.thumbWidth, rows: 1)
+            preview(layout, box: CGSize(width: max(windowSize.width - 48, 1),
+                                        height: windowSize.height * Self.previewHeightFraction), maxScale: 1)
+                .padding(.top, 16)
+            formatToggle.padding(.top, 16)
+            swatches.padding(.top, 12)
+            actions.padding(.top, 16)
         }
-        .scrollBounceBehavior(.basedOnSize)
-        .safeAreaBar(edge: .top, spacing: 0) {
-            tabRow
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24)
-                .padding(.top, 24)
-        }
-        .scrollEdgeEffectStyle(.soft, for: .top)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
     }
 
     private func wideBody(_ layout: ShareLayout) -> some View {
@@ -165,6 +190,7 @@ struct ShareSheetView: View {
                 .buttonStyle(PressScale())
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 .accessibilityIdentifier("shareTab:\(t.name)")
+                .demoTarget("shareTab.\(t.name)")
                 .animation(Yoin.spatial, value: on)
             }
         }
@@ -236,6 +262,7 @@ struct ShareSheetView: View {
         .accessibilityLabel(Text(verbatim: ShareStrings.layout(l)))
         .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
         .accessibilityIdentifier("shareThumb:\(l.name)")
+        .demoTarget("shareThumb.\(l.name)")
     }
 
     // MARK: Preview
@@ -307,6 +334,7 @@ struct ShareSheetView: View {
                 .accessibilityLabel(Text(verbatim: t.label))
                 .accessibilityAddTraits(on ? [.isSelected, .isButton] : .isButton)
                 .animation(Yoin.spatial, value: on)
+                .demoTarget("shareTone.\(t.name)")
             }
         }
         .padding(.leading, -6)
@@ -396,7 +424,7 @@ struct ShareSheetView: View {
     private func keep() { if tab == .lyrics { item.onKept?() } }
 
     private func save() {
-        guard saveStatus != .saving, saveStatus != .saved, let image = exportImage else { return }
+        guard demoPick == nil, saveStatus != .saving, saveStatus != .saved, let image = exportImage else { return }
         saveStatus = .saving
         Task {
             let ok = await ShareExport.save(image, title: render.song.title)
@@ -406,7 +434,7 @@ struct ShareSheetView: View {
     }
 
     private func share() {
-        guard !sharing, let image = exportImage else { return }
+        guard demoPick == nil, !sharing, let image = exportImage else { return }
         sharing = true
         let caption = YoinShareCards.shared.caption(title: render.song.title, artist: render.song.artist)
         guard let file = ShareExport.file(image, title: render.song.title),
@@ -595,4 +623,12 @@ private struct AnchorReader: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: UIView, context: Context) { anchor.view = uiView }
+}
+
+/// What the tip page's demo phone picks on the share sheet (`ShareSheetView(demoPick:)`); a new [serial] applies it.
+struct ShareSheetDemoPick: Equatable {
+    var serial: Int
+    var tab: ShareTab
+    var layout: ShareLayout
+    var tone: ShareTone
 }

@@ -203,6 +203,7 @@ struct NowPlayingNotePage: View {
         // A long press puts the note in the write bar (owner 2026-11-24, replacing the Align / Delete menu): the
         // stamp aligns it to now there, and saving it empty deletes it, with Undo in its place.
         .onLongPressGesture(minimumDuration: 0.5) { onEdit(note) }
+        .demoTarget("noteLine.\(note.id)")
         .accessibilityAction(named: Text("Edit")) { onEdit(note) }
         .accessibilityHint(note.positionMs.map { String(localized: "Plays from \(NotesStore.formatPosition($0))") } ?? "")
     }
