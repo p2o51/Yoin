@@ -1,11 +1,12 @@
 package com.gpo.yoin.data.openin
 
-import com.gpo.yoin.data.model.Album
-import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.search.SearchPageBest
+import com.gpo.yoin.shared.search.SearchTileKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -13,102 +14,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OpenInMatcherTest {
-
-    private fun track(id: String, title: String, artist: String, duration: Int?, isrc: String? = null) = Track(
-        id = MediaId.subsonic(id),
-        title = title,
-        artist = artist,
-        artistId = null,
-        album = null,
-        albumId = null,
-        coverArt = null,
-        durationSec = duration,
-        trackNumber = null,
-        year = null,
-        genre = null,
-        userRating = null,
-        extras = isrc?.let { mapOf(Track.EXTRA_ISRC to it) }.orEmpty(),
-    )
-
-    private val linkSong = OpenInMatcher.sourceTrack(
-        MusicLinkMetadata(YoinMusicLinkKind.Track, "Blinding Lights", "The Weeknd", "After Hours", "USUG11904206", 200),
-    )
-
-    @Test
-    fun should_leadWithIsrcMatch_when_accountKnowsTheCode() {
-        val isrcMatch = track("isrc", "Blinding Lights", "The Weeknd", 201, isrc = "USUG11904206")
-        val searched = listOf(track("live", "Blinding Lights (Live)", "The Weeknd", 230), isrcMatch)
-
-        val ranking = OpenInMatcher.rankTracks(linkSong, byIsrc = listOf(isrcMatch), searched = searched)
-
-        assertEquals(isrcMatch, ranking.items.first())
-        assertTrue(ranking.exact)
-        assertEquals(2, ranking.items.size)
-    }
-
-    @Test
-    fun should_beExact_when_trackMatcherIsConfident() {
-        val same = track("1", "Blinding Lights", "The Weeknd", 200)
-        val cover = track("2", "Blinding Lights", "Some Cover Band", 199)
-
-        val ranking = OpenInMatcher.rankTracks(linkSong, byIsrc = emptyList(), searched = listOf(cover, same))
-
-        assertEquals(same, ranking.items.first())
-        assertTrue(ranking.exact)
-    }
-
-    @Test
-    fun should_listWithoutClaimingAMatch_when_onlyOtherVersionsExist() {
-        val live = track("1", "Blinding Lights - Live", "The Weeknd", 260)
-        val remix = track("2", "Blinding Lights (Remix)", "The Weeknd", 215)
-
-        val ranking = OpenInMatcher.rankTracks(linkSong, byIsrc = emptyList(), searched = listOf(live, remix))
-
-        assertFalse(ranking.exact)
-        assertEquals(setOf(live, remix), ranking.items.toSet())
-    }
-
-    @Test
-    fun should_keepUnscoredResultsLast_when_searchFoundOthers() {
-        val unrelated = track("x", "Save Your Tears", "The Weeknd", 215)
-        val close = track("1", "Blinding Lights", "The Weeknd", 200)
-
-        val ranking = OpenInMatcher.rankTracks(linkSong, emptyList(), listOf(unrelated, close))
-
-        assertEquals(listOf(close, unrelated), ranking.items)
-    }
-
-    @Test
-    fun should_rankAlbumsByNameThenArtist_when_linkIsAnAlbum() {
-        fun album(id: String, name: String, artist: String) =
-            Album(MediaId.subsonic(id), name, artist, null, null, null, null, null, null)
-        val deluxe = album("d", "After Hours (Deluxe)", "The Weeknd")
-        val exact = album("e", "After Hours", "The Weeknd")
-        val other = album("o", "After Hours", "Someone Else")
-
-        val ranking = OpenInMatcher.rankAlbums("After Hours", "The Weeknd", listOf(other, deluxe, exact))
-
-        assertTrue(ranking.items.indexOf(exact) < ranking.items.indexOf(other))
-        assertTrue(ranking.exact)
-    }
-
-    @Test
-    fun should_notBeExact_when_noAlbumIsClose() {
-        val album = Album(MediaId.subsonic("1"), "Starboy", "The Weeknd", null, null, null, null, null, null)
-
-        assertFalse(OpenInMatcher.rankAlbums("After Hours", "The Weeknd", listOf(album)).exact)
-    }
-
-    @Test
-    fun should_rankArtistsByName_when_linkIsAnArtist() {
-        val weeknd = Artist(MediaId.subsonic("1"), "The Weeknd", null, null)
-        val tribute = Artist(MediaId.subsonic("2"), "The Weeknd Tribute Band", null, null)
-
-        val ranking = OpenInMatcher.rankArtists("The Weeknd", listOf(tribute, weeknd))
-
-        assertEquals(weeknd, ranking.items.first())
-        assertTrue(ranking.exact)
-    }
 
     @Test
     fun should_omitCurator_when_buildingPlaylistSearchKeyword() {
@@ -144,15 +49,142 @@ class OpenInMatcherTest {
     }
 
     @Test
-    fun should_extractAppleMusicSlug_when_metadataIsMissing() {
+    fun should_extractUrlSlugOnlyAfterKindSegment_when_metadataIsMissing() {
         val albumWithSlug = YoinMusicLinkParser.parse("https://music.apple.com/us/album/after-hours/1499378108")!!
         val encodedSlug = YoinMusicLinkParser.parse("https://music.apple.com/jp/song/%E5%A4%9C%E3%81%AB%E9%A7%86%E3%81%91%E3%82%8B/1489999999")!!
+        val applePlaceholder = YoinMusicLinkParser.parse("https://geo.music.apple.com/us/album/_/1499378108")!!
         val noSlug = YoinMusicLinkParser.parse("https://music.apple.com/us/album/1499378108")!!
+        val qobuzSlug = YoinMusicLinkParser.parse("https://open.qobuz.com/album/after-hours/0060250883329")!!
+        val qobuzLocaleSlug = YoinMusicLinkParser.parse("https://www.qobuz.com/us-en/album/songs-in-the-key-of-life/0060253780968")!!
+        val qobuzNoSlug = YoinMusicLinkParser.parse("https://play.qobuz.com/album/0060250883329")!!
+        val tidalSlug = YoinMusicLinkParser.parse("https://tidal.com/album/the-ascension/147569387/u")!!
+        val tidalNoSlug = YoinMusicLinkParser.parse("https://listen.tidal.com/track/251380837")!!
+        val amazonArtist = YoinMusicLinkParser.parse("https://music.amazon.com/artists/B00197K30Y/yoasobi")!!
+        val amazonAlbumNoSlug = YoinMusicLinkParser.parse("https://music.amazon.co.jp/albums/B076YSK8CS")!!
+        val amazonTrackNoSlug = YoinMusicLinkParser.parse("https://music.amazon.com/tracks/B0C1477R5V")!!
         val spotify = YoinMusicLinkParser.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")!!
 
         assertEquals("after hours", OpenInMatcher.offlineKeywordFromLink(albumWithSlug))
         assertEquals("夜に駆ける", OpenInMatcher.offlineKeywordFromLink(encodedSlug))
+        assertNull(OpenInMatcher.offlineKeywordFromLink(applePlaceholder))
         assertNull(OpenInMatcher.offlineKeywordFromLink(noSlug))
+        assertEquals("after hours", OpenInMatcher.offlineKeywordFromLink(qobuzSlug))
+        assertEquals("songs in the key of life", OpenInMatcher.offlineKeywordFromLink(qobuzLocaleSlug))
+        assertNull(OpenInMatcher.offlineKeywordFromLink(qobuzNoSlug))
+        assertEquals("the ascension", OpenInMatcher.offlineKeywordFromLink(tidalSlug))
+        assertNull(OpenInMatcher.offlineKeywordFromLink(tidalNoSlug))
+        assertEquals("yoasobi", OpenInMatcher.offlineKeywordFromLink(amazonArtist))
+        assertNull(OpenInMatcher.offlineKeywordFromLink(amazonAlbumNoSlug))
+        assertNull(OpenInMatcher.offlineKeywordFromLink(amazonTrackNoSlug))
         assertNull(OpenInMatcher.offlineKeywordFromLink(spotify))
+    }
+
+    @Test
+    fun should_rankOriginalAboveCoverAndPinBestMatch_when_metadataIsKnown() {
+        val cover = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "cover-1"),
+            title = "Blinding Lights The Weeknd",
+            artist = "Pancadão GD Som",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 198,
+            trackNumber = 1,
+            year = 2021,
+            genre = null,
+            userRating = null,
+        )
+        val original = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "real-1"),
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            artistId = null,
+            album = "After Hours",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 9,
+            year = 2020,
+            genre = null,
+            userRating = null,
+        )
+        val metadata = MusicLinkMetadata(
+            kind = YoinMusicLinkKind.Track,
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            durationSec = 200,
+        )
+
+        val ranking = OpenInMatcher.rankResults(metadata, SearchResults(tracks = listOf(cover, original)))
+
+        assertEquals(listOf("real-1", "cover-1"), ranking.results.tracks.map { it.id.rawId })
+        assertEquals(SearchPageBest(SearchTileKind.Song, 0), ranking.pinnedBest)
+        assertTrue("song:applemusic:real-1" in ranking.relevantKeys)
+        assertFalse("song:applemusic:cover-1" in ranking.relevantKeys)
+    }
+
+    @Test
+    fun should_rankLocalizedCrossScriptOriginalAboveCover_when_storefrontTranslatesArtistName() {
+        val cover = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "cover-1"),
+            title = "Blinding Lights The Weeknd",
+            artist = "Pancadão GD Som",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 185,
+            trackNumber = 1,
+            year = 2021,
+            genre = null,
+            userRating = null,
+        )
+        val localizedOriginal = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "real-jp-1"),
+            title = "Blinding Lights",
+            artist = "ザ・ウィークエンド",
+            artistId = null,
+            album = "After Hours",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 9,
+            year = 2020,
+            genre = null,
+            userRating = null,
+        )
+        val unrelatedLatinCover = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "cover-2"),
+            title = "Blinding Lights",
+            artist = "Another Latin Artist",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 2,
+            year = 2022,
+            genre = null,
+            userRating = null,
+        )
+        val metadata = MusicLinkMetadata(
+            kind = YoinMusicLinkKind.Track,
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            durationSec = 200,
+        )
+
+        val ranking = OpenInMatcher.rankResults(
+            metadata,
+            SearchResults(tracks = listOf(cover, unrelatedLatinCover, localizedOriginal)),
+        )
+
+        assertEquals(listOf("real-jp-1", "cover-1", "cover-2"), ranking.results.tracks.map { it.id.rawId })
+        assertEquals(SearchPageBest(SearchTileKind.Song, 0), ranking.pinnedBest)
+        assertTrue("song:applemusic:real-jp-1" in ranking.relevantKeys)
+        assertFalse("song:applemusic:cover-1" in ranking.relevantKeys)
+        assertFalse("song:applemusic:cover-2" in ranking.relevantKeys)
+        assertEquals("Blinding Lights", OpenInMatcher.titleKeyword(metadata))
     }
 }

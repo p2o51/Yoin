@@ -497,13 +497,21 @@ internal fun AlbumTrackRow(
     // Drives the now-playing equalizer: bars jump while playing and sink
     // into dots on pause. Only read when [isNowPlaying].
     isPlaying: Boolean = false,
+    // Highlights a track opened directly from a song link without starting playback.
+    isHighlighted: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
     var showUnavailableReason by remember { mutableStateOf(false) }
+    val rowBackground by animateColorAsState(
+        targetValue = if (isHighlighted) accent.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "trackRowHighlight",
+    )
     Column(modifier = modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(rowBackground, YoinContainerShapes.ListRow)
             .clip(YoinContainerShapes.ListRow)
             .handPointer()
             .combinedClickable(
@@ -559,7 +567,7 @@ internal fun AlbumTrackRow(
                 Text(
                     text = song.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (isNowPlaying) accent else MaterialTheme.colorScheme.onSurface,
+                    color = if (isNowPlaying || isHighlighted) accent else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),

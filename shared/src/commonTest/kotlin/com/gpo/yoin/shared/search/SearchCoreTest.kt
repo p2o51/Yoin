@@ -188,4 +188,24 @@ class SearchCoreTest {
         service.search("x", me)
         assertEquals(1, reads)
     }
+
+    @Test
+    fun should_keepPinnedBestMatchAsTopResultAndUnfolded_when_queryCombinesTitleAndArtist() {
+        val real = SearchSongRow(MediaRef("applemusic", "am-real"), "Blinding Lights", "The Weeknd", "After Hours")
+        val cover = SearchSongRow(MediaRef("applemusic", "am-cover"), "Blinding Lights The Weeknd", "Pancadão GD Som", "Covers")
+        val rows = SearchServiceRows(songs = listOf(real, cover))
+        val page = layoutSearchPage(
+            query = SearchQuery("Blinding Lights The Weeknd"),
+            rows = rows,
+            memories = MemorySearchMatches.Empty,
+            attachments = emptyMap(),
+            activeProfileId = me,
+            pinnedBest = SearchPageBest(SearchTileKind.Song, 0),
+            pinnedRelevantKeys = setOf("song:applemusic:am-real"),
+        )
+        assertEquals(SearchPageBest(SearchTileKind.Song, 0), page.best)
+        val songsSection = page.sections.single { it.section == SearchSection.Songs }
+        assertEquals(0, songsSection.folded)
+        assertEquals("song:applemusic:am-real", songsSection.allRows.first().tiles.first().key)
+    }
 }
