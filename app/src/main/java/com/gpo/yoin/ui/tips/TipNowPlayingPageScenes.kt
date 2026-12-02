@@ -21,6 +21,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.notes.editor.NoteEditCard
 import com.gpo.yoin.ui.notes.editor.NoteEditorState
@@ -67,21 +69,28 @@ internal fun SingModeDemo(playing: Boolean) {
     var mode by remember { mutableStateOf<SingMode>(SingMode.Off) }
     var level by remember { mutableStateOf(VocalLevel(1f)) }
     val position by rememberDemoPlayhead(playing)
+    // The camera: 0 the whole screen, 1 close on the lyrics' foot (the lit line, the title, the keys).
+    val zoom = remember { Animatable(0f) }
+    val zoomSpec = YoinMotion.slowSpatialSpec<Float>(YoinMotionRole.Standard)
     DemoPhone(playing = playing, script = {
         mode = SingMode.Off
         level = VocalLevel(1f)
+        zoom.snapTo(0f)
         delay(1_100)
         moveTo(SingMicFx, SingMicFy)
         delay(300)
         tap { mode = SingMode.Preparing(null) }
         lift()
-        delay(600)
+        // In close while the mic gets ready, so the capsule opens large.
+        zoom.animateTo(1f, zoomSpec)
         mode = SingMode.Ready
-        delay(450)
-        // The vocals go down: the capsule's fill slides to the 12% Sing starts at.
+        delay(700)
+        // The vocals go down: the capsule's fill slides from all the way to the 12% Sing starts at.
         val drop = Animatable(1f)
-        drop.animateTo(SingGainCurve.DEFAULT_POSITION, tween(900)) { level = VocalLevel(value) }
-        delay(3_000)
+        drop.animateTo(SingGainCurve.DEFAULT_POSITION, tween(1_400)) { level = VocalLevel(value) }
+        delay(2_200)
+        zoom.animateTo(0f, zoomSpec)
+        delay(900)
     }) {
         val sing = NowPlayingSingUi(
             mode = mode,
@@ -100,6 +109,12 @@ internal fun SingModeDemo(playing: Boolean) {
                 positionMs = { position },
                 stageMode = NowPlayingStageMode.Expanded,
                 detailPage = NowPlayingDetailPage.Lyrics,
+                modifier = Modifier.graphicsLayer {
+                    val s = 1f + (SingZoom - 1f) * zoom.value
+                    scaleX = s
+                    scaleY = s
+                    transformOrigin = SingZoomOrigin
+                },
             )
         }
     }
@@ -181,6 +196,10 @@ internal const val DemoSongId = "subsonic:tip-song"
 /** Where the full-screen lyrics' microphone key sits on the demo screen (fractions of it). */
 private const val SingMicFx = 0.15f
 private const val SingMicFy = 0.9f
+
+/** The close-up on the lyrics' foot: how near, and the point it closes in on (beside the mic key). */
+private const val SingZoom = 1.45f
+private val SingZoomOrigin = TransformOrigin(0.04f, 0.97f)
 
 
 /**

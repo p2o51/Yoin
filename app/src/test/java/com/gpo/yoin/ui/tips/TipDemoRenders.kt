@@ -150,7 +150,7 @@ class TipDemoRenders {
             HomeBubbleTip.ShareCards to listOf(800L, 2_000L, 3_200L, 4_350L, 5_600L, 8_200L),
             HomeBubbleTip.LongPressNote to listOf(800L, 2_300L, 3_300L, 4_300L, 5_300L, 7_000L),
             HomeBubbleTip.AlbumArtistLink to listOf(800L, 2_100L, 2_700L, 3_200L, 4_500L, 6_000L),
-            HomeBubbleTip.SingMode to listOf(800L, 2_150L, 3_000L, 3_700L, 4_400L, 6_500L),
+            HomeBubbleTip.SingMode to listOf(800L, 2_150L, 3_200L, 4_100L, 5_000L, 6_500L),
             HomeBubbleTip.AlbumAbout to listOf(800L, 2_000L, 3_300L, 4_600L, 5_800L, 8_000L),
             HomeBubbleTip.LibraryKindFilter to listOf(800L, 2_000L, 3_400L, 5_000L, 6_500L, 9_200L),
             HomeBubbleTip.ClearRating to listOf(800L, 1_900L, 3_200L, 4_100L, 5_600L, 7_000L),
