@@ -43,9 +43,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -76,7 +73,8 @@ import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.openin.serviceNameRes
-import com.gpo.yoin.ui.settings.ServiceMarks
+import com.gpo.yoin.ui.brand.ServiceLogo
+import com.gpo.yoin.ui.brand.serviceLogoInk
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -104,48 +102,14 @@ internal class ShareElsewhereActions(
 
 // ── Service identity ───────────────────────────────────────────────────────────────────────────────────
 
-/** A service's own colour, used only on its badge (and C's tile wash): never on text or buttons. */
-private fun brandColor(service: YoinMusicLinkService): Color? = when (service) {
-    YoinMusicLinkService.Spotify -> Color(0xFF1ED760)
-    YoinMusicLinkService.AppleMusic -> Color(0xFFFA2D48)
-    YoinMusicLinkService.QQMusic -> Color(0xFF31C27C)
-    YoinMusicLinkService.NetEaseMusic -> Color(0xFFE72D2C)
-    YoinMusicLinkService.Qobuz -> Color(0xFF4A86F7)
-    YoinMusicLinkService.AmazonMusic -> Color(0xFF25D1DA)
-    YoinMusicLinkService.LineMusic -> Color(0xFF06C755)
-    YoinMusicLinkService.Tidal -> null // black-and-white mark: the theme's ink
-}
-
-/** The badge's glyph ink: the brand colour pulled toward the theme's ink until it reads on the surface. */
+/** The badge's ink: the service's brand colour, readable on the surface (ui/brand/ServiceLogos.kt). */
 @Composable
-internal fun serviceInk(service: YoinMusicLinkService): Color {
-    val onSurface = MaterialTheme.colorScheme.onSurface
-    val brand = brandColor(service) ?: return onSurface
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    return lerp(brand, onSurface, if (dark) 0.08f else 0.28f)
-}
+internal fun serviceInk(service: YoinMusicLinkService): Color = serviceLogoInk(service)
 
 /** A faint wash of the brand colour over [over]. */
 @Composable
 internal fun serviceWash(service: YoinMusicLinkService, over: Color, alpha: Float = 0.14f): Color =
     serviceInk(service).copy(alpha = alpha).compositeOver(over)
-
-private fun serviceMark(service: YoinMusicLinkService): ImageVector? = when (service) {
-    YoinMusicLinkService.Spotify -> ServiceMarks.Spotify
-    YoinMusicLinkService.AppleMusic -> ServiceMarks.AppleMusic
-    else -> null
-}
-
-// The same monograms as Settings › Smart assist › Music links.
-private fun serviceMonogram(service: YoinMusicLinkService): String = when (service) {
-    YoinMusicLinkService.Spotify, YoinMusicLinkService.AppleMusic -> ""
-    YoinMusicLinkService.Tidal -> "T"
-    YoinMusicLinkService.Qobuz -> "Q"
-    YoinMusicLinkService.QQMusic -> "QQ"
-    YoinMusicLinkService.NetEaseMusic -> "网" // i18n-allow: the app's own mark, as Settings draws it
-    YoinMusicLinkService.AmazonMusic -> "a"
-    YoinMusicLinkService.LineMusic -> "L"
-}
 
 @Composable
 internal fun serviceName(service: YoinMusicLinkService): String = stringResource(
@@ -153,7 +117,7 @@ internal fun serviceName(service: YoinMusicLinkService): String = stringResource
     if (service == YoinMusicLinkService.NetEaseMusic) R.string.share_elsewhere_netease_short else serviceNameRes(service),
 )
 
-/** The service's mark (or monogram) on a faint wash of its colour: the one place its brand shows. */
+/** The service's logo (or monogram where Yoin has none) on a faint wash of its colour: the one place its brand shows. */
 @Composable
 internal fun ServiceBadge(service: YoinMusicLinkService, modifier: Modifier = Modifier, size: Dp = 28.dp) {
     val ink = serviceInk(service)
@@ -163,20 +127,7 @@ internal fun ServiceBadge(service: YoinMusicLinkService, modifier: Modifier = Mo
             .background(ink.copy(alpha = 0.16f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
-        val mark = serviceMark(service)
-        if (mark != null) {
-            Icon(mark, contentDescription = null, tint = ink, modifier = Modifier.size(size * 0.62f))
-        } else {
-            val density = LocalDensity.current
-            val monogram = serviceMonogram(service)
-            val fontSize = with(density) { (size * if (monogram.length > 1) 0.36f else 0.46f).toSp() }
-            Text(
-                text = monogram,
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = fontSize, fontWeight = FontWeight.Bold),
-                color = ink,
-                maxLines = 1,
-            )
-        }
+        ServiceLogo(service, size = size * 0.55f, ink = ink)
     }
 }
 
