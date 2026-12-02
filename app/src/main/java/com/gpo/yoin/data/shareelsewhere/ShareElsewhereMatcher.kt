@@ -122,6 +122,7 @@ object ShareElsewhereMatcher {
     private fun canonicalVersion(word: String): String = when (word.lowercase().trim()) {
         "伴奏", "纯音乐", "純音楽", "off vocal", "inst", "inst." -> "instrumental"
         "现场", "現場", "ライブ" -> "live"
+        "english ver", "english ver.", "english version" -> "english version"
         "翻唱", "カバー" -> "cover"
         else -> word.lowercase().replace(SPACES, " ").trim()
     }
@@ -170,6 +171,6 @@ object ShareElsewhereMatcher {
     private val SPACES = Regex("\\s+")
     private val EXTRA_VERSION = Regex(
         "(?i)(伴奏|纯音乐|純音楽|现场|現場|ライブ|翻唱|カバー|\\boff vocal\\b|\\binst\\.?(?=$|[\\s)）\\]])|\\bcover\\b|" +
-            "\\btv (size|ver\\.?|version)\\b|\\bthe first take\\b|\\benglish ver(sion|\\.)?)",
+            "\\btv (size|ver\\.?|version)\\b|\\bthe first take\\b|\\benglish ver(sion|\\.)?|(?<!original )\\bmix\\b)",
     )
 }
