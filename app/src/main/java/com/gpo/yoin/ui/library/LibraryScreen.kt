@@ -593,8 +593,9 @@ fun LibraryContent(
                             ) {
                                 Text(
                                     text = state.message.asString(),
-                                    color = MaterialTheme.colorScheme.error,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    textAlign = TextAlign.Center,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     TextButton(
@@ -2660,11 +2661,12 @@ private fun SearchResultsContent(
     // A failed search is not "No results found" — surface the failure with a
     // way back in (same message/Retry language as the page-level Error state).
     if (searchError != null) {
-        Box(
+        EmptyDoodleColumn(
+            doodle = EmptyDoodle.Offline,
+            reserve = ErrorReserve,
             modifier = modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center,
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2672,7 +2674,7 @@ private fun SearchResultsContent(
             ) {
                 Text(
                     text = searchError.asString(),
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                 )
@@ -3118,7 +3120,7 @@ private fun TabLoadingState(modifier: Modifier = Modifier) {
  * [pullable]: a view's empty state inside Library's pull box. Nothing scrolls
  * here, so it takes the drag the way a list at its top would and hands it on:
  * an empty view can be pulled to read it again like any other. It never moves
- * (no range, no overscroll). [doodle] draws over the panel where the view has
+ * (no range, no overscroll). [doodle] draws over the line where the view has
  * room for it (an empty crate for a view, the magnifier for a search).
  */
 @Composable
@@ -3130,7 +3132,7 @@ private fun EmptyState(
 ) {
     // Measured outside the scroll: inside it the height is unbounded.
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val doodleSize = doodleSize(maxWidth - 32.dp, maxHeight, reserve = EmptyPanelReserve)
+        val doodleSize = doodleSize(maxWidth - 48.dp, maxHeight, reserve = EmptyLineReserve)
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -3143,34 +3145,28 @@ private fun EmptyState(
                 ),
             contentAlignment = Alignment.Center,
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // The line centred under the doodle, on the page itself: no panel (owner 2026-12-02).
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
                 if (doodleSize != null) {
                     EmptyStateDoodle(doodle, Modifier.size(doodleSize))
                     Spacer(Modifier.height(16.dp))
                 }
-                ExpressiveSectionPanel(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp),
-                    shape = YoinContainerShapes.Card,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-                    tonalElevation = 1.dp,
-                    shadowElevation = 0.dp,
-                ) {
-                    Text(
-                        text = message,
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                    )
-                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }
 }
 
-/** Room an empty view keeps for its panel (and some air) under the doodle. */
-private val EmptyPanelReserve = 160.dp
+/** Room an empty view keeps for its line (and some air) under the doodle. */
+private val EmptyLineReserve = 96.dp
 
 /** Room the error keeps for its message, buttons and diagnostics under the doodle. */
 private val ErrorReserve = 180.dp

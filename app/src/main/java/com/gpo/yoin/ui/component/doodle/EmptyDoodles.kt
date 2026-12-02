@@ -32,10 +32,12 @@ import com.gpo.yoin.ui.theme.YoinTheme
  * - [Offline]: a plug whose cable is cut on its way to a note, sparks at the cut (a page that could not load);
  * - [Memories]: a blank polaroid taped up over an envelope, a caret on its caption (Memories, nothing kept yet; also
  *   the Memories widget);
- * - [EmptyPlaylist]: a cassette with a blank label and an empty window (a playlist with no songs).
+ * - [EmptyPlaylist]: a cassette with a blank label and an empty window (a playlist with no songs);
+ * - [Elsewhere]: two record sleeves, one passing its record over, three service dots on the other, arrows both ways
+ *   (the landing page for links to and from friends' music apps; see [ElsewhereDoodle]).
  * Decorative: the words beside each doodle say the same, so it carries no semantics.
  */
-internal enum class EmptyDoodle { LyricsMissing, NoResults, EmptyLibrary, Offline, Memories, EmptyPlaylist }
+internal enum class EmptyDoodle { LyricsMissing, NoResults, EmptyLibrary, Offline, Memories, EmptyPlaylist, Elsewhere }
 
 /** [doodle], drawing itself in (still under reduced motion). Size it at the box's aspect ratio ([doodleSize]). */
 @Composable
@@ -81,6 +83,7 @@ internal fun EmptyDoodle.marks(): List<DoodleMark> = when (this) {
     EmptyDoodle.Offline -> offline()
     EmptyDoodle.Memories -> memories()
     EmptyDoodle.EmptyPlaylist -> emptyPlaylist()
+    EmptyDoodle.Elsewhere -> elsewhere()
 }
 
 private fun lyricsMissing(): List<DoodleMark> = listOf(
@@ -238,6 +241,49 @@ private fun emptyPlaylist(): List<DoodleMark> = listOf(
     DoodleMark.Line("M222 26 l8 -8", DoodleInk.Tertiary, DoodleWeight.Outline, 2_500),
     DoodleMark.Line("M228 42 l10 -2", DoodleInk.Tertiary, DoodleWeight.Outline, 2_600),
 )
+
+private fun elsewhere(): List<DoodleMark> = listOf(
+    // A record half out of the left sleeve (behind it), on its way over.
+    DoodleMark.Fill(doodleDot(106f, 88f, 26f), DoodleInk.Secondary, delayMs = 600),
+    DoodleMark.Line(circle(106f, 88f, 17f), DoodleInk.Outline, DoodleWeight.Outline, 700),
+    DoodleMark.Fill(doodleDot(106f, 88f, 6f), DoodleInk.Tertiary, delayMs = 800),
+    DoodleMark.Fill(
+        "M24 52 C52 49 78 47 106 44 C108 71 110 99 112 126 C85 129 57 131 30 134 C28 107 26 79 24 52 Z",
+        DoodleInk.Paper, delayMs = 0,
+    ),
+    DoodleMark.Line(
+        "M24 52 C52 49 78 47 106 44 C108 71 110 99 112 126 C85 129 57 131 30 134 C28 107 26 79 24 52",
+        DoodleInk.Secondary, DoodleWeight.Outline, 100, long = true,
+    ),
+    // The friend's sleeve, three service dots on it.
+    DoodleMark.Fill(
+        "M150 40 C177 43 205 45 232 48 C230 75 228 103 226 130 C199 127 171 125 144 122 C146 95 148 67 150 40 Z",
+        DoodleInk.Paper, delayMs = 950,
+    ),
+    DoodleMark.Line(
+        "M150 40 C177 43 205 45 232 48 C230 75 228 103 226 130 C199 127 171 125 144 122 C146 95 148 67 150 40",
+        DoodleInk.Secondary, DoodleWeight.Outline, 1_050, long = true,
+    ),
+    DoodleMark.Fill(doodleDot(171f, 86f, 4.5f), DoodleInk.Primary, delayMs = 1_550),
+    DoodleMark.Fill(doodleDot(187f, 87f, 4.5f), DoodleInk.Secondary, delayMs = 1_650),
+    DoodleMark.Fill(doodleDot(203f, 88f, 4.5f), DoodleInk.Tertiary, delayMs = 1_750),
+    // Passed over, and passed back.
+    DoodleMark.Line("M66 34 C96 12 146 10 186 28", DoodleInk.Primary, DoodleWeight.Ribbon, 1_900, long = true),
+    DoodleMark.Line("M186 28 l-5 -9", DoodleInk.Primary, DoodleWeight.Ribbon, 2_400),
+    DoodleMark.Line("M186 28 l-10 2", DoodleInk.Primary, DoodleWeight.Ribbon, 2_450),
+    DoodleMark.Line("M194 144 C164 164 108 164 74 146", DoodleInk.Tertiary, DoodleWeight.Ribbon, 2_550, long = true),
+    DoodleMark.Line("M74 146 l10 -1", DoodleInk.Tertiary, DoodleWeight.Ribbon, 3_050),
+    DoodleMark.Line("M74 146 l4.5 9", DoodleInk.Tertiary, DoodleWeight.Ribbon, 3_100),
+)
+
+/**
+ * The doodle for the landing page about links between Yoin and friends' music apps (owner 2026-12-02; the page is
+ * on its own branch): drop it over the page's title, sized with [doodleSize].
+ */
+@Composable
+internal fun ElsewhereDoodle(modifier: Modifier = Modifier) {
+    EmptyStateDoodle(EmptyDoodle.Elsewhere, modifier)
+}
 
 /** A circle of [r] around ([cx], [cy]) as four cubics from the top, clockwise (drawn as one stroke). */
 private fun circle(cx: Float, cy: Float, r: Float): String {

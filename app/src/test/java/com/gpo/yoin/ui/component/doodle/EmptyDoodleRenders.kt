@@ -18,6 +18,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -74,6 +76,7 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.defaultColorScheme
 import com.gpo.yoin.widget.MemoryContent
 import java.io.File
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -90,7 +93,8 @@ import org.robolectric.shadows.ShadowDialog
  * `<out>/<n>-<state>-phone-zh-<theme>.png` (search: its full-screen dialog drawn over the page); the Memories widget's empty state at 2×2 and 4×2
  * (`<out>/widget-mem-empty-<size>-zh-<theme>.png`); and one sheet with every doodle (the Note page's three and
  * Smart assist's header beside them, for the hand) in light and dark (`<out>/sheet-zh.png`), plus the draw-in at
- * three moments (`<out>/sheet-draw-in-zh-light.png`).
+ * three moments (`<out>/sheet-draw-in-zh-light.png`); the friends' apps landing doodle on its own
+ * (`<out>/9-elsewhere-doodle-zh-<theme>.png`).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*EmptyDoodleRenders'`
  */
@@ -158,16 +162,40 @@ class EmptyDoodleRenders {
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xhdpi")
     @Test fun emptyPlaylistDark() = page(Page.EmptyPlaylist, "dark")
 
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xhdpi")
+    @Test fun spotifyConnectingLight() = page(Page.SpotifyConnecting, "light")
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xhdpi")
+    @Test fun spotifyConnectingDark() = page(Page.SpotifyConnecting, "dark")
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xhdpi")
+    @Test fun spotifyConnectErrorLight() = page(Page.SpotifyConnectError, "light")
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xhdpi")
+    @Test fun spotifyConnectErrorDark() = page(Page.SpotifyConnectError, "dark")
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xhdpi")
+    @Test fun nothingPlayingLight() = page(Page.NothingPlaying, "light")
+
+    @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xhdpi")
+    @Test fun nothingPlayingDark() = page(Page.NothingPlaying, "dark")
+
     @Config(qualifiers = "zh-rCN-w411dp-h891dp-notnight-xhdpi")
     @Test fun widgetZhLight() = widget("light")
 
     @Config(qualifiers = "zh-rCN-w411dp-h891dp-night-xhdpi")
     @Test fun widgetZhDark() = widget("dark")
 
-    @Config(qualifiers = "zh-rCN-w1040dp-h1020dp-notnight-xhdpi")
+    @Config(qualifiers = "zh-rCN-w1040dp-h1260dp-notnight-xhdpi")
     @Test fun sheetZh() = sheet()
 
-    @Config(qualifiers = "zh-rCN-w1040dp-h640dp-notnight-xhdpi")
+    @Config(qualifiers = "zh-rCN-w412dp-h400dp-notnight-xhdpi")
+    @Test fun elsewhereLight() = elsewhere("light")
+
+    @Config(qualifiers = "zh-rCN-w412dp-h400dp-night-xhdpi")
+    @Test fun elsewhereDark() = elsewhere("dark")
+
+    @Config(qualifiers = "zh-rCN-w1040dp-h560dp-notnight-xhdpi")
     @Test fun sheetDrawInZh() = drawIn()
 
     private enum class Page(val file: String) {
@@ -180,6 +208,9 @@ class EmptyDoodleRenders {
         OfflineAlbum("4c-offline-album"),
         Memories("5-memories-empty"),
         EmptyPlaylist("6-playlist-empty"),
+        SpotifyConnecting("7-spotify-connecting"),
+        SpotifyConnectError("7b-spotify-connect-error"),
+        NothingPlaying("8-nothing-playing"),
     }
 
     /** One page per test: a page with its own windows (the detail pages' bar) keeps its frame into the next. */
@@ -216,6 +247,43 @@ class EmptyDoodleRenders {
     private fun PageUnderTest(page: Page) {
         val unreachable = UiText.Res(R.string.cmp_error_unreachable_connect)
         when (page) {
+            Page.SpotifyConnecting, Page.SpotifyConnectError, Page.NothingPlaying -> Box(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background).padding(top = 32.dp, bottom = 24.dp),
+            ) {
+                NowPlayingScreen(
+                    uiState = when (page) {
+                        Page.SpotifyConnecting -> NowPlayingUiState.Launching(
+                            songTitle = "东京晚安",
+                            artist = "子午线",
+                            albumName = "玻璃果园",
+                            coverArtUrl = null,
+                            durationMs = 240_000L,
+                            hint = UiText.Res(R.string.np_msg_connecting_spotify),
+                        )
+                        Page.SpotifyConnectError -> NowPlayingUiState.ConnectError(
+                            songTitle = "东京晚安",
+                            artist = "子午线",
+                            coverArtUrl = null,
+                            message = UiText.Res(R.string.np_msg_couldnt_start),
+                            opensSpotify = true,
+                        )
+                        else -> NowPlayingUiState.Idle
+                    },
+                    positionMs = { 0L },
+                    bufferedMs = { 0L },
+                    hasAudioSpectrum = false,
+                    onTogglePlayPause = {},
+                    onSkipNext = {},
+                    onSkipPrevious = {},
+                    onSeek = {},
+                    onRatingChange = {},
+                    onToggleFavorite = {},
+                    onAddCurrentToPlaylist = {},
+                    onSkipToQueueItem = {},
+                    aboutUiState = AboutUiState.Ready(emptyList()),
+                    presentation = NowPlayingPresentation.Phone,
+                )
+            }
             Page.LyricsMissing, Page.LyricsMissingRest -> Box(
                 // The system bars a phone keeps over the player (Robolectric draws none).
                 Modifier
@@ -461,24 +529,52 @@ class EmptyDoodleRenders {
         }
     }
 
+    /** The friends' apps landing doodle on its own, page-sized, drawn in. */
+    private fun elsewhere(theme: String) {
+        val root = out
+        assumeTrue("YOIN_RENDER_OUT not set", root != null)
+        root!!.mkdirs()
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        ElsewhereDoodle(Modifier.size(DoodleMaxWidth, DoodleMaxWidth * (DoodleViewBoxHeight / DoodleViewBoxWidth)))
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(4_800L)
+        save(rule.onRoot().captureToImage().asAndroidBitmap(), File(root, "9-elsewhere-doodle-zh-$theme.png"))
+    }
+
     /** Every doodle at 0.6 s, 1.4 s and 2.4 s into its draw-in, then finished (light). */
     private fun drawIn() {
         val root = out
         assumeTrue("YOIN_RENDER_OUT not set", root != null)
         root!!.mkdirs()
         rule.mainClock.autoAdvance = false
-        var firstShown by mutableStateOf(4)
         val moments = listOf(600L, 1_400L, 2_400L, 4_500L)
+        val last = moments.last()
         rule.setContent {
             YoinTheme(darkTheme = false) {
                 Surface(Modifier.fillMaxSize()) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        moments.forEachIndexed { i, ms ->
-                            Text("${ms} ms", style = MaterialTheme.typography.labelMedium)
+                        moments.forEach { ms ->
+                            Text("$ms ms", style = MaterialTheme.typography.labelMedium)
+                            // Each row starts late enough that, at the capture, it has run [ms].
+                            var started by remember { mutableStateOf(false) }
+                            LaunchedEffect(Unit) {
+                                delay(last - ms)
+                                started = true
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 EmptyDoodle.entries.forEach { doodle ->
-                                    // Each row's doodles start when the clock reaches it, so one capture holds all four.
-                                    if (i >= firstShown) EmptyStateDoodle(doodle, Modifier.size(160.dp, 104.6.dp)) else Box(Modifier.size(160.dp, 104.6.dp))
+                                    if (started) {
+                                        EmptyStateDoodle(doodle, Modifier.size(132.dp, 86.3.dp))
+                                    } else {
+                                        Box(Modifier.size(132.dp, 86.3.dp))
+                                    }
                                 }
                             }
                         }
@@ -486,16 +582,7 @@ class EmptyDoodleRenders {
                 }
             }
         }
-        // Start the rows so that, at the capture, row i has run moments[i].
-        val last = moments.last()
-        var t = 0L
-        moments.indices.reversed().forEach { i ->
-            val startAt = last - moments[i]
-            rule.mainClock.advanceTimeBy(startAt - t)
-            t = startAt
-            rule.runOnIdle { firstShown = i }
-        }
-        rule.mainClock.advanceTimeBy(last - t)
+        rule.mainClock.advanceTimeBy(last)
         save(rule.onRoot().captureToImage().asAndroidBitmap(), File(root, "sheet-draw-in-zh-light.png"))
     }
 
