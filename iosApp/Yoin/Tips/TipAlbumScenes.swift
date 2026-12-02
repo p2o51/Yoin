@@ -589,56 +589,98 @@ struct DemoSystemSheet<Content: View>: View {
 
 // MARK: - Album About
 
-/// Read production credits and background notes in the album Scrapbook, or ask follow-up questions.
+/// Album About (Android AlbumAboutDemo): the scrapbook's About card holds what is known of the record. A tap opens
+/// its sheet (AlbumAboutSheetBody: the credits as a receipt, the paragraph), and the question field under them asks
+/// a follow-up: it is asked (the dots think) and answered on a card of its own.
 struct AlbumAboutTipDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var sheetOpen = false
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var sheet = false
+    @State private var asking: [String] = []
+    @State private var asks: [AlbumAboutAsk] = []
+
+    /// Android's demo words (TipScrapbookScenes.kt): demo credits and a demo answer, not UI copy.
+    static let question = "Where was it recorded?"
+    static let answerTitle = "Bayside, in three evenings"
+    static let answer = "At Harbour Sound, a two-room studio by the water."
+    static let blurb = "Recorded over three evenings in a two-room studio on the bay, warm tape synths under a borrowed acoustic guitar."
+
+    /// Harbour Lights on its scrapbook: four songs, three scored, the second with a note.
+    private static let album: Album = {
+        var a = TipDemo.pageAlbum(0, tracks: 4)
+        for (i, score) in [(0, 8.2), (1, 8.8), (3, 7.6)] { a.tracks[i].rating = score }
+        return a
+    }()
+
+    private var content: AlbumAboutContent {
+        let credits = AlbumAiCredits(label: ["Harbour Records"], producers: [Self.album.artist, "Theo Lind"],
+                                     mastering: [], mixing: ["June Okafor"], recordedTime: "Spring 2024",
+                                     recordedStudios: [], source: nil, firstReleased: nil)
+        return AlbumAboutContent(credits: credits, blurb: Self.blurb, asks: asks, generated: true)
+    }
+
+    private func ask(_ question: String) {
+        guard asking.isEmpty, asks.isEmpty else { return }
+        withAnimation(Yoin.spatial) { asking = [question] }
+        Task {
+            try? await DemoTiming.delay(1_600)
+            answer()
+        }
+    }
+
+    private func answer() {
+        guard !asking.isEmpty else { return }
+        withAnimation(Yoin.spatial) {
+            asking = []
+            asks = [AlbumAboutAsk(question: Self.question, title: Self.answerTitle, answer: Self.answer)]
+        }
+    }
 
     var body: some View {
+        let about = content
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            withAnimation(Yoin.spatial) { sheetOpen = false }
-            try await DemoTiming.delay(900)
-            try await finger.moveTo("aboutCard")
-            try await finger.tap { withAnimation(Yoin.spatial) { sheetOpen = true } }
+            sheet = false
+            asking = []
+            asks = []
+            try await DemoTiming.delay(1_000)
+            try await finger.moveTo("aboutCard", fx: 0.45, fy: 0.45)
+            try await DemoTiming.delay(250)
+            try await finger.tap { withAnimation(Yoin.spatial) { sheet = true } }
             try await finger.lift()
-            try await DemoTiming.delay(2_200)
+            try await DemoTiming.delay(1_500)
+            try await finger.moveTo("askField", fx: 0.4)
+            try await DemoTiming.delay(300)
+            try await finger.tap { withAnimation(Yoin.spatial) { asking = [Self.question] } }
+            try await finger.lift()
+            try await DemoTiming.delay(1_600)
+            answer()
+            try await DemoTiming.delay(3_000)
         }) {
-            ZStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Harbour Records · Mira Sol")
-                        .yoinRole(Tokens.type.labelMedium)
-                        .foregroundStyle(scheme.tertiary)
-                    Button { withAnimation(Yoin.spatial) { sheetOpen = true } } label: {
-                        Text("Recorded live to tape in a two-room studio overlooking the bay.")
-                            .yoinRole(Tokens.type.bodyMedium)
-                            .foregroundStyle(scheme.onTertiaryContainer)
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
+            let s = CoverScheme(album: Self.album, dark: colorScheme == .dark)
+            DemoSheetStage(open: sheet, onDismiss: { withAnimation(Yoin.spatial) { sheet = false } }) {
+                AlbumScrapbookView(album: Self.album, settled: true, topInset: DemoPhoneMetrics.statusBar,
+                                   pageWidth: DemoPhoneMetrics.screenWidth,
+                                   demo: ScrapbookDemo(review: TipDemo.artistReview,
+                                                       notes: [2: ("1:04", "The bass walks in here")],
+                                                       about: about,
+                                                       onOpenAbout: { withAnimation(Yoin.spatial) { sheet = true } }))
+                    .background(s.surface)
+            } sheet: {
+                DemoSystemSheet(scheme: scheme, heightShare: 0.9) {
+                    // One scroll for the whole sheet, kept at its foot as the answer comes in under the question.
+                    ScrollView {
+                        AlbumAboutSheetBody(album: Self.album, content: about,
+                                            piece: AlbumAboutPiece.of(about, serviceNotes: nil, writing: false),
+                                            credits: AlbumCredits.items(Self.album, ai: about.credits), scheme: s,
+                                            regenerating: false, asking: asking, notice: nil,
+                                            providerName: AiProviderName.current, onRegenerate: {}, onAsk: ask,
+                                            scrolls: false, demoQuestion: Self.question)
                     }
-                    .buttonStyle(.plain)
-                    .demoTarget("aboutCard")
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, DemoPhoneMetrics.statusBar + 24)
-                .background(scheme.surface)
-
-                if sheetOpen {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Harbour Records · Mira Sol").yoinRole(Tokens.type.labelMedium).foregroundStyle(scheme.tertiary)
-                        Text("Recorded live to tape in a two-room studio overlooking the bay, blending warm analog synths with quiet guitar lines.")
-                            .yoinRole(Tokens.type.bodyMedium).foregroundStyle(scheme.onSurface)
-                        Text("Where was it recorded?").yoinRole(Tokens.type.labelMedium)
-                            .foregroundStyle(scheme.onTertiaryContainer)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(scheme.tertiaryContainer, in: .capsule)
-                    }
-                    .padding(18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(scheme.surfaceContainer, in: .rect(cornerRadius: 24, style: .continuous))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .defaultScrollAnchor(.top, for: .initialOffset)
+                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                    .scrollIndicators(.hidden)
+                    .padding(.top, -14)
                 }
             }
         }
