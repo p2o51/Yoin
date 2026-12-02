@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -1166,13 +1167,18 @@ private fun LyricRow(
         // variable cut (ROND 100); non-current drops one more step to Medium.
         // The previous ExtraBold had no real 800 file anyway — it faux-bolded
         // off the 700.
+        val lineType = if (LocalLyricsLargeType.current) {
+            MaterialTheme.typography.headlineMedium
+        } else {
+            MaterialTheme.typography.headlineSmall
+        }
         val lineStyle = if (emphasized) {
-            MaterialTheme.typography.headlineSmall.copy(
+            lineType.copy(
                 fontFamily = GoogleSansFlexRounded,
                 fontWeight = FontWeight.SemiBold,
             )
         } else {
-            MaterialTheme.typography.headlineSmall.copy(
+            lineType.copy(
                 fontWeight = FontWeight.Medium,
             )
         }
@@ -1219,6 +1225,9 @@ private fun LyricRow(
         }
     }
 }
+
+/** The lines a type step up: the wide window's broad lyrics column (layout v4). */
+internal val LocalLyricsLargeType = staticCompositionLocalOf { false }
 
 private fun Modifier.tapWithoutConsumingDrag(onTap: () -> Unit): Modifier =
     pointerInput(onTap) {

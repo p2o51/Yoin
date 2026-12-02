@@ -7,6 +7,7 @@ import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.util.runSuspendCatching
 import java.util.concurrent.ConcurrentHashMap
@@ -139,6 +140,28 @@ class DetailCacheStore(
         write(profileId, KIND_PLAYLIST, id, stillCurrent) {
             json.encodeToString(PlaylistDto.serializer(), PlaylistDto.from(value))
         }
+
+    /**
+     * Library's Songs as last read for [profileId]'s [provider] account, one row per account
+     * (kind [KIND_LIBRARY_SONGS], keyed by the provider). Ages out, trims and goes with the
+     * account's other rows ([removeProfile]: a name-region change) like a detail row.
+     */
+    suspend fun readLibrarySongs(profileId: String, provider: String): Cached<List<Track>>? =
+        read(profileId, KIND_LIBRARY_SONGS, provider) { row ->
+            val dto = json.decodeFromString(LibrarySongsDto.serializer(), row)
+            check(dto.format >= DetailCacheFormat.CURRENT) { "library songs row predates its format" }
+            dto.toDomain()
+        }
+
+    /** [stillCurrent] guards a background write; see [write]. */
+    suspend fun writeLibrarySongs(
+        profileId: String,
+        provider: String,
+        tracks: List<Track>,
+        stillCurrent: () -> Boolean = { true },
+    ) = write(profileId, KIND_LIBRARY_SONGS, provider, stillCurrent) {
+        json.encodeToString(LibrarySongsDto.serializer(), LibrarySongsDto.from(tracks))
+    }
 
     /** Drop an album's cached copy (e.g. after a track favorite changes it). */
     suspend fun removeAlbum(profileId: String, id: String) =
@@ -333,6 +356,7 @@ class DetailCacheStore(
         const val KIND_ALBUM = "ALBUM"
         private const val KIND_ARTIST = "ARTIST"
         const val KIND_PLAYLIST = "PLAYLIST"
+        private const val KIND_LIBRARY_SONGS = "LIBRARY_SONGS"
 
         /** ~24 MB on-disk cap (JSON char count proxy). */
         const val DEFAULT_MAX_BYTES = 24L * 1024 * 1024

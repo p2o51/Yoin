@@ -16,4 +16,10 @@
     <string name="library_recents_this_week">This week</string>
     <string name="library_recents_this_month">This month</string>
     <string name="library_recents_not_opened">Not opened</string>
+
+    <!-- The collection's grid / list switch (Spotify's), and the kinds its rows name in All. -->
+    <string name="library_layout_show_list">Show as list</string>
+    <string name="library_layout_show_grid">Show as grid</string>
+    <string name="library_kind_artist">Artist</string>
+    <string name="library_kind_album">Album</string>
 </resources>

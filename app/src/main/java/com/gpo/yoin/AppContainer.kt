@@ -71,6 +71,7 @@ import com.gpo.yoin.ui.library.PlaylistDeletions
 import com.gpo.yoin.ui.memories.AlbumMemoryTitleResolver
 import com.gpo.yoin.ui.memories.MemoriesDeckCoordinator
 import com.gpo.yoin.ui.nowplaying.LyricHintStore
+import com.gpo.yoin.ui.nowplaying.NowPlayingPanelPreference
 import com.gpo.yoin.ui.nowplaying.SpotifyDeviceMemory
 import com.gpo.yoin.ui.theme.PlaybackThemeState
 import kotlinx.coroutines.CoroutineScope
@@ -190,6 +191,7 @@ class AppContainer(private val context: Context) {
     val homeGreetingStore: HomeGreetingStore get() = storageGraph.homeGreetingStore
     val lyricHintStore: LyricHintStore get() = storageGraph.lyricHintStore
     val spotifyDeviceMemory: SpotifyDeviceMemory get() = storageGraph.spotifyDeviceMemory
+    val nowPlayingPanelPreference: NowPlayingPanelPreference get() = storageGraph.nowPlayingPanelPreference
     val homeEditHintStore: HomeEditHintStore get() = storageGraph.homeEditHintStore
     val jbiHiddenStore: JbiHiddenStore get() = storageGraph.jbiHiddenStore
     internal val neoDbTokenStore: NeoDbTokenStore get() = storageGraph.neoDbTokenStore

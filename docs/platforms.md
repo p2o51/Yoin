@@ -178,7 +178,7 @@ Legend: **Shipped** | **Partial** (scoped difference noted) | **Planned / Absent
 
 ### Apple Music Limits & Platform Quirks
 
-- **Playback Start Window**: On multi-provider list starts (`ArtistPlayTracks.kt`), Android caps initial queue handoff to `SPOTIFY_START_MAX_URIS = 100` tracks. `AppleMusicSource` album embedded `tracks` stops at `300` items; `AppleMusicNameResolver` batches `300` songs / `100` albums per storefront lookup.
+- **Playback Start Window**: On multi-provider list starts (`ArtistPlayTracks.kt`), Android caps initial queue handoff to `SPOTIFY_START_MAX_URIS = 100` tracks. `AppleMusicSource` album embedded `tracks` stops at `300` items; `AppleMusicNameResolver` batches `300` songs / `100` albums per storefront lookup. Android's Library Songs reads Apple Music library songs as five concurrent `100`-song pages (at most `4` at once, first page shown as it lands) and opens with the account's last complete list kept in `detail_cache` (2026-12-02); iOS/macOS (`AppleMusicSource.librarySongsPage`) and HarmonyOS have their own library-songs paging, not yet checked against this (concurrent pages, kept list): gap to review.
 - **Android MusicKit SDK Workarounds** (see [integrations/apple-music.md](integrations/apple-music.md)): Requires 16 KB ELF RELRO alignment fix for newer Android devices, ASM patch for catalog IDs `> Int.MAX_VALUE`, `AppleMusicNativeMemoryPolicy` guards around JavaCPP native allocations, and periodic developer-token refreshes.
 - **Write Constraints**: Apple Music's public API has no playlist deletion or single-track "unfavorite" mirror matching Subsonic/Spotify; adding an album/track mutates the user's Music Library (`+`) and waits for catalog-library sync to confirm `✓`.
 

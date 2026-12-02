@@ -23,6 +23,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -279,6 +280,130 @@ class LibraryTabDataLoaderTest {
         assertEquals(listOf("pl2"), loader.cachedPlaylists?.map { it.id.rawId })
     }
 
+    @Test
+    fun should_showFirstPageBeforeOtherPagesFinish_when_appleSongsArePaged() = runTest {
+        val repository = mockRepository(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
+        val pages = List(5) { CompletableDeferred<List<Track>>() }
+        coEvery { repository.getLibrarySongs(size = 100, offset = any()) } coAnswers { pages[secondArg<Int>() / 100].await() }
+        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val loader = loader(repository = repository, uiState = uiState)
+        loader.loadInitialData()
+        advanceUntilIdle()
+
+        loader.selectTab(LibraryTab.Songs)
+        runCurrent()
+        assertEquals(null, songs(uiState))
+        // Four pages are asked for at once; the fifth waits for a free read.
+        coVerify(exactly = 4) { repository.getLibrarySongs(size = 100, offset = any()) }
+
+        // The first page lands while the others are still out: it shows at once, in title order.
+        pages[0].complete(applePage(0, 100))
+        runCurrent()
+        assertEquals(100, songs(uiState)?.size)
+        val firstTitles = songs(uiState).orEmpty().map { it.title.orEmpty() }
+        assertEquals(firstTitles.sorted(), firstTitles)
+        assertTrue(pages.drop(1).none { it.isCompleted })
+
+        // The rest land and join it, sorted into place; a short fifth page is the library's end.
+        pages[2].complete(applePage(2, 100))
+        runCurrent()
+        assertEquals(200, songs(uiState)?.size)
+        pages[1].complete(applePage(1, 100))
+        pages[3].complete(applePage(3, 100))
+        pages[4].complete(applePage(4, 40))
+        advanceUntilIdle()
+
+        val all = songs(uiState).orEmpty()
+        assertEquals(440, all.size)
+        val titles = all.map { it.title.orEmpty() }
+        assertEquals(titles.sorted(), titles)
+        coVerify(exactly = 1) { repository.keepLibrarySongs("p1", MediaId.PROVIDER_APPLE_MUSIC, all) }
+    }
+
+    @Test
+    fun should_cancelEveryPageReadStillOut_when_songsLoadIsCancelled() = runTest {
+        val repository = mockRepository(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
+        val asked = mutableListOf<Int>()
+        val cancelled = mutableListOf<Int>()
+        coEvery { repository.getLibrarySongs(size = 100, offset = any()) } coAnswers {
+            val offset = secondArg<Int>()
+            asked += offset
+            try {
+                awaitCancellation()
+            } finally {
+                cancelled += offset
+            }
+        }
+        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val loader = loader(repository = repository, uiState = uiState)
+        loader.loadInitialData()
+        advanceUntilIdle()
+        loader.selectTab(LibraryTab.Songs)
+        runCurrent()
+        assertEquals(listOf(0, 100, 200, 300), asked)
+
+        // Leaving Songs cancels its load: every read still out stops, and the fifth is never asked for.
+        loader.selectTab(LibraryTab.Artists)
+        advanceUntilIdle()
+
+        assertEquals(asked.toSet(), cancelled.toSet())
+        coVerify(exactly = 0) { repository.getLibrarySongs(size = 100, offset = 400) }
+        coVerify(exactly = 0) { repository.keepLibrarySongs(any(), any(), any()) }
+        assertEquals(null, songs(uiState))
+    }
+
+    @Test
+    fun should_showKeptSongsFirstThenReplaceThem_when_songsWereReadBefore() = runTest {
+        val repository = mockRepository(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
+        val kept = listOf(appleTrack("old", "Old song"))
+        coEvery { repository.readKeptLibrarySongs("p1", MediaId.PROVIDER_APPLE_MUSIC) } returns kept
+        val firstPage = CompletableDeferred<List<Track>>()
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers { firstPage.await() }
+        coEvery { repository.getLibrarySongs(size = 100, offset = 100) } returns listOf(appleTrack("b", "Beta"))
+        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val loader = loader(repository = repository, uiState = uiState)
+        loader.loadInitialData()
+        advanceUntilIdle()
+
+        loader.selectTab(LibraryTab.Songs)
+        runCurrent()
+        // The kept list shows at once; a page landing early doesn't cut it down to that page.
+        assertEquals(kept, songs(uiState))
+
+        firstPage.complete(List(100) { n -> appleTrack("a$n", "Alpha %03d".format(n)) })
+        advanceUntilIdle()
+
+        val fresh = songs(uiState).orEmpty()
+        assertEquals(101, fresh.size)
+        assertEquals("Beta", fresh.last().title)
+        assertFalse(fresh.any { it.title == "Old song" })
+        coVerify(exactly = 1) { repository.keepLibrarySongs("p1", MediaId.PROVIDER_APPLE_MUSIC, fresh) }
+    }
+
+    @Test
+    fun should_keepPagesReadAndNotKeepThem_when_aMiddlePageFails() = runTest {
+        val repository = mockRepository(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
+        coEvery { repository.getLibrarySongs(size = 100, offset = any()) } coAnswers {
+            when (val page = secondArg<Int>() / 100) {
+                1 -> throw IllegalStateException("429")
+                4 -> applePage(page, 10)
+                else -> applePage(page, 100)
+            }
+        }
+        val uiState = MutableStateFlow<LibraryUiState>(LibraryUiState.Loading)
+        val loader = loader(repository = repository, uiState = uiState)
+        loader.loadInitialData()
+        advanceUntilIdle()
+
+        loader.selectTab(LibraryTab.Songs)
+        advanceUntilIdle()
+
+        val state = uiState.value as LibraryUiState.Content
+        assertEquals(LibraryTab.Songs, state.selectedTab)
+        assertEquals(310, state.songs?.size)
+        coVerify(exactly = 0) { repository.keepLibrarySongs(any(), any(), any()) }
+    }
+
     private fun loader(
         repository: YoinRepository,
         uiState: MutableStateFlow<LibraryUiState>,
@@ -372,6 +497,18 @@ class LibraryTabDataLoaderTest {
         every { repo.libraryAlbumsRevision } returns libraryAlbumsRevision
         every { repo.spotifyLibrarySynced } returns spotifyLibrarySynced
         coEvery { repo.getArtists() } returns emptyList()
+        coEvery { repo.readKeptLibrarySongs(any(), any()) } returns null
+    }
+
+    private fun songs(uiState: MutableStateFlow<LibraryUiState>): List<Track>? =
+        (uiState.value as? LibraryUiState.Content)?.songs
+
+    private fun appleTrack(id: String, title: String) = track(id, title).copy(id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, id))
+
+    /** Page [page] of Apple library songs, [size] of them, titled so later pages sort before earlier ones. */
+    private fun applePage(page: Int, size: Int) = List(size) { n ->
+        val row = page * 100 + n
+        appleTrack("s$row", "Song %03d".format(499 - row))
     }
 
     private fun artist(id: String, name: String) = Artist(MediaId.subsonic(id), name, null, null)
