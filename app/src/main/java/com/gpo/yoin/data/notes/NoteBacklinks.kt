@@ -19,12 +19,11 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 
 /*
- * 被提及 (backlinks, notes revamp): for an album, a track or an artist, every song note, album note and album
- * review of the same account that mentions it, newest first. A mention on the target's own provider counts
- * by id (and, on Spotify / Apple Music, by name when the id differs); one on another provider by name
- * (MentionMatcher). A track mention
- * counts toward its album; writings on the album itself (its review, its album notes, its tracks' notes)
- * are left out — they are already on that page.
+ * Backlinks: for an album, track, or artist, every song note, album note, and album review of the
+ * same account that mentions it, newest first. Mentions on the target's own provider match by id
+ * (and by name on Spotify / Apple Music when ids differ); cross-provider mentions match by name
+ * via [MentionMatcher]. Track mentions count toward their album, while writings directly on the
+ * target page itself are excluded.
  */
 
 /** What a 被提及 section is for. */
@@ -51,7 +50,7 @@ sealed interface BacklinkTarget {
 
 data class BacklinkTrack(val id: MediaId, val title: String, val artist: String?)
 
-/** Where a backlink was written. Tapping it opens that item's scrapbook (phase B). */
+/** Where a backlink was written. Tapping it opens that item's scrapbook. */
 sealed interface BacklinkSource {
     /** The source's cover as Yoin's plays stored it (a CoverRef storage key); null when no play did. */
     val coverKey: String?

@@ -74,7 +74,6 @@ class ExpressiveBackdropArtworkTest {
                 ExpressiveBackdropArtwork(
                     model = model,
                     contentDescription = "Cover",
-                    variant = ExpressiveBackdropVariant.Bun,
                     modifier = Modifier.size(120.dp),
                     shape = RectangleShape,
                     fallbackIcon = YoinSymbols.Album,

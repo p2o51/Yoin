@@ -8,6 +8,7 @@ import androidx.glance.GlanceId
 import androidx.glance.action.ActionParameters
 import androidx.glance.appwidget.action.ActionCallback
 import com.gpo.yoin.player.OpenNowPlayingActivity
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -40,7 +41,7 @@ class WidgetTransportAction : ActionCallback {
             runCatching { context.startActivity(WidgetPlayIntents.transport(context, command)) }
                 .onFailure { Log.w(TAG, "No player to take $command", it) }
             // Draw what is true now (the player is gone: the resume state, whose key goes through the Activity).
-            runCatching { PlayWidget().reload(context, glanceId) }
+            runSuspendCatching { PlayWidget().reload(context, glanceId) }
         }
     }
 

@@ -15,8 +15,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.IOException
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -53,8 +51,7 @@ class PlaybackManagerDlnaHandoffTest {
 
     @After
     fun tearDown() {
-        val scope = PlaybackManager::class.java.getDeclaredField("scope").apply { isAccessible = true }
-        (scope.get(manager) as CoroutineScope).cancel()
+        manager.closeForTest()
     }
 
     @Test
@@ -82,14 +79,7 @@ class PlaybackManagerDlnaHandoffTest {
         every { remote.mediaItemCount } returns 1
         every { remote.getMediaItemAt(0) } returns mockk<MediaItem>()
         val local = mockk<MediaController>(relaxed = true)
-        PlaybackManager::class.java.getDeclaredField("controller").apply {
-            isAccessible = true
-            set(manager, local)
-        }
-        PlaybackManager::class.java.getDeclaredField("activeBackend").apply {
-            isAccessible = true
-            set(manager, requireNotNull(type.enumConstants).first { (it as Enum<*>).name == "LOCAL" })
-        }
+        manager.attachLocalControllerForTest(local, activateLocalBackend = true)
         coEvery { dlna.disconnect(stopRemote = true) } throws IOException("Speaker unreachable")
 
         assertTrue(manager.transferFromDlna().isFailure)
@@ -104,15 +94,12 @@ class PlaybackManagerDlnaHandoffTest {
     fun should_keepCurrentSessionReachable_when_profileChangeCannotStopSpeaker() = runTest {
         selected.value = renderer
         val current = mockk<MediaController>(relaxed = true)
-        val controllerField = PlaybackManager::class.java.getDeclaredField("controller").apply {
-            isAccessible = true
-            set(manager, current)
-        }
+        manager.attachLocalControllerForTest(current)
         coEvery { dlna.disconnect(stopRemote = true) } throws IOException("Speaker unreachable")
 
         assertTrue(runCatching { manager.disconnectForProfileChange() }.isFailure)
 
-        assertTrue(controllerField.get(manager) === current)
+        assertTrue(manager.localControllerForTest === current)
         assertTrue(selected.value === renderer)
         verify(exactly = 0) { current.release() }
         verify(exactly = 0) { current.stop() }

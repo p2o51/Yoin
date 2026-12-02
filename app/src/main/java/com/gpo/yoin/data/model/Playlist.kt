@@ -1,41 +1,22 @@
 package com.gpo.yoin.data.model
 
 /**
- * A playlist returned by a [com.gpo.yoin.data.source.MusicSource].
+ * Provider-agnostic playlist returned by a [com.gpo.yoin.data.source.MusicSource].
  *
- * @property canWrite Whether the currently-active profile is allowed to
- *   modify this playlist. Subsonic's `getPlaylists` mixes in other users'
- *   public playlists, so it is `false` for those and for ones the server marks
- *   readonly; Spotify's `/me/playlists` can return owned + followed mixed, and
- *   write APIs will 403 on a followed-but-not-owned playlist — the mapper sets
- *   this to `owner.id == currentUser.id`. Apple Music has no playlist edits
- *   in Yoin, so it is always `false` there. UI must honour this flag before
- *   exposing rename / delete / add-track affordances.
- * @property snapshotId Optimistic-concurrency token used by Spotify's
- *   playlist-mutation endpoints (`POST /playlists/{id}/items` returns a new
- *   snapshot; `DELETE /playlists/{id}/items` accepts one). Subsonic leaves
- *   it `null`.
- * @property comment Free-form description authored on the server — Subsonic's
- *   `comment`, Spotify's `description`. `null` when the provider carries none.
- * @property libraryAddedAt When the playlist joined the user's library
- *   (ISO-8601): Subsonic's `created`, an Apple Music library playlist's
- *   `dateAdded`. Spotify's `/me/playlists` carries no date, so it stays `null`.
- * @property ownedByMe Whether the active profile's user made this playlist,
- *   for Library's By You; `null` when the service doesn't say. Kept apart from
- *   [canWrite], which gates edits. Spotify: `owner.id` against the user's id
- *   (its library cache keeps only `canWrite`, the same comparison, and reads
- *   it back as this). Apple Music: a library playlist's `canEdit`, as Apple
- *   names no owner; catalog playlists stay `null`. Subsonic: `owner` against
- *   the login name, ignoring case; no owner is `null`. A list-level fact: the
- *   detail page's disk cache doesn't keep it.
- * @property tracksUnavailable The service gave the playlist but refused its
- *   entries, so [tracks] is empty without the playlist being empty. Spotify
- *   apps in development mode read the items of only the user's own and
- *   collaborative playlists since 2026-02 (`GET /playlists/{id}/items` → 403).
- * @property unreadable Entries the read skipped (local files, episodes,
- *   videos, unavailable songs), where the service says: Spotify in
- *   [com.gpo.yoin.data.source.MusicLibrary.getPlaylistInFull], Apple Music
- *   on every read. Subsonic playlists hold only songs, so it stays empty.
+ * @property canWrite Whether the active profile may mutate this playlist (false for readonly or
+ *   other users' public Subsonic playlists, followed Spotify playlists, and all Apple Music
+ *   playlists). UI must check this before showing edit affordances.
+ * @property snapshotId Optimistic-concurrency token for Spotify playlist mutations; `null` elsewhere.
+ * @property comment Server-authored description (Subsonic `comment` / Spotify `description`).
+ * @property libraryAddedAt ISO-8601 timestamp when added to the library (Subsonic `created` /
+ *   Apple Music `dateAdded`; `null` on Spotify).
+ * @property ownedByMe Whether the active user created this playlist (for Library's "By You" filter);
+ *   `null` when unknown (Spotify compares owner id, Apple Music uses library `canEdit`, Subsonic
+ *   compares `owner` case-insensitively). List-level only; not persisted in detail disk cache.
+ * @property tracksUnavailable True when the service returned playlist metadata but refused its
+ *   track items (e.g. Spotify development-mode 403 on non-owned playlists).
+ * @property unreadable Non-track or unavailable items skipped during full playlist reads
+ *   (Spotify [com.gpo.yoin.data.source.MusicLibrary.getPlaylistInFull] and Apple Music; empty on Subsonic).
  */
 data class Playlist(
     val id: MediaId,

@@ -45,7 +45,6 @@ import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -153,7 +152,6 @@ import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.CopyDiagnosticsButton
 import com.gpo.yoin.ui.component.ExpressiveBackdropArtwork
-import com.gpo.yoin.ui.component.ExpressiveBackdropVariant
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.ExpressiveMetaPill
 import com.gpo.yoin.ui.component.ExpressivePageBackground
@@ -170,10 +168,8 @@ import com.gpo.yoin.ui.component.TrackLibraryButton
 import com.gpo.yoin.ui.component.YoinPageWidths
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinPullToRefreshBox
-import com.gpo.yoin.ui.component.expressiveEntrance
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.minimumTouchTarget
-import com.gpo.yoin.ui.component.rememberExpressiveEntranceProgress
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.expressivePageSeamBackground
@@ -195,7 +191,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.first
 
 private val FloatingBottomGroupContentPaddingBase = 108.dp
-private const val MaxAnimatedLibraryItems = 10
 
 @Composable
 private fun floatingBottomGroupContentPadding(): Dp =
@@ -274,22 +269,6 @@ private fun Modifier.libraryPageWidth(fillCanvas: Boolean): Modifier =
 // What libraryPageWidth adds outside the content past Compact; the fast
 // scroller reaches across it to hug the page's edge.
 private val LibraryCanvasGutter = 16.dp
-
-@Composable
-private fun rememberLibraryItemEntrance(
-    key: Any,
-    index: Int,
-    delayStepMillis: Long,
-    enabled: Boolean = true,
-): Float {
-    if (!enabled || index >= MaxAnimatedLibraryItems) {
-        return 1f
-    }
-    return rememberExpressiveEntranceProgress(
-        key = key,
-        delayMillis = index * delayStepMillis,
-    )
-}
 
 @Composable
 fun LibraryScreen(
@@ -1519,27 +1498,16 @@ private fun ArtistsTabContent(
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             librarySortRow(sortRow)
-            itemsIndexed(artists, key = { _, artist -> artist.id.toString() }) { index, artist ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = artist.id,
-                    index = index,
-                    delayStepMillis = 24L,
-                )
+            items(artists, key = { it.id.toString() }) { artist ->
                 ArtistGridItem(
                     artist = artist,
                     coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
                     onClick = { onArtistClick(artist.id.toString()) },
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(
-                            progress = entranceProgress,
-                            initialOffsetY = 22.dp,
-                            initialScale = 0.92f,
-                        ),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = YoinMotion.effectsSpring(),
+                        placementSpec = YoinMotion.spatialSpring(),
+                        fadeOutSpec = YoinMotion.effectsSpring(),
+                    ),
                 )
             }
         }
@@ -1728,12 +1696,7 @@ private fun AlbumsTabContent(
                     )
                 }
             }
-            itemsIndexed(shownAlbums, key = { _, album -> album.id.toString() }) { index, album ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = album.id,
-                    index = index,
-                    delayStepMillis = 24L,
-                )
+            items(shownAlbums, key = { it.id.toString() }) { album ->
                 AlbumGridItem(
                     album = album,
                     onClick = { onAlbumClick(album.id.toString()) },
@@ -1742,17 +1705,11 @@ private fun AlbumsTabContent(
                             ?: album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
                             ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
                     extractColors = readColors.value,
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(
-                            progress = entranceProgress,
-                            initialOffsetY = 22.dp,
-                            initialScale = 0.92f,
-                        ),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = YoinMotion.effectsSpring(),
+                        placementSpec = YoinMotion.spatialSpring(),
+                        fadeOutSpec = YoinMotion.effectsSpring(),
+                    ),
                 )
             }
         }
@@ -1884,28 +1841,17 @@ private fun AllTabContent(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             librarySortRow(sortRow)
-            itemsIndexed(
+            items(
                 items = items,
-                key = { _, item -> item.key },
-                contentType = { _, item -> item::class }
-            ) { index, item ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = item.key,
-                    index = index,
-                    delayStepMillis = 24L
-                )
+                key = { it.key },
+                contentType = { it::class }
+            ) { item ->
                 // A new sort moves each cell to its new place on the spatial spring.
-                val itemModifier = Modifier
-                    .animateItem(
-                        fadeInSpec = YoinMotion.effectsSpring(),
-                        placementSpec = YoinMotion.spatialSpring(),
-                        fadeOutSpec = YoinMotion.effectsSpring()
-                    )
-                    .expressiveEntrance(
-                        progress = entranceProgress,
-                        initialOffsetY = 22.dp,
-                        initialScale = 0.92f
-                    )
+                val itemModifier = Modifier.animateItem(
+                    fadeInSpec = YoinMotion.effectsSpring(),
+                    placementSpec = YoinMotion.spatialSpring(),
+                    fadeOutSpec = YoinMotion.effectsSpring()
+                )
                 when (item) {
                     is LibraryItem.ArtistItem -> ArtistGridItem(
                         artist = item.artist,
@@ -2044,11 +1990,6 @@ private fun SongsTabContent(
                 ),
             ) {
                 itemsIndexed(songs, key = { _, song -> song.id.toString() }) { index, song ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = song.id,
-                        index = index,
-                        delayStepMillis = 20L,
-                    )
                     SongListItem(
                         title = song.title.orEmpty(),
                         artist = song.artist.orEmpty(),
@@ -2069,13 +2010,11 @@ private fun SongsTabContent(
                         hasNote = song.id.toString() in notedSongIds,
                         isExplicit = song.isExplicit,
                         isUnavailable = song.isUnplayableAppleImport,
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = YoinMotion.effectsSpring(),
+                            placementSpec = YoinMotion.spatialSpring(),
+                            fadeOutSpec = YoinMotion.effectsSpring(),
+                        ),
                     )
                 }
                 librarySongsFoot(more = more, onRetry = onLoadMore)
@@ -2188,23 +2127,16 @@ private fun PlaylistsTabContent(
                 ),
             ) {
                 librarySortRow(sortRow)
-                itemsIndexed(playlists, key = { _, playlist -> playlist.id.toString() }) { index, playlist ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = playlist.id,
-                        index = index,
-                        delayStepMillis = 24L,
-                    )
+                items(playlists, key = { it.id.toString() }) { playlist ->
                     PlaylistListItem(
                         playlist = playlist,
                         onClick = { onPlaylistClick(playlist.id.toString()) },
                         coverArtUrl = playlistBackdropArtUrl(playlist, coverArtUrlBuilder),
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = YoinMotion.effectsSpring(),
+                            placementSpec = YoinMotion.spatialSpring(),
+                            fadeOutSpec = YoinMotion.effectsSpring(),
+                        ),
                     )
                 }
             }
@@ -2315,7 +2247,6 @@ private fun PlaylistListItem(
             ExpressiveBackdropArtwork(
                 model = coverArtUrl,
                 contentDescription = playlist.name,
-                variant = ExpressiveBackdropVariant.Ghostish,
                 modifier = Modifier.size(48.dp).seamDissolve(),
                 shape = YoinArtworkShapes.Thumb,
                 fallbackIcon = YoinSymbols.Playlist,
@@ -2389,26 +2320,19 @@ private fun FavoritesTabContent(
             item {
                 SectionHeader(title = stringResource(R.string.library_favorites_section_artists))
             }
-            itemsIndexed(
+            items(
                 items = favorites.artists,
-                key = { _, artist -> "fav-artist-${artist.id}" },
-            ) { index, artist ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = "fav-artist-${artist.id}",
-                    index = index,
-                    delayStepMillis = 24L,
-                )
+                key = { "fav-artist-${it.id}" },
+            ) { artist ->
                 ArtistListItem(
                     artist = artist,
                     coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
                     onClick = { onArtistClick(artist.id.toString()) },
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(entranceProgress),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = YoinMotion.effectsSpring(),
+                        placementSpec = YoinMotion.spatialSpring(),
+                        fadeOutSpec = YoinMotion.effectsSpring(),
+                    ),
                 )
             }
         }
@@ -2416,15 +2340,10 @@ private fun FavoritesTabContent(
             item {
                 SectionHeader(title = stringResource(R.string.library_favorites_section_albums))
             }
-            itemsIndexed(
+            items(
                 items = favorites.albums,
-                key = { _, album -> "fav-album-${album.id}" },
-            ) { index, album ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = "fav-album-${album.id}",
-                    index = index,
-                    delayStepMillis = 24L,
-                )
+                key = { "fav-album-${it.id}" },
+            ) { album ->
                 AlbumListItem(
                     album = album,
                     onClick = { onAlbumClick(album.id.toString()) },
@@ -2432,13 +2351,11 @@ private fun FavoritesTabContent(
                         libraryCoverArtUrl(album.coverArt, coverArtUrlBuilder)
                             ?: album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
                                 ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(entranceProgress),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = YoinMotion.effectsSpring(),
+                        placementSpec = YoinMotion.spatialSpring(),
+                        fadeOutSpec = YoinMotion.effectsSpring(),
+                    ),
                 )
             }
         }
@@ -2450,11 +2367,6 @@ private fun FavoritesTabContent(
                 items = favorites.tracks,
                 key = { _, song -> "fav-song-${song.id}" },
             ) { index, song ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = "fav-song-${song.id}",
-                    index = index,
-                    delayStepMillis = 20L,
-                )
                 SongListItem(
                     title = song.title.orEmpty(),
                     artist = song.artist.orEmpty(),
@@ -2470,13 +2382,11 @@ private fun FavoritesTabContent(
                     extractBackdropColors = false,
                     hasNote = song.id.toString() in notedSongIds,
                     isExplicit = song.isExplicit,
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(entranceProgress),
+                    modifier = Modifier.animateItem(
+                        fadeInSpec = YoinMotion.effectsSpring(),
+                        placementSpec = YoinMotion.spatialSpring(),
+                        fadeOutSpec = YoinMotion.effectsSpring(),
+                    ),
                 )
             }
         }
@@ -2507,7 +2417,6 @@ internal fun AlbumListItem(
             ExpressiveBackdropArtwork(
                 model = coverArtUrl,
                 contentDescription = album.name,
-                variant = ExpressiveBackdropVariant.Bun,
                 // 48dp aligns these covers with the artist avatars beside
                 // them in the Favorites mixed list; full-bleed kills the
                 // ghost margin left by the removed backdrop shape.
@@ -2805,172 +2714,6 @@ private fun searchTileColumns(): Int {
     val width = LocalConfiguration.current.screenWidthDp.dp
     val minimum = if (windowInfo.isCompactHeight) LibraryGridLandscapeMinSize else LibraryGridMinSize
     return ((width - 32.dp + 12.dp) / (minimum + 12.dp)).toInt().coerceIn(3, 8)
-}
-
-/** Every type, sectioned: artists, albums, playlists, then songs. */
-@Composable
-private fun SearchAllResults(
-    searchResults: SearchResults,
-    listState: LazyListState,
-    onArtistClick: (String) -> Unit,
-    onAlbumClick: (String) -> Unit,
-    onPlaylistClick: (String) -> Unit,
-    coverArtUrlBuilder: ((String) -> String)?,
-    songRow: @Composable (Track, Modifier) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val readColors = libraryColorGate(listState)
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val windowInfo = LocalYoinWindowInfo.current
-        val minimumAlbumWidth = when {
-            windowInfo.isCompactHeight -> LibraryGridLandscapeMinSize
-            else -> LibraryGridMinSize
-        }
-        // Match Library's grid: Compact keeps three columns, while larger
-        // search surfaces use their actual available width and the same cells.
-        val albumColumns = if (windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight) {
-            3
-        } else {
-            ((maxWidth - 32.dp + 12.dp) / (minimumAlbumWidth + 12.dp)).toInt().coerceAtLeast(1)
-        }
-        // Results dissolve into the chips above like every other Library
-        // list (seam-dissolve top); no floating bar lives in the search
-        // surface, so there is no bottom field — just the nav-bar reserve.
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .seamDissolveViewport { listState.seamScrolledPx() },
-            contentPadding = PaddingValues(
-                start = 0.dp,
-                top = 8.dp,
-                end = 0.dp,
-                bottom = navBarBottom + SearchResultsBottomReserve,
-            ),
-        ) {
-            if (searchResults.artists.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_artists))
-                }
-                itemsIndexed(
-                    items = searchResults.artists,
-                    key = { _, artist -> "search-artist-${artist.id}" },
-                ) { index, artist ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = "search-artist-${artist.id}",
-                        index = index,
-                        delayStepMillis = 24L,
-                        enabled = false,
-                    )
-                    ArtistListItem(
-                        artist = artist,
-                        coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
-                        onClick = { onArtistClick(artist.id.toString()) },
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
-                    )
-                }
-            }
-            if (searchResults.albums.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_albums))
-                }
-                // Keep cover sizes consistent with the main Library grid.
-                items(
-                    items = searchResults.albums.chunked(albumColumns),
-                    key = { row -> row.joinToString("|") { "search-album-${it.id}" } },
-                ) { row ->
-                    Row(
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        row.forEach { album ->
-                            AlbumGridItem(
-                                album = album,
-                                onClick = { onAlbumClick(album.id.toString()) },
-                                coverArtUrl =
-                                    libraryCoverArtUrl(album.coverArt, coverArtUrlBuilder)
-                                        ?: album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                                            ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                                extractColors = readColors.value,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(albumColumns - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-            if (searchResults.playlists.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_playlists))
-                }
-                itemsIndexed(
-                    items = searchResults.playlists,
-                    key = { _, playlist -> "search-playlist-${playlist.id}" },
-                ) { index, playlist ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = "search-playlist-${playlist.id}",
-                        index = index,
-                        delayStepMillis = 24L,
-                        enabled = false,
-                    )
-                    PlaylistListItem(
-                        playlist = playlist,
-                        onClick = { onPlaylistClick(playlist.id.toString()) },
-                        coverArtUrl = playlistBackdropArtUrl(playlist, coverArtUrlBuilder),
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
-                    )
-                }
-            }
-            if (searchResults.tracks.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_songs))
-                }
-                itemsIndexed(
-                    items = searchResults.tracks,
-                    key = { _, song -> "search-song-${song.id}" },
-                ) { index, song ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = "search-song-${song.id}",
-                        index = index,
-                        delayStepMillis = 20L,
-                        enabled = false,
-                    )
-                    songRow(
-                        song,
-                        Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress)
-                    )
-                }
-            }
-        }
-    }
 }
 
 /**

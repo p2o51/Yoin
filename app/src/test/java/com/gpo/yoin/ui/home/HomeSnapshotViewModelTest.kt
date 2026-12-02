@@ -47,6 +47,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -68,6 +69,11 @@ class HomeSnapshotViewModelTest {
 
     @get:Rule
     val temp = TemporaryFolder()
+
+    @After
+    fun tearDown() {
+        HomeViewModel.clearHomeContentCacheForTest()
+    }
 
     private val directory: File by lazy { File(temp.root, HomeSnapshotStore.DIRECTORY_NAME) }
 
@@ -1027,6 +1033,7 @@ class HomeSnapshotViewModelTest {
             every { store.documentFlow(any()) } returns layouts.map { prefs -> prefs?.let { HomeLayoutDocument(it) } }
             coEvery { store.readDocument(any()) } coAnswers { layoutRead()?.let { HomeLayoutDocument(it) } }
         },
+        nowMillis = { NOW },
         configurationRevision = revision,
         switchingState = switching,
         snapshotStore = store,
@@ -1110,7 +1117,7 @@ class HomeSnapshotViewModelTest {
     private fun subsonicCoverUrl(coverArtId: String): String =
         "https://music.example/rest/getCoverArt?id=$coverArtId&size=480&u=me&t=tok&s=salt"
 
-    private fun recently(): String = Instant.now().minus(1, ChronoUnit.HOURS).toString()
+    private fun recently(): String = Instant.ofEpochMilli(NOW).minus(1, ChronoUnit.HOURS).toString()
 
     private fun album(rawId: String, addedAt: String? = null): Album = Album(
         id = MediaId.subsonic(rawId),
@@ -1167,7 +1174,7 @@ class HomeSnapshotViewModelTest {
         album = "Album $albumId",
         albumId = albumId,
         coverArtId = null,
-        playedAt = System.currentTimeMillis() + 60_000L,
+        playedAt = NOW + 60_000L,
         durationMs = 200_000L,
         completedPercent = 0f
     )
@@ -1176,6 +1183,8 @@ class HomeSnapshotViewModelTest {
         artistVisit(rawId).copy(provider = MediaId.PROVIDER_SPOTIFY)
 
     private companion object {
+        const val NOW = 1_800_000_000_000L
+
         // Longer than a snapshot read, shorter than the wait for one.
         const val SNAPSHOT_LAYOUT_DELAY_MS = 200L
 

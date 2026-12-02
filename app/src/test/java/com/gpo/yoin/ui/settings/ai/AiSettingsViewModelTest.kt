@@ -16,17 +16,20 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.flow.launchIn
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -46,6 +49,13 @@ class AiSettingsViewModelTest {
 
     /** Stands in for the page's Activity: clearing it is the page being closed. */
     private val page = ViewModelStore()
+    private val saveScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
+
+    @After
+    fun tearDown() {
+        page.clear()
+        saveScope.cancel()
+    }
 
     private fun viewModel(): AiSettingsViewModel = ViewModelProvider(
         page,
@@ -57,7 +67,7 @@ class AiSettingsViewModelTest {
                 geminiService = service,
                 clearGeneratedAbout = {},
                 recentSongs = recent,
-                saveScope = CoroutineScope(mainDispatcherRule.dispatcher),
+                saveScope = saveScope,
             ) as T
         },
     )[AiSettingsViewModel::class.java]

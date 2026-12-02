@@ -5,19 +5,24 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.gpo.yoin.AppContainer
 import com.gpo.yoin.R
-import com.gpo.yoin.data.local.GeminiConfig
-import com.gpo.yoin.data.local.NeoDBConfig
-import com.gpo.yoin.data.local.Profile
-import com.gpo.yoin.data.profile.ProfileManager
-import com.gpo.yoin.data.profile.ProviderKind
-import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.integration.neodb.NeoDBOAuthResult
+import com.gpo.yoin.data.integration.neodb.NeoDbTokenStore
+import com.gpo.yoin.data.local.GeminiConfig
+import com.gpo.yoin.data.local.GeminiConfigDao
+import com.gpo.yoin.data.local.NeoDBConfig
+import com.gpo.yoin.data.local.NeoDBConfigDao
+import com.gpo.yoin.data.profile.ProfileManager
+import com.gpo.yoin.data.profile.SpotifyProviderStatus
+import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.util.runSuspendCatching
 import java.net.URI
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -34,19 +39,48 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
-class SettingsViewModel(
-    private val container: AppContainer,
+class SettingsViewModel internal constructor(
+    private val geminiConfigDao: GeminiConfigDao,
+    private val neoDbConfigDao: NeoDBConfigDao,
+    private val profileManager: ProfileManager,
+    streamCacheBytes: StateFlow<Long>,
+    refreshStreamCacheBytes: () -> Unit,
+    private val clearStreamCache: () -> Unit,
+    private val neoDbTokenStore: NeoDbTokenStore,
+    aiProviderPrefs: StateFlow<AiProviderPrefs>,
+    profileAvatarUrls: StateFlow<Map<String, String>>,
+    private val putProfileAvatar: (String, String?) -> Unit,
+    spotifyProviderStatus: StateFlow<SpotifyProviderStatus>,
+    private val observeLatestSpotoolfyBatchId: (String) -> Flow<String?>,
+    private val removeProfile: suspend (String) -> Unit,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
-    private val database = container.database
-    private val profileManager: ProfileManager = container.profileManager
+
+    constructor(container: AppContainer) : this(
+        geminiConfigDao = container.database.geminiConfigDao(),
+        neoDbConfigDao = container.database.neoDbConfigDao(),
+        profileManager = container.profileManager,
+        streamCacheBytes = container.offlineDownloads.streamCacheBytes,
+        refreshStreamCacheBytes = { container.offlineDownloads.refreshStreamCacheBytes() },
+        clearStreamCache = { container.offlineDownloads.clearStreamCache() },
+        neoDbTokenStore = container.neoDbTokenStore,
+        aiProviderPrefs = container.aiProviderStore.prefs,
+        profileAvatarUrls = container.profileAvatarStore.urls,
+        putProfileAvatar = { profileId, url -> container.profileAvatarStore.put(profileId, url) },
+        spotifyProviderStatus = container.spotifyProviderStatus,
+        observeLatestSpotoolfyBatchId = { profileId ->
+            container.spotoolfyImporter.observeLatestCommitted(profileId).map { it?.batchId }
+        },
+        removeProfile = { profileId -> removeProfileCard(container, profileId) },
+    )
 
     // The stream cache songs fill as they play (500 MB, the least recently
     // played go first); read again each time Settings opens.
     private val cacheSizeFlow: StateFlow<Long> =
-        container.offlineDownloads.streamCacheBytes.also { container.offlineDownloads.refreshStreamCacheBytes() }
+        streamCacheBytes.also { refreshStreamCacheBytes() }
 
     private val geminiConfigFlow: StateFlow<GeminiConfig> =
-        database.geminiConfigDao().getConfig()
+        geminiConfigDao.getConfig()
             .map {
                 it?.copy(
                     targetLanguage = GeminiConfig.normalizeTargetLanguage(it.targetLanguage),
@@ -64,10 +98,10 @@ class SettingsViewModel(
         val accessToken: String,
     )
 
-    private val _neoDbTokenCache = MutableStateFlow(container.neoDbTokenStore.readToken().orEmpty())
+    private val _neoDbTokenCache = MutableStateFlow(neoDbTokenStore.readToken().orEmpty())
 
     private val neoDbSettingsBundleFlow: StateFlow<NeoDBSettingsBundle> = combine(
-        database.neoDbConfigDao().observe()
+        neoDbConfigDao.observe()
             .map { cfg -> cfg?.instance ?: NeoDBConfig.DEFAULT_INSTANCE },
         _neoDbTokenCache,
     ) { instance, token ->
@@ -91,7 +125,7 @@ class SettingsViewModel(
         geminiConfigFlow,
         neoDbSettingsBundleFlow,
         // The AI page writes these from its own ViewModel; the row's summary follows them live.
-        container.aiProviderStore.prefs,
+        aiProviderPrefs,
     ) { geminiConfig, neoDb, aiPrefs ->
         MiscSettingsBundle(
             geminiApiKey = geminiConfig.apiKey,
@@ -107,7 +141,7 @@ class SettingsViewModel(
                 "",
                 GeminiConfig.DEFAULT_TARGET_LANGUAGE,
                 NeoDBSettingsBundle(NeoDBConfig.DEFAULT_INSTANCE, ""),
-                container.aiProviderStore.prefs.value,
+                aiProviderPrefs.value,
             ),
         )
 
@@ -119,7 +153,7 @@ class SettingsViewModel(
         // row has to bring the card's Reconnect up while this page is open.
         combine(
             profileManager.profiles,
-            container.profileAvatarStore.urls,
+            profileAvatarUrls,
             profileManager.credentialsRevision,
         ) { profiles, avatarUrls, _ -> profiles to avatarUrls },
         profileManager.activeProfileId,
@@ -127,7 +161,7 @@ class SettingsViewModel(
         miscSettingsBundleFlow,
         // Runtime Spotify status drives the per-card badges (No Client ID,
         // Premium, ...).
-        container.spotifyProviderStatus,
+        spotifyProviderStatus,
     ) { (profiles, avatarUrls), activeId, cacheSize, misc, spotifyStatus ->
         val resolvedActiveId = activeId ?: profiles.firstOrNull()?.id
         val avatarShapes = assignAvatarShapes(profiles.map { it.id to it.createdAt })
@@ -149,7 +183,7 @@ class SettingsViewModel(
             neoDbInstance = misc.neoDb.instance,
             neoDbAccessToken = misc.neoDb.accessToken,
         )
-    }.flowOn(Dispatchers.IO).stateIn(viewModelScope, SharingStarted.Eagerly, SettingsUiState.Loading)
+    }.flowOn(ioDispatcher).stateIn(viewModelScope, SharingStarted.Eagerly, SettingsUiState.Loading)
 
     val switchingState: StateFlow<ProfileManager.SwitchState> = profileManager.switchingState
 
@@ -157,7 +191,7 @@ class SettingsViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     val spotoolfyRecapBatchId: StateFlow<String?> = profileManager.activeProfileId
         .flatMapLatest { id ->
-            if (id == null) flowOf(null) else container.spotoolfyImporter.observeLatestCommitted(id).map { it?.batchId }
+            if (id == null) flowOf(null) else observeLatestSpotoolfyBatchId(id)
         }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
@@ -169,8 +203,8 @@ class SettingsViewModel(
             val source = profileManager.activeSource.first { it != null } as? SpotifyMusicSource
                 ?: return@launch
             val profileId = profileManager.activeProfileId.value ?: return@launch
-            runCatching { source.profilePictureUrl() }
-                .onSuccess { url -> container.profileAvatarStore.put(profileId, url) }
+            runSuspendCatching { source.profilePictureUrl() }
+                .onSuccess { url -> putProfileAvatar(profileId, url) }
         }
     }
 
@@ -183,8 +217,6 @@ class SettingsViewModel(
     private val _events = MutableSharedFlow<SettingsOneShotEvent>(extraBufferCapacity = 4)
     val events: SharedFlow<SettingsOneShotEvent> = _events.asSharedFlow()
 
-    // ── Profile switching ──────────────────────────────────────────────
-
     fun switchToProfile(profileId: String) {
         if (profileManager.activeProfileId.value == profileId) return
         viewModelScope.launch {
@@ -196,7 +228,6 @@ class SettingsViewModel(
         profileManager.acknowledgeSwitchError()
     }
 
-    // ── Add-account sheet ─────────────────────────────────────────────
     // Connecting / editing / reconnecting lives on the service setup page
     // (ServiceSetupViewModel); Settings only lists, switches and removes.
 
@@ -211,8 +242,6 @@ class SettingsViewModel(
     private fun emitEvent(event: SettingsOneShotEvent) {
         _events.tryEmit(event)
     }
-
-    // ── Delete ────────────────────────────────────────────────────────
 
     fun requestDeleteProfile(profileId: String) {
         viewModelScope.launch {
@@ -233,7 +262,7 @@ class SettingsViewModel(
         _deleteConfirmState.value = DeleteConfirmState.Hidden
         viewModelScope.launch {
             try {
-                removeProfileCard(container, pending.profileId)
+                removeProfile(pending.profileId)
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (error: Exception) {
@@ -243,8 +272,6 @@ class SettingsViewModel(
             }
         }
     }
-
-    // ── Misc ──────────────────────────────────────────────────────────
 
     /**
      * 保存 NeoDB BYOK 配置。Instance 落 Room；token 走 [NeoDbTokenStore]
@@ -257,10 +284,10 @@ class SettingsViewModel(
         viewModelScope.launch {
             val normalizedInstance = normalizeNeoDbInstance(instance) ?: return@launch
             val normalizedToken = accessToken.trim()
-            database.neoDbConfigDao().upsert(
+            neoDbConfigDao.upsert(
                 NeoDBConfig(instance = normalizedInstance),
             )
-            container.neoDbTokenStore.writeToken(normalizedToken)
+            neoDbTokenStore.writeToken(normalizedToken)
             _neoDbTokenCache.value = normalizedToken
         }
     }
@@ -273,7 +300,7 @@ class SettingsViewModel(
     fun openNeoDbSignIn(instance: String) {
         viewModelScope.launch {
             val normalizedInstance = normalizeNeoDbInstance(instance) ?: return@launch
-            database.neoDbConfigDao().upsert(NeoDBConfig(instance = normalizedInstance))
+            neoDbConfigDao.upsert(NeoDBConfig(instance = normalizedInstance))
             emitEvent(SettingsOneShotEvent.LaunchNeoDbOAuth(normalizedInstance))
         }
     }
@@ -291,7 +318,7 @@ class SettingsViewModel(
     /** 「登出 NeoDB」—— 清空 token 但保留 instance，省得用户下次登录又填一遍。 */
     fun clearNeoDbToken() {
         viewModelScope.launch {
-            container.neoDbTokenStore.clear()
+            neoDbTokenStore.clear()
             _neoDbTokenCache.value = ""
         }
     }
@@ -301,15 +328,13 @@ class SettingsViewModel(
      * ViewModel, so Settings' row picks up a sign-in or sign-out made there when the page closes.
      */
     fun refreshNeoDbToken() {
-        _neoDbTokenCache.value = container.neoDbTokenStore.readToken().orEmpty()
+        _neoDbTokenCache.value = neoDbTokenStore.readToken().orEmpty()
     }
 
     /** Empties the stream cache. Downloads stay: Settings › Downloads removes them. */
     fun clearCache() {
-        container.offlineDownloads.clearStreamCache()
+        clearStreamCache()
     }
-
-    // ── Internal helpers ─────────────────────────────────────────────
 
     private fun normalizeNeoDbInstance(instance: String): String? {
         val raw = instance.trim().trimEnd('/')

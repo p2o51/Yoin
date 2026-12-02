@@ -202,11 +202,10 @@ import kotlin.math.sign
 /*
  * Page 2 of the album page: the scrapbook (see AlbumScrapbook.kt for what goes where and why).
  *
- * Flat, no shadows; pieces are told apart by paper colour, type face and corner mark:
- *  - the listener's review: the album's primaryContainer, system face, no label, no rail (owner: colour only);
- *  - album notes: primaryContainer stickies (the listener's words, like the review; 51, 2026-11-25) told apart
- *    by their folded corner and lean, no label, no rail;
- *  - track notes: primaryContainer paper with the journal rail (the rail is reserved for them) and time stamps;
+ * Flat, no shadows; pieces are distinguished by paper colour, typeface, and corner mark:
+ *  - listener review: primaryContainer, system typeface, no label or rail;
+ *  - album notes: primaryContainer stickies distinguished by folded corner and tilt, no label or rail;
+ *  - track notes: primaryContainer paper with the journal rail (reserved for them) and timestamps;
  *  - Ask / About: tertiary index cards in GSF with a "Q" clover;
  *  - scores: the album's groove emblem on the cover's corner, and each ticket's own number in the album ink.
  * Tilts live in graphicsLayer only (layout and hit areas stay square). While the pager drags, each piece
@@ -216,9 +215,9 @@ import kotlin.math.sign
  * (same as the pulled-up track list); no handler is added.
  */
 
-/** Masonry tokens (D3 §5.1). */
+/** Masonry layout tokens. */
 private object ScrapbookLayout {
-    /** Above the opening's cover and title (51, 2026-11-25: +10dp so the header breathes). */
+    /** Breathing room above the opening cover and title. */
     val OpeningTopGap = 10.dp
     val LaneMin = 280.dp
     val LaneGap = 28.dp
@@ -271,9 +270,8 @@ internal data class ScrapbookColors(
     val note: Color,
     val onNote: Color,
     /**
-     * Marks on the listener's own papers (a note's time stamps, rail and mention pills, "+N notes"): their
-     * own ink, onPrimaryContainer. The album ink (primary) on primaryContainer was nearly invisible on
-     * device covers once notes moved to primary (2026-11-25).
+     * Ink for marks on listener-authored surfaces (timestamps, rail, mention pills, "+N notes"):
+     * uses `onPrimaryContainer` for reliable contrast on `primaryContainer`.
      */
     val noteMark: Color,
     val ask: Color,
@@ -310,10 +308,9 @@ internal fun rememberScrapbookColors(scheme: androidx.compose.material3.ColorSch
         onTicketNow = animated(scheme.onSecondaryContainer, "scrapOnTicketNow"),
         review = animated(scheme.primaryContainer, "scrapReview"),
         onReview = animated(scheme.onPrimaryContainer, "scrapOnReview"),
-        // Everything the listener wrote is one colour family, primary (51, 2026-11-25: "上面是专辑 review、下面是
-        // 便利贴，为啥不是同一个颜色"): the review, the album stickies and the track notes. A sticky still reads
-        // as a sticky by its shape, fold and lean; a note by its rail and moments. AI and objective text is
-        // tertiary (Ask, About, the fact tags); secondary is left to the playing ticket.
+        // Listener-authored content shares the primary container family (review, album stickies,
+        // track notes), distinguished by fold/tilt or rail/timestamps. AI/objective pieces use
+        // tertiary; secondary is reserved for the active playing ticket.
         sticky = animated(listenerPaperRoles(scheme).container, "scrapSticky"),
         onSticky = animated(listenerPaperRoles(scheme).content, "scrapOnSticky"),
         // the folded corner: the sticky's paper with a third of the primary ink (D3)
@@ -486,8 +483,7 @@ private fun ScrapbookPaper(
     }
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
-    // "Deleted · Undo" (owner 2026-10-29: like Google Photos): the row goes at once, Undo writes it back.
-    // The page's scope, so a notice outlives the sheet that raised it.
+    // Optimistic delete with Undo; page-scoped so the snackbar outlives the sheet that raised it.
     val removedSnackbar = remember { SnackbarHostState() }
     val snackbarScope = rememberCoroutineScope()
     val undoLabel = stringResource(R.string.detail_scrap_undo)
@@ -561,8 +557,7 @@ private fun ScrapbookPaper(
                     ) { scrollState.value.toFloat() }
                     .verticalScroll(scrollState)
                     .heightIn(min = maxHeight)
-                    // A tap on bare paper starts an album note at the top (prototype scenario 5);
-                    // pieces take their own taps first.
+                    // Tapping bare paper opens a new album note at the top; pieces consume taps first.
                     .pointerInput(stickyEditing) {
                         detectTapGestures {
                             if (stickyEditing.open == null) {
@@ -639,8 +634,7 @@ private fun ScrapbookPaper(
                                 playing = piece.track.songId == currentTrackId,
                                 answerBudget = if (wide) ScrapbookRules.AnswerBudgetWide else ScrapbookRules.AnswerBudget,
                                 onPlay = { onSongClick(piece.track.songId) },
-                                // A note opens on its own (the track sheet's Note tab, marked), where 修改 and
-                                // 从这里播放 are; a tap no longer plays (owner 2026-11-24).
+                                // Opens the note in the track sheet's Note tab (edit / play-from-here).
                                 onNote = { line ->
                                     trackSheet = ScrapSheetOpen(line.songId, ScrapSheetTab.Notes, note = line.noteId)
                                 },
@@ -668,7 +662,7 @@ private fun ScrapbookPaper(
                                 },
                                 modifier = slot,
                             )
-                            is ScrapPiece.NotYet -> NotYet(piece, colors, onSongClick, slot)
+                            is ScrapPiece.NotYet -> NotYet(colors, slot)
                             is ScrapPiece.Receipt -> Receipt(piece, colors, slot)
                             is ScrapPiece.LinkHint -> ScrapLinkHint(
                                 piece = piece,
@@ -770,10 +764,6 @@ internal fun scrapLanes(contentWidth: Dp): Int =
         .toInt()
         .coerceIn(1, 3)
 
-// ---------------------------------------------------------------------------
-// Masonry + stacking layouts.
-// ---------------------------------------------------------------------------
-
 private object ScrapFullLine
 
 private data class ScrapSlot(val cross: Boolean, val overlap: Dp)
@@ -866,15 +856,10 @@ private fun ScrapStack(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Pieces.
-// ---------------------------------------------------------------------------
-
 /**
- * The album's Memory title beside the cover (owner 2026-10-05: not a row of
- * its own above it). Tap to rename in place — the serif line becomes the
- * field, Done or leaving it saves, blank goes back to Yoin's title; once
- * renamed, the sparkle restores the AI title. No outlined field, no labels.
+ * The album's Memory title beside the cover. Tap to rename in place — the serif line becomes the
+ * field, Done or focus loss saves, blank reverts to the default title; once renamed, the sparkle
+ * restores the AI title. No outlined field or labels.
  */
 @Composable
 private fun OpeningTitle(
@@ -1022,7 +1007,6 @@ private fun Opening(
             modifier = Modifier
                 .scrapSlot(cross = false, overlap = 0.dp)
                 .fillMaxWidth()
-                // Air above the cover and the title beside it (51, 2026-11-25: the header breathes).
                 .padding(top = ScrapbookLayout.OpeningTopGap),
         ) {
             CoverWithEmblem(
@@ -1041,8 +1025,7 @@ private fun Opening(
                 Spacer(Modifier.width(emblemSize * ScrapbookLayout.EmblemOverhangX + 8.dp))
                 Column(modifier = Modifier.weight(1f).padding(top = 4.dp)) {
                     OpeningTitle(title, wide, onRenameTitle, onRestoreTitle)
-                    // The credits line, where Last Play was (owner + Carbon 2026-11-25: Last Play stays on
-                    // page 1 and on the receipt).
+                    // Credits line; Last Play remains on page 1 and on the receipt.
                     AlbumCreditsLine(credits, colors, Modifier.padding(top = 12.dp))
                     if (reviewBeside) {
                         // Wide: the review (and the sticky tucked under it) follows the title in its column.
@@ -1125,10 +1108,8 @@ private fun Opening(
 }
 
 /**
- * The album's one album note (D3's sticky): primaryContainer paper (the listener's words) with a folded bottom-right corner, in
- * the listener's own face. Told apart by paper and fold alone — no label, and no rail (the rail is the
- * track notes'). Drawn from the stored Markdown ([NoteMarkupText]). Writing it from the page (one sticky
- * per note) is the notes revamp's phase B; the data side already takes any number (ScrapEdit.NewAlbumNote).
+ * Album note sticky: primaryContainer paper with a folded bottom-right corner, no label or rail
+ * (the rail is reserved for track notes), rendered from stored Markdown via [NoteMarkupText].
  */
 @Composable
 private fun AlbumNoteSticky(
@@ -1273,7 +1254,7 @@ private fun ReviewClipping(
             color = colors.onReview,
             mentionColor = colors.onReview,
         )
-        // When it was written, quietly at the foot (owner 2026-10-05).
+        // Timestamp quietly at the foot.
         if (writtenAt != null) {
             Text(
                 text = writtenAt,
@@ -1285,9 +1266,8 @@ private fun ReviewClipping(
 }
 
 /**
- * No comment yet: just a pen in a dashed circle that opens the rate & comment
- * sheet — no "Write a review" title or instructions (owner 2026-10-05: keep
- * the page free of text blocks; "没写过就留一个笔的图标").
+ * Empty-review prompt: a pen inside a dashed circle opening the rate & comment
+ * sheet, with no extra placeholder copy.
  */
 @Composable
 private fun BlankReview(
@@ -1338,8 +1318,7 @@ private fun TrackCluster(
     modifier: Modifier = Modifier,
 ) {
     ScrapStack(mirror = piece.mirror, modifier = modifier.padding(top = 6.dp)) {
-        // The album's best track needs no caption ("Best on the record" read as
-        // AI slop, owner 2026-10-05): its ticket is the ink-filled, big-score one.
+        // The album's top-rated track stands out via its ink-filled large-score ticket alone.
         Ticket(
             track = piece.track,
             colors = colors,
@@ -1739,11 +1718,9 @@ internal fun scrapFactLabel(label: String): String = when (label) {
 }
 
 /**
- * Duration, then the play count, on one line when they fit. A narrow ticket
- * keeps both and grows instead: the plays move under the duration (2026-10-08
- * owner — the stub has a min height only, so a taller one is fine; dropping
- * either fact was not). Decided in the layout pass from the one-line width, so
- * a width change re-measures without recomposing.
+ * Duration and play count on one line when they fit; narrower tickets wrap plays
+ * below duration rather than dropping either value. Decided during layout from
+ * measured one-line width so width changes re-measure without recomposing.
  */
 @Composable
 internal fun ScrapTicketMetaLine(
@@ -2026,9 +2003,8 @@ private fun FactTag(
         modifier = modifier
             .scrapLayer(tag.tilt, depth = 0.7f)
             .seamFade()
-            // A capped radius, not CircleShape: a long About value wraps, and a
-            // circle clip turned the tag into a fat oval that cut its text off
-            // (owner's foldable, 2026-10-05). Single-line tags still read as pills.
+            // Capped corner radius instead of CircleShape so multi-line About tags do not
+            // turn into ovals that clip text while single-line tags still read as pills.
             .clip(FactTagShape)
             .background(colors.tag)
             .handPointer()
@@ -2062,9 +2038,7 @@ private fun FactTag(
 
 @Composable
 private fun NotYet(
-    @Suppress("UNUSED_PARAMETER") piece: ScrapPiece.NotYet,
     colors: ScrapbookColors,
-    @Suppress("UNUSED_PARAMETER") onPlay: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     // No label, no moulds, no instructions: one line, and the tracks stay on page 1.
@@ -2156,10 +2130,6 @@ private fun Sticker(
 @Composable
 private fun androidx.graphics.shapes.RoundedPolygon.toShapeCompat(): Shape = toShape()
 
-// ---------------------------------------------------------------------------
-// Sheets (full text).
-// ---------------------------------------------------------------------------
-
 /**
  * The full-text sheets stop under the status bar. M3 otherwise pads the status bar by how far the
  * sheet has climbed into it, so a text about one screen tall changes the sheet's height as it is
@@ -2189,10 +2159,6 @@ internal fun ScrapSheet(
         content = content,
     )
 }
-
-// ---------------------------------------------------------------------------
-// Paper, rail, shapes.
-// ---------------------------------------------------------------------------
 
 /**
  * The dot grid (16dp pitch) as one repeated tile: a single draw call however long the page. [hole]: a rect (and
@@ -2255,10 +2221,10 @@ private val TicketShape: Shape = object : Shape {
     }
 }
 
-/** The sticky's corner fold: legs of this length (D3: a 12px cut on the diagonal ≈ 17dp legs). */
+/** Sticky corner fold leg length (12px diagonal cut ≈ 17dp legs). */
 internal val StickyFold = 17.dp
 
-/** How much of the secondary ink the fold carries over the sticky's paper (D3 prototype: 32%). */
+/** Secondary-ink tint alpha applied to the sticky's folded corner. */
 private const val StickyFoldInk = 0.32f
 
 /** Card corners (16dp continuous) with the bottom-right corner cut off on the diagonal where it folds over. */
@@ -2324,10 +2290,6 @@ private val ReceiptShape: Shape = object : Shape {
         return Outline.Generic(path)
     }
 }
-
-// ---------------------------------------------------------------------------
-// Previews.
-// ---------------------------------------------------------------------------
 
 @Preview(name = "Scrapbook · phone", widthDp = 390, heightDp = 1500, showBackground = true)
 @Composable

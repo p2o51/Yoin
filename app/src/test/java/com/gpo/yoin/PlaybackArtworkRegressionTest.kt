@@ -11,10 +11,16 @@ import com.gpo.yoin.data.source.subsonic.SubsonicMusicSource
 import com.gpo.yoin.player.PlaybackState
 import com.gpo.yoin.ui.theme.PlaybackThemeState
 import java.util.Collections
-import java.util.concurrent.Executors
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.joinAll
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -28,6 +34,7 @@ import org.robolectric.annotation.GraphicsMode
  * Playing load a cover from ONE url ([playbackCoverUrl]), and a new window's first frame starts
  * from the playback state as it is ([rootArtworkSnapshotOf]), never from an empty one.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class PlaybackArtworkRegressionTest {
@@ -43,11 +50,11 @@ class PlaybackArtworkRegressionTest {
     private fun solid(color: Int): Bitmap =
         Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888).apply { eraseColor(color) }
 
-    private fun waitUntil(timeoutMs: Long = 5_000, cond: () -> Boolean) {
-        val end = System.currentTimeMillis() + timeoutMs
-        while (!cond()) {
-            check(System.currentTimeMillis() < end) { "timed out" }
-            Thread.sleep(10)
+    private suspend fun CoroutineScope.joinChildren() {
+        while (true) {
+            val active = coroutineContext[Job]?.children?.filter { it.isActive }?.toList().orEmpty()
+            if (active.isEmpty()) break
+            active.joinAll()
         }
     }
 
@@ -64,24 +71,30 @@ class PlaybackArtworkRegressionTest {
     }
 
     @Test
-    fun skipForwardReusesTheCoverThatJustPlayed_forThePreviousEdge() {
+    fun skipForwardReusesTheCoverThatJustPlayed_forThePreviousEdge() = runTest {
         val loads = Collections.synchronizedList(mutableListOf<String>())
         val loader: suspend (String) -> Bitmap? = { u -> loads += u; solid(Color.rgb(200, 30, 30)) }
-        val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val state = PlaybackThemeState(CoroutineScope(SupervisorJob() + dispatcher))
+        val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        try {
+            val state = PlaybackThemeState(scope)
 
-        state.updateArtwork(url(a), clearWhenMissing = false, loadBitmap = loader)
-        waitUntil { state.colorScheme(false) != null }
-        loads.clear()
+            state.updateArtwork(url(a), clearWhenMissing = false, loadBitmap = loader)
+            scope.joinChildren()
+            assertNotNull(state.colorScheme(false))
+            loads.clear()
 
-        // Skip forward to C: A becomes the previous neighbour, D the next.
-        state.updateArtwork(url(c), clearWhenMissing = false, loadBitmap = loader)
-        state.updateNeighbours(previous = url(a), next = url(d), loadBitmap = loader)
-        waitUntil { state.neighbours.previous != null && state.neighbours.next != null }
+            // Skip forward to C: A becomes the previous neighbour, D the next.
+            state.updateArtwork(url(c), clearWhenMissing = false, loadBitmap = loader)
+            state.updateNeighbours(previous = url(a), next = url(d), loadBitmap = loader)
+            scope.joinChildren()
+            assertNotNull(state.neighbours.previous)
+            assertNotNull(state.neighbours.next)
 
-        val refetchedA = loads.filter { it.contains("al-A") }
-        assertTrue("A's cover was read again after a skip: $refetchedA", refetchedA.isEmpty())
-        dispatcher.close()
+            val refetchedA = loads.filter { it.contains("al-A") }
+            assertTrue("A's cover was read again after a skip: $refetchedA", refetchedA.isEmpty())
+        } finally {
+            scope.cancel()
+        }
     }
 
     /** What a new window's first frame sends to the app-wide theme, from the root's own snapshot. */
@@ -103,20 +116,27 @@ class PlaybackArtworkRegressionTest {
     )
 
     @Test
-    fun aNewWindowsFirstFrameDoesNotResetSharedPlaybackColours() {
+    fun aNewWindowsFirstFrameDoesNotResetSharedPlaybackColours() = runTest {
         val loader: suspend (String) -> Bitmap? = { solid(Color.rgb(30, 160, 60)) }
-        val dispatcher = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
-        val state = PlaybackThemeState(CoroutineScope(SupervisorJob() + dispatcher))
-        firstFrame(state, playing, loader) // the shell
-        waitUntil { state.colorScheme(false) != null && state.neighbours.next != null }
+        val scope = CoroutineScope(SupervisorJob() + UnconfinedTestDispatcher(testScheduler))
+        try {
+            val state = PlaybackThemeState(scope)
+            firstFrame(state, playing, loader) // the shell
+            scope.joinChildren()
+            assertNotNull(state.colorScheme(false))
+            assertNotNull(state.neighbours.next)
 
-        firstFrame(state, playing, loader) // a detail Activity opening
-        Thread.sleep(300) // a slow second frame (cold detail Activity)
+            firstFrame(state, playing, loader) // a detail Activity opening
+            advanceTimeBy(300) // past any brief empty-queue handoff clear delay
+            runCurrent()
+            scope.joinChildren()
 
-        assertNotNull("neighbour edges wiped by a new window's first frame", state.neighbours.next)
-        assertNotNull("app-wide playback palette cleared by a new window's first frame", state.colorScheme(false))
-        assertNotNull("cover field cleared", state.coverField)
-        dispatcher.close()
+            assertNotNull("neighbour edges wiped by a new window's first frame", state.neighbours.next)
+            assertNotNull("app-wide playback palette cleared by a new window's first frame", state.colorScheme(false))
+            assertNotNull("cover field cleared", state.coverField)
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test

@@ -8,64 +8,24 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
- * 自动匹配时，从歌词源的搜索结果里认出"就是这首歌"的那一条。认不出就返回 null，
- * 让下一个 provider 去试，而不是拿同名的别人的歌顶上。
+ * Selects the best matching lyric search candidate for a requested track, or returns `null`
+ * so the caller falls through to the next lyrics provider rather than picking an unrelated song.
  *
- * **标题。** 比较前先归一：NFKC（全角转半角）、[fold]（默认繁转简）、忽略大小写、
- * 标点和空白，拉丁字母去掉变音符。结尾注记——括号段（`(Live)`、`(Explicit)`、`(DJ 版)`）、
- * ` - 后缀`、`feat.` 子句——从外往里一层层剥。双方去掉"同一母带"注记后相同，算"原版"；
- * 双方去掉全部注记后才相同，算"注记版"。伴奏 / 纯音乐类注记取不到歌词，除非请求本身
- * 就是伴奏，否则不算匹配。
- *
- * **同一母带注记**（[SAME_MASTER_NOTE]）。录音没换，只是重做了母带或换了缩混，歌词和
- * 时间轴都和原版一样，所以跟不带注记的标题同一档（同档时排位靠前的胜）：
- * - `Remaster` / `Remastered` / `Remastering`，可带年份、`Digital(ly)`、`HD`、`40th Anniversary`、
- *   `Version` / `Ver.` / `Edition`：`2013 Remaster`、`Remastered 2009`、`2011 Remastered Version`；
- * - `Mono`、`Stereo`，可带 `Mix` / `Version`（`2009 Stereo Mix`）：同一次演唱的不同缩混；
- * - `Album Version`、`LP Version`、`Original Version`、`Original Mix`：字面上就是原版；
- * - `Explicit`：没消音的原版母带（QQ 给大量西文歌这样标）；
- * - 日文 `リマスター`、`リマスタリング`、`モノラル`、`ステレオ`、`アルバム・バージョン`，可带 `版` / `バージョン`。
- *
- * 这些词可以叠在同一段里（`Mono / Remastered 2009`），但只要混进别的词，整段就不算
- * （`Take 1 - Remastered` 是另一条录音）。`feat.` 子句永远不算。
- *
- * 刻意**不算**、按普通注记处理的：`Single Version`、`Single Edit`、`Radio Edit`、`Edit`（常是
- * 剪短的，剪口之后时间轴就错开）、`Clean`（消音版）、只带年份的 `2023 Mix`（新混音）、
- * 单独一个 `Original`（翻唱常这样标原唱）、`Taylor's Version`（重录）；Live、Remix、Acoustic、
- * Cover、Sped Up、Slowed 这些另一次演唱或加工更不用说。
- *
- * **专辑。** 候选带专辑名（[Candidate.album]）、并且请求的标题是原版（除了同一母带注记没有
- * 别的注记）时，再看一眼专辑：
- * - 现场 / Unplugged / 演唱会 / Remix 合辑 / Demo / 翻唱致敬 / 加速降速（[ALTERNATE_ALBUM_WORDS]、
- *   [ALTERNATE_ALBUM_MARKS]，`Live`、`Tour` 的位置规则见 [isLiveAlbum]）→ 最多算"注记版"。
- *   标题不带注记的现场录音（`Hotel California`，专辑 `Unplugged 1994`）就这样输给带 `Remaster`
- *   的录音室版；
- * - 访谈、卡拉 OK、伴奏合辑（[DOUBTFUL_ALBUM_WORDS]、[DOUBTFUL_ALBUM_MARKS]）→ 降到最后一档
- *   "存疑"：不排除，别无选择时还能用。
- *
- * 请求的就是 Live 之类时不看专辑——现场专辑正对路。请求方不带专辑（[pick] 只有标题和艺人），
- * 所以用户真在听现场专辑里不带注记的那一首时，拿到的会是录音室版的词。
- *
- * **艺人。** 请求的艺人串整体算一个名字，按 `&`、`,`、`、`、`/`、`;`、`feat.` 拆出的
- * 每一段也各算一个，逐一和候选的每位艺人比：
- * - 归一后相同 → 匹配；
- * - 书写系统（拉丁、汉字、假名、谚文……）完全一致却不同 → 否决。所以 `ロード` 不等于
- *   `ロードオブメジャー`，`IVE` 也不等于 `Five Seconds`，前缀和片段都不算；
- * - 书写系统不同、但双方都有拉丁词 → 一方的拉丁词全在另一方里才匹配，否则否决
- *   （`チャーリーxcx` 对 `Charli xcx`）；
- * - 其余情况（`テイラー・スウィフト` 对 `Taylor Swift`）无从判断。
- *
- * **挑选。** 先看艺人匹配的候选，取档位最高（原版 → 注记版 → 存疑）、排位靠前的一条。
- * 一条都没有时，只在"无从判断"的候选里看排位第一的那位艺人：他至少有 [MIN_DOMINANT_CUTS]
- * 条同名录音，并且比其余任何艺人都多，才认定是他，再从他的录音里同样按档位、排位取一条；
- * 否则返回 null。被否决的候选不参与这一步。认定之后，双方都有时长而相差超过
- * [LYRIC_DURATION_TOLERANCE_MS] 的录音不要——这一步没认出艺人，同名的别人的歌（日文 Spotify 上
- * `摩天輪` / `ヒビ・ティエン`，QQ 给的是罗百吉的《摩天轮》）只能靠时长挡下。
- *
- * **时长。** 请求带了时长、候选也带了时长时，同一档里先取长度相差不超过 [LYRIC_DURATION_TOLERANCE_MS]
- * 的，再看排位：同名同艺人的单曲版、专辑版、剪辑版常常并排出现。只用来在已经认出的候选里挑，
- * 不拿它认艺人——`Pop Sound` 就有三位艺人的录音都在 169–172 秒；但艺人无从判断时，时长对不上的会被排除
- * （见"挑选"）。任一方没有时长时不影响排位。
+ * Matching tiers:
+ * - **Title**: normalized via NFKC, [fold] (Traditional → Simplified), case folding, and diacritic
+ *   stripping. Trailing version/featured suffixes are peeled outer-to-inner. Same-master notes
+ *   ([SAME_MASTER_NOTE]: remaster, mono/stereo, album/original version, explicit) rank as
+ *   [Fit.Original]; other suffixes rank as [Fit.Decorated]. Instrumental candidates are rejected
+ *   unless the query itself is instrumental.
+ * - **Album**: when the query is an original title, alternate releases (live/unplugged/remix/demo/
+ *   cover) cap fit at [Fit.Decorated], and interview/karaoke/instrumental compilations drop to
+ *   [Fit.Doubtful].
+ * - **Artist**: compares whole and separator-split artist names; same-script mismatch rejects,
+ *   cross-script subset of Latin tokens matches, otherwise [Verdict.Unknown].
+ * - **Selection & duration**: prefers [Verdict.Match] by fit tier → within
+ *   [LYRIC_DURATION_TOLERANCE_MS] → provider rank. Without an artist match, falls back to the
+ *   leading [Verdict.Unknown] performer only when it dominates with at least [MIN_DOMINANT_CUTS]
+ *   cuts and matches duration.
  */
 internal class LyricCandidateMatcher(
     private val fold: (String) -> String = TraditionalToSimplified,
@@ -99,8 +59,6 @@ internal class LyricCandidateMatcher(
         cuts.filter { it.verdict == Verdict.Match }.preferred()?.let { return it.index }
         return dominantPerformerCut(cuts.filter { it.verdict == Verdict.Unknown })?.index
     }
-
-    // ── 标题 ─────────────────────────────────────────────────────────────────
 
     private fun fitOf(wanted: TitleShape, candidate: Candidate): Fit? {
         val offered = titleOf(candidate.title) ?: return null
@@ -147,8 +105,6 @@ internal class LyricCandidateMatcher(
     private fun isInstrumentalNote(noteKey: String): Boolean =
         noteKey in INSTRUMENTAL_NOTES || INSTRUMENTAL_WORDS.any { noteKey.contains(it) }
 
-    // ── 专辑 ─────────────────────────────────────────────────────────────────
-
     private fun albumFitOf(raw: String?): Fit {
         if (raw.isNullOrBlank()) return Fit.Original
         val text = prepare(raw)
@@ -177,8 +133,6 @@ internal class LyricCandidateMatcher(
             else -> false
         }
     }
-
-    // ── 艺人 ─────────────────────────────────────────────────────────────────
 
     private fun artistNamesOf(raw: String): List<Name> {
         val whole = raw.trim()
@@ -218,8 +172,6 @@ internal class LyricCandidateMatcher(
         else -> Verdict.Mismatch
     }
 
-    // ── 挑选 ─────────────────────────────────────────────────────────────────
-
     private fun dominantPerformerCut(unverifiable: List<Cut>): Cut? {
         val lead = unverifiable.firstOrNull() ?: return null
         val cutsByPerformer = unverifiable
@@ -242,8 +194,6 @@ internal class LyricCandidateMatcher(
 
     private fun List<Cut>.preferred(): Cut? =
         minWithOrNull(compareBy<Cut> { it.fit.ordinal }.thenBy { it.offLength }.thenBy { it.index })
-
-    // ── 归一 ─────────────────────────────────────────────────────────────────
 
     /** NFKC → [fold] → 小写；保留标点，留给去注记用。 */
     private fun prepare(raw: String): String =

@@ -1,7 +1,7 @@
 package com.gpo.yoin.ui.experience
 
 import com.gpo.yoin.ui.navigation.YoinSection
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -139,7 +139,7 @@ class ExperienceSessionStoreTest {
     }
 
     @Test
-    fun should_startFromNavPose_when_newShellResetsStaleHandoff() = runBlocking {
+    fun should_startFromNavPose_when_newShellResetsStaleHandoff() = runTest {
         store.beginDetailHandoff()
         store.noteDetailEnterSlideStarted()
         store.shellBarChromeMorph.snapTo(1f)
@@ -182,7 +182,7 @@ class ExperienceSessionStoreTest {
     }
 
     @Test
-    fun should_keepLiveHandoff_when_anotherFreshShellIsCreated() = runBlocking {
+    fun should_keepLiveHandoff_when_anotherFreshShellIsCreated() = runTest {
         store.attachShellHandoffHost("first", restored = false)
         val generation = store.beginDetailHandoff()
         store.shellBarChromeMorph.snapTo(1f)
@@ -195,7 +195,7 @@ class ExperienceSessionStoreTest {
     }
 
     @Test
-    fun should_keepLiveHandoff_when_shellIsRecreated() = runBlocking {
+    fun should_keepLiveHandoff_when_shellIsRecreated() = runTest {
         store.attachShellHandoffHost("shell", restored = false)
         val generation = store.beginDetailHandoff()
         store.shellBarChromeMorph.snapTo(1f)
@@ -209,7 +209,7 @@ class ExperienceSessionStoreTest {
     }
 
     @Test
-    fun should_invalidateOrphanedHandoff_when_aFreshShellReplacesTheRemovedTask() = runBlocking {
+    fun should_invalidateOrphanedHandoff_when_aFreshShellReplacesTheRemovedTask() = runTest {
         store.attachShellHandoffHost("removed", restored = false)
         val stale = store.beginDetailHandoff()
         store.noteDetailEnterSlideStarted()
