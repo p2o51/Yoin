@@ -176,6 +176,19 @@ enum TipDemo {
         return [item, artist]
     }
 
+    /// Library › Albums for the kind filter (Android demoLibraryAlbums withReleaseKinds): every album and again in
+    /// reverse, their kinds in turn Album, EP, Single, Compilation, Album, EP.
+    static let kindShelf: [LibraryItem] = {
+        let kinds: [ReleaseKind] = [.album, .ep, .single, .compilation, .album, .ep]
+        return (albums + albums.reversed()).enumerated().map { i, a in
+            var album = a
+            album.id = MediaId(provider: provider, rawId: "tip-shelf-\(i)")
+            album.kind = kinds[i % kinds.count]
+            return LibraryItem(id: album.id, kind: .album, title: album.title, subtitle: album.artist,
+                               palette: album.palette, album: album)
+        }
+    }()
+
     /// Made-up accounts, one per service, each its own avatar shape (their index).
     static let accounts: [Profile] = [
         Profile(id: "demo-a", service: .subsonic, baseUrl: "https://music.home", username: "Mira", createdAt: 0),

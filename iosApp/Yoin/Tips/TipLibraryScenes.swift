@@ -298,6 +298,9 @@ struct DemoLibraryPage: View {
     var pull: CGFloat = 0
     var refreshing = false
     var keys: AnyView? = nil
+    /// Library › Albums with its release-kind chips, held outside so a demo can act them out (LibraryView's
+    /// kindFilterRow); nil: Library as it opens, every kind of item under All.
+    var albumKind: Binding<ReleaseMarks.Filter>? = nil
     @State private var filter: LibraryKind?
 
     /// The phone's grid: three to a row, as Library lays a phone out (LibraryGrid).
@@ -314,7 +317,8 @@ struct DemoLibraryPage: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: LibraryFilterRow.Style.current.isTrack ? 0 : -4) {
                     header
-                    LibraryFilterRow(filter: $filter, scheme: scheme, style: .current, overContent: false)
+                    LibraryFilterRow(filter: albumKind == nil ? $filter : .constant(.albums), scheme: scheme, style: .current,
+                                     overContent: false)
                         .opacity(searching ? 0 : 1)
                         .animation(searching ? nil : Yoin.effects, value: searching)
                 }
@@ -330,10 +334,16 @@ struct DemoLibraryPage: View {
                     }
                     LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: gutter, alignment: .top), count: Self.columns),
                               alignment: .leading, spacing: Tokens.library.GRID_GUTTER_V.cg) {
-                        ForEach(TipDemo.libraryItems, id: \.id) { item in
-                            LibraryGridCellFace(item: item, side: cell, scheme: scheme)
+                        Section {
+                            ForEach(shown, id: \.id) { item in
+                                LibraryGridCellFace(item: item, side: cell, scheme: scheme)
+                                    .transition(.opacity.animation(Yoin.effects))
+                            }
+                        } header: {
+                            if let albumKind { albumsHeader(albumKind) }
                         }
                     }
+                    .animation(Yoin.spatial, value: shown.map(\.id))
                     .padding(.horizontal, 16)
                     .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
                     .offset(y: drop)
@@ -362,6 +372,36 @@ struct DemoLibraryPage: View {
         .clipped()
     }
 
+    /// The grid's items: Library's, or Albums' of the kind chosen.
+    private var shown: [LibraryItem] {
+        guard let kind = albumKind?.wrappedValue else { return TipDemo.libraryItems }
+        return TipDemo.kindShelf.filter { kind == .all || kind.accepts($0.album?.releaseType) }
+    }
+
+    /// Albums' header row (LibraryView: the sort row, then kindFilterRow's chips).
+    private func albumsHeader(_ kind: Binding<ReleaseMarks.Filter>) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Text(LibrarySortOrder.recents.label).yoinRole(Tokens.type.labelLarge).foregroundStyle(scheme.onSurface)
+                YoinIcon("sort", size: 18).foregroundStyle(scheme.onSurfaceVariant)
+            }
+            .padding(.vertical, 10)
+            .frame(minHeight: 48)
+            let kinds = ReleaseMarks.offeredFilters(TipDemo.kindShelf.map { $0.album?.releaseType })
+            HStack(spacing: 8) {
+                ForEach(kinds, id: \.self) { k in
+                    LibraryKindChip(title: k.label, on: kind.wrappedValue == k, scheme: scheme) {
+                        withAnimation(Yoin.spatial) { kind.wrappedValue = k }
+                    }
+                    .demoTarget("kind.\(k.rawValue)")
+                }
+            }
+            .fixedSize()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.bottom, 8)
+        }
+    }
+
     /// LibraryView.header: the search pill and the account.
     private var header: some View {
         HStack(spacing: 8) {
@@ -378,10 +418,14 @@ struct DemoLibraryPage: View {
 /// Search as it opens from Library (SearchView.header over its surface): the field where Library's pill is,
 /// the ✕ beside it, the result types under it; nothing below until there is a query. The surface fades in on
 /// the effects spring, the ✕ and the chips a beat behind it (fade through).
-struct DemoLibrarySearch: View {
+struct DemoLibrarySearch<Field: View, Results: View>: View {
     var scheme: CoverScheme
     var visible: Bool
     var onClose: () -> Void
+    /// What the field holds (its placeholder until a demo types or pastes).
+    @ViewBuilder var field: () -> Field
+    /// What lies under the chips (nothing before a query).
+    @ViewBuilder var results: () -> Results
     @State private var filter: SearchView.Filter = .all
 
     var body: some View {
@@ -390,9 +434,13 @@ struct DemoLibrarySearch: View {
                 .opacity(visible ? 1 : 0)
                 .animation(Yoin.effects, value: visible)
             if visible {
-                header
-                    .padding(.top, DemoPhoneMetrics.statusBar)
-                    .transition(.opacity.animation(SearchView.fadeThrough))
+                VStack(alignment: .leading, spacing: 0) {
+                    header
+                    results()
+                }
+                .padding(.top, DemoPhoneMetrics.statusBar)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .transition(.opacity.animation(SearchView.fadeThrough))
             }
         }
         .allowsHitTesting(visible)
@@ -403,12 +451,13 @@ struct DemoLibrarySearch: View {
             HStack(spacing: 8) {
                 HStack(spacing: 12) {
                     YoinIcon("search", size: 24).foregroundStyle(Yoin.inkVariant)
-                    Text("Search library").font(.gsf(16)).foregroundStyle(Yoin.inkVariant)
-                    Spacer(minLength: 0)
+                    field()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
                 }
                 .padding(.horizontal, 16)
                 .frame(height: SearchView.fieldHeight)
                 .labSearchGlass(scheme: scheme, in: .capsule)
+                .demoTarget("searchField")
                 Button(action: onClose) {
                     YoinIcon("close", size: 20)
                         .foregroundStyle(Yoin.ink)
@@ -429,6 +478,21 @@ struct DemoLibrarySearch: View {
         .padding(.horizontal, 16)
         .padding(.top, SearchView.headerTop)
         .padding(.bottom, Tokens.search.FILTER_ROW_PADDING_V.cg)
+    }
+}
+
+extension DemoLibrarySearch where Field == DemoSearchPlaceholder, Results == EmptyView {
+    /// Search as it opens: the placeholder, nothing under the chips.
+    init(scheme: CoverScheme, visible: Bool, onClose: @escaping () -> Void) {
+        self.init(scheme: scheme, visible: visible, onClose: onClose, field: { DemoSearchPlaceholder() },
+                  results: { EmptyView() })
+    }
+}
+
+/// The search field's placeholder (SearchView's, Library scope).
+struct DemoSearchPlaceholder: View {
+    var body: some View {
+        Text("Search library").font(.gsf(16)).foregroundStyle(Yoin.inkVariant)
     }
 }
 
@@ -578,88 +642,227 @@ struct NameDemo: View {
 
 // MARK: - Search by link
 
-/// Paste a music link into Search, press Enter, and watch the link morph smoothly into song and artist keywords.
+/// Search by link (Android SearchByLinkDemo): Library's search open, the keyboard up. A tap on the field brings up
+/// the system's Paste; a tap on it puts the copied music link in the field; a tap on the keyboard's Search and the
+/// link turns into the song and its artist (SearchView's SearchLinkRewriteText), the keyboard goes down and the
+/// results come up under them (Search's own tiles).
 struct SearchByLinkDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var rewritten = false
+    @State private var callout = false
+    @State private var pasted = false
+    @State private var submitted = false
     @State private var progress: CGFloat = 0
-    @State private var rewriteTask: Task<Void, Never>?
+    @State private var resultsShown = false
+    @State private var morph: Task<Void, Never>?
+    @State private var memories = SearchMemories()
+    @State private var gate = AccountSwitchGate()
 
-    private let url = "https://open.spotify.com/track/4uLU6hMC"
-    private let album = TipDemo.albums[0]
+    static let link = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+    static var keyword: String { "\(TipDemo.trackTitles[0]) \(TipDemo.albums[0].artist)" }
 
-    private func triggerRewrite() {
-        rewriteTask?.cancel()
-        rewritten = true
+    /// What Library search finds for the link's song and artist (Android linkSearchDemoPage): the song and another
+    /// of hers, their albums, the artist.
+    static var results: SearchResultSet {
+        let a0 = TipDemo.pageAlbum(0), a4 = TipDemo.pageAlbum(4)
+        return SearchResultSet(
+            artists: [SearchView.ArtistHit(id: MediaId(provider: TipDemo.provider, rawId: "tip-artist-mira"),
+                                           name: a0.artist, serverId: nil, palette: a0.palette, seed: a0.seed,
+                                           albumCount: 2)],
+            albums: [a0, a4],
+            tracks: [(a0, a0.tracks[0]), (a4, a4.tracks[1])])
+    }
+
+    private func reset() {
+        morph?.cancel()
+        callout = false
+        pasted = false
+        submitted = false
         progress = 0
-        rewriteTask = Task { @MainActor in
+        resultsShown = false
+    }
+
+    private func paste() {
+        withAnimation(Yoin.effects) {
+            callout = false
+            pasted = true
+        }
+    }
+
+    private func submit() {
+        guard pasted, !submitted else { return }
+        withAnimation(Yoin.spatial) { submitted = true }
+        morph?.cancel()
+        morph = Task { @MainActor in
             await Task.yield()
-            guard !Task.isCancelled else { return }
             withAnimation(Yoin.slowEffects) { progress = 1 }
+            try? await DemoTiming.delay(450)
+            guard !Task.isCancelled else { return }
+            withAnimation(Yoin.spatial) { resultsShown = true }
         }
     }
 
     var body: some View {
-        let keyword = "\(album.title) \(album.artist)"
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            rewriteTask?.cancel()
-            rewritten = false
-            progress = 0
+            reset()
+            try await DemoTiming.delay(900)
+            try await finger.moveTo("searchField", fx: 0.3)
+            try await DemoTiming.delay(200)
+            try await finger.tap { withAnimation(Yoin.effects) { callout = true } }
+            try await DemoTiming.delay(500)
+            try await finger.moveTo("pasteCallout")
+            try await DemoTiming.delay(200)
+            try await finger.tap { paste() }
             try await DemoTiming.delay(800)
-            try await finger.moveTo("enterKey")
-            try await finger.tap { triggerRewrite() }
+            try await finger.moveTo("searchKey")
+            try await DemoTiming.delay(250)
+            try await finger.tap { submit() }
             try await finger.lift()
-            try await DemoTiming.delay(2_600)
+            try await DemoTiming.delay(3_600)
         }) {
-            ZStack(alignment: .bottomTrailing) {
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        YoinIcon("search", size: 22).foregroundStyle(Yoin.inkVariant)
-                        SearchLinkRewriteText(fromQuery: url, toQuery: keyword, progress: progress, scheme: scheme)
-                            .frame(maxHeight: .infinity)
+            ZStack(alignment: .bottom) {
+                DemoLibraryPage(scheme: scheme, searching: true)
+                DemoLibrarySearch(scheme: scheme, visible: true, onClose: {}) {
+                    field
+                } results: {
+                    if resultsShown {
+                        SearchAllTiles(page: memories.page(Self.results.names, query: Self.keyword, columns: 3),
+                                       query: Self.keyword, results: Self.results, memories: memories, providerName: nil,
+                                       width: DemoPhoneMetrics.screenWidth - 32, columns: 3, scheme: scheme,
+                                       actions: SearchTileActions(onSong: { _ in }, onNote: { _, _, _ in },
+                                                                  onAlbum: { _, _ in }, onLedgerAlbum: { _, _ in },
+                                                                  onArtist: { _ in }, onPlaylist: { _ in },
+                                                                  onShowAll: { _ in }),
+                                       gate: gate)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 4)
+                            .allowsHitTesting(false)
+                            .transition(.opacity.combined(with: .offset(y: 24)))
                     }
-                    .padding(.horizontal, 16)
-                    .frame(height: SearchView.fieldHeight)
-                    .labSearchGlass(scheme: scheme, in: .capsule)
-
-                    if rewritten {
-                        HStack(spacing: 12) {
-                            CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
-                                .frame(width: 48, height: 48)
-                                .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(album.title).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
-                                Text(album.artist).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
-                            }
-                            Spacer()
-                        }
-                        .padding(12)
-                        .background(scheme.surfaceContainerHigh, in: .rect(cornerRadius: 16, style: .continuous))
-                        .transition(.opacity.animation(Yoin.effects))
-                    }
-                    Spacer()
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, DemoPhoneMetrics.statusBar + 10)
-                .background(scheme.surfaceContainerLow)
-
-                Button { triggerRewrite() } label: {
-                    HStack(spacing: 6) {
-                        YoinIcon("search", size: 15)
-                        Text("↵").font(.gsf(14, .semibold))
-                    }
-                    .foregroundStyle(rewritten ? scheme.onPrimaryContainer : scheme.onSurface)
-                    .padding(.horizontal, 14).padding(.vertical, 10)
-                    .background(rewritten ? scheme.primaryContainer : scheme.surfaceBright,
-                                in: .rect(cornerRadius: 12, style: .continuous))
+                if callout {
+                    DemoPasteCallout(onPaste: paste)
+                        .padding(.top, DemoPhoneMetrics.statusBar + SearchView.headerTop + SearchView.fieldHeight + 6)
+                        .padding(.leading, 40)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .transition(.scale(scale: 0.8, anchor: .top).combined(with: .opacity))
                 }
-                .buttonStyle(.plain)
-                .padding(.trailing, 20)
-                .padding(.bottom, 34)
-                .demoTarget("enterKey")
+                if !submitted {
+                    DemoKeyboard(scheme: scheme, onSearch: submit)
+                        .transition(.move(edge: .bottom))
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private var field: some View {
+        if submitted {
+            SearchLinkRewriteText(fromQuery: Self.link, toQuery: Self.keyword, progress: progress, scheme: scheme)
+        } else if pasted {
+            HStack(spacing: 1) {
+                Text(Self.link).font(.gsf(16)).foregroundStyle(Yoin.ink).lineLimit(1)
+                DemoCaret()
+            }
+        } else {
+            HStack(spacing: 0) {
+                DemoCaret()
+                DemoSearchPlaceholder()
+            }
+        }
+    }
+}
+
+/// The text field's caret, blinking as the system's does.
+private struct DemoCaret: View {
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.5)) { t in
+            let on = Int(t.date.timeIntervalSinceReferenceDate * 2) % 2 == 0
+            RoundedRectangle(cornerRadius: 1)
+                .fill(Color(uiColor: .systemBlue))
+                .frame(width: 2, height: 22)
+                .opacity(on ? 1 : 0)
+        }
+    }
+}
+
+/// The system's edit menu over a focused, empty field: Paste, in the system's own word.
+private struct DemoPasteCallout: View {
+    var onPaste: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    /// UIKit's own "Paste", in the reader's language.
+    static var label: String {
+        Bundle(for: UIApplication.self).localizedString(forKey: "Paste", value: "Paste", table: nil)
+    }
+
+    var body: some View {
+        Button(action: onPaste) {
+            Text(Self.label)
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(colorScheme == .dark ? Color.white : .black)
+                .padding(.horizontal, 22)
+                .frame(height: 46)
+                .background(colorScheme == .dark ? Color(white: 0.3) : .white, in: .capsule)
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .shadow(color: .black.opacity(0.35), radius: 14, y: 6)
+        .demoTarget("pasteCallout")
+    }
+}
+
+/// The system keyboard under Search (Android DemoKeyboard, as an iPhone draws it): three rows of letters and the
+/// bottom row whose return key is Search.
+struct DemoKeyboard: View {
+    var scheme: CoverScheme
+    var onSearch: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    private static let rows = ["qwertyuiop", "asdfghjkl", "zxcvbnm"]
+    private static let keyHeight: CGFloat = 44
+
+    var body: some View {
+        let dark = colorScheme == .dark
+        let key = dark ? Color(white: 0.42) : .white
+        let fn = dark ? Color(white: 0.27) : Color(white: 0.69)
+        let ink: Color = dark ? .white : .black
+        VStack(spacing: 11) {
+            ForEach(Array(Self.rows.enumerated()), id: \.offset) { i, row in
+                HStack(spacing: 6) {
+                    ForEach(Array(row), id: \.self) { c in
+                        keycap(String(c), fill: key, ink: ink).frame(maxWidth: .infinity)
+                    }
+                }
+                .padding(.horizontal, i == 1 ? 18 : i == 2 ? 42 : 0)
+            }
+            HStack(spacing: 6) {
+                keycap("123", fill: fn, ink: ink, size: 16).frame(width: 84)
+                keycap("", fill: key, ink: ink).frame(maxWidth: .infinity)
+                Button(action: onSearch) {
+                    Text("Search")
+                        .font(.system(size: 16))
+                        .foregroundStyle(.white)
+                        .frame(width: 84, height: Self.keyHeight)
+                        .background(Color(uiColor: .systemBlue), in: .rect(cornerRadius: 8, style: .continuous))
+                }
+                .buttonStyle(.plain)
+                .demoTarget("searchKey")
+            }
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, 10)
+        .padding(.bottom, 34)
+        .background(dark ? Color(white: 0.17) : Color(white: 0.82))
+    }
+
+    private func keycap(_ label: String, fill: Color, ink: Color, size: CGFloat = 22) -> some View {
+        Text(label)
+            .font(.system(size: size))
+            .foregroundStyle(ink)
+            .frame(height: Self.keyHeight)
+            .frame(maxWidth: .infinity)
+            .background(fill, in: .rect(cornerRadius: 8, style: .continuous))
     }
 }
 
@@ -742,61 +945,27 @@ struct OpenInYoinDemo: View {
 
 // MARK: - Filter by release type
 
-/// Filter Library › Albums between All, Albums, Singles & EPs, and Compilations.
+/// Filter by release type (Android LibraryKindFilterDemo): Library › Albums carries the kinds its albums are (All,
+/// Albums, Singles & EPs, Compilations). A tap on Singles & EPs leaves only those in the grid; another on Albums
+/// swaps them for the albums; All brings the shelf back.
 struct LibraryKindFilterDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var filter: ReleaseMarks.Filter = .all
+    @State private var kind: ReleaseMarks.Filter = .all
 
     var body: some View {
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            withAnimation(Yoin.spatial) { filter = .all }
-            try await DemoTiming.delay(900)
-            try await finger.moveTo("kindRow", fx: 0.62)
-            try await finger.tap { withAnimation(Yoin.spatial) { filter = .singlesAndEps } }
-            try await DemoTiming.delay(1_400)
-            try await finger.moveTo("kindRow", fx: 0.14)
-            try await finger.tap { withAnimation(Yoin.spatial) { filter = .all } }
-            try await finger.lift()
-            try await DemoTiming.delay(1_000)
-        }) {
-            VStack(alignment: .leading, spacing: 12) {
-                SegmentChipRow(
-                    groups: [[ReleaseMarks.Filter.all, .albums, .singlesAndEps, .compilations]],
-                    selected: [filter],
-                    label: { $0.label },
-                    onTap: { next in withAnimation(Yoin.spatial) { filter = next } },
-                    scheme: scheme,
-                    style: .current,
-                    overContent: false
-                )
-                .padding(.horizontal, -16)
-                .demoTarget("kindRow")
-
-                let shown = TipDemo.albums.enumerated().filter { i, _ in
-                    switch filter {
-                    case .all: true
-                    case .albums: i % 2 == 0
-                    case .singlesAndEps: i == 1 || i == 4
-                    case .compilations: i == 3
-                    }
-                }.map(\.element)
-
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-                    ForEach(shown) { album in
-                        VStack(alignment: .leading, spacing: 6) {
-                            CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
-                                .aspectRatio(1, contentMode: .fit)
-                                .clipShape(.rect(cornerRadius: Tokens.shape.COVER.cg, style: .continuous))
-                            Text(album.title).yoinRole(Tokens.type.titleSmall).lineLimit(1).foregroundStyle(scheme.onSurface)
-                        }
-                    }
-                }
-                Spacer()
+            kind = .all
+            for next in [ReleaseMarks.Filter.singlesAndEps, .albums, .all] {
+                try await DemoTiming.delay(next == .singlesAndEps ? 1_000 : 1_900)
+                try await finger.moveTo("kind.\(next.rawValue)")
+                try await DemoTiming.delay(250)
+                try await finger.tap { withAnimation(Yoin.spatial) { kind = next } }
             }
-            .padding(.horizontal, 16)
-            .padding(.top, DemoPhoneMetrics.statusBar + 16)
-            .background(scheme.surface)
+            try await finger.lift()
+            try await DemoTiming.delay(1_200)
+        }) {
+            DemoLibraryPage(scheme: scheme, albumKind: $kind)
         }
     }
 }
