@@ -130,8 +130,22 @@ fun layoutSearchPage(
     columns: Int = 3,
     maxRows: Int = SEARCH_ALL_MAX_ROWS,
     maxWide: Int = SEARCH_ALL_MAX_WIDE,
+    pinnedBest: SearchPageBest? = null,
+    pinnedRelevantKeys: Set<String> = emptySet(),
 ): SearchPageLayout {
     if (query.isBlank) return SearchPageLayout.Empty
+
+    fun pinnedScore(kind: SearchTileKind, index: Int, key: String, base: SearchScore): Pair<SearchScore, Boolean> {
+        val isBest = pinnedBest?.kind == kind && pinnedBest.index == index
+        val isRelevant = isBest || key in pinnedRelevantKeys
+        if (!isRelevant) return base to base.isHit
+        val boosted = if (isBest) {
+            SearchScore(MatchTier.Primary, MatchStrength.Exact)
+        } else {
+            SearchScore(MatchTier.Primary, MatchStrength.Prefix)
+        }
+        return maxOf(base, boosted) to true
+    }
 
     // Songs: notes on returned songs (this account's) join their tile; the rest stand alone.
     val notesBySong = memories.notes
@@ -140,12 +154,14 @@ fun layoutSearchPage(
     val songTiles = rows.songs.mapIndexed { index, song ->
         val note = notesBySong[song.ref]?.maxWithOrNull(compareBy<NoteSearchHit> { it.score }.thenBy { it.at })
         val own = query.scoreOf(song)
+        val key = "song:${song.ref.key}"
+        val (score, relevant) = pinnedScore(SearchTileKind.Song, index, key, maxOf(own, note?.score ?: SearchScore.None))
         SearchPageTile(
             kind = SearchTileKind.Song,
-            key = "song:${song.ref.key}",
+            key = key,
             index = index,
-            score = maxOf(own, note?.score ?: SearchScore.None),
-            relevant = own.isHit || note != null,
+            score = score,
+            relevant = relevant || note != null,
             wide = note != null,
             note = note,
             hit = null,
@@ -164,15 +180,17 @@ fun layoutSearchPage(
     // Albums: a memory hit on a returned album (this account's) joins its tile; the rest stand alone.
     val hitsByAlbum = memories.memories.associateBy { it.album.key }
     val albumTiles = rows.albums.mapIndexed { index, album ->
-        val key = activeProfileId?.let { ledgerAlbumKey(it, album.ref.provider, album.ref.rawId) }
-        val hit = key?.let(hitsByAlbum::get)?.takeIf { it.field != MemoryHitField.Album }
+        val albumKey = activeProfileId?.let { ledgerAlbumKey(it, album.ref.provider, album.ref.rawId) }
+        val hit = albumKey?.let(hitsByAlbum::get)?.takeIf { it.field != MemoryHitField.Album }
         val own = query.scoreOf(album)
+        val key = "album:${album.ref.key}"
+        val (score, relevant) = pinnedScore(SearchTileKind.Album, index, key, maxOf(own, hit?.score ?: SearchScore.None))
         SearchPageTile(
             kind = SearchTileKind.Album,
-            key = "album:${album.ref.key}",
+            key = key,
             index = index,
-            score = maxOf(own, hit?.score ?: SearchScore.None),
-            relevant = own.isHit || hit != null,
+            score = score,
+            relevant = relevant || hit != null,
             wide = hit != null,
             note = null,
             hit = hit,
@@ -185,12 +203,14 @@ fun layoutSearchPage(
     val looseMemories = memories.memories.filter { it.album.key !in joinedAlbums }.map(::memoryTile)
 
     val artistTiles = rows.artists.mapIndexed { index, artist ->
-        val score = query.scoreOf(artist)
-        serviceTile(SearchTileKind.Artist, "artist:${artist.ref.key}", index, score)
+        val key = "artist:${artist.ref.key}"
+        val (score, relevant) = pinnedScore(SearchTileKind.Artist, index, key, query.scoreOf(artist))
+        serviceTile(SearchTileKind.Artist, key, index, score, relevant)
     }
     val playlistTiles = rows.playlists.mapIndexed { index, playlist ->
-        val score = query.scoreOf(playlist)
-        serviceTile(SearchTileKind.Playlist, "playlist:${playlist.ref.key}", index, score)
+        val key = "playlist:${playlist.ref.key}"
+        val (score, relevant) = pinnedScore(SearchTileKind.Playlist, index, key, query.scoreOf(playlist))
+        serviceTile(SearchTileKind.Playlist, key, index, score, relevant)
     }
 
     val sections = listOf(
@@ -206,7 +226,11 @@ fun layoutSearchPage(
         )
         .sortedWith(compareByDescending<SearchPageTile> { it.score }.thenBy { it.key })
 
-    return SearchPageLayout(sections, bestMatch(songTiles, albumTiles, artistTiles, playlistTiles), memoryTiles)
+    return SearchPageLayout(
+        sections,
+        bestMatch(songTiles, albumTiles, artistTiles, playlistTiles, pinnedBest),
+        memoryTiles,
+    )
 }
 
 private fun noteTile(note: NoteSearchHit) = SearchPageTile(
@@ -233,12 +257,18 @@ private fun memoryTile(hit: MemorySearchHit) = SearchPageTile(
     attachment = null,
 )
 
-private fun serviceTile(kind: SearchTileKind, key: String, index: Int, score: SearchScore) = SearchPageTile(
+private fun serviceTile(
+    kind: SearchTileKind,
+    key: String,
+    index: Int,
+    score: SearchScore,
+    relevant: Boolean = score.isHit,
+) = SearchPageTile(
     kind = kind,
     key = key,
     index = index,
     score = score,
-    relevant = score.isHit,
+    relevant = relevant,
     wide = false,
     note = null,
     hit = null,
@@ -270,7 +300,18 @@ private fun bestMatch(
     albums: List<SearchPageTile>,
     artists: List<SearchPageTile>,
     playlists: List<SearchPageTile>,
+    pinnedBest: SearchPageBest? = null,
 ): SearchPageBest? {
+    if (pinnedBest != null) {
+        val valid = when (pinnedBest.kind) {
+            SearchTileKind.Song -> pinnedBest.index in songs.indices
+            SearchTileKind.Album -> pinnedBest.index in albums.indices
+            SearchTileKind.Artist -> pinnedBest.index in artists.indices
+            SearchTileKind.Playlist -> pinnedBest.index in playlists.indices
+            SearchTileKind.Note, SearchTileKind.Memory -> false
+        }
+        if (valid) return pinnedBest
+    }
     var best: Pair<SearchScore, SearchPageBest>? = null
     fun offer(score: SearchScore, tile: SearchPageTile) {
         if (score.isStrongName && (best == null || score > best!!.first)) best = score to SearchPageBest(tile.kind, tile.index)

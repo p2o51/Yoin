@@ -66,11 +66,4 @@
     <!-- Smart assist › Music links row: how many apps are on. -->
     <string name="assist_link_services_all">All %1$d apps</string>
     <string name="assist_link_services_some">%1$d of %2$d apps</string>
-    <!-- Service names for links (the six arriving with feat/openin-catalog-services; fold into open_in_service_* after it merges). -->
-    <string name="assist_link_service_tidal" translatable="false">TIDAL</string>
-    <string name="assist_link_service_qobuz" translatable="false">Qobuz</string>
-    <string name="assist_link_service_qq_music">QQ Music</string>
-    <string name="assist_link_service_netease">NetEase Cloud Music</string>
-    <string name="assist_link_service_amazon" translatable="false">Amazon Music</string>
-    <string name="assist_link_service_line" translatable="false">LINE MUSIC</string>
 </resources>

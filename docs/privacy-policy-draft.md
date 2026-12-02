@@ -10,12 +10,13 @@ Release review: 2026-10-13. The notes in this section are internal follow-up ite
 - Confirm the final APK/AAB matches the statements below, including microphone behavior and the Gemini API key backup caveat. The current key is stored in the Room database included in Android backup; Google Drive sync excludes that key. A change to credential storage requires corresponding policy review.
 - Reconcile Google Play Data safety answers with these flows and the providers' applicable terms. These notes do not establish the platform's collection/sharing classifications or certify compliance.
 - Verify that the published policy is accessible from the app and correctly linked in the Google Play listing. Website publication alone does not verify those entry points.
+- Sync the Music Links disclosure below to `yoin-site` (`privacy.html`) before releasing Android/iOS builds with 8-service link lookup, and confirm whether Qobuz / Amazon Music / LINE MUSIC (whose SPA pages only emit OpenGraph tags for crawler UAs) should keep `Twitterbot/1.0` or drop automatic title lookup in favor of URL-only fallback.
 
 ---
 
 # Yoin Privacy Policy
 
-Last updated: 2026-11-13
+Last updated: 2026-12-01
 
 Yoin is an Android music client. It stores your music profiles, settings, listening history, ratings, reviews, notes and cached content on your device. It also connects to music providers and optional services to browse and play music, find lyrics, generate text and synchronize selected data. Yoin does not provide a hosted music catalog.
 
@@ -24,6 +25,18 @@ Yoin is an Android music client. It stores your music profiles, settings, listen
 When you connect a Subsonic/OpenSubsonic or Navidrome server, Spotify, or Apple Music, Yoin exchanges the authentication information and requests needed for that service. These can include searches, library and catalog identifiers, artwork requests, playback commands, and supported library or rating changes. The provider receives requests made while you use its features, including automatic content loading. Music streams and artwork may be delivered by the provider's content servers. Spotify playback uses the Spotify app; Apple Music playback uses MusicKit.
 
 Apple Music also needs a developer token. Yoin offers a default token service hosted on Cloudflare Workers at `yoin-apple-music-token.p2o51willam.workers.dev`; you can supply another token service. The default service provides an app developer token. Yoin's token request does not include your Music User Token, listening history, notes or reviews. The service and its hosting provider receive the network request and may process connection and operational information such as IP address and request timing. Apple account authorization is handled separately with Apple. Hosting logs and retention are subject to the service's confirmed operating settings and the host's policies.
+
+## Music Links (Open in Yoin And Clipboard Detection)
+
+Yoin includes an optional clipboard music-link prompt (enabled by default in **Settings › Features and appearance › Music links**) and an **Open in Yoin** share target, as well as URL recognition in the Search box.
+
+- **Clipboard gating:** On Android, returning to the foreground inspects only clip metadata (MIME type, timestamp, and URL classification confidence on Android 12+) before reading text; on iOS, Yoin checks only pasteboard patterns and never reads clipboard content until you tap **Paste**. Yoin does not store clipboard text or upload it to Yoin's servers; it stores only the last clip timestamp/change count and a local hash of the last offered link identifier.
+- **Unauthenticated link resolution & metadata lookups:** When a supported link (or a link shared/pasted into Search) is detected, Yoin contacts only the link's own music service over HTTPS (without cookies, user tokens, or account identifiers, except Spotify Web API when you already have a connected Spotify account) to follow short-link redirects and read the track, album, artist, or playlist title:
+  - **Apple Music** (`music.apple.com`): Apple Music public catalog API using Yoin's developer token only.
+  - **Spotify** (`open.spotify.com`, `spotify.link`, `spoti.fi`, `spotify.app.link`): active Spotify account API if connected, otherwise public `open.spotify.com` page metadata.
+  - **TIDAL** (`tidal.com`, `listen.tidal.com`, `link.tidal.com`), **Qobuz** (`open.qobuz.com`, `play.qobuz.com`, `www.qobuz.com`), **Amazon Music** (`music.amazon.*`), and **LINE MUSIC** (`music.line.me`): public web page metadata (`Qobuz`, `Amazon Music`, and `LINE MUSIC` currently receive a link-preview crawler User-Agent header with no cookies).
+  - **QQ Music** (`y.qq.com`, `i.y.qq.com`, `c6.y.qq.com`) and **NetEase Cloud Music** (`music.163.com`, `y.music.163.com`, `163cn.tv`): public unauthenticated metadata endpoints or mobile share pages.
+- Each contacted service receives the network request (such as IP address, request timing, and the link's item ID) under its own privacy policy. You can disable automatic clipboard lookups at any time in **Settings › Features and appearance › Music links**.
 
 ## Google Cast
 

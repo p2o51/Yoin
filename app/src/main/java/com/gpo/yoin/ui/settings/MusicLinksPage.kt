@@ -13,6 +13,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import com.gpo.yoin.ui.openin.serviceNameRes
 import com.gpo.yoin.ui.component.seamFade
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
@@ -153,8 +154,8 @@ private fun MusicLinksPagePreview() {
 }
 
 /**
- * One app whose music links Yoin reads: [key] is its YoinMusicLinkService name (what the settings store keeps).
- * [mark]: the service's mark in the Yoin Symbols hand; services without one show [monogram].
+ * One app whose music links Yoin reads: [key] is its [YoinMusicLinkService] name (what the settings store
+ * keeps). [mark]: the service's mark in the Yoin Symbols hand; services without one show [monogram].
  */
 internal data class LinkService(
     val key: String,
@@ -163,21 +164,27 @@ internal data class LinkService(
     val monogram: String? = null,
 )
 
-/**
- * Every app whose links the open-in parser understands. Spotify and Apple Music are main's; the other six
- * arrive with feat/openin-catalog-services (#420) under these YoinMusicLinkService names. Once it merges this
- * list becomes YoinMusicLinkService.entries mapped to names and marks.
- */
-internal val MusicLinkServices: List<LinkService> = listOf(
-    LinkService(YoinMusicLinkService.Spotify.name, R.string.settings_service_name_spotify, mark = ServiceMarks.Spotify),
-    LinkService(YoinMusicLinkService.AppleMusic.name, R.string.settings_service_name_apple, mark = ServiceMarks.AppleMusic),
-    LinkService("Tidal", R.string.assist_link_service_tidal, monogram = "T"),
-    LinkService("Qobuz", R.string.assist_link_service_qobuz, monogram = "Q"),
-    LinkService("QQMusic", R.string.assist_link_service_qq_music, monogram = "QQ"),
-    LinkService("NetEaseMusic", R.string.assist_link_service_netease, monogram = "网"),
-    LinkService("AmazonMusic", R.string.assist_link_service_amazon, monogram = "a"),
-    LinkService("LineMusic", R.string.assist_link_service_line, monogram = "L"),
-)
+/** Every app whose links the open-in parser understands, in [YoinMusicLinkService] order. */
+internal val MusicLinkServices: List<LinkService> = YoinMusicLinkService.entries.map { service ->
+    LinkService(
+        key = service.name,
+        name = serviceNameRes(service),
+        mark = when (service) {
+            YoinMusicLinkService.Spotify -> ServiceMarks.Spotify
+            YoinMusicLinkService.AppleMusic -> ServiceMarks.AppleMusic
+            else -> null
+        },
+        monogram = when (service) {
+            YoinMusicLinkService.Spotify, YoinMusicLinkService.AppleMusic -> null
+            YoinMusicLinkService.Tidal -> "T"
+            YoinMusicLinkService.Qobuz -> "Q"
+            YoinMusicLinkService.QQMusic -> "QQ"
+            YoinMusicLinkService.NetEaseMusic -> "网"
+            YoinMusicLinkService.AmazonMusic -> "a"
+            YoinMusicLinkService.LineMusic -> "L"
+        },
+    )
+}
 
 /** An app's row: its badge, its name, its switch (the whole row toggles; TalkBack hears a switch). */
 @Composable

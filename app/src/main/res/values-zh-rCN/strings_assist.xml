@@ -52,6 +52,4 @@
     <string name="assist_link_services_note">关掉的应用，它的链接在剪贴板和「在 Yoin 中打开」里都不会被识别。</string>
     <string name="assist_link_services_all">全部 %1$d 个应用</string>
     <string name="assist_link_services_some">%1$d/%2$d 个应用</string>
-    <string name="assist_link_service_qq_music">QQ 音乐</string>
-    <string name="assist_link_service_netease">网易云音乐</string>
 </resources>
