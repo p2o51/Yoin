@@ -107,6 +107,27 @@ internal fun PickScene(
     }
 }
 
+/** "What do your friends listen on?": the apps as chips; once one is picked, what holding Share then does. */
+@Composable
+internal fun FriendsScene(
+    friends: List<com.gpo.yoin.shared.openin.YoinMusicLinkService>,
+    onToggle: (com.gpo.yoin.shared.openin.YoinMusicLinkService) -> Unit,
+    animate: Boolean = true,
+) {
+    LandingSceneColumn {
+        com.gpo.yoin.ui.shareelsewhere.FriendsAppsChips(selected = friends, onToggle = onToggle)
+        androidx.compose.animation.AnimatedVisibility(
+            visible = friends.isNotEmpty(),
+            enter = YoinMotion.expandVertically(com.gpo.yoin.ui.theme.YoinMotionRole.Standard) +
+                YoinMotion.fadeIn(com.gpo.yoin.ui.theme.YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkVertically(com.gpo.yoin.ui.theme.YoinMotionRole.Standard) +
+                YoinMotion.fadeOut(com.gpo.yoin.ui.theme.YoinMotionRole.Standard),
+        ) {
+            com.gpo.yoin.ui.shareelsewhere.FriendsFeatureNote(friends, Modifier.padding(top = 16.dp), animate = animate)
+        }
+    }
+}
+
 @StringRes
 private fun SetupService.pickLine(): Int = when (this) {
     SetupService.Subsonic -> R.string.landing_pick_subsonic

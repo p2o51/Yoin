@@ -187,9 +187,11 @@ internal class ShareElsewhereViewModel(private val app: YoinApplication) : ViewM
             ?.takeIf { it.title.isNotBlank() }
             ?: return null
         val container = app.container
+        val friends = container.friendsAppsStore.friendsApps.value
         return ShareElsewhereSession(
             subject = subject,
-            services = ShareElsewhereServices.forSubject(subject, container.linkServiceSwitches.enabled()),
+            services = ShareElsewhereServices.forSubject(subject, container.linkServiceSwitches.enabled(), friends),
+            friends = friends.toSet(),
             searcher = container.shareElsewhereSearcher,
             aggregate = container.aggregateLinkClient,
             scope = viewModelScope,

@@ -76,7 +76,7 @@ class SmartAssistPageTest {
     @Test
     fun should_openEachRowsOwnPage_when_itsRowIsTapped() {
         show(SmartAssistState(nano = NanoStatus.UNAVAILABLE))
-        listOf("Lyrics", "About and Ask", "Home and Memories", "Magic links", "Online AI", "On-device models")
+        listOf("Lyrics", "About and Ask", "Home and Memories", "Magic links & sharing", "Online AI", "On-device models")
             .forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
         rule.runOnIdle {
             assertEquals(

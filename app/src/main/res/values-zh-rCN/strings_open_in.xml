@@ -21,7 +21,7 @@
     <string name="open_in_service_amazon">Amazon Music</string>
     <string name="open_in_service_line">LINE MUSIC</string>
 
-    <string name="settings_music_links_title">魔法链接</string>
+    <string name="settings_music_links_title">魔法链接与魔法分享</string>
     <string name="settings_music_links_summary_on">剪贴板识别已开启</string>
     <string name="settings_music_links_summary_off">剪贴板识别已关闭</string>
     <string name="settings_clipboard_links_title">识别剪贴板中的音乐链接</string>

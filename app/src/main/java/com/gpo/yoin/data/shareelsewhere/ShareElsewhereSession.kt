@@ -34,6 +34,7 @@ class ShareElsewhereSession(
     private val storefront: String = region.lowercase(),
     private val serviceTimeoutMs: Long = SERVICE_TIMEOUT_MS,
     private val aggregateTimeoutMs: Long = AGGREGATE_TIMEOUT_MS,
+    friends: Set<YoinMusicLinkService> = emptySet(),
 ) {
     private val _state = MutableStateFlow(
         ShareElsewhereState(
@@ -41,6 +42,7 @@ class ShareElsewhereSession(
             query = subject.defaultQuery,
             slots = services.map { ServiceSlot(it, ServiceResult.Loading) },
             aggregate = if (aggregateEligible()) AggregateState.Loading else AggregateState.Unavailable,
+            friends = friends,
         ),
     )
     val state: StateFlow<ShareElsewhereState> = _state.asStateFlow()

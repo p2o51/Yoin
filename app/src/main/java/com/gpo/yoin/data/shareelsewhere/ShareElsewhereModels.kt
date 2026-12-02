@@ -154,6 +154,8 @@ data class ShareElsewhereState(
     val serviceQueries: Map<YoinMusicLinkService, String> = emptyMap(),
     /** What the listener chose for a card; otherwise it shows its best match. */
     val picks: Map<YoinMusicLinkService, ShareCandidate> = emptyMap(),
+    /** The listener's friends' apps: their tiles come first, whatever their state. */
+    val friends: Set<YoinMusicLinkService> = emptySet(),
 ) {
     fun queryFor(service: YoinMusicLinkService): String = serviceQueries[service] ?: query
 
@@ -162,18 +164,21 @@ data class ShareElsewhereState(
         picks[service] ?: (slots.firstOrNull { it.service == service }?.result as? ServiceResult.Found)?.candidates?.firstOrNull()
 
     /**
-     * The carousel's service cards, loaded ones first (in panel order), then the ones still searching, then the
-     * failed and the empty: a card that is still loading never sits in front of one that can be sent.
+     * The service tiles: the friends' apps first; then loaded ones (in panel order), the ones still searching, the
+     * failed and the empty, so a tile that is still loading never sits in front of one that can be sent.
      */
     val cards: List<ServiceSlot>
-        get() = slots.filter { it.result !is ServiceResult.SearchOnWeb }.sortedBy {
-            when (it.result) {
-                is ServiceResult.Found -> 0
-                ServiceResult.Loading -> 1
-                is ServiceResult.Failed -> 2
-                else -> 3
-            }
-        }
+        get() = slots.filter { it.result !is ServiceResult.SearchOnWeb }.sortedWith(
+            // The friends' apps first (slots already hold them in the listener's order), then by state.
+            compareBy<ServiceSlot> { if (it.service in friends) 0 else 1 }.thenBy {
+                when (it.result) {
+                    is ServiceResult.Found -> 0
+                    ServiceResult.Loading -> 1
+                    is ServiceResult.Failed -> 2
+                    else -> 3
+                }
+            },
+        )
 
     /** The listener changed the search: song.link's page names the subject, not the new words, so it steps aside. */
     val queryEdited: Boolean get() = query != subject.defaultQuery
@@ -223,9 +228,15 @@ object ShareElsewhereServices {
         YoinMusicLinkService.LineMusic,
     )
 
-    /** [enabled] in panel order, less the subject's own service (its link is what plain Share sends). */
-    fun forSubject(subject: ShareSubject, enabled: Set<YoinMusicLinkService>): List<YoinMusicLinkService> =
-        order.filter { it in enabled && it != subject.service }
+    /**
+     * [enabled] in panel order, less the subject's own service (its link is what plain Share sends); the
+     * listener's [friends] apps first, in their order.
+     */
+    fun forSubject(
+        subject: ShareSubject,
+        enabled: Set<YoinMusicLinkService>,
+        friends: List<YoinMusicLinkService> = emptyList(),
+    ): List<YoinMusicLinkService> = orderByFriends(order.filter { it in enabled && it != subject.service }, friends)
 
     /** The service's own search page for [query] ([storefront]: Apple Music's two-letter region). */
     fun webSearchUrl(service: YoinMusicLinkService, query: String, storefront: String): String {
