@@ -1,5 +1,15 @@
 package com.gpo.yoin.ui.tips
 
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.text.style.TextOverflow
+import com.gpo.yoin.ui.component.ReleaseKindFilter
+import com.gpo.yoin.ui.detail.AlbumDetailScreen
+import com.gpo.yoin.ui.experience.LocalShellChromeInsets
+import com.gpo.yoin.ui.library.LocalLibraryKindFilter
+
 import com.gpo.yoin.ui.experience.topBarsPadding
 import com.gpo.yoin.ui.library.SearchTileActions
 import com.gpo.yoin.ui.library.SearchAllTiles
@@ -38,7 +48,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.animation.animateColorAsState
@@ -982,39 +991,37 @@ private fun memorySearchDemoPage(word: String, covers: List<String>): SearchPage
 }
 
 /**
- * Search by link: paste a music link into Library Search, tap Enter / Search, and watch the URL
- * smoothly morph into the song and artist keywords with matching results appearing underneath.
+ * Search by link: Library's search open, the keyboard up. A tap on the keyboard's clipboard chip pastes a
+ * music link into the field; a tap on its search key and the link turns into the song and its artist, the
+ * keyboard goes down and the results come up under them (SearchLinkRewriteText, as Library Search runs it).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SearchByLinkDemo(playing: Boolean) {
-    val linkUrl = "https://open.spotify.com/track/4uLU6hMC"
-    val keyword = "${DemoAlbums[0].name} ${DemoAlbums[0].artist}"
+    val link = DemoSearchLink
+    val keyword = "${DemoTrackTitles[0]} ${DemoAlbums[0].artist}"
+    var pasted by remember { mutableStateOf(false) }
+    var submitted by remember { mutableStateOf(false) }
     val morph = remember { Animatable(0f) }
-    var enterPressed by remember { mutableStateOf(false) }
-    var rewritten by remember { mutableStateOf(false) }
-    val covers = demoCoverUrls()
-    val page = remember(covers) { memorySearchDemoPage("Harbour", covers) }
     val morphSpec = YoinMotion.slowEffectsSpec<Float>(YoinMotionRole.Expressive)
-
-    LaunchedEffect(rewritten) {
-        if (rewritten) {
-            morph.animateTo(1f, morphSpec)
-        } else {
-            morph.snapTo(0f)
-        }
+    val covers = demoCoverUrls()
+    val page = remember(covers, keyword) { linkSearchDemoPage(keyword, covers) }
+    LaunchedEffect(submitted) {
+        if (submitted) morph.animateTo(1f, morphSpec) else morph.snapTo(0f)
     }
-
     DemoPhone(playing = playing, script = {
-        rewritten = false
-        enterPressed = false
-        delay(800)
-        moveTo("enterKey")
-        tap {
-            enterPressed = true
-            rewritten = true
-        }
-        delay(2_800)
+        pasted = false
+        submitted = false
+        delay(900)
+        moveTo("clipChip", fx = 0.35f)
+        delay(250)
+        tap { pasted = true }
+        delay(900)
+        moveTo("searchKey")
+        delay(250)
+        tap { submitted = true }
+        lift()
+        delay(3_600)
     }) {
         Surface(color = SearchBarDefaults.colors().containerColor, modifier = Modifier.matchParentSize()) {
             Column(modifier = Modifier.topBarsPadding()) {
@@ -1026,23 +1033,51 @@ internal fun SearchByLinkDemo(playing: Boolean) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(imageVector = YoinSymbols.Back, contentDescription = null, modifier = Modifier.padding(12.dp))
-                    SearchLinkRewriteText(
-                        fromQuery = linkUrl,
-                        toQuery = keyword,
-                        progress = morph.value,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 8.dp),
-                    )
+                    Box(modifier = Modifier.weight(1f).padding(start = 4.dp), contentAlignment = Alignment.CenterStart) {
+                        when {
+                            submitted -> SearchLinkRewriteText(
+                                fromQuery = link,
+                                toQuery = keyword,
+                                progress = morph.value,
+                                modifier = Modifier.fillMaxWidth().height(SearchBarDefaults.InputFieldHeight),
+                            )
+                            pasted -> Text(
+                                text = link,
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            else -> Text(
+                                text = stringResource(R.string.library_search_placeholder_library),
+                                style = MaterialTheme.typography.bodyLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (pasted) {
+                        Icon(imageVector = YoinSymbols.Close, contentDescription = null, modifier = Modifier.padding(12.dp))
+                    }
                 }
+                LibrarySearchFilterRow(
+                    catalogScope = null,
+                    selectedScope = LibrarySearchScope.CurrentLibrary,
+                    onScopeSelected = {},
+                    filters = LibrarySearchFilter.entries,
+                    selectedFilter = LibrarySearchFilter.All,
+                    onFilterSelected = {},
+                    fillCanvas = false,
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
                 AnimatedVisibility(
-                    visible = rewritten && morph.value >= 0.7f,
-                    enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
+                    visible = submitted && morph.value >= 0.6f,
+                    enter = YoinMotion.fadeIn(YoinMotionRole.Standard) +
+                        YoinMotion.slideInVertically(YoinMotionRole.Expressive) { it / 8 },
                     exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
                 ) {
                     SearchAllTiles(
                         page = page,
-                        query = SearchQuery("Harbour"),
+                        query = SearchQuery(keyword),
                         providerName = null,
                         listState = rememberLazyListState(),
                         actions = MemorySearchDemoActions,
@@ -1050,153 +1085,17 @@ internal fun SearchByLinkDemo(playing: Boolean) {
                     )
                 }
             }
-            // Keycap stand-in for keyboard Enter / Search button at the bottom right.
-            val scheme = MaterialTheme.colorScheme
-            val container by animateColorAsState(
-                if (enterPressed) scheme.primaryContainer else scheme.surfaceContainerHighest,
-                YoinMotion.fastEffectsSpec(),
-                label = "enterKeyBg",
-            )
-            val content by animateColorAsState(
-                if (enterPressed) scheme.onPrimaryContainer else scheme.onSurface,
-                YoinMotion.fastEffectsSpec(),
-                label = "enterKeyFg",
-            )
-            Surface(
-                onClick = { rewritten = !rewritten },
-                shape = MaterialTheme.shapes.small,
-                color = container,
-                contentColor = content,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(end = 20.dp, bottom = 36.dp)
-                    .demoTarget("enterKey")
-                    .handPointer(),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                ) {
-                    Icon(imageVector = YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(text = "↵", style = MaterialTheme.typography.labelLarge)
-                }
-            }
-        }
-    }
-}
-
-/**
- * Open in Yoin: a shared or copied music link surfaces an Open in Yoin card over the bar with a
- * split button whose menu lets you open directly or search across any signed-in account.
- */
-@Composable
-internal fun OpenInYoinDemo(playing: Boolean) {
-    val cover = demoCoverUrl(DemoAlbums[0])
-    val link = remember {
-        YoinMusicLinkParser.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")
-            ?: YoinMusicLink(
-                service = YoinMusicLinkService.Spotify,
-                kind = YoinMusicLinkKind.Album,
-                id = "4yP0hdKOZPNshxUOjY0cZj",
-                storefront = null,
-                url = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj",
-            )
-    }
-    val accounts = remember {
-        listOf(
-            OpenInAccountChoice("demo-b", "Okto", MediaId.PROVIDER_SPOTIFY, isCurrent = true, directOpen = true),
-            OpenInAccountChoice("demo-a", "Mira", MediaId.PROVIDER_SUBSONIC, isCurrent = false, directOpen = false),
-        )
-    }
-    var selectedAccountId by remember { mutableStateOf("demo-b") }
-    var menuOpen by remember { mutableStateOf(false) }
-    val selected = accounts.first { it.profileId == selectedAccountId }
-    val prompt = remember(link, selected, cover) {
-        OpenInPrompt(
-            serial = 1L,
-            link = link,
-            target = if (selected.directOpen) {
-                OpenInTarget.Hit(selected.profileId, selected.displayName, selected.provider)
-            } else {
-                OpenInTarget.Found(selected.profileId, selected.displayName, selected.provider)
-            },
-            metadata = MusicLinkMetadata(
-                kind = YoinMusicLinkKind.Album,
-                title = DemoAlbums[0].name,
-                artist = DemoAlbums[0].artist,
-                artworkUrl = cover,
-            ),
-            accounts = accounts,
-            fromShare = true,
-        )
-    }
-
-    DemoPhone(playing = playing, script = {
-        selectedAccountId = "demo-b"
-        menuOpen = false
-        delay(900)
-        moveTo("openInCard", fx = 0.86f, fy = 0.7f)
-        tap { menuOpen = true }
-        delay(800)
-        moveTo("openInAlt")
-        tap {
-            selectedAccountId = "demo-a"
-            menuOpen = false
-        }
-        delay(2_200)
-    }) {
-        DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
-        Column(
-            horizontalAlignment = Alignment.End,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 92.dp),
-        ) {
             AnimatedVisibility(
-                visible = menuOpen,
-                enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
-                exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+                visible = !submitted,
+                enter = YoinMotion.slideInVertically(YoinMotionRole.Standard) { it },
+                exit = YoinMotion.slideOutVertically(YoinMotionRole.Standard) { it },
+                modifier = Modifier.fillMaxSize().wrapContentSize(Alignment.BottomCenter),
             ) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    tonalElevation = 4.dp,
-                    modifier = Modifier.padding(end = 16.dp, bottom = 6.dp),
-                ) {
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        accounts.forEach { account ->
-                            Surface(
-                                onClick = {
-                                    selectedAccountId = account.profileId
-                                    menuOpen = false
-                                },
-                                color = Color.Transparent,
-                                modifier = Modifier
-                                    .then(if (account.profileId == "demo-a") Modifier.demoTarget("openInAlt") else Modifier)
-                                    .handPointer(),
-                            ) {
-                                Text(
-                                    text = account.displayName,
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = if (account.profileId == selectedAccountId) {
-                                        MaterialTheme.colorScheme.primary
-                                    } else {
-                                        MaterialTheme.colorScheme.onSurface
-                                    },
-                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-            Box(modifier = Modifier.demoTarget("openInCard")) {
-                OpenInCard(
-                    prompt = prompt,
-                    onAccept = { menuOpen = !menuOpen },
-                    onDismiss = {},
-                    currentProvider = selected.provider,
+                DemoKeyboard(
+                    clip = link,
+                    clipShown = !pasted,
+                    onClip = { pasted = true },
+                    onSearch = { if (pasted) submitted = true },
                 )
             }
         }
@@ -1204,27 +1103,257 @@ internal fun OpenInYoinDemo(playing: Boolean) {
 }
 
 /**
- * Library kind filter: switch between All, Albums, Singles & EPs, and Compilations at the top of
- * Library › Albums.
+ * The system keyboard under Library's search, as a phone shows it: the clipboard chip in its top strip (a
+ * link just copied), three rows of letters and the bottom row whose action key is Search.
+ */
+@Composable
+private fun DemoKeyboard(clip: String, clipShown: Boolean, onClip: () -> Unit, onSearch: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(scheme.surfaceContainerHigh)
+            .navigationBarsPadding()
+            .padding(start = 4.dp, end = 4.dp, top = 6.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(modifier = Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 4.dp), contentAlignment = Alignment.CenterStart) {
+            androidx.compose.animation.AnimatedVisibility(
+                visible = clipShown,
+                enter = YoinMotion.fadeIn(YoinMotionRole.Standard),
+                exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+            ) {
+                Surface(
+                    onClick = onClip,
+                    shape = RoundedCornerShape(12.dp),
+                    color = scheme.secondaryContainer,
+                    contentColor = scheme.onSecondaryContainer,
+                    modifier = Modifier.widthIn(max = 260.dp).demoTarget("clipChip").handPointer(),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    ) {
+                        Icon(imageVector = YoinSymbols.Link, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(text = clip, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
+        DemoKeyRows.forEachIndexed { row, keys ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = if (row == 1) 16.dp else 0.dp),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+                keys.forEach { key -> DemoKey(label = key.toString(), modifier = Modifier.weight(1f)) }
+            }
+        }
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+            DemoKey(label = "?123", modifier = Modifier.weight(1.5f), muted = true)
+            DemoKey(label = ",", modifier = Modifier.weight(1f), muted = true)
+            DemoKey(label = "", modifier = Modifier.weight(4.5f))
+            DemoKey(label = ".", modifier = Modifier.weight(1f), muted = true)
+            Surface(
+                onClick = onSearch,
+                shape = RoundedCornerShape(50),
+                color = scheme.primary,
+                contentColor = scheme.onPrimary,
+                modifier = Modifier.weight(1.6f).height(DemoKeyHeight).demoTarget("searchKey").handPointer(),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(imageVector = YoinSymbols.Search, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DemoKey(label: String, modifier: Modifier = Modifier, muted: Boolean = false) {
+    val scheme = MaterialTheme.colorScheme
+    Box(
+        modifier = modifier
+            .height(DemoKeyHeight)
+            .background(if (muted) scheme.surfaceContainerHighest else scheme.surfaceBright, RoundedCornerShape(8.dp)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text = label, style = MaterialTheme.typography.titleMedium, color = scheme.onSurface)
+    }
+}
+
+private val DemoKeyRows = listOf("qwertyuiop", "asdfghjkl", "zxcvbnm")
+private val DemoKeyHeight = 44.dp
+
+private const val DemoSearchLink = "https://open.spotify.com/track/4uLU6hMCjMI75M1A2tKUQC"
+
+/** What Library search finds for the link's song and artist: the song, its album and hers, the artist. */
+private fun linkSearchDemoPage(keyword: String, covers: List<String>): SearchPage {
+    fun album(index: Int) = DemoAlbums[index].let { demo ->
+        Album(
+            id = MediaId.subsonic("tip-album-$index"),
+            name = demo.name,
+            artist = demo.artist,
+            artistId = null,
+            coverArt = CoverRef.Url(covers[index]),
+            songCount = 10,
+            durationSec = null,
+            year = 2024,
+            genre = null,
+        )
+    }
+    val tracks = listOf(
+        demoTrack(0, DemoAlbums[0], covers[0]),
+        demoTrack(5, DemoAlbums[4], covers[4]),
+    )
+    return buildSearchPage(
+        query = SearchQuery(keyword),
+        results = SearchResults(
+            tracks = tracks,
+            albums = listOf(album(0), album(4)),
+            artists = DemoLibraryArtists.filter { it.name == DemoAlbums[0].artist },
+        ),
+        memories = MemorySearchMatches(),
+        attachments = emptyMap(),
+        activeProfileId = "tip",
+    )
+}
+
+/**
+ * Open in Yoin: a music link copied in another app (or shared to Yoin) comes up over Library as the Open in
+ * Yoin card — the album's cover, title and artist, the account it opens on. A tap on Open in Yoin and the
+ * album's own page comes in.
+ */
+@Composable
+internal fun OpenInYoinDemo(playing: Boolean) {
+    val covers = demoCoverUrls()
+    val album = DemoAlbums[0]
+    val link = remember {
+        YoinMusicLinkParser.parse(DemoOpenInLink) ?: YoinMusicLink(
+            service = YoinMusicLinkService.Spotify,
+            kind = YoinMusicLinkKind.Album,
+            id = "4yP0hdKOZPNshxUOjY0cZj",
+            storefront = null,
+            url = DemoOpenInLink,
+        )
+    }
+    val prompt = remember(link, covers) {
+        OpenInPrompt(
+            serial = 1L,
+            link = link,
+            target = OpenInTarget.Hit("demo-b", "Okto", MediaId.PROVIDER_SPOTIFY),
+            metadata = MusicLinkMetadata(
+                kind = YoinMusicLinkKind.Album,
+                title = album.name,
+                artist = album.artist,
+                artworkUrl = covers[0],
+            ),
+            accounts = listOf(
+                OpenInAccountChoice("demo-b", "Okto", MediaId.PROVIDER_SPOTIFY, isCurrent = true, directOpen = true),
+                OpenInAccountChoice("demo-a", "Mira", MediaId.PROVIDER_SUBSONIC, isCurrent = false, directOpen = false),
+            ),
+            fromShare = false,
+        )
+    }
+    val page = remember(covers) { demoAlbumPageContent(0, covers[0], review = "") }
+    var card by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf(false) }
+    DemoPhone(playing = playing, script = {
+        card = false
+        opened = false
+        delay(900)
+        // The link was just copied: the card comes up.
+        card = true
+        delay(1_300)
+        moveTo("openInCard", fx = OpenButtonFx, fy = OpenButtonFy)
+        delay(300)
+        tap {
+            card = false
+            opened = true
+        }
+        lift()
+        delay(3_200)
+    }) {
+        DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
+        OpenInCard(
+            prompt = prompt.takeIf { card },
+            onAccept = {
+                card = false
+                opened = true
+            },
+            onDismiss = { card = false },
+            currentProvider = MediaId.PROVIDER_SPOTIFY,
+            modifier = Modifier
+                .padding(LocalShellChromeInsets.current)
+                .demoTarget("openInCard"),
+        )
+        AnimatedVisibility(
+            visible = opened,
+            enter = YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 3 } + YoinMotion.fadeIn(YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+            modifier = Modifier.matchParentSize(),
+        ) {
+            Box(modifier = Modifier.fillMaxSize()) {
+                DemoDetailHost {
+                    AlbumDetailScreen(
+                        uiState = page,
+                        onBackClick = { opened = false },
+                        onSongClick = {},
+                        onToggleStar = {},
+                        onRetry = {},
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                DemoDetailBar(cover = covers[0])
+            }
+        }
+    }
+}
+
+private const val DemoOpenInLink = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
+
+/** Open in Yoin on the card (the split button's wide half), as fractions of the card's box. */
+private const val OpenButtonFx = 0.63f
+private const val OpenButtonFy = 0.9f
+
+/**
+ * Filter by release type: Library › Albums carries the kinds its albums are (All, Albums, Singles & EPs,
+ * Compilations). A tap on Singles & EPs leaves only those in the grid; another on Albums swaps them for the
+ * albums; All brings the shelf back.
  */
 @Composable
 internal fun LibraryKindFilterDemo(playing: Boolean) {
     val gridState = rememberLazyGridState()
+    val filter = remember { mutableStateOf(ReleaseKindFilter.All) }
     DemoPhone(playing = playing, script = {
-        gridState.scrollToItem(0)
-        delay(800)
-        moveTo("kindFilterRow", fx = 0.62f, fy = 0.5f)
-        tap {}
-        delay(1_400)
-        moveTo("kindFilterRow", fx = 0.14f, fy = 0.5f)
-        tap {}
+        filter.value = ReleaseKindFilter.All
+        delay(1_000)
+        moveTo("kindFilterRow", fx = KindSinglesFx)
+        delay(250)
+        tap { filter.value = ReleaseKindFilter.SinglesAndEps }
+        delay(1_900)
+        moveTo("kindFilterRow", fx = KindAlbumsFx)
+        delay(250)
+        tap { filter.value = ReleaseKindFilter.Albums }
+        delay(1_900)
+        moveTo("kindFilterRow", fx = KindAllFx)
+        delay(250)
+        tap { filter.value = ReleaseKindFilter.All }
+        lift()
         delay(1_200)
     }) {
-        DemoLibraryPage(
-            gridState = gridState,
-            onSearch = {},
-            initialTab = LibraryTab.Albums,
-            withReleaseKinds = true,
-        )
+        CompositionLocalProvider(LocalLibraryKindFilter provides filter) {
+            DemoLibraryPage(
+                gridState = gridState,
+                onSearch = {},
+                initialTab = LibraryTab.Albums,
+                withReleaseKinds = true,
+            )
+        }
     }
 }
+
+/** The kind chips across their row: All, Albums, Singles & EPs (fractions of the row). */
+private const val KindAllFx = 0.08f
+private const val KindAlbumsFx = 0.28f
+private const val KindSinglesFx = 0.6f
