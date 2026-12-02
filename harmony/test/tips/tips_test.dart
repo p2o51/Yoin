@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -165,8 +166,13 @@ void main() {
   });
 
   group('tip page', () {
-    Future<void> pumpPage(WidgetTester tester, List<HomeBubbleTip> tips, HomeBubbleTip start) async {
-      tester.view.physicalSize = const Size(800, 1600);
+    Future<void> pumpPage(
+      WidgetTester tester,
+      List<HomeBubbleTip> tips,
+      HomeBubbleTip start, {
+      Size size = const Size(800, 1600),
+    }) async {
+      tester.view.physicalSize = size;
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(
@@ -194,6 +200,32 @@ void main() {
       await tester.tap(find.text('open'));
       await frames(tester, const Duration(seconds: 1));
     }
+
+    testWidgets('should_keepThePagerOnItsTip_when_aDemoBringsAPartIntoView', (tester) async {
+      // Scroll edge scrolls its cards into the phone; the ask must stop at the phone's screen, not move the
+      // tip page or the pager onto a neighbour (Android TipDemoPhone KeepBringIntoViewInside).
+      const tips = [HomeBubbleTip.lyricsTools, HomeBubbleTip.scrollEdge, HomeBubbleTip.name];
+      await pumpPage(tester, tips, HomeBubbleTip.scrollEdge, size: const Size(700, 560));
+      final pager = tester.widget<PageView>(find.byType(PageView)).controller!;
+      expect(pager.page, 1);
+      final page = find.descendant(of: find.byType(PageView), matching: find.byType(SingleChildScrollView)).first;
+      final pageScroll = tester.state<ScrollableState>(
+        find.descendant(of: page, matching: find.byType(Scrollable)).first,
+      );
+      final phoneList = tester.state<ScrollableState>(
+        find.descendant(of: find.byType(DemoPhone), matching: find.byType(Scrollable)).first,
+      );
+      var phoneScrolled = 0.0;
+      for (var t = 0; t < 8000; t += 16) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(pager.page, 1, reason: 'the pager moved at ${t}ms');
+        expect(pageScroll.position.pixels, 0, reason: 'the tip page scrolled at ${t}ms');
+        phoneScrolled = math.max(phoneScrolled, phoneList.position.pixels);
+      }
+      // The phone's own list still brought its card in.
+      expect(phoneScrolled, greaterThan(0));
+      expect(tester.takeException(), isNull);
+    });
 
     testWidgets('should_markReadAndMoveToTheNextUnread_when_nextIsTapped', (tester) async {
       const tips = [HomeBubbleTip.name, HomeBubbleTip.editHome, HomeBubbleTip.playModes];

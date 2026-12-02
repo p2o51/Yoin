@@ -21,6 +21,7 @@ import 'dart:math' as math;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 
 import '../nowplaying/haptics.dart';
 import '../platform/haptics/haptics_host.dart';
@@ -746,7 +747,11 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
                 child: ColoredBox(
                   color: colors.surface,
                   child: ClipRect(
-                    child: FittedBox(fit: BoxFit.fill, alignment: Alignment.topLeft, child: screen),
+                    child: FittedBox(
+                      fit: BoxFit.fill,
+                      alignment: Alignment.topLeft,
+                      child: _BringIntoViewBoundary(child: screen),
+                    ),
                   ),
                 ),
               ),
@@ -768,6 +773,47 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
         ),
       ),
     );
+  }
+}
+
+/// The phone's screen answers its own "bring into view" asks (Android TipDemoPhone KeepBringIntoViewInside):
+/// a part of a demo that shows itself (a card scrolled into the phone, a focused field kept on screen) scrolls
+/// what it sits in on the phone, and the ask stops at the phone's edge. Past it, it reached the tip page and
+/// the tips' pager, which scrolled to bring the part in: the page slid up, the pager off its tip.
+///
+/// Two asks travel out of a subtree: [RenderObject.showOnScreen] climbs the render parents (stopped here),
+/// and [Scrollable.ensureVisible] asks every enclosing scroll view in turn, each finding the viewport to
+/// reveal in through [RenderAbstractViewport.maybeOf] — for a view outside the phone, this boundary, which
+/// answers that the part is already where that view is.
+class _BringIntoViewBoundary extends SingleChildRenderObjectWidget {
+  const _BringIntoViewBoundary({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderBringIntoViewBoundary(context as Element);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderBringIntoViewBoundary renderObject) =>
+      renderObject.element = context as Element;
+}
+
+class _RenderBringIntoViewBoundary extends RenderProxyBox implements RenderAbstractViewport {
+  _RenderBringIntoViewBoundary(this.element);
+
+  /// Where the boundary sits, to find the scroll view outside it that asks.
+  Element element;
+
+  @override
+  RevealedOffset getOffsetToReveal(RenderObject target, double alignment, {Rect? rect, Axis? axis}) {
+    // The scroll view outside the phone asking: it stays where it is.
+    final outside = element.mounted ? Scrollable.maybeOf(element, axis: axis) : null;
+    final position = outside?.position;
+    final here = position != null && position.hasPixels ? position.pixels : 0.0;
+    return RevealedOffset(offset: here, rect: rect ?? target.paintBounds);
+  }
+
+  @override
+  void showOnScreen({RenderObject? descendant, Rect? rect, Duration duration = Duration.zero, Curve curve = Curves.ease}) {
+    // The phone's own scroll views have done their part on the way up; nothing outside moves for it.
   }
 }
 
