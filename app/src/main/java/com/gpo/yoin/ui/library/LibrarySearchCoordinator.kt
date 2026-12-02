@@ -9,6 +9,7 @@ import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.openin.MusicLinkLookup
+import com.gpo.yoin.data.openin.MusicLinkMetadata
 import com.gpo.yoin.data.openin.OpenInMatcher
 import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.data.repository.YoinRepository
@@ -74,9 +75,11 @@ internal class LibrarySearchCoordinator(
     )
 
     private var searchMoreJob: Job? = null
-    private var pendingSearchShortcutScope: LibrarySearchScope? = null
-    private var pendingSearchShortcutQuery: String = ""
+    private var pendingSearchShortcut: QueuedSearchShortcut? = null
+    private var activeSearchMatchHint: OpenInSearchHint? = null
+    private var loadedProfileId: String? = null
     private var searchFocusRequestCounter = 0L
+    private var searchHideKeyboardRequestCounter = 0L
     private var searchLinkRewriteCounter = 0L
     private var searchAttemptCounter = 0
 
@@ -88,8 +91,12 @@ internal class LibrarySearchCoordinator(
 
     fun resetForReload() {
         searchMoreJob?.cancel()
-        pendingSearchShortcutScope = null
-        pendingSearchShortcutQuery = ""
+        val currentProfile = repository.currentProfileId()
+        if (pendingSearchShortcut?.profileId != null && pendingSearchShortcut?.profileId != currentProfile) {
+            pendingSearchShortcut = null
+        }
+        activeSearchMatchHint = null
+        loadedProfileId = null
         searchAttemptCounter += 1
         searchRequestFlow.value = LibrarySearchRequest(
             "",
@@ -103,27 +110,39 @@ internal class LibrarySearchCoordinator(
     }
 
     fun consumePendingShortcut(): PendingSearchShortcut {
-        val hasPending = pendingSearchShortcutScope != null
-        val pendingScope = pendingSearchShortcutScope
-            ?.let(::normaliseSearchScope)
-            ?: LibrarySearchScope.CurrentLibrary
-        val pendingQuery = pendingSearchShortcutQuery
-        pendingSearchShortcutScope = null
-        pendingSearchShortcutQuery = ""
+        val profileId = repository.currentProfileId()
+        loadedProfileId = profileId
+        val pending = pendingSearchShortcut?.takeIf { it.profileId == null || it.profileId == profileId }
+        if (pending != null) pendingSearchShortcut = null
+        val scope = pending?.scope?.let(::normaliseSearchScope) ?: LibrarySearchScope.CurrentLibrary
+        val query = pending?.query.orEmpty()
+        activeSearchMatchHint = pending?.metadata?.takeIf { query.isNotBlank() }?.let {
+            OpenInSearchHint(query, it)
+        }
         return PendingSearchShortcut(
-            scope = pendingScope,
-            query = pendingQuery,
-            focusRequestId = if (hasPending) nextSearchFocusRequestId() else 0L,
+            scope = scope,
+            query = query,
+            focusRequestId = if (pending != null) nextSearchFocusRequestId() else 0L,
+            hideKeyboardRequestId = if (pending != null && query.isNotBlank()) {
+                nextSearchHideKeyboardRequestId()
+            } else {
+                0L
+            },
+            unresolvedUrl = pending?.unresolvedUrl?.takeIf { query.isBlank() },
         )
     }
 
     fun dispatchInitialSearch(shortcut: PendingSearchShortcut) {
-        searchRequestFlow.value = LibrarySearchRequest(shortcut.query, shortcut.scope)
+        searchRequestFlow.value = LibrarySearchRequest(
+            query = shortcut.query,
+            scope = shortcut.scope,
+            immediate = shortcut.query.isNotBlank(),
+        )
     }
 
     fun showLibraryHome() {
-        pendingSearchShortcutScope = null
-        pendingSearchShortcutQuery = ""
+        pendingSearchShortcut = null
+        activeSearchMatchHint = null
         searchRequestFlow.value = LibrarySearchRequest("", LibrarySearchScope.CurrentLibrary)
         updateContent {
             copy(
@@ -135,23 +154,52 @@ internal class LibrarySearchCoordinator(
                 searchFilter = LibrarySearchFilter.All,
                 // Reset one-shot focus trigger so remounting Library does not reopen Search.
                 searchFocusRequestId = 0L,
+                searchHideKeyboardRequestId = 0L,
+                searchPinnedBest = null,
+                searchPinnedRelevantKeys = emptySet(),
+                searchUnresolvedUrl = null,
             ).withSearchFilters(repository.currentCapabilities())
         }
     }
 
     /**
-     * Opens Search in [scope], empty or already searching [query]. If initial library content has
-     * not loaded yet, holds the request until [consumePendingShortcut] applies it.
+     * Opens Search in [scope], empty or already searching [query]. When [targetProfileId] is set
+     * and Library has not finished switching to that profile yet, holds the request until
+     * [consumePendingShortcut] applies it after the post-switch reload lands.
      */
-    fun openSearchShortcut(scope: LibrarySearchScope, query: String = "") {
+    fun openSearchShortcut(
+        scope: LibrarySearchScope,
+        query: String = "",
+        targetProfileId: String? = null,
+        matchMetadata: MusicLinkMetadata? = null,
+        unresolvedUrl: String? = null,
+    ) {
+        val safeUnresolvedUrl = unresolvedUrl?.takeIf { query.isBlank() }
         val current = uiState.value as? LibraryUiState.Content
-        if (current == null) {
-            pendingSearchShortcutScope = scope
-            pendingSearchShortcutQuery = query
+        val waitingForTargetProfile = targetProfileId != null &&
+            (loadedProfileId != targetProfileId || repository.currentProfileId() != targetProfileId)
+        if (current == null || waitingForTargetProfile) {
+            pendingSearchShortcut = QueuedSearchShortcut(
+                profileId = targetProfileId,
+                scope = scope,
+                query = query,
+                metadata = matchMetadata,
+                unresolvedUrl = safeUnresolvedUrl,
+            )
             return
         }
+        pendingSearchShortcut = null
         val effectiveScope = normaliseSearchScope(scope)
-        searchRequestFlow.value = LibrarySearchRequest(query, effectiveScope)
+        activeSearchMatchHint = matchMetadata?.takeIf { query.isNotBlank() }?.let {
+            OpenInSearchHint(query, it)
+        }
+        searchAttemptCounter += 1
+        searchRequestFlow.value = LibrarySearchRequest(
+            query = query,
+            scope = effectiveScope,
+            attempt = searchAttemptCounter,
+            immediate = query.isNotBlank(),
+        )
         uiState.value = current.copy(
             searchScope = effectiveScope,
             searchQuery = query,
@@ -160,6 +208,14 @@ internal class LibrarySearchCoordinator(
             searchError = null,
             searchFilter = LibrarySearchFilter.All,
             searchFocusRequestId = nextSearchFocusRequestId(),
+            searchHideKeyboardRequestId = if (query.isNotBlank()) {
+                nextSearchHideKeyboardRequestId()
+            } else {
+                0L
+            },
+            searchPinnedBest = null,
+            searchPinnedRelevantKeys = emptySet(),
+            searchUnresolvedUrl = safeUnresolvedUrl,
         ).withSearchFilters(repository.currentCapabilities())
     }
 
@@ -173,6 +229,7 @@ internal class LibrarySearchCoordinator(
             searchResults = null,
             isSearching = current.searchQuery.isNotBlank(),
             searchError = null,
+            searchUnresolvedUrl = null,
         ).withSearchFilters(repository.currentCapabilities())
         searchRequestFlow.value = LibrarySearchRequest(current.searchQuery, effectiveScope)
     }
@@ -189,6 +246,7 @@ internal class LibrarySearchCoordinator(
             ?.searchScope
             ?.let(::normaliseSearchScope)
             ?: LibrarySearchScope.CurrentLibrary
+        if (activeSearchMatchHint?.query != query) activeSearchMatchHint = null
         updateContent {
             if (searchQuery == query) {
                 this
@@ -199,6 +257,9 @@ internal class LibrarySearchCoordinator(
                     isSearching = if (query.isBlank()) false else isSearching,
                     searchError = null,
                     searchLinkRewrite = null,
+                    searchPinnedBest = null,
+                    searchPinnedRelevantKeys = emptySet(),
+                    searchUnresolvedUrl = if (query.isNotBlank()) null else searchUnresolvedUrl,
                 )
             }
         }
@@ -226,6 +287,7 @@ internal class LibrarySearchCoordinator(
                     isSearching = query.isNotBlank(),
                     searchError = null,
                     searchLinkRewrite = if (searchQuery == query) searchLinkRewrite else null,
+                    searchUnresolvedUrl = if (query.isNotBlank()) null else searchUnresolvedUrl,
                 )
             }
         }
@@ -243,6 +305,8 @@ internal class LibrarySearchCoordinator(
             ?.searchScope
             ?.let(::normaliseSearchScope)
             ?: LibrarySearchScope.CurrentLibrary
+        pendingSearchShortcut = null
+        activeSearchMatchHint = null
         searchRequestFlow.value = LibrarySearchRequest("", scope)
         searchMoreJob?.cancel()
         updateContent {
@@ -254,6 +318,11 @@ internal class LibrarySearchCoordinator(
                 searchLinkRewrite = null,
                 searchFilter = LibrarySearchFilter.All,
                 searchPaging = emptyMap(),
+                searchFocusRequestId = 0L,
+                searchHideKeyboardRequestId = 0L,
+                searchPinnedBest = null,
+                searchPinnedRelevantKeys = emptySet(),
+                searchUnresolvedUrl = null,
             )
         }
     }
@@ -378,8 +447,35 @@ internal class LibrarySearchCoordinator(
                     runSuspendCatching {
                         searchWithScope(query, request.scope)
                             .applyFavoriteOverrides(repository.favoriteOverrides.value)
-                    }.onSuccess { results ->
+                    }.onSuccess { rawResults ->
                         if (!isDataLoadCurrent(generation, profileId)) return@collectLatest
+                        val hint = activeSearchMatchHint?.takeIf { it.query == query }
+                        var ranking = OpenInMatcher.rankResults(hint?.metadata, rawResults)
+                        if (
+                            hint != null &&
+                            ranking.pinnedBest == null &&
+                            (request.scope == LibrarySearchScope.AppleMusicGlobal ||
+                                request.scope == LibrarySearchScope.SpotifyGlobal)
+                        ) {
+                            val titleFallback = OpenInMatcher.titleKeyword(hint.metadata)
+                                ?.takeIf { !it.equals(query, ignoreCase = true) }
+                            if (titleFallback != null) {
+                                val extraTracks = runSuspendCatching {
+                                    searchWithScope(titleFallback, request.scope)
+                                        .applyFavoriteOverrides(repository.favoriteOverrides.value)
+                                        .tracks
+                                }.getOrElse { emptyList() }
+                                if (!isDataLoadCurrent(generation, profileId)) return@collectLatest
+                                if (extraTracks.isNotEmpty()) {
+                                    val seen = rawResults.tracks.mapTo(HashSet()) { it.id }
+                                    val merged = rawResults.copy(
+                                        tracks = rawResults.tracks + extraTracks.filter { it.id !in seen },
+                                    )
+                                    ranking = OpenInMatcher.rankResults(hint.metadata, merged)
+                                }
+                            }
+                        }
+                        val results = ranking.results
                         val attachments = memoryAttachments(results.albums, profileId)
                         updateContent {
                             if (
@@ -393,6 +489,8 @@ internal class LibrarySearchCoordinator(
                                     isSearching = false,
                                     searchError = null,
                                     searchMemoryAttachments = attachments,
+                                    searchPinnedBest = ranking.pinnedBest,
+                                    searchPinnedRelevantKeys = ranking.relevantKeys,
                                 )
                             }
                         }
@@ -449,7 +547,7 @@ internal class LibrarySearchCoordinator(
         }
         val linkProvider = OpenInRouting.providerOf(resolved.service)
 
-        if (searchProvider == linkProvider) {
+        if (linkProvider != null && searchProvider == linkProvider) {
             val navigation = resolveDirectSearchNavigation(linkProvider, resolved)
             if (!isDataLoadCurrent(generation, profileId)) return true
             if (navigation != null) {
@@ -466,14 +564,26 @@ internal class LibrarySearchCoordinator(
         if (keyword == null) {
             return !isSearchQueryCurrent(query, effectiveScope)
         }
-        if (!replaceSearchQueryIfCurrent(query, effectiveScope, keyword)) return true
+        val targetScope = if (effectiveScope == LibrarySearchScope.CurrentLibrary) {
+            preferredCatalogScope() ?: effectiveScope
+        } else {
+            effectiveScope
+        }
+        activeSearchMatchHint = metadata?.let { OpenInSearchHint(keyword, it) }
+        if (!replaceSearchQueryIfCurrent(query, effectiveScope, keyword, targetScope)) return true
         searchRequestFlow.value = LibrarySearchRequest(
             query = keyword,
-            scope = effectiveScope,
+            scope = targetScope,
             attempt = request.attempt,
             immediate = true,
         )
         return true
+    }
+
+    private fun preferredCatalogScope(): LibrarySearchScope? = when {
+        canSearchCatalog(MediaId.PROVIDER_SPOTIFY) -> LibrarySearchScope.SpotifyGlobal
+        canSearchCatalog(MediaId.PROVIDER_APPLE_MUSIC) -> LibrarySearchScope.AppleMusicGlobal
+        else -> null
     }
 
     private suspend fun resolveDirectSearchNavigation(
@@ -485,7 +595,7 @@ internal class LibrarySearchCoordinator(
         YoinMusicLinkKind.Playlist -> LibrarySearchNavigation.OpenPlaylist(MediaId(provider, link.id))
         YoinMusicLinkKind.Track -> {
             val track = runSuspendCatching { repository.getTrack(MediaId(provider, link.id)) }.getOrNull()
-            track?.albumId?.let(LibrarySearchNavigation::OpenAlbum)
+            track?.albumId?.let { albumId -> LibrarySearchNavigation.OpenAlbum(albumId, focusTrackId = track.id) }
         }
         YoinMusicLinkKind.ShortLink -> null
     }
@@ -499,6 +609,7 @@ internal class LibrarySearchCoordinator(
         expectedQuery: String,
         expectedScope: LibrarySearchScope,
         replacement: String,
+        targetScope: LibrarySearchScope = expectedScope,
     ): Boolean {
         while (true) {
             val current = uiState.value as? LibraryUiState.Content ?: return false
@@ -506,15 +617,20 @@ internal class LibrarySearchCoordinator(
                 return false
             }
             val rewriteId = searchLinkRewriteCounter + 1L
+            val effectiveTargetScope = normaliseSearchScope(targetScope)
             val next = current.copy(
                 searchQuery = replacement,
+                searchScope = effectiveTargetScope,
                 searchError = null,
                 searchLinkRewrite = if (expectedQuery == replacement) {
                     null
                 } else {
                     SearchLinkRewrite(rewriteId, expectedQuery, replacement)
                 },
-            )
+                searchHideKeyboardRequestId = nextSearchHideKeyboardRequestId(),
+                searchPinnedBest = null,
+                searchPinnedRelevantKeys = emptySet(),
+            ).withSearchFilters(repository.currentCapabilities())
             if (uiState.compareAndSet(current, next)) {
                 if (expectedQuery != replacement) searchLinkRewriteCounter = rewriteId
                 return true
@@ -671,6 +787,11 @@ internal class LibrarySearchCoordinator(
         return searchFocusRequestCounter
     }
 
+    private fun nextSearchHideKeyboardRequestId(): Long {
+        searchHideKeyboardRequestCounter += 1
+        return searchHideKeyboardRequestCounter
+    }
+
     private inline fun updateContent(
         transform: LibraryUiState.Content.() -> LibraryUiState.Content,
     ) {
@@ -688,6 +809,21 @@ internal data class PendingSearchShortcut(
     val scope: LibrarySearchScope,
     val query: String,
     val focusRequestId: Long,
+    val hideKeyboardRequestId: Long = 0L,
+    val unresolvedUrl: String? = null,
+)
+
+private class QueuedSearchShortcut(
+    val profileId: String?,
+    val scope: LibrarySearchScope,
+    val query: String,
+    val metadata: MusicLinkMetadata?,
+    val unresolvedUrl: String?,
+)
+
+private class OpenInSearchHint(
+    val query: String,
+    val metadata: MusicLinkMetadata,
 )
 
 private data class LibrarySearchRequest(

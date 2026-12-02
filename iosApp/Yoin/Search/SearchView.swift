@@ -77,6 +77,7 @@ struct SearchView: View {
 
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.openURL) private var openURL
     var npNamespace: Namespace.ID
     /// iPad: Search is a tab of its own (PadShell), and ✕ leaves it for the
     /// tab it came from. Nil on the phone, where ✕ folds Search away.
@@ -115,6 +116,7 @@ struct SearchView: View {
     @State private var linkResolveTask: Task<Bool, Never>?
     @State private var resolvingQuery: String?
     @State private var immediateSearchQuery: String?
+    @State private var activeLinkMatch: (query: String, metadata: MusicLinkMetadata)?
     @State private var rewriteAnimTask: Task<Void, Never>?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The open staging: false on the first frame, then true on the effects
@@ -166,7 +168,13 @@ struct SearchView: View {
             let under = y > 1
             if under != scrolledUnder { scrolledUnder = under }
         }
-        .onChange(of: query) { _, _ in if !savedOffsets.isEmpty { savedOffsets = [:] } }
+        .onChange(of: query) { _, newValue in
+            if !savedOffsets.isEmpty { savedOffsets = [:] }
+            if !newValue.isEmpty, model.searchUnresolvedURL != nil { model.searchUnresolvedURL = nil }
+            if newValue.trimmingCharacters(in: .whitespacesAndNewlines) != activeLinkMatch?.query {
+                activeLinkMatch = nil
+            }
+        }
         .opacity(staged ? 1 : 0)
         .animation(Self.fadeThrough, value: staged)
         .overlay { if showsNoResults { noResults.transition(.opacity.animation(Yoin.effects)) } }
@@ -269,20 +277,37 @@ struct SearchView: View {
             }
             memories.run(trimmed, ledger: MemorySearchLedger.current(model: model), activeProfileId: model.searchProfileId)
             guard model.store.isReal else { return }
-            await model.store.runSearch(currentQuery, scope: scope.store)
+            let hint = activeLinkMatch?.query == trimmed ? activeLinkMatch?.metadata : nil
+            await model.store.runSearch(currentQuery, scope: scope.store, matchMetadata: hint)
         }
     }
 
-    /// Open in Yoin's shared text (no music link in it): the field opens holding it, taken once.
+    /// Open in Yoin's shared text or cross-service link keywords: the field opens holding it, taken once.
     private func takeStartQuery() {
         guard let start = model.searchStartQuery else { return }
         model.searchStartQuery = nil
+        let meta = model.searchStartMetadata
+        model.searchStartMetadata = nil
+        if model.searchStartsOnCatalog {
+            let canSearchCatalog = !model.store.isReal || model.store.searchesCatalog
+            if canSearchCatalog { scope = .catalog }
+            model.searchStartsOnCatalog = false
+        }
+        let trimmedStart = start.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeLinkMatch = meta.flatMap { trimmedStart.isEmpty ? nil : (trimmedStart, $0) }
+        if !trimmedStart.isEmpty {
+            focused = false
+            AppModel.dismissKeyboard()
+        }
+        immediateSearchQuery = start
         if query != start { query = start }
     }
 
     private func resetPhoneSession() {
         needsPhoneReset = false
         staged = false
+        activeLinkMatch = nil
+        if model.searchUnresolvedURL != nil { model.searchUnresolvedURL = nil }
         if LaunchConfig.searchQuery.isEmpty, !query.isEmpty { query = "" }
         let defaultScope: Scope = LaunchConfig.screen == "search-catalog" ? .catalog : .library
         if scope != defaultScope { scope = defaultScope }
@@ -322,7 +347,12 @@ struct SearchView: View {
         if scope != targetScope { scope = targetScope }
         takeStartQuery()
         staged = true
-        let focus = LaunchConfig.searchQuery.isEmpty || UserDefaults.standard.bool(forKey: "searchFocused")
+        let focus = (LaunchConfig.searchQuery.isEmpty && trimmedQuery.isEmpty)
+            || UserDefaults.standard.bool(forKey: "searchFocused")
+        if !focus {
+            focused = false
+            AppModel.dismissKeyboard()
+        }
         let fromBar = model.searchOrigin == .bar && !grown
         if fromBar {
             withAnimation(Yoin.spatial) { grown = true }
@@ -569,11 +599,26 @@ struct SearchView: View {
     @ViewBuilder
     private var content: some View {
         if query.isEmpty {
-            // Android: nothing until there is a query (no icon, no prompt;
-            // the field's placeholder already names the scope).
-            Color.clear.frame(height: 1)
+            if let unresolvedURL = model.searchUnresolvedURL {
+                HStack(spacing: 10) {
+                    Text(String(localized: "Couldn't read details from this link"))
+                        .font(.subheadline)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Button(String(localized: "Open in browser")) { openURL(unresolvedURL) }
+                        .font(.subheadline.weight(.medium))
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 10)
+                .background(scheme.surfaceContainerHigh, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            } else {
+                // Android: nothing until there is a query (no icon, no prompt;
+                // the field's placeholder already names the scope).
+                Color.clear.frame(height: 1)
+            }
         } else {
-            let r = results
+            let ranking = ranked
+            let r = ranking.results
             let shownEmpty = switch filter {
             case .all: r.isEmpty && !hasMemories
             case .memories: false
@@ -605,7 +650,7 @@ struct SearchView: View {
             } else {
                 VStack(alignment: .leading, spacing: 0) {
                     switch filter {
-                    case .all: allResults(r)
+                    case .all: allResults(ranking)
                     case .memories: EmptyView()
                     case .artists: artistGrid(r.artists)
                     case .albums: grid(r.albums.map { ($0, false) })
@@ -685,12 +730,20 @@ struct SearchView: View {
         return r
     }
 
+    private var ranked: OpenInSearchRanking {
+        let hint = activeLinkMatch?.query == trimmedQuery ? activeLinkMatch?.metadata : nil
+        return OpenInMatcher.rankResults(metadata: hint, results: results)
+    }
+
     /// The All page (Android SearchAllTiles): the best match, then each section as Home's tiles, best first, the
     /// listener's notes and memories merged into Songs and Albums; Show all opens a section's own chip.
-    private func allResults(_ r: SearchResultSet) -> some View {
-        SearchAllTiles(page: memories.page(r.names, query: trimmedQuery, columns: tileColumns), query: trimmedQuery,
-                       results: r, memories: memories, providerName: providerName, width: width, columns: tileColumns,
-                       scheme: scheme, actions: tileActions(r), gate: switchGate)
+    private func allResults(_ ranking: OpenInSearchRanking) -> some View {
+        let r = ranking.results
+        let page = memories.page(r.names, query: trimmedQuery, columns: tileColumns,
+                                 pinnedBest: ranking.pinnedBest, pinnedRelevantKeys: ranking.relevantKeys)
+        return SearchAllTiles(page: page, query: trimmedQuery, results: r, memories: memories,
+                              providerName: providerName, width: width, columns: tileColumns,
+                              scheme: scheme, actions: tileActions(r), gate: switchGate)
     }
 
     /// The Memories chip: every note and memory the query met, or the line that says none did.
@@ -1015,6 +1068,7 @@ struct SearchView: View {
                 let entry: PlaylistEntry? = switch service {
                 case .spotify: try? await model.store.spotify?.track(trackId)
                 case .appleMusic: await model.store.apple?.catalogEntry(trackId)
+                case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic: nil
                 }
                 if !Task.isCancelled, query == submitted, let entry {
                     let albumId = entry.album.id.rawId
@@ -1023,6 +1077,7 @@ struct SearchView: View {
                     let album = model.store.album(albumId) ?? entry.album
                     leaveSearch()
                     query = ""
+                    AlbumTrackFocusRequest.shared.request(songId: entry.track.id, albumId: album.id)
                     model.open(album)
                     return true
                 }
@@ -1033,12 +1088,19 @@ struct SearchView: View {
         guard !Task.isCancelled, query == submitted else { return false }
         let keyword = OpenInMatcher.searchKeyword(meta) ?? OpenInMatcher.offlineKeyword(for: resolved)
         guard let keyword, !keyword.isEmpty else { return false }
+        if scope == .library && (!model.store.isReal || model.store.searchesCatalog) {
+            scope = .catalog
+        }
+        let trimmedKeyword = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+        activeLinkMatch = meta.flatMap { trimmedKeyword.isEmpty ? nil : (trimmedKeyword, $0) }
         playLinkRewrite(from: submitted, to: keyword)
         return true
     }
 
     private func playLinkRewrite(from: String, to: String) {
         rewriteAnimTask?.cancel()
+        focused = false
+        AppModel.dismissKeyboard()
         immediateSearchQuery = to
         query = to
         guard !reduceMotion, from != to else {

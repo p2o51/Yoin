@@ -442,12 +442,14 @@ private fun AlbumDetailContent(
     // Pull-up reshape: reuse RevealState. fraction 1 = hero, 0 = track list.
     // Compact and landscape only — the >=Medium overviews compose none of the
     // reveal machine, so the state (and its settle effect) does not exist there.
+    val opensOnTrack = remember(content.albumId) { AlbumTrackFocusRequest.waitsFor(content.albumId) }
     val revealState = if (useMediumOverview || useWideOverview) {
         null
     } else {
-        rememberRevealState(initialFraction = 1f)
+        rememberRevealState(initialFraction = if (opensOnTrack) 0f else 1f)
     }
-    var expanded by rememberSaveable(content.albumId) { mutableStateOf(false) }
+    var expanded by rememberSaveable(content.albumId) { mutableStateOf(opensOnTrack) }
+    var highlightedSongId by rememberSaveable(content.albumId) { mutableStateOf<String?>(null) }
     if (revealState != null) {
         // SINGLE settle owner (cf. the NowPlaying "ONE settle driver" rule):
         // `expanded` is the durable source of truth; this one effect drives the
@@ -502,6 +504,22 @@ private fun AlbumDetailContent(
         if (ScrapbookFocusRequest.takeForAlbum(content.albumId, pageOpenedAt)) {
             pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
         }
+    }
+    // A song link opened directly into its album: land on page 1, expand the track list, and highlight the song.
+    val pendingTrackFocus = AlbumTrackFocusRequest.pending
+    LaunchedEffect(pendingTrackFocus, content.albumId, content.songs) {
+        if (pendingTrackFocus == null || content.songs.isEmpty()) return@LaunchedEffect
+        AlbumTrackFocusRequest.takeFor(content.albumId, content.songs.map { it.id })?.let { songId ->
+            highlightedSongId = songId
+            expanded = true
+            if (pagerState.currentPage != 0) {
+                pagerScope.launch { pagerState.animateScrollToPage(0, animationSpec = pageSpec) }
+            }
+        }
+    }
+    val effectiveOnSongClick: (String) -> Unit = { songId ->
+        highlightedSongId = null
+        onSongClick(songId)
     }
 
     // Back always finishes the Activity (native cross-Activity predictive back):
@@ -889,7 +907,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -902,7 +921,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -917,7 +937,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -934,7 +955,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -951,7 +973,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -1296,6 +1319,7 @@ private fun AlbumOverviewPage(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1369,6 +1393,7 @@ private fun AlbumOverviewPage(
                             notedSongIds = notedSongIds,
                             currentTrackId = currentTrackId,
                             isPlaying = isPlaying,
+                            highlightedSongId = highlightedSongId,
                             onSongClick = onSongClick,
                             onToggleStar = onToggleStar,
                             trackMenu = trackMenu,
@@ -1687,6 +1712,7 @@ private fun AlbumTrackList(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String? = null,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1701,6 +1727,26 @@ private fun AlbumTrackList(
     footer: (@Composable () -> Unit)? = null,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LaunchedEffect(highlightedSongId, content.songs) {
+        val targetId = highlightedSongId ?: return@LaunchedEffect
+        var itemIndex = if (header != null) 1 else 0
+        if (content.songs.isNotEmpty()) itemIndex += 1
+        val discs = content.songs.mapNotNullTo(mutableSetOf()) { it.discNumber }
+        var foundIndex: Int? = null
+        content.songs.forEachIndexed { index, song ->
+            val disc = song.discNumber
+            if (discs.size > 1 && disc != null && content.songs.getOrNull(index - 1)?.discNumber != disc) {
+                itemIndex += 1
+            }
+            if (song.id == targetId && foundIndex == null) {
+                foundIndex = itemIndex
+            }
+            itemIndex += 1
+        }
+        foundIndex?.let { index ->
+            listState.animateScrollToItem(index = index, scrollOffset = -160)
+        }
+    }
     // The song whose long-press sheet is up (null = none).
     var menuSongId by remember { mutableStateOf<String?>(null) }
     if (trackMenu != null) {
@@ -1757,6 +1803,7 @@ private fun AlbumTrackList(
                     hasNote = song.id in notedSongIds,
                     isNowPlaying = song.id == currentTrackId,
                     isPlaying = isPlaying,
+                    isHighlighted = song.id == highlightedSongId,
                     accent = accent,
                     onClick = { onSongClick(song.id) },
                     // Long-press opens the song sheet; notes live on the Scrapbook page now.
@@ -1811,6 +1858,7 @@ private fun AlbumMediumOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1823,6 +1871,7 @@ private fun AlbumMediumOverview(
         notedSongIds = notedSongIds,
         currentTrackId = currentTrackId,
         isPlaying = isPlaying,
+        highlightedSongId = highlightedSongId,
         onSongClick = onSongClick,
         onToggleStar = onToggleStar,
         trackMenu = trackMenu,
@@ -1884,6 +1933,7 @@ private fun AlbumWideOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1937,6 +1987,7 @@ private fun AlbumWideOverview(
             notedSongIds = notedSongIds,
             currentTrackId = currentTrackId,
             isPlaying = isPlaying,
+            highlightedSongId = highlightedSongId,
             onSongClick = onSongClick,
             onToggleStar = onToggleStar,
             trackMenu = trackMenu,
@@ -1970,6 +2021,7 @@ private fun AlbumLandscapeOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1996,6 +2048,7 @@ private fun AlbumLandscapeOverview(
                 notedSongIds = notedSongIds,
                 currentTrackId = currentTrackId,
                 isPlaying = isPlaying,
+                highlightedSongId = highlightedSongId,
                 onSongClick = onSongClick,
                 onToggleStar = onToggleStar,
                 trackMenu = trackMenu,
@@ -2088,6 +2141,7 @@ private fun AlbumShortOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -2119,6 +2173,7 @@ private fun AlbumShortOverview(
                 notedSongIds = notedSongIds,
                 currentTrackId = currentTrackId,
                 isPlaying = isPlaying,
+                highlightedSongId = highlightedSongId,
                 onSongClick = onSongClick,
                 onToggleStar = onToggleStar,
                 trackMenu = trackMenu,

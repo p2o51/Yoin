@@ -13,6 +13,7 @@ import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.shared.search.MemoryAttachment
 import com.gpo.yoin.shared.search.MemorySearchMatches
+import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.FastScrollSection
 
@@ -49,6 +50,11 @@ sealed interface LibraryUiState {
         val canSearchSpotifyCatalog: Boolean = false,
         val canSearchAppleMusicCatalog: Boolean = false,
         val searchFocusRequestId: Long = 0L,
+        val searchHideKeyboardRequestId: Long = 0L,
+        val searchPinnedBest: SearchPageBest? = null,
+        val searchPinnedRelevantKeys: Set<String> = emptySet(),
+        /** HTTP(S) URL of an unresolved shared/clipboard music link that opened Search empty. */
+        val searchUnresolvedUrl: String? = null,
         /**
          * The result type the search surface lists. Back to All whenever the
          * search is cleared or reopened, and normalised against
@@ -174,7 +180,7 @@ enum class LibrarySearchScope { CurrentLibrary, SpotifyGlobal, AppleMusicGlobal 
 
 /** One-shot navigation when a pasted music link resolves directly to a detail page. */
 sealed interface LibrarySearchNavigation {
-    data class OpenAlbum(val id: MediaId) : LibrarySearchNavigation
+    data class OpenAlbum(val id: MediaId, val focusTrackId: MediaId? = null) : LibrarySearchNavigation
     data class OpenArtist(val id: MediaId) : LibrarySearchNavigation
     data class OpenPlaylist(val id: MediaId) : LibrarySearchNavigation
 }

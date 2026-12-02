@@ -122,12 +122,14 @@ internal class LibraryTabDataLoader(
                 if (hasSpotifyCache) {
                     val artists = cachedArtists ?: loadArtistsFlat()
                     if (!isDataLoadCurrent(generation, profileId)) return@launch
+                    val shortcut = consumePendingSearchShortcut()
                     publishInitialContent(
                         artists = artists,
                         profileId = profileId,
-                        shortcut = PendingSearchShortcut(LibrarySearchScope.CurrentLibrary, "", 0L),
+                        shortcut = shortcut,
                         canSearchAppleMusicCatalog = false,
                     )
+                    if (shortcut.query.isNotBlank()) dispatchInitialSearch(shortcut)
                 } else if (repository.currentProviderId() == null) {
                     // Follow activeNeedsReconnect while this error state stays displayed.
                     val fallback = copyResolver.uiTextOr(e, UiText.Res(R.string.library_error_load_library))
@@ -461,6 +463,8 @@ internal class LibraryTabDataLoader(
             canSearchSpotifyCatalog = canSearchCatalog(MediaId.PROVIDER_SPOTIFY),
             canSearchAppleMusicCatalog = canSearchAppleMusicCatalog,
             searchFocusRequestId = shortcut.focusRequestId,
+            searchHideKeyboardRequestId = shortcut.hideKeyboardRequestId,
+            searchUnresolvedUrl = shortcut.unresolvedUrl,
             availableSearchFilters = searchFiltersFor(capabilities, shortcut.scope),
             availableTabs = visibleLibraryTabs(capabilities, providerId),
             canCreatePlaylists = Capability.PLAYLISTS_WRITE in capabilities,

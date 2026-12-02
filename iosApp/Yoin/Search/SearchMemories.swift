@@ -202,16 +202,19 @@ final class SearchMemories {
     }
 
     /// The All page and the Memories list for [rows] at [columns] (:shared's `page`), kept while nothing changes.
-    func page(_ rows: SearchServiceNames, query shown: String, columns: Int) -> YoinSearchPage {
+    func page(_ rows: SearchServiceNames, query shown: String, columns: Int,
+              pinnedBest: YoinSearchBestMatch? = nil, pinnedRelevantKeys: [String] = []) -> YoinSearchPage {
         let key = PageKey(query: shown, memoriesQuery: query, rows: rows.keys, columns: columns,
-                          activeProfileId: activeProfileId)
+                          activeProfileId: activeProfileId, pinnedKind: pinnedBest?.kind,
+                          pinnedIndex: pinnedBest?.index, pinnedKeys: pinnedRelevantKeys)
         if let cached = pageCache, cached.key == key { return cached.page }
         let attachments = attachments(rows.albums)
         let result = shown.trimmingCharacters(in: .whitespacesAndNewlines) == query ? self.result : Self.emptyResult
-        let page = YoinMemorySearch.companion.page(
+        let page = YoinMemorySearch.companion.pageWithPin(
             query: shown, songs: rows.songs, albums: rows.albums, artists: rows.artists, playlists: rows.playlists,
             result: result, attachments: attachments, activeProfileId: activeProfileId, columns: Int32(columns),
-            maxRows: YoinMemorySearch.companion.allMaxRows, maxWide: YoinMemorySearch.companion.allMaxWide)
+            maxRows: YoinMemorySearch.companion.allMaxRows, maxWide: YoinMemorySearch.companion.allMaxWide,
+            pinnedBest: pinnedBest, pinnedRelevantKeys: pinnedRelevantKeys)
         pageCache = (key, page)
         return page
     }
@@ -222,6 +225,9 @@ final class SearchMemories {
         var rows: [String]
         var columns: Int
         var activeProfileId: String?
+        var pinnedKind: YoinSearchTileKind?
+        var pinnedIndex: Int32?
+        var pinnedKeys: [String]
     }
 
     /// The cover a ledger album is drawn with (Home's for the same album), or one made from its key.
