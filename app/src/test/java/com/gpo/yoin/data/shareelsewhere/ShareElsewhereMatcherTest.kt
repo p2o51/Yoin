@@ -136,4 +136,39 @@ class ShareElsewhereMatcherTest {
         val rated = ShareElsewhereMatcher.rate(subject, track("First Love - 2022 Mix", "宇多田ヒカル", 258))
         assertEquals(ShareMatch.Likely, rated.match)
     }
+
+    @Test
+    fun should_markOtherVersion_when_qualifiersDifferAndLengthAgrees() {
+        val subject = yoru.copy(title = "First Love (2022 Mix)", artist = "宇多田ヒカル", durationSec = 258, isrc = "JPB602201122")
+        val remaster = ShareElsewhereMatcher.rate(subject, track("First Love (2014 Remastered)", "宇多田ヒカル", 257))
+        assertTrue(remaster.otherVersion)
+        assertEquals(ShareMatch.Variant, remaster.match)
+        assertTrue(ShareElsewhereMatcher.rate(subject, track("First Love", "宇多田ヒカル", 257)).otherVersion)
+        assertTrue(ShareElsewhereMatcher.rate(yoru, track("夜に駆ける (Acoustic)")).otherVersion)
+        assertTrue(ShareElsewhereMatcher.rate(yoru, track("夜に駆ける (TV size)", duration = 90)).otherVersion)
+        assertTrue(ShareElsewhereMatcher.rate(yoru, track("夜に駆ける (伴奏)")).otherVersion)
+        // The same edition however it is written, a translated aside, or an ISRC match: not another version.
+        assertFalse(ShareElsewhereMatcher.rate(subject, track("First Love - 2022 Mix", "Hikaru Utada", 258)).otherVersion)
+        assertFalse(ShareElsewhereMatcher.rate(yoru, track("夜に駆ける (向夜晚奔去)")).otherVersion)
+        assertFalse(ShareElsewhereMatcher.rate(yoru, track("夜に駆ける (Live)", isrc = "JPP301900716")).otherVersion)
+        assertEquals(setOf("remaster 2014"), ShareElsewhereMatcher.versionTags("First Love (2014 Remastered)"))
+        assertEquals(ShareElsewhereMatcher.versionTags("Song - Remastered 2014"), ShareElsewhereMatcher.versionTags("Song (2014 Remaster)"))
+    }
+
+    @Test
+    fun should_neverLeadWithOtherVersion_when_sameVersionCandidateExists() {
+        val subject = yoru.copy(title = "First Love (2022 Mix)", artist = "宇多田ヒカル", durationSec = 258, isrc = null)
+        val ranked = ShareElsewhereMatcher.rank(
+            subject,
+            listOf(
+                track("First Love (2014 Remastered)", "宇多田ヒカル", 258),
+                track("First Love", "宇多田ヒカル", 258),
+                // Same edition, but its length is well off: still leads over the other versions.
+                track("First Love (2022 Mix)", "宇多田ヒカル", 266),
+            ),
+        )
+        assertEquals("First Love (2022 Mix)", ranked.first().title)
+        assertFalse(ranked.first().otherVersion)
+        assertTrue(ranked.drop(1).all { it.otherVersion })
+    }
 }

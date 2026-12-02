@@ -23,7 +23,11 @@ object ShareElsewhereMatcher {
             .map { rate(subject, it) }
             .withIndex()
             .sortedWith(
-                compareBy<IndexedValue<ShareCandidate>> { it.value.match.ordinal }
+                // The same recording first; then anything of the subject's own version that resembles it at all,
+                // so another version never leads a service while a same-version candidate is there.
+                compareByDescending<IndexedValue<ShareCandidate>> { it.value.match == ShareMatch.SameRecording }
+                    .thenByDescending { !it.value.otherVersion && it.value.score > 0.0 }
+                    .thenBy { it.value.match.ordinal }
                     .thenByDescending { it.value.score }
                     .thenBy { it.index },
             )
@@ -36,7 +40,9 @@ object ShareElsewhereMatcher {
             ShareKind.Album -> rateAlbum(subject, candidate)
             ShareKind.Artist -> rateArtist(subject, candidate)
         }
-        return candidate.copy(match = match, score = score)
+        val otherVersion = subject.kind != ShareKind.Artist && match != ShareMatch.SameRecording &&
+            versionTags(subject.title) != versionTags(candidate.title)
+        return candidate.copy(match = match, score = score, otherVersion = otherVersion)
     }
 
     /** The candidate's length is further from the subject's than [DURATION_NOTE_SEC] (both known). */
@@ -122,7 +128,12 @@ object ShareElsewhereMatcher {
         "现场", "現場", "ライブ" -> "live"
         "english ver", "english ver.", "english version" -> "english version"
         "翻唱", "カバー" -> "cover"
-        else -> word.lowercase().replace(SPACES, " ").trim()
+        else -> YEAR_EDITION.matchEntire(word.lowercase().trim())?.let { m ->
+            // "2014 Remastered" / "Remastered 2014" → "remaster 2014"; "2022 Mix" → "mix 2022".
+            val year = m.groupValues.first { it.matches(YEAR) }
+            val kind = if (m.value.contains("remaster")) "remaster" else "mix"
+            "$kind $year"
+        } ?: word.lowercase().replace(SPACES, " ").trim().replace("remastered", "remaster")
     }
 
     private fun crossScript(left: String?, right: String?): Boolean {
@@ -167,9 +178,12 @@ object ShareElsewhereMatcher {
     private const val MAX_LATIN = 0x024F
     private val BRACKETED = Regex("[(\\[（【「『][^)\\]）】」』]*[)\\]）】」』]")
     private val SPACES = Regex("\\s+")
+    private val YEAR = Regex("(19|20)\\d{2}")
+    private val YEAR_EDITION = Regex("((19|20)\\d{2})\\s+(remaster(ed)?|mix)|(remaster(ed)?|mix)\\s+((19|20)\\d{2})")
     private val DASH_SUFFIX = Regex("\\s[-–—]\\s.+$")
     private val EXTRA_VERSION = Regex(
         "(?i)(伴奏|纯音乐|純音楽|现场|現場|ライブ|翻唱|カバー|\\boff vocal\\b|\\binst\\.?(?=$|[\\s)）\\]])|\\bcover\\b|" +
+            "\\b(19|20)\\d{2}\\s+(remaster(ed)?|mix)\\b|\\b(remaster(ed)?|mix)\\s+(19|20)\\d{2}\\b|\\bremaster(ed)?\\b|" +
             "\\btv (size|ver\\.?|version)\\b|\\bthe first take\\b|\\benglish ver(sion|\\.)?|(?<!original )\\bmix\\b)",
     )
 }

@@ -235,7 +235,7 @@ private fun ServiceTile(
                                     Text(
                                         text = formatDuration(it),
                                         style = MaterialTheme.typography.bodySmall.withTabularFigures(),
-                                        color = if (com.gpo.yoin.data.shareelsewhere.ShareElsewhereMatcher.durationOff(state.subject, best)) {
+                                        color = if (best.otherVersion || com.gpo.yoin.data.shareelsewhere.ShareElsewhereMatcher.durationOff(state.subject, best)) {
                                             MaterialTheme.colorScheme.tertiary
                                         } else {
                                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -252,6 +252,7 @@ private fun ServiceTile(
                                     )
                                 }
                                 if (best.match == ShareMatch.SameRecording) SameRecordingBadge(withIcon = false)
+                                if (best.otherVersion) OtherVersionLabel()
                             }
                         }
                     }

@@ -41,4 +41,5 @@
     </plurals>
     <string name="share_elsewhere_edit_hint">Tap the song above to search other words</string>
     <string name="share_elsewhere_tiles_hint">Hold an app for its other versions</string>
+    <string name="share_elsewhere_other_version">Other version</string>
 </resources>

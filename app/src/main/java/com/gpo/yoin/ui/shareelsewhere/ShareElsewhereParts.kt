@@ -222,6 +222,21 @@ internal fun SameRecordingBadge(modifier: Modifier = Modifier, withIcon: Boolean
     }
 }
 
+/**
+ * "不同版本 / Other version": the title names another version than the reference's (and no ISRC says otherwise).
+ * Plain text in the muted accent (tertiary), like an off length: a note, not a badge competing with "同版".
+ */
+@Composable
+internal fun OtherVersionLabel(modifier: Modifier = Modifier) {
+    Text(
+        text = stringResource(R.string.share_elsewhere_other_version),
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+        color = MaterialTheme.colorScheme.tertiary,
+        maxLines = 1,
+        modifier = modifier,
+    )
+}
+
 /** m:ss, or h:mm:ss past an hour. */
 internal fun formatDuration(seconds: Int): String {
     val h = seconds / 3600
@@ -257,6 +272,9 @@ internal fun CandidateMeta(
         if (candidate.match == ShareMatch.SameRecording) {
             SameRecordingBadge()
             Spacer(Modifier.width(8.dp))
+        } else if (candidate.otherVersion) {
+            OtherVersionLabel()
+            Spacer(Modifier.width(10.dp))
         }
         if (groups.isNotEmpty()) {
             MetaLine(
@@ -267,7 +285,7 @@ internal fun CandidateMeta(
             )
         }
         candidate.durationSec?.takeIf { it > 0 }?.let { seconds ->
-            val off = ShareElsewhereMatcher.durationOff(subject, candidate)
+            val off = candidate.otherVersion || ShareElsewhereMatcher.durationOff(subject, candidate)
             Spacer(Modifier.width(12.dp))
             Text(
                 text = formatDuration(seconds),

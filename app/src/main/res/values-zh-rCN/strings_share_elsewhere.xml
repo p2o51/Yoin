@@ -38,4 +38,5 @@
     </plurals>
     <string name="share_elsewhere_edit_hint">点上方的歌曲可以换个词搜索</string>
     <string name="share_elsewhere_tiles_hint">长按平台可查看其他版本</string>
+    <string name="share_elsewhere_other_version">不同版本</string>
 </resources>

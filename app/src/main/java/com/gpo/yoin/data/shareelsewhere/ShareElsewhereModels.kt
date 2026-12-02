@@ -78,7 +78,7 @@ enum class ShareMatch {
     /** Title, artist and length agree, and no version word differs (or song.link paired it). */
     Likely,
 
-    /** Close, but another take: a live, remix or instrumental cut, or a length off by more than a few seconds. */
+    /** Close, but another take ([ShareCandidate.otherVersion]) or a length off by more than a few seconds. */
     Variant,
 
     /** Something the search returned that doesn't look like it. */
@@ -105,6 +105,12 @@ data class ShareCandidate(
     val viaAggregate: Boolean = false,
     val match: ShareMatch = ShareMatch.Other,
     val score: Double = 0.0,
+    /**
+     * Its title names another version than the subject's (Remastered 2014 vs 2022 Mix, Live, Acoustic, 伴奏, TV
+     * size, THE FIRST TAKE…) and no ISRC says otherwise: labelled "Other version", never a service's lead while a
+     * same-version candidate exists.
+     */
+    val otherVersion: Boolean = false,
 )
 
 /** Why a service's search came back empty-handed. */
