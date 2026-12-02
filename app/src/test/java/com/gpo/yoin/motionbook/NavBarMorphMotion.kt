@@ -42,11 +42,11 @@ import org.robolectric.annotation.GraphicsMode
  * [rememberShellBarChromeMorph] — the shell's one owner of that pose — flipped by the session store's
  * `detailChromeActive`, exactly as YoinNavHost wires it (the detail window's bar then fades in over
  * the settled, pixel-identical pose, so this IS the on-screen motion). The stage is only the bar, on
- * nothing: a 60 fps PNG sequence with alpha, at 3× (xxhdpi), 0.5 s held on each end. A `timing.csv`
+ * nothing: a 60 fps PNG sequence with alpha, at 4× (xxxhdpi), 0.5 s held on each end. A `timing.csv`
  * beside the frames lists each frame's pose and the spring's analytic value, and the test checks they
  * agree. Not a check otherwise: skipped unless YOIN_MOTION_OUT names a folder.
  *
- * `YOIN_MOTION_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*NavBarMorphMotion'`
+ * `YOIN_MOTION_OUT=/path/motion-book ./gradlew :app:testDebugUnitTest --tests '*NavBarMorphMotion'`
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -55,11 +55,11 @@ class NavBarMorphMotion {
     @get:Rule
     val rule = createComposeRule()
 
-    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun navbarLight() = record("navbar_frames")
+    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxxhdpi")
+    @Test fun navbarLight() = record("navbar/navbar_frames")
 
-    @Config(qualifiers = "en-w412dp-h915dp-night-xxhdpi")
-    @Test fun navbarDark() = record("navbar_dark_frames")
+    @Config(qualifiers = "en-w412dp-h915dp-night-xxxhdpi")
+    @Test fun navbarDark() = record("navbar/navbar_dark_frames")
 
     private fun record(name: String) {
         val root = MotionStage.outRoot

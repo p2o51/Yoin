@@ -46,7 +46,7 @@ import org.robolectric.annotation.GraphicsMode
  * 8.2, lift (the commit lands the rating as the view model would). One touch event per 60 fps frame;
  * every spring between them runs on 1 ms test frames. Not a check: skipped unless YOIN_MOTION_OUT is set.
  *
- * `YOIN_MOTION_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*RatingBarDragMotion'`
+ * `YOIN_MOTION_OUT=/path/motion-book ./gradlew :app:testDebugUnitTest --tests '*RatingBarDragMotion'`
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -55,11 +55,11 @@ class RatingBarDragMotion {
     @get:Rule
     val rule = createComposeRule()
 
-    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun ratingLight() = record("rating_frames")
+    @Config(qualifiers = "en-w412dp-h915dp-notnight-xxxhdpi")
+    @Test fun ratingLight() = record("rating/rating_frames")
 
-    @Config(qualifiers = "en-w412dp-h915dp-night-xxhdpi")
-    @Test fun ratingDark() = record("rating_dark_frames")
+    @Config(qualifiers = "en-w412dp-h915dp-night-xxxhdpi")
+    @Test fun ratingDark() = record("rating/rating_dark_frames")
 
     private val ratingBar = SemanticsMatcher("the rating bar") {
         it.config.getOrNull(SemanticsProperties.ProgressBarRangeInfo)?.let { info -> info.range == 0f..10f } == true
