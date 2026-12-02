@@ -7,15 +7,8 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.player.SpotifyAppRemotePlayer.ProbeConnection
 import com.gpo.yoin.player.SpotifyAppRemotePlayer.ProbeLeft
 import com.gpo.yoin.testutil.MainDispatcherRule
-import com.spotify.android.appremote.api.ConnectionParams
-import com.spotify.android.appremote.api.Connector
-import com.spotify.android.appremote.api.PlayerApi
-import com.spotify.android.appremote.api.SpotifyAppRemote
-import com.spotify.protocol.client.Subscription
 import com.spotify.protocol.types.PlayerContext
 import com.spotify.protocol.types.PlayerState
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
@@ -267,51 +260,4 @@ class SpotifyAppRemotePlayerProbeTest {
         genre = null,
         userRating = null
     )
-
-    /**
-     * App Remote as the player reaches it: connects at once (or, with
-     * [holdConnects], when [completeConnect] says), records what it closes and
-     * keeps each subscription's callback, newest last.
-     */
-    private class FakeAppRemote : AppRemoteConnector {
-        var connects = 0
-        var holdConnects = false
-        val closed = mutableListOf<SpotifyAppRemote>()
-        val playerStates = mutableListOf<Subscription.EventCallback<PlayerState>>()
-        val playerContexts = mutableListOf<Subscription.EventCallback<PlayerContext>>()
-        val remote = mockk<SpotifyAppRemote>(relaxed = true)
-        private val playerApi = mockk<PlayerApi>(relaxed = true)
-        private var held: Connector.ConnectionListener? = null
-
-        init {
-            every { remote.isConnected } returns true
-            every { remote.playerApi } returns playerApi
-            every { playerApi.subscribeToPlayerState() } answers { subscription(playerStates) }
-            every { playerApi.subscribeToPlayerContext() } answers { subscription(playerContexts) }
-        }
-
-        override fun connect(context: Context, params: ConnectionParams, listener: Connector.ConnectionListener) {
-            connects++
-            if (holdConnects) held = listener else listener.onConnected(remote)
-        }
-
-        fun completeConnect() {
-            held?.onConnected(remote)
-            held = null
-        }
-
-        override fun disconnect(remote: SpotifyAppRemote) {
-            closed += remote
-        }
-
-        private fun <T> subscription(callbacks: MutableList<Subscription.EventCallback<T>>): Subscription<T> {
-            val subscription = mockk<Subscription<T>>(relaxed = true)
-            every { subscription.setEventCallback(any()) } answers {
-                callbacks += firstArg<Subscription.EventCallback<T>>()
-                subscription
-            }
-            every { subscription.setLifecycleCallback(any()) } returns subscription
-            return subscription
-        }
-    }
 }

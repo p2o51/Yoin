@@ -98,7 +98,6 @@
     <string name="cmp_play_menu_shuffle">Shuffle play</string>
     <string name="cmp_play_vertical_cd_shuffle">Shuffle play</string>
 
-    <string name="cmp_cast_cd">Cast to device</string>
 
     <string name="cmp_rating_state">Rated %1$s out of 10</string>
 

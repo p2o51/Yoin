@@ -2,6 +2,7 @@ package com.gpo.yoin.data.sync.drive
 
 import com.gpo.yoin.data.sync.SyncTokenProvider
 import com.gpo.yoin.data.sync.SyncTransportException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
@@ -250,8 +251,11 @@ class DriveAppDataClientTest {
         val error = outcome.await()
         assertTrue("expected cancellation, got $error", error is kotlinx.coroutines.CancellationException)
         // Without call.cancel() the socket would stay busy until OkHttp's 10 s read timeout.
-        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(3)
-        while (http.dispatcher.runningCallsCount() > 0 && System.nanoTime() < deadline) Thread.sleep(20)
+        val idle = CountDownLatch(1)
+        http.dispatcher.idleCallback = Runnable { idle.countDown() }
+        if (http.dispatcher.runningCallsCount() > 0) {
+            assertTrue("in-flight call did not finish after cancel", idle.await(3, TimeUnit.SECONDS))
+        }
         assertEquals(0, http.dispatcher.runningCallsCount())
     }
 

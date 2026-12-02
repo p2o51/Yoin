@@ -358,8 +358,8 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
          * up itself); started when it isn't running.
          */
         fun bringForward(context: Context) {
-            // Yoin's task as it is. REORDER_TO_FRONT used to lift the shell over the pages above it (Settings,
-            // the add-server page), which back from Home then landed on.
+            // Move Yoin's existing task to front with its back stack intact; FLAG_ACTIVITY_REORDER_TO_FRONT
+            // would lift MainActivity above pushed pages (Settings, service setup), stranding them behind Home.
             val task = context.getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull { task ->
                 runCatching { task.taskInfo?.baseActivity?.className == MainActivity::class.java.name }
                     .getOrDefault(false)

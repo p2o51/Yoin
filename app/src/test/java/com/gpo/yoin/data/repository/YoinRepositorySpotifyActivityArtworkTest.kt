@@ -24,11 +24,16 @@ import com.gpo.yoin.data.source.spotify.SpotifySimplifiedAlbumObject
 import com.gpo.yoin.data.source.spotify.SpotifySimplifiedArtistObject
 import com.gpo.yoin.data.source.spotify.SpotifyTrackObject
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.cancelAndAwait
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -55,7 +60,9 @@ class YoinRepositorySpotifyActivityArtworkTest {
     val mainDispatcherRule = MainDispatcherRule()
 
     private lateinit var database: YoinDatabase
+    private lateinit var detailCacheScope: CoroutineScope
     private lateinit var detailCache: DetailCacheStore
+    private lateinit var repositoryScope: CoroutineScope
     private lateinit var repository: YoinRepository
     private val source = mockk<SpotifyMusicSource>()
     private val gate = SpotifyRateLimitGate(clock = { now })
@@ -70,8 +77,11 @@ class YoinRepositorySpotifyActivityArtworkTest {
             YoinDatabase::class.java
         )
             .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
             .build()
-        detailCache = DetailCacheStore(dao = database.detailCacheDao(), clock = { now })
+        detailCacheScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        detailCache = DetailCacheStore(dao = database.detailCacheDao(), clock = { now }, scope = detailCacheScope)
         every { source.id } returns MediaId.PROVIDER_SPOTIFY
         every { source.profileId } returns PROFILE
         coEvery { source.getArtistPortrait(any()) } answers {
@@ -79,28 +89,22 @@ class YoinRepositorySpotifyActivityArtworkTest {
             requested += artistId
             answers[artistId]?.invoke() ?: SpotifyArtistPortrait(name = "Artist $artistId", url = portraitOf(artistId))
         }
-        repository = YoinRepository(
+        repositoryScope = CoroutineScope(SupervisorJob())
+        repository = testYoinRepository(
+            repositoryScope = repositoryScope,
             activeSource = MutableStateFlow<MusicSource?>(source),
             activeProfileId = MutableStateFlow(PROFILE),
             database = database,
-            geminiService = mockk(relaxed = true),
-            songAboutEntryDao = mockk(relaxed = true),
-            geminiConfigDao = mockk(relaxed = true),
-            lyricsCacheDao = mockk(relaxed = true),
-            lyricsTranslationCacheDao = mockk(relaxed = true),
-            songNoteDao = mockk(relaxed = true),
-            albumNoteDao = mockk(relaxed = true),
-            albumRatingDao = mockk(relaxed = true),
-            memoryCopyCacheDao = mockk(relaxed = true),
-            neoDbSyncService = mockk(relaxed = true),
             spotifyRateLimitGate = gate,
             clock = { now },
-            detailCacheStore = detailCache
+            detailCacheStore = detailCache,
         )
     }
 
     @After
     fun tearDown() {
+        repositoryScope.cancelAndAwait()
+        detailCacheScope.cancelAndAwait()
         database.close()
     }
 

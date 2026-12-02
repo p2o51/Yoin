@@ -5,16 +5,13 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 
 /**
- * One way to start a Yoin queue on Spotify through the Web API
- * (`PUT /me/player/play`). [spotifyStartAttempts] lists them best first;
- * the player tries each until one succeeds and only then falls back to App
- * Remote's single-track `play` path.
+ * A strategy for starting a Yoin queue on Spotify via the Web API
+ * (`PUT /me/player/play`). [spotifyStartAttempts] orders candidates best-first;
+ * the player tries each until one succeeds before falling back to App Remote.
  *
- * Why not App Remote's `queue(uri)` loop for every list: Spotify's queue is
- * the user's own, persistent queue. Every Yoin play used to append the rest
- * of the list to it, and those leftovers then played before the next album
- * the user started — songs "out of order" on every play (owner, 2026-10-05).
- * A `uris` start is a temporary context and leaves the queue alone.
+ * Plain lists use a temporary `uris` start rather than looping App Remote's
+ * `queue(uri)` because Spotify's user queue is persistent and would otherwise
+ * bleed leftover tracks ahead of subsequent album or playlist starts.
  */
 internal sealed interface SpotifyStartAttempt {
     /** An album or playlist context, starting at [offsetUri] or [offsetPosition]. */
@@ -32,9 +29,9 @@ internal sealed interface SpotifyStartAttempt {
 }
 
 /**
- * Where App Remote starts a context when the Web API can't ([SpotifyAppRemotePlayer.playQueue]'s
- * fallback): [contextUri] at its entry [index], through `PlayerApi.skipToIndex`. The bare song's
- * uri used to be all it played, without the album or playlist after it.
+ * App Remote context-start fallback for [SpotifyAppRemotePlayer.playQueue]:
+ * starts [contextUri] at [index] via `PlayerApi.skipToIndex` so playback
+ * continues through the album or playlist.
  */
 internal data class SpotifyRemoteContextStart(val contextUri: String, val index: Int)
 
@@ -55,9 +52,9 @@ internal suspend fun SpotifyStartAttempt.Context.remoteStart(
 }
 
 /**
- * Liked Songs as a context. Device QA 2026-10-05: `spotify:user:<id>:collection`
- * with a URI offset is accepted by the Web API (2xx) but leaves Spotify with
- * nothing playing; this URI starts at the tapped song.
+ * Liked Songs context URI for Web API starts. `spotify:user:<id>:collection`
+ * with a URI offset returns 2xx without starting playback, whereas this URI
+ * starts reliably at the requested track.
  */
 internal const val SPOTIFY_LIKED_SONGS_CONTEXT_URI = "spotify:collection:tracks"
 

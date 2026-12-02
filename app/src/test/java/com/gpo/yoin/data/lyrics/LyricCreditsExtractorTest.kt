@@ -174,10 +174,22 @@ class LyricCreditsExtractorTest {
     fun should_keepEverything_when_fewerThanTwoLinesWouldBeLeft() {
         val raw = """
             [00:00.00]作曲：某人
+            [00:05.00]窗外的麻雀在电线杆上多嘴
+        """.trimIndent()
+
+        assertEquals(listOf("作曲：某人", "窗外的麻雀在电线杆上多嘴"), texts(raw))
+    }
+
+    // Owner 2026-12-01: a credit over 「纯音乐，请欣赏」 is no lyrics at all (InstrumentalLyrics); About keeps the credit.
+    @Test
+    fun should_leaveNoLines_when_aCreditSitsOverTheInstrumentalPlaceholder() {
+        val raw = """
+            [00:00.00]作曲：某人
             [00:05.00]纯音乐，请欣赏
         """.trimIndent()
 
-        assertEquals(listOf("作曲：某人", "纯音乐，请欣赏"), texts(raw))
+        assertEquals(emptyList<String>(), texts(raw))
+        assertEquals("某人", LrcParser.parse(raw).credits!!.namesFor(LyricCreditRole.Composer))
     }
 
     @Test

@@ -17,6 +17,7 @@ import com.gpo.yoin.data.source.spotify.forHomeShelf
 import com.gpo.yoin.data.source.spotify.madeForYou
 import com.gpo.yoin.data.source.spotify.madeForYouKind
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -44,6 +45,8 @@ import org.json.JSONObject
 class MadeForYouViewModel internal constructor(
     private val profiles: ProfileManager,
     private val store: MadeForYouStore,
+    private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val _items = MutableStateFlow<List<MadeForYouPlaylist>>(emptyList())
@@ -64,7 +67,7 @@ class MadeForYouViewModel internal constructor(
                 readAt = 0L
                 readFor = active?.first
                 reader = active?.second?.let(::madeForYouReader)
-                _items.value = active?.let { withContext(Dispatchers.IO) { store.load(it.first) } }.orEmpty()
+                _items.value = active?.let { withContext(ioDispatcher) { store.load(it.first) } }.orEmpty()
                 if (active != null) onHomeShown()
             }
         }
@@ -75,7 +78,7 @@ class MadeForYouViewModel internal constructor(
         val profileId = readFor ?: return
         val read = reader ?: return
         if (refresh?.isActive == true) return
-        if (readAt != 0L && SystemClock.elapsedRealtime() - readAt < REFRESH_AFTER_MS) return
+        if (readAt != 0L && elapsedRealtimeMs() - readAt < REFRESH_AFTER_MS) return
         refresh = viewModelScope.launch {
             // App Remote's first connect after a cold start can take half a minute (tablet,
             // 2026-11-15: a timeout, then a retry that connected), longer than one read waits:
@@ -85,9 +88,9 @@ class MadeForYouViewModel internal constructor(
                 if (readFor != profileId) return@launch
                 val shelf = read().getOrNull() ?: continue
                 if (readFor != profileId) return@launch
-                readAt = SystemClock.elapsedRealtime()
+                readAt = elapsedRealtimeMs()
                 _items.value = shelf
-                withContext(Dispatchers.IO) { store.save(profileId, shelf) }
+                withContext(ioDispatcher) { store.save(profileId, shelf) }
                 return@launch
             }
         }
@@ -108,7 +111,7 @@ class MadeForYouViewModel internal constructor(
         }
         source is MadeForYouSource -> {
             {
-                withContext(Dispatchers.IO) {
+                withContext(ioDispatcher) {
                     try {
                         Result.success(source.madeForYou())
                     } catch (failure: CancellationException) {

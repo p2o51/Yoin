@@ -1,7 +1,6 @@
 package com.gpo.yoin.data.profile
 
 import com.gpo.yoin.data.local.Profile
-import com.gpo.yoin.data.local.ProfileDao
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
@@ -10,9 +9,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.async
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -163,35 +159,6 @@ class ProfileManagerSwitchTest {
         override fun delete(profileId: String) = inner.delete(profileId)
 
         override fun storedProfileIds(): Set<String> = inner.storedProfileIds()
-    }
-
-    private class InMemoryProfileDao : ProfileDao {
-        val rows = linkedMapOf<String, Profile>()
-        private val flow = MutableStateFlow<List<Profile>>(emptyList())
-
-        override fun observeAll(): Flow<List<Profile>> = flow.asStateFlow()
-        override suspend fun getAll(): List<Profile> = rows.values.toList()
-        override suspend fun getById(id: String): Profile? = rows[id]
-        override suspend fun count(): Int = rows.size
-        override suspend fun upsert(profile: Profile) {
-            rows[profile.id] = profile
-            flow.value = rows.values.toList()
-        }
-        override suspend fun delete(profile: Profile) {
-            rows.remove(profile.id)
-            flow.value = rows.values.toList()
-        }
-        override suspend fun deleteById(id: String) {
-            rows.remove(id)
-            flow.value = rows.values.toList()
-        }
-    }
-
-    private class InMemoryActiveIdStore(private var value: String?) : ProfileActiveIdStore {
-        override fun read(): String? = value
-        override fun write(id: String?) {
-            value = id
-        }
     }
 
     private companion object {

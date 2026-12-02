@@ -86,10 +86,10 @@ import kotlin.math.PI
 import kotlin.math.sin
 
 /*
- * The share images (owner 2026-11-25; prototypes design/hifi/src/components/share.js, measurements from
- * there). Every image is laid out at its logical size — Card 360dp wide (exported 1440px, height following
- * the content), Story 360 × 640dp (exported 1080 × 1920) — at font scale 1, and exported as a full
- * rectangle: the Card is its own colour to every edge, square-cornered; a Story's backdrop fills the
+ * Share image layouts: each image renders at its logical size — Card 360dp wide (exported 1440px,
+ * height following the content), Story 360 × 640dp (exported 1080 × 1920) — at font scale 1, and
+ * exports as a full rectangle: the Card is its own colour to every edge, square-cornered; a Story's
+ * backdrop fills the
  * corners around its card, or the layout itself is the poster. Same family as the lyrics card: 24 padding,
  * the 44 cover + title / artist head, the Yoin mark at the foot, GSF rounded SemiBold for hero text.
  */
@@ -222,10 +222,6 @@ private fun Modifier.frameGround(frame: ShareFrame, card: Color, padding: Dp = C
     ShareFrame.StoryCard -> clip(YoinContainerShapes.Panel).background(card).padding(padding)
     ShareFrame.Poster -> this
 }
-
-// ---------------------------------------------------------------------------
-// Shared pieces.
-// ---------------------------------------------------------------------------
 
 /** A cover as a software bitmap (the image is read back from a layer); a quiet tile without one. */
 @Composable
@@ -394,10 +390,6 @@ private fun lyricHeroStyle(size: Float, lineHeight: Float = 1.3f) = TextStyle(
     lineHeight = lineHeight.em,
 )
 
-// ---------------------------------------------------------------------------
-// Lyrics: Poster, Player, Vertical (Classic is LyricsShareCard).
-// ---------------------------------------------------------------------------
-
 @Composable
 private fun LyricsPosterBody(content: ShareContent, colors: ShareCardColors, frame: ShareFrame, modifier: Modifier) {
     val pick = content.lyrics ?: return
@@ -455,7 +447,7 @@ private fun LyricsPosterBody(content: ShareContent, colors: ShareCardColors, fra
                 }
                 ShareMark(colors.content)
             }
-            // The translation: one small, quiet line at the very bottom (owner 2026-11-25).
+            // Optional translation line rendered quietly at the bottom.
             poster.translation?.let { translation ->
                 Text(
                     text = translation,
@@ -476,7 +468,7 @@ private fun LyricsPlayerBody(content: ShareContent, colors: ShareCardColors, fra
     Column(modifier.frameGround(frame, colors.card)) {
         ShareHead(content.song, colors)
         Spacer(Modifier.height(20.dp))
-        // The lines alone — the per-line times are gone (owner 2026-11-25); the bar says where they are.
+        // Render lyric lines without per-line timestamps; the progress bar conveys position.
         pick.lines.forEachIndexed { i, line ->
             Column(Modifier.padding(top = if (i == 0) 0.dp else 6.dp)) {
                 Text(text = line.text, style = lineStyle, color = colors.content)
@@ -659,10 +651,6 @@ private fun Modifier.sideways(maxLength: Dp): Modifier = layout { measurable, _ 
     }
 }
 
-// ---------------------------------------------------------------------------
-// About: Receipt, Quote, Liner notes (tertiary).
-// ---------------------------------------------------------------------------
-
 // About's paragraph and credit values are the AI's words: its **bold** reads bold, as on Now Playing's About
 // page (markdownBoldAnnotatedString; the runs are YoinShareCards.boldRuns'). Headings stay as written.
 
@@ -744,8 +732,7 @@ private fun AboutQuoteBody(content: ShareContent, colors: ShareCardColors, frame
             )
         }
         if (about.credits.isNotEmpty()) {
-            // The chips flow onto as many lines as they need, each as wide as its whole value (owner
-            // 2026-11-26: the AI's credits run long and were cut to "Re…").
+            // Wrap credit chips across lines at full natural width so long credit values never ellipsize.
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -801,8 +788,7 @@ private fun AboutLinerBody(content: ShareContent, colors: ShareCardColors, frame
         modifier = modifier.frameGround(frame, colors.card),
     ) {
         Column {
-            // The head (owner 2026-11-26): "About" as written (sentence case, 关于) sits right on the title, and
-            // the cover's top lines up with the eyebrow + title + artist block beside it.
+            // Align cover top with the sentence-case "About" eyebrow, title, and artist block.
             Row(verticalAlignment = Alignment.Top) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -870,10 +856,6 @@ private fun LinerCell(credit: ShareCredit, colors: ShareCardColors, modifier: Mo
         )
     }
 }
-
-// ---------------------------------------------------------------------------
-// Note: Big type, Clipping, Timeline (primary).
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun NoteBigBody(content: ShareContent, colors: ShareCardColors, frame: ShareFrame, modifier: Modifier) {
@@ -958,8 +940,7 @@ private fun NoteClippingBody(content: ShareContent, colors: ShareCardColors, fra
 }
 
 /**
- * The ticket stub beside the clipping's cover: title > artist > time (owner 2026-11-25) — the title larger,
- * the time last, lighter, narrower and muted.
+ * Ticket stub beside the clipping's cover with visual hierarchy title > artist > time.
  */
 @Composable
 private fun TicketStub(song: ShareSong, note: NoteSharePick, story: Boolean) {
@@ -1137,10 +1118,6 @@ private const val VerticalColumnHeight = YoinShareCards.verticalColumnHeightDp
 private const val QuietAlpha = 0.55f
 
 private val EndsStyle = TextStyle(fontFamily = GoogleSansFlex, fontSize = 11.sp, fontWeight = FontWeight.Medium)
-
-// ---------------------------------------------------------------------------
-// Previews: every layout at its logical size (covers draw as tiles in previews).
-// ---------------------------------------------------------------------------
 
 internal val PreviewShareContent = ShareContent(
     song = ShareSong(

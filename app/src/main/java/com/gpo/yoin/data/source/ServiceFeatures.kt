@@ -9,7 +9,14 @@ data class ServiceFeatures(
     @param:StringRes @get:StringRes val nameRes: Int,
     val integrated: Boolean,
     val capabilities: Set<Capability>,
-    val supportsYoinCast: Boolean = false,
+    /**
+     * Now Playing offers Devices (the pill, the top-bar icon): Spotify Connect's
+     * devices, or this phone with the Chromecasts and DLNA speakers Yoin can
+     * play a server's stream on. Not Apple Music (owner 2026-12-01 「Apple music的
+     * devices 应该删掉」): MusicKit plays on this phone only, so its sheet only
+     * ever said "No devices found."
+     */
+    val hasDevices: Boolean = true,
     /**
      * The service's favorites are its library: a liked song, a saved album and
      * a followed artist are what the library holds (Spotify). Library then has
@@ -67,7 +74,6 @@ object ServiceFeatureCatalog {
     val subsonic = ServiceFeatures(
         id = MediaId.PROVIDER_SUBSONIC,
         nameRes = R.string.settings_feature_name_subsonic,
-        supportsYoinCast = true,
         songsFromNewestAlbums = true,
         // AlbumID3.created and a playlist's created.
         albumsHaveLibraryDates = true,
@@ -123,6 +129,7 @@ object ServiceFeatureCatalog {
         albumsHaveLibraryDates = true,
         playlistsHaveLibraryDates = true,
         songsByTitle = true,
+        hasDevices = false,
         integrated = true,
         capabilities = setOf(
             Capability.SEARCH,

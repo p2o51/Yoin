@@ -701,7 +701,7 @@ private fun DemoNowPlayingStage(
                 ),
             ),
     ) {
-        val metrics = rememberStageColumnMetrics(maxWidth, DemoControlSize, castVisible = false)
+        val metrics = rememberStageColumnMetrics(maxWidth, DemoControlSize)
         val budget = remember(maxWidth, maxHeight, metrics) {
             resolveStageColumnBudget(maxWidth, maxHeight, metrics)
         }

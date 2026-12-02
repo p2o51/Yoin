@@ -8,10 +8,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -26,7 +25,7 @@ class WidgetDetailRequestsTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val owner = TestOwner()
+    private val owner = TestLifecycleOwner()
     private val album = WidgetDetailRequest(WidgetEntity.ALBUM, MediaId.spotify("album-1"))
     private var pending by mutableStateOf<WidgetDetailRequest?>(album)
     private var enabled by mutableStateOf(true)
@@ -211,9 +210,4 @@ class WidgetDetailRequestsTest {
         rule.waitForIdle()
     }
 
-    private class TestOwner : LifecycleOwner {
-        val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-
-        override val lifecycle: Lifecycle get() = registry
-    }
 }

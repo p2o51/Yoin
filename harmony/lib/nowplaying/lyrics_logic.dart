@@ -54,6 +54,19 @@ final class LyricSheet {
 /// (SubsonicMappers toLyrics + LyricCreditsExtractor.extract): synced lines
 /// sorted by start, unsynced text split on newlines into untimed rows.
 LyricSheet lyricSheetOf(Lyrics? lyrics) {
+  // Only a no-lyrics placeholder (「纯音乐，请欣赏」, "Instrumental", nothing but credits): no lines, the credits
+  // still go to About (:shared InstrumentalLyrics, owner 2026-12-01).
+  final texts = switch (lyrics) {
+    null => const <String>[],
+    SyncedLyrics(:final lines) => [
+      for (final l in [...lines]..sort((a, b) => a.startMs.compareTo(b.startMs))) l.text,
+    ],
+    UnsyncedLyrics(:final text) => text.split('\n'),
+  }.map((t) => t.trim()).where((t) => t.isNotEmpty).toList();
+  if (InstrumentalLyrics.isPlaceholder(texts)) {
+    final credits = LyricCreditsExtractor.scan(texts, minLinesLeft: 0)?.credits;
+    return credits == null ? LyricSheet.empty : LyricSheet(const [], credits: credits);
+  }
   switch (lyrics) {
     case null:
       return LyricSheet.empty;
@@ -151,6 +164,7 @@ final class LyricCreditsFound {
 /// - Once the head counted, a run of three or more credit lines between the
 ///   sung lines goes too (Vsinger puts part of the credits after an intro).
 /// - If fewer than two lines would be left, nothing is taken.
+/// - Lyrics that are only a no-lyrics placeholder ([InstrumentalLyrics]) lose every line ([lyricSheetOf]).
 abstract final class LyricCreditsExtractor {
   static const int _minLinesLeft = 2;
   static const int _minRoles = 3;
@@ -158,8 +172,9 @@ abstract final class LyricCreditsExtractor {
   static const int _maxLatinWords = 7;
   static const int _maxTitleLine = 160;
 
-  /// Positions in [texts] to drop, and the credits they held; null when nothing is taken.
-  static LyricCreditsFound? scan(List<String> texts) {
+  /// Positions in [texts] to drop, and the credits they held; null when nothing is taken, or when fewer than
+  /// [minLinesLeft] lines would be left.
+  static LyricCreditsFound? scan(List<String> texts, {int minLinesLeft = _minLinesLeft}) {
     if (texts.isEmpty) return null;
     final kinds = texts.map(_classify).toList();
     // A parenthesised line only continues the credit right above it; anywhere else it is sung.
@@ -178,7 +193,7 @@ abstract final class LyricCreditsExtractor {
     ], head: false).where((i) => !removed.contains(i)).toList();
     if (tail.isNotEmpty && _counts(tail, kinds, extra: headOk)) removed.addAll(tail);
     if (headOk) removed.addAll(_middleRuns(kinds, removed));
-    if (removed.isEmpty || texts.length - removed.length < _minLinesLeft) return null;
+    if (removed.isEmpty || texts.length - removed.length < minLinesLeft) return null;
 
     final sorted = removed.toList()..sort();
     final roles = <LyricCredit>[];
@@ -354,6 +369,97 @@ abstract final class LyricCreditsExtractor {
               'illustrator artwork animation animator video pv guzheng pipa erhu dizi xiao guqin suona')
           .split(' ')
           .toSet();
+}
+
+/// Lyrics that only say the song has no words (:shared InstrumentalLyrics, owner 2026-12-01): NetEase's
+/// 「作曲 : Ludovico Einaudi」 over 「纯音乐，请欣赏」, QQ's 「此歌曲为没有填词的纯音乐，请您欣赏」, "Instrumental",
+/// or nothing but credit lines. Such a song has no lyrics ([lyricSheetOf] gives no rows).
+///
+/// Conservative: every line has to be a placeholder phrase, a credit or notice line, a "Title - Artist" first
+/// line or junk; one sung line and the lyrics stay as they are. A phrase is the whole line, give or take
+/// spaces, punctuation and brackets. Replays shared/src/commonTest/resources/golden/instrumental-lyrics.json.
+abstract final class InstrumentalLyrics {
+  /// Whether [lines] (a song's lyric lines, credits still in) are only a no-lyrics placeholder.
+  static bool isPlaceholder(List<String> lines) {
+    final texts = [for (final l in lines) l.trim()].where((t) => t.isNotEmpty).toList();
+    if (texts.isEmpty) return false;
+    var phrase = false;
+    var credited = false;
+    _Kind? previous;
+    for (var i = 0; i < texts.length; i++) {
+      final text = texts[i];
+      if (isPlaceholderPhrase(text)) {
+        phrase = true;
+        previous = null;
+        continue;
+      }
+      final kind = LyricCreditsExtractor._classify(text);
+      switch (kind) {
+        case _Credit(:final names):
+          if (names.isNotEmpty) credited = true;
+        case _Notice() || _Junk():
+          break;
+        // A parenthesised line only continues the credit right above it; anywhere else it is sung.
+        case _Continuation():
+          if (previous is! _Credit && previous is! _Continuation) return false;
+        // QQ starts with "Title - Artist"; anywhere else that shape is sung.
+        case _TitleLine():
+          if (i != 0) return false;
+        case _Lyric():
+          return false;
+      }
+      previous = kind;
+    }
+    return phrase || credited;
+  }
+
+  /// Whether [line] is, as a whole, one of the sources' "no words here" phrases.
+  static bool isPlaceholderPhrase(String line) {
+    final key = normalize(line);
+    return key.isNotEmpty && _phrases.any((p) => p.hasMatch(key));
+  }
+
+  /// Lower case, Traditional Chinese folded to Simplified, without spaces, punctuation or brackets.
+  static String normalize(String line) {
+    final out = StringBuffer();
+    for (final rune in line.toLowerCase().runes) {
+      final char = String.fromCharCode(rune);
+      if (_space.hasMatch(char) || _stripped.contains(char)) continue;
+      out.write(_traditional[char] ?? char);
+    }
+    return out.toString();
+  }
+
+  static final RegExp _space = RegExp(r'\s');
+
+  static const String _stripped = ',，、.。．!！?？~～…·・:：;；\'"“”‘’「」『』()（）[]［］【】{}<>＜＞《》〈〉-－–—_＿*＊♪♫♬☆★/／\\|｜#＃';
+
+  /// Only the characters the phrases below use.
+  static const Map<String, String> _traditional = {
+    '純': '纯', '樂': '乐', '請': '请', '賞': '赏', '為': '为', '沒': '没', '詞': '词', //
+    '無': '无', '暫': '暂', '這': '这', '聽': '听', '時': '时', '該': '该',
+  };
+
+  static final List<RegExp> _phrases = [
+    // 纯音乐 · 纯音乐，请欣赏 · 此歌曲为没有填词的纯音乐，请您欣赏 · 纯音乐，暂无歌词
+    RegExp(
+      r'^(?:此歌曲为|此曲为|本歌曲为|本曲为|该歌曲为|这首歌是|这是一首)?(?:没有填词的|无填词的|没有歌词的|无歌词的)?'
+      r'纯音乐(?:(?:请|敬请)您?(?:欣赏|收听|聆听)|(?:暂无|无|没有)歌词)?$',
+    ),
+    // 暂无歌词 · 暂时没有歌词
+    RegExp(r'^(?:暂无|暂时没有|没有|无|尚无)歌词$'),
+    // Instrumental · This is an instrumental · This track is instrumental · Instrumental only
+    RegExp(r'^(?:this(?:song|track|piece)?is(?:an)?)?instrumental(?:only|track|song|piece|version|music)?$'),
+    // No lyrics · No lyrics available · Lyrics not available
+    RegExp(r'^(?:no|there(?:are|is)no)lyrics(?:available|found)?$|^lyricsnot(?:available|found)$'),
+    // インストゥルメンタル · この曲はインストです · 歌詞なし
+    RegExp(r'^(?:この(?:曲|楽曲)は)?(?:インストゥルメンタル|インストルメンタル|インスト)(?:曲|楽曲)?(?:です)?$'),
+    // (normalize has folded 詞 / 無 to 词 / 无)
+    RegExp(r'^歌词(?:なし|无し|はありません|がありません)$'),
+    // 연주곡 · 이 곡은 연주곡입니다 · 가사 없음
+    RegExp(r'^(?:이곡은)?연주곡(?:입니다)?$'),
+    RegExp(r'^가사(?:없음|가없습니다|준비중(?:입니다)?)$'),
+  ];
 }
 
 sealed class _Kind {

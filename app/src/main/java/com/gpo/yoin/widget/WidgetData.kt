@@ -13,6 +13,7 @@ import com.gpo.yoin.data.memory.memoryEligible
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.component.albumDisplayName
+import com.gpo.yoin.util.runSuspendCatching
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.flow.first
 
@@ -63,7 +64,8 @@ internal object WidgetData {
         val container = context.yoinContainer
         if (!container.awaitActiveSource()) return emptyList()
         val repository = container.repository
-        val events = runCatching { repository.getRecentActivities(limit * 3).first() }.getOrDefault(emptyList())
+        val events = runSuspendCatching { repository.getRecentActivities(limit * 3).first() }
+            .getOrDefault(emptyList())
         return keepListeningOrder(events)
             .mapNotNull { it.toPlayItem(container) }
             .distinctBy { it.id }
@@ -106,7 +108,7 @@ internal object WidgetData {
     suspend fun memoryItems(context: Context, limit: Int = 8): List<MemoryItem> {
         val container = context.yoinContainer
         if (!container.awaitActiveSource()) return emptyList()
-        val candidates = runCatching {
+        val candidates = runSuspendCatching {
             container.repository.getAlbumMemoryCandidates(limit = 48, includeIneligible = true).memoryEligible(48)
         }.getOrDefault(emptyList())
         return candidates
@@ -116,7 +118,7 @@ internal object WidgetData {
     }
 
     private suspend fun AlbumMemoryCandidate.toMemoryItem(container: AppContainer): MemoryItem {
-        val title = runCatching { container.albumMemoryTitleResolver.resolve(this) }.getOrNull()
+        val title = runSuspendCatching { container.albumMemoryTitleResolver.resolve(this) }.getOrNull()
             ?.takeIf { it.source != AlbumMemoryTitleSource.ALBUM }
             ?.text
         return MemoryItem(
