@@ -20,11 +20,12 @@ mkdir -p "$OUT"
   -c:v prores_ks -profile:v 4 -pix_fmt yuva444p10le -alpha_bits 16 -vendor apl0 \
   "$OUT/${NAME}_alpha.mov"
 
+SIZE=$(ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of csv=s=x:p=0 "$FRAMES/0001.png")
 for bg in white:white dark:0x121212; do
   label=${bg%%:*}
   color=${bg#*:}
   "$FFMPEG" -loglevel error -y -framerate $FPS -i "$FRAMES/%04d.png" \
-    -filter_complex "color=c=$color:s=16x16:r=$FPS[bg];[bg][0:v]scale2ref[bg2][fg];[bg2][fg]overlay=shortest=1:format=auto,format=yuv420p" \
+    -filter_complex "color=c=$color:s=$SIZE:r=$FPS[bg];[bg][0:v]overlay=shortest=1:format=auto,setsar=1,format=yuv420p" \
     -c:v libx264 -crf 14 -preset slow -r $FPS -movflags +faststart \
     "$OUT/${NAME}_on_${label}.mp4"
 done
