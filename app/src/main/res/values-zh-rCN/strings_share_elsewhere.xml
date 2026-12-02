@@ -42,4 +42,5 @@
     <plurals name="share_elsewhere_more">
         <item quantity="other">其余 %d 条</item>
     </plurals>
+    <string name="share_elsewhere_netease_short">网易云音乐</string>
 </resources>

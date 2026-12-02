@@ -46,4 +46,5 @@
         <item quantity="one">%d more</item>
         <item quantity="other">%d more</item>
     </plurals>
+    <string name="share_elsewhere_netease_short">NetEase Music</string>
 </resources>

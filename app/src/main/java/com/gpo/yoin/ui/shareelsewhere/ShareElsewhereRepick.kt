@@ -1,6 +1,10 @@
 package com.gpo.yoin.ui.shareelsewhere
 
 import androidx.compose.foundation.background
+import com.gpo.yoin.data.shareelsewhere.ShareKind
+import com.gpo.yoin.data.shareelsewhere.ShareSubject
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.material3.Surface
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -186,3 +190,44 @@ private fun RepickField(query: String, onQueryChange: (String) -> Unit, onSearch
         },
     )
 }
+
+/** A candidate in the re-pick list: its cover, title, artist and facts. */
+@Composable
+internal fun PickRow(
+    candidate: ShareCandidate,
+    subject: ShareSubject,
+    shape: androidx.compose.ui.graphics.Shape,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = shape,
+        modifier = Modifier.fillMaxWidth().handPointer(),
+    ) {
+        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+            CandidateArt(candidate, 44.dp)
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = candidate.title,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                CandidateMeta(candidate, subject, withArtist = candidate.kind != ShareKind.Artist, modifier = Modifier.padding(top = 2.dp))
+            }
+            Spacer(Modifier.width(8.dp))
+            if (selected) {
+                Icon(YoinSymbols.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
+            } else {
+                TextButton(onClick = onClick, modifier = Modifier.handPointer()) {
+                    Text(stringResource(R.string.share_elsewhere_use), style = MaterialTheme.typography.labelLarge)
+                }
+            }
+        }
+    }
+}
+

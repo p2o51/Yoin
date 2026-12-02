@@ -25,39 +25,34 @@ consumes the rest of the gesture, so the button's own tap never fires; TalkBack 
 
 `ShareElsewhereActivity`: a modal sheet in a see-through window of its own (it rises over any page and outlives the
 track menu that opened it). Back and a drag down close it the M3 way; the Activity finishes with the sheet.
-Layout: **app tiles** (owner 2026-12-02: direction C; A list and B cards were removed).
+Layout: **compact app tiles** (owner 2026-12-02: direction C as first drawn; A list and B cards were removed).
 
 From the top:
 
 1. **The reference** — the item being shared: cover (round for an artist), title, artist / album, length in tabular
    figures. **A tap turns it into the search field** (no keyboard until then); no rewrite chips.
-2. **Service chips** — only when the grid runs past one screen (more than two rows on a phone): each service's
-   state (searching, found, not found, failed, search-in-app); a tap scrolls to its tile, a search-in-app chip
-   opens the service's search.
-3. **Tiles** — a grid (two columns on a phone, more on wide windows). **song.link's tile first** (the subject's own
-   cover and title, its apps; QQ 音乐 / 网易云 keep their own tiles), then the services that found something, the
-   ones still searching, the failed and the empty. A tile shows its service's best match: its **own** cover (round
-   photo for an artist), title, artist, the meta line (song: length; album: year and track count; artist: none)
-   with **同版 / Same recording** for an ISRC match or **不同版本 / Other version** (muted accent) when the titles
-   name different versions; a length more than 5 s off is drawn in the same accent. "其余 N 条" opens the re-pick.
+2. **song.link's banner** — full width, the panel's one tinted card: "通用链接", "每位朋友都用自己的 App 打开",
+   song.link / album.link and how many apps it covers; two icon buttons, 查看 (outlined) and 分享 (filled).
+3. **Tiles** — two columns on a phone (more on wide windows): the services that found something, then the ones
+   still searching, the failed and the empty. A tile: the service's mark top-left with two icon buttons on its
+   centre line top-right (搜索 outlined: re-pick; 分享 filled: sends what the tile shows), the service's name, then
+   the match: a small cover beside its title (up to two lines) and the meta line (song: length; album: year and
+   track count) with **同版 / Same recording** for an ISRC match or **不同版本 / Other version** (muted accent) when
+   the titles name different versions, then "其余 N 条" (opens the re-pick). A faint wash of the service's colour
+   once it has a match. Failed: 搜索 + 重试; empty: 搜索 only. Holding a tile: Copy link / Open in browser.
 4. **Search in the app** — services Yoin can't search and song.link didn't pair, as rows ("在 TIDAL 中搜索").
 5. **Nothing found** — no tiles; a short line, "Share title and artist only", "Tap the song above to search other
    words", and which services had nothing.
 
-**The tile's inner grid** (owner: the round-1 tiles weren't aligned): one 16 dp inset for everything; the badge +
-name row; a 72 dp cover; a fixed-height text block (title in two lines' room, the second line, the meta line, the
-"N more" line); the two buttons on the last line. Every tile in a row is the same height and the buttons share one
-line. `LocalTileKeylines` draws these lines in the review render (`tiles-*-keylines.png`).
+**Alignment**: one 16 dp inset for everything; the mark, the name, the cover and "其余 N 条" share one left edge;
+the buttons sit on the mark's centre line. Tiles in a row take the taller one's height (the slack goes between the
+name and the match, and the "其余" line keeps its room), so the matches of a row sit at one height.
+`LocalTileKeylines` draws these lines in the review render (`tiles-*-keylines.png`). The panel says "NetEase Music"
+so no name is cut.
 
-Every tile has **exactly two buttons**:
-
-- **分享 / Share** (filled primary): the system share sheet with `title — artist\nlink` for what the tile shows
-  (song.link's tile sends the subject's title).
-- **搜索 / Search** (outlined): re-pick for that service when the match looks wrong — a second sheet with the
-  service's search field (prefilled with title + artist) and its candidates; a search runs on that service alone,
-  a tap puts the result on the tile. song.link's tile has **查看 / View** here (opens the page to check).
-- A failed tile: 搜索 + 重试 / Retry. An empty tile: 搜索 only.
-- Holding a tile: Copy link / Open in browser (also TalkBack actions).
+**分享** sends `title — artist\nlink` for what the tile shows (song.link's sends the subject's title). **搜索** opens
+the re-pick: a second sheet with the service's search field (prefilled with title + artist) and its candidates; a
+search runs on that service alone, a tap puts the result on the tile.
 
 ## Which services resolve how
 
@@ -84,7 +79,7 @@ Timeouts: 10 s per service, 12 s for song.link; failures are per service (Retry)
 
 The owner's note on the prototype's look: no focal point, cluttered ("让用户一眼就能识别出需要点哪里"). Three
 directions were rendered (A service list, B service cards, C app tiles; renders kept under
-`artifacts/share-elsewhere/design/abc-round1`, B's round in `cards-round2`); the owner chose **C** (2026-12-02). The tile's one filled button
+`artifacts/share-elsewhere/design/abc-round1`, B's round in `cards-round2`); the owner chose **C** (2026-12-02), in its compact first form. The tile's one filled button
 is the primary action; brand colour shows only on the service badge. Motion: the sheet rises on its spring; tiles
 stagger in (45 ms steps, Standard spatial spring for the travel, effects spring for the fade); a tile's skeleton
 gives way to its match with a fade and a size spring.
@@ -95,7 +90,7 @@ Renders: `ShareElsewhereRenders*` (`YOIN_RENDER_OUT=… ./gradlew :app:testDebug
 
 - `data/shareelsewhere/` — models, `ShareElsewhereMatcher`, `ShareElsewhereSearcher` (+ `NetworkShareElsewhereSearcher`),
   `AggregateLinkClient` (+ `OdesliHttpClient`), `ShareElsewhereSession` (the state machine), `LinkServiceSwitches`.
-- `ui/shareelsewhere/` — the Activity, launcher (`ShareElsewhere.open`), the tiles (`ShareElsewhereTiles.kt`), chips (`ShareElsewhereChips.kt`), the re-pick sheet (`ShareElsewhereRepick.kt`) and shared parts.
+- `ui/shareelsewhere/` — the Activity, launcher (`ShareElsewhere.open`), the tiles (`ShareElsewhereTiles.kt`), the re-pick sheet (`ShareElsewhereRepick.kt`) and shared parts.
 
 ## Platform gaps
 

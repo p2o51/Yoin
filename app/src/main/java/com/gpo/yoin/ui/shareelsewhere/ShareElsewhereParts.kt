@@ -148,7 +148,10 @@ private fun serviceMonogram(service: YoinMusicLinkService): String = when (servi
 }
 
 @Composable
-internal fun serviceName(service: YoinMusicLinkService): String = stringResource(serviceNameRes(service))
+internal fun serviceName(service: YoinMusicLinkService): String = stringResource(
+    // A tile is narrow: "NetEase Cloud Music" would be cut, so the panel says "NetEase Music".
+    if (service == YoinMusicLinkService.NetEaseMusic) R.string.share_elsewhere_netease_short else serviceNameRes(service),
+)
 
 /** The service's mark (or monogram) on a faint wash of its colour: the one place its brand shows. */
 @Composable
