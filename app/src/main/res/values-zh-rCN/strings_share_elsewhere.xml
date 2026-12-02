@@ -45,11 +45,13 @@
     <string name="share_elsewhere_netease_short">网易云音乐</string>
     <string name="friends_apps_question">你朋友一般用什么软件听歌？</string>
     <string name="friends_apps_landing_body">可以多选。</string>
-    <string name="friends_apps_explain">长按「分享」，朋友的 App 排在最前面，发过去的链接点开就能听。</string>
     <string name="friends_apps_new">新功能</string>
-    <string name="friends_apps_prompt_body">长按「分享」，就能把歌用朋友 App 的链接发出去。选好朋友常用的 App，它们会排在最前面。</string>
     <string name="friends_apps_skip">跳过</string>
     <string name="friends_apps_done">完成</string>
     <string name="friends_apps_settings_label">朋友常用的音乐 App</string>
     <string name="friends_apps_settings_note">长按「分享」时，这些 App 按你选的顺序排在最前面。</string>
+    <string name="magic_receive_label">收到链接</string>
+    <string name="magic_receive_body">朋友发来 Spotify、Apple Music、QQ 音乐、网易云、TIDAL 等链接：复制后打开 Yoin，或在分享菜单里选「在 Yoin 中打开」，直接在 Yoin 里听。</string>
+    <string name="magic_send_label">发出链接</string>
+    <string name="magic_send_body">长按「分享」，用朋友常用 App 的链接发出去。</string>
 </resources>

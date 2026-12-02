@@ -49,11 +49,13 @@
     <string name="share_elsewhere_netease_short">NetEase Music</string>
     <string name="friends_apps_question">What do your friends listen on?</string>
     <string name="friends_apps_landing_body">Pick as many as you like.</string>
-    <string name="friends_apps_explain">Hold Share, and their apps come first: send a link that opens right there.</string>
     <string name="friends_apps_new">New</string>
-    <string name="friends_apps_prompt_body">Hold Share to send a song as a link to their app. Pick the apps your friends use and they come first.</string>
     <string name="friends_apps_skip">Skip</string>
     <string name="friends_apps_done">Done</string>
     <string name="friends_apps_settings_label">Your friends\' music apps</string>
     <string name="friends_apps_settings_note">When you hold Share, these apps come first, in the order you picked them.</string>
+    <string name="magic_receive_label">Links you get</string>
+    <string name="magic_receive_body">Spotify, Apple Music, QQ Music, NetEase or TIDAL links from friends play in Yoin: copy one and open Yoin, or pick Open in Yoin in the share menu.</string>
+    <string name="magic_send_label">Links you send</string>
+    <string name="magic_send_body">Hold Share to send a link that opens in your friend\'s app.</string>
 </resources>

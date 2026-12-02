@@ -133,7 +133,12 @@ private fun FriendsAppChip(service: YoinMusicLinkService, selected: Boolean, onC
  * tiles with the friends' apps first. [apps]: what to show on the tiles (the picks, or two examples).
  */
 @Composable
-internal fun HoldShareIllustration(apps: List<YoinMusicLinkService>, modifier: Modifier = Modifier, animate: Boolean = true) {
+internal fun HoldShareIllustration(
+    apps: List<YoinMusicLinkService>,
+    modifier: Modifier = Modifier,
+    animate: Boolean = true,
+    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHigh,
+) {
     val scheme = MaterialTheme.colorScheme
     val ring = if (animate) {
         val transition = rememberInfiniteTransition(label = "holdRing")
@@ -142,9 +147,9 @@ internal fun HoldShareIllustration(apps: List<YoinMusicLinkService>, modifier: M
         0.6f
     }
     val shown = (apps.ifEmpty { listOf(YoinMusicLinkService.QQMusic, YoinMusicLinkService.AppleMusic) }).take(3)
-    Surface(color = scheme.surfaceContainerHigh, shape = RoundedCornerShape(24.dp), modifier = modifier.fillMaxWidth()) {
+    Surface(color = container, shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth()) {
         Row(
-            Modifier.padding(16.dp),
+            Modifier.padding(14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(14.dp),
         ) {
@@ -195,23 +200,152 @@ internal fun HoldShareIllustration(apps: List<YoinMusicLinkService>, modifier: M
     }
 }
 
-/** The picture and its one line, under the chips once something is picked. */
+/**
+ * A link coming in, in one picture: a chat message holding a friend's link, then Yoin's card for it (the clipboard
+ * card, or what "Open in Yoin" in the share menu brings up) with its Open in Yoin button.
+ */
 @Composable
-internal fun FriendsFeatureNote(apps: List<YoinMusicLinkService>, modifier: Modifier = Modifier, animate: Boolean = true) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        HoldShareIllustration(apps, animate = animate)
-        Text(
-            text = stringResource(R.string.friends_apps_explain),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 4.dp),
-        )
+internal fun ReceiveLinkIllustration(modifier: Modifier = Modifier, container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainerHigh) {
+    val scheme = MaterialTheme.colorScheme
+    Surface(color = container, shape = RoundedCornerShape(20.dp), modifier = modifier.fillMaxWidth()) {
+        Row(
+            Modifier.padding(14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            // The friend's message: a link, with its app's logo.
+            Row(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomEnd = 16.dp, bottomStart = 4.dp))
+                    .background(scheme.surfaceContainerLowest)
+                    .padding(horizontal = 10.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ServiceBadge(YoinMusicLinkService.Spotify, size = 22.dp)
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    text = "open.spotify.com/track/…", // i18n-allow: a link, the same in every language
+                    style = MaterialTheme.typography.labelSmall,
+                    color = scheme.primary,
+                    maxLines = 1,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+            }
+            Icon(YoinSymbols.ChevronRight, contentDescription = null, tint = scheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+            // Yoin's card for it.
+            Column(
+                Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(scheme.surfaceContainerLowest)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(22.dp).clip(RoundedCornerShape(6.dp)).background(scheme.tertiaryContainer),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(YoinSymbols.MusicNote, contentDescription = null, tint = scheme.onTertiaryContainer, modifier = Modifier.size(13.dp))
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Box(Modifier.width(46.dp).height(5.dp).clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.55f)))
+                        Box(Modifier.width(30.dp).height(4.dp).clip(CircleShape).background(scheme.onSurface.copy(alpha = 0.3f)))
+                    }
+                }
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(CircleShape)
+                        .background(scheme.primary)
+                        .padding(vertical = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = stringResource(R.string.open_in_share_label),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onPrimary,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
     }
 }
 
 /**
- * The question as a page of its own: after the update, once, for listeners who went through the landing before
- * it asked (docs/share-elsewhere.md). 完成 saves the picks; 跳过 / back leaves them empty. Either way it doesn't
+ * 魔法链接与魔法分享 in two directions, one page: (1) links you get open in Yoin, (2) links you send go out as your
+ * friends' apps' links, with the friends' apps question attached to (2) (its chips are the page's action).
+ * [question]: show the question above the chips (the landing asks it in the mascot's bubble instead).
+ */
+@Composable
+internal fun MagicTwoWays(
+    friends: List<YoinMusicLinkService>,
+    onToggle: (YoinMusicLinkService) -> Unit,
+    modifier: Modifier = Modifier,
+    question: Boolean = true,
+    animate: Boolean = true,
+    container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.surfaceContainer,
+) {
+    // The pictures sit one step up from their section.
+    val scheme = MaterialTheme.colorScheme
+    val inner = if (container == scheme.surfaceContainerHigh) scheme.surfaceContainerHighest else scheme.surfaceContainerHigh
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        WaySection(container, YoinSymbols.Link, stringResource(R.string.magic_receive_label), stringResource(R.string.magic_receive_body)) {
+            ReceiveLinkIllustration(container = inner)
+        }
+        WaySection(container, YoinSymbols.Share, stringResource(R.string.magic_send_label), stringResource(R.string.magic_send_body)) {
+            HoldShareIllustration(friends, animate = animate, container = inner)
+            if (question) {
+                Text(
+                    text = stringResource(R.string.friends_apps_question),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.padding(top = 6.dp).semantics { heading() },
+                )
+            }
+            FriendsAppsChips(selected = friends, onToggle = onToggle, modifier = Modifier.padding(top = if (question) 0.dp else 4.dp))
+        }
+    }
+}
+
+/** One direction: its symbol and label, one plain line, then its picture (and, for sending, the question). */
+@Composable
+private fun WaySection(
+    container: androidx.compose.ui.graphics.Color,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    body: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
+) {
+    Surface(color = container, shape = RoundedCornerShape(24.dp), modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier.size(28.dp).background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onPrimaryContainer, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(10.dp))
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.semantics { heading() },
+                )
+            }
+            Text(text = body, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            content()
+        }
+    }
+}
+
+/**
+ * 魔法链接与魔法分享 as a page of its own (新功能): after the update, once, for listeners who went through the landing
+ * before it asked (docs/share-elsewhere.md). Both directions, the friends' apps question on the second. 完成 saves the picks; 跳过 / back leaves them empty. Either way it doesn't
  * come back; Settings › Smart assist › Magic links & sharing keeps the same choice.
  */
 @Composable
@@ -246,22 +380,16 @@ internal fun FriendsAppsPromptPage(
                     modifier = Modifier.padding(top = 24.dp),
                 )
                 Text(
-                    text = stringResource(R.string.friends_apps_question),
+                    text = stringResource(R.string.settings_music_links_title),
                     style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.semantics { heading() },
                 )
-                Text(
-                    text = stringResource(R.string.friends_apps_prompt_body),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                FriendsAppsChips(
-                    selected = picked,
+                MagicTwoWays(
+                    friends = picked,
                     onToggle = { service -> picked = if (service in picked) picked - service else picked + service },
-                    modifier = Modifier.padding(top = 8.dp),
+                    animate = animate,
                 )
-                FriendsFeatureNote(picked, Modifier.padding(top = 8.dp), animate = animate)
             }
             Row(
                 Modifier

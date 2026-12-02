@@ -74,11 +74,14 @@ picked (song.link's banner stays on top). Nothing picked: the panel's own order.
 - **Settings › Smart assist › 魔法链接与魔法分享 / Magic links & sharing** (renamed from 魔法链接): a section
   「朋友常用的音乐 App / Your friends' music apps」, one row per app with its logo; a tap picks it (its place in
   the order shows on the row) or lets it go.
-- **Landing**: a step after the screen corners, 「你朋友一般用什么软件听歌？ / What do your friends listen on?」:
-  the apps as logo chips (multi-select), and once one is picked, a small picture of holding Share and the tiles,
-  with one line on what it does. 下一步 saves; 跳过 leaves it empty.
+- **Landing**: a step after the screen corners. The mascot asks 「你朋友一般用什么软件听歌？ / What do your friends
+  listen on?」; the window shows 魔法链接与魔法分享 in its two directions: **收到链接 / Links you get** (a friend's
+  Spotify, Apple Music, QQ 音乐, 网易云, TIDAL… link plays in Yoin: copy it and open Yoin, or 「在 Yoin 中打开」 in
+  the share menu; a picture of a chat link turning into Yoin's card) and **发出链接 / Links you send** (hold Share;
+  the held-Share picture), with the friends' apps chips under the second. 下一步 saves; 跳过 leaves it empty.
 - **After the update**: a listener who finished the landing on an earlier version, has no friends' apps and was
-  never asked sees the same question once as a page of its own (新功能 / New) on the next open. 完成 saves, 跳过 /
+  never asked sees the same two directions once as a page of its own (新功能 · 魔法链接与魔法分享, the question
+  above the chips) on the next open. 完成 saves, 跳过 /
   back dismisses; either way it never comes back (`shouldAskFriendsApps`). A first run answers (or skips) it in
   the landing and never sees the page; picking in Settings first also stops it.
 

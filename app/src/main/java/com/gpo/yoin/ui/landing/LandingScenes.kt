@@ -107,7 +107,10 @@ internal fun PickScene(
     }
 }
 
-/** "What do your friends listen on?": the apps as chips; once one is picked, what holding Share then does. */
+/**
+ * 魔法链接与魔法分享: links you get open in Yoin, links you send go out as your friends' apps' links. The mascot asks
+ * the friends' apps question; its chips sit with the second direction.
+ */
 @Composable
 internal fun FriendsScene(
     friends: List<com.gpo.yoin.shared.openin.YoinMusicLinkService>,
@@ -115,16 +118,13 @@ internal fun FriendsScene(
     animate: Boolean = true,
 ) {
     LandingSceneColumn {
-        com.gpo.yoin.ui.shareelsewhere.FriendsAppsChips(selected = friends, onToggle = onToggle)
-        androidx.compose.animation.AnimatedVisibility(
-            visible = friends.isNotEmpty(),
-            enter = YoinMotion.expandVertically(com.gpo.yoin.ui.theme.YoinMotionRole.Standard) +
-                YoinMotion.fadeIn(com.gpo.yoin.ui.theme.YoinMotionRole.Standard),
-            exit = YoinMotion.shrinkVertically(com.gpo.yoin.ui.theme.YoinMotionRole.Standard) +
-                YoinMotion.fadeOut(com.gpo.yoin.ui.theme.YoinMotionRole.Standard),
-        ) {
-            com.gpo.yoin.ui.shareelsewhere.FriendsFeatureNote(friends, Modifier.padding(top = 16.dp), animate = animate)
-        }
+        com.gpo.yoin.ui.shareelsewhere.MagicTwoWays(
+            friends = friends,
+            onToggle = onToggle,
+            question = false,
+            animate = animate,
+            container = MaterialTheme.colorScheme.surfaceContainerHigh,
+        )
     }
 }
 
