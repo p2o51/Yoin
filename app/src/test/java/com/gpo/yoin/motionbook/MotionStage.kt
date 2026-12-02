@@ -84,18 +84,26 @@ class MotionStage(
 
     /**
      * For a take whose motion starts on its own (a timer): drops the still frames off both ends but
-     * [keep] on each side (the holds), renumbering from 0001. Returns how many frames came off the front.
+     * [keep] on each side (the holds), and shortens any still stretch inside the take to [maxStill]
+     * frames (an edit: a long dwell plays for that long), renumbering from 0001. Returns how many frames
+     * came off the front.
      */
-    fun trimStill(keep: Int = 30): Int {
+    fun trimStill(keep: Int = 30, maxStill: Int = Int.MAX_VALUE): Int {
         val files = (1..frames).map { File(dir, "%04d.png".format(it)) }
         val digests = files.map { java.security.MessageDigest.getInstance("MD5").digest(it.readBytes()).toList() }
         val changed = (1 until files.size).filter { digests[it] != digests[it - 1] }
         if (changed.isEmpty()) return 0
         val first = (changed.first() - 1 - keep).coerceAtLeast(0)
         val last = (changed.last() + keep).coerceAtMost(files.size - 1)
-        files.forEachIndexed { i, file -> if (i < first || i > last) file.delete() }
-        (first..last).forEachIndexed { n, i -> files[i].renameTo(File(dir, "%04d.png".format(n + 1))) }
-        frames = last - first + 1
+        val kept = mutableListOf<Int>()
+        var still = 0
+        for (i in first..last) {
+            still = if (i > first && digests[i] == digests[i - 1]) still + 1 else 0
+            if (i == first || i == last || i < changed.first() || i > changed.last() || still < maxStill) kept += i
+        }
+        files.forEachIndexed { i, file -> if (i !in kept) file.delete() }
+        kept.forEachIndexed { n, i -> files[i].renameTo(File(dir, "%04d.png".format(n + 1))) }
+        frames = kept.size
         return first
     }
 
@@ -145,6 +153,26 @@ class MotionStage(
                 ViewCompat.dispatchApplyWindowInsets(view, insets)
             }
         }
+
+        /**
+         * The app's playhead as Now Playing reads it: a snapshot state ticking every 250 ms
+         * (PlaybackPositionTracker.POSITION_UPDATE_INTERVAL_MS) on the test clock, at [takeStartMs] when
+         * the take starts after a [preRollMs] settle. Read the returned lambda as `positionMs`.
+         */
+        @Composable
+        fun playhead(takeStartMs: Long, preRollMs: Long = 2_000L): () -> Long {
+            val position = androidx.compose.runtime.remember { androidx.compose.runtime.mutableLongStateOf(takeStartMs - preRollMs) }
+            androidx.compose.runtime.LaunchedEffect(Unit) {
+                val t0 = androidx.compose.runtime.withFrameMillis { it }
+                while (true) {
+                    kotlinx.coroutines.delay(PlayheadTickMs)
+                    position.longValue = takeStartMs - preRollMs + androidx.compose.runtime.withFrameMillis { it } - t0
+                }
+            }
+            return { position.longValue }
+        }
+
+        const val PlayheadTickMs = 250L
 
         /** Where the motion book's sequences go; null skips the recording (it is not a check). */
         val outRoot: File? get() = System.getenv("YOIN_MOTION_OUT")?.let(::File)

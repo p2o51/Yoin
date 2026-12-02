@@ -85,10 +85,10 @@ class EnterFocusMotion {
         val baseMs = MotionSong.LineStartMs(5) + 300L
         MotionStage.useMillisecondFrames(rule)
         rule.mainClock.autoAdvance = false
-        val clockStart = rule.mainClock.currentTime
         rule.setContent {
             MotionStage.TransparentWindow()
             MotionStage.SystemBars()
+            val playhead = MotionStage.playhead(takeStartMs = baseMs)
             YoinTheme(colorSchemeOverride = scheme) {
                 MotionStage.ProvideCoverRoom(cover) {
                     ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
@@ -111,7 +111,7 @@ class EnterFocusMotion {
                         Box(Modifier.fillMaxSize().testTag(MotionStage.StageTag)) {
                             NowPlayingScreen(
                                 uiState = state,
-                                positionMs = { baseMs + (rule.mainClock.currentTime - clockStart - 2_000L).coerceAtLeast(0L) },
+                                positionMs = playhead,
                                 bufferedMs = { 120_000L },
                                 hasAudioSpectrum = false,
                                 onTogglePlayPause = {},
