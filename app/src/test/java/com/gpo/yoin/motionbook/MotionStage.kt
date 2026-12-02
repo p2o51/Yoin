@@ -1,0 +1,180 @@
+package com.gpo.yoin.motionbook
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.ComposeContentTestRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.test.core.app.ApplicationProvider
+import coil3.ImageLoader
+import coil3.SingletonImageLoader
+import coil3.asImage
+import coil3.decode.DataSource
+import coil3.intercept.Interceptor
+import coil3.request.SuccessResult
+import java.io.File
+import java.lang.reflect.Field
+import kotlin.math.roundToLong
+
+/**
+ * The motion book's stage: records one real composable as a 60 fps PNG sequence with alpha
+ * (transparent everywhere the component does not paint), straight from the app's own springs.
+ *
+ * Compose's test clock only produces a frame every 16 ms (62.5 fps), so a 60 fps sequence off it
+ * would play ~4 % slow. [useMillisecondFrames] drops the test frame clock's period to 1 ms (by
+ * reflection — ui-test has no knob for it); [frame] then lands each capture on the true 60 fps
+ * timestamp round(n × 1000 / 60) ms, ≤ 0.5 ms off, and every animation in between is still driven
+ * frame by frame by the app's own code. Frames are `<dir>/0001.png`, `0002.png`, …
+ */
+class MotionStage(
+    private val rule: ComposeContentTestRule,
+    private val dir: File,
+    private val tag: String = StageTag,
+) {
+    private var startMs = -1L
+    var frames = 0
+        private set
+
+    /** Virtual ms since the first frame. */
+    val elapsedMs: Long get() = rule.mainClock.currentTime - startMs
+
+    init {
+        dir.deleteRecursively()
+        dir.mkdirs()
+    }
+
+    /**
+     * Captures the stage at the next 60 fps timestamp (the first call captures "now"). [input] (a
+     * touch event, a state flip) goes out first, at the previous frame's time, so the frames in
+     * between handle it as a device's next vsync would.
+     */
+    fun frame(input: (() -> Unit)? = null) {
+        input?.invoke()
+        if (startMs < 0) {
+            startMs = rule.mainClock.currentTime
+        } else {
+            val target = startMs + (frames * 1000.0 / Fps).roundToLong()
+            val delta = target - rule.mainClock.currentTime
+            if (delta > 0) rule.mainClock.advanceTimeBy(delta, ignoreFrameDuration = true)
+        }
+        val bitmap = rule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        frames += 1
+        File(dir, "%04d.png".format(frames)).outputStream().use {
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
+        }
+    }
+
+    fun frames(count: Int) = repeat(count) { frame() }
+
+    companion object {
+        const val Fps = 60
+        const val StageTag = "motion-stage"
+
+        /**
+         * Clears the window behind the stage (the activity theme's window background and the
+         * decor's), so the capture keeps alpha 0 wherever the component paints nothing. Call first
+         * thing inside setContent.
+         */
+        @Composable
+        fun TransparentWindow() {
+            val view = LocalView.current
+            SideEffect {
+                generateSequence(view.parent) { it.parent }.filterIsInstance<android.view.View>().forEach {
+                    it.background = null
+                }
+                view.background = null
+                view.rootView.background = null
+                (view.context as? android.app.Activity ?: view.rootView.context as? android.app.Activity)
+                    ?.window?.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+            }
+        }
+
+        /** Where the motion book's sequences go; null skips the recording (it is not a check). */
+        val outRoot: File? get() = System.getenv("YOIN_MOTION_OUT")?.let(::File)
+
+        /**
+         * Test frames every 1 ms instead of every 16 ms. Call before setContent. Both the frame clock
+         * (its frame delay) and the main clock (its advance rounding) carry the period.
+         */
+        fun useMillisecondFrames(rule: ComposeContentTestRule) {
+            val clocks = findAll(rule, setOf("frameDelayNanos", "frameDelayMillis"))
+            check(clocks.any { it.second.name == "frameDelayNanos" }) { "frame clock not found" }
+            check(clocks.any { it.second.name == "frameDelayMillis" }) { "main clock not found" }
+            clocks.forEach { (owner, field) ->
+                field.setLong(owner, if (field.name == "frameDelayNanos") 1_000_000L else 1L)
+            }
+        }
+
+        /** Serve every image request with [cover] (a test resource), as Coil would from the network. */
+        fun serveCover(resource: String): Pair<ImageLoader, ImageLoader> {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val original = SingletonImageLoader.get(context)
+            val bitmap = loadBitmap(resource)
+            val loader = ImageLoader.Builder(context).memoryCache(null).diskCache(null).components {
+                add(Interceptor { chain -> SuccessResult(bitmap.asImage(), chain.request, DataSource.MEMORY) })
+            }.build()
+            SingletonImageLoader.setUnsafe(loader)
+            return original to loader
+        }
+
+        /**
+         * The colour scheme YoinTheme derives from a playing cover (its coverBitmap path: one seed off
+         * the cover, an Expressive scheme from it), for the configuration's light / dark — resolved up
+         * front, so the palette never lands mid-recording (the theme extracts it off the main thread).
+         */
+        fun coverScheme(cover: Bitmap): androidx.compose.material3.ColorScheme {
+            val context = ApplicationProvider.getApplicationContext<Context>()
+            val night = context.resources.configuration.uiMode and
+                android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
+            val seed = kotlinx.coroutines.runBlocking { com.gpo.yoin.ui.theme.CoverSeedExtractor.extractSeedArgb(cover) }
+            return com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory.fromSeed(seedArgb = checkNotNull(seed), isDark = night)
+        }
+
+        fun loadBitmap(resource: String): Bitmap =
+            MotionStage::class.java.classLoader!!.getResourceAsStream(resource).use(BitmapFactory::decodeStream)
+
+        /** Every long field named one of [names] reachable from [root] (breadth-first, a few hops). */
+        private fun findAll(root: Any, names: Set<String>): List<Pair<Any, Field>> {
+            val found = mutableListOf<Pair<Any, Field>>()
+            val seen = java.util.IdentityHashMap<Any, Unit>()
+            var level = listOf(root)
+            repeat(5) {
+                val next = mutableListOf<Any>()
+                level.forEach { obj ->
+                    if (seen.put(obj, Unit) != null) return@forEach
+                    var type: Class<*>? = obj.javaClass
+                    while (type != null && type != Any::class.java) {
+                        type.declaredFields.forEach { field ->
+                            if (java.lang.reflect.Modifier.isStatic(field.modifiers)) return@forEach
+                            if (field.type.isPrimitive) {
+                                if (field.name in names && field.type == Long::class.javaPrimitiveType) {
+                                    field.isAccessible = true
+                                    found += obj to field
+                                }
+                                return@forEach
+                            }
+                            val pkg = field.type.name
+                            if (pkg.startsWith("java.") || pkg.startsWith("kotlin.") || pkg.startsWith("android.")) {
+                                return@forEach
+                            }
+                            runCatching {
+                                field.isAccessible = true
+                                field.get(obj)
+                            }.getOrNull()?.let(next::add)
+                        }
+                        type = type.superclass
+                    }
+                }
+                level = next
+            }
+            return found
+        }
+    }
+}
