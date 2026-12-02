@@ -355,10 +355,6 @@ private class ArtistPageColors(
     val accent: Color,
 )
 
-// ---------------------------------------------------------------------------
-// Header
-// ---------------------------------------------------------------------------
-
 /**
  * The Album / Playlist compact header in artist terms: back, name, and the
  * year span, and the follow star on the right (where Apple Music
@@ -488,10 +484,6 @@ private fun artistActiveSpan(albums: List<ArtistAlbum>): String? {
     val last = years.max()
     return if (first == last) "$first" else "$first – $last"
 }
-
-// ---------------------------------------------------------------------------
-// Body
-// ---------------------------------------------------------------------------
 
 @Composable
 private fun ArtistBody(
@@ -706,10 +698,6 @@ private val ArtistLandscapePortraitSize = 220.dp
 // gutter (never under the capsules) and the 28dp above it.
 private const val ArtistRingLandscapeReach = 0.62f
 
-// ---------------------------------------------------------------------------
-// Hero
-// ---------------------------------------------------------------------------
-
 @Composable
 private fun ArtistRingHero(
     heroUrl: String?,
@@ -782,9 +770,7 @@ private fun ArtistWideHero(
                 vertical = geometry.vertical,
             ),
         verticalAlignment = Alignment.CenterVertically,
-        // Measured from the portrait, so it has to clear the ring as well: at
-        // Wide the ring runs ~62dp past a 220dp portrait, more than the old
-        // fixed 56dp, and its right edge ran into the name (owner 2026-11-30).
+        // Measured from the portrait so horizontal spacing clears the ring overhang as well.
         horizontalArrangement = Arrangement.spacedBy(geometry.textGap),
     ) {
         Box(modifier = Modifier.size(portraitSize)) {
@@ -838,12 +824,11 @@ private val ArtistRingDissolveDistance = 220.dp
  * ring's [reach] round it, and the room the ring needs. The ring runs
  * [ringOverhang] past the portrait's edge (it is drawn past its box and turns
  * with the scroll, so on every side; its dot sits inside the stroke). The row
- * is set [inset] in so the ring's outer edge lines up with the section titles
- * below (最常播放 / 作品列表: 48dp in at Wide, 24dp in the Medium column; owner
- * 2026-11-30, the ring had run to ~2dp off the window's edge), and [vertical]
- * keeps the ring [ArtistRingClearance] below the top of the page; the name
- * column starts [textGap] after the portrait, at least [ArtistWideHeroGap] and
- * always [ArtistRingClearance] past the ring.
+ * is set [inset] in so the ring's outer edge aligns with the section titles
+ * below (48dp at Wide, 24dp in Medium), and [vertical] keeps the ring
+ * [ArtistRingClearance] below the top of the page; the name column starts
+ * [textGap] after the portrait, at least [ArtistWideHeroGap] and always
+ * [ArtistRingClearance] past the ring.
  */
 internal data class ArtistWideHeroGeometry(
     val portrait: Dp,
@@ -921,10 +906,6 @@ private fun ArtistPlayedMeta(album: String, duration: String?) {
         overflow = MetaOverflow.Share,
     )
 }
-
-// ---------------------------------------------------------------------------
-// Most Played
-// ---------------------------------------------------------------------------
 
 /**
  * The user's own most-played songs by this artist (local play history, so it
@@ -1038,10 +1019,6 @@ private fun ArtistSectionHeader(title: String, trailing: String?, modifier: Modi
         }
     }
 }
-
-// ---------------------------------------------------------------------------
-// Discography — a release timeline
-// ---------------------------------------------------------------------------
 
 private typealias DiscographyFilter = ReleaseKindFilter
 

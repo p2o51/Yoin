@@ -17,6 +17,9 @@ import com.gpo.yoin.ui.settings.service.SetupService
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -31,11 +34,17 @@ class CloudSyncScreenTest {
     @get:Rule
     val rule = createComposeRule()
 
+    private val testScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
     private val now = System.currentTimeMillis()
+
+    @After
+    fun tearDown() {
+        testScope.cancel()
+    }
 
     private fun showScreen(state: CloudSyncState): FakeCloudSyncController {
         val fake = FakeCloudSyncController(initial = state)
-        val viewModel = CloudSyncViewModel(fake, CoroutineScope(Dispatchers.Unconfined))
+        val viewModel = CloudSyncViewModel(fake, testScope)
         rule.setContent {
             YoinTheme {
                 CloudSyncScreen(viewModel = viewModel, onBack = {})

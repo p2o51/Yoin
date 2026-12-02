@@ -16,7 +16,6 @@ import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.player.CastState
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -46,7 +45,6 @@ class NowPlayingControlsFitTest {
                             onQueueClick = {},
                             onDevicesClick = {},
                             onWriteClick = {},
-                            castState = CastState.Available,
                         )
                     }
                 }

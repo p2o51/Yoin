@@ -658,9 +658,9 @@ internal fun Modifier.scaleDownToFit(
  * Fills the incoming width and fits the incoming height by ZOOMING: [content] is laid out at width / zoom
  * (wider when zooming out, so lines wrap less; narrower when zooming in) and drawn back at `zoom`, the
  * largest zoom up to [maxZoom] whose height fits. A plain shrink would narrow the card to a sliver for a
- * long pick; this keeps it the frame's width. A story lets short content grow up to [StoryMaxZoom] (owner
- * 2026-11-25). [fillHeight] stretches the content to the frame's height at that zoom (a poster's foot sits
- * at the bottom).
+ * long pick; this keeps it the frame's width. A story lets short content grow up to
+ * [YoinShareCards.storyMaxZoom]. [fillHeight] stretches the content to the frame's height at that zoom
+ * (a poster's foot sits at the bottom).
  *
  * No intrinsic measurements (owner device check 2026-11-25: a note's mention chip holds a SubcomposeLayout,
  * which can't answer them, and the story crashed): each layout pass measures the content once, at the zoom
@@ -748,9 +748,6 @@ internal fun lyricsStoryZoom(maxZoom: Float = 1f, fits: (zoom: Float) -> Boolean
 
 /** Furthest a story zooms out: below this the type is too small to read on a phone. */
 internal const val LyricsStoryMinZoom = YoinShareCards.storyMinZoom
-
-/** Furthest a story zooms IN on short content (owner 2026-11-25: Story may enlarge it). */
-internal const val StoryMaxZoom = YoinShareCards.storyMaxZoom
 
 /**
  * Records the content into [layer] at the format's export size (content

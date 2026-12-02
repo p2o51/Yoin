@@ -16,6 +16,7 @@ import com.gpo.yoin.shared.portability.memories.MatchStatus
 import com.gpo.yoin.shared.portability.memories.TransferAccount
 import com.gpo.yoin.shared.portability.memories.TransferLedger
 import com.gpo.yoin.shared.portability.memories.TransferResult
+import com.gpo.yoin.util.runSuspendCatching
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -228,7 +229,11 @@ class TransferViewModel(
                 emptyList()
             }
             // Counts come from the cloud replica: only meaningful while Cloud sync is on here.
-            val summary = if (controller.state.value.enabled) runCatching { controller.cloudDataSummary() }.getOrNull() else null
+            val summary = if (controller.state.value.enabled) {
+                runSuspendCatching { controller.cloudDataSummary() }.getOrNull()
+            } else {
+                null
+            }
             val cloudRows = controller.state.value.cloudOnlyAccounts.associateBy { it.syncProfileId }
             val accounts = sources.map { (source, account) ->
                 val cloud = (source as? MemorySource.CloudAccount)?.let { cloudRows[it.syncProfileId] }
@@ -431,11 +436,7 @@ class TransferViewModel(
         job = viewModelScope.launch {
             // Once copying starts it finishes, page or not.
             val result = withContext(NonCancellable) {
-                try {
-                    ops.runTransfer(plan)
-                } catch (_: Exception) {
-                    null
-                }
+                runSuspendCatching { ops.runTransfer(plan) }.getOrNull()
             }
             _state.update {
                 if (result == null) {
@@ -459,7 +460,9 @@ class TransferViewModel(
         if (state.cleaned || state.cleaning || !BackupFormat.isSyncScope(scope)) return
         _state.update { it.copy(cleaning = true) }
         viewModelScope.launch {
-            val ok = runCatching { controller.removeAccountFromCloud(scope) }.getOrElse { Result.failure(it) }.isSuccess
+            val ok = runSuspendCatching { controller.removeAccountFromCloud(scope) }
+                .getOrElse { Result.failure(it) }
+                .isSuccess
             _state.update { it.copy(cleaning = false, cleaned = it.cleaned || ok) }
             _events.trySend(
                 TransferEvent.Message(
@@ -478,7 +481,7 @@ class TransferViewModel(
         val profileId = source?.account?.localProfileId
         viewModelScope.launch {
             val removed = if (state.removeCard && profileId != null) {
-                withContext(NonCancellable) { runCatching { ops.removeProfile(profileId) }.isSuccess }
+                withContext(NonCancellable) { runSuspendCatching { ops.removeProfile(profileId) }.isSuccess }
             } else {
                 false
             }

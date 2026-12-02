@@ -69,6 +69,8 @@ import com.gpo.yoin.ui.component.rememberExpressiveBackdropColors
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
+import com.gpo.yoin.shared.home.homeGridColumns
+import com.gpo.yoin.shared.home.homeGridCoverDp
 import com.gpo.yoin.ui.home.edit.HomeRowsBody
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard

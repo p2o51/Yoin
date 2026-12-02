@@ -24,8 +24,6 @@ import '../detail/scrapbook_focus.dart';
 import '../home/lyric_highlight_view_model.dart' show lyricHighlightKeeperProvider;
 import '../notes/note_mentions.dart' show NoteMentionLeave;
 import '../playback/keep_screen_on.dart';
-import '../playback/output/output_providers.dart';
-import '../playback/output/playback_router.dart';
 import '../playback/playback_context.dart';
 import '../playback/playback_controller.dart';
 import '../playback/playhead.dart';
@@ -1591,11 +1589,7 @@ class _Stage extends ConsumerWidget {
                 progress: retreat,
                 // The text tabs at rest, the 52 tab group expanded (none on one-line windows: their
                 // tabs ride the top bar). The lyric tools never ride this row.
-                child: StageTabs(
-                  selected: pageTarget,
-                  detail: detail,
-                  onSelect: onSelectPage,
-                ),
+                child: StageTabs(selected: pageTarget, detail: detail, onSelect: onSelectPage),
               ),
             ),
           ),
@@ -2702,8 +2696,8 @@ class NowPlayingWritePill extends StatelessWidget {
   }
 }
 
-/// Queue, Devices and Write (Android BottomPills), after the cast chip while
-/// the system session plays on a cast device. Measure first, never drop: the
+/// Queue, Devices and Write (Android BottomPills; no Devices for an Apple
+/// Music song, [devicesShownFor]). Measure first, never drop: the
 /// row folds to icon-only pills when the labels don't fit its width, and a
 /// pressed pill still opens its label when there is room for it. While one
 /// pill is pressed in a labelled row it widens and the others fold their
@@ -2734,48 +2728,45 @@ class _PillsRowState extends ConsumerState<_PillsRow> {
     final colors = Theme.of(context).colorScheme;
     final strings = NowPlayingStrings.of(context);
     final devicesLabel = DevicesStrings.of(context).pillDevices;
-    final router = ref.watch(playbackRouterProvider);
+    final showDevices = devicesShownFor(ref.watch(playbackControllerProvider.select((s) => s.current?.id.provider)));
     void openDevices() => showDevicesSheet(context);
     return LayoutBuilder(
-      builder: (context, constraints) => _OnRoute(
-        router: router,
-        builder: (context, route) {
-          final castName = route is SystemCastOutput ? route.name : null;
-          final layout = bottomPillsLayout(
-            maxWidth: constraints.maxWidth,
-            labelWidths: [
-              for (final label in [strings.pillQueue, devicesLabel, strings.pillWrite]) pillLabelWidth(context, label),
-            ],
-            castWidth: castName == null ? 0 : castChipWidth(context, castName),
-          );
-          bool pressOpens(String label) => !layout.labelled && layout.fitsPressedLabel(pillLabelWidth(context, label));
-          // Android labelVisible: a labelled row shows every label until one pill is pressed.
-          bool labelShown(int pill) => layout.labelled && (_pressed == null || _pressed == pill);
-          // While the column's width animates (a panel going full) the labels fold a few frames
-          // behind it: let the row run past the edge then instead of failing the layout.
-          return OverflowBox(
-            alignment: AlignmentDirectional.bottomStart,
-            maxWidth: double.infinity,
-            fit: OverflowBoxFit.deferToChild,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SystemCastChip(name: castName, onTap: openDevices),
-                NowPlayingPillButton(
-                  key: const ValueKey('np-pill-queue'),
-                  icon: YoinSymbols.queue,
-                  label: strings.pillQueue,
-                  onTap: () {
-                    YoinHaptics.contextClick();
-                    showQueueSheet(context, onSkip: onSkip);
-                  },
-                  background: colors.primary,
-                  foreground: colors.onPrimary,
-                  showLabel: labelShown(0),
-                  labelOnPress: pressOpens(strings.pillQueue),
-                  pressWiden: layout.labelled,
-                  onPressedChanged: _pressOf(0),
-                ),
+      builder: (context, constraints) {
+        final layout = bottomPillsLayout(
+          maxWidth: constraints.maxWidth,
+          labelWidths: [
+            for (final label in [strings.pillQueue, if (showDevices) devicesLabel, strings.pillWrite])
+              pillLabelWidth(context, label),
+          ],
+        );
+        bool pressOpens(String label) => !layout.labelled && layout.fitsPressedLabel(pillLabelWidth(context, label));
+        // Android labelVisible: a labelled row shows every label until one pill is pressed.
+        bool labelShown(int pill) => layout.labelled && (_pressed == null || _pressed == pill);
+        // While the column's width animates (a panel going full) the labels fold a few frames
+        // behind it: let the row run past the edge then instead of failing the layout.
+        return OverflowBox(
+          alignment: AlignmentDirectional.bottomStart,
+          maxWidth: double.infinity,
+          fit: OverflowBoxFit.deferToChild,
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              NowPlayingPillButton(
+                key: const ValueKey('np-pill-queue'),
+                icon: YoinSymbols.queue,
+                label: strings.pillQueue,
+                onTap: () {
+                  YoinHaptics.contextClick();
+                  showQueueSheet(context, onSkip: onSkip);
+                },
+                background: colors.primary,
+                foreground: colors.onPrimary,
+                showLabel: labelShown(0),
+                labelOnPress: pressOpens(strings.pillQueue),
+                pressWiden: layout.labelled,
+                onPressedChanged: _pressOf(0),
+              ),
+              if (showDevices) ...[
                 const SizedBox(width: NowPlayingTokens.pillGap),
                 NowPlayingDevicesPill(
                   label: devicesLabel,
@@ -2785,74 +2776,44 @@ class _PillsRowState extends ConsumerState<_PillsRow> {
                   pressWiden: layout.labelled,
                   onPressedChanged: _pressOf(1),
                 ),
-                const SizedBox(width: NowPlayingTokens.pillGap),
-                NowPlayingWritePill(
-                  onTap: () {
-                    YoinHaptics.contextClick();
-                    onWrite();
-                  },
-                  showLabel: labelShown(2),
-                  labelOnPress: pressOpens(strings.pillWrite),
-                  pressWiden: layout.labelled,
-                  onPressedChanged: _pressOf(2),
-                ),
               ],
-            ),
-          );
-        },
-      ),
+              const SizedBox(width: NowPlayingTokens.pillGap),
+              NowPlayingWritePill(
+                onTap: () {
+                  YoinHaptics.contextClick();
+                  onWrite();
+                },
+                showLabel: labelShown(2),
+                labelOnPress: pressOpens(strings.pillWrite),
+                pressWiden: layout.labelled,
+                onPressedChanged: _pressOf(2),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }
 
-/// Rebuilds with the output route (this device until a router exists).
-class _OnRoute extends StatelessWidget {
-  const _OnRoute({required this.router, required this.builder});
-
-  final PlaybackRouter? router;
-  final Widget Function(BuildContext context, OutputRoute route) builder;
-
-  @override
-  Widget build(BuildContext context) {
-    final router = this.router;
-    if (router == null) return builder(context, const LocalOutput());
-    return ValueListenableBuilder<OutputRoute>(
-      valueListenable: router.route,
-      builder: (context, route, _) => builder(context, route),
-    );
-  }
-}
-
-/// The top bar's cast chip (TopBarActionIcons' CastButton): shown while the
-/// system session plays on a cast device; opens the Devices sheet.
-class _TopBarCastChip extends ConsumerWidget {
-  const _TopBarCastChip();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) => _OnRoute(
-    router: ref.watch(playbackRouterProvider),
-    builder: (context, route) => SystemCastChip(
-      name: route is SystemCastOutput ? route.name : null,
-      onTap: () => showDevicesSheet(context),
-      maxNameWidth: NowPlayingTokens.topBarDeviceNameMax,
-    ),
-  );
-}
-
-/// The top bar's Devices button (TopBarActionIcons' Devices).
-class _TopBarDevices extends StatelessWidget {
+/// The top bar's Devices button (TopBarActionIcons' Devices); none for an Apple Music song ([devicesShownFor]).
+class _TopBarDevices extends ConsumerWidget {
   const _TopBarDevices();
 
   @override
-  Widget build(BuildContext context) => IconButton(
-    key: const ValueKey('np-topbar-devices'),
-    tooltip: DevicesStrings.of(context).pillDevices,
-    onPressed: () {
-      YoinHaptics.contextClick();
-      showDevicesSheet(context);
-    },
-    icon: Icon(YoinSymbols.devices, color: Theme.of(context).colorScheme.onSurfaceVariant),
-  );
+  Widget build(BuildContext context, WidgetRef ref) {
+    final provider = ref.watch(playbackControllerProvider.select((s) => s.current?.id.provider));
+    if (!devicesShownFor(provider)) return const SizedBox.shrink();
+    return IconButton(
+      key: const ValueKey('np-topbar-devices'),
+      tooltip: DevicesStrings.of(context).pillDevices,
+      onPressed: () {
+        YoinHaptics.contextClick();
+        showDevicesSheet(context);
+      },
+      icon: Icon(YoinSymbols.devices, color: Theme.of(context).colorScheme.onSurfaceVariant),
+    );
+  }
 }
 
 /// Wide Full: the two-column player (TabletNP / WidePlayingContent, rest
@@ -2961,7 +2922,6 @@ class _DualPane extends ConsumerWidget {
                           onClose: controller.close,
                           subline: titleInBar ? '${track.title ?? ''} - ${track.artist ?? ''}' : null,
                           trailing: [
-                            const _TopBarCastChip(),
                             IconButton(
                               tooltip: strings.queueTitle,
                               onPressed: () {

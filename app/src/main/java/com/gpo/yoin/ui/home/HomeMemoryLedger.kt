@@ -11,6 +11,10 @@ import androidx.compose.material3.toShape
 import androidx.compose.ui.text.style.TextOverflow
 import com.gpo.yoin.data.memory.MemoryGrid
 import com.gpo.yoin.data.memory.MemoryGridScale
+import com.gpo.yoin.shared.home.homeGridColumns
+import com.gpo.yoin.shared.home.homeGridContentDp
+import com.gpo.yoin.shared.home.homeGridCoverDp
+import com.gpo.yoin.shared.home.homeGridPack
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.shared.memory.MemoryLedgerEntry
 import com.gpo.yoin.shared.memory.MemoryLedgerKind

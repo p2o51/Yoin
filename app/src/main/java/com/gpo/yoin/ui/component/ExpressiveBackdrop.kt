@@ -12,32 +12,15 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-internal enum class ExpressiveBackdropVariant {
-    Bun,
-    Ghostish,
-    Circle,
-    SoftBoom,
-}
-
-private const val ExpressiveBackdropShapeScale = 0.88f
-private const val ExpressiveBackdropArtworkShiftFraction = 0.08f
-
 @Composable
 internal fun ExpressiveBackdropArtwork(
     model: String?,
     contentDescription: String?,
-    @Suppress("UNUSED_PARAMETER") variant: ExpressiveBackdropVariant,
     modifier: Modifier = Modifier,
     shape: Shape,
     fallbackIcon: ImageVector,
     interactionSource: MutableInteractionSource? = null,
-    @Suppress("UNUSED_PARAMETER") isPlaybackActive: Boolean = false,
-    @Suppress("UNUSED_PARAMETER") playbackSignal: Float = 0f,
     fillFraction: Float = 1f,
-    @Suppress("UNUSED_PARAMETER") backdropScale: Float = ExpressiveBackdropShapeScale,
-    @Suppress("UNUSED_PARAMETER") artworkShiftFraction: Float = ExpressiveBackdropArtworkShiftFraction,
-    @Suppress("UNUSED_PARAMETER") offsetX: Dp = 0.dp,
-    @Suppress("UNUSED_PARAMETER") offsetY: Dp = 0.dp,
     tonalElevation: Dp = 1.dp,
     shadowElevation: Dp = 0.dp,
     extractBackdropColors: Boolean = true,
