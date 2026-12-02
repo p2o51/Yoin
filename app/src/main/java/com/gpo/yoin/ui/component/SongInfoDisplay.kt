@@ -136,7 +136,7 @@ private fun AboutStatus(state: AboutUiState, onRetry: () -> Unit) {
                 Text(
                     text = shown.message,
                     style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),

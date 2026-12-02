@@ -184,6 +184,8 @@ import com.gpo.yoin.player.SpatialPlayback
 import com.gpo.yoin.shared.nowplaying.NowPlayingStage
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.component.doodle.doodleSize
 import com.gpo.yoin.ui.component.DevicesSheet
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.FavoriteGlyphIcon
@@ -685,17 +687,29 @@ fun NowPlayingScreen(
     }
 }
 
+/**
+ * Nothing playing. The shell no longer opens the player onto this (it goes to Library instead, owner
+ * 2026-12-02); it can still show if playback is cleared while the player is open: the Note page's
+ * wave landing as a note, over the line.
+ */
 @Composable
 private fun IdleContent(modifier: Modifier = Modifier) {
-    Box(
+    BoxWithConstraints(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = stringResource(R.string.np_empty_nothing_playing),
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        val doodle = doodleSize(maxWidth - 48.dp, maxHeight, reserve = 64.dp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (doodle != null) {
+                NoteEmptyDoodle(NoteDoodle.Stroke, Modifier.size(doodle))
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+            Text(
+                text = stringResource(R.string.np_empty_nothing_playing),
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }
 
@@ -721,18 +735,16 @@ private fun LaunchingContent(
         dismissFraction = dismissFraction,
         modifier = modifier,
     ) { _ ->
+        // The app's own indicator beside a quiet line (owner 2026-12-02: no stray default progress UI).
         Spacer(modifier = Modifier.height(24.dp))
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            androidx.compose.material3.CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 2.dp,
-            )
+            YoinLoadingIndicator(size = 28.dp)
             Text(
                 text = state.hint.asString(),
-                style = MaterialTheme.typography.bodyMedium,
+                style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
@@ -764,11 +776,12 @@ private fun ConnectErrorContent(
         dismissFraction = dismissFraction,
         modifier = modifier,
     ) { sideBySide ->
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(24.dp))
+        // A plain line, not alarm red (owner 2026-12-02): the way out is the button under it.
         Text(
             text = state.message.asString(),
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.error,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = if (sideBySide) TextAlign.Start else TextAlign.Center,
         )
         if (state.opensSpotify) {
@@ -853,22 +866,30 @@ private fun PendingSongContent(
                             contentDescription = songTitle,
                             modifier = Modifier.fillMaxSize(),
                         )
+                    } else {
+                        // No cover yet: the album mark, as the artwork's fallback, not a blank tile.
+                        Icon(
+                            imageVector = YoinSymbols.Album,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                            modifier = Modifier.size(side * 0.28f),
+                        )
                     }
                 }
             }
             val titleBlock: @Composable (TextAlign) -> Unit = { align ->
                 Text(
                     text = songTitle,
-                    style = MaterialTheme.typography.titleLarge,
+                    style = MaterialTheme.typography.headlineSmall,
                     color = MaterialTheme.colorScheme.onSurface,
                     textAlign = align,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(6.dp))
                 Text(
                     text = artist,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = MaterialTheme.typography.titleMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = align,
                     maxLines = 1,

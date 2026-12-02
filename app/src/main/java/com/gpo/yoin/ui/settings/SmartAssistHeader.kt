@@ -35,12 +35,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,7 +62,13 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
-import com.gpo.yoin.ui.nowplaying.DoodleInk
+import com.gpo.yoin.ui.component.doodle.DoodleInk
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxHeight
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
+import com.gpo.yoin.ui.component.doodle.DoodleWeight
+import com.gpo.yoin.ui.component.doodle.doodleSparkle
+import com.gpo.yoin.ui.component.doodle.drawDoodlePop
+import com.gpo.yoin.ui.component.doodle.drawDoodleStroke
 import com.gpo.yoin.ui.openin.OpenInCardBody
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -78,7 +79,7 @@ import kotlinx.coroutines.launch
 /*
  * The top of Settings › Smart assist (智慧辅助; owner 2026-12-02: "让插画做一个 transition 变成各种辅助 UI").
  *
- * The mother form is a doodle in the Note empty state's hand (its inks, line weights and springs): a tilted
+ * The mother form is a doodle in the shared doodle hand (`ui/component/doodle`: inks, line weights, springs): a tilted
  * lyric sheet with a translation under each line, a sparkle at its corner, and a ribbon pulled out of the sheet
  * that loops once and lands as a note. It draws itself, rests, then turns in turn into the assists' own UI and
  * back:
@@ -496,28 +497,28 @@ private fun DrawScope.drawAssist(
     }
     // Its corners round off as it flattens, into a card's.
     val sheet = roundedPolygon(corners, radius = 14f * flat)
-    drawPop(drawn(0), sheet.getBounds().center) { drawPath(sheet, paper.copy(alpha = restOfSheet)) }
-    drawStroke(sheet, drawn(1), secondary.copy(alpha = restOfSheet * (1f - smoothstep(0.4f, 0.9f, lyrics))), 2.4f)
-    drawStroke(Fold.path(), drawn(2), secondary.copy(alpha = restOfSheet * (1f - smoothstep(0f, 0.3f, lyrics))), 2.4f)
+    drawDoodlePop(drawn(0), sheet.getBounds().center) { drawPath(sheet, paper.copy(alpha = restOfSheet)) }
+    drawDoodleStroke(sheet, drawn(1), secondary.copy(alpha = restOfSheet * (1f - smoothstep(0.4f, 0.9f, lyrics))), DoodleWeight.Outline)
+    drawDoodleStroke(Fold.path(), drawn(2), secondary.copy(alpha = restOfSheet * (1f - smoothstep(0f, 0.3f, lyrics))), DoodleWeight.Outline)
     LyricStrokes.forEachIndexed { i, stroke ->
         val shape = stroke.lerpTo(LyricsStraight[i], smoothstep(0f, 0.6f, lyrics))
         val translation = i % 2 == 1
         val ink = if (translation) tertiary else primary
-        drawStroke(
+        drawDoodleStroke(
             shape.path(),
             drawn(3 + i),
             ink.copy(alpha = restOfSheet * (1f - smoothstep(0.6f, 0.9f, lyrics))),
-            if (translation) 2.2f else 3f,
+            if (translation) TranslationWeight else DoodleWeight.Line,
         )
     }
 
     // The sparkle: grows into the Ask bubble, which folds into Home's capsule.
     val grow = smoothstep(0f, 0.8f, ask)
     val fold = smoothstep(0f, 0.8f, home)
-    drawPop(drawn(7), SparkleCenter, rotation = 12f) {
+    drawDoodlePop(drawn(7), SparkleCenter, rotation = 12f) {
         val s = 1f + grow * 0.8f
         withTransform({ scale(s, s, pivot = SparkleCenter) }) {
-            drawPath(sparkle(SparkleCenter, SparkleRadius), tertiary.copy(alpha = restOfSparkle * (1f - smoothstep(0f, 0.5f, ask))))
+            drawPath(doodleSparkle(SparkleCenter, SparkleRadius), tertiary.copy(alpha = restOfSparkle * (1f - smoothstep(0f, 0.5f, ask))))
         }
     }
     if (ask > 0f) {
@@ -531,7 +532,7 @@ private fun DrawScope.drawAssist(
             cornerRadius = CornerRadius(bubble.height / 2f),
         )
     }
-    drawPop(drawn(8), DotCenter) { drawCircle(primary.copy(alpha = restAll), radius = 3.5f, center = DotCenter) }
+    drawDoodlePop(drawn(8), DotCenter) { drawCircle(primary.copy(alpha = restAll), radius = 3.5f, center = DotCenter) }
 
     // The ribbon: straightens into a line that opens into the Magic links card.
     val straighten = smoothstep(0f, 0.55f, link)
@@ -547,56 +548,22 @@ private fun DrawScope.drawAssist(
             cornerRadius = CornerRadius(minOf(28f / 1.35f, half)),
         )
     }
-    drawStroke(
+    drawDoodleStroke(
         Ribbon.lerpTo(RibbonStraight, straighten).path(),
         drawn(9),
         primary.copy(alpha = restOfRibbon * (1f - smoothstep(0.45f, 0.65f, link))),
-        3.2f,
+        DoodleWeight.Ribbon,
     )
     val noteAt = androidx.compose.ui.geometry.lerp(NoteCenter, Offset(LinkCardRect.left + 28f, LinkCardRect.top + 30f), straighten)
-    drawPop(drawn(10), noteAt, rotation = -22f) {
+    drawDoodlePop(drawn(10), noteAt, rotation = -22f) {
         drawOval(
             color = secondary.copy(alpha = restOfRibbon * (1f - smoothstep(0.05f, 0.3f, link))),
             topLeft = noteAt - Offset(10f, 7.5f),
             size = Size(20f, 15f),
         )
     }
-    drawStroke(Stem.path(), drawn(11), secondary.copy(alpha = restOfRibbon * (1f - smoothstep(0f, 0.25f, link))), 3f)
-    Ticks.forEachIndexed { i, tick -> drawStroke(tick.path(), drawn(12 + i), tertiary.copy(alpha = restAll), 2.4f) }
-}
-
-private fun DrawScope.drawStroke(path: Path, progress: Float, color: Color, width: Float) {
-    if (progress <= 0f || color.alpha <= 0f) return
-    val shown = if (progress >= 1f) {
-        path
-    } else {
-        val measure = PathMeasure().apply { setPath(path, false) }
-        Path().also { measure.getSegment(0f, measure.length * progress, it, true) }
-    }
-    drawPath(shown, color, style = Stroke(width = width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
-/** A filled shape popping in on [progress] (scaled from its centre), as the Note doodles' fills do. */
-private fun DrawScope.drawPop(progress: Float, center: Offset, rotation: Float = 0f, block: DrawScope.() -> Unit) {
-    if (progress <= 0f) return
-    withTransform({
-        scale(progress, progress, pivot = center)
-        rotate(rotation, pivot = center)
-    }) { block() }
-}
-
-/** A four-point sparkle of [radius] around [c]. */
-private fun sparkle(c: Offset, radius: Float): Path {
-    val k = radius * 0.13f
-    val m = radius * 0.3f
-    return Path().apply {
-        moveTo(c.x, c.y - radius)
-        cubicTo(c.x + k, c.y - m, c.x + m, c.y - k, c.x + radius, c.y)
-        cubicTo(c.x + m, c.y + k, c.x + k, c.y + m, c.x, c.y + radius)
-        cubicTo(c.x - k, c.y + m, c.x - m, c.y + k, c.x - radius, c.y)
-        cubicTo(c.x - m, c.y - k, c.x - k, c.y - m, c.x, c.y - radius)
-        close()
-    }
+    drawDoodleStroke(Stem.path(), drawn(11), secondary.copy(alpha = restOfRibbon * (1f - smoothstep(0f, 0.25f, link))), DoodleWeight.Line)
+    Ticks.forEachIndexed { i, tick -> drawDoodleStroke(tick.path(), drawn(12 + i), tertiary.copy(alpha = restAll), DoodleWeight.Outline) }
 }
 
 /** A closed polygon through [corners] with each corner rounded by [radius] (a quadratic through the corner). */
@@ -632,8 +599,11 @@ private fun smoothstep(from: Float, to: Float, x: Float): Float {
 /** Test tag of the header (renders crop to it). */
 internal const val AssistHeaderTag = "assist-header"
 
-private const val ViewBoxWidth = 260f
-private const val ViewBoxHeight = 170f
+private const val ViewBoxWidth = DoodleViewBoxWidth
+private const val ViewBoxHeight = DoodleViewBoxHeight
+
+/** A translation line under a lyric, a hair lighter than the lyric's. */
+private const val TranslationWeight = 2.2f
 private val HeaderMaxWidth: Dp = 340.dp
 
 /** The doodle at rest before it turns into the next assist. */

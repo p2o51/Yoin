@@ -165,6 +165,10 @@ import com.gpo.yoin.ui.component.seamDissolveViewport
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.seamScrolledPx
 import com.gpo.yoin.ui.component.yoinPageContentWidth
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
+import com.gpo.yoin.ui.component.doodle.EmptyStateDoodle
+import com.gpo.yoin.ui.component.doodle.doodleSize
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -572,11 +576,13 @@ fun LibraryContent(
                     }
 
                     is LibraryUiState.Error -> {
-                        Box(
+                        // The cut cable over the message, where there is room for it.
+                        EmptyDoodleColumn(
+                            doodle = EmptyDoodle.Offline,
+                            reserve = ErrorReserve,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 24.dp),
-                            contentAlignment = Alignment.Center,
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -584,8 +590,9 @@ fun LibraryContent(
                             ) {
                                 Text(
                                     text = state.message.asString(),
-                                    color = MaterialTheme.colorScheme.error,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    textAlign = TextAlign.Center,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     TextButton(
@@ -1833,11 +1840,12 @@ private fun SearchResultsContent(
     // A failed search is not "No results found" — surface the failure with a
     // way back in (same message/Retry language as the page-level Error state).
     if (searchError != null) {
-        Box(
+        EmptyDoodleColumn(
+            doodle = EmptyDoodle.Offline,
+            reserve = ErrorReserve,
             modifier = modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center,
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -1845,7 +1853,7 @@ private fun SearchResultsContent(
             ) {
                 Text(
                     text = searchError.asString(),
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                 )
@@ -1949,7 +1957,7 @@ private fun SearchResultsContent(
                 bottomReserve = SearchResultsBottomReserve,
             )
             shownFilter == LibrarySearchFilter.All && page.isEmpty ->
-                EmptyState(message = stringResource(R.string.library_empty_search))
+                EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
             shownFilter == LibrarySearchFilter.All -> SearchAllTiles(
                 page = page,
                 query = query,
@@ -1960,7 +1968,7 @@ private fun SearchResultsContent(
                 columns = searchTileColumns(),
                 bottomReserve = SearchResultsBottomReserve,
             )
-            shown.isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search))
+            shown.isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
             shownFilter == LibrarySearchFilter.Artists || shownFilter == LibrarySearchFilter.Albums ->
                 SearchResultsGrid(
                     results = shown,
@@ -2278,45 +2286,58 @@ internal fun SectionHeader(
  * [pullable]: a view's empty state inside Library's pull box. Nothing scrolls
  * here, so it takes the drag the way a list at its top would and hands it on:
  * an empty view can be pulled to read it again like any other. It never moves
- * (no range, no overscroll).
+ * (no range, no overscroll). [doodle] draws over the line where the view has
+ * room for it (an empty crate for a view, the magnifier for a search).
  */
 @Composable
 internal fun EmptyState(
     message: String,
     modifier: Modifier = Modifier,
     pullable: Boolean = false,
+    doodle: EmptyDoodle = EmptyDoodle.EmptyLibrary,
     horizontalPadding: Dp = 16.dp,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (pullable) {
-                    Modifier.verticalScroll(state = rememberScrollState(), overscrollEffect = null)
-                } else {
-                    Modifier
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        ExpressiveSectionPanel(
+    // Measured outside the scroll: inside it the height is unbounded.
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val doodleSize = doodleSize(maxWidth - 48.dp, maxHeight, reserve = EmptyLineReserve)
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = horizontalPadding),
-            shape = YoinContainerShapes.Card,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-            tonalElevation = 1.dp,
-            shadowElevation = 0.dp,
+                .fillMaxSize()
+                .padding(horizontal = horizontalPadding)
+                .then(
+                    if (pullable) {
+                        Modifier.verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-            )
+            // The line centred under the doodle, on the page itself: no panel (owner 2026-12-02).
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (doodleSize != null) {
+                    EmptyStateDoodle(doodle, Modifier.size(doodleSize))
+                    Spacer(Modifier.height(16.dp))
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
+
+/** Room an empty view keeps for its line (and some air) under the doodle. */
+private val EmptyLineReserve = 96.dp
+
+/** Room the error keeps for its message, buttons and diagnostics under the doodle. */
+private val ErrorReserve = 180.dp
 
 // ── Previews ────────────────────────────────────────────────────────────
 

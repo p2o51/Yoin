@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -374,11 +375,18 @@ internal fun FriendsAppsPromptPage(
                     .padding(horizontal = 24.dp, vertical = 24.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
             ) {
+                com.gpo.yoin.ui.component.doodle.ElsewhereDoodle(
+                    Modifier
+                        .padding(top = 16.dp)
+                        .widthIn(max = 220.dp)
+                        .fillMaxWidth()
+                        .aspectRatio(260f / 170f)
+                        .align(Alignment.CenterHorizontally),
+                )
                 Text(
                     text = stringResource(R.string.friends_apps_new),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 24.dp),
                 )
                 Text(
                     text = stringResource(R.string.settings_music_links_title),
