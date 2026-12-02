@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.library
 
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.staticCompositionLocalOf
 import com.gpo.yoin.ui.component.shownAlbum
 import com.gpo.yoin.ui.component.ProvideFullScreenSearchBarIcons
 import com.gpo.yoin.ui.component.pointerPressPreview
@@ -193,6 +195,12 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.first
+
+/**
+ * Library › Albums' release-kind filter, held outside the page: the Tips demo phone sets it to act the
+ * chips out. Null (everywhere else) leaves the page its own.
+ */
+internal val LocalLibraryKindFilter = staticCompositionLocalOf<MutableState<ReleaseKindFilter>?> { null }
 
 private val FloatingBottomGroupContentPaddingBase = 108.dp
 private const val MaxAnimatedLibraryItems = 10
@@ -1683,7 +1691,9 @@ private fun AlbumsTabContent(
     // The artist page's kind filter (owner 2026-11-26: "EP 和专辑能不能试着分开？"), offered only when
     // the shelf holds at least two kinds the services named.
     val filters = remember(albums) { ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }
-    var filter by rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
+    // The tip demo drives the filter from outside (LocalLibraryKindFilter); the page keeps its own otherwise.
+    val ownFilter = rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
+    var filter by LocalLibraryKindFilter.current ?: ownFilter
     val activeFilter = filter.takeIf { it in filters } ?: ReleaseKindFilter.All
     val shownAlbums = if (activeFilter == ReleaseKindFilter.All) albums else albums.filter { activeFilter.accepts(it.releaseType) }
     val filterLabels = filters.associateWith { releaseKindFilterLabel(it) }
