@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_assist_title">智慧辅助</string>
+    <string name="settings_assist_summary_empty">歌词翻译、关于、魔法链接等</string>
+    <string name="settings_assist_caption">听歌时，帮你一点小忙</string>
+    <string name="settings_assist_group_listening">听歌时</string>
+    <string name="settings_assist_group_models">模型与服务</string>
+
+    <string name="assist_lyrics_title">歌词</string>
+    <string name="assist_about_title">关于与提问</string>
+    <string name="assist_home_title">首页与 Memories</string>
+    <string name="assist_on_device_title">本机模型</string>
+    <string name="assist_ai_service_title">在线 AI</string>
+
+    <string name="assist_translation_by">%1$s 翻译</string>
+    <string name="assist_sing_ready">唱歌已就绪</string>
+    <string name="assist_sing_not_ready">唱歌模型未下载</string>
+    <string name="assist_feature_on">%1$s已开启</string>
+    <string name="assist_feature_off">%1$s已关闭</string>
+    <string name="assist_needs_nano">需要 Gemini Nano</string>
+    <string name="assist_ai_no_key">未填写密钥</string>
+    <string name="assist_nano_ready">已就绪</string>
+    <string name="assist_nano_downloadable">未下载</string>
+    <string name="assist_nano_downloading">下载中</string>
+    <string name="assist_nano_unsupported">不支持</string>
+    <string name="assist_nano_checking">检查中</string>
+
+    <string name="assist_lyrics_translation_title">歌词翻译</string>
+    <string name="assist_lyrics_translation_body">在歌词页轻点「翻译」，由 %1$s 译成%2$s</string>
+    <string name="assist_lyrics_find_title">找歌词</string>
+    <string name="assist_lyrics_find_body">歌名对不上时，由 %1$s 查出原版发行名匹配歌词</string>
+    <string name="assist_about_info_title">歌曲与专辑「关于」</string>
+    <string name="assist_about_info_body">由 %1$s 整理歌曲与专辑背景</string>
+    <string name="assist_about_ask_body">随时询问正在播放的这首歌</string>
+    <string name="assist_memories_title">Memories&#160;标&#8288;题</string>
+    <string name="assist_memories_body">由 %1$s 为专辑 Memories 拟标题与文案</string>
+
+    <string name="assist_scene_link_caption">复制的歌曲链接，直接在 Yoin 打开</string>
+    <string name="assist_scene_lyrics_caption">每句歌词下面，多一行翻译</string>
+    <string name="assist_scene_lyric_1">Waiting for the light of dawn</string>
+    <string name="assist_scene_lyric_1_translation">等着黎明的光</string>
+    <string name="assist_scene_lyric_2">I can still hear your voice</string>
+    <string name="assist_scene_lyric_2_translation">我还听得见你的声音</string>
+    <string name="assist_scene_about_caption">想知道这首歌的背景，直接问</string>
+    <string name="assist_scene_about_question">这首歌在讲什么？</string>
+    <string name="assist_scene_about_answer">写于一趟夜班渡轮上，讲的是等一个已经在路上的人。</string>
+    <string name="assist_scene_home_caption">首页按你最近听的歌打招呼</string>
+    <string name="assist_scene_home_greeting">晚上好，今晚还听 Mira Sol 吗？</string>
+    <string name="assist_scene_listen">播放</string>
+
+    <string name="assist_link_services_label">支持的应用</string>
+    <string name="assist_link_services_note">关闭后，不再识别该应用的剪贴板链接，也不会出现在「在 Yoin 中打开」里。</string>
+    <string name="assist_link_services_all">全部 %1$d 个应用</string>
+    <string name="assist_link_services_some">%1$d/%2$d 个应用</string>
+
+    <string name="assist_service_with_tier">%1$s（%2$s）</string>
+    <string name="assist_language_english">英语</string>
+    <string name="assist_language_zh_hans">简体中文</string>
+    <string name="assist_language_zh_hant">繁体中文</string>
+    <string name="assist_language_japanese">日语</string>
+    <string name="assist_language_korean">韩语</string>
+    <string name="assist_language_spanish">西班牙语</string>
+    <string name="assist_language_french">法语</string>
+    <string name="assist_language_german">德语</string>
+</resources>
