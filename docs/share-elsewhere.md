@@ -51,7 +51,7 @@ name and the match, and the "其余" line keeps its room), so the matches of a r
 so no name is cut.
 
 **Service logos**: the services' own logos from Simple Icons (CC0; NOTICE) — Spotify, Apple Music, TIDAL, LINE,
-NetEase Cloud Music — as single-colour vector drawables (`res/drawable/ic_service_*.xml`, `ui/brand/ServiceLogos.kt`,
+NetEase Cloud Music, Deezer — as single-colour vector drawables (`res/drawable/ic_service_*.xml`, `ui/brand/ServiceLogos.kt`,
 shared with Smart assist's Music links list later), tinted with the brand colour pulled toward the theme's ink for
 contrast (TIDAL's black mark takes the ink). Simple Icons has no Amazon Music, Qobuz or QQ Music: those keep a
 monogram.
@@ -93,6 +93,7 @@ picked (song.link's banner stays on top). Nothing picked: the panel's own order.
 | Spotify | the active Spotify account's search; without one, song.link's link | Spotify has no public search |
 | QQ 音乐 | `c.y.qq.com/soso/fcgi-bin/client_search_cp` (songs t=0, albums t=8, singers t=9) | unofficial, no login |
 | 网易云音乐 | `music.163.com/api/cloudsearch/pc` (1 / 10 / 100) | unofficial, no login; `search/get/web` answers encrypted |
+| Deezer (0.6.4) | public API `api.deezer.com/search` (a song first with `artist:"…" track:"…"`, then plain words), `/search/album`, `/search/artist`; the share link is the result's `link` | no key; songs carry their ISRC (同版 / 不同版本 as elsewhere); about 50 requests / 5 s, an `error` code 4 reads as rate-limited; song.link also lists Deezer |
 | TIDAL, Amazon Music | song.link's link, read through Open in Yoin's `MusicLinkResolver` for its own cover / title | else "Search on …" |
 | Qobuz, LINE MUSIC | "Search on …" (song.link doesn't list them) | |
 

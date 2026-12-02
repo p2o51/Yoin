@@ -227,6 +227,7 @@ internal val MusicLinkServices: List<LinkService> = YoinMusicLinkService.entries
             YoinMusicLinkService.NetEaseMusic -> "网"
             YoinMusicLinkService.AmazonMusic -> "a"
             YoinMusicLinkService.LineMusic -> "L"
+            YoinMusicLinkService.Deezer -> "D"
         },
     )
 }

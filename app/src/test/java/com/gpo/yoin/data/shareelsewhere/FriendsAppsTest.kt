@@ -20,7 +20,7 @@ class FriendsAppsTest {
     fun should_putFriendsAppsFirstInTheirOrder_when_listingServices() {
         val all = YoinMusicLinkService.entries.toSet()
         assertEquals(
-            listOf(NetEaseMusic, Tidal, AppleMusic, QQMusic, AmazonMusic, Qobuz, YoinMusicLinkService.LineMusic),
+            listOf(NetEaseMusic, Tidal, AppleMusic, QQMusic, YoinMusicLinkService.Deezer, AmazonMusic, Qobuz, YoinMusicLinkService.LineMusic),
             ShareElsewhereServices.forSubject(subject, all, friends = listOf(NetEaseMusic, Tidal)),
         )
         // A friend's app that is the subject's own service or switched off is left out, the rest keep their order.

@@ -80,6 +80,7 @@ class MusicLinkResolver(
                 YoinMusicLinkService.LineMusic -> publicHtmlPage(link, useCrawlerUa = true)
                 YoinMusicLinkService.QQMusic -> qqMusic(link)
                 YoinMusicLinkService.NetEaseMusic -> neteaseMusic(link)
+                YoinMusicLinkService.Deezer -> deezer(link) ?: publicHtmlPage(link, useCrawlerUa = true)
             }
         }?.takeUnless { it.isEmpty }
     }
@@ -312,6 +313,19 @@ class MusicLinkResolver(
         }
     }
 
+    /** Deezer's public API (`api.deezer.com/{track|album|artist|playlist}/<id>`): no key, no account. */
+    private suspend fun deezer(link: YoinMusicLink): MusicLinkMetadata? {
+        val type = when (link.kind) {
+            YoinMusicLinkKind.Track -> "track"
+            YoinMusicLinkKind.Album -> "album"
+            YoinMusicLinkKind.Artist -> "artist"
+            YoinMusicLinkKind.Playlist -> "playlist"
+            YoinMusicLinkKind.ShortLink -> return null
+        }
+        val obj = fetchJsonObject("https://api.deezer.com/$type/${link.id}", "https://www.deezer.com/") ?: return null
+        return deezerMetadata(link.kind, obj)
+    }
+
     private suspend fun neteaseMusic(link: YoinMusicLink): MusicLinkMetadata? {
         return when (link.kind) {
             YoinMusicLinkKind.Track -> {
@@ -429,6 +443,7 @@ class MusicLinkResolver(
             YoinMusicLinkService.NetEaseMusic to setOf(
                 "163cn.tv", "music.163.com", "y.music.163.com", "st.music.163.com",
             ),
+            YoinMusicLinkService.Deezer to setOf("link.deezer.com", "deezer.page.link", "deezer.com", "www.deezer.com"),
         )
 
         // Generic, the same for everyone: nothing that tells one user from another.
@@ -436,6 +451,48 @@ class MusicLinkResolver(
             "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36"
         // Crawler UA returns SSR OpenGraph meta on Qobuz, Amazon Music, LINE MUSIC, and TIDAL without login.
         private const val CRAWLER_USER_AGENT = "Twitterbot/1.0"
+
+        /**
+         * A Deezer API object as the card's lines: a track's title, artist, album, ISRC, length and cover; an
+         * album's or a playlist's title and artist (or curator); an artist's name and photo. An `error` object (an
+         * unknown id, Deezer's quota) reads as nothing.
+         */
+        internal fun deezerMetadata(kind: YoinMusicLinkKind, obj: JsonObject): MusicLinkMetadata? {
+            if (obj["error"] != null) return null
+            fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull?.takeIf(String::isNotBlank)
+            val artist = (obj["artist"] as? JsonObject)?.text("name")
+            val album = obj["album"] as? JsonObject
+            return when (kind) {
+                YoinMusicLinkKind.Track -> MusicLinkMetadata(
+                    kind = kind,
+                    title = obj.text("title") ?: return null,
+                    artist = artist,
+                    album = album?.text("title"),
+                    isrc = obj.text("isrc")?.uppercase(),
+                    durationSec = (obj["duration"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 },
+                    artworkUrl = album?.text("cover_big") ?: album?.text("cover_medium"),
+                )
+                YoinMusicLinkKind.Album -> MusicLinkMetadata(
+                    kind = kind,
+                    title = obj.text("title") ?: return null,
+                    artist = artist,
+                    artworkUrl = obj.text("cover_big") ?: obj.text("cover_medium"),
+                )
+                YoinMusicLinkKind.Artist -> MusicLinkMetadata(
+                    kind = kind,
+                    title = obj.text("name") ?: return null,
+                    artist = null,
+                    artworkUrl = obj.text("picture_big") ?: obj.text("picture_medium"),
+                )
+                YoinMusicLinkKind.Playlist -> MusicLinkMetadata(
+                    kind = kind,
+                    title = obj.text("title") ?: return null,
+                    artist = (obj["creator"] as? JsonObject)?.text("name"),
+                    artworkUrl = obj.text("picture_big") ?: obj.text("picture_medium"),
+                )
+                YoinMusicLinkKind.ShortLink -> null
+            }
+        }
 
         private val URL_IN_BODY = Regex("https://[^\\s<>\"']+")
         private val jsonParser = Json { ignoreUnknownKeys = true }

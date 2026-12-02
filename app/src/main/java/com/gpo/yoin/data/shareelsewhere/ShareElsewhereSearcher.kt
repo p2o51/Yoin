@@ -51,7 +51,8 @@ class ShareRateLimitedException : IOException("rate limited")
  *   a song with an ISRC is also looked up by ISRC, so the same recording is found even under a localized title.
  * - Spotify: only through the Spotify account in use ([activeSource]); without one Spotify has no public search,
  *   and its link comes from song.link or the "Search on Spotify" row.
- * - QQ Music: `c.y.qq.com/soso/fcgi-bin/client_search_cp`; NetEase Cloud Music: `music.163.com/api/cloudsearch/pc`.
+ * - QQ Music: `c.y.qq.com/soso/fcgi-bin/client_search_cp`; NetEase Cloud Music: `music.163.com/api/cloudsearch/pc`;
+ *   Deezer: `api.deezer.com/search` (+ `/album`, `/artist`), whose songs carry their ISRC.
  * - TIDAL, Amazon Music, Qobuz, LINE MUSIC: no public search; their links come from song.link where it lists
  *   them ([describe] reads the page through [lookup], PR #420's reader), otherwise a "Search on …" row.
  */
@@ -61,6 +62,7 @@ class NetworkShareElsewhereSearcher(
     private val lookup: MusicLinkLookup,
     private val activeSource: () -> MusicSource?,
     private val storefront: () -> String,
+    private val deezerBase: String = "https://api.deezer.com/",
 ) : ShareElsewhereSearcher {
     private val http = transport.newBuilder()
         .cookieJar(okhttp3.CookieJar.NO_COOKIES)
@@ -70,7 +72,8 @@ class NetworkShareElsewhereSearcher(
     override fun canSearch(service: YoinMusicLinkService, kind: ShareKind): Boolean = when (service) {
         YoinMusicLinkService.AppleMusic,
         YoinMusicLinkService.QQMusic,
-        YoinMusicLinkService.NetEaseMusic -> true
+        YoinMusicLinkService.NetEaseMusic,
+        YoinMusicLinkService.Deezer -> true
         YoinMusicLinkService.Spotify -> activeSource()?.id == MediaId.PROVIDER_SPOTIFY
         else -> false
     }
@@ -84,6 +87,7 @@ class NetworkShareElsewhereSearcher(
         YoinMusicLinkService.QQMusic -> qqMusic(subject.kind, query)
         YoinMusicLinkService.NetEaseMusic -> netEase(subject.kind, query)
         YoinMusicLinkService.Spotify -> spotify(subject.kind, query)
+        YoinMusicLinkService.Deezer -> deezer(subject, query)
         else -> emptyList()
     }
 
@@ -173,6 +177,28 @@ class NetworkShareElsewhereSearcher(
         return parseNetEase(fetchJson(url.toString(), "https://music.163.com/"), kind)
     }
 
+    /**
+     * Deezer's public search (no key; about 50 requests per 5 s, which one panel never nears). A song searched for
+     * its own title and artist asks with Deezer's fields first (`artist:"…" track:"…"`, the original by the artist
+     * rather than every cover), then in plain words if that finds nothing.
+     */
+    private suspend fun deezer(subject: ShareSubject, query: String): List<ShareCandidate> {
+        fun url(path: String, q: String) = (deezerBase + path).toHttpUrl().newBuilder()
+            .addQueryParameter("q", q)
+            .addQueryParameter("limit", RESULTS.toString())
+            .build()
+            .toString()
+        return when (subject.kind) {
+            ShareKind.Track -> {
+                val structured = deezerFieldQuery(subject).takeIf { query == subject.defaultQuery }
+                val first = structured?.let { parseDeezer(fetchJson(url("search", it), DEEZER_REFERER), ShareKind.Track) }.orEmpty()
+                first.ifEmpty { parseDeezer(fetchJson(url("search", query), DEEZER_REFERER), ShareKind.Track) }
+            }
+            ShareKind.Album -> parseDeezer(fetchJson(url("search/album", query), DEEZER_REFERER), ShareKind.Album)
+            ShareKind.Artist -> parseDeezer(fetchJson(url("search/artist", query), DEEZER_REFERER), ShareKind.Artist)
+        }
+    }
+
     private suspend fun spotify(kind: ShareKind, query: String): List<ShareCandidate> {
         val source = activeSource()?.takeIf { it.id == MediaId.PROVIDER_SPOTIFY } ?: return emptyList()
         val results = source.library().search(query)
@@ -211,6 +237,64 @@ class NetworkShareElsewhereSearcher(
     companion object {
         const val TIMEOUT_MS = 8_000L
         private const val RESULTS = 8
+        private const val DEEZER_REFERER = "https://www.deezer.com/"
+
+        /** `artist:"<lead artist>" track:"<bare title>"`, Deezer's field search; null without an artist. */
+        internal fun deezerFieldQuery(subject: ShareSubject): String? {
+            val artist = subject.artist?.let { com.gpo.yoin.data.transfer.TrackMatcher.splitArtists(it).firstOrNull() } ?: return null
+            val title = com.gpo.yoin.data.transfer.TrackMatcher.stripDecorations(subject.title).ifBlank { subject.title }
+            fun clean(value: String) = value.replace("\"", " ").trim()
+            return "artist:\"${clean(artist)}\" track:\"${clean(title)}\""
+        }
+
+        /**
+         * Deezer's `search`, `search/album` or `search/artist` answer: `data[]` with each item's own `link` (the clean
+         * page a friend opens). A song carries its ISRC and length. An `error` object: code 4 is Deezer's quota
+         * ([ShareRateLimitedException]), anything else a failed search.
+         */
+        internal fun parseDeezer(root: JsonObject, kind: ShareKind): List<ShareCandidate> {
+            (root["error"] as? JsonObject)?.let { error ->
+                if ((error["code"] as? JsonPrimitive)?.intOrNull == 4) throw ShareRateLimitedException()
+                throw IOException("Deezer: " + ((error["message"] as? JsonPrimitive)?.contentOrNull ?: "error"))
+            }
+            return root.array("data").mapNotNull { item ->
+                val link = item.str("link") ?: return@mapNotNull null
+                when (kind) {
+                    ShareKind.Track -> {
+                        val album = item["album"] as? JsonObject
+                        ShareCandidate(
+                            service = YoinMusicLinkService.Deezer,
+                            kind = kind,
+                            title = item.str("title") ?: return@mapNotNull null,
+                            artist = (item["artist"] as? JsonObject)?.str("name"),
+                            url = link,
+                            album = album?.str("title"),
+                            durationSec = item.int("duration")?.takeIf { it > 0 },
+                            isrc = item.str("isrc")?.uppercase(),
+                            artworkUrl = album?.str("cover_medium"),
+                            explicit = (item["explicit_lyrics"] as? JsonPrimitive)?.contentOrNull == "true",
+                        )
+                    }
+                    ShareKind.Album -> ShareCandidate(
+                        service = YoinMusicLinkService.Deezer,
+                        kind = kind,
+                        title = item.str("title") ?: return@mapNotNull null,
+                        artist = (item["artist"] as? JsonObject)?.str("name"),
+                        url = link,
+                        artworkUrl = item.str("cover_medium"),
+                        trackCount = item.int("nb_tracks"),
+                    )
+                    ShareKind.Artist -> ShareCandidate(
+                        service = YoinMusicLinkService.Deezer,
+                        kind = kind,
+                        title = item.str("name") ?: return@mapNotNull null,
+                        artist = null,
+                        url = link,
+                        artworkUrl = item.str("picture_medium"),
+                    )
+                }
+            }
+        }
         private const val ART_PX = 300
         private const val BODY_BYTES = 1024L * 1024L
         private const val BROWSER_USER_AGENT =

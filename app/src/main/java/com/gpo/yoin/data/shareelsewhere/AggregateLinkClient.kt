@@ -36,6 +36,7 @@ data class AggregateLinks(
             YoinMusicLinkService.AppleMusic -> "appleMusic"
             YoinMusicLinkService.Tidal -> "tidal"
             YoinMusicLinkService.AmazonMusic -> "amazonMusic"
+            YoinMusicLinkService.Deezer -> "deezer"
             YoinMusicLinkService.Qobuz,
             YoinMusicLinkService.QQMusic,
             YoinMusicLinkService.NetEaseMusic,

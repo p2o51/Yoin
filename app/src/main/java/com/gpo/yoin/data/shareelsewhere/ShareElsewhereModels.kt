@@ -222,6 +222,7 @@ object ShareElsewhereServices {
         YoinMusicLinkService.Spotify,
         YoinMusicLinkService.QQMusic,
         YoinMusicLinkService.NetEaseMusic,
+        YoinMusicLinkService.Deezer,
         YoinMusicLinkService.Tidal,
         YoinMusicLinkService.AmazonMusic,
         YoinMusicLinkService.Qobuz,
@@ -250,6 +251,7 @@ object ShareElsewhereServices {
             YoinMusicLinkService.NetEaseMusic -> "https://music.163.com/#/search/m/?s=$q"
             YoinMusicLinkService.AmazonMusic -> "https://music.amazon.com/search/$q"
             YoinMusicLinkService.LineMusic -> "https://music.line.me/webapp/search?query=$q"
+            YoinMusicLinkService.Deezer -> "https://www.deezer.com/search/$q"
         }
     }
 

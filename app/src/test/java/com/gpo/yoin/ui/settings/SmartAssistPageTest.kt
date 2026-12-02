@@ -66,7 +66,7 @@ class SmartAssistPageTest {
             "Home and Memories",
             "Home greeting on",
             "Magic links",
-            "7 of 8 apps",
+            "8 of 9 apps",
             "Gemini (Good)",
             "Online AI",
             "On-device models",

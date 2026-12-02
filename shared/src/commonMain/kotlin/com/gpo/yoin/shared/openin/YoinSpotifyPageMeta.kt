@@ -166,6 +166,8 @@ object YoinSpotifyPageParser {
             }
             YoinMusicLinkService.Spotify -> parse(html)
             YoinMusicLinkService.AppleMusic -> result(null)
+            // Deezer is read through its public API (api.deezer.com); its page only as a fallback, by its og:title.
+            YoinMusicLinkService.Deezer -> result(ogTitle?.takeIf { !it.equals("Deezer", ignoreCase = true) })
         }
     }
 

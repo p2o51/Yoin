@@ -22,7 +22,7 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkService
  * Symbols). Shared by Share elsewhere's tiles and, later, Settings › Smart assist › Music links.
  *
  * Logos from Simple Icons (https://simpleicons.org, CC0 1.0; NOTICE): Spotify, Apple Music, TIDAL, LINE (for
- * LINE MUSIC) and NetEase Cloud Music, as single-path vector drawables (res/drawable/ic_service_*.xml) drawn in
+ * LINE MUSIC), NetEase Cloud Music and Deezer, as single-path vector drawables (res/drawable/ic_service_*.xml) drawn in
  * one colour. Simple Icons has no Amazon Music, Qobuz or QQ Music (its "QQ" is the messenger): those keep a
  * monogram until there is artwork Yoin may use.
  */
@@ -35,6 +35,7 @@ object ServiceLogos {
         YoinMusicLinkService.Tidal -> R.drawable.ic_service_tidal
         YoinMusicLinkService.LineMusic -> R.drawable.ic_service_line_music
         YoinMusicLinkService.NetEaseMusic -> R.drawable.ic_service_netease_music
+        YoinMusicLinkService.Deezer -> R.drawable.ic_service_deezer
         YoinMusicLinkService.AmazonMusic,
         YoinMusicLinkService.Qobuz,
         YoinMusicLinkService.QQMusic -> null
@@ -46,6 +47,7 @@ object ServiceLogos {
         YoinMusicLinkService.AppleMusic -> Color(0xFFFA243C)
         YoinMusicLinkService.LineMusic -> Color(0xFF00C300)
         YoinMusicLinkService.NetEaseMusic -> Color(0xFFD43C33)
+        YoinMusicLinkService.Deezer -> Color(0xFFA238FF)
         YoinMusicLinkService.QQMusic -> Color(0xFF31C27C)
         YoinMusicLinkService.Qobuz -> Color(0xFF4A86F7)
         YoinMusicLinkService.AmazonMusic -> Color(0xFF25D1DA)
@@ -60,6 +62,7 @@ object ServiceLogos {
         YoinMusicLinkService.NetEaseMusic -> "网" // i18n-allow: the app's own mark
         YoinMusicLinkService.AmazonMusic -> "a"
         YoinMusicLinkService.LineMusic -> "L"
+        YoinMusicLinkService.Deezer -> "D"
         YoinMusicLinkService.Spotify, YoinMusicLinkService.AppleMusic -> ""
     }
 }

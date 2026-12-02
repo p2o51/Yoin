@@ -126,6 +126,10 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
                     c(NetEaseMusic, "夜に駆ける", "YOASOBI", "夜に駆ける", 261, art = "single"),
                     c(NetEaseMusic, "夜に駆ける (Piano Cover)", "Animenz", "Anime Piano 2021", 276, art = "piano"),
                 ),
+                YoinMusicLinkService.Deezer to found(
+                    c(YoinMusicLinkService.Deezer, "夜に駆ける", "YOASOBI", "THE BOOK", 261, isrc, "book"),
+                    c(YoinMusicLinkService.Deezer, "夜に駆ける (Live)", "YOASOBI", "THE FIRST TAKE", 269, art = "firsttake"),
+                ),
                 Tidal to found(c(Tidal, "夜に駆ける", "YOASOBI", "THE BOOK", 261, art = "book", via = true)),
                 AmazonMusic to found(c(AmazonMusic, "夜に駆ける", "YOASOBI", "夜に駆ける", 261, art = "single", via = true)),
             ),
