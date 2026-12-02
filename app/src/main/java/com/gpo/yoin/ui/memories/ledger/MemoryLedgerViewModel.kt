@@ -31,6 +31,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 import java.time.temporal.WeekFields
 import java.util.Locale
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
@@ -86,6 +87,7 @@ class MemoryLedgerViewModel internal constructor(
     private val today: () -> LocalDate = { LocalDate.now(zone()) },
     // Returns once the album link enricher is between passes: it asks a streaming service the same songs.
     serviceFree: suspend () -> Unit = {},
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     private val tracks = LedgerTrackResolver(profiles, serviceFree = serviceFree)
@@ -110,7 +112,7 @@ class MemoryLedgerViewModel internal constructor(
                 if (pass.answered == 0) break
             }
         }
-        .flowOn(Dispatchers.IO)
+        .flowOn(ioDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private suspend fun load(cards: List<ProfileCard>): MemoryLedgerState {

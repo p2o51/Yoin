@@ -125,8 +125,6 @@ internal object MemoriesMorphTokens {
     const val ReducedSwap = 0.5f
 }
 
-// ---------------------------------------------------------------- pure choreography (MemoriesMorphTest)
-
 /** How far the title (and the emblem) has travelled: held until p .2; never while frozen. */
 internal fun morphTitleTravel(p: Float, frozen: Boolean): Float =
     if (frozen) 0f else ((p - MemoriesMorphTokens.TitleHold) / (1f - MemoriesMorphTokens.TitleHold)).coerceIn(0f, 1f)
@@ -185,8 +183,8 @@ internal data class TextAnchor(val cx: Float, val y: Float, val fontPx: Float)
 internal data class TextLayerPose(val dx: Float, val dy: Float, val scale: Float, val alpha: Float)
 
 /**
- * Prototype `pair`: both copies travel one path (centre x, top y, scaled from the top centre) and hand over
- * by alpha inside [swapFrom]…[swapTo] of [t]. First = the card's copy, second = the diary's.
+ * Shared-path text handoff: both copies travel one path (centre x, top y, scaled from top centre)
+ * and cross-fade inside [swapFrom]…[swapTo] of [t]. First = the card's copy, second = the diary's.
  */
 internal fun morphTextPair(
     card: TextAnchor,
@@ -292,8 +290,6 @@ private fun lerpF(a: Float, b: Float, t: Float): Float = a + (b - a) * t
 
 private fun ratio(a: Float, b: Float): Float = if (b > 0f) a / b else 1f
 
-// ---------------------------------------------------------------- the deck: p, the frozen collapse, the pull
-
 /**
  * The deck-level side of the diary: p (the one [MemoriesDiaryState]), which page is current, the frozen
  * collapse bookkeeping, the bar cover's alpha chase, and the diary's nested scroll — a pull past the top of
@@ -334,7 +330,7 @@ internal class MemoriesDiaryDeck(
         if (pages[morph.page] === morph) pages.remove(morph.page)
     }
 
-    /** The current diary's title is under the bar (prototype `so ≥ thr`), or the hold keeps that timing. */
+    /** True while the current diary title sits under the bar (`scroll >= freezeAtPx`) or during a freeze hold. */
     val frozen: Boolean
         get() {
             if (frozenHold) return true
@@ -348,8 +344,6 @@ internal class MemoriesDiaryDeck(
     val fp: Float get() = morphCoverProgress(p, frozen)
 
     fun barShown(fp: Float): Float = barCoverShown(barChase.value, fp)
-
-    // ---------------------------------------------------------------- the pull (prototype `vert` mode)
 
     private var scrolledAtDown = false
     private var pulling = false
@@ -393,9 +387,9 @@ internal class MemoriesDiaryDeck(
     }
 
     /**
-     * One coordinate, as the prototype's v: while p < 1 the finger moves p (either way) before the text;
-     * at p 1 the text scrolls, and only what is left past its top (finger down) reaches p. A fling that
-     * reaches the top only stops: non-touch deltas never reach p.
+     * Unified vertical scroll/collapse axis: while `p < 1`, drag input drives `p` before the text
+     * scrolls; at `p == 1`, text scrolls and only downward overscroll past the top reaches `p`.
+     * Flings stop at the top and never leak into `p`.
      */
     val connection: NestedScrollConnection = object : NestedScrollConnection {
         override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
@@ -426,8 +420,6 @@ internal class MemoriesDiaryDeck(
         const val FullyOpen = 0.999f
     }
 }
-
-// ---------------------------------------------------------------- one page: anchors and layers
 
 /** Everything the morph needs from one page's layout, in page px at rest (scroll 0, no transforms). */
 @Immutable
@@ -497,8 +489,6 @@ internal class MemoryPageMorph(
     private val so: Float get() = if (isCurrent) scroll.value.toFloat() else 0f
     private val parallaxPx: Float get() = parallaxPx(relative(), pageWidthPx)
     private val visibility: Float get() = barVisibility(relative())
-
-    // ------------------------------------------------------------ measurement (onPlaced sinks)
 
     fun onPage(c: LayoutCoordinates) {
         val resized = page0?.size != c.size
@@ -606,8 +596,6 @@ internal class MemoryPageMorph(
             if (next != anchors) anchors = next
         }
     }
-
-    // ------------------------------------------------------------ layer blocks
 
     private fun GraphicsLayerScope.identity() {
         translationX = 0f

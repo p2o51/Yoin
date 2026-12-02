@@ -6,6 +6,7 @@ import androidx.core.content.edit
 import com.gpo.yoin.data.local.PlayHistoryDao
 import com.gpo.yoin.shared.ondevice.HomeGreetingPrompt
 import com.gpo.yoin.shared.ondevice.HomeGreetingSchedule
+import com.gpo.yoin.util.runSuspendCatching
 import java.time.Instant
 import java.time.ZoneId
 import java.util.Locale
@@ -212,18 +213,18 @@ class HomeGreetingStore(
     ): HomeGreetingPrompt.SlotCues {
         if (playHistoryDao == null) return HomeGreetingPrompt.SlotCues()
         return withTimeoutOrNull(HISTORY_TIMEOUT_MS) {
-            runCatching {
+            runSuspendCatching {
                 val recent = playHistoryDao.getRecentHistory(profileId, provider, RECENT_HISTORY_LIMIT).first()
                     .map { row -> HomeGreetingSchedule.CuePlay(row.artist, row.album, row.playedAt) }
                 // Evening cue: a rated/noted Rediscover track unplayed for 14+ days, or an older played album.
                 val rediscoverCutoff = now - REDISCOVER_AGE_MS
-                val rediscover = runCatching {
+                val rediscover = runSuspendCatching {
                     playHistoryDao.getRediscoverSongs(profileId, provider, rediscoverCutoff, REDISCOVER_LIMIT)
                 }.getOrDefault(emptyList())
                     .map { song -> HomeGreetingPrompt.RecentPlay(song.artist, song.album) }
                 // The album aggregates are read only when no Rediscover song gives the evening cue.
                 val albums = if (HomeGreetingSchedule.pickCuesNeedsAlbums(recent, rediscover, now)) {
-                    runCatching {
+                    runSuspendCatching {
                         playHistoryDao.getAlbumAggregates(profileId, provider, ALBUM_AGGREGATE_LIMIT)
                     }.getOrDefault(emptyList())
                         .map { agg -> HomeGreetingSchedule.CueAlbum(agg.artistName, agg.albumName, agg.lastPlayedAt ?: 0L) }

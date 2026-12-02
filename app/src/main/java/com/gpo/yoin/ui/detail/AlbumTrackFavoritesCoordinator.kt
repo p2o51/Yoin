@@ -1,0 +1,283 @@
+package com.gpo.yoin.ui.detail
+
+import android.util.Log
+import com.gpo.yoin.R
+import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.LibraryMembership
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.FavoriteState
+import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.ui.common.UiText
+import com.gpo.yoin.ui.component.FavoriteGlyph
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/**
+ * Coordinates per-track favorite heart states (quiet catch-up vs. animated user toggles and
+ * rollbacks), album library save/remove state, and Apple Music track library membership.
+ */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal class AlbumTrackFavoritesCoordinator(
+    private val scope: CoroutineScope,
+    private val repository: YoinRepository,
+    private val uiState: MutableStateFlow<AlbumDetailUiState>,
+    private val onMessage: (UiText) -> Unit,
+) {
+
+    private class PendingFavoriteTap(val favorite: Boolean)
+
+    private var albumSongs: List<Track> = emptyList()
+
+    /** The album's tracks with the latest favorite states folded in. */
+    val songs: List<Track> get() = albumSongs
+
+    /** The album's tracks as fetched: the baseline under [YoinRepository.observeFavoriteStates]. */
+    private val favoriteBase = MutableStateFlow<List<Track>>(emptyList())
+
+    /** Heart taps whose write is still in flight; each tap holds its own identity token. */
+    private val pendingFavoriteTaps = MutableStateFlow<Map<MediaId, PendingFavoriteTap>>(emptyMap())
+
+    /**
+     * Each row's heart glyph state; quiet flips track late Spotify answers and initial catch-up
+     * corrections so they fade in place instead of bouncing.
+     */
+    private val favoriteGlyphs = HashMap<MediaId, FavoriteGlyph>()
+
+    /**
+     * Rows whose heart has caught up with known state on open; every subsequent state goes through
+     * [FavoriteGlyph.next]. A row settles on its first non-user correction while the opening check
+     * is in flight, on its first state once the check returns, or immediately on a user change.
+     */
+    private val favoriteSettledRows = HashSet<MediaId>()
+
+    /**
+     * Rows whose states during the opening check agreed with the initial album flag; settled when
+     * the opening check returns so later library syncs animate normally.
+     */
+    private val favoriteCatchingUpRows = HashSet<MediaId>()
+
+    /** Token for the active opening [YoinRepository.refreshFavoriteStates] call; null once finished. */
+    private var favoriteOpeningCheck: Any? = null
+
+    /** Tracks with an Apple Music library addition in flight, keyed by track id string. */
+    private val workingLibraryTrackIds = MutableStateFlow<Set<String>>(emptySet())
+
+    private var albumSavedJob: Job? = null
+
+    /** Starts observing repository favorite states and track library membership. */
+    fun startObserving() {
+        observeFavoriteStates()
+        observeLibraryMembership()
+    }
+
+    /**
+     * Seeds track favorite state and glyph tracking for a newly loaded album before publishing
+     * [AlbumDetailUiState.Content]. Returns the opening-check token for [onAlbumPublished].
+     */
+    fun prepareAlbumTracks(tracks: List<Track>): Any {
+        albumSongs = tracks.applyFavoriteOverrides(repository.favoriteOverrides.value)
+        favoriteGlyphs.clear()
+        favoriteSettledRows.clear()
+        favoriteCatchingUpRows.clear()
+        val openingCheck = Any()
+        favoriteOpeningCheck = openingCheck
+        albumSongs.forEach { track -> favoriteGlyphs[track.id] = FavoriteGlyph(track.isStarred) }
+        return openingCheck
+    }
+
+    /** Projects [states] and in-flight library additions onto [songs]. */
+    fun applyLibraryMembership(
+        songs: List<AlbumSong>,
+        states: Map<MediaId, LibraryMembership>,
+    ): List<AlbumSong> = songs.withLibraryMembership(states, workingLibraryTrackIds.value)
+
+    /**
+     * Publishes [album]'s tracks to the favorite-state observer, observes the album's library
+     * saved state, and runs one opening refresh so late Spotify answers settle quietly.
+     */
+    fun onAlbumPublished(album: Album, openingCheck: Any) {
+        favoriteBase.value = album.tracks
+        observeAlbumSaved(album.id)
+        scope.launch {
+            try {
+                repository.refreshFavoriteStates(album.tracks, album = album)
+            } finally {
+                if (favoriteOpeningCheck === openingCheck) endFavoriteCatchUp()
+            }
+        }
+    }
+
+    /** Re-queries track favorite states on screen resume (throttled by the repository). */
+    fun onResumed(album: Album?) {
+        val tracks = favoriteBase.value.takeIf { it.isNotEmpty() } ?: return
+        scope.launch { repository.refreshFavoriteStates(tracks, album = album) }
+    }
+
+    /**
+     * Handles the trailing row action: toggles the heart for providers with favorites, or adds the
+     * song to the library for library-add-only providers such as Apple Music.
+     */
+    fun toggleStar(songId: String) {
+        val track = albumSongs.find { it.id.toString() == songId } ?: return
+        val features = ServiceFeatureCatalog.forProvider(track.id.provider)
+        if (!features.supportsFavorites && features.supportsLibraryAdd) {
+            addToLibrary(track)
+            return
+        }
+        val target = !(favoriteGlyphs[track.id]?.favorite ?: track.isStarred)
+        val tap = PendingFavoriteTap(target)
+        pendingFavoriteTaps.update { taps -> taps + (track.id to tap) }
+        scope.launch {
+            try {
+                repository.setFavorite(track, favorite = target)
+            } finally {
+                pendingFavoriteTaps.update { taps -> if (taps[track.id] === tap) taps - track.id else taps }
+            }
+        }
+    }
+
+    /** Toggles saving or removing [album] in the account library and emits a snackbar on failure. */
+    fun toggleLibrarySaved(album: Album?) {
+        val currentAlbum = album ?: return
+        val saved = (uiState.value as? AlbumDetailUiState.Content)?.librarySaved ?: return
+        val target = !saved
+        scope.launch {
+            repository.setAlbumSaved(currentAlbum, target).onFailure { error ->
+                Log.w(TAG, "Album ${if (target) "save" else "removal"} failed for ${currentAlbum.id}", error)
+                onMessage(
+                    error.toLibrarySaveMessage(
+                        if (target) R.string.detail_album_save_failed else R.string.detail_album_remove_failed,
+                    ),
+                )
+            }
+        }
+    }
+
+    private fun observeAlbumSaved(albumId: MediaId) {
+        albumSavedJob?.cancel()
+        albumSavedJob = scope.launch {
+            repository.observeAlbumSaved(albumId).collect { state ->
+                val saved = state.savedOrNull
+                val current = uiState.value as? AlbumDetailUiState.Content ?: return@collect
+                if (current.librarySaved != saved) uiState.value = current.copy(librarySaved = saved)
+            }
+        }
+    }
+
+    private fun observeFavoriteStates() {
+        scope.launch {
+            combine(
+                favoriteBase.flatMapLatest { tracks -> repository.observeFavoriteStates(tracks) },
+                pendingFavoriteTaps,
+            ) { states, taps -> states to taps }
+                .collect { (states, taps) -> applyFavoriteStates(states, taps) }
+        }
+    }
+
+    private fun applyFavoriteStates(
+        states: Map<MediaId, FavoriteState>,
+        taps: Map<MediaId, PendingFavoriteTap>,
+    ) {
+        val current = uiState.value as? AlbumDetailUiState.Content ?: return
+        albumSongs = albumSongs.map { track ->
+            // Carry the latest repository answer timestamp on a pending tap so a failed write
+            // falling back to that answer animates as a rollback instead of a quiet late answer.
+            val tap = taps[track.id]
+            val answeredAtMs = states[track.id]?.answeredAtMs ?: 0L
+            val state = tap?.let { FavoriteState(it.favorite, fromUser = true, answeredAtMs = answeredAtMs) }
+                ?: states[track.id]
+                ?: return@map track
+            val shown = favoriteGlyphs[track.id] ?: FavoriteGlyph(track.isStarred)
+            val glyph = when {
+                track.id in favoriteSettledRows -> shown.next(state)
+                tap != null || (state.fromUser && track.id in repository.favoriteOverrides.value) -> {
+                    settleFavoriteRow(track.id)
+                    shown.next(state)
+                }
+                favoriteOpeningCheck == null || state.isStarred != shown.favorite -> {
+                    settleFavoriteRow(track.id)
+                    shown.settle(state)
+                }
+                else -> {
+                    favoriteCatchingUpRows += track.id
+                    shown.settle(state)
+                }
+            }
+            favoriteGlyphs[track.id] = glyph
+            if (track.isStarred == glyph.favorite) track else track.copy(isStarred = glyph.favorite)
+        }
+        uiState.value = current.copy(
+            songs = current.songs.map { song ->
+                val glyph = MediaId.parseOrNull(song.id)?.let(favoriteGlyphs::get) ?: return@map song
+                song.copy(isStarred = glyph.favorite, favoriteQuietFlips = glyph.quietFlips)
+            },
+        )
+    }
+
+    private fun settleFavoriteRow(id: MediaId) {
+        favoriteSettledRows += id
+        favoriteCatchingUpRows -= id
+    }
+
+    private fun endFavoriteCatchUp() {
+        favoriteOpeningCheck = null
+        favoriteSettledRows += favoriteCatchingUpRows
+        favoriteCatchingUpRows.clear()
+    }
+
+    private fun addToLibrary(track: Track) {
+        val songId = track.id.toString()
+        if (songId in workingLibraryTrackIds.value) return
+        val current = uiState.value as? AlbumDetailUiState.Content
+        if (current?.songs?.firstOrNull { it.id == songId }?.libraryMembership == LibraryMembership.Added) return
+        workingLibraryTrackIds.value += songId
+        scope.launch {
+            try {
+                // Confirmed membership arrives through observeLibraryMembership.
+                repository.addToLibrary(track)
+            } finally {
+                workingLibraryTrackIds.value -= songId
+            }
+        }
+    }
+
+    private fun observeLibraryMembership() {
+        scope.launch {
+            combine(repository.trackLibraryStates, workingLibraryTrackIds) { states, working -> states to working }
+                .collectLatest { (states, working) ->
+                    val current = uiState.value as? AlbumDetailUiState.Content ?: return@collectLatest
+                    uiState.value = current.copy(songs = current.songs.withLibraryMembership(states, working))
+                }
+        }
+    }
+
+    private fun List<AlbumSong>.withLibraryMembership(
+        states: Map<MediaId, LibraryMembership>,
+        working: Set<String>,
+    ): List<AlbumSong> = map { song ->
+        val id = MediaId.parseOrNull(song.id) ?: return@map song
+        song.copy(
+            libraryMembership = states[id] ?: LibraryMembership.Unknown,
+            libraryActionInFlight = song.id in working,
+        )
+    }
+
+    private fun List<Track>.applyFavoriteOverrides(
+        overrides: Map<MediaId, Boolean>,
+    ): List<Track> = map { track ->
+        overrides[track.id]?.let { isStarred -> track.copy(isStarred = isStarred) } ?: track
+    }
+
+    private companion object {
+        private const val TAG = "AlbumDetailVM"
+    }
+}

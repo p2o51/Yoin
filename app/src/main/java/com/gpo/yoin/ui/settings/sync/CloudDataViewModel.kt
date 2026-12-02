@@ -9,7 +9,7 @@ import com.gpo.yoin.data.sync.CloudDeviceFiles
 import com.gpo.yoin.data.sync.CloudGlobalContent
 import com.gpo.yoin.data.sync.CloudSyncController
 import com.gpo.yoin.data.sync.CloudSyncState
-import kotlin.coroutines.cancellation.CancellationException
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -83,20 +83,18 @@ class CloudDataViewModel(
                 }
                 is CloudDataPage.Account -> {
                     _account.value = read { controller.cloudAccountContent(page.account.syncProfileId) }
-                    _summary.value = runCatching { controller.cloudDataSummary() }.getOrNull()
+                    _summary.value = runSuspendCatching { controller.cloudDataSummary() }.getOrNull()
                 }
                 CloudDataPage.Global -> _global.value = read { controller.cloudGlobalContent() }
             }
         }
     }
 
-    private suspend fun <T> read(block: suspend () -> T): CloudDataLoad<T> = try {
-        CloudDataLoad.Ready(block())
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        CloudDataLoad.Failed
-    }
+    private suspend fun <T> read(block: suspend () -> T): CloudDataLoad<T> =
+        runSuspendCatching { block() }.fold(
+            onSuccess = { CloudDataLoad.Ready(it) },
+            onFailure = { CloudDataLoad.Failed },
+        )
 
     /** 从同步中移除 a device: its files go; it uploads again if it's still alive. */
     fun removeDevice(deviceId: String, name: String) {
@@ -112,7 +110,8 @@ class CloudDataViewModel(
         if (_removing.value) return
         _removing.value = true
         viewModelScope.launch {
-            val result = runCatching { controller.removeAccountFromCloud(account.syncProfileId) }.getOrElse { Result.failure(it) }
+            val result = runSuspendCatching { controller.removeAccountFromCloud(account.syncProfileId) }
+                .getOrElse { Result.failure(it) }
             _removing.value = false
             _events.trySend(
                 if (result.isSuccess) CloudDataEvent.AccountRemoved(account.displayName) else CloudDataEvent.RemoveFailed(account.displayName),

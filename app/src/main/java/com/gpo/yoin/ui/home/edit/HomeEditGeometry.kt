@@ -61,10 +61,6 @@ internal fun pressRect(origin: Offset, content: Size, charge: Float, density: De
     )
 }
 
-/** The full plate in block-content px: the content outset by [outsetH] / [outsetV]. */
-internal fun fullPlateRect(content: Size, outsetH: Float, outsetV: Float): Rect =
-    Rect(-outsetH, -outsetV, content.width + outsetH, content.height + outsetV)
-
 /** Vertical plate outset for a feed item spacing: 6dp at 18dp, less on tighter feeds so plates never touch. */
 internal fun plateOutsetVDp(itemSpacingDp: Float): Float = min(
     HomeEditTokens.PlateOutsetVMax.value,

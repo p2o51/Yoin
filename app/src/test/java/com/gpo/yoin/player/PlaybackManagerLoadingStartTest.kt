@@ -66,9 +66,7 @@ class PlaybackManagerLoadingStartTest {
 
     @After
     fun tearDown() {
-        val field = PlaybackManager::class.java.getDeclaredField("scope")
-        field.isAccessible = true
-        (field.get(manager) as CoroutineScope).cancel()
+        manager.closeForTest()
     }
 
     @Test

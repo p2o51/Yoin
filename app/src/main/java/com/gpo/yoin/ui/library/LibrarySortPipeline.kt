@@ -1,0 +1,399 @@
+package com.gpo.yoin.ui.library
+
+import android.util.Log
+import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.Artist
+import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.repository.LibraryRecents
+import com.gpo.yoin.data.repository.LibraryRecentsSource
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.ui.component.FastScrollSection
+import com.gpo.yoin.util.runSuspendCatching
+import java.time.Instant
+import java.time.ZoneId
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.channels.BufferOverflow
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.onStart
+import kotlinx.coroutines.flow.transformLatest
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Off-main-thread sorting, fast-scroll indexing, and Recents integration for Library views.
+ *
+ * All changes to cached lists, selected sorts, ignored articles, or recents flow through
+ * [listInputs], and [observeSortedLists] is the sole writer of sorted Artists, Albums, Playlists,
+ * and All results. A newer input cancels any in-flight pass (`collectLatest`), while each view
+ * reuses its previous [LibrarySortPass] entry whenever its own [LibraryViewSortKey] is unchanged.
+ */
+@OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
+internal class LibrarySortPipeline(
+    private val scope: CoroutineScope,
+    private val sortStore: LibrarySortStore,
+    private val recentsSource: LibraryRecentsSource,
+    private val openStore: LibraryOpenStore,
+    private val clock: () -> Long,
+    private val sortDispatcher: CoroutineDispatcher,
+    private val nameOrder: () -> Comparator<String>,
+    private val scrollIndex: () -> LibraryScrollIndex,
+    private val currentProfileId: () -> String?,
+    private val currentProfileIdFlow: Flow<String?>,
+    private val activeProviderIdFlow: Flow<String?>,
+    private val currentDataGeneration: () -> Long,
+    private val onSorted: (SortedLibraryLists) -> Unit,
+) {
+    private val listInputs = MutableStateFlow(LibraryListInputs(day = localDay()))
+
+    /** Signal emitted when Library becomes visible so Recents are re-read in one debounced pass. */
+    private val libraryShows = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+
+    private val _sortedLists = MutableStateFlow<SortedLibraryLists?>(null)
+    val sortedLists: StateFlow<SortedLibraryLists?> = _sortedLists.asStateFlow()
+
+    var lastSorted: SortedLibraryLists? = null
+        private set
+
+    fun start() {
+        observeSortedLists()
+        observeRecents()
+    }
+
+    fun updateLists(
+        generation: Long,
+        artists: List<Artist>?,
+        albums: List<Album>?,
+        playlists: List<Playlist>?,
+        allSettled: Boolean,
+    ) {
+        listInputs.update {
+            it.copy(
+                generation = generation,
+                artists = artists,
+                albums = albums,
+                playlists = playlists,
+                allSettled = allSettled,
+            )
+        }
+    }
+
+    /**
+     * Resolves the sort options each view offers on [providerId] and the active sort per view:
+     * the profile's stored choice when still offered, otherwise the default (Recents).
+     */
+    fun sortSettings(
+        providerId: String?,
+        profileId: String?,
+        held: Map<LibraryTab, LibrarySort> = emptyMap(),
+    ): LibrarySortSettings {
+        val features = ServiceFeatureCatalog.forProvider(providerId)
+        val options = LibraryTab.entries
+            .associateWith { view -> librarySortOptions(view, features) }
+            .filterValues { it.isNotEmpty() }
+        val sorts = options.mapValues { (view, offered) ->
+            val chosen = profileId?.let { sortStore.sortFor(it, view) } ?: held[view]
+            chosen?.takeIf { it in offered } ?: offered.first()
+        }
+        val articles = if (features.sortIgnoresArticles) LibraryIgnoredArticles else emptyList()
+        return LibrarySortSettings(options = options, sorts = sorts, ignoredArticles = articles)
+    }
+
+    fun applySortSettings(settings: LibrarySortSettings, capabilities: Set<Capability>) {
+        listInputs.update {
+            it.copy(
+                sorts = settings.sorts,
+                ignoredArticles = settings.ignoredArticles,
+                allHoldsPlaylists = Capability.PLAYLISTS_READ in capabilities,
+            )
+        }
+    }
+
+    /**
+     * Persists and applies [sort] for [view] if it is offered and differs from the active sort.
+     * [onBeforeApply] runs synchronously before the sort pass is enqueued so UI state and any
+     * held album batches update atomically with the new order.
+     */
+    fun selectSort(
+        view: LibraryTab,
+        sort: LibrarySort,
+        currentSorts: Map<LibraryTab, LibrarySort>,
+        sortOptions: Map<LibraryTab, List<LibrarySort>>,
+        onBeforeApply: (Map<LibraryTab, LibrarySort>) -> Unit,
+    ) {
+        if (sort !in sortOptions[view].orEmpty() || currentSorts[view] == sort) return
+        currentProfileId()?.let { profileId -> sortStore.setSort(profileId, view, sort) }
+        val sorts = currentSorts + (view to sort)
+        onBeforeApply(sorts)
+        listInputs.update { it.copy(sorts = sorts) }
+    }
+
+    /** Refreshes the calendar-day cut for Recents sections and schedules a debounced Recents read. */
+    fun onLibraryShown() {
+        listInputs.update { it.copy(day = localDay()) }
+        libraryShows.tryEmit(Unit)
+    }
+
+    /**
+     * Records an item opened from Library so Recents promotes it under the ID Library lists it by.
+     * Search results outside [LibrarySearchScope.CurrentLibrary] are ignored.
+     */
+    fun recordOpened(
+        kind: LibraryOpenKind,
+        id: String,
+        fromSearch: Boolean,
+        searchScope: LibrarySearchScope?,
+    ) {
+        if (fromSearch && searchScope != LibrarySearchScope.CurrentLibrary) return
+        val mediaId = MediaId.parseOrNull(id) ?: return
+        val profileId = currentProfileId() ?: return
+        val at = clock()
+        scope.launch {
+            runSuspendCatching {
+                openStore.recordOpened(profileId, mediaId.provider, kind, mediaId.rawId, at)
+            }
+        }
+    }
+
+    fun lastSortedFor(generation: Long): SortedLibraryLists? =
+        lastSorted?.takeIf { it.generation == generation }
+
+    suspend fun sortSongsByTitle(songs: List<Track>, ignoredArticles: List<String>): List<Track> =
+        withContext(sortDispatcher) { librarySongsByTitle(songs, nameOrder(), ignoredArticles) }
+
+    private fun observeSortedLists() {
+        scope.launch {
+            var previous: LibrarySortPass? = null
+            listInputs.collectLatest { inputs ->
+                val last = previous
+                val pass = withContext(sortDispatcher) { sortLists(inputs, last) }
+                previous = pass
+                if (inputs.generation != currentDataGeneration()) return@collectLatest
+                lastSorted = pass.lists
+                _sortedLists.value = pass.lists
+                onSorted(pass.lists)
+            }
+        }
+    }
+
+    /**
+     * Reads Yoin's visit/play recents merged with Library open records once per profile activation
+     * and again only when Library comes back into view (debounced). Between appearances no query
+     * runs so visible lists never re-sort unexpectedly.
+     */
+    private fun observeRecents() {
+        scope.launch {
+            combine(currentProfileIdFlow, activeProviderIdFlow) { profileId, providerId ->
+                profileId to providerId
+            }
+                .distinctUntilChanged()
+                .flatMapLatest { (profileId, providerId) ->
+                    if (profileId.isNullOrBlank() || providerId == null) {
+                        flowOf(LibraryRecents.None)
+                    } else {
+                        libraryShows
+                            .debounce(RECENTS_SHOW_DEBOUNCE_MS)
+                            .onStart { emit(Unit) }
+                            .transformLatest {
+                                val recents = runSuspendCatching {
+                                    recentsSource.observe(profileId, providerId).first()
+                                        .latestWith(openStore.observe(profileId, providerId).first())
+                                }.getOrElse { error ->
+                                    Log.w(TAG, "Library recents couldn't be read", error)
+                                    return@transformLatest
+                                }
+                                emit(recents)
+                            }
+                    }
+                }
+                .distinctUntilChanged()
+                .collect { recents -> listInputs.update { it.copy(recents = recents) } }
+        }
+    }
+
+    /**
+     * Sorts and indexes each view only when its [LibraryViewSortKey] changed. Recents and day
+     * only participate in keys for views sorted by [LibrarySort.Recents], so other orders reuse
+     * their cached [LibrarySortPass] entries untouched.
+     */
+    internal fun sortLists(inputs: LibraryListInputs, previous: LibrarySortPass? = null): LibrarySortPass {
+        val sorter by lazy { LibrarySorter(nameOrder(), inputs.recents, inputs.ignoredArticles) }
+        val indexer by lazy { LibraryScrollIndexer(scrollIndex(), inputs.ignoredArticles, inputs.recents, clock()) }
+        fun sortOf(view: LibraryTab) = inputs.sorts[view] ?: LibrarySort.Recents
+        fun keyOf(view: LibraryTab, vararg made: Any?): LibraryViewSortKey {
+            val sort = sortOf(view)
+            val byRecents = sort == LibrarySort.Recents
+            return LibraryViewSortKey(
+                made = made.toList(),
+                sort = sort,
+                ignoredArticles = inputs.ignoredArticles,
+                recents = inputs.recents.takeIf { byRecents },
+                day = inputs.day.takeIf { byRecents },
+            )
+        }
+        fun <T> view(
+            key: LibraryViewSortKey,
+            last: LibrarySortedView<T>?,
+            sort: () -> LibraryIndex.Sorted<T>?,
+        ): LibrarySortedView<T> = last?.takeIf { it.key == key } ?: LibrarySortedView(key, sort())
+
+        val artists = view(keyOf(LibraryTab.Artists, inputs.artists), previous?.artists) {
+            val sort = sortOf(LibraryTab.Artists)
+            inputs.artists?.let { list -> indexedOrPlain(sorter.artists(list, sort)) { indexer.artists(it, sort) } }
+        }
+        val albums = view(keyOf(LibraryTab.Albums, inputs.albums), previous?.albums) {
+            val sort = sortOf(LibraryTab.Albums)
+            inputs.albums?.let { list -> indexedOrPlain(sorter.albums(list, sort)) { indexer.albums(it, sort) } }
+        }
+        val playlists = view(keyOf(LibraryTab.Playlists, inputs.playlists), previous?.playlists) {
+            val sort = sortOf(LibraryTab.Playlists)
+            inputs.playlists?.let { list ->
+                indexedOrPlain(sorter.playlists(list, sort)) { indexer.playlists(it, sort) }
+            }
+        }
+        val allPlaylists = inputs.playlists.takeIf { inputs.allHoldsPlaylists }
+        val all = view(
+            keyOf(LibraryTab.All, inputs.artists, inputs.albums, allPlaylists, inputs.allSettled),
+            previous?.all,
+        ) {
+            val sort = sortOf(LibraryTab.All)
+            allOf(sorter, inputs, sort)?.let { list ->
+                indexedOrPlain(list) { indexer.all(it, sort, albums = inputs.albums.orEmpty()) }
+            }
+        }
+        val sections = buildMap {
+            artists.sorted?.let { put(LibraryTab.Artists, it.sections) }
+            albums.sorted?.let { put(LibraryTab.Albums, it.sections) }
+            all.sorted?.let { put(LibraryTab.All, it.sections) }
+        }
+        return LibrarySortPass(
+            artists = artists,
+            albums = albums,
+            playlists = playlists,
+            all = all,
+            lists = SortedLibraryLists(
+                generation = inputs.generation,
+                artists = artists.sorted?.items,
+                albums = albums.sorted?.items,
+                playlists = playlists.sorted?.items,
+                all = all.sorted?.items,
+                sections = sections,
+                playlistsMixed = inputs.playlists?.hasMixedOwnership() == true,
+            ),
+        )
+    }
+
+    /**
+     * Runs [index] over [sorted], falling back to the plain sorted list with no sections when
+     * ICU indexing is unavailable or fails.
+     */
+    private fun <T> indexedOrPlain(
+        sorted: List<T>,
+        index: (List<T>) -> LibraryIndex.Sorted<T>,
+    ): LibraryIndex.Sorted<T> = try {
+        index(sorted)
+    } catch (e: RuntimeException) {
+        if (e is CancellationException) throw e
+        Log.w(TAG, "Library fast-scroller index failed; showing the sorted list without sections", e)
+        LibraryIndex.Sorted(sorted, emptyList())
+    }
+
+    /**
+     * Builds the All view from whichever lists have loaded (never songs). Returns `null` while
+     * nothing has loaded and an empty list only once all participating lists have settled.
+     */
+    private fun allOf(sorter: LibrarySorter, inputs: LibraryListInputs, sort: LibrarySort): List<LibraryItem>? {
+        val all = sorter.all(
+            artists = inputs.artists.orEmpty(),
+            albums = inputs.albums.orEmpty(),
+            playlists = if (inputs.allHoldsPlaylists) inputs.playlists.orEmpty() else emptyList(),
+            sort = sort,
+        )
+        return all.takeIf { inputs.allSettled || it.isNotEmpty() }
+    }
+
+    private fun localDay(): Long =
+        Instant.ofEpochMilli(clock()).atZone(ZoneId.systemDefault()).toLocalDate().toEpochDay()
+
+    companion object {
+        private const val TAG = "LibrarySortPipeline"
+
+        /** Coalesces rapid back-to-back visibility signals (composition + resume) into one read. */
+        internal const val RECENTS_SHOW_DEBOUNCE_MS = 150L
+    }
+}
+
+/** Snapshot of inputs consumed by [LibrarySortPipeline.sortLists]. */
+internal data class LibraryListInputs(
+    val generation: Long = 0L,
+    val artists: List<Artist>? = null,
+    val albums: List<Album>? = null,
+    val playlists: List<Playlist>? = null,
+    val allSettled: Boolean = false,
+    val allHoldsPlaylists: Boolean = false,
+    val sorts: Map<LibraryTab, LibrarySort> = emptyMap(),
+    val recents: LibraryRecents = LibraryRecents.None,
+    val ignoredArticles: List<String> = emptyList(),
+    /** Local epoch day when Library last became visible, used to cut Recents sections. */
+    val day: Long = 0L,
+)
+
+/** Memoization key for a single view in [LibrarySortPipeline.sortLists]. */
+internal data class LibraryViewSortKey(
+    val made: List<Any?>,
+    val sort: LibrarySort,
+    val ignoredArticles: List<String>,
+    val recents: LibraryRecents?,
+    val day: Long?,
+)
+
+/** One sorted and indexed view paired with the [LibraryViewSortKey] that produced it. */
+internal class LibrarySortedView<T>(val key: LibraryViewSortKey, val sorted: LibraryIndex.Sorted<T>?)
+
+/** Result of one sort pass: per-view memoized outputs and the flat [SortedLibraryLists] payload. */
+internal class LibrarySortPass(
+    val artists: LibrarySortedView<Artist>,
+    val albums: LibrarySortedView<Album>,
+    val playlists: LibrarySortedView<Playlist>,
+    val all: LibrarySortedView<LibraryItem>,
+    val lists: SortedLibraryLists,
+)
+
+internal class SortedLibraryLists(
+    val generation: Long,
+    val artists: List<Artist>?,
+    val albums: List<Album>?,
+    val playlists: List<Playlist>?,
+    val all: List<LibraryItem>?,
+    /** Fast-scroller sections for Artists, Albums, and All in sorted order. */
+    val sections: Map<LibraryTab, List<FastScrollSection>>,
+    /** True when Playlists contains both user-owned and third-party playlists. */
+    val playlistsMixed: Boolean,
+)
+
+internal class LibrarySortSettings(
+    val options: Map<LibraryTab, List<LibrarySort>>,
+    val sorts: Map<LibraryTab, LibrarySort>,
+    val ignoredArticles: List<String>,
+)

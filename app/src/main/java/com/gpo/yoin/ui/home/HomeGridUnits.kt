@@ -26,9 +26,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.shared.home.HomeGridCell
 import com.gpo.yoin.shared.home.HomeGridTokens as SharedGrid
-import com.gpo.yoin.shared.home.intersectUnits as sharedIntersectUnits
-import com.gpo.yoin.shared.home.meetsUnits as sharedMeetsUnits
+import com.gpo.yoin.shared.home.homeGridCellX
+import com.gpo.yoin.shared.home.homeGridCoverDp
+import com.gpo.yoin.shared.home.homeGridHeightDp
+import com.gpo.yoin.shared.home.homeGridReseats
 import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -66,59 +69,7 @@ internal object HomeGridTokens {
     val TrackRowGap = SharedGrid.TrackRowGap.dp
 }
 
-// The grid's arithmetic is :shared's (com.gpo.yoin.shared.home, golden home-grid.json); these keep the app's names.
-
-/** A cover shelf's cover side at [unit] dp: U − 44 (106 at 150). */
-internal fun homeGridCoverDp(unit: Float = HomeGridTokens.Unit.value): Float = com.gpo.yoin.shared.home.homeGridCoverDp(unit)
-
-/** Cover columns a [widthDp] page seats: ⌊(W + gap) / (cover + gap)⌋, at least 1. */
-internal fun homeGridColumns(
-    widthDp: Float,
-    coverDp: Float = homeGridCoverDp(),
-    gapDp: Float = HomeGridTokens.ColumnGap.value,
-): Int = com.gpo.yoin.shared.home.homeGridColumns(widthDp, coverDp, gapDp)
-
-/** The content height under the title row at [units] units, dp: n·U + (n − 1)·G. */
-internal fun homeGridContentDp(units: Int): Float = com.gpo.yoin.shared.home.homeGridContentDp(units)
-
-/** Recently Added's track rows at [units] units: three a unit. */
-internal fun homeGridTrackRows(units: Int): Int = com.gpo.yoin.shared.home.homeGridTrackRows(units)
-
-/** Recently Added's narrowest track column on the grid. */
-internal const val HomeGridTrackColumnMinDp = SharedGrid.TrackColumnMin
-
-/** Recently Added's track columns on the grid: ⌊W / 280⌋, at least 1 (a half 2, a full row 3–4). */
-internal fun homeGridTrackColumns(widthDp: Float): Int = com.gpo.yoin.shared.home.homeGridTrackColumns(widthDp)
-
-/** One track row's height at [units] units, dp: the rows and their gaps fill the content box exactly. */
-internal fun homeGridTrackRowDp(units: Int, gapDp: Float = HomeGridTokens.TrackRowGap.value): Float =
-    com.gpo.yoin.shared.home.homeGridTrackRowDp(units, gapDp)
-
-/** A section's height in two columns at [units] units: T + n·U + (n − 1)·G, in dp. */
-internal fun homeGridHeightDp(units: Int): Float = com.gpo.yoin.shared.home.homeGridHeightDp(units)
-
 internal fun Density.homeGridHeightPx(units: Int): Float = homeGridHeightDp(units).dp.toPx()
-
-/** [units] as the preset that stores it (counts past 4 store as XL). */
-internal fun homeUnitsPreset(units: Int): HomeRowPreset = com.gpo.yoin.shared.home.homeUnitsPreset(units)
-
-/** Two ranges' overlap; the first range's lower end alone when they don't meet. */
-internal fun IntRange.intersectUnits(other: IntRange): IntRange = sharedIntersectUnits(other)
-
-/** [state]'s own unit count in two columns ([com.gpo.yoin.shared.home.homeSectionUnits]). */
-internal fun homeSectionUnits(state: HomeSectionState): Int = com.gpo.yoin.shared.home.homeSectionUnits(state)
-
-/** The count a row of [left] (and [right], when paired) shows ([com.gpo.yoin.shared.home.homeRowUnits]). */
-internal fun homeRowUnits(left: HomeSectionState, right: HomeSectionState?): Int = com.gpo.yoin.shared.home.homeRowUnits(left, right)
-
-/** Two ranges share a count: a pair of sections with them can be one row height. */
-internal fun IntRange.meetsUnits(other: IntRange): Boolean = sharedMeetsUnits(other)
-
-/** [left] and [right] can be the two halves of a row ([com.gpo.yoin.shared.home.homeCanPair]). */
-internal fun homeCanPair(left: HomeSection, right: HomeSection): Boolean = com.gpo.yoin.shared.home.homeCanPair(left, right)
-
-/** The range a row's handle can drag over: the section's own, or the overlap with its partner. */
-internal fun homeRowUnitRange(left: HomeSection, right: HomeSection?): IntRange = com.gpo.yoin.shared.home.homeRowUnitRange(left, right)
 
 /** The count whose height is nearest [heightPx] within [range]. */
 internal fun Density.homeUnitsNearest(heightPx: Float, range: IntRange): Int = com.gpo.yoin.shared.home.homeUnitsNearest(heightPx, range, density)
@@ -362,26 +313,6 @@ internal fun homeShelfColumnCount(cards: Int): Int {
 
 // ── Packing cards into unit rows ──────────────────────────────────────────
 
-/** A card placed on the grid ([com.gpo.yoin.shared.home.HomeGridCell]). */
-internal typealias HomeGridCell = com.gpo.yoin.shared.home.HomeGridCell
-
-/** Cards of [spans] columns each, row-major into [rows] rows of [columns] ([com.gpo.yoin.shared.home.homeGridPack]). Pure. */
-internal fun homeGridPack(spans: List<Int>, columns: Int, rows: Int): List<HomeGridCell> = com.gpo.yoin.shared.home.homeGridPack(spans, columns, rows)
-
-/** Activities' spans on the grid ([com.gpo.yoin.shared.home.homeGridActivitySpans]). Pure. */
-internal fun homeGridActivitySpans(count: Int, columns: Int): List<Int> = com.gpo.yoin.shared.home.homeGridActivitySpans(count, columns)
-
-/** The narrowest one-column Activities card on the grid, dp. */
-internal const val HomeGridActivityColumnMinDp = SharedGrid.ActivityColumnMin
-
-/** Activities' columns on the grid: ⌊(W + gap) / (160 + gap)⌋, at least 2. */
-internal fun homeGridActivityColumns(widthDp: Float, gapDp: Float = HomeGridTokens.ColumnGap.value): Int =
-    com.gpo.yoin.shared.home.homeGridActivityColumns(widthDp, gapDp)
-
-/** A row's cells snapped to whole px ([com.gpo.yoin.shared.home.homeGridCellX]). Pure. */
-internal fun homeGridCellX(column: Int, span: Int, columns: Int, widthPx: Int, gapPx: Int): Pair<Int, Int> =
-    com.gpo.yoin.shared.home.homeGridCellX(column, span, columns, widthPx, gapPx)
-
 /**
  * [cells] laid out on the grid: every cell exactly [rowHeight] tall (a unit), rows [rowGap] apart,
  * [columns] equal columns [gap] apart across the width. [stretchLast]: the last cell takes what is left
@@ -515,9 +446,6 @@ private class HomeGridSeat {
     var width = 0
     var columns = 0
 }
-
-/** The grid moves from [last] to [now]: its cells re-seat in place ([com.gpo.yoin.shared.home.homeGridReseats]). Pure. */
-internal fun homeGridReseats(last: Int, now: Int): Boolean = com.gpo.yoin.shared.home.homeGridReseats(last, now)
 
 /** A key's cell and the content lambda it was last drawn with. */
 private class HomeGridDrawn(val cell: HomeGridCell, val content: @Composable (HomeGridCell) -> Unit)

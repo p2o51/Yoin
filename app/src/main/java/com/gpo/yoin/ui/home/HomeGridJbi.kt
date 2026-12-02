@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.shared.home.HomeGridCell
+
 // Jump Back In on the two-column grid (owner 2026-11-27, 「三个这个摆成一排，零作用」): a half cell on a
 // foldable showed nothing but memory 1×2s, one to a row. The VM hands the shelf over wide cards first (every
 // memory and note the longer phone shelves can take), and the grid packed that list row-major with no

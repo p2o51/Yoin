@@ -16,7 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,7 +76,7 @@ class OfflineDownloadsTest {
         collections.fold(OfflinePayload(profileId = profileId, songId = "subsonic:$song")) { p, c -> p.withCollection(c) }
 
     @Test
-    fun should_holdAProfilesAlbumAndPlaylist_beforeTheFirstRefresh() = runBlocking {
+    fun should_holdAProfilesAlbumAndPlaylist_beforeTheFirstRefresh() = runTest {
         put("offline:a", payload(PROFILE, "tr-1", album))
         put("offline:b", payload(PROFILE, "tr-2", playlist))
         val downloads = downloads()
@@ -87,7 +87,7 @@ class OfflineDownloadsTest {
     }
 
     @Test
-    fun should_notHold_anotherAccountsDownload() = runBlocking {
+    fun should_notHold_anotherAccountsDownload() = runTest {
         put("offline:a", payload(OTHER, "tr-1", album))
 
         assertFalse(downloads().holds(PROFILE, OfflineCollection.Kind.Album, album.id))
@@ -95,7 +95,7 @@ class OfflineDownloadsTest {
     }
 
     @Test
-    fun should_notHold_otherKindsOrIds() = runBlocking {
+    fun should_notHold_otherKindsOrIds() = runTest {
         put("offline:a", payload(PROFILE, "tr-1", album))
         val downloads = downloads()
 
@@ -104,19 +104,19 @@ class OfflineDownloadsTest {
     }
 
     @Test
-    fun should_holdNothing_when_nothingDownloaded() = runBlocking {
+    fun should_holdNothing_when_nothingDownloaded() = runTest {
         assertFalse(downloads().holds(PROFILE, OfflineCollection.Kind.Album, album.id))
     }
 
     @Test
-    fun should_holdAlbum_while_itsSongsStillDownload() = runBlocking {
+    fun should_holdAlbum_while_itsSongsStillDownload() = runTest {
         put("offline:a", payload(PROFILE, "tr-1", album), state = Download.STATE_QUEUED)
 
         assertTrue(downloads().holds(PROFILE, OfflineCollection.Kind.Album, album.id))
     }
 
     @Test
-    fun should_skipDownloadsWithoutPayload() = runBlocking {
+    fun should_skipDownloadsWithoutPayload() = runTest {
         val request = DownloadRequest.Builder("foreign", Uri.parse("https://example.com/a.mp3")).build()
         index.putDownload(Download(request, Download.STATE_COMPLETED, 1L, 1L, 100L, 0, Download.FAILURE_REASON_NONE))
         put("offline:a", payload(PROFILE, "tr-1", album))
@@ -125,7 +125,7 @@ class OfflineDownloadsTest {
     }
 
     @Test
-    fun should_queueNothing_when_activeAccountIsNotSubsonic() = runBlocking {
+    fun should_queueNothing_when_activeAccountIsNotSubsonic() = runTest {
         val queued = downloads().download(listOf(track()), album)
 
         assertEquals(0, queued)

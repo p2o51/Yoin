@@ -33,23 +33,18 @@ class HomeSnapshot internal constructor(
 )
 
 /**
- * Home's feed per account (P2 PR3, owner Q14a): the last feed Home showed,
- * kept so a cold start paints it at once instead of a spinner, the fresh load
- * then replacing it block by block.
+ * Persists the last rendered Home feed per profile so cold start paints
+ * immediately while fresh network blocks replace it incrementally.
  *
- * One versioned JSON file per profile under `noBackupFilesDir/home_snapshot/`:
- * outside cloud backup and device transfer (data_extraction_rules.xml only
- * includes the database and the active-id prefs; Android never backs up
- * noBackupFilesDir), and never cleared by the system the way cacheDir is. It
- * holds only what the feed shows, covers as CoverRef storage keys
- * ([HomeSnapshotDtos]), and records the provider so a reader can drop a feed
- * that isn't of the account's source.
+ * Stored as one versioned JSON file per profile under
+ * `noBackupFilesDir/home_snapshot/` (excluded from cloud backup / device
+ * transfer and not evicted like `cacheDir`), storing cover refs as storage keys
+ * ([HomeSnapshotDtos]) alongside the provider token.
  *
- * Nothing is read until Home asks ([read], off the caller's thread), so
- * constructing the store costs nothing. Writes are conflated per profile and
- * capped ([save]); a write lands whole or not at all (temp file + move). An
- * unreadable file — corrupt, another format version, another profile's — is
- * deleted and read as none, never thrown.
+ * Construction performs no I/O ([read] runs on [ioDispatcher]). Writes are
+ * conflated and throttled per profile ([save]) and committed atomically via
+ * temp file + move. Corrupt, mismatched-profile, or incompatible-version files
+ * are deleted and returned as `null`.
  */
 class HomeSnapshotStore(
     // Resolved on the IO dispatcher: getNoBackupFilesDir() may create the directory.

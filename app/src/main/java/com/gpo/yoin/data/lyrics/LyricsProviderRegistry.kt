@@ -1,6 +1,6 @@
 package com.gpo.yoin.data.lyrics
 
-import kotlinx.coroutines.CancellationException
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -68,7 +68,7 @@ class LyricsProviderRegistry(
             fun searchOf(index: Int): Deferred<SongMatch?> {
                 while (searches.size <= index) {
                     val provider = automatic[searches.size]
-                    searches += async { missOnFailure { provider.search(title, artist, durationMs) } }
+                    searches += async { runSuspendCatching { provider.search(title, artist, durationMs) }.getOrNull() }
                 }
                 return searches[index]
             }
@@ -86,7 +86,7 @@ class LyricsProviderRegistry(
                     } else {
                         search.await()
                     } ?: continue
-                    val lrc = missOnFailure { provider.fetchNormalizedLyric(match.songId) } ?: continue
+                    val lrc = runSuspendCatching { provider.fetchNormalizedLyric(match.songId) }.getOrNull() ?: continue
                     return@coroutineScope Hit(lrc = lrc, providerName = provider.name, providerSongId = match.songId)
                 }
                 null
@@ -97,15 +97,6 @@ class LyricsProviderRegistry(
     }
 
     private class Answer(val match: SongMatch?)
-
-    /** A provider that throws counts as a miss (they return null on failure already); cancellation still cancels. */
-    private suspend fun <T> missOnFailure(block: suspend () -> T?): T? = try {
-        block()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        null
-    }
 
     suspend fun search(
         title: String,
@@ -128,7 +119,7 @@ class LyricsProviderRegistry(
     ): List<ProviderSearchResult> = coroutineScope {
         providers.map { provider ->
             async {
-                val result = runCatching {
+                val result = runSuspendCatching {
                     provider.searchMultiple(title, artist, limit = limitPerProvider)
                 }
                 ProviderSearchResult(

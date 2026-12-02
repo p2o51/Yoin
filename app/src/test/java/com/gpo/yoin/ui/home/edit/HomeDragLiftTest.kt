@@ -152,7 +152,7 @@ class HomeDragLiftTest {
 
         // Done arrives while the finger still holds the block.
         rig.editing = false
-        rig.engine.onExit(HomeEditExitReason.Done, rig.press)
+        rig.engine.onExit(rig.press)
         var kick = 0f
         frames(800) { kick = max(kick, abs(rig.motion.blockKick(Activities))) }
         assertEquals(0f, rig.engine.lift.value, 0f)

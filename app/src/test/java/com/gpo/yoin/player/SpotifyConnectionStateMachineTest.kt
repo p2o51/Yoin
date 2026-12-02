@@ -7,8 +7,6 @@ import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.testutil.MainDispatcherRule
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -38,11 +36,10 @@ class SpotifyConnectionStateMachineTest {
     fun connecting_snapshot_keeps_pending_track_until_real_player_state_arrives() {
         val manager = buildManager()
         try {
-            setPrivateBoolean(manager, "pendingSpotifyHandoff", true)
+            manager.setPendingSpotifyHandoffForTest(true)
 
             val pending = sampleTrack("pending")
-            publishRemoteState(
-                manager,
+            manager.publishRemoteStateForTest(
                 SpotifyRemoteSnapshot(
                     pendingTrack = pending,
                     queue = listOf(pending),
@@ -57,7 +54,7 @@ class SpotifyConnectionStateMachineTest {
             assertEquals(pending, state.pendingTrack)
             assertNull(state.currentTrack)
         } finally {
-            cancelManagerScope(manager)
+            manager.closeForTest()
             activeProviderId.value = null
             currentProviderId.value = null
         }
@@ -70,8 +67,7 @@ class SpotifyConnectionStateMachineTest {
             currentProviderId.value = MediaId.PROVIDER_SPOTIFY
 
             val current = sampleTrack("current")
-            publishRemoteState(
-                manager,
+            manager.publishRemoteStateForTest(
                 SpotifyRemoteSnapshot(
                     currentTrack = current,
                     queue = listOf(current),
@@ -90,32 +86,10 @@ class SpotifyConnectionStateMachineTest {
             assertEquals(42_000L, state.position)
             assertEquals(180_000L, state.duration)
         } finally {
-            cancelManagerScope(manager)
+            manager.closeForTest()
             activeProviderId.value = null
             currentProviderId.value = null
         }
-    }
-
-    private fun publishRemoteState(manager: PlaybackManager, snapshot: SpotifyRemoteSnapshot) {
-        val method = PlaybackManager::class.java.getDeclaredMethod(
-            "publishRemoteState",
-            SpotifyRemoteSnapshot::class.java,
-        )
-        method.isAccessible = true
-        method.invoke(manager, snapshot)
-    }
-
-    private fun setPrivateBoolean(manager: PlaybackManager, fieldName: String, value: Boolean) {
-        val field = PlaybackManager::class.java.getDeclaredField(fieldName)
-        field.isAccessible = true
-        field.setBoolean(manager, value)
-    }
-
-    private fun cancelManagerScope(manager: PlaybackManager) {
-        val field = PlaybackManager::class.java.getDeclaredField("scope")
-        field.isAccessible = true
-        val scope = field.get(manager) as CoroutineScope
-        scope.cancel()
     }
 
     private fun sampleTrack(id: String): Track = Track(

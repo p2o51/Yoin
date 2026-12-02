@@ -4,12 +4,21 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import com.gpo.yoin.ui.experience.CoveredWindowAnimationGate
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class ShellBarScrollHideTest {
-    private fun scrolledAway(): ShellBarScrollHide = ShellBarScrollHide(CoroutineScope(Job()), DistancePx).apply {
+    private val testScope = CoroutineScope(SupervisorJob())
+
+    @After
+    fun tearDown() {
+        testScope.cancel()
+    }
+
+    private fun scrolledAway(): ShellBarScrollHide = ShellBarScrollHide(testScope, DistancePx).apply {
         connection.onPostScroll(
             consumed = Offset(0f, -DistancePx),
             available = Offset.Zero,

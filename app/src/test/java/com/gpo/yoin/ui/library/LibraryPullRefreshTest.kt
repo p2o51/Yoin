@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +49,13 @@ class LibraryPullRefreshTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val viewModels = LibraryTestViewModelStore()
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+    }
 
     @Test
     fun should_keepAllOnScreenAndTakeTheNewLists_when_allIsPulled() = runTest {
@@ -430,13 +438,15 @@ class LibraryPullRefreshTest {
 
     /** Library loaded and on screen, All showing. */
     private fun TestScope.shownLibrary(repository: YoinRepository): LibraryViewModel {
-        val viewModel = LibraryViewModel(
-            repository = repository,
-            clock = { 0L },
-            sortDispatcher = mainDispatcherRule.dispatcher,
-            nameOrder = { String.CASE_INSENSITIVE_ORDER },
-            scrollIndex = { JvmLibraryScrollIndex }
-        )
+        val viewModel = viewModels.track {
+            LibraryViewModel(
+                repository = repository,
+                clock = { 0L },
+                sortDispatcher = mainDispatcherRule.dispatcher,
+                nameOrder = { String.CASE_INSENSITIVE_ORDER },
+                scrollIndex = { JvmLibraryScrollIndex }
+            )
+        }
         advanceUntilIdle()
         viewModel.ensureSelectedTabLoaded()
         advanceUntilIdle()

@@ -1,5 +1,7 @@
 package com.gpo.yoin.data.lyrics
 
+import com.gpo.yoin.util.runSuspendCatching
+
 /**
  * 第三方歌词源的统一契约：按 title + artist 搜索到一个平台内 id，再按 id 拉 LRC 原文。
  * 端到端入口是 [getLyric]，失败（网络错、对方 404、空内容）一律返回 null，留给上层
@@ -71,33 +73,21 @@ abstract class LyricProvider {
      * 端到端：搜索 → 取词 → 规范化。任一步异常 / 空 → null。
      * 对应 dart 的 `getLyric(title, artist)`。
      */
-    suspend fun getLyric(title: String, artist: String): String? {
-        return try {
-            val match = search(title, artist) ?: return null
-            fetchNormalizedLyric(match.songId)
-        } catch (_: Exception) {
-            null
-        }
-    }
+    suspend fun getLyric(title: String, artist: String): String? = runSuspendCatching {
+        val match = search(title, artist) ?: return@runSuspendCatching null
+        fetchNormalizedLyric(match.songId)
+    }.getOrNull()
 
     /** 拉取指定 provider 内 song id 的歌词并规范化。 */
-    suspend fun fetchNormalizedLyric(songId: String): String? {
-        return try {
-            val raw = fetchLyric(songId) ?: return null
-            normalizeLyric(raw).takeIf { it.isNotEmpty() }
-        } catch (_: Exception) {
-            null
-        }
-    }
+    suspend fun fetchNormalizedLyric(songId: String): String? = runSuspendCatching {
+        val raw = fetchLyric(songId) ?: return@runSuspendCatching null
+        normalizeLyric(raw).takeIf { it.isNotEmpty() }
+    }.getOrNull()
 
     /** 拉取指定 provider 内 song id 的歌词和翻译并规范化。 */
-    suspend fun fetchNormalizedLyricWithTranslation(songId: String): LyricPayload? {
-        return try {
-            fetchLyricWithTranslation(songId)?.normalizedBy(this)
-        } catch (_: Exception) {
-            null
-        }
-    }
+    suspend fun fetchNormalizedLyricWithTranslation(songId: String): LyricPayload? = runSuspendCatching {
+        fetchLyricWithTranslation(songId)?.normalizedBy(this)
+    }.getOrNull()
 
     private fun LyricPayload.normalizedBy(provider: LyricProvider): LyricPayload? {
         val normalizedLyric = provider.normalizeLyric(lyric).takeIf { it.isNotEmpty() }

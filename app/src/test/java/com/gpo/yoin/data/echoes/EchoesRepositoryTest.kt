@@ -12,6 +12,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.echoes.EchoDate
 import com.gpo.yoin.shared.echoes.EchoPickKind
 import com.gpo.yoin.shared.echoes.EchoWritingKind
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -21,13 +22,18 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 
 /** 回响 read from real Room rows: every account's writings, the library's dates, Yoin's plays, in a fixed zone. */
 @RunWith(RobolectricTestRunner::class)
 class EchoesRepositoryTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     private lateinit var database: YoinDatabase
     private val zone = ZoneId.of("Asia/Shanghai")
@@ -137,7 +143,7 @@ class EchoesRepositoryTest {
         albumNote("n1", "p1", "a1", at(2025, 10, 25), "去年今天写的")
         val today = LocalDate.of(2026, 10, 25)
         val dated = EchoesRepository(database, profileIds = { listOf("p1") }, zone = { zone }, clock = { today })
-        val file = java.io.File.createTempFile("echoes", ".json").also { it.delete() }
+        val file = File(tempFolder.newFolder("echoes"), "echoes.json")
         val store = EchoesSnapshotStore(file, dated)
 
         assertNull(store.kept())

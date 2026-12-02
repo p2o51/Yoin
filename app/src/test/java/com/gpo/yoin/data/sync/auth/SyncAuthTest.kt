@@ -4,6 +4,7 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import androidx.test.core.app.ApplicationProvider
+import com.gpo.yoin.data.sync.FakeGoogleSyncAuthorizer
 import com.gpo.yoin.data.sync.GoogleAuthAvailability
 import com.gpo.yoin.data.sync.GoogleAuthResult
 import com.gpo.yoin.data.sync.GoogleSyncAuthorizer
@@ -34,7 +35,7 @@ class SyncAuthTest {
 
     @Test
     fun should_returnToken_when_silentAuthorizationSucceeds() = runTest {
-        val authorizer = FakeAuthorizer(GoogleAuthResult.Token("access", listOf(GoogleSyncAuthorizer.SCOPE_DRIVE_APPDATA)))
+        val authorizer = FakeGoogleSyncAuthorizer(GoogleAuthResult.Token("access", listOf(GoogleSyncAuthorizer.SCOPE_DRIVE_APPDATA)))
         val provider = AuthorizerTokenProvider(authorizer) { "me@example.com" }
 
         assertEquals("access", provider.token())
@@ -43,7 +44,7 @@ class SyncAuthTest {
 
     @Test
     fun should_throwMisconfigured_when_oauthClientIsMissing() = runTest {
-        val provider = AuthorizerTokenProvider(FakeAuthorizer(GoogleAuthResult.Misconfigured)) { null }
+        val provider = AuthorizerTokenProvider(FakeGoogleSyncAuthorizer(GoogleAuthResult.Misconfigured)) { null }
 
         assertThrows<SyncTransportException.Misconfigured> { provider.token() }
     }
@@ -51,7 +52,7 @@ class SyncAuthTest {
     @Test
     fun should_throwNetwork_when_playServicesIsOffline() = runTest {
         val offline = GoogleAuthResult.Failure(CommonStatusCodes.NETWORK_ERROR, "offline")
-        val provider = AuthorizerTokenProvider(FakeAuthorizer(offline)) { null }
+        val provider = AuthorizerTokenProvider(FakeGoogleSyncAuthorizer(offline)) { null }
 
         assertThrows<SyncTransportException.Network> { provider.token() }
     }
@@ -59,14 +60,14 @@ class SyncAuthTest {
     @Test
     fun should_throwUnauthorized_when_consentIsMissing() = runTest {
         val missingScope = GoogleAuthResult.Failure(null, "Google Drive app data access wasn't granted")
-        val provider = AuthorizerTokenProvider(FakeAuthorizer(missingScope)) { null }
+        val provider = AuthorizerTokenProvider(FakeGoogleSyncAuthorizer(missingScope)) { null }
 
         assertThrows<SyncTransportException.Unauthorized> { provider.token() }
     }
 
     @Test
     fun should_clearToken_when_tokenIsInvalidated() = runTest {
-        val authorizer = FakeAuthorizer(GoogleAuthResult.Canceled)
+        val authorizer = FakeGoogleSyncAuthorizer(GoogleAuthResult.Canceled)
 
         AuthorizerTokenProvider(authorizer) { null }.invalidate("stale")
 
@@ -76,7 +77,7 @@ class SyncAuthTest {
     @Test
     fun should_throwNetwork_when_playServicesFailsTransiently() = runTest {
         for (code in listOf(CommonStatusCodes.INTERNAL_ERROR, CommonStatusCodes.INTERRUPTED, CommonStatusCodes.TIMEOUT)) {
-            val provider = AuthorizerTokenProvider(FakeAuthorizer(GoogleAuthResult.Failure(code, "busy"))) { null }
+            val provider = AuthorizerTokenProvider(FakeGoogleSyncAuthorizer(GoogleAuthResult.Failure(code, "busy"))) { null }
 
             assertThrows<SyncTransportException.Network> { provider.token() }
         }
@@ -84,7 +85,7 @@ class SyncAuthTest {
 
     @Test
     fun should_clearLastIssuedToken_when_invalidatingCachedToken() = runTest {
-        val authorizer = FakeAuthorizer(GoogleAuthResult.Token("access", listOf(GoogleSyncAuthorizer.SCOPE_DRIVE_APPDATA)))
+        val authorizer = FakeGoogleSyncAuthorizer(GoogleAuthResult.Token("access", listOf(GoogleSyncAuthorizer.SCOPE_DRIVE_APPDATA)))
         val provider = AuthorizerTokenProvider(authorizer) { null }
 
         provider.invalidateCached()
@@ -98,7 +99,7 @@ class SyncAuthTest {
 
     @Test
     fun should_notClearAgain_when_cachedTokenWasAlreadyInvalidated() = runTest {
-        val authorizer = FakeAuthorizer(GoogleAuthResult.Token("access", listOf(GoogleSyncAuthorizer.SCOPE_DRIVE_APPDATA)))
+        val authorizer = FakeGoogleSyncAuthorizer(GoogleAuthResult.Token("access", listOf(GoogleSyncAuthorizer.SCOPE_DRIVE_APPDATA)))
         val provider = AuthorizerTokenProvider(authorizer) { null }
 
         provider.token()
@@ -181,30 +182,6 @@ class SyncAuthTest {
 
     private fun intentSender() =
         PendingIntent.getActivity(context, 0, Intent(), PendingIntent.FLAG_IMMUTABLE).intentSender
-
-    private class FakeAuthorizer(private val silent: GoogleAuthResult) : GoogleSyncAuthorizer {
-        val silentEmails = mutableListOf<String?>()
-        val cleared = mutableListOf<String>()
-
-        override fun availability(): GoogleAuthAvailability = GoogleAuthAvailability.Available
-
-        override suspend fun authorizeSilently(accountEmail: String?): GoogleAuthResult {
-            silentEmails += accountEmail
-            return silent
-        }
-
-        override suspend fun authorizeInteractively(accountEmail: String?): GoogleAuthResult = silent
-
-        override fun resultFromIntent(data: Intent?): GoogleAuthResult = silent
-
-        override suspend fun clearToken(accessToken: String) {
-            cleared += accessToken
-        }
-
-        override suspend fun revoke(accountEmail: String?) = Unit
-
-        override fun signingCertSha1(): String? = null
-    }
 
     private suspend inline fun <reified T : Throwable> assertThrows(block: suspend () -> Unit): T {
         try {

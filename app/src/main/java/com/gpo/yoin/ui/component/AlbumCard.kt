@@ -116,7 +116,6 @@ internal fun AlbumCard(
                 ExpressiveBackdropArtwork(
                     model = coverArtUrl,
                     contentDescription = title,
-                    variant = ExpressiveBackdropVariant.Bun,
                     modifier = Modifier
                         .fillMaxWidth()
                         .aspectRatio(1f)

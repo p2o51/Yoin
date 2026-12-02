@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotSame
@@ -37,6 +38,13 @@ class LibrarySearchFilterTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val viewModels = LibraryTestViewModelStore()
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+    }
 
     // ── Capability gate ────────────────────────────────────────────────
 
@@ -457,12 +465,14 @@ class LibrarySearchFilterTest {
         searchViewModel(repositoryFor(service.id, service.capabilities))
 
     /** Sorting on the test dispatcher, so no pass outlives the test; a JVM name order and index. */
-    private fun searchViewModel(repository: YoinRepository): LibraryViewModel = LibraryViewModel(
-        repository = repository,
-        sortDispatcher = mainDispatcherRule.dispatcher,
-        nameOrder = { String.CASE_INSENSITIVE_ORDER },
-        scrollIndex = { JvmLibraryScrollIndex }
-    )
+    private fun searchViewModel(repository: YoinRepository): LibraryViewModel = viewModels.track {
+        LibraryViewModel(
+            repository = repository,
+            sortDispatcher = mainDispatcherRule.dispatcher,
+            nameOrder = { String.CASE_INSENSITIVE_ORDER },
+            scrollIndex = { JvmLibraryScrollIndex }
+        )
+    }
 
     private fun repositoryFor(providerId: String, capabilities: Set<Capability>): YoinRepository {
         val repository = mockk<YoinRepository>(relaxed = true)

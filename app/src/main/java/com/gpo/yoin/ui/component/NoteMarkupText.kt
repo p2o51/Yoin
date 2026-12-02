@@ -106,13 +106,12 @@ import com.gpo.yoin.ui.theme.YoinTheme
 import kotlin.math.roundToInt
 
 /*
- * Note text as Yoin draws it (notes revamp phase A): headings, list items, to-dos, bold, italic and
- * mentions, from the stored Markdown (shared/notes/NoteMarkup.kt). A mention shows its name: with its
- * cover on a faint pill of the mention colour, tappable and long-pressable, when it resolves; as plain
- * words in the text's own colour when it doesn't (owner 2026-11-22: not grey).
+ * Renders stored note Markdown (shared/notes/NoteMarkup.kt) including headings, lists,
+ * checklists, bold, italic, and inline entity mentions. Resolved mentions render with a small
+ * thumbnail pill (tappable / long-pressable); unresolved mentions render as plain body text.
  */
 
-/** Glyphs the read-only text draws for list items and to-dos (phase B draws real boxes). */
+/** Read-only fallback glyphs for list items and checklist states. */
 internal object NoteMarkupGlyphs {
     const val BULLET = "•  "
     const val TODO = "☐  "
@@ -144,9 +143,8 @@ fun buildNoteAnnotatedString(
 internal data class NoteMarkupBuild(val text: AnnotatedString, val mentions: List<DrawnMention>)
 
 /**
- * [buildNoteAnnotatedString] with, for [thumbnails], each resolved mention as ONE inline slot
- * ([mentionPillId]: cover + name on a pill, its name the slot's alternate text), so a line never breaks inside
- * it: a pill that doesn't fit moves whole to the next line (owner 2026-11-24 tablet QA).
+ * [buildNoteAnnotatedString] with each resolved mention rendered as an atomic inline slot
+ * ([mentionPillId]: thumbnail + title) when [thumbnails] is true, preventing mid-pill line wraps.
  */
 internal fun buildNoteMarkup(
     document: NoteDocument,
@@ -242,16 +240,14 @@ private const val HeadingScale2 = 1.05f
 /** The mention span: the given colour, a touch heavier than the words around it. */
 fun noteMentionStyle(color: Color): SpanStyle = SpanStyle(color = color, fontWeight = FontWeight.SemiBold)
 
-/** Every mention drawn as one (until a resolver says otherwise; phase B passes the resolver's answer). */
+/** Default mention resolver treating every mention as resolved. */
 val AllMentionsResolved: (NoteMention) -> Boolean = { true }
 
 /**
- * A note, album note or review drawn from its stored text. A resolved mention reads as a link without
- * shouting (owner 2026-11-24): a small cover before its name, both on a faint pill of [mentionColor]; a tap
- * opens what it names, a long press peeks at it (cover, title, artist, album) while the finger stays down.
- * Without an explicit [isMentionResolved] / [onMentionClick] the window's [LocalNoteMentions] decides (a
- * resolution landing later redraws). [interactive] false (Now Playing collapsed) draws the same but takes no
- * touch: the host's tap wins. [onToggleChecklist] makes each to-do's box tappable.
+ * Renders a note, album note, or review from its stored Markdown text. Resolved mentions draw
+ * a compact cover + title pill tinted with [mentionColor]; tap opens the target and long press
+ * previews it. Falls back to [LocalNoteMentions] when [isMentionResolved] / [onMentionClick] are
+ * omitted. Set [interactive] to false on collapsed surfaces so parent tap handlers win.
  */
 @Composable
 fun NoteMarkupText(

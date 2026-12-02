@@ -6,21 +6,16 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import androidx.annotation.DrawableRes
-import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.glance.ColorFilter
 import androidx.glance.GlanceModifier
-import androidx.glance.Image
 import androidx.glance.ImageProvider
 import androidx.glance.appwidget.cornerRadius
 import androidx.glance.background
 import androidx.glance.color.ColorProvider
-import androidx.glance.layout.Alignment
-import androidx.glance.layout.Box
-import androidx.glance.layout.size
 import androidx.glance.text.FontFamily
 import androidx.glance.text.FontWeight
 import androidx.glance.text.TextStyle
@@ -28,7 +23,6 @@ import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.MainActivity
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.symbols.R as SymbolsR
 
 /** Google Sans Flex where the system ships it (Pixel); sans-serif elsewhere. */
 internal val WidgetFont = FontFamily("google-sans-flex")
@@ -77,25 +71,6 @@ private fun roundedDrawable(radius: Dp): Int = when {
     radius <= 24.dp -> R.drawable.widget_round_24
     radius <= 32.dp -> R.drawable.widget_round_32
     else -> R.drawable.widget_round_36
-}
-
-/** The Play button: a rounded square (corner = 24/64 of its size) in primary, the filled play symbol on it. */
-@Composable
-internal fun WidgetPlayButton(size: Dp, color: ColorProvider, iconColor: ColorProvider, modifier: GlanceModifier = GlanceModifier) {
-    Box(
-        modifier = modifier.size(size).shapeBackground(
-            if (size >= 60.dp) R.drawable.widget_play_square else R.drawable.widget_play_square_small,
-            color,
-        ),
-        contentAlignment = Alignment.Center,
-    ) {
-        Image(
-            provider = ImageProvider(SymbolsR.drawable.ic_yoin_play_filled),
-            contentDescription = null,
-            colorFilter = ColorFilter.tint(iconColor),
-            modifier = GlanceModifier.size(size * 0.44f),
-        )
-    }
 }
 
 /** Intents the widgets send. Every one carries a unique data URI so PendingIntents never collapse. */

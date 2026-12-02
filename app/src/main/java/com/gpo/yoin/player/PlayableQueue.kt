@@ -35,17 +35,16 @@ internal fun playableStartQueue(
 }
 
 /**
- * Drops the Apple Music imports MusicKit can't play ([isUnplayableAppleImport])
- * from [tracks] and moves [startIndex] to where the started track lands. One
- * import used to fail the whole start, even when the tapped song was playable.
+ * Filters out unplayable Apple Music imports ([isUnplayableAppleImport]) from
+ * [tracks] and adjusts [startIndex] so a single unplayable import cannot abort
+ * starting the rest of the queue.
  *
- * [explicitStart] says the user picked the started track (a row tap): if that
- * track is itself an import, the list is left as given, so the provider's own
- * error reaches the user instead of another song quietly playing. A Play or
- * Shuffle button picks no song, so an import there gives way to the next song
- * that plays (the last one before it, at the end of the list). A list with
- * nothing playable is left as given. Other providers' tracks are never
- * imports: their lists pass through as is.
+ * When [explicitStart] is true (user tapped a specific row) and that track is
+ * unplayable, the list is returned unchanged so the provider's error surfaces
+ * rather than silently substituting another track. For Play/Shuffle starts
+ * ([explicitStart] false), an unplayable start advances to the next playable
+ * track (or falls back to the last playable one). All-unplayable or
+ * non-Apple-Music lists pass through unchanged.
  */
 internal fun playableQueue(tracks: List<Track>, startIndex: Int, explicitStart: Boolean): PlayableQueue {
     val unplayable = tracks.map { it.isUnplayableAppleImport }
@@ -61,11 +60,10 @@ internal fun playableQueue(tracks: List<Track>, startIndex: Int, explicitStart: 
 }
 
 /**
- * What a ▾ queue action hands the queue from a page's [tracks]: all but the
- * Apple Music songs MusicKit can't play, which addToQueue leaves out (so the
- * count does too). Null while the page has no songs, and the tap says nothing;
- * a page of nothing but those still says so ("Added 0 songs to the queue"),
- * where its tap used to do nothing without a word.
+ * Returns the queueable subset of [tracks] (excluding unplayable Apple Music
+ * imports). Returns null when [tracks] is empty so the caller stays silent;
+ * returns an empty list when every track is unplayable so feedback can report
+ * 0 tracks added.
  */
 internal fun queueableSongs(tracks: List<Track>): List<Track>? =
     if (tracks.isEmpty()) null else tracks.filterNot { it.isUnplayableAppleImport }

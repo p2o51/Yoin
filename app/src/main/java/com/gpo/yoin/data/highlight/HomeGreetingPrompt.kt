@@ -4,13 +4,9 @@ import com.gpo.yoin.shared.ondevice.HomeGreetingPrompt
 import java.time.DayOfWeek
 import java.time.Month
 
-/*
- * Home's 3-slot greeting prompt and validator live in :shared (`com.gpo.yoin.shared.ondevice`, parity p5,
- * 2026-11-27) so iOS asks Apple Intelligence the same words; the slot and the day's row keep their names here,
- * the app imports `com.gpo.yoin.shared.ondevice.HomeGreetingPrompt` itself (a typealias can't reach its nested
- * RecentPlay / SlotCues). The shared code takes ISO day / month numbers, so the `java.time` overloads Android has
- * always called are kept below.
- * OnDeviceAiPinTest proves every golden vector answers as the pre-move code did.
+/**
+ * Android `java.time` overloads and typealiases for `:shared`'s [HomeGreetingPrompt]
+ * (`com.gpo.yoin.shared.ondevice`), adapting [DayOfWeek] / [Month] to ISO day and month numbers.
  */
 
 typealias HomeGreetingSlot = com.gpo.yoin.shared.ondevice.HomeGreetingSlot

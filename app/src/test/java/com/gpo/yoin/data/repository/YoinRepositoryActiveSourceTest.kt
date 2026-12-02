@@ -1,13 +1,18 @@
 package com.gpo.yoin.data.repository
 
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
@@ -22,23 +27,19 @@ class YoinRepositoryActiveSourceTest {
 
     // ProfileManager.activeSourceSettled: false while that build is in flight.
     private val settled = MutableStateFlow(false)
+    private val repositoryScope = CoroutineScope(SupervisorJob())
 
-    private val repository = YoinRepository(
+    private val repository = testYoinRepository(
+        repositoryScope = repositoryScope,
         activeSource = activeSource,
         activeProfileId = MutableStateFlow("profile-a"),
         activeSourceSettled = settled,
-        database = mockk(relaxed = true),
-        geminiService = mockk(relaxed = true),
-        songAboutEntryDao = mockk(relaxed = true),
-        geminiConfigDao = mockk(relaxed = true),
-        lyricsCacheDao = mockk(relaxed = true),
-        lyricsTranslationCacheDao = mockk(relaxed = true),
-        songNoteDao = mockk(relaxed = true),
-        albumNoteDao = mockk(relaxed = true),
-        albumRatingDao = mockk(relaxed = true),
-        memoryCopyCacheDao = mockk(relaxed = true),
-        neoDbSyncService = mockk(relaxed = true)
     )
+
+    @After
+    fun tearDown() {
+        repositoryScope.cancel()
+    }
 
     @Test
     fun should_returnNull_when_noSourceArrivesBeforeTimeout() = runTest {

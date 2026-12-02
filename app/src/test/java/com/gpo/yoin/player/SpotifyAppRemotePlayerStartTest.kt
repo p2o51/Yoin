@@ -6,21 +6,10 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.spotify.SpotifyPlayerQueue
 import com.gpo.yoin.testutil.MainDispatcherRule
-import com.spotify.android.appremote.api.ConnectionParams
-import com.spotify.android.appremote.api.Connector
-import com.spotify.android.appremote.api.PlayerApi
-import com.spotify.android.appremote.api.SpotifyAppRemote
 import com.spotify.android.appremote.api.error.NotLoggedInException
 import com.spotify.android.appremote.api.error.SpotifyDisconnectedException
-import com.spotify.protocol.client.CallResult
-import com.spotify.protocol.client.ErrorCallback
-import com.spotify.protocol.client.Subscription
 import com.spotify.protocol.types.Artist
-import com.spotify.protocol.types.Empty
-import com.spotify.protocol.types.PlayerContext
 import com.spotify.protocol.types.PlayerState
-import io.mockk.every
-import io.mockk.mockk
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
@@ -654,81 +643,4 @@ class SpotifyAppRemotePlayerStartTest {
         genre = null,
         userRating = null
     )
-
-    /**
-     * App Remote as the player reaches it: connects at once, keeps each
-     * PlayerState subscription's callback (newest last, [report]), and answers `play`
-     * (failing with [playFailures] first, in order) and `queue` at once,
-     * recording their uris.
-     */
-    private class FakeAppRemote : AppRemoteConnector {
-        var connects = 0
-        var initialState: PlayerState? = null
-        val playerStates = mutableListOf<Subscription.EventCallback<PlayerState>>()
-        private val playerContexts = mutableListOf<Subscription.EventCallback<PlayerContext>>()
-        val played = mutableListOf<String>()
-        val startedAt = mutableListOf<String>()
-        val queued = mutableListOf<String>()
-        val playFailures = ArrayDeque<Throwable>()
-        private val remote = mockk<SpotifyAppRemote>(relaxed = true)
-        private val playerApi = mockk<PlayerApi>(relaxed = true)
-
-        init {
-            every { remote.isConnected } returns true
-            every { remote.playerApi } returns playerApi
-            every { playerApi.subscribeToPlayerState() } answers { subscription(playerStates, initialState) }
-            every { playerApi.subscribeToPlayerContext() } answers { subscription(playerContexts) }
-            every { playerApi.play(any<String>()) } answers {
-                played += firstArg<String>()
-                answered(playFailures.removeFirstOrNull())
-            }
-            every { playerApi.skipToIndex(any<String>(), any<Int>()) } answers {
-                startedAt += "${firstArg<String>()}@${secondArg<Int>()}"
-                answered(null)
-            }
-            every { playerApi.queue(any<String>()) } answers {
-                queued += firstArg<String>()
-                answered(null)
-            }
-        }
-
-        override fun connect(context: Context, params: ConnectionParams, listener: Connector.ConnectionListener) {
-            connects++
-            listener.onConnected(remote)
-        }
-
-        override fun disconnect(remote: SpotifyAppRemote) = Unit
-
-        /** Spotify reports [state] on the newest PlayerState subscription. */
-        fun report(state: PlayerState) = playerStates.last().onEvent(state)
-
-        /** A call Spotify answers at once: done, or [failure]. */
-        private fun answered(failure: Throwable?): CallResult<Empty> {
-            val result = mockk<CallResult<Empty>>(relaxed = true)
-            every { result.setResultCallback(any()) } answers {
-                if (failure == null) firstArg<CallResult.ResultCallback<Empty>>().onResult(Empty())
-                result
-            }
-            every { result.setErrorCallback(any()) } answers {
-                if (failure != null) firstArg<ErrorCallback>().onError(failure)
-                result
-            }
-            return result
-        }
-
-        private fun <T> subscription(
-            callbacks: MutableList<Subscription.EventCallback<T>>,
-            initial: T? = null
-        ): Subscription<T> {
-            val subscription = mockk<Subscription<T>>(relaxed = true)
-            every { subscription.setEventCallback(any()) } answers {
-                val callback = firstArg<Subscription.EventCallback<T>>()
-                callbacks += callback
-                initial?.let(callback::onEvent)
-                subscription
-            }
-            every { subscription.setLifecycleCallback(any()) } returns subscription
-            return subscription
-        }
-    }
 }

@@ -79,6 +79,7 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.toScoreEmblemScore
 import com.gpo.yoin.ui.echoes.EchoCard
 import com.gpo.yoin.ui.echoes.HomeEchoes
+import com.gpo.yoin.shared.home.homeGridCoverDp
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
 import com.gpo.yoin.ui.home.edit.homeEditInteractive

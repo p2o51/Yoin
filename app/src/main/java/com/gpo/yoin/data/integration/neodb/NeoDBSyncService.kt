@@ -7,6 +7,7 @@ import com.gpo.yoin.data.local.ExternalMappingDao
 import com.gpo.yoin.data.local.NeoDBConfigDao
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.shared.notes.NoteMarkup
+import com.gpo.yoin.util.runSuspendCatching
 import kotlin.math.roundToInt
 
 /**
@@ -78,12 +79,12 @@ class NeoDBSyncService internal constructor(
      * `externalId`，所以同一张专辑的 Subsonic 版和 Spotify 版 push 时
      * uuid 是同一个，NeoDB 侧 Mark/Review 只会被覆写一次（POST 幂等）。
      */
-    suspend fun pushAlbum(profileId: String, album: Album): Result<Unit> = runCatching {
+    suspend fun pushAlbum(profileId: String, album: Album): Result<Unit> = runSuspendCatching {
         val session = currentSession() ?: error("NeoDB 未配置")
 
         val local = albumRatingDao.get(album.id.rawId, album.id.provider, profileId)
-            ?: return@runCatching
-        if (!local.ratingNeedsSync && !local.reviewNeedsSync) return@runCatching
+            ?: return@runSuspendCatching
+        if (!local.ratingNeedsSync && !local.reviewNeedsSync) return@runSuspendCatching
 
         val itemUuid = resolveAlbumUuid(album, session)
             ?: error("无法在 NeoDB 上找到对应专辑")
@@ -127,7 +128,7 @@ class NeoDBSyncService internal constructor(
                     // 现行 API 的 review 没有 uuid 概念（POST 响应是 Result
                     // 消息壳），本地 uuid 永远是空的，靠它判断会漏删远端孤儿。
                     //  - 204 / 200 / 404 都视为已不在 → 清脏位。
-                    //  - 其它失败（401 / 5xx / 网络）抛给外层 runCatching，
+                    //  - 其它失败（401 / 5xx / 网络）抛给外层 runSuspendCatching，
                     //    Room 的 upsert 不会执行 → 本地保持脏位，下次重试。
                     try {
                         api.deleteReview(session.instance, session.token, itemUuid)
@@ -184,10 +185,10 @@ class NeoDBSyncService internal constructor(
      *    先写、本地从没推过」的孤儿 review 冷启动场景天然覆盖，找到就
      *    回写本地 uuid + body，让后续双向同步能接上。
      */
-    suspend fun pullAlbum(profileId: String, album: Album): Result<AlbumRating?> = runCatching {
+    suspend fun pullAlbum(profileId: String, album: Album): Result<AlbumRating?> = runSuspendCatching {
         val session = currentSession() ?: error("NeoDB 未配置")
 
-        val itemUuid = resolveAlbumUuid(album, session) ?: return@runCatching null
+        val itemUuid = resolveAlbumUuid(album, session) ?: return@runSuspendCatching null
         val remote = api.getShelfItem(session.instance, session.token, itemUuid)
         // remote 为 null（NeoDB 上这张专辑还没 shelf 记录）时，仍可能有
         // 孤儿 Review —— 继续尝试拉 review。
@@ -228,7 +229,7 @@ class NeoDBSyncService internal constructor(
         val hasAnyContent = mergedRating > 0f ||
             !mergedReview.isNullOrBlank() ||
             existing != null
-        if (!hasAnyContent) return@runCatching null
+        if (!hasAnyContent) return@runSuspendCatching null
 
         val resolved = AlbumRating(
             profileId = profileId,
@@ -316,7 +317,7 @@ class NeoDBSyncService internal constructor(
     ): ReviewLookup? {
         // item 中心 API 下本地有没有 uuid 都是同一条查询；远端 uuid 缺失时
         // 退回本地已知的，保持旧行为。
-        val remote = runCatching {
+        val remote = runSuspendCatching {
             api.getMyReviewForItem(session.instance, session.token, itemUuid)
         }.getOrNull() ?: return null
         return ReviewLookup(uuid = remote.uuid ?: existingUuid, body = remote.body)

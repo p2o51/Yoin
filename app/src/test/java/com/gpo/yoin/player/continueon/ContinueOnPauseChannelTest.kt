@@ -1,19 +1,19 @@
 package com.gpo.yoin.player.continueon
 
 import java.net.ServerSocket
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.runBlocking
-import org.junit.After
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class ContinueOnPauseChannelTest {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val paused = mutableListOf<String>()
 
     /** What this device is on when it is asked to pause. */
@@ -22,62 +22,78 @@ class ContinueOnPauseChannelTest {
     @Volatile private var stillNeeded = false
 
     private val servers = mutableListOf<ContinueOnPauseServer>()
-    private val server = server()
 
-    private fun server(lifetimeMs: Long = ContinueOnPauseServer.LIFETIME_MS) = ContinueOnPauseServer(
-        scope = scope,
+    /**
+     * Runs with a dedicated virtual-time [TestScope] for [ContinueOnPauseServer]'s expiry timer
+     * so loopback socket I/O on [Dispatchers.IO] never triggers spurious virtual-clock jumps.
+     */
+    private fun pauseChannelTest(body: suspend (timerScope: TestScope) -> Unit) = runTest {
+        val timerScope = TestScope()
+        try {
+            body(timerScope)
+        } finally {
+            servers.forEach { it.close() }
+            servers.clear()
+            timerScope.cancel()
+        }
+    }
+
+    private fun server(
+        timerScope: TestScope,
+        lifetimeMs: Long = ContinueOnPauseServer.LIFETIME_MS,
+    ) = ContinueOnPauseServer(
+        scope = timerScope,
         onPause = { trackId ->
             synchronized(paused) { paused += trackId }
             nowPlaying
         },
+        io = Dispatchers.IO,
         main = Dispatchers.IO,
         lifetimeMs = lifetimeMs,
         stillNeeded = { stillNeeded },
     ).also { servers += it }
 
-    @After
-    fun tearDown() {
-        servers.forEach { it.close() }
-        scope.cancel()
-    }
-
-    private fun channel(token: String? = null, of: ContinueOnPauseServer = server): ContinueOnCursor.PauseChannel {
+    private fun channel(
+        timerScope: TestScope,
+        token: String? = null,
+        of: ContinueOnPauseServer = server(timerScope),
+    ): ContinueOnCursor.PauseChannel {
         val (port, secret) = requireNotNull(of.open())
         return ContinueOnCursor.PauseChannel(listOf("127.0.0.1"), port, token ?: secret)
     }
 
     @Test
-    fun should_pauseAndSayWhere_when_tokenMatches() = runBlocking {
-        val answer = ContinueOnPauseClient.requestPause(channel(), "t1")
+    fun should_pauseAndSayWhere_when_tokenMatches() = pauseChannelTest { timerScope ->
+        val answer = ContinueOnPauseClient.requestPause(channel(timerScope), "t1")
         assertEquals(ContinueOnPauseClient.Answer.Paused(42_000L, "t1"), answer)
         assertEquals(listOf("t1"), paused)
     }
 
     @Test
-    fun should_sayWhichSongItIsOnByNow_when_itHasMovedOnSinceTheHandOff() = runBlocking {
+    fun should_sayWhichSongItIsOnByNow_when_itHasMovedOnSinceTheHandOff() = pauseChannelTest { timerScope ->
         nowPlaying = PausedAt("t6", 7_000L)
-        val answer = ContinueOnPauseClient.requestPause(channel(), "t2")
+        val answer = ContinueOnPauseClient.requestPause(channel(timerScope), "t2")
         assertEquals(ContinueOnPauseClient.Answer.Paused(7_000L, "t6"), answer)
         assertEquals(listOf("t2"), paused)
     }
 
     @Test
-    fun should_pauseWithoutAPosition_when_noSongIsLoadedAnyMore() = runBlocking {
+    fun should_pauseWithoutAPosition_when_noSongIsLoadedAnyMore() = pauseChannelTest { timerScope ->
         nowPlaying = null
-        val answer = ContinueOnPauseClient.requestPause(channel(), "t1")
+        val answer = ContinueOnPauseClient.requestPause(channel(timerScope), "t1")
         assertEquals(ContinueOnPauseClient.Answer.Paused(null), answer)
     }
 
     @Test
-    fun should_notPause_when_tokenIsWrong() = runBlocking {
-        val answer = ContinueOnPauseClient.requestPause(channel(token = "wrong"), "t1")
+    fun should_notPause_when_tokenIsWrong() = pauseChannelTest { timerScope ->
+        val answer = ContinueOnPauseClient.requestPause(channel(timerScope, token = "wrong"), "t1")
         assertEquals(ContinueOnPauseClient.Answer.Unreachable, answer)
         assertEquals(emptyList<String>(), paused)
     }
 
     @Test
-    fun should_closeAfterOnePause_when_asked() = runBlocking {
-        val first = channel()
+    fun should_closeAfterOnePause_when_asked() = pauseChannelTest { timerScope ->
+        val first = channel(timerScope)
         ContinueOnPauseClient.requestPause(first, "t1")
         val again = ContinueOnPauseClient.requestPause(first, "t1", connectTimeoutMs = 300)
         assertEquals(ContinueOnPauseClient.Answer.Unreachable, again)
@@ -85,37 +101,40 @@ class ContinueOnPauseChannelTest {
     }
 
     @Test
-    fun should_keepTheSameToken_when_openedAgainWhileOpen() {
-        val first = server.open()
-        val second = server.open()
+    fun should_keepTheSameToken_when_openedAgainWhileOpen() = pauseChannelTest { timerScope ->
+        val srv = server(timerScope)
+        val first = srv.open()
+        val second = srv.open()
         assertEquals(first, second)
     }
 
     @Test
-    fun should_stayOpenPastItsTime_when_theSongIsStillHere() = runBlocking {
+    fun should_stayOpenPastItsTime_when_theSongIsStillHere() = pauseChannelTest { timerScope ->
         // The system hands a cursor over long after it read it (the window had gone to the background).
         stillNeeded = true
-        val channel = channel(of = server(lifetimeMs = 100L))
-        delay(600L)
+        val channel = channel(timerScope, of = server(timerScope, lifetimeMs = 100L))
+        timerScope.advanceTimeBy(600L)
+        timerScope.runCurrent()
         val answer = ContinueOnPauseClient.requestPause(channel, "t1")
         assertEquals(ContinueOnPauseClient.Answer.Paused(42_000L, "t1"), answer)
     }
 
     @Test
-    fun should_closeWhenItsTimeRunsOut_when_noSongIsHereAnyMore() = runBlocking {
+    fun should_closeWhenItsTimeRunsOut_when_noSongIsHereAnyMore() = pauseChannelTest { timerScope ->
         stillNeeded = false
-        val channel = channel(of = server(lifetimeMs = 100L))
-        delay(600L)
+        val channel = channel(timerScope, of = server(timerScope, lifetimeMs = 100L))
+        timerScope.advanceTimeBy(600L)
+        timerScope.runCurrent()
         val answer = ContinueOnPauseClient.requestPause(channel, "t1", connectTimeoutMs = 300)
         assertEquals(ContinueOnPauseClient.Answer.Unreachable, answer)
         assertEquals(emptyList<String>(), paused)
     }
 
     @Test
-    fun should_tieTheSocketToTheLocalNetwork_when_itHasNotConnectedYet() = runBlocking {
+    fun should_tieTheSocketToTheLocalNetwork_when_itHasNotConnectedYet() = pauseChannelTest { timerScope ->
         val connectedWhenBound = mutableListOf<Boolean>()
         val answer = ContinueOnPauseClient.requestPause(
-            channel(),
+            channel(timerScope),
             "t1",
             bind = { socket -> connectedWhenBound += socket.isConnected },
         )
@@ -124,7 +143,7 @@ class ContinueOnPauseChannelTest {
     }
 
     @Test
-    fun should_reportUnreachable_when_nothingListens() = runBlocking {
+    fun should_reportUnreachable_when_nothingListens() = pauseChannelTest {
         val port = ServerSocket(0).use { it.localPort }
         val answer = ContinueOnPauseClient.requestPause(
             ContinueOnCursor.PauseChannel(listOf("127.0.0.1"), port, "tok"),

@@ -11,6 +11,7 @@ import androidx.core.content.edit
 import androidx.lifecycle.lifecycleScope
 import com.gpo.yoin.YoinApplication
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -169,9 +170,11 @@ class SpotifyOAuthActivity : ComponentActivity() {
                     avatarUrl = me.avatarUrl,
                     clientId = storedClientId,
                 )
-            } catch (t: Throwable) {
-                Log.w(tag, "processRedirect: failed", t)
-                finishWithFailure(t.message ?: "Spotify auth failed")
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (e: Exception) {
+                Log.w(tag, "processRedirect: failed", e)
+                finishWithFailure(e.message ?: "Spotify auth failed")
             }
         }
     }

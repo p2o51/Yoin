@@ -4,18 +4,22 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.remote.ServerCredentials
 import com.gpo.yoin.data.remote.SubsonicApiFactory
 import java.io.IOException
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -26,32 +30,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** [SubsonicReadCache] alone and through [SubsonicMusicSource] (perf review A's failing cases included). */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SubsonicReadCacheTest {
 
     private val server = MockWebServer()
+    private val sources = mutableListOf<SubsonicMusicSource>()
 
     @After
-    fun tearDown() = server.shutdown()
+    fun tearDown() {
+        sources.forEach(SubsonicMusicSource::dispose)
+        server.shutdown()
+    }
 
     private fun source(): SubsonicMusicSource = SubsonicMusicSource(
         credentials = ServerCredentials(server.url("/").toString().trimEnd('/'), "u", "p"),
         apiFactory = { p -> SubsonicApiFactory.create(credentialsProvider = p) },
-    )
+    ).also { sources += it }
 
     @Test
-    fun concurrentIdenticalReadsShareOneRequest() = runBlocking {
+    fun concurrentIdenticalReadsShareOneRequest() = runTest {
         val requests = AtomicInteger()
+        val started = CountDownLatch(1)
+        val release = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 requests.incrementAndGet()
-                return MockResponse().setBodyDelay(200, TimeUnit.MILLISECONDS).setBody(
+                started.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                return MockResponse().setBody(
                     """{"subsonic-response":{"status":"ok","version":"1.16.1","playlists":{"playlist":[{"id":"p1","name":"One","owner":"u","songCount":1,"duration":100}]}}}""",
                 )
             }
         }
         server.start()
         val source = source()
-        val results = List(3) { async { source.library().getPlaylists() } }.awaitAll()
+        val deferreds = List(3) { async { source.library().getPlaylists() } }
+        runCurrent()
+        assertTrue(started.await(5, TimeUnit.SECONDS))
+        release.countDown()
+        val results = deferreds.awaitAll()
         assertEquals(1, requests.get())
         assertTrue(results.all { it.single().name == "One" })
         // Within the TTL: answered from memory.
@@ -61,16 +78,24 @@ class SubsonicReadCacheTest {
 
     /** Review A #1: prime's 8 s timeout (or a cleared viewModelScope) must not cancel Library's read. */
     @Test
-    fun cancellingTheFirstCallerDoesNotFailTheOthers() = runBlocking {
-        val cache = SubsonicReadCache(ttlMs = 20_000, clock = System::currentTimeMillis)
+    fun cancellingTheFirstCallerDoesNotFailTheOthers() = runTest {
+        val cache = SubsonicReadCache(ttlMs = 20_000, clock = { testScheduler.currentTime }, scope = backgroundScope)
+        val fetchStarted = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        val leader = launch { cache.getOrFetch<String>("artists") { gate.await(); "fresh" } }
-        delay(50)
+        val leader = launch {
+            cache.getOrFetch<String>("artists") {
+                fetchStarted.complete(Unit)
+                gate.await()
+                "fresh"
+            }
+        }
+        runCurrent()
+        fetchStarted.await()
         val follower = async { runCatching { cache.getOrFetch("artists") { "follower" } } }
-        delay(50)
+        runCurrent()
         leader.cancel()
         gate.complete(Unit)
-        val result = withTimeout(5_000) { follower.await() }
+        val result = follower.await()
         assertTrue("follower inherited the leader's cancellation: $result", result.isSuccess)
         assertEquals("fresh", result.getOrNull())
         // And the shared read was kept for the next caller.
@@ -79,8 +104,10 @@ class SubsonicReadCacheTest {
 
     /** Review A #2: a star confirmed while getStarred is in flight must show on the next read. */
     @Test
-    fun aWriteDuringAnInFlightReadIsNotHiddenByIt() = runBlocking {
+    fun aWriteDuringAnInFlightReadIsNotHiddenByIt() = runTest {
         val starred = AtomicBoolean(false)
+        val firstReadStarted = CountDownLatch(1)
+        val releaseFirstRead = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val path = request.path.orEmpty()
@@ -90,12 +117,17 @@ class SubsonicReadCacheTest {
                         MockResponse().setBody("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""")
                     }
                     path.contains("getStarred2") -> {
-                        val songs = if (starred.get()) {
+                        val isStarred = starred.get()
+                        if (!isStarred) {
+                            firstReadStarted.countDown()
+                            releaseFirstRead.await(5, TimeUnit.SECONDS)
+                        }
+                        val songs = if (isStarred) {
                             """{"id":"s1","title":"Song","album":"A","albumId":"al1","artist":"B","artistId":"ar1","coverArt":"c","duration":200}"""
                         } else {
                             ""
                         }
-                        MockResponse().setBodyDelay(400, TimeUnit.MILLISECONDS)
+                        MockResponse()
                             .setBody("""{"subsonic-response":{"status":"ok","version":"1.16.1","starred2":{"song":[$songs]}}}""")
                     }
                     else -> MockResponse().setBody("""{"subsonic-response":{"status":"ok","version":"1.16.1"}}""")
@@ -105,10 +137,13 @@ class SubsonicReadCacheTest {
         server.start()
         val source = source()
         val inFlight = async { source.library().getStarred() }
-        delay(100)
+        runCurrent()
+        assertTrue(firstReadStarted.await(5, TimeUnit.SECONDS))
         source.writeActions().setFavorite(MediaId.subsonic("s1"), true).getOrThrow()
         // A caller arriving after the write, while the old read is still in flight.
         val joinedAfterWrite = async { source.library().getStarred() }
+        runCurrent()
+        releaseFirstRead.countDown()
         inFlight.await()
         assertTrue("joined the pre-write read", joinedAfterWrite.await().tracks.any { it.id.rawId == "s1" })
         val after = source.library().getStarred()
@@ -121,8 +156,8 @@ class SubsonicReadCacheTest {
      * the sibling's network read was even sent (covers settled ~100 ms later).
      */
     @Test
-    fun aCacheHitLetsSiblingReadsStartFirst() = runBlocking {
-        val cache = SubsonicReadCache(ttlMs = 20_000, clock = System::currentTimeMillis)
+    fun aCacheHitLetsSiblingReadsStartFirst() = runTest {
+        val cache = SubsonicReadCache(ttlMs = 20_000, clock = { testScheduler.currentTime }, scope = backgroundScope)
         cache.getOrFetch("artists") { "cached" }
         val order = mutableListOf<String>()
         coroutineScope {
@@ -137,7 +172,7 @@ class SubsonicReadCacheTest {
 
     /** PR #331 review: a pull-to-refresh within the TTL returned the cached lists without asking. */
     @Test
-    fun invalidateReadCacheMakesEveryListAskTheServerAgain() = runBlocking {
+    fun invalidateReadCacheMakesEveryListAskTheServerAgain() = runTest {
         val requests = AtomicInteger()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -165,13 +200,24 @@ class SubsonicReadCacheTest {
 
     /** ProfileManager disposes a source on switch/delete: its reads in flight stop, later reads go uncached. */
     @Test
-    fun disposeCancelsReadsInFlight_andLaterReadsAskTheServer() = runBlocking {
-        val cache = SubsonicReadCache(ttlMs = 20_000, clock = System::currentTimeMillis)
+    fun disposeCancelsReadsInFlight_andLaterReadsAskTheServer() = runTest {
+        val cacheScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val cache = SubsonicReadCache(ttlMs = 20_000, clock = { testScheduler.currentTime }, scope = cacheScope)
+        val fetchStarted = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        val inFlight = async { runCatching { cache.getOrFetch<String>("artists") { gate.await(); "late" } } }
-        delay(50)
+        val inFlight = async {
+            runCatching {
+                cache.getOrFetch<String>("artists") {
+                    fetchStarted.complete(Unit)
+                    gate.await()
+                    "late"
+                }
+            }
+        }
+        runCurrent()
+        fetchStarted.await()
         cache.close()
-        val result = withTimeout(5_000) { inFlight.await() }
+        val result = inFlight.await()
         assertTrue("read in flight not stopped: $result", result.exceptionOrNull() is IOException)
         val calls = AtomicInteger()
         cache.getOrFetch("artists") { calls.incrementAndGet(); "a" }
@@ -180,7 +226,7 @@ class SubsonicReadCacheTest {
     }
 
     @Test
-    fun aDisposedSourceNoLongerKeepsReads() = runBlocking {
+    fun aDisposedSourceNoLongerKeepsReads() = runTest {
         val requests = AtomicInteger()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
@@ -197,19 +243,29 @@ class SubsonicReadCacheTest {
     }
 
     @Test
-    fun errorsAreNotKept() = runBlocking {
-        val cache = SubsonicReadCache(ttlMs = 20_000, clock = System::currentTimeMillis)
-        val calls = AtomicInteger()
-        val first = runCatching { cache.getOrFetch<String>("playlists") { calls.incrementAndGet(); throw IOException("down") } }
-        assertTrue(first.exceptionOrNull() is IOException)
-        assertEquals("ok", cache.getOrFetch("playlists") { calls.incrementAndGet(); "ok" })
-        assertEquals(2, calls.get())
+    fun errorsAreNotKept() = runTest {
+        val cacheScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(testScheduler))
+        val cache = SubsonicReadCache(ttlMs = 20_000, clock = { testScheduler.currentTime }, scope = cacheScope)
+        try {
+            val calls = AtomicInteger()
+            val first = runCatching {
+                cache.getOrFetch<String>("playlists") {
+                    calls.incrementAndGet()
+                    throw IOException("down")
+                }
+            }
+            assertTrue(first.exceptionOrNull() is IOException)
+            assertEquals("ok", cache.getOrFetch("playlists") { calls.incrementAndGet(); "ok" })
+            assertEquals(2, calls.get())
+        } finally {
+            cache.close()
+        }
     }
 
     @Test
-    fun entriesExpireAfterTheTtl() = runBlocking {
+    fun entriesExpireAfterTheTtl() = runTest {
         var now = 0L
-        val cache = SubsonicReadCache(ttlMs = 1_000, clock = { now })
+        val cache = SubsonicReadCache(ttlMs = 1_000, clock = { now }, scope = backgroundScope)
         assertEquals("a", cache.getOrFetch("k") { "a" })
         now = 999
         assertEquals("a", cache.getOrFetch("k") { "b" })
@@ -218,12 +274,20 @@ class SubsonicReadCacheTest {
     }
 
     @Test
-    fun prefixInvalidationReachesStoredAndInFlightKeys() = runBlocking {
-        val cache = SubsonicReadCache(ttlMs = 20_000, clock = System::currentTimeMillis)
+    fun prefixInvalidationReachesStoredAndInFlightKeys() = runTest {
+        val cache = SubsonicReadCache(ttlMs = 20_000, clock = { testScheduler.currentTime }, scope = backgroundScope)
         cache.getOrFetch("albumList:recent:20:0") { "old" }
+        val fetchStarted = CompletableDeferred<Unit>()
         val gate = CompletableDeferred<Unit>()
-        val inFlight = async { cache.getOrFetch("albumList:recent:40:0") { gate.await(); "old-in-flight" } }
-        delay(50)
+        val inFlight = async {
+            cache.getOrFetch("albumList:recent:40:0") {
+                fetchStarted.complete(Unit)
+                gate.await()
+                "old-in-flight"
+            }
+        }
+        runCurrent()
+        fetchStarted.await()
         cache.invalidatePrefix("albumList:recent:")
         gate.complete(Unit)
         inFlight.await()
@@ -232,7 +296,7 @@ class SubsonicReadCacheTest {
     }
 
     @Test
-    fun aPlaylistWriteRereadsThePlaylists() = runBlocking {
+    fun aPlaylistWriteRereadsThePlaylists() = runTest {
         val names = ArrayDeque(listOf("One", "Renamed"))
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
@@ -253,7 +317,7 @@ class SubsonicReadCacheTest {
     }
 
     @Test
-    fun randomAlbumListsAreNeverShared() = runBlocking {
+    fun randomAlbumListsAreNeverShared() = runTest {
         val requests = AtomicInteger()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {

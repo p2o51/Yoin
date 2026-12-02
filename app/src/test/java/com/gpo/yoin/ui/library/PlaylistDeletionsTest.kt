@@ -17,6 +17,8 @@ import io.mockk.mockk
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
@@ -24,6 +26,7 @@ import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -40,8 +43,16 @@ class PlaylistDeletionsTest {
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
 
+    private val testScope = CoroutineScope(SupervisorJob() + mainDispatcherRule.dispatcher)
+    private val viewModels = LibraryTestViewModelStore()
     private val morning = playlist("morning")
     private val evening = playlist("evening")
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+        testScope.cancel()
+    }
 
     @Test
     fun should_leaveTheLibraryAtOnceAndGoForGood_when_theServiceDeletesIt() = runTest {
@@ -204,7 +215,7 @@ class PlaylistDeletionsTest {
         var onMutation: () -> Unit = {}
 
         val deletions = PlaylistDeletions(
-            scope = CoroutineScope(mainDispatcherRule.dispatcher),
+            scope = testScope,
             currentProfileId = { profileId },
             deleterForCurrentAccount = {
                 { id ->
@@ -254,13 +265,15 @@ class PlaylistDeletionsTest {
         }
 
         /** Sorting on the test dispatcher, by a JVM name order (android.icu is a stub off device). */
-        fun library() = LibraryViewModel(
-            repository = repository,
-            sortDispatcher = mainDispatcherRule.dispatcher,
-            nameOrder = { String.CASE_INSENSITIVE_ORDER },
-            scrollIndex = { JvmLibraryScrollIndex },
-            playlistDeletions = deletions.state,
-        ).also { viewModel ->
+        fun library() = viewModels.track {
+            LibraryViewModel(
+                repository = repository,
+                sortDispatcher = mainDispatcherRule.dispatcher,
+                nameOrder = { String.CASE_INSENSITIVE_ORDER },
+                scrollIndex = { JvmLibraryScrollIndex },
+                playlistDeletions = deletions.state,
+            )
+        }.also { viewModel ->
             // As AppContainer.notifyPlaylistMutation reaches it through YoinNavHost.
             onMutation = viewModel::invalidatePlaylists
         }

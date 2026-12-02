@@ -3,13 +3,17 @@ package com.gpo.yoin.data.repository
 import com.gpo.yoin.data.local.SongNoteDao
 import com.gpo.yoin.data.local.SongNoteKey
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -22,23 +26,19 @@ import org.junit.Test
 class YoinRepositoryNoteKeysTest {
     private val songNoteDao = mockk<SongNoteDao>()
     private val asked = mutableListOf<Pair<String, List<String>>>()
+    private val repositoryScope = CoroutineScope(SupervisorJob())
 
-    private val repository = YoinRepository(
-        activeSource = MutableStateFlow(mockk<MusicSource>(relaxed = true)),
+    private val repository = testYoinRepository(
+        repositoryScope = repositoryScope,
         activeProfileId = MutableStateFlow(PROFILE),
-        database = mockk(relaxed = true),
-        geminiService = mockk(relaxed = true),
-        songAboutEntryDao = mockk(relaxed = true),
-        geminiConfigDao = mockk(relaxed = true),
-        lyricsCacheDao = mockk(relaxed = true),
-        lyricsTranslationCacheDao = mockk(relaxed = true),
         songNoteDao = songNoteDao,
-        albumNoteDao = mockk(relaxed = true),
-        albumRatingDao = mockk(relaxed = true),
-        memoryCopyCacheDao = mockk(relaxed = true),
-        neoDbSyncService = mockk(relaxed = true),
-        clock = { 1_000L }
+        clock = { 1_000L },
     )
+
+    @After
+    fun tearDown() {
+        repositoryScope.cancel()
+    }
 
     init {
         every { songNoteDao.observeKeys(any(), any(), any()) } answers {

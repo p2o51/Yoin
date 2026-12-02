@@ -12,16 +12,16 @@ import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.ArtistIndex
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Playlist
-import com.gpo.yoin.data.model.PlaylistItemRef
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicSource
-import com.gpo.yoin.data.source.MusicWriteActions
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
+import com.gpo.yoin.testutil.FakeWriteActions
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.cancelAndAwait
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -35,6 +35,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -61,6 +62,7 @@ class YoinRepositoryLibraryTabsTest {
 
     private lateinit var database: YoinDatabase
     private lateinit var dao: SpotifyLibraryCacheDao
+    private lateinit var coordinatorScope: CoroutineScope
     private val spotifyLibrary = mockk<MusicLibrary>()
 
     // A fake, not a mock: MockK hands a suspend fun's Result back boxed.
@@ -77,8 +79,11 @@ class YoinRepositoryLibraryTabsTest {
             YoinDatabase::class.java
         )
             .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
             .build()
         dao = database.spotifyLibraryCacheDao()
+        coordinatorScope = CoroutineScope(SupervisorJob())
         every { spotify.id } returns MediaId.PROVIDER_SPOTIFY
         every { spotify.profileId } returns profileId
         // Strict: the cache is fresh, so a read must not reach the network.
@@ -93,6 +98,7 @@ class YoinRepositoryLibraryTabsTest {
 
     @After
     fun tearDown() {
+        coordinatorScope.cancelAndAwait()
         database.close()
     }
 
@@ -330,27 +336,17 @@ class YoinRepositoryLibraryTabsTest {
         assertNull(repository.readCachedFollowedArtists())
     }
 
-    private fun repository() = YoinRepository(
+    private fun TestScope.repository() = testYoinRepository(
         activeSource = activeSource,
         activeProfileId = MutableStateFlow(profileId),
         database = database,
-        geminiService = mockk(relaxed = true),
-        songAboutEntryDao = mockk(relaxed = true),
-        geminiConfigDao = mockk(relaxed = true),
-        lyricsCacheDao = mockk(relaxed = true),
-        lyricsTranslationCacheDao = mockk(relaxed = true),
-        songNoteDao = mockk(relaxed = true),
-        albumNoteDao = mockk(relaxed = true),
-        albumRatingDao = mockk(relaxed = true),
-        memoryCopyCacheDao = mockk(relaxed = true),
-        neoDbSyncService = mockk(relaxed = true),
         spotifyLibrarySyncCoordinator = SpotifyLibrarySyncCoordinator(
             database = database,
             rateLimitGate = SpotifyRateLimitGate(clock = { now }),
-            scope = CoroutineScope(SupervisorJob()),
-            clock = { now }
+            scope = coordinatorScope,
+            clock = { now },
         ),
-        clock = { now }
+        clock = { now },
     )
 
     private suspend fun YoinRepository.followedArtistNames(): List<String>? =
@@ -406,33 +402,4 @@ class YoinRepositoryLibraryTabsTest {
         addedAt = addedAt
     )
 
-    private class FakeWriteActions : MusicWriteActions {
-        var onSetFavorite: suspend (MediaId, Boolean) -> Result<Unit> = { _, _ -> Result.success(Unit) }
-        var onSetArtistFollowed: suspend (MediaId, Boolean) -> Result<Unit> = { _, _ -> Result.success(Unit) }
-
-        override suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit> = onSetFavorite(id, favorite)
-
-        override suspend fun setArtistFollowed(id: MediaId, followed: Boolean): Result<Unit> =
-            onSetArtistFollowed(id, followed)
-
-        override suspend fun setRating(trackId: MediaId, rating: Int): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun createPlaylist(name: String, description: String?): Result<Playlist> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun renamePlaylist(id: MediaId, name: String, description: String?): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun deletePlaylist(id: MediaId): Result<Unit> = Result.failure(UnsupportedOperationException())
-
-        override suspend fun addTracksToPlaylist(playlistId: MediaId, tracks: List<MediaId>): Result<String?> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun removeTracksFromPlaylist(
-            playlistId: MediaId,
-            items: List<PlaylistItemRef>,
-            snapshotId: String?
-        ): Result<String?> = Result.failure(UnsupportedOperationException())
-    }
 }

@@ -6,14 +6,14 @@ import com.gpo.yoin.data.local.SpotifyLibraryCacheDao
 import com.gpo.yoin.data.local.SpotifyLibraryTrackCache
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Playlist
-import com.gpo.yoin.data.model.PlaylistItemRef
 import com.gpo.yoin.data.source.MusicLibrary
-import com.gpo.yoin.data.source.MusicWriteActions
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
+import com.gpo.yoin.testutil.FakeWriteActions
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.cancelAndAwait
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
@@ -47,6 +47,8 @@ class YoinRepositoryFavoriteTest {
     private val library = mockk<MusicLibrary>(relaxed = true)
     private val writeActions = FakeWriteActions()
     private val source = mockk<SpotifyMusicSource>()
+    private lateinit var coordinatorScope: CoroutineScope
+    private lateinit var repositoryScope: CoroutineScope
     private lateinit var coordinator: SpotifyLibrarySyncCoordinator
     private lateinit var repository: YoinRepository
     private var now = 1_000L
@@ -61,12 +63,16 @@ class YoinRepositoryFavoriteTest {
             YoinDatabase::class.java,
         )
             .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
             .build()
         dao = database.spotifyLibraryCacheDao()
+        coordinatorScope = CoroutineScope(SupervisorJob())
+        repositoryScope = CoroutineScope(SupervisorJob())
         coordinator = SpotifyLibrarySyncCoordinator(
             database = database,
             rateLimitGate = SpotifyRateLimitGate(clock = { now }),
-            scope = CoroutineScope(SupervisorJob()),
+            scope = coordinatorScope,
             clock = { now },
         )
         every { source.id } returns MediaId.PROVIDER_SPOTIFY
@@ -74,20 +80,11 @@ class YoinRepositoryFavoriteTest {
         every { source.library() } returns library
         every { source.writeActions() } returns writeActions
 
-        repository = YoinRepository(
+        repository = testYoinRepository(
+            repositoryScope = repositoryScope,
             activeSource = MutableStateFlow(source),
             activeProfileId = MutableStateFlow(profileId),
             database = database,
-            geminiService = mockk(relaxed = true),
-            songAboutEntryDao = mockk(relaxed = true),
-            geminiConfigDao = mockk(relaxed = true),
-            lyricsCacheDao = mockk(relaxed = true),
-            lyricsTranslationCacheDao = mockk(relaxed = true),
-            songNoteDao = mockk(relaxed = true),
-            albumNoteDao = mockk(relaxed = true),
-            albumRatingDao = mockk(relaxed = true),
-            memoryCopyCacheDao = mockk(relaxed = true),
-            neoDbSyncService = mockk(relaxed = true),
             spotifyLibrarySyncCoordinator = coordinator,
             clock = { now },
         )
@@ -95,6 +92,8 @@ class YoinRepositoryFavoriteTest {
 
     @After
     fun tearDown() {
+        repositoryScope.cancelAndAwait()
+        coordinatorScope.cancelAndAwait()
         database.close()
     }
 
@@ -201,7 +200,10 @@ class YoinRepositoryFavoriteTest {
         now = 1_760_000_000_500L
         writeActions.setFavoriteResult = Result.success(Unit)
         var addedAtDuringWrite: String? = null
-        writeActions.onSetFavorite = { addedAtDuringWrite = dao.getTrack(profileId, trackId.rawId)?.addedAt }
+        writeActions.onSetFavorite = { _, _ ->
+            addedAtDuringWrite = dao.getTrack(profileId, trackId.rawId)?.addedAt
+            writeActions.setFavoriteResult
+        }
 
         repository.setFavorite(trackId, favorite = true)
 
@@ -235,43 +237,4 @@ class YoinRepositoryFavoriteTest {
         cachedAt = now,
     )
 
-    private class FakeWriteActions : MusicWriteActions {
-        var setFavoriteResult: Result<Unit> = Result.success(Unit)
-        var setFavoriteCalls = 0
-        var lastSetFavorite: Pair<Boolean, MediaId>? = null
-        var onSetFavorite: suspend () -> Unit = {}
-
-        override suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit> {
-            setFavoriteCalls++
-            lastSetFavorite = favorite to id
-            onSetFavorite()
-            return setFavoriteResult
-        }
-
-        override suspend fun setRating(trackId: MediaId, rating: Int): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun createPlaylist(name: String, description: String?): Result<Playlist> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun renamePlaylist(
-            id: MediaId,
-            name: String,
-            description: String?,
-        ): Result<Unit> = Result.failure(UnsupportedOperationException())
-
-        override suspend fun deletePlaylist(id: MediaId): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun addTracksToPlaylist(
-            playlistId: MediaId,
-            tracks: List<MediaId>,
-        ): Result<String?> = Result.failure(UnsupportedOperationException())
-
-        override suspend fun removeTracksFromPlaylist(
-            playlistId: MediaId,
-            items: List<PlaylistItemRef>,
-            snapshotId: String?,
-        ): Result<String?> = Result.failure(UnsupportedOperationException())
-    }
 }

@@ -22,6 +22,7 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.YoinRepository
+import com.gpo.yoin.util.runSuspendCatching
 import java.util.TimeZone
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -459,7 +460,7 @@ class LyricHighlightProcessor(
         val albums = LinkedHashMap<String, Album>()
         for (type in listOf("frequent", "recent")) {
             val list = withTimeoutOrNull(ALBUM_TIMEOUT_MS) {
-                runCatching { repository.getAlbumList(type = type, size = SEED_ALBUMS) }.getOrNull()
+                runSuspendCatching { repository.getAlbumList(type = type, size = SEED_ALBUMS) }.getOrNull()
             }.orEmpty()
             list.filter { it.id.provider == provider }.forEach { albums.putIfAbsent(it.id.rawId, it) }
         }
@@ -467,7 +468,7 @@ class LyricHighlightProcessor(
         val taken = HashSet(skip)
         for (summary in albums.values.take(SEED_ALBUMS)) {
             val album = withTimeoutOrNull(ALBUM_TIMEOUT_MS) {
-                runCatching { repository.getAlbum(summary.id) }.getOrNull()
+                runSuspendCatching { repository.getAlbum(summary.id) }.getOrNull()
             } ?: continue
             album.tracks
                 .filter { it.id.provider == provider && taken.add(it.id.rawId) }
@@ -483,7 +484,7 @@ class LyricHighlightProcessor(
         }
         if (out.size < SEED_MIN) {
             val random = withTimeoutOrNull(ALBUM_TIMEOUT_MS) {
-                runCatching { repository.getRandomSongs(size = SEED_MIN * 2) }.getOrNull()
+                runSuspendCatching { repository.getRandomSongs(size = SEED_MIN * 2) }.getOrNull()
             }.orEmpty()
             random.filter { it.id.provider == provider && taken.add(it.id.rawId) }
                 .take(SEED_MIN - out.size)
@@ -510,7 +511,7 @@ class LyricHighlightProcessor(
         val out = ArrayList<Pair<LyricHighlightSelector.FreshTrack, Entry>>()
         for (rating in albums) {
             val album = withTimeoutOrNull(ALBUM_TIMEOUT_MS) {
-                runCatching { repository.getAlbum(MediaId(provider, rating.albumId)) }.getOrNull()
+                runSuspendCatching { repository.getAlbum(MediaId(provider, rating.albumId)) }.getOrNull()
             } ?: continue
             album.tracks
                 .filter { it.id.provider == provider && it.id.rawId !in played && it.id.rawId !in settled }
@@ -526,7 +527,7 @@ class LyricHighlightProcessor(
     private suspend fun process(entry: Entry): Outcome {
         // Outer null: timed out or threw (server down, offline). Not the song's fault, so nothing is recorded.
         val fetched = withTimeoutOrNull(LYRICS_TIMEOUT_MS) {
-            runCatching {
+            runSuspendCatching {
                 repository.getLoadedLyrics(
                     MediaId(entry.provider, entry.songId),
                     title = entry.title,

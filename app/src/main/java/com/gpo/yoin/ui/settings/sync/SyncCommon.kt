@@ -1,6 +1,5 @@
 package com.gpo.yoin.ui.settings.sync
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -659,15 +658,4 @@ internal fun <T> SyncTabs(tabs: List<Triple<T, String, Int>>, selected: T, onSel
             }
         }
     }
-}
-
-/** The tinted colour a selectable row takes when chosen (radio rows in the flows). */
-@Composable
-internal fun selectedRowColor(selected: Boolean): Color {
-    val color by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
-        animationSpec = YoinMotion.effectsSpring(),
-        label = "syncPickRow",
-    )
-    return color
 }

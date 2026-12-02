@@ -8,8 +8,6 @@ import com.gpo.yoin.testutil.MainDispatcherRule
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Rule
@@ -46,9 +44,7 @@ class PlaybackManagerScrobbleSessionTest {
 
     @After
     fun tearDown() {
-        val field = PlaybackManager::class.java.getDeclaredField("scope")
-        field.isAccessible = true
-        (field.get(manager) as CoroutineScope).cancel()
+        manager.closeForTest()
     }
 
     @Test

@@ -2,7 +2,7 @@ package com.gpo.yoin.data.integration.neodb
 
 import android.util.Log
 import com.gpo.yoin.data.local.NeoDBConfigDao
-import kotlinx.coroutines.CancellationException
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -55,24 +55,21 @@ class NeoDbVoicesService internal constructor(
     }
 
     /** The NeoDB item for the album, with its spread and outside links; null when NeoDB has nothing like it. */
-    suspend fun findAlbum(albumName: String, artist: String?): Result<NeoDbAlbumVoices?> = runCatching {
+    suspend fun findAlbum(albumName: String, artist: String?): Result<NeoDbAlbumVoices?> = runSuspendCatching {
         val access = access()
         val query = NeoDbVoicesParsing.query(albumName, artist)
-        if (query.isBlank()) return@runCatching null
+        if (query.isBlank()) return@runSuspendCatching null
         val items = access.read { token -> api.searchAlbumPublic(access.instance, token, query) }
         NeoDbVoicesParsing.pickAlbumItem(albumName, artist, items)
             ?.let { NeoDbVoicesParsing.albumVoices(access.instance, it) }
-    }.cancellable()
+    }
 
     /** One page (1-based, 20 posts) of short comments and reviews, newest first. */
-    suspend fun voices(itemUuid: String, page: Int): Result<NeoDbVoicePage> = runCatching {
+    suspend fun voices(itemUuid: String, page: Int): Result<NeoDbVoicePage> = runSuspendCatching {
         val access = access()
         val posts = access.read { token -> api.listItemPosts(access.instance, token, itemUuid, page) }
         NeoDbVoicesParsing.page(page, posts)
-    }.cancellable()
-
-    /** A cancelled read is not a failed one: the caller's coroutine ends instead of showing an error. */
-    private fun <T> Result<T>.cancellable(): Result<T> = onFailure { if (it is CancellationException) throw it }
+    }
 
     /** Where to search NeoDB when no item matched. */
     suspend fun searchUrl(albumName: String, artist: String?): String =
@@ -85,10 +82,10 @@ class NeoDbVoicesService internal constructor(
      */
     suspend fun referenceScores(album: NeoDbAlbumVoices): List<NeoDbReferenceScore> = coroutineScope {
         val discogs = async {
-            album.discogsUrl?.let { runCatching { discogsScore(it) }.cancellable().logged("discogs") }
+            album.discogsUrl?.let { runSuspendCatching { discogsScore(it) }.logged("discogs") }
         }
         val musicBrainz = async {
-            album.musicBrainzUrl?.let { runCatching { musicBrainzScore(it) }.cancellable().logged("musicbrainz") }
+            album.musicBrainzUrl?.let { runSuspendCatching { musicBrainzScore(it) }.logged("musicbrainz") }
         }
         listOfNotNull(discogs.await(), musicBrainz.await())
     }

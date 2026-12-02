@@ -1,14 +1,39 @@
 package com.gpo.yoin.ui.home.edit
 
+import com.gpo.yoin.shared.home.DragArrangement
+import com.gpo.yoin.shared.home.DragRowBand
+import com.gpo.yoin.shared.home.DragRowPart
 import com.gpo.yoin.shared.home.DragSideStep
+import com.gpo.yoin.shared.home.HomeDragLane
+import com.gpo.yoin.shared.home.HomeDragRuleTokens
 import com.gpo.yoin.shared.home.HomeFeedRow
-import com.gpo.yoin.ui.home.HomeSection
 import com.gpo.yoin.shared.home.HomeSection.Activities
 import com.gpo.yoin.shared.home.HomeSection.JumpBackIn
 import com.gpo.yoin.shared.home.HomeSection.MadeForYou
 import com.gpo.yoin.shared.home.HomeSection.MemoryGrid
 import com.gpo.yoin.shared.home.HomeSection.RecentlyAdded
 import com.gpo.yoin.shared.home.HomeSection.RecentlyPlayed
+import com.gpo.yoin.shared.home.dragAutoScrollSpeed
+import com.gpo.yoin.shared.home.dragEdgeGuardHolds
+import com.gpo.yoin.shared.home.dragEdgeOf
+import com.gpo.yoin.shared.home.dragExitKeepsDrop
+import com.gpo.yoin.shared.home.dragInOwnRow
+import com.gpo.yoin.shared.home.dragInsertRow
+import com.gpo.yoin.shared.home.dragLaneWidth
+import com.gpo.yoin.shared.home.dragLayoutFollows
+import com.gpo.yoin.shared.home.dragPairSide
+import com.gpo.yoin.shared.home.dragPairZone
+import com.gpo.yoin.shared.home.dragPlaceBeside
+import com.gpo.yoin.shared.home.dragRel
+import com.gpo.yoin.shared.home.dragRescaleGrabX
+import com.gpo.yoin.shared.home.dragRowPart
+import com.gpo.yoin.shared.home.dragRows
+import com.gpo.yoin.shared.home.dragSideAllowed
+import com.gpo.yoin.shared.home.dragSideStep
+import com.gpo.yoin.shared.home.dragSwapDir
+import com.gpo.yoin.shared.home.dragSwapRow
+import com.gpo.yoin.shared.home.dragUnpair
+import com.gpo.yoin.ui.home.HomeSection
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -51,7 +76,7 @@ class HomeDragRulesTest {
 
     @Test
     fun should_useNamedTokens_forTheRules() {
-        assertEquals(16f, HomeDragRuleTokens.RowBuffer.value, 0f)
+        assertEquals(16f, HomeDragRuleTokens.RowBuffer, 0f)
         assertEquals(.45f, HomeDragRuleTokens.SwapToLeft, 0f)
         assertEquals(.55f, HomeDragRuleTokens.SwapToRight, 0f)
         assertEquals(.25f, HomeDragRuleTokens.RowGapZone, 0f)

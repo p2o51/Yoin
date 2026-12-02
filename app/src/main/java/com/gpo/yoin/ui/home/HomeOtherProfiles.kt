@@ -41,6 +41,7 @@ import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.settings.ProfileCard
 import com.gpo.yoin.ui.settings.profileCardsFlow
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -162,6 +163,7 @@ class OtherProfilesViewModel internal constructor(
     private val repository: YoinRepository,
     private val noticeStore: OtherProfilesNoticeStore,
     private val clock: () -> Long = System::currentTimeMillis,
+    ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
 
     @OptIn(ExperimentalCoroutinesApi::class)
@@ -187,7 +189,7 @@ class OtherProfilesViewModel internal constructor(
                 }
             }
         }
-        .flowOn(Dispatchers.IO)
+        .flowOn(ioDispatcher)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _spotifyElsewhere = MutableStateFlow<SpotifyElsewhere?>(null)

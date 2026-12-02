@@ -3,11 +3,12 @@ package com.gpo.yoin.data.repository
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicLibrary
 import com.gpo.yoin.data.source.MusicSource
-import com.gpo.yoin.data.source.MusicWriteActions
+import com.gpo.yoin.testutil.FakeWriteActions
+import com.gpo.yoin.testutil.testTrack
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -28,12 +29,12 @@ class YoinRepositoryLibraryTest {
     private var addResult: suspend () -> Result<LibraryMembership> = { Result.success(LibraryMembership.Pending) }
     private var membershipResult = Result.success(LibraryMembership.Added)
     private var addCalls = 0
-    private val writes = object : MusicWriteActions by mockk(relaxed = true) {
-        override suspend fun addToLibrary(trackId: MediaId): Result<LibraryMembership> {
+    private val writes = FakeWriteActions().apply {
+        addToLibraryHandler = {
             addCalls++
-            return addResult()
+            addResult()
         }
-        override suspend fun libraryMembership(trackId: MediaId): Result<LibraryMembership> = membershipResult
+        libraryMembershipHandler = { membershipResult }
     }
     private val source = mockk<MusicSource> {
         every { id } returns MediaId.PROVIDER_APPLE_MUSIC
@@ -42,27 +43,17 @@ class YoinRepositoryLibraryTest {
     }
     private val activeSource = MutableStateFlow<MusicSource?>(source)
     private val profileId = MutableStateFlow<String?>("first-account")
-    private val track = Track(
+    private val track = testTrack(
         id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "123"),
-        title = "Song", artist = "Artist", artistId = null, album = null, albumId = null,
-        coverArt = null, durationSec = null, trackNumber = null, year = null, genre = null, userRating = null,
+        title = "Song",
+        artist = "Artist",
+        album = null,
+        durationSec = null,
     )
 
-    private fun TestScope.repository() = YoinRepository(
+    private fun TestScope.repository() = testYoinRepository(
         activeSource = activeSource,
         activeProfileId = profileId,
-        database = mockk(relaxed = true),
-        geminiService = mockk(relaxed = true),
-        songAboutEntryDao = mockk(relaxed = true),
-        geminiConfigDao = mockk(relaxed = true),
-        lyricsCacheDao = mockk(relaxed = true),
-        lyricsTranslationCacheDao = mockk(relaxed = true),
-        songNoteDao = mockk(relaxed = true),
-        albumNoteDao = mockk(relaxed = true),
-        albumRatingDao = mockk(relaxed = true),
-        memoryCopyCacheDao = mockk(relaxed = true),
-        neoDbSyncService = mockk(relaxed = true),
-        repositoryScope = backgroundScope,
     )
 
     @Test

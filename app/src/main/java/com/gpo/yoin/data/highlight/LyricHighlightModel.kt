@@ -163,7 +163,7 @@ class GeminiNanoLyricModel : LyricHighlightModel {
             throw e
         } catch (e: Throwable) {
             // No AICore at all (most devices) throws rather than answering UNAVAILABLE. Throwable, not Exception:
-            // a linkage error here used to end the check silently, so Home never learned anything (11-09).
+            // a linkage error here used to end the check silently, so Home never learned anything.
             unavailableReason = describeNanoError(e)
             Log.i(TAG, "Gemini Nano unavailable (${preferenceName(wanted)}): $unavailableReason")
             // A client that failed to set up is not reused: the next check builds a fresh one.
@@ -310,7 +310,14 @@ class GeminiNanoLyricModel : LyricHighlightModel {
 
     private suspend fun supportsStructuredOutputLocked(): Boolean {
         structuredOutputAvailable?.let { return it }
-        val supported = runCatching { client().isStructuredOutputFeatureAvailable() }.getOrDefault(false)
+        // Throwable, like probe(): ML Kit GenAI can throw linkage errors on a mismatched AICore.
+        val supported = try {
+            client().isStructuredOutputFeatureAvailable()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
         structuredOutputAvailable = supported
         Log.i(TAG, "Gemini Nano structured output (${preferenceName(preference)}): $supported")
         return supported

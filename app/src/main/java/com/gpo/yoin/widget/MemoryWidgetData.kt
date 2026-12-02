@@ -15,9 +15,9 @@ import com.gpo.yoin.ui.memories.copy.MemorySentences
 import com.gpo.yoin.ui.memories.loadAlbumMemoryFacts
 import com.gpo.yoin.ui.memories.memoryAlbumId
 import com.gpo.yoin.ui.memories.memoryBasis
+import com.gpo.yoin.util.runSuspendCatching
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.CancellationException
 
 /** The one memory the Memories widget shows, with what its larger sizes add. */
 internal data class MemoryCard(
@@ -111,14 +111,11 @@ internal class MemoryWidgetPool(
         val container = context.yoinContainer
         val repository = container.repository
         val albumId = memoryAlbumId(MediaId(candidate.provider, candidate.albumId))
-        val title = runCatching { container.albumMemoryTitleResolver.resolve(candidate) }
-            .onFailure { if (it is CancellationException) throw it }
+        val title = runSuspendCatching { container.albumMemoryTitleResolver.resolve(candidate) }
             .getOrNull()
             ?.takeIf { it.source != AlbumMemoryTitleSource.ALBUM }
             ?.text
-        val facts = runCatching { loadAlbumMemoryFacts(repository, albumId) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull()
+        val facts = runSuspendCatching { loadAlbumMemoryFacts(repository, albumId) }.getOrNull()
         val trackRated = facts?.songs?.map { song -> facts.ratings[song.id]?.rating != null }
             ?: List(candidate.totalTracks.coerceAtLeast(0)) { it < candidate.ratedTrackCount }
         val average = facts?.rated?.mapNotNull(LocalRating::rating)?.takeIf { it.isNotEmpty() }?.average()?.toFloat()
@@ -130,7 +127,7 @@ internal class MemoryWidgetPool(
             else -> null to ScoreEmblemKind.Unrated
         }
         val excerpts = facts?.let {
-            runCatching {
+            runSuspendCatching {
                 val copy = composeAlbumMemoryCopy(
                     facts = it,
                     basis = candidate.memoryBasis(),
@@ -177,8 +174,7 @@ internal class MemoryWidgetPool(
             if (container.repository.awaitActiveSource(SOURCE_TIMEOUT_MS) == null) return null
             // The eligible candidates only: includeIneligible would also build Rediscover's extra seeds, never
             // memories, and the first read on a cold album cache must not spend its time on them.
-            val pool = runCatching { container.repository.getAlbumMemoryCandidates(limit = POOL_LIMIT) }
-                .onFailure { if (it is CancellationException) throw it }
+            val pool = runSuspendCatching { container.repository.getAlbumMemoryCandidates(limit = POOL_LIMIT) }
                 .getOrNull()
                 ?.memoryEligible(POOL_LIMIT)
                 ?: return null

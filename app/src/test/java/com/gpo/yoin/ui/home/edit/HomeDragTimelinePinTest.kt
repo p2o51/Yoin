@@ -4,6 +4,8 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
+import com.gpo.yoin.shared.home.DragArrangement
+import com.gpo.yoin.shared.home.dragRows
 import com.gpo.yoin.ui.home.HomeGoldenPin
 import com.gpo.yoin.ui.home.HomeGoldenPin.bool
 import com.gpo.yoin.ui.home.HomeGoldenPin.float

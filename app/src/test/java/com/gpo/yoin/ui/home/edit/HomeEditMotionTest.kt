@@ -282,7 +282,7 @@ class HomeEditMotionTest {
         frames(16)
 
         rig.editing = false
-        rig.motion.onExit(HomeEditExitReason.Back)
+        rig.motion.onExit()
         // The plate retreats with P instead of holding the latch.
         assertEquals(0f, rig.motion.plateFrom?.latch)
         rig.p = 0f
@@ -442,7 +442,7 @@ class HomeEditMotionTest {
         assertEquals(1f, rig.motion.trayAlpha.value, 0f)
 
         rig.editing = false
-        rig.motion.onExit(HomeEditExitReason.Done)
+        rig.motion.onExit()
         var footerWhileTray = 0f
         var trayGoneAt = -1L
         var elapsed = 0L

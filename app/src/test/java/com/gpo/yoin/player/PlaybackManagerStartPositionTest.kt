@@ -14,8 +14,6 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Rule
@@ -59,18 +57,13 @@ class PlaybackManagerStartPositionTest {
             castManager = null,
             spotifyClientIdProvider = { "test-client" },
         ).also { manager ->
-            PlaybackManager::class.java.getDeclaredField("controller").apply {
-                isAccessible = true
-                set(manager, player)
-            }
+            manager.attachLocalControllerForTest(player)
         }
     }
 
     @After
     fun tearDown() {
-        val field = PlaybackManager::class.java.getDeclaredField("scope")
-        field.isAccessible = true
-        (field.get(manager) as CoroutineScope).cancel()
+        manager.closeForTest()
     }
 
     @Test

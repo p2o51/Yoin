@@ -7,9 +7,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -48,7 +47,7 @@ class HomeGreetingSlideTest {
     @After
     fun tearDown() = reset()
 
-    private val owner = TestOwner()
+    private val owner = TestLifecycleOwner()
 
     private fun setHeader(profile: MotionProfile = MotionProfile.Full) {
         owner.registry.currentState = Lifecycle.State.RESUMED
@@ -175,12 +174,6 @@ class HomeGreetingSlideTest {
         assertEquals(0f, rule.runOnIdle { slide.offsetPx(density, GreetingWidthPx) })
         advance(1_000L)
         assertEquals(1f, rule.runOnIdle { slide.gone() })
-    }
-
-    private class TestOwner : LifecycleOwner {
-        val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-
-        override val lifecycle: Lifecycle get() = registry
     }
 
     private companion object {

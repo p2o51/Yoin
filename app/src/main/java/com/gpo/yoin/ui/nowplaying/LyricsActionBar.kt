@@ -56,7 +56,7 @@ import kotlin.math.roundToInt
  * has no Share key of its own — lines are shared from select mode).
  *
  * Short of room (the Sing capsule open on a narrow phone, a tight column) the gaps give first, then the
- * keys narrow — never below [LyricsKeyMinWidth] — then the open capsule; a row that still can't hold every
+ * keys narrow — never below [NowPlayingChrome.LYRICS_KEY_MIN_WIDTH] — then the open capsule; a row that still can't hold every
  * key at that floor drops the lowest-priority ones ([lyricsVisibleKeys]) rather than squeezing them.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -223,7 +223,7 @@ internal fun LyricsActionBar(
 internal typealias LyricsKey = NowPlayingChrome.LyricsKey
 
 /**
- * The keys a row [maxWidth] wide shows: all four while each still gets [LyricsKeyMinWidth] (or the
+ * The keys a row [maxWidth] wide shows: all four while each still gets [NowPlayingChrome.LYRICS_KEY_MIN_WIDTH] (or the
  * smaller [iconSize]) with the narrowest gaps and the Sing key at its own size; else Back to the current
  * line goes first, then Translate. Search and Select always stay.
  */
@@ -233,7 +233,7 @@ internal fun lyricsVisibleKeys(maxWidth: Dp, iconSize: Dp, singSupported: Boolea
 /** How the row spends [maxWidth]: each key's width, the gap, and the most the open Sing capsule may take. */
 internal data class LyricsKeyFit(val keyWidth: Dp, val gap: Dp, val capsuleMax: Dp)
 
-/** The gaps give first, then the keys (never under [LyricsKeyMinWidth]), then the open capsule. */
+/** The gaps give first, then the keys (never under [NowPlayingChrome.LYRICS_KEY_MIN_WIDTH]), then the open capsule. */
 internal fun lyricsKeyFit(
     maxWidth: Dp,
     iconSize: Dp,
@@ -391,9 +391,6 @@ internal fun lyricsKeyWidths(count: Int, keyPx: Int, press: (Int) -> Float): Int
 }
 
 private val LyricsKeyGap = NowPlayingChrome.LYRICS_KEY_GAP.dp
-
-/** No lyric key narrows below this (adaptive-principles §6: touch targets never give way). */
-internal val LyricsKeyMinWidth = NowPlayingChrome.LYRICS_KEY_MIN_WIDTH.dp
 
 /** M3 `ButtonGroupDefaults.ExpandedRatio`: how much of its width a pressed key gains. */
 private const val LyricsKeyExpandedRatio = 0.15f

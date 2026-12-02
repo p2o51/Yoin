@@ -19,10 +19,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import com.gpo.yoin.ui.memories.MemoryScoreKind
 import com.gpo.yoin.ui.theme.YoinTheme
 import org.junit.Assert.assertEquals
@@ -47,7 +46,7 @@ class HomeMemoryBubbleOverlayTest {
     @get:Rule
     val rule = createComposeRule()
 
-    private val owner = TestOwner()
+    private val owner = TestLifecycleOwner()
     private val controller = MemoryBubbleController()
     private lateinit var shell: MemoryBubbleShell
     private val opened = mutableListOf<Long>()
@@ -342,12 +341,6 @@ class HomeMemoryBubbleOverlayTest {
         rule.waitForIdle()
 
         assertFalse(rule.runOnIdle { shell.spokeThisForeground })
-    }
-
-    private class TestOwner : LifecycleOwner {
-        val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-
-        override val lifecycle: Lifecycle get() = registry
     }
 
     private object FocusedWindow : WindowInfo {

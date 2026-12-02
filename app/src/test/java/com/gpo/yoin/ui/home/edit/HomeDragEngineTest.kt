@@ -4,7 +4,7 @@ import androidx.compose.material3.MotionScheme
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.unit.Density
-import com.gpo.yoin.ui.home.HomeSection
+import com.gpo.yoin.shared.home.DragArrangement
 import com.gpo.yoin.shared.home.HomeSection.Activities
 import com.gpo.yoin.shared.home.HomeSection.JumpBackIn
 import com.gpo.yoin.shared.home.HomeSection.MadeForYou
@@ -14,6 +14,8 @@ import com.gpo.yoin.shared.home.HomeSection.RecentlyAdded
 import com.gpo.yoin.shared.home.HomeSection.RecentlyPlayed
 import com.gpo.yoin.shared.home.HomeSection.Rediscover
 import com.gpo.yoin.shared.home.HomeSection.YourPlaylists
+import com.gpo.yoin.shared.home.dragRows
+import com.gpo.yoin.ui.home.HomeSection
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.TestScope

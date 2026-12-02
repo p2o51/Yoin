@@ -1,8 +1,7 @@
 package com.gpo.yoin.ui.component
 
 import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -19,7 +18,7 @@ class ArtworkForegroundRetryTest {
 
     @Test
     fun should_notRetry_when_processResumesForTheFirstTime() {
-        val owner = TestOwner()
+        val owner = TestLifecycleOwner()
         var retries = 0
         owner.registry.addObserver(ArtworkForegroundRetry { retries++ })
 
@@ -30,7 +29,7 @@ class ArtworkForegroundRetryTest {
 
     @Test
     fun should_retryOnce_when_processResumesWithoutStopping() {
-        val owner = TestOwner()
+        val owner = TestLifecycleOwner()
         var retries = 0
         owner.registry.addObserver(ArtworkForegroundRetry { retries++ })
         owner.registry.currentState = Lifecycle.State.RESUMED
@@ -47,7 +46,7 @@ class ArtworkForegroundRetryTest {
 
     @Test
     fun should_retryOnlyOnResume_when_processStopsAndStartsAgain() {
-        val owner = TestOwner()
+        val owner = TestLifecycleOwner()
         var retries = 0
         owner.registry.addObserver(ArtworkForegroundRetry { retries++ })
         owner.registry.currentState = Lifecycle.State.RESUMED
@@ -67,7 +66,7 @@ class ArtworkForegroundRetryTest {
 
     @Test
     fun should_notRetry_when_observerRegistersOnAnAlreadyResumedProcess() {
-        val owner = TestOwner()
+        val owner = TestLifecycleOwner()
         owner.registry.currentState = Lifecycle.State.RESUMED
         var retries = 0
 
@@ -81,7 +80,7 @@ class ArtworkForegroundRetryTest {
 
     @Test
     fun should_releaseUndecodableArtworkWait_when_pausedProcessResumesWithoutStopping() = runTest {
-        val owner = TestOwner()
+        val owner = TestLifecycleOwner()
         val signal = MutableStateFlow(0L)
         owner.registry.addObserver(ArtworkForegroundRetry { signal.value += 1 })
         owner.registry.currentState = Lifecycle.State.RESUMED
@@ -117,8 +116,4 @@ class ArtworkForegroundRetryTest {
         assertEquals(2L, nextRetry.await().requestSignal)
     }
 
-    private class TestOwner : LifecycleOwner {
-        val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-        override val lifecycle: Lifecycle get() = registry
-    }
 }

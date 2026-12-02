@@ -4,8 +4,11 @@ import java.io.IOException
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.Connection
+import okhttp3.EventListener
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Request
@@ -63,10 +66,12 @@ class YoinNetworkCoreTest {
     /** Review A: a tablet Library grid's 48 covers (600 ms each to resize), then the user taps play. */
     @Test
     fun streamResponseIsNotQueuedBehindA48CoverBurst() {
+        val coversStarted = CountDownLatch(YoinNetworkCore.IMAGE_MAX_REQUESTS_PER_HOST)
         val server = MockWebServer()
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse =
                 if (request.path!!.contains("getCoverArt")) {
+                    coversStarted.countDown()
                     MockResponse().setHeadersDelay(600, TimeUnit.MILLISECONDS).setBody("x".repeat(2048))
                 } else {
                     MockResponse().setBody("audio")
@@ -79,7 +84,7 @@ class YoinNetworkCoreTest {
                     Request.Builder().url(server.url("/rest/getCoverArt.view?id=$i&size=480")).build(),
                 ).enqueue(noop)
             }
-            Thread.sleep(20)
+            assertTrue("cover burst did not saturate image dispatcher", coversStarted.await(5, TimeUnit.SECONDS))
             val headersAt = AtomicLong(-1)
             val latch = CountDownLatch(1)
             val start = System.nanoTime()
@@ -103,6 +108,7 @@ class YoinNetworkCoreTest {
     /** Review C: 20 covers at 1.5 s over a slow tunnel; the stream request must reach the server at once. */
     @Test
     fun streamRequestReachesTheServerWhileCoversLoad() {
+        val coversStarted = CountDownLatch(YoinNetworkCore.IMAGE_MAX_REQUESTS_PER_HOST)
         val server = MockWebServer()
         val streamSeenAt = AtomicLong(0)
         server.dispatcher = object : Dispatcher() {
@@ -111,6 +117,7 @@ class YoinNetworkCoreTest {
                     streamSeenAt.set(System.nanoTime())
                     MockResponse().setBody("audio")
                 } else {
+                    coversStarted.countDown()
                     MockResponse().setBody("img").setHeadersDelay(1500, TimeUnit.MILLISECONDS)
                 }
         }
@@ -129,7 +136,7 @@ class YoinNetworkCoreTest {
                     Request.Builder().url(server.url("/rest/getCoverArt.view?id=c$i")).build(),
                 ).enqueue(counting)
             }
-            Thread.sleep(100)
+            assertTrue("covers did not reach server", coversStarted.await(5, TimeUnit.SECONDS))
             val start = System.nanoTime()
             YoinNetworkCore.mediaClient.newCall(Request.Builder().url(server.url("/rest/stream.view?id=s")).build())
                 .enqueue(counting)
@@ -159,19 +166,33 @@ class YoinNetworkCoreTest {
         }
         server.start()
         try {
-            val media = YoinNetworkCore.mediaClient.newBuilder().protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE)).build()
+            val streamConnection = AtomicReference<Connection>()
+            val apiConnection = AtomicReference<Connection>()
+            val media = YoinNetworkCore.mediaClient.newBuilder()
+                .protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE))
+                .eventListener(object : EventListener() {
+                    override fun connectionAcquired(call: Call, connection: Connection) {
+                        streamConnection.set(connection)
+                    }
+                })
+                .build()
             val api = YoinNetworkCore.newApiBuilder()
                 .protocols(listOf(Protocol.H2_PRIOR_KNOWLEDGE))
                 .readTimeout(4, TimeUnit.SECONDS)
+                .eventListener(object : EventListener() {
+                    override fun connectionAcquired(call: Call, connection: Connection) {
+                        apiConnection.set(connection)
+                    }
+                })
                 .build()
             val stream = media.newCall(Request.Builder().url(server.url("/rest/stream.view?id=1")).build()).execute()
             stream.body.source().require(64 * 1024)
-            Thread.sleep(1_000)
             val result = runCatching {
                 api.newCall(Request.Builder().url(server.url("/rest/getStarred2.view")).build()).execute()
                     .use { it.body.string() }
             }
             stream.close()
+            assertSame("API call should share the open H2 connection", streamConnection.get(), apiConnection.get())
             assertTrue("API call starved by a stalled stream: ${result.exceptionOrNull()}", result.isSuccess)
         } finally {
             server.shutdown()

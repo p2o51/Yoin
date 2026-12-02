@@ -5,9 +5,6 @@ import com.gpo.yoin.data.local.ProfileDao
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -236,33 +233,4 @@ class ProfileManagerPersistenceTest {
 
     // ── fakes ──────────────────────────────────────────────────────────
 
-    private class InMemoryProfileDao : ProfileDao {
-        private val byId = linkedMapOf<String, Profile>()
-        private val flow = MutableStateFlow<List<Profile>>(emptyList())
-
-        override fun observeAll(): Flow<List<Profile>> = flow.asStateFlow()
-        override suspend fun getAll(): List<Profile> = byId.values.toList()
-        override suspend fun getById(id: String): Profile? = byId[id]
-        override suspend fun count(): Int = byId.size
-        override suspend fun upsert(profile: Profile) {
-            byId[profile.id] = profile
-            flow.value = byId.values.toList()
-        }
-        override suspend fun delete(profile: Profile) {
-            byId.remove(profile.id)
-            flow.value = byId.values.toList()
-        }
-        override suspend fun deleteById(id: String) {
-            byId.remove(id)
-            flow.value = byId.values.toList()
-        }
-    }
-
-    private class InMemoryActiveIdStore : ProfileActiveIdStore {
-        private var value: String? = null
-        override fun read(): String? = value
-        override fun write(id: String?) {
-            value = id
-        }
-    }
 }

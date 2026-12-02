@@ -9,6 +9,7 @@ import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.ConnectionPhase
 import com.gpo.yoin.player.PlaybackManager
 import com.gpo.yoin.player.PlaybackState
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -120,7 +121,7 @@ internal object WidgetNowPlaying {
     }
 
     private suspend fun refreshContinuePlaying(context: Context) {
-        runCatching {
+        runSuspendCatching {
             val manager = GlanceAppWidgetManager(context)
             val ids = manager.getGlanceIds(PlayWidget::class.java)
             ids.forEach { PlayWidget().reload(context, it) }

@@ -5,20 +5,21 @@ import androidx.test.core.app.ApplicationProvider
 import com.gpo.yoin.data.local.SpotifyLibraryTrackCache
 import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.MediaId
-import com.gpo.yoin.data.model.Playlist
-import com.gpo.yoin.data.model.PlaylistItemRef
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.FavoriteStatesIncompleteException
 import com.gpo.yoin.data.source.MusicLibrary
-import com.gpo.yoin.data.source.MusicWriteActions
 import com.gpo.yoin.data.source.spotify.SpotifyLibraryReadTimes
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitGate
+import com.gpo.yoin.testutil.FakeWriteActions
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.cancelAndAwait
+import com.gpo.yoin.testutil.testTrack
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -62,6 +63,8 @@ class YoinRepositoryFavoriteStateTest {
     private val profileIds = MutableStateFlow<String?>(PROFILE)
     private var now = 1_760_000_000_000L
     private val gate = SpotifyRateLimitGate(clock = { now })
+    private lateinit var coordinatorScope: CoroutineScope
+    private lateinit var repositoryScope: CoroutineScope
     private lateinit var repository: YoinRepository
     private lateinit var coordinator: SpotifyLibrarySyncCoordinator
 
@@ -71,47 +74,43 @@ class YoinRepositoryFavoriteStateTest {
     fun setUp() {
         database = Room.inMemoryDatabaseBuilder(ApplicationProvider.getApplicationContext(), YoinDatabase::class.java)
             .allowMainThreadQueries()
+            .setQueryExecutor(Runnable::run)
+            .setTransactionExecutor(Runnable::run)
             .build()
         every { source.id } returns MediaId.PROVIDER_SPOTIFY
         every { source.profileId } answers { profileIds.value }
         every { source.capabilities } returns setOf(Capability.FAVORITES)
         every { source.library() } returns mockk<MusicLibrary>(relaxed = true)
         every { source.writeActions() } returns writeActions
-        repository = YoinRepository(
+        coordinatorScope = CoroutineScope(SupervisorJob())
+        // The account-switch clear runs at once.
+        repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        repository = testYoinRepository(
+            repositoryScope = repositoryScope,
             activeSource = MutableStateFlow(source),
             activeProfileId = profileIds,
             database = database,
-            geminiService = mockk(relaxed = true),
-            songAboutEntryDao = mockk(relaxed = true),
-            geminiConfigDao = mockk(relaxed = true),
-            lyricsCacheDao = mockk(relaxed = true),
-            lyricsTranslationCacheDao = mockk(relaxed = true),
-            songNoteDao = mockk(relaxed = true),
-            albumNoteDao = mockk(relaxed = true),
-            albumRatingDao = mockk(relaxed = true),
-            memoryCopyCacheDao = mockk(relaxed = true),
-            neoDbSyncService = mockk(relaxed = true),
             spotifyLibrarySyncCoordinator = SpotifyLibrarySyncCoordinator(
                 database = database,
                 rateLimitGate = gate,
-                scope = CoroutineScope(SupervisorJob()),
-                clock = { now }
+                scope = coordinatorScope,
+                clock = { now },
             ).also { coordinator = it },
             spotifyRateLimitGate = gate,
-            // The account-switch clear runs at once.
-            repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-            clock = { now }
+            clock = { now },
         )
     }
 
     @After
     fun tearDown() {
+        repositoryScope.cancelAndAwait()
+        coordinatorScope.cancelAndAwait()
         database.close()
     }
 
     @Test
     fun should_showLiked_when_spotifySaysSavedForATrackOutsideTheMirror() = runTest {
-        writeActions.answer = mapOf(oldLike.id to true)
+        writeActions.favoriteStatesAnswer = mapOf(oldLike.id to true)
 
         assertEquals(FavoriteState(isStarred = false), heart(oldLike))
         repository.refreshFavoriteStates(listOf(oldLike))
@@ -144,7 +143,7 @@ class YoinRepositoryFavoriteStateTest {
     fun should_holdTheLikeForTheGrace_when_spotifyHasNotAppliedItYet() = runTest {
         val track = track("t1", isStarred = false)
         repository.setFavorite(track, favorite = true)
-        writeActions.answer = mapOf(track.id to false)
+        writeActions.favoriteStatesAnswer = mapOf(track.id to false)
 
         now += 10_000L
         repository.refreshFavoriteStates(listOf(track), minIntervalMs = 0L)
@@ -158,7 +157,7 @@ class YoinRepositoryFavoriteStateTest {
 
     @Test
     fun should_followTheMirror_when_aSyncAfterTheAnswerSavedTheTrack() = runTest {
-        writeActions.answer = mapOf(oldLike.id to false)
+        writeActions.favoriteStatesAnswer = mapOf(oldLike.id to false)
         repository.refreshFavoriteStates(listOf(oldLike))
         val answeredAt = now
 
@@ -209,7 +208,7 @@ class YoinRepositoryFavoriteStateTest {
 
         // A like from Yoin, refused: the mirror row goes back as it was, read time and all.
         now += 1_000L
-        writeActions.writeFailure = IOException("429")
+        writeActions.setFavoriteResult = Result.failure(IOException("429"))
         assertTrue(repository.setFavorite(track, favorite = true).isFailure)
 
         assertEquals(answered, heart(track))
@@ -220,16 +219,16 @@ class YoinRepositoryFavoriteStateTest {
 
     @Test
     fun should_askOnce_when_refreshedTwiceWithinTheInterval() = runTest {
-        writeActions.answer = mapOf(oldLike.id to true)
+        writeActions.favoriteStatesAnswer = mapOf(oldLike.id to true)
 
         repository.refreshFavoriteStates(listOf(oldLike))
         now += FAVORITE_RECHECK_INTERVAL_MS - 1
         repository.refreshFavoriteStates(listOf(oldLike, oldLike))
-        assertEquals(1, writeActions.lookups.size)
+        assertEquals(1, writeActions.favoriteLookups.size)
 
         now += 1
         repository.refreshFavoriteStates(listOf(oldLike))
-        assertEquals(2, writeActions.lookups.size)
+        assertEquals(2, writeActions.favoriteLookups.size)
     }
 
     @Test
@@ -238,13 +237,13 @@ class YoinRepositoryFavoriteStateTest {
 
         repository.refreshFavoriteStates(listOf(oldLike))
 
-        assertEquals(0, writeActions.lookups.size)
+        assertEquals(0, writeActions.favoriteLookups.size)
     }
 
     @Test
     fun should_keepTheAnsweredTracks_when_aLaterBatchIsRateLimited() = runTest {
         val unanswered = track("unanswered", isStarred = false)
-        writeActions.failure = FavoriteStatesIncompleteException(
+        writeActions.favoriteStatesFailure = FavoriteStatesIncompleteException(
             answered = mapOf(oldLike.id to true),
             cause = SpotifyRateLimitException(retryAfterSeconds = 30, endpoint = "me/library/contains")
         )
@@ -254,18 +253,18 @@ class YoinRepositoryFavoriteStateTest {
         assertEquals(answer(isStarred = true, atMs = now), heart(oldLike))
         assertEquals(FavoriteState(isStarred = false), heart(unanswered))
         // The failure isn't retried: the unanswered track stays asked for the interval.
-        writeActions.failure = null
+        writeActions.favoriteStatesFailure = null
         repository.refreshFavoriteStates(listOf(unanswered))
-        assertEquals(1, writeActions.lookups.size)
+        assertEquals(1, writeActions.favoriteLookups.size)
     }
 
     @Test
     fun should_dropTheAnswer_when_theAccountSwitchedWhileItWasOut() = runTest {
         val answer = CompletableDeferred<Map<MediaId, Boolean>>()
-        writeActions.pending = answer
+        writeActions.pendingFavoriteStates = answer
         val check = async { repository.refreshFavoriteStates(listOf(oldLike)) }
         runCurrent()
-        assertEquals(1, writeActions.lookups.size)
+        assertEquals(1, writeActions.favoriteLookups.size)
 
         profileIds.value = OTHER_PROFILE
         answer.complete(mapOf(oldLike.id to true))
@@ -277,7 +276,7 @@ class YoinRepositoryFavoriteStateTest {
 
     @Test
     fun should_forgetLearnedStates_when_theAccountSwitches() = runTest {
-        writeActions.answer = mapOf(oldLike.id to true)
+        writeActions.favoriteStatesAnswer = mapOf(oldLike.id to true)
         repository.refreshFavoriteStates(listOf(oldLike))
         repository.recordFavoriteState(PROFILE, MediaId.spotify("t2"), saved = true)
 
@@ -297,20 +296,13 @@ class YoinRepositoryFavoriteStateTest {
     private fun answer(isStarred: Boolean, atMs: Long) =
         FavoriteState(isStarred = isStarred, fromAnswer = true, answeredAtMs = atMs)
 
-    private fun track(rawId: String, isStarred: Boolean) = Track(
+    private fun track(rawId: String, isStarred: Boolean) = testTrack(
         id = MediaId.spotify(rawId),
         title = rawId,
         artist = null,
-        artistId = null,
         album = null,
-        albumId = null,
-        coverArt = null,
         durationSec = null,
-        trackNumber = null,
-        year = null,
-        genre = null,
-        userRating = null,
-        isStarred = isStarred
+        isStarred = isStarred,
     )
 
     private fun mirrorRow(rawId: String, cachedAt: Long) = SpotifyLibraryTrackCache(
@@ -327,45 +319,6 @@ class YoinRepositoryFavoriteStateTest {
         isSaved = true,
         cachedAt = cachedAt
     )
-
-    private class FakeWriteActions : MusicWriteActions {
-        var answer: Map<MediaId, Boolean> = emptyMap()
-        var failure: Exception? = null
-        var pending: CompletableDeferred<Map<MediaId, Boolean>>? = null
-        val lookups = mutableListOf<List<MediaId>>()
-
-        override suspend fun favoriteStates(tracks: List<Track>, albums: List<MediaId>): Result<Map<MediaId, Boolean>> {
-            lookups += tracks.map(Track::id)
-            failure?.let { return Result.failure(it) }
-            val states = pending?.await() ?: answer
-            return Result.success(states.filterKeys { id -> tracks.any { it.id == id } })
-        }
-
-        var writeFailure: Exception? = null
-
-        override suspend fun setFavorite(id: MediaId, favorite: Boolean): Result<Unit> =
-            writeFailure?.let { Result.failure(it) } ?: Result.success(Unit)
-
-        override suspend fun setRating(trackId: MediaId, rating: Int): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun createPlaylist(name: String, description: String?): Result<Playlist> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun renamePlaylist(id: MediaId, name: String, description: String?): Result<Unit> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun deletePlaylist(id: MediaId): Result<Unit> = Result.failure(UnsupportedOperationException())
-
-        override suspend fun addTracksToPlaylist(playlistId: MediaId, tracks: List<MediaId>): Result<String?> =
-            Result.failure(UnsupportedOperationException())
-
-        override suspend fun removeTracksFromPlaylist(
-            playlistId: MediaId,
-            items: List<PlaylistItemRef>,
-            snapshotId: String?
-        ): Result<String?> = Result.failure(UnsupportedOperationException())
-    }
 
     private companion object {
         const val PROFILE = "spotify-a"

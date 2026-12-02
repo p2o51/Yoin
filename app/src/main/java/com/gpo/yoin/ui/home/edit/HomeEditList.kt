@@ -65,6 +65,7 @@ import com.gpo.yoin.ui.component.cachedBackdropColors
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.shared.home.DragItemBand
 import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.sections
 import com.gpo.yoin.ui.home.HomeSection
 import com.gpo.yoin.ui.home.titleRes
 import kotlinx.coroutines.CoroutineScope

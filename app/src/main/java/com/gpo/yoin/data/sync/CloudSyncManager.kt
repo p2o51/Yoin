@@ -31,6 +31,7 @@ import com.gpo.yoin.data.sync.identity.CloudAccountDescriptor
 import com.gpo.yoin.data.sync.identity.SpotifyIdentityResolver
 import java.util.UUID
 import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +41,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -48,6 +50,7 @@ import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.sync.Mutex
@@ -76,9 +79,10 @@ class CloudSyncManager(
     private val hooks: CloudSyncTestHooks? = null,
 ) : CloudSyncController {
     private val appContext = context.applicationContext
+    private val ioDispatcher: CoroutineDispatcher = hooks?.ioDispatcher ?: Dispatchers.IO
 
     private val scope = CoroutineScope(
-        SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, error ->
+        SupervisorJob() + ioDispatcher + CoroutineExceptionHandler { _, error ->
             Log.w(TAG, "Cloud sync job failed", error)
             _state.update { it.copy(phase = CloudSyncPhase.Error(error.message ?: error.javaClass.simpleName)) }
         },
@@ -193,12 +197,10 @@ class CloudSyncManager(
 
     // ---- lifecycle hooks (YoinApplication)
 
-    init {
-        // The Settings row / page subscribing is what first opens the sync DB; no I/O at construction.
-        scope.launch {
-            _state.subscriptionCount.first { it > 0 }
-            ensureInitialized()
-        }
+    // The Settings row / page subscribing is what first opens the sync DB; no I/O at construction.
+    private val initJob: Job = scope.launch {
+        _state.subscriptionCount.first { it > 0 }
+        ensureInitialized()
     }
 
     fun onAppForeground() {
@@ -1014,6 +1016,7 @@ class CloudSyncManager(
 
     @OptIn(FlowPreview::class)
     private fun startObservers() {
+        if (hooks?.observeLocalChanges == false) return
         if (observerJob?.isActive == true) return
         appContext.getSharedPreferences(SEAM_PREFS, Context.MODE_PRIVATE)
             .registerOnSharedPreferenceChangeListener(seamListener)
@@ -1248,7 +1251,7 @@ class CloudSyncManager(
 
     private fun stateFileKey() = "${SyncFileProps.KIND_STATE}:0"
 
-    private suspend fun <T> withIo(block: suspend () -> T): T = withContext(Dispatchers.IO) { block() }
+    private suspend fun <T> withIo(block: suspend () -> T): T = withContext(ioDispatcher) { block() }
 
     private fun syncDbFile() = java.io.File(appContext.noBackupFilesDir, SyncDatabase.FILE_NAME)
 
@@ -1262,6 +1265,26 @@ class CloudSyncManager(
         ensureInitialized()
         launchedCycle?.join()
         runCycle(force = true)
+    }
+
+    /** Test-only: suspends until all launched actions and cycles (excluding background observers) finish. */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun awaitIdleForTest() {
+        while (true) {
+            val active = scope.coroutineContext[Job]?.children
+                ?.filter { it.isActive && it !== initJob && it !== observerJob }
+                ?.toList()
+                .orEmpty()
+            if (active.isEmpty()) break
+            active.joinAll()
+        }
+    }
+
+    /** Test-only: stops observers and cancels the internal coroutine scope. */
+    @androidx.annotation.VisibleForTesting
+    internal fun closeForTest() {
+        stopObservers()
+        scope.cancel()
     }
 
     companion object {
@@ -1380,4 +1403,6 @@ class CloudSyncTestHooks(
     val authorizer: GoogleSyncAuthorizer,
     val deviceName: String,
     val seam: com.gpo.yoin.data.sync.adapters.SeamStyleGateway,
+    val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    val observeLocalChanges: Boolean = true,
 )

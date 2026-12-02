@@ -14,6 +14,7 @@ import com.gpo.yoin.data.sync.SyncAccountStatus
 import com.gpo.yoin.data.sync.CloudSyncState
 import com.gpo.yoin.data.sync.TurnOnStep
 import com.gpo.yoin.data.sync.auth.GoogleAccountPick
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -120,7 +121,7 @@ class CloudSyncViewModel(
         _turningOn.value = true
         actionScope.launch {
             // A throw is a controller bug, not a user-facing reason: never show its raw text.
-            val step = runCatching { controller.beginTurnOn(accountEmail) }
+            val step = runSuspendCatching { controller.beginTurnOn(accountEmail) }
                 .getOrElse { TurnOnStep.Failed(turnOnFailedMessage()) }
             handle(step)
         }
@@ -133,7 +134,7 @@ class CloudSyncViewModel(
         val sheetNotShown = data?.hasExtra(SendIntentExceptionExtra) == true
         _turningOn.value = true
         actionScope.launch {
-            val step = runCatching { controller.completeTurnOn(resultCode, data) }
+            val step = runSuspendCatching { controller.completeTurnOn(resultCode, data) }
                 .getOrElse { TurnOnStep.Failed(turnOnFailedMessage()) }
             handle(
                 if (sheetNotShown && step == TurnOnStep.Canceled) {
@@ -171,7 +172,7 @@ class CloudSyncViewModel(
         if (_deleting.value) return
         _deleting.value = true
         actionScope.launch {
-            val result = runCatching { controller.deleteCloudData() }.getOrElse { Result.failure(it) }
+            val result = runSuspendCatching { controller.deleteCloudData() }.getOrElse { Result.failure(it) }
             _deleting.value = false
             _events.trySend(
                 CloudSyncEvent.ShowMessage(
@@ -205,7 +206,7 @@ class CloudSyncViewModel(
     /** Reads the 云端数据 counts and file list again (the page calls it on open and after each sync). */
     fun refreshCloudData() {
         actionScope.launch {
-            _summary.value = runCatching { controller.cloudDataSummary() }.getOrNull() ?: _summary.value
+            _summary.value = runSuspendCatching { controller.cloudDataSummary() }.getOrNull() ?: _summary.value
         }
         actionScope.launch {
             if (!controller.state.value.enabled) return@launch
@@ -218,7 +219,8 @@ class CloudSyncViewModel(
         if (syncProfileId in _removing.value) return
         _removing.value = _removing.value + syncProfileId
         actionScope.launch {
-            val result = runCatching { controller.removeAccountFromCloud(syncProfileId) }.getOrElse { Result.failure(it) }
+            val result = runSuspendCatching { controller.removeAccountFromCloud(syncProfileId) }
+                .getOrElse { Result.failure(it) }
             _removing.value = _removing.value - syncProfileId
             _events.trySend(
                 CloudSyncEvent.ShowMessage(

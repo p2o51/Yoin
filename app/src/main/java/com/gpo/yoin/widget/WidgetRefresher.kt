@@ -13,6 +13,7 @@ import com.gpo.yoin.ui.detail.PlaylistDetailActivity
 import com.gpo.yoin.ui.detail.prefetchDetail
 import com.gpo.yoin.ui.experience.HomeSurface
 import com.gpo.yoin.ui.navigation.YoinSection
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -70,7 +71,7 @@ internal object WidgetRefresher {
 
     suspend fun refreshPlaced(context: Context) {
         val manager = GlanceAppWidgetManager(context)
-        runCatching {
+        runSuspendCatching {
             // reloadAll, not updateAll: a session still running reads its data again (WidgetReload).
             if (manager.getGlanceIds(PlayWidget::class.java).isNotEmpty()) PlayWidget().reloadAll(context)
             if (manager.getGlanceIds(MemoryWidget::class.java).isNotEmpty()) MemoryWidget().reloadAll(context)

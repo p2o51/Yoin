@@ -629,13 +629,11 @@ internal class HomeEditMotion(
     }
 
     /**
-     * An animated exit started ([reason] is for symmetry; Done's haptic is the
-     * controller's): the plate retreats with P instead of holding its latch,
-     * E falls, and the tray fades out before the footer fades in. Home layers
-     * call [HomeDragEngine.onExit], which also drops a lift and the press.
+     * An animated exit started: the plate retreats with P instead of holding
+     * its latch, E falls, and the tray fades out before the footer fades in.
+     * Home layers call [HomeDragEngine.onExit], which also drops a lift and the press.
      */
-    @Suppress("UNUSED_PARAMETER")
-    fun onExit(reason: HomeEditExitReason) {
+    fun onExit() {
         plateFrom = plateFrom?.copy(latch = 0f)
         heldSection = null
         placeholdersAboveOpen = true

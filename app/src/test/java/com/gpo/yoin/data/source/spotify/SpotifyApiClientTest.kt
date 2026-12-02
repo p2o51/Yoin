@@ -473,13 +473,17 @@ class SpotifyApiClientTest {
     fun should_limitConcurrency_when_manyPagesRequested() = runTest {
         val inFlight = AtomicInteger()
         val peak = AtomicInteger()
+        val fourInFlight = CountDownLatch(4)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                val offset = request.requestUrl?.queryParameter("offset")?.toInt() ?: 0
                 val running = inFlight.incrementAndGet()
                 peak.accumulateAndGet(running) { a, b -> maxOf(a, b) }
-                Thread.sleep(150)
+                if (offset > 0) {
+                    fourInFlight.countDown()
+                    fourInFlight.await(5, TimeUnit.SECONDS)
+                }
                 inFlight.decrementAndGet()
-                val offset = request.requestUrl?.queryParameter("offset")?.toInt() ?: 0
                 return MockResponse().setResponseCode(200)
                     .setBody(playlistItemsPage(offset = offset, size = 50, total = 300))
             }
@@ -497,18 +501,29 @@ class SpotifyApiClientTest {
     @Test
     fun should_preserveOrder_when_artistAlbumPagesFetchedConcurrently() = runTest {
         val offsets = CopyOnWriteArrayList<Int>()
+        val page30Done = CountDownLatch(1)
+        val page20Done = CountDownLatch(1)
         server.dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
                 val offset = request.requestUrl?.queryParameter("offset")?.toInt() ?: 0
                 offsets += offset
                 // Later pages answer first.
-                Thread.sleep(((30 - offset) * 10L).coerceAtLeast(0L))
+                when (offset) {
+                    20 -> page30Done.await(5, TimeUnit.SECONDS)
+                    10 -> page20Done.await(5, TimeUnit.SECONDS)
+                }
                 val items = (offset until minOf(offset + 10, 35))
                     .joinToString(",") { """{"id":"a$it","name":"a$it"}""" }
                 val next = server.url("/v1/artists/ar1/albums?offset=${offset + 10}&limit=10")
                     .takeIf { offset + 10 < 35 }
                 return MockResponse().setResponseCode(200)
                     .setBody("""{"items":[$items],"next":${next?.let { "\"$it\"" }},"total":35}""")
+                    .also {
+                        when (offset) {
+                            30 -> page30Done.countDown()
+                            20 -> page20Done.countDown()
+                        }
+                    }
             }
         }
         val client = newClient(credentials("t1", "r1", fakeNow + 10 * 60_000L))

@@ -1,7 +1,6 @@
 package com.gpo.yoin.data.repository
 
-import com.gpo.yoin.shared.albumabout.AlbumAiCredits
-import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
+import com.gpo.yoin.data.local.AiProviderStore
 import com.gpo.yoin.data.local.AlbumAboutEntry
 import com.gpo.yoin.data.local.AlbumAboutEntryDao
 import com.gpo.yoin.data.local.GeminiConfig
@@ -13,16 +12,20 @@ import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSettings
-import com.gpo.yoin.data.local.AiProviderStore
-import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.shared.albumabout.AlbumAiCredits
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -33,23 +36,21 @@ class YoinRepositoryAlbumAboutTest {
     private val dao = mockk<AlbumAboutEntryDao>(relaxed = true)
     private val geminiService = mockk<GeminiService>(relaxed = true)
     private val geminiConfigDao = mockk<GeminiConfigDao>(relaxed = true)
+    private val repositoryScope = CoroutineScope(SupervisorJob())
 
-    private val repository = YoinRepository(
-        activeSource = MutableStateFlow(mockk<MusicSource>(relaxed = true)),
+    private val repository = testYoinRepository(
+        repositoryScope = repositoryScope,
         activeProfileId = MutableStateFlow("p1"),
         database = database,
         geminiService = geminiService,
-        songAboutEntryDao = mockk(relaxed = true),
         geminiConfigDao = geminiConfigDao,
-        lyricsCacheDao = mockk(relaxed = true),
-        lyricsTranslationCacheDao = mockk(relaxed = true),
-        songNoteDao = mockk(relaxed = true),
-        albumNoteDao = mockk(relaxed = true),
-        albumRatingDao = mockk(relaxed = true),
-        memoryCopyCacheDao = mockk(relaxed = true),
-        neoDbSyncService = mockk<NeoDBSyncService>(relaxed = true),
         clock = { 5_000L },
     )
+
+    @After
+    fun tearDown() {
+        repositoryScope.cancel()
+    }
 
     private val album = Album(
         id = MediaId.spotify("al-1"),
@@ -188,20 +189,11 @@ class YoinRepositoryAlbumAboutTest {
     @Test
     fun should_nameTheChosenService_andGateOnItsOwnKey_notGeminis() = runTest {
         val store = AiProviderStore.InMemory(AiProviderPrefs(provider = AiProvider.DeepSeek))
-        val withStore = YoinRepository(
-            activeSource = MutableStateFlow(mockk<MusicSource>(relaxed = true)),
+        val withStore = testYoinRepository(
             activeProfileId = MutableStateFlow("p1"),
             database = database,
             geminiService = geminiService,
-            songAboutEntryDao = mockk(relaxed = true),
             geminiConfigDao = geminiConfigDao,
-            lyricsCacheDao = mockk(relaxed = true),
-            lyricsTranslationCacheDao = mockk(relaxed = true),
-            songNoteDao = mockk(relaxed = true),
-            albumNoteDao = mockk(relaxed = true),
-            albumRatingDao = mockk(relaxed = true),
-            memoryCopyCacheDao = mockk(relaxed = true),
-            neoDbSyncService = mockk<NeoDBSyncService>(relaxed = true),
             aiProviderStore = store,
         )
         coEvery { dao.getCanonical(any(), any()) } returns emptyList()

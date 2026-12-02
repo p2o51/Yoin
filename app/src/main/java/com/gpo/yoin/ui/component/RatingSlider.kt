@@ -458,14 +458,13 @@ private val RatingClearSlop = 12.dp
 
 /**
  * Whether a bar [length] long along its fill axis has room for its number at rest: at least
- * [RatingLabelMinVertical] tall standing, [RatingLabelMinHorizontal] wide lying. Shorter bars show the
- * number only while a finger is on them (the review's 8.4 printed over the fill, 2026-11-27).
+ * [NowPlayingChrome.RATING_LABEL_MIN_VERTICAL] tall standing, [RatingLabelMinHorizontal] wide lying.
+ * Shorter bars show the number only while a finger is on them.
  */
 internal fun ratingLabelFits(length: Dp, vertical: Boolean): Boolean =
     NowPlayingChrome.ratingLabelFits(length.value, vertical)
 
 // :shared NowPlayingChrome (golden now-playing-chrome.json, replayed by iOS and HarmonyOS).
-internal val RatingLabelMinVertical = NowPlayingChrome.RATING_LABEL_MIN_VERTICAL.dp
 internal val RatingLabelMinHorizontal = NowPlayingChrome.RATING_LABEL_MIN_HORIZONTAL.dp
 
 /**

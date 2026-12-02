@@ -15,6 +15,7 @@ import com.gpo.yoin.data.transfer.RestoreReview
 import com.gpo.yoin.data.transfer.ReviewRow
 import com.gpo.yoin.data.transfer.ReviewStatus
 import com.gpo.yoin.data.transfer.TrackResolution
+import com.gpo.yoin.util.runSuspendCatching
 import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -51,9 +52,8 @@ internal class ProfileManagerBackupProfiles(
     override suspend fun <T> withSource(profileId: String, block: suspend (MusicSource) -> T): T? =
         manager.withSourceFor(profileId, block)
 
-    override suspend fun accountKey(profile: Profile): String? = runCatching { accountKeyOf(profile) }
-        .onFailure { if (it is CancellationException) throw it }
-        .getOrNull()
+    override suspend fun accountKey(profile: Profile): String? =
+        runSuspendCatching { accountKeyOf(profile) }.getOrNull()
 }
 
 /** What following one backup found. */
@@ -148,7 +148,7 @@ class PlaylistBackupService(
         due.groupBy { it.sourceProfileId!! }.forEach { (profileId, backups) ->
             val profile = local.getValue(profileId)
             val account = profiles.accountKey(profile)
-            val results = runCatching {
+            val results = runSuspendCatching {
                 profiles.withSource(profileId) { source -> backups.map { follow(it, profile, source, account) } }
             }.getOrNull().orEmpty()
             changed += results.count { it == FollowResult.Changed }
@@ -180,13 +180,14 @@ class PlaylistBackupService(
         // The profile is another account now (signed in elsewhere): its playlist of that id isn't this one.
         if (!accountFits(backup, account)) return FollowResult.Skipped
         // Gone = the service answers with its list and the playlist isn't in it; a failed answer proves nothing.
-        val listed = runCatching { source.library().getPlaylists() }.getOrNull() ?: return FollowResult.Skipped
+        val listed = runSuspendCatching { source.library().getPlaylists() }.getOrNull() ?: return FollowResult.Skipped
         val now = clock()
         if (listed.none { it.id == id }) {
             store.save(backup.copy(sourceGoneAt = now, updatedAt = maxOf(now, backup.updatedAt + 1)))
             return FollowResult.Gone
         }
-        val playlist = runCatching { source.library().getPlaylistInFull(id) }.getOrNull() ?: return FollowResult.Skipped
+        val playlist = runSuspendCatching { source.library().getPlaylistInFull(id) }.getOrNull()
+            ?: return FollowResult.Skipped
         // Refused songs aren't an empty playlist: keep the backup as it was.
         if (playlist.tracksUnavailable) return FollowResult.Skipped
         val next = PlaylistSnapshots.refreshed(backup, playlist, profile.id, profile.displayName, now, account)

@@ -7,9 +7,6 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -156,49 +153,6 @@ class ProfileManagerOrphanCredentialsTest {
     }
 
     // ── fakes ──────────────────────────────────────────────────────────
-
-    private class InMemoryProfileDao : ProfileDao {
-        private val byId = linkedMapOf<String, Profile>()
-        private val flow = MutableStateFlow<List<Profile>>(emptyList())
-
-        /** While set and not complete, an upsert waits on it (a Room write still on its way). */
-        var holdUpserts: CompletableDeferred<Unit>? = null
-
-        /** One-shot reads fail (a database that can't be opened). */
-        var failReads = false
-
-        override fun observeAll(): Flow<List<Profile>> = flow.asStateFlow()
-        override suspend fun getAll(): List<Profile> {
-            check(!failReads) { "database unavailable" }
-            return byId.values.toList()
-        }
-        override suspend fun getById(id: String): Profile? {
-            check(!failReads) { "database unavailable" }
-            return byId[id]
-        }
-        override suspend fun count(): Int = byId.size
-        override suspend fun upsert(profile: Profile) {
-            holdUpserts?.await()
-            byId[profile.id] = profile
-            flow.value = byId.values.toList()
-        }
-        override suspend fun delete(profile: Profile) {
-            byId.remove(profile.id)
-            flow.value = byId.values.toList()
-        }
-        override suspend fun deleteById(id: String) {
-            byId.remove(id)
-            flow.value = byId.values.toList()
-        }
-    }
-
-    private class InMemoryActiveIdStore : ProfileActiveIdStore {
-        private var value: String? = null
-        override fun read(): String? = value
-        override fun write(id: String?) {
-            value = id
-        }
-    }
 
     private companion object {
         const val KEPT = "kept"

@@ -2,6 +2,12 @@ package com.gpo.yoin.ui.home
 
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.homeGridPack
+import com.gpo.yoin.shared.home.homeGridTrackColumns
+import com.gpo.yoin.shared.home.homeGridTrackRowDp
+import com.gpo.yoin.shared.home.homeGridTrackRows
+import com.gpo.yoin.shared.home.homeRowUnitRange
+import com.gpo.yoin.shared.home.sections
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.ui.component.handPointer
 import android.content.res.Resources
@@ -215,7 +221,6 @@ import com.gpo.yoin.ui.home.edit.dragZIndex
 import com.gpo.yoin.ui.home.edit.HomeRowKeys
 import com.gpo.yoin.ui.home.edit.homeSectionItemKey
 import com.gpo.yoin.ui.home.edit.rememberHomeRowKeys
-import com.gpo.yoin.ui.home.edit.sections
 import com.gpo.yoin.ui.home.edit.homeAllHiddenItem
 import com.gpo.yoin.ui.home.edit.homeEditCard
 import com.gpo.yoin.ui.home.edit.homeEditExclusion
@@ -272,8 +277,7 @@ private data class HomeMomentEntry(
     val entityType: String,
     val title: String,
     val subtitle: String,
-    // Split so the small bento card can stack them ("Playlist" / "1d ago",
-    // the Figma layout); hero/wide join them with a dot.
+    // Split so the small bento card stacks them ("Playlist" / "1d ago"); hero/wide join them with a dot.
     val typeLabel: String,
     val timeAgo: String,
     val coverArtUrl: String?,
@@ -297,10 +301,9 @@ private const val HomeBackdropPaletteWarmupDelayMillis = 350L
 /**
  * Home's feed: the header, the user's sections in their order, then the
  * "Edit Home" footer, or the Hidden tray while editing. Home edit mode
- * happens here, in place (plan §2.1, §2.5): every section is a
- * [HomeEditBlock], one Initial-pass detector over the whole page enters and
- * drives it: a block is dragged in place, and a pinch folds the feed into a
- * compact list over it ([HomeEditList]). [editController] is the shell's (null: a standalone one, for
+ * runs in place: every section is a [HomeEditBlock], driven by a single
+ * Initial-pass detector over the page (blocks drag in place, and a pinch
+ * folds the feed into [HomeEditList]). [editController] is the shell's (null: a standalone one, for
  * previews and the debug harness); while it edits, its draft overrides
  * [sections]. [footerNewBadge] badges the footer while a new section waits
  * in the tray.
@@ -381,9 +384,8 @@ internal fun HomeEditorialContent(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
-    // The artists (MediaId strings) the Activities bento pictures, and
-    // whether the feed rests (on screen, nothing over it, its list still):
-    // Home asks Spotify for those portraits only, and only then (owner Q16).
+    // Artists (MediaId strings) currently displayed in Activities and whether the feed is at rest
+    // (visible, unobstructed, idle scroll), gating on-demand Spotify portrait fetches.
     onActivityArtistsShown: (List<String>) -> Unit = {},
     onFeedAtRestChanged: (Boolean) -> Unit = {},
     // Edit mode's "not now" on a Jump Back In card; null = no bubble.
@@ -394,10 +396,8 @@ internal fun HomeEditorialContent(
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
 
-    // ── Edit mode (plan §2.1): the shell's controller; this page's specs,
-    // motion, press, carry and hit targets. Specs resolve here, in the
-    // Expressive role, and the motion is built for them: a reduced-motion
-    // flip gives the page a fresh edit layer.
+    // Edit mode: shell controller plus page-local Expressive motion specs, press, carry, and hit targets.
+    // Rebuilt when reduced-motion changes.
     val controller = editController ?: rememberStandaloneHomeEditController(HomeLayout(sections))
     val editReduced = rememberHomeEditReducedMotion()
     val currentEditReduced by rememberUpdatedState(editReduced)
@@ -592,18 +592,12 @@ internal fun HomeEditorialContent(
     val paneWidthInMotion = LocalPaneWidthInMotion.current
 
     val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // Wide 全窗桌面态（owner A-prime 裁决 2026-07-28）：feed 不再夹 720dp
-    // Feed 档，铺满画布 + 32dp 侧 gutter。Compact/Medium/Tabletop 走原路
-    // （限宽 + 16dp 页边），逐字节不变。出血 shelf 的页边与 contentPadding
-    // 同源，静止边继续贴住页边（no-midpage-truncation 纪律不破）。
-    // 先判高度，再判宽度（断点交接 §4 / §14.6）：高 < 480 的手机横屏走单独的
-    // 横屏档 —— 844 宽读成 Wide 也不能落到桌面档。
+    // Check height before width: compact-height landscape phones stay in the dedicated
+    // landscape frame even when wide enough for Wide. Wide canvases fill the viewport with
+    // 32dp side gutters; Compact/Medium/Tabletop cap content at 688dp with 16dp margins
+    // (24dp on landscape phones), using contentPadding so shelves bleed cleanly to the edge.
     val windowInfo = LocalYoinWindowInfo.current
     val isLandscapePhone = windowInfo.isCompactHeight
-    // The page frame (Home density rules, owner 2026-10-03): the list runs the
-    // container's full width and the margins are its content padding — 16dp
-    // with the content capped at 688dp, 32dp on a Wide canvas, 24dp on a
-    // landscape handset — so a shelf bleeds to the container's real edge.
     // Margins follow the live width in the layout pass (HomeFeedFrame).
     val feedFrame = rememberHomeFeedFrame(feedFrameClass(windowInfo))
     val itemSpacing = if (isLandscapePhone) 10.dp else 18.dp
@@ -691,8 +685,7 @@ internal fun HomeEditorialContent(
     val pageColor = MaterialTheme.colorScheme.surfaceContainer
     val statusBarTop = WindowInsets.topBars.asPaddingValues().calculateTopPadding()
     val statusBarPx = with(LocalDensity.current) { statusBarTop.toPx() }
-    // The Memories entry (owner 2026-10-04): a safe-area arrow with a speech
-    // bubble (HomeMemoryBubble.kt), or the trial's header pill / chevron.
+    // Memories entry: safe-area arrow with speech bubble (HomeMemoryBubble.kt), or header pill / chevron.
     val memoryEntry = LocalHomeHintVariant.current.entry
     val bubbleController = if (memoryEntry == MemoryEntryStyle.Bubble) remember { MemoryBubbleController() } else null
 
@@ -850,12 +843,8 @@ internal fun HomeEditorialContent(
             }
         }
 
-    // ── What the feed renders (plan §2.5): the controller's layout, the
-    // sections with something to show (placeholders while editing), then the
-    // tray or the footer. The keys go out in this order for the carry's anchor.
-    // Large-screen Home (owner 2026-11-16): a Wide feed (content ≥ 776dp — every
-    // narrower frame is ≤ 688dp, the Now Playing side panel's squeeze included)
-    // lays sections out in rows of one full or two half sections.
+    // Rendered feed items in controller order (including edit placeholders), followed by the
+    // tray or footer. Wide feeds (content >= 776dp) arrange sections in one full or two half columns.
     val twoColumn = homeTwoColumn(windowInfo)
     val feedUnseen = if (lyricHighlightAvailable) emptySet() else setOf(HomeSection.LyricHighlight)
     // What the feed lays out (the draft's arrangement, or a drag's live one) is read in the feed's
@@ -876,7 +865,7 @@ internal fun HomeEditorialContent(
                 spanDrag.snap()
                 unitDrag.snap()
                 rowsEngine.onExit()
-                engine.onExit(reason, press)
+                engine.onExit(press)
             }
 
             override fun onSnapExit() {
@@ -944,10 +933,8 @@ internal fun HomeEditorialContent(
             }
             .collect { motion.visible = it }
     }
-    // Owner Q16: the feed rests — Home resumed, nothing over it (Now Playing,
-    // the detail column, Memories) and its list still. Spotify's portraits
-    // are asked for only then; a feed that leaves composition (Library, a
-    // switch's Loading) no longer rests.
+    // Feed is at rest when Home is resumed, unobstructed (no Now Playing, detail column,
+    // or Memories overlay), and not scrolling — gating on-demand Spotify portrait fetches.
     val currentOnFeedAtRestChanged by rememberUpdatedState(onFeedAtRestChanged)
     LaunchedEffect(listState, memoriesRevealState, lifecycleOwner) {
         lifecycleOwner.lifecycle.currentStateFlow
@@ -1052,10 +1039,8 @@ internal fun HomeEditorialContent(
             val columnInfo = LocalYoinWindowInfo.current
             when (section) {
                 HomeSection.Activities -> if (activityEntries.isNotEmpty()) {
-                    // Density by width (owner 2026-10-03): the bento's
-                    // recipe and item count follow the container's feed
-                    // units (HomeFeedDensity.kt), not LayoutMode. The
-                    // phone and landscape compositions are today's.
+                    // Bento recipe and item count follow container feed units (HomeFeedDensity.kt),
+                    // not LayoutMode.
                     val unitsRecipe = !isLandscapePhone && columnInfo.feedUnits >= 3
                     // Deep enough for the XL preset; the hero is still
                     // found where it always was (the first 6 / 16), so
@@ -1191,8 +1176,8 @@ internal fun HomeEditorialContent(
                     },
                 )
 
-                // 回响 / Echoes holds Rediscover's slot (owner 2026-11-30): on this day in years past, or —
-                // a day with nothing — Rediscover's picks under its title; with neither it stays out.
+                // Echoes holds Rediscover's slot: on this day in years past, falling back to
+                // Rediscover's picks when empty (omitted when neither has content).
                 // A writing opens its album on the scrapbook page (a song's note brought into view); an
                 // anniversary or a listened day opens the album; another account's writing opens All
                 // Memories (which switches with a confirmation).
@@ -1695,9 +1680,7 @@ internal fun HomeEditorialContent(
     }
 }
 
-// ── The feed's item model (plan §2.5) ────────────────────────────────────
-
-/** One section the feed renders; [placeholder] = empty, shown while editing (spec §2.4). */
+/** One section the feed renders; [placeholder] = empty, shown while editing. */
 @Immutable
 internal data class HomeFeedBlock(val section: HomeSection, val placeholder: Boolean)
 
@@ -2146,14 +2129,13 @@ private fun HomeContentHeader(
             // The page the Memories arrow centres on.
             .memoryBubblePage(bubbleController)
             .topBarsPadding()
-            // 8dp, plus the 4dp the list's top padding used to add.
             .padding(top = 12.dp)
             .heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val titleStyle = MaterialTheme.typography.let { if (compact) it.headlineSmall else it.headlineMedium }
-        // One row (owner 2026-11-27): "Home" on the left ("Edit Home" over it through P), the greeting
-        // right-aligned beside the account button; on a cold start the Yoin mark blooms at the title first.
+        // Single header row: "Home" on the left (morphing to "Edit Home" through P) and
+        // the greeting right-aligned beside the account button.
         val greeting = rememberHomeGreeting()
         // Spotify's pill stands over the greeting for its 5 s: the greeting steps aside on the effects spring.
         val spotifyAway by animateFloatAsState(
@@ -2293,10 +2275,8 @@ private val HomeGreetingEndGap = 8.dp
 private const val SettingsTarget = "gear"
 private const val MemoriesEntryTarget = "memories"
 
-// ── Activities bento (Figma node 405:362) ──────────────────────────────
-//
-// Four recent activities in a bento of decreasing prominence: a full-width
-// hero, a small square + wide card row, and a single-line strip. Each card's
+// Activities bento: four recent activities of decreasing prominence (full-width hero,
+// small square + wide card row, and a single-line strip). Each card's
 // container is tonally derived from its own cover art, echoing the mockup's
 // per-card colour washes.
 
@@ -2323,9 +2303,8 @@ private const val ActivityBentoPhoneEntries = 6
 private const val ActivityBentoPhoneXlEntries = 8
 
 /**
- * The phone preset the two-column Activities shows at [units]: S, M, then XL
- * at three, whose extra card row fills the third unit (L only adds the strips
- * and leaves the cell's lower half empty, owner 2026-11-22).
+ * Maps two-column Activities [units] to a row preset: S, M, then XL at three
+ * units so the extra card row fills the third unit cleanly.
  */
 internal fun activityGridPreset(units: Int): HomeRowPreset = when {
     units <= 1 -> HomeRowPreset.S
@@ -2339,9 +2318,8 @@ private fun ActivityBento(
     // supporting cards take the rest in recency order. [candidates] is every
     // supporting entry on offer — each composition takes the share its own
     // [spec] and [preset] seat, so an outgoing composition keeps its cards
-    // while it fades. Phone: [0] small square, [1] wide, [2] strip at L. Units
-    // (feed units ≥ 3, owner 2026-10-03): the count follows the width and the
-    // rows stagger — see HomeFeedDensity.kt. Row presets: HomeRowPresets.kt.
+    // while it fades. Phone: [0] small square, [1] wide, [2] strip at L.
+    // Wide units (feed units >= 3): count follows width with staggered rows (HomeFeedDensity.kt).
     hero: HomeMomentEntry?,
     candidates: List<HomeMomentEntry>,
     spec: ActivityBentoSpec,
@@ -2354,9 +2332,7 @@ private fun ActivityBento(
     onEntryClick: (HomeEntryTarget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    // Two columns (HomeGridUnits.kt): the phone's bento for the column's
-    // width, its rows following the cell's units (owner 2026-11-22: unit-tall
-    // cards read as tall empty slabs; the column takes the phone's look).
+    // Two columns (HomeGridUnits.kt): adapts the bento preset to the cell's units.
     val grid = LocalHomeGridHeight.current
     val rowsPreset = grid?.let { activityGridPreset(it.units.coerceIn(HomeSection.Activities.unitRange)) } ?: preset
     Column(
@@ -2377,12 +2353,9 @@ private fun ActivityBento(
         // A stagger seed changing at the same width changes the composition:
         // the old one fades out — with its OWN entries — while the new fades
         // in, and the section's height springs between them — never a hard
-        // cut. A width class change (the column or the panel moving, a
-        // rotation, a block turning half ⇄ full) re-seats the bento in place,
-        // in the one composition: the crossfade ghosted the page at the tap
-        // (2026-11-12), and a swap with no fade still laid the old bento out
-        // beside the new one for a frame (2026-11-23). Data changes inside one
-        // composition update in place (contentKey), and so does a row preset.
+        // cut. Width-class changes (column/panel resize, rotation, half <-> full)
+        // re-seat the bento in place within a single composition so outgoing cards
+        // never ghost or sit beside the new layout; data and preset changes update in place.
         val generations = remember { HomeContentGenerations<ActivityBentoSpec>() }
         val generation = generations.of(spec) { old, new -> old.recipe == new.recipe && old.units == new.units }
         val swap = remember { HomeInstantSwap() }
@@ -2541,9 +2514,8 @@ private fun ActivityBentoRows(
                         .height(row.height * fontScale),
                     horizontalArrangement = Arrangement.spacedBy(row.gap),
                 ) {
-                    // The supply runs out at the row's tail: its last card takes the
-                    // missing cards' room (owner W8, 2026-10-05: no hole on the right),
-                    // a small that grows reading as a wide.
+                    // When supply runs short at a row's tail, the last card expands into the
+                    // remaining width so there is no trailing hole (a small card widens to wide).
                     val shown = row.slots.mapNotNull { slot -> entryOf(slot)?.let { slot to it } }
                     val spare = row.slots.sumOf { it.weight.toDouble() }.toFloat() -
                         shown.sumOf { (slot, _) -> slot.weight.toDouble() }.toFloat()
@@ -2678,66 +2650,6 @@ private fun ActivityUnitGrid(
 
 private val ActivityBentoGap = 10.dp
 
-/**
- * Activities on the grid: the title row, then [units] rows of cards, each
- * exactly one unit tall. The lead (the hero, when there is one) and every
- * other card after it span two columns, the rest one ([homeGridActivitySpans]);
- * the last card takes what is left of its row. No strips: a one-line strip
- * can't fill a unit, so those entries are small cards here.
- */
-@Composable
-private fun ActivityUnitRows(
-    hero: HomeMomentEntry?,
-    candidates: List<HomeMomentEntry>,
-    units: Int,
-    heroFootnoteExtra: List<MetaGroup>,
-    heroVersion: String?,
-    heroExplicit: Boolean,
-    extractBackdropColors: Boolean,
-    onEntryClick: (HomeEntryTarget) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Column(modifier = modifier) {
-        HomeSectionTitle(text = stringResource(HomeSection.Activities.titleRes))
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val columns = homeGridActivityColumns(maxWidth.value)
-            val entries = remember(hero, candidates) { listOfNotNull(hero) + candidates }
-            val cells = remember(entries.size, columns, units) {
-                homeGridPack(homeGridActivitySpans(entries.size, columns), columns, units)
-            }
-            HomeGridCells(cells = cells, columns = columns, gap = HomeGridTokens.ColumnGap, stretchLast = true) { cell ->
-                val entry = entries[cell.index]
-                val onClick = { onEntryClick(entry.target) }
-                val editCard = Modifier.homeEditCard(cell.index)
-                when {
-                    hero != null && cell.index == 0 -> ActivityHeroCard(
-                        entry = entry,
-                        footnoteExtra = heroFootnoteExtra,
-                        version = heroVersion,
-                        explicit = heroExplicit,
-                        extractBackdropColors = extractBackdropColors,
-                        onClick = onClick,
-                        modifier = editCard,
-                    )
-                    cell.span >= 2 -> ActivityWideCard(
-                        entry = entry,
-                        extractBackdropColors = extractBackdropColors,
-                        onClick = onClick,
-                        modifier = editCard,
-                    )
-                    else -> ActivitySmallCard(
-                        entry = entry,
-                        extractBackdropColors = extractBackdropColors,
-                        onClick = onClick,
-                        modifier = editCard,
-                        poster = true,
-                    )
-                }
-            }
-        }
-    }
-}
-
 internal data class ActivityCardColors(
     val container: Color,
     val content: Color,
@@ -2751,9 +2663,9 @@ internal data class ActivityCardColors(
  * Container wash lerped straight from this card's own cover palette — NOT an
  * `ExpressiveColorSchemeFactory.fromSeed` scheme, whose M3-Expressive hue
  * rotation turns a green cover into a peach card. The direct lerp keeps each
- * card hue-faithful to its artwork (the Figma look) and skips building a
- * ColorScheme per palette-animation frame. Text stays on the theme's
- * on-surface roles, which hold contrast on the soft wash in both modes.
+ * card hue-faithful to its artwork and skips building a ColorScheme per
+ * palette-animation frame. Text stays on the theme's on-surface roles, which
+ * hold contrast on the soft wash in both modes.
  */
 @Composable
 internal fun rememberActivityCardColors(
@@ -2782,10 +2694,7 @@ internal fun rememberActivityCardColors(
     )
 }
 
-// Design decision (settled after trying all-none): every activities card gets
-// the same tinted container — all-or-none, and all won. The wash comes from
-// each card's own cover palette, so the bento reads like the Figma's colour
-// blocks while the entity shape still carries the identity inside.
+// Every Activities card uses a cover-tinted container wash while the inner entity shape carries identity.
 @Composable
 private fun ActivityHeroCard(
     entry: HomeMomentEntry,
@@ -2902,8 +2811,7 @@ private fun ActivitySmallCard(
     extractBackdropColors: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    // The grid's one-unit card (owner 2026-11-20: a 48dp face in a tall,
-    // narrow card read as empty): the artwork takes the card, title under it.
+    // Grid one-unit card: full-bleed artwork with title underneath.
     poster: Boolean = false,
 ) {
     if (poster) {
@@ -3210,10 +3118,8 @@ private fun widgetShapeKindForActivity(entityType: String): WidgetShapeKind = wh
     else -> WidgetShapeKind.Album
 }
 
-// ── Recently Added (tracks grid + album shelf, Figma 622:777) ──────────
-//
-// A split shelf: on the left a compact 2×2 grid of the four most-recently
-// added tracks (small cover + title / artist), on the right a horizontally
+// Recently Added: split shelf with a compact 2×2 grid of recent tracks on the left
+// and a horizontally scrolling album shelf on the right.
 // scrolling row of recently-added albums, each nested on its Bun backdrop
 // shape. Either half collapses when its list is empty, and the lone survivor
 // takes the full width. Wider feeds seat more of both (HomeFeedDensity:
@@ -3300,11 +3206,8 @@ internal fun RecentlyAddedSection(
     // ONE shelf: the 2×2 track grid is the shelf's first card and the
     // albums follow it, all panning together (user call — the albums
     // scrolling alone under a pinned grid read as two disjoint widgets).
-    // Full-bleed to the container's edge with page-margin content
-    // padding; content clips hard at the screen edge — no edge-fade scrim
-    // here (2026-07-18 ruling: the translucent mask read as clutter on this
-    // shelf; the seamless cut wins). In half a two-column row it pages, the
-    // grid its first page (HomeShelf).
+    // Full-bleed to the container edge with page-margin content padding and clean edge
+    // clipping (no edge-fade scrim). In half a two-column row, the track grid is page 1 (HomeShelf).
     HomeShelf(
         title = stringResource(HomeSection.RecentlyAdded.titleRes),
         frame = frame,
@@ -3580,10 +3483,9 @@ internal fun RecentlyAddedAlbumCard(
 }
 
 /**
- * Your Playlists (owner 2026-10-05: "像 Spotify 主页的我的歌单那种板块"): one
- * full-bleed shelf of the library's playlists — the Recently Added album card's
- * size and type, on the playlist backdrop shape, with the song count under
- * the name. Bleeds to the container edge with page-margin padding, like every
+ * Your Playlists: full-bleed shelf of the library's playlists using the
+ * Recently Added album card dimensions on the playlist backdrop shape, with
+ * song count under the name. Bleeds to the container edge with page-margin padding, like every
  * Home shelf (no mid-page truncation).
  */
 @Composable
@@ -3620,10 +3522,9 @@ private fun YourPlaylistsSection(
 }
 
 /**
- * Made For You (owner 2026-11-15,「为你推荐」): the playlists Spotify makes for
- * this account, the Recently Added card's size on the playlist backdrop shape,
- * with who a mix is made of (or whose it is) under the name. Nothing on the
- * cover (Spotify's rules allow nothing over its artwork).
+ * Made For You: personalized playlists for the active account using the
+ * Recently Added card size on the playlist backdrop shape, with subtitle under
+ * the name and no badges over artwork (per Spotify branding guidelines).
  */
 @Composable
 private fun MadeForYouSection(
@@ -3702,10 +3603,9 @@ private fun MadeForYouCard(
 }
 
 /**
- * On Your Other Accounts (owner 2026-11-04,「在你的其他资料里」): what the
- * other accounts play most, the Recently Added card's size and type with the
- * account's name under the title. Nothing on the cover (owner: no badge, and
- * Spotify's rules allow nothing over its artwork).
+ * On Your Other Accounts: most-played items from inactive accounts using the
+ * Recently Added card size with the account name below the title and no badge
+ * overlaid on the cover (per Spotify branding guidelines).
  */
 @Composable
 private fun OtherProfilesSection(

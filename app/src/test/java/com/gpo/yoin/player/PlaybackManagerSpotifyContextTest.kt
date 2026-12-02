@@ -12,9 +12,7 @@ import com.gpo.yoin.testutil.MainDispatcherRule
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestScope
@@ -77,9 +75,7 @@ class PlaybackManagerSpotifyContextTest {
 
     @After
     fun tearDown() {
-        val field = PlaybackManager::class.java.getDeclaredField("scope")
-        field.isAccessible = true
-        (field.get(manager) as CoroutineScope).cancel()
+        manager.closeForTest()
     }
 
     @Test
@@ -536,46 +532,35 @@ class PlaybackManagerSpotifyContextTest {
      * outside it is left out, as SpotifyAppRemotePlayer.fromPlayerState marks it).
      */
     private fun state(song: Track, isPlaying: Boolean = false) {
-        val method = PlaybackManager::class.java
-            .getDeclaredMethod("publishRemoteState", SpotifyRemoteSnapshot::class.java)
-        method.isAccessible = true
-        method.invoke(
-            manager,
+        manager.publishRemoteStateForTest(
             SpotifyRemoteSnapshot(
                 currentTrack = song,
                 isPlaying = isPlaying,
                 queue = tracks,
                 currentIndex = tracks.indexOfFirst { it.id == song.id }.coerceAtLeast(0),
                 connectionPhase = ConnectionPhase.Ready,
-                observedPlayerState = true
-            )
+                observedPlayerState = true,
+            ),
         )
     }
 
     /** App Remote disconnected (host stopped): the snapshot is kept, Idle. */
     private fun disconnected() {
-        val method = PlaybackManager::class.java
-            .getDeclaredMethod("publishRemoteState", SpotifyRemoteSnapshot::class.java)
-        method.isAccessible = true
         val last = manager.playbackState.value
-        method.invoke(
-            manager,
+        manager.publishRemoteStateForTest(
             SpotifyRemoteSnapshot(
                 currentTrack = last.currentTrack,
                 queue = tracks,
                 currentIndex = last.currentIndex,
                 connectionPhase = ConnectionPhase.Idle,
-                observedPlayerState = true
-            )
+                observedPlayerState = true,
+            ),
         )
     }
 
     /** What App Remote's PlayerContext subscription hands the manager. */
     private fun reportContext(context: SpotifyPlaybackContext?) {
-        val method = PlaybackManager::class.java
-            .getDeclaredMethod("onSpotifyPlayerContext", SpotifyPlaybackContext::class.java)
-        method.isAccessible = true
-        method.invoke(manager, context)
+        manager.onSpotifyPlayerContextForTest(context)
     }
 
     private fun track(rawId: String) = Track(

@@ -7,6 +7,9 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.repository.YoinRepository
 import com.gpo.yoin.shared.home.HomeFeedRow
 import com.gpo.yoin.shared.home.HomeLayoutCodec
+import com.gpo.yoin.shared.home.homeCanPair
+import com.gpo.yoin.shared.home.homeRowUnitRange
+import com.gpo.yoin.shared.home.homeUnitsPreset
 import com.gpo.yoin.shared.home.toLayout
 import com.gpo.yoin.shared.home.toState
 import com.gpo.yoin.testutil.MainDispatcherRule

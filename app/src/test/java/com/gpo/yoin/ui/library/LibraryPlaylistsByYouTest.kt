@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -31,6 +32,13 @@ class LibraryPlaylistsByYouTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val viewModels = LibraryTestViewModelStore()
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+    }
 
     private val mine = playlist("mine", ownedByMe = true)
     private val alsoMine = playlist("also-mine", ownedByMe = true)
@@ -229,10 +237,12 @@ class LibraryPlaylistsByYouTest {
         }
 
     /** Sorting on the test dispatcher, by a JVM name order (android.icu is a stub off device). */
-    private fun libraryViewModel(repository: YoinRepository) = LibraryViewModel(
-        repository = repository,
-        sortDispatcher = mainDispatcherRule.dispatcher,
-        nameOrder = { String.CASE_INSENSITIVE_ORDER },
-        scrollIndex = { JvmLibraryScrollIndex }
-    )
+    private fun libraryViewModel(repository: YoinRepository) = viewModels.track {
+        LibraryViewModel(
+            repository = repository,
+            sortDispatcher = mainDispatcherRule.dispatcher,
+            nameOrder = { String.CASE_INSENSITIVE_ORDER },
+            scrollIndex = { JvmLibraryScrollIndex }
+        )
+    }
 }

@@ -13,9 +13,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -419,45 +416,6 @@ class ProfileManagerReconnectTest {
         override fun delete(profileId: String) = inner.delete(profileId)
 
         override fun storedProfileIds(): Set<String> = inner.storedProfileIds()
-    }
-
-    private class InMemoryProfileDao : ProfileDao {
-        private val byId = linkedMapOf<String, Profile>()
-        private val flow = MutableStateFlow<List<Profile>>(emptyList())
-
-        /** While set and not complete, one-shot reads wait on it (a build of the active source, held). */
-        var holdReads: CompletableDeferred<Unit>? = null
-
-        override fun observeAll(): Flow<List<Profile>> = flow.asStateFlow()
-        override suspend fun getAll(): List<Profile> {
-            holdReads?.await()
-            return byId.values.toList()
-        }
-        override suspend fun getById(id: String): Profile? {
-            holdReads?.await()
-            return byId[id]
-        }
-        override suspend fun count(): Int = byId.size
-        override suspend fun upsert(profile: Profile) {
-            byId[profile.id] = profile
-            flow.value = byId.values.toList()
-        }
-        override suspend fun delete(profile: Profile) {
-            byId.remove(profile.id)
-            flow.value = byId.values.toList()
-        }
-        override suspend fun deleteById(id: String) {
-            byId.remove(id)
-            flow.value = byId.values.toList()
-        }
-    }
-
-    private class InMemoryActiveIdStore : ProfileActiveIdStore {
-        private var value: String? = null
-        override fun read(): String? = value
-        override fun write(id: String?) {
-            value = id
-        }
     }
 
     private companion object {
