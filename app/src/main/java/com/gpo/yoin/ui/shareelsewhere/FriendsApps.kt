@@ -39,6 +39,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -427,6 +428,7 @@ fun FriendsAppsPromptHost(landingShowing: Boolean) {
     val store = app.container.friendsAppsStore
     val landing = remember(context) { com.gpo.yoin.ui.landing.SharedPrefsLandingStore(context) }
     var showing by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Boolean?>(null) }
+    val friendsApps by store.friendsApps.collectAsState()
     androidx.compose.runtime.LaunchedEffect(landingShowing) {
         if (showing == null) showing = shouldAskFriendsAppsNow(landing.isDone(), landingShowing, store)
     }
@@ -438,7 +440,7 @@ fun FriendsAppsPromptHost(landingShowing: Boolean) {
             YoinMotion.slideOutVertically(com.gpo.yoin.ui.theme.YoinMotionRole.Standard) { it / 8 },
     ) {
         FriendsAppsPromptPage(
-            initial = store.friendsApps.value,
+            initial = friendsApps,
             onDone = { picked ->
                 store.setFriendsApps(picked)
                 store.markPromptSeen()
