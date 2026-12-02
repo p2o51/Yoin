@@ -26,7 +26,10 @@ import '../data/profile/profile.dart';
 import '../data/profile/profile_repository.dart';
 import '../data/source/music_source.dart';
 import '../platform/playback/playback_engine.dart';
+import '../platform/browser/url_opener.dart';
 import '../platform/share/image_share.dart';
+import '../platform/share/text_share.dart';
+import '../shell/yoin_bottom_bar.dart' show BarMenuNavigator;
 import '../platform/storage/stores.dart';
 import '../playback/now_playing_state.dart';
 import '../playback/play_mode.dart';
@@ -95,6 +98,41 @@ Album demoAlbum(int index, {bool again = false, bool withKind = true}) {
   );
 }
 
+/// Harbour Lights' other release on the server, the deluxe edition (Android demoLinkPickerState's likely match).
+final MediaId demoDeluxeId = MediaId.subsonic('tip-al0-deluxe');
+
+/// The deluxe edition as its page would load it: the same songs under their own ids, a year on.
+Album demoDeluxeAlbum() {
+  final album = demoAlbums[0];
+  final tracks = [
+    for (final t in demoAlbumTracks(0))
+      Track(
+        id: MediaId.subsonic('tip-al0-deluxe-t${(t.trackNumber ?? 1) - 1}'),
+        title: t.title,
+        artist: t.artist,
+        artistId: t.artistId,
+        album: '${album.name} (Deluxe Edition)', // i18n-allow: demo album name
+        albumId: demoDeluxeId,
+        coverArt: t.coverArt,
+        durationSec: t.durationSec,
+        trackNumber: t.trackNumber,
+        year: 2025,
+      ),
+  ];
+  return Album(
+    id: demoDeluxeId,
+    name: '${album.name} (Deluxe Edition)', // i18n-allow: demo album name
+    artist: album.artist,
+    artistId: demoArtistId(album),
+    coverArt: album.coverRef,
+    songCount: tracks.length,
+    year: 2025,
+    releaseType: ReleaseType.album,
+    tracks: tracks,
+    artistCredits: [ArtistCredit(album.artist, demoArtistId(album))],
+  );
+}
+
 /// Library's shelf: every demo album once (Library keeps one cell per album and artist, so Android's shelf
 /// of each album twice would show six anyway).
 List<Album> demoShelf() => [for (var i = 0; i < demoAlbums.length; i++) demoAlbum(i)];
@@ -125,6 +163,8 @@ class DemoMusicSource implements MusicSource, MusicLibrary, MusicPlayback, Music
   @override
   String? resolveCoverUrl(CoverRef ref, {int? size}) => switch (ref) {
     CoverUrl(:final url) => url,
+    // A demo cover kept by its storage key (a play's row) comes back as a bare id.
+    CoverSourceRelative(:final coverArtId) when DemoArtwork.parse(coverArtId) != null => coverArtId,
     _ => null,
   };
 
@@ -140,6 +180,7 @@ class DemoMusicSource implements MusicSource, MusicLibrary, MusicPlayback, Music
 
   @override
   Future<Album?> getAlbum(MediaId id) async {
+    if (id == demoDeluxeId) return demoDeluxeAlbum();
     for (var i = 0; i < demoAlbums.length; i++) {
       if (id == demoAlbumId(i)) return demoAlbum(i);
       if (id == demoAlbumId(i, again: true)) return demoAlbum(i, again: true);
@@ -400,12 +441,17 @@ class DemoWorldState extends State<DemoWorld> {
       if (widget.setup.ai case final ai?) aiClientProvider.overrideWithValue(ai),
       // Save and Share in a demo's share sheet go nowhere.
       imageShareProvider.overrideWithValue(const _NoImageShare()),
+      textShareProvider.overrideWithValue(const NoTextShare()),
+      urlOpenerProvider.overrideWithValue(const _NoUrlOpener()),
       ...widget.setup.overrides,
     ],
   );
 
-  /// The phone's navigator.
+  /// The phone's navigator (its pages and sheets).
   final GlobalKey<NavigatorState> navigator = GlobalKey(debugLabel: 'demo navigator');
+
+  /// The navigator over the bar (its ▾ menu).
+  final GlobalKey<NavigatorState> menus = GlobalKey(debugLabel: 'demo menus');
   bool _ready = false;
   bool _shown = false;
 
@@ -446,7 +492,10 @@ class DemoWorldState extends State<DemoWorld> {
   }
 
   /// Back to the first page (a demo starting over).
-  void popToHome() => navigator.currentState?.popUntil((route) => route.isFirst);
+  void popToHome() {
+    menus.currentState?.popUntil((route) => route.isFirst);
+    navigator.currentState?.popUntil((route) => route.isFirst);
+  }
 
   @override
   void dispose() {
@@ -465,29 +514,42 @@ class DemoWorldState extends State<DemoWorld> {
           key: _root,
           // Set up out of sight.
           opacity: _shown ? 1 : 0,
-          child: Overlay(
-            initialEntries: [
-              OverlayEntry(
-                builder: (context) => Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    HeroControllerScope.none(
-                      child: Navigator(
-                        key: navigator,
-                        onGenerateRoute: (settings) =>
-                            PageRouteBuilder<void>(pageBuilder: (context, _, _) => widget.home(context)),
+          // The phone's two navigators: the menus' over the bar, the pages' under it (the app's ▾ menu opens
+          // over the window's bar, its pages under it).
+          child: HeroControllerScope.none(
+            child: Navigator(
+              key: menus,
+              onGenerateRoute: (settings) => PageRouteBuilder<void>(
+                pageBuilder: (context, _, _) => BarMenuNavigator(
+                  navigator: menus,
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      HeroControllerScope.none(
+                        child: Navigator(
+                          key: navigator,
+                          onGenerateRoute: (settings) =>
+                              PageRouteBuilder<void>(pageBuilder: (context, _, _) => widget.home(context)),
+                        ),
                       ),
-                    ),
-                    if (widget.over case final over?) Builder(builder: over),
-                  ],
+                      if (widget.over case final over?) Builder(builder: over),
+                    ],
+                  ),
                 ),
               ),
-            ],
+            ),
           ),
         ),
       ),
     );
   }
+}
+
+class _NoUrlOpener implements UrlOpener {
+  const _NoUrlOpener();
+
+  @override
+  Future<bool> open(Uri url) async => false;
 }
 
 class _NoImageShare implements ImageShare {

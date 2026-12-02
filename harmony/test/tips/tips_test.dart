@@ -615,6 +615,21 @@ void main() {
     });
 
     // The tips redrawn on the real pages (Android TipPageScenesTest): each ends on the app's own answer.
+    testWidgets('should_showTheLinkedCopysScore_when_theAlbumLinksDemoPicksTheDeluxeEdition', (tester) async {
+      await pumpDemo(tester, HomeBubbleTip.albumLinks);
+      final deluxe = find.text('Harbour Lights (Deluxe Edition)');
+      expect(await playUntil(tester, () => deluxe.evaluate().isNotEmpty), isTrue, reason: 'the real picker lists it');
+      // Linked: the page shows that copy's review, as its own.
+      expect(
+        await playUntil(
+          tester,
+          () => deluxe.evaluate().isEmpty && find.text('Bought the vinyl at the harbour market.').evaluate().isNotEmpty,
+        ),
+        isTrue,
+      );
+      await leave(tester);
+    });
+
     testWidgets('should_openTheRealArtistPage_when_theArtistLinkDemoTapsTheName', (tester) async {
       await pumpDemo(tester, HomeBubbleTip.albumArtistLink);
       expect(await playUntil(tester, () => find.byType(AlbumDetailScreen).evaluate().isNotEmpty), isTrue);
@@ -669,10 +684,7 @@ void main() {
       await pumpDemo(tester, HomeBubbleTip.shareCards);
       expect(await playUntil(tester, () => find.byType(ShareSheet).evaluate().isNotEmpty), isTrue);
       // The About tab's receipt: the song's credits.
-      expect(
-        await playUntil(tester, () => find.text('Mira Sol, Theo Lind').evaluate().isNotEmpty),
-        isTrue,
-      );
+      expect(await playUntil(tester, () => find.text('Mira Sol, Theo Lind').evaluate().isNotEmpty), isTrue);
       await leave(tester);
     });
 

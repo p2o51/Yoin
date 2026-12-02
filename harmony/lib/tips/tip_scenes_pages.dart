@@ -15,6 +15,7 @@ import '../data/albumabout/album_about_models.dart';
 import '../data/albumabout/yoin_album_about.dart';
 import '../data/memory/memory_store.dart';
 import '../detail/album_about_sheet.dart' show AlbumAboutSheetBody;
+import '../data/albumlink/album_link_store.dart';
 import '../detail/album_detail_screen.dart';
 import '../detail/detail_strings.dart';
 import '../detail/scrapbook_focus.dart';
@@ -34,6 +35,7 @@ import '../playback/now_playing_state.dart';
 import '../playback/playhead.dart';
 import '../theme/playback_theme.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/component/expressive/expressive_split_button.dart';
 import '../library/library_view_model.dart';
 import '../playback/local_ratings.dart';
 import '../shell/bar_suppression.dart';
@@ -528,11 +530,7 @@ class _LongPressNoteDemoState extends State<LongPressNoteDemo> {
       screenWidth: TipTokens.tallScreenWidth,
       child: DemoWorld(
         key: _world,
-        setup: DemoWorldSetup(
-          player: demoPlayingState(),
-          seed: _seed,
-          prepare: (world) => _toNotePage(world, tab),
-        ),
+        setup: DemoWorldSetup(player: demoPlayingState(), seed: _seed, prepare: (world) => _toNotePage(world, tab)),
         home: (_) => DemoNowPlayingHost(key: _host),
       ),
     );
@@ -644,6 +642,118 @@ class _ShareCardsDemoState extends State<ShareCardsDemo> {
       key: _world,
       setup: DemoWorldSetup(player: demoPlayingState(), seed: _seed),
       home: (_) => const DemoNowPlayingHost(expanded: false),
+    ),
+  );
+}
+
+/// Link duplicate albums: on the album page ▾ beside Play holds Link to…; it lists the albums you left records
+/// on, the likely other release first. A pick links the two, and this page now shows that copy's score, review
+/// and last play — notes and ratings shared across both. The real bar's menu, the real picker, the real link.
+class AlbumLinksDemo extends StatefulWidget {
+  const AlbumLinksDemo({super.key, required this.playing});
+  final bool playing;
+
+  @override
+  State<AlbumLinksDemo> createState() => _AlbumLinksDemoState();
+}
+
+class _AlbumLinksDemoState extends State<AlbumLinksDemo> {
+  final GlobalKey<DemoWorldState> _world = GlobalKey();
+
+  static const _review = 'Bought the vinyl at the harbour market.'; // i18n-allow: demo note words
+
+  /// What the listener left on other albums: the deluxe edition (score, review, plays two days ago, notes),
+  /// and two more of theirs (Android demoLinkPickerState: Golden Hour, Low Tide).
+  static Future<void> _seed(DemoWorldState world) async {
+    final memory = world.memory;
+    final now = DateTime.now().millisecondsSinceEpoch;
+    const day = 86400000;
+    Future<void> records(
+      Album album, {
+      required int plays,
+      required int lastPlayed,
+      double? score,
+      String? review,
+      List<String> notes = const [],
+    }) async {
+      for (var i = 0; i < plays; i++) {
+        await memory.recordAlbumPlay(
+          album.id,
+          atMs: lastPlayed - (plays - 1 - i) * day,
+          albumName: album.name,
+          artistName: album.artist,
+          coverArtKey: album.coverArt?.storageKey,
+        );
+      }
+      if (score != null) await memory.setAlbumRating(album.id, score, nowMs: lastPlayed);
+      if (review != null) await memory.setAlbumReview(album.id, review, nowMs: lastPlayed);
+      for (final (i, words) in notes.indexed) {
+        final track = album.tracks[i + 1];
+        await memory.putSongNote(
+          SongNote(
+            id: 'tip-ln-${album.id.rawId}-$i',
+            trackId: track.id,
+            albumId: album.id,
+            content: words,
+            createdAt: lastPlayed,
+            updatedAt: lastPlayed,
+            title: track.title ?? '',
+            artist: track.artist ?? '',
+            positionMs: 30000 + i * 40000,
+          ),
+        );
+      }
+    }
+
+    await records(
+      demoDeluxeAlbum(),
+      plays: 12,
+      lastPlayed: now - 2 * day,
+      score: 8.6,
+      review: _review,
+      notes: const ['The bonus demo is rougher, better', _bassNote], // i18n-allow: demo note words
+    );
+    await records(demoAlbum(4), plays: 30, lastPlayed: now - 9 * day, score: 7.9, notes: const [_bassNote]);
+    await records(
+      demoAlbum(2),
+      plays: 8,
+      lastPlayed: now - 20 * day,
+      notes: const ['Rain on the window here'],
+    ); // i18n-allow: demo note words
+  }
+
+  Future<void> _script(DemoFinger f) async {
+    final linkAlbum = DetailStrings.of(context).menuLinkAlbum;
+    final world = _world.currentState;
+    world?.popToHome();
+    if (world != null) await AlbumLinkStore.shared(world.store, demoProfileId).unlink(demoAlbumId(0));
+    await f.wait(1000);
+    // ▾ beside Play on the bar.
+    await f.moveToWhere((w) => w is ExpressiveSplitButton, fx: 0.86);
+    await f.wait(250);
+    await f.tapPage();
+    await f.wait(650);
+    await f.moveToText(linkAlbum, fx: 0.4);
+    await f.wait(250);
+    await f.tapPage();
+    await f.wait(1700);
+    // The likely match, first.
+    await f.moveToText(demoDeluxeAlbum().name, fx: 0.4);
+    await f.wait(300);
+    await f.tapPage();
+    await f.lift();
+    await f.wait(3200);
+  }
+
+  @override
+  Widget build(BuildContext context) => DemoPhone(
+    playing: widget.playing,
+    script: _script,
+    child: DemoWorld(
+      key: _world,
+      setup: const DemoWorldSetup(seed: _seed),
+      home: (_) => AlbumDetailScreen(albumId: demoAlbumId(0)),
+      over: demoDetailBar,
     ),
   );
 }

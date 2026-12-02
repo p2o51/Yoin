@@ -52,6 +52,7 @@ const _moments = <HomeBubbleTip, List<int>>{
   HomeBubbleTip.libraryKindFilter: [1200, 2400, 3400, 4600, 6000, 8000],
   HomeBubbleTip.longPressNote: [1200, 2400, 3400, 4600, 6000, 8000],
   HomeBubbleTip.shareCards: [1200, 2400, 3400, 4600, 6000, 8000],
+  HomeBubbleTip.albumLinks: [1200, 2400, 3400, 4600, 6000, 8000],
 };
 
 void main() {
