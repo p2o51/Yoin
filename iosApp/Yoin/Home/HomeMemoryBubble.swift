@@ -30,6 +30,9 @@ final class MemoryBubbleController {
 
     /// Home can be read right now (the overlay keeps it current; its timers read it here).
     @ObservationIgnored var canSpeak = false
+    /// Home's greeting is still up beside the title (HomeGreetingLine): the first idle wait is the shorter
+    /// `BubbleTiming.greetingIdleRange` (Android `greetingUp`).
+    @ObservationIgnored var greetingUp = false
     /// What it can say right now (kept current by the overlay).
     @ObservationIgnored var pill: HomeMemoryPill?
 
@@ -334,7 +337,8 @@ struct MemoryBubbleOverlay: View {
     private func idleLoop() async {
         let pinned = UserDefaults.standard.double(forKey: "bubbleIdleSeconds")
         while !Task.isCancelled {
-            let wait = pinned > 0 ? pinned : Double.random(in: BubbleTiming.idleRange)
+            // While Home's greeting is still up, about 3 s (owner 2026-11-30).
+            let wait = pinned > 0 ? pinned : Double.random(in: BubbleTiming.idleRange(greetingUp: bubble.greetingUp))
             try? await Task.sleep(for: .milliseconds(200))
             guard !bubble.speaking, bubble.canSpeak, Date().timeIntervalSince(bubble.idleSince) >= wait else { continue }
             bubble.cue(.idleElapsed, pill: bubble.pill)

@@ -596,7 +596,7 @@ struct SearchByLinkDemo: View {
         rewriteTask = Task { @MainActor in
             await Task.yield()
             guard !Task.isCancelled else { return }
-            withAnimation(Yoin.effects) { progress = 1 }
+            withAnimation(Yoin.slowEffects) { progress = 1 }
         }
     }
 
@@ -617,6 +617,7 @@ struct SearchByLinkDemo: View {
                     HStack(spacing: 12) {
                         YoinIcon("search", size: 22).foregroundStyle(Yoin.inkVariant)
                         SearchLinkRewriteText(fromQuery: url, toQuery: keyword, progress: progress, scheme: scheme)
+                            .frame(maxHeight: .infinity)
                     }
                     .padding(.horizontal, 16)
                     .frame(height: SearchView.fieldHeight)

@@ -197,7 +197,9 @@ private struct SectionGlyph: View {
                 for c in 0..<3 { box(3 + CGFloat(c) * 10.5, 12, 9, 9, 0.9 - Double(c) * 0.25, 2) }
                 box(3, 24, 14, 2.5, 0.35, 1.2)
             case .rediscover:
-                box(5, 10, 15, 15, 0.45, 3); box(14, 12, 15, 15, 1, 3)
+                // 回响 (this slot since Android PR #396): the day's big card, the row under it.
+                box(4, 6, 26, 13, 0.9, 3)
+                for c in 0..<3 { box(4 + CGFloat(c) * 9.5, 22, 7, 7, 0.55 - Double(c) * 0.12, 2) }
             case .recentlyPlayed:
                 for c in 0..<3 { dot(8.5 + CGFloat(c) * 9.5, 17, 4.3, 0.9 - Double(c) * 0.25) }
                 box(6, 25, 22, 2.4, 0.35, 1.2)

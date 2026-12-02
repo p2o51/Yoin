@@ -248,6 +248,10 @@ final class HomeLayoutTests: XCTestCase {
 
     func test_should_sayWhatEachEmptySectionLacks_when_editing() {
         XCTAssertEqual(HomeSection.jumpBackIn.placeholder, loc("Nothing to jump back into"))
+        // 回响 / Echoes holds Rediscover's slot (Android PR #396): the id is never renamed.
+        XCTAssertEqual(HomeSection.rediscover.rawValue, "rediscover")
+        XCTAssertEqual(HomeSection.rediscover.title, loc("Echoes"))
+        XCTAssertEqual(HomeSection.rediscover.placeholder, loc("Shows on days with something from years past, or albums to come back to"))
         XCTAssertEqual(HomeSection.lyricHighlight.placeholder, loc("No lyric cards yet"))
         let lines = HomeSection.allCases.map(\.placeholder)
         XCTAssertEqual(Set(lines).count, lines.count, "one line of its own per section (Android placeholderRes)")

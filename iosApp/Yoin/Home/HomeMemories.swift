@@ -166,6 +166,13 @@ struct BubbleTurn: Hashable, Sendable {
 enum BubbleTiming {
     /// "不动就出现": Home readable and untouched this long, a fresh pick each time.
     static let idleRange: ClosedRange<Double> = 4.0...5.0
+    /// …except while Home's greeting is still up: the mark comes out about 3 s after it and sends it away for good
+    /// (Android MemoryBubbleGreetingIdleRangeMs, owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）
+    /// 就可以往右移动隐藏」), with the same ±0.5 s of pulse.
+    static let greetingIdleRange: ClosedRange<Double> = 2.5...3.5
+
+    /// The idle wait's range: about 3 s while the greeting is up, else the 4–5 s pulse (Android memoryBubbleIdleRange).
+    static func idleRange(greetingUp: Bool) -> ClosedRange<Double> { greetingUp ? greetingIdleRange : idleRange }
     /// News said in full holds this long, then flies back into the arrow.
     static let newsDwell: Double = 6
     /// What it says when left alone holds this long.
