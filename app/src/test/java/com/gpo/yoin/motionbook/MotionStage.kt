@@ -63,7 +63,7 @@ class MotionStage(
      * touch event, a state flip) goes out first, at the previous frame's time, so the frames in
      * between handle it as a device's next vsync would.
      */
-    fun frame(input: (() -> Unit)? = null) {
+    fun frame(capture: Boolean = true, input: (() -> Unit)? = null) {
         input?.invoke()
         if (startMs < 0) {
             startMs = rule.mainClock.currentTime
@@ -72,9 +72,11 @@ class MotionStage(
             val delta = target - rule.mainClock.currentTime
             if (delta > 0) rule.mainClock.advanceTimeBy(delta, ignoreFrameDuration = true)
         }
+        frames += 1
+        // A probe run advances the clock through every frame but saves only some of them.
+        if (!capture) return
         val full = (node?.invoke() ?: rule.onNodeWithTag(tag)).captureToImage().asAndroidBitmap()
         val bitmap = crop?.let { Bitmap.createBitmap(full, it.left, it.top, it.width(), it.height()) } ?: full
-        frames += 1
         File(dir, "%04d.png".format(frames)).outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
         }

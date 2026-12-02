@@ -141,7 +141,7 @@ class EnterFocusMotion {
         val stage = MotionStage(rule, dir)
         val samples = mutableListOf<Pair<Long, Float>>()
         fun shoot(input: (() -> Unit)? = null) {
-            stage.frame(input)
+            stage.frame(input = input)
             samples += stage.elapsedMs to progress.immersive
         }
         val coverNode = rule.onNodeWithTag(StageCoverTag, useUnmergedTree = true)
