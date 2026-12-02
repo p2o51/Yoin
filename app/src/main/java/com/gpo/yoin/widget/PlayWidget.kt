@@ -444,7 +444,10 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
     val heroH = if (hasShelf) (size.height.value * 0.53f).coerceAtMost(240f) else size.height.value
     val cover = min(heroH - 32f, (size.width.value - 32f) * 0.52f).coerceIn(72f, 180f).dp
     val count = 4
-    val shelfCover = ((size.width.value - 32f - (count - 1) * 10f) / count).coerceIn(48f, 84f).dp
+    val shelfH = size.height.value - heroH - 2f
+    // Bottom segment chrome: vertical padding (24dp) + header (18dp) + gaps (13dp) + 1-line title (20dp) = 75dp.
+    val maxShelfCoverH = (shelfH - 75f).coerceAtLeast(44f)
+    val shelfCover = min((size.width.value - 32f - (count - 1) * 10f) / count, maxShelfCoverH).coerceIn(44f, 84f).dp
     Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetClip()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(heroH.dp)

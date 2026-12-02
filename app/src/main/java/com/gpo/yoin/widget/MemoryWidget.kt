@@ -365,10 +365,12 @@ private fun MemoryWide(size: DpSize, shown: MemoryShown) {
     val context = LocalContext.current
     val card = shown.ui.card
     val ink = shown.palette.ink()
-    val narrow = size.width < 300.dp
+    // Spotify puts both the score emblem and shuffle key on the top row, so treat <= 330dp as compact there.
+    val narrow = size.width < if (card.coverTakesOverlay) 300.dp else 330.dp
     val verticalPad = 14f
     val innerHeight = (size.height.value - verticalPad * 2f).coerceAtLeast(80f)
-    val cover = min(innerHeight, size.width.value * if (narrow) 0.36f else 0.40f).coerceIn(76f, 128f).dp
+    val cover = min(innerHeight, size.width.value * if (narrow) 0.34f else 0.40f)
+        .coerceIn(76f, if (narrow) 108f else 128f).dp
     val horizontalPad = if (narrow) 12f else 16f
     val gap = if (narrow) 10f else 14f
     val textWidth = (size.width.value - horizontalPad * 2f - cover.value - (if (card.coverTakesOverlay) 14f else 0f) - gap)

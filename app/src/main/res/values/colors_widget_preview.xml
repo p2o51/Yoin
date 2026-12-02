@@ -5,6 +5,7 @@
     <color name="widget_preview_on_surface">#FF181C20</color>
     <color name="widget_preview_primary">#FF2E6385</color>
     <color name="widget_preview_cover">#FFC9D3DC</color>
+    <color name="widget_preview_memory_card">#FFF7ECE9</color>
     <color name="widget_preview_memory_cover">#FFD9A79B</color>
     <color name="widget_preview_memory_emblem">#FFEBC3B9</color>
     <color name="widget_preview_memory_ink">#FF5A2E26</color>
