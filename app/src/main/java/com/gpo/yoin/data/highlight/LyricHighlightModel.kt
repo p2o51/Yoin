@@ -14,7 +14,6 @@ import com.google.mlkit.genai.prompt.generateContentRequest
 import com.google.mlkit.genai.prompt.generateTypedContentRequest
 import com.google.mlkit.genai.prompt.generationConfig
 import com.google.mlkit.genai.prompt.modelConfig
-import com.gpo.yoin.util.runSuspendCatching
 import kotlin.reflect.KClass
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -311,7 +310,14 @@ class GeminiNanoLyricModel : LyricHighlightModel {
 
     private suspend fun supportsStructuredOutputLocked(): Boolean {
         structuredOutputAvailable?.let { return it }
-        val supported = runSuspendCatching { client().isStructuredOutputFeatureAvailable() }.getOrDefault(false)
+        // Throwable, like probe(): ML Kit GenAI can throw linkage errors on a mismatched AICore.
+        val supported = try {
+            client().isStructuredOutputFeatureAvailable()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            false
+        }
         structuredOutputAvailable = supported
         Log.i(TAG, "Gemini Nano structured output (${preferenceName(preference)}): $supported")
         return supported

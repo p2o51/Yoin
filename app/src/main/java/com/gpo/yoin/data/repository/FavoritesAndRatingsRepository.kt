@@ -27,7 +27,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -42,7 +41,6 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 
 /**
  * Owns track favorites, artist follow state, album save state, Apple Music library membership,
@@ -276,7 +274,8 @@ internal class FavoritesAndRatingsRepository(
             val result = try {
                 Result.success(source.writeActions().setFavorite(id, favorite).getOrThrow())
             } catch (cancelled: CancellationException) {
-                withContext(NonCancellable) { rollback(errorMessage = null) }
+                // Leaving mid-write keeps the optimistic, still-pending row: Spotify may already have the
+                // like, and the next library sync settles it either way.
                 _favoriteOverrides.value = _favoriteOverrides.value - id
                 throw cancelled
             } catch (error: Exception) {
@@ -346,9 +345,6 @@ internal class FavoritesAndRatingsRepository(
                 source.writeActions().setArtistFollowed(id, followed)
                     .onSuccess { onInvalidateArtistDetail(id) }
                     .onFailure { rollback() }
-            } catch (cancelled: CancellationException) {
-                withContext(NonCancellable) { rollback() }
-                throw cancelled
             } finally {
                 _favoriteOverrides.value = _favoriteOverrides.value - id
             }

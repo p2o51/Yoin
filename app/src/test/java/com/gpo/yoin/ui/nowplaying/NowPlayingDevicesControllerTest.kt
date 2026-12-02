@@ -25,6 +25,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -32,9 +33,11 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -192,6 +195,25 @@ class NowPlayingDevicesControllerTest {
         assertEquals(UiText.Res(R.string.np_device_dlna_error_discovery), DlnaError.Discovery.asUiText())
         assertEquals(UiText.Res(R.string.np_device_dlna_error_group), DlnaError.Group.asUiText())
         assertEquals(UiText.Res(R.string.np_device_dlna_error_stop), DlnaError.StopUnconfirmed.asUiText())
+    }
+
+    @Test
+    fun should_failTheSwitchAndFreeTheSheet_when_aSpeakerHandoffTimesOut() = runTest {
+        every { repository.currentProviderId() } returns MediaId.PROVIDER_SUBSONIC
+        coEvery { playbackManager.transferFromDlna() } coAnswers {
+            withTimeout(5_000L) { awaitCancellation() }
+        }
+        val controller = controller()
+
+        controller.selectDevice(YoinDevice.LocalPlayback(isActive = false))
+        runCurrent()
+        assertEquals("local", controller.devicesState.value.busyDeviceId)
+
+        advanceTimeBy(5_001L)
+        runCurrent()
+
+        assertNull(controller.devicesState.value.busyDeviceId)
+        assertNotNull(controller.devicesState.value.errorMessage)
     }
 
     @Test

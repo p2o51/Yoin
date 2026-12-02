@@ -15,6 +15,7 @@ import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.DeviceStatusDlnaProtocols
 import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -160,6 +161,22 @@ internal class NowPlayingDevicesController(
         }
     }
 
+    private suspend fun transferTo(device: YoinDevice) {
+        when (device) {
+            is YoinDevice.SpotifyConnect ->
+                repository.transferSpotifyPlayback(device.id)
+            is YoinDevice.LocalPlayback -> playbackManager.transferFromDlna().getOrThrow()
+            is YoinDevice.Dlna -> {
+                val manager = requireNotNull(dlnaManager)
+                val renderer = manager.devices.value.firstOrNull { it.id == device.id }
+                    ?: manager.connectedDevice.value?.takeIf { it.id == device.id }
+                    ?: throw IllegalStateException()
+                playbackManager.transferToDlna(renderer).getOrThrow()
+            }
+            is YoinDevice.Chromecast -> Unit
+        }
+    }
+
     /** Transfers playback to [device], or launches Spotify's picker for Spotify-only speakers. */
     fun selectDevice(device: YoinDevice) {
         if (!device.isSelectable || _devicesState.value.busyDeviceId != null) return
@@ -169,20 +186,12 @@ internal class NowPlayingDevicesController(
         }
         scope.launch {
             _devicesState.value = _devicesState.value.copy(busyDeviceId = device.id, errorMessage = null)
-            val result = runSuspendCatching {
-                when (device) {
-                    is YoinDevice.SpotifyConnect ->
-                        repository.transferSpotifyPlayback(device.id)
-                    is YoinDevice.LocalPlayback -> playbackManager.transferFromDlna().getOrThrow()
-                    is YoinDevice.Dlna -> {
-                        val manager = requireNotNull(dlnaManager)
-                        val renderer = manager.devices.value.firstOrNull { it.id == device.id }
-                            ?: manager.connectedDevice.value?.takeIf { it.id == device.id }
-                            ?: throw IllegalStateException()
-                        playbackManager.transferToDlna(renderer).getOrThrow()
-                    }
-                    is YoinDevice.Chromecast -> Unit
-                }
+            // A speaker that doesn't answer within the handoff timeout fails the switch like any error,
+            // so the row stops spinning and the sheet stays usable.
+            val result = try {
+                runSuspendCatching { transferTo(device) }
+            } catch (timeout: TimeoutCancellationException) {
+                Result.failure(timeout)
             }
             if (result.isSuccess) {
                 // Optimistically mark the target device active while Spotify Connect converges.
