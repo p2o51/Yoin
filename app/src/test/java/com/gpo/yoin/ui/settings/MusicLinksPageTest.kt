@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Settings › Features and appearance › Music links (docs/open-in-yoin.md). */
+/** Settings › Smart assist › Magic links (docs/open-in-yoin.md). */
 @RunWith(RobolectricTestRunner::class)
 class MusicLinksPageTest {
 

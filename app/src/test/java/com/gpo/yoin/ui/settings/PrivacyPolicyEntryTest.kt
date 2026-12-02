@@ -118,8 +118,8 @@ class PrivacyPolicyEntryTest {
             rule.onNodeWithText(label).performScrollTo().assertIsDisplayed()
         }
         rule.onNodeWithText("Spotoolfy recap").assertDoesNotExist()
-        // Music links now lives inside Smart assist.
-        rule.onNodeWithText("Music links").assertDoesNotExist()
+        // Magic links now lives inside Smart assist.
+        rule.onNodeWithText("Magic links").assertDoesNotExist()
     }
 
     /** Settings › About Yoin (v4): version, website, privacy policy, and open source licenses. */

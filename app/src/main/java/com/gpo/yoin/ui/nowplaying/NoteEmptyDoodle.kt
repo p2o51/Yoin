@@ -53,38 +53,17 @@ internal enum class NoteDoodle { Stroke, Paper, Mark }
 
 @Composable
 internal fun NoteEmptyDoodle(doodle: NoteDoodle, modifier: Modifier = Modifier) {
-    val marks = remember(doodle) { doodleMarks(doodle) }
-    DoodleDrawing(
-        marks = marks,
-        viewBoxWidth = ViewBoxWidth,
-        blinkCaret = doodle == NoteDoodle.Paper,
-        modifier = modifier,
-    )
-}
-
-/**
- * Draws [marks] (coordinates in a box [viewBoxWidth] wide, scaled to the canvas width) the way the Note
- * doodles do: strokes draw themselves in order on effects springs, fills pop in on the expressive spatial
- * spring, a [DoodleMark.Caret] blinks a few times when [blinkCaret], then the drawing rests. Shared with
- * other hand-drawn empty states (Settings › Smart assist).
- */
-@Composable
-internal fun DoodleDrawing(
-    marks: List<DoodleMark>,
-    viewBoxWidth: Float,
-    modifier: Modifier = Modifier,
-    blinkCaret: Boolean = false,
-) {
     val scheme = MaterialTheme.colorScheme
+    val marks = remember(doodle) { doodleMarks(doodle) }
     // Previews and screenshot tests show the finished drawing.
     val drawnAtStart = if (LocalInspectionMode.current) 1f else 0f
-    val progress = remember(marks) { marks.map { Animatable(drawnAtStart) } }
+    val progress = remember(doodle) { marks.map { Animatable(drawnAtStart) } }
     val longStroke = YoinMotion.slowEffectsSpec<Float>()
     val shortStroke = YoinMotion.defaultEffectsSpec<Float>()
     val pop = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
-    val blink = remember(marks) { Animatable(1f) }
+    val blink = remember(doodle) { Animatable(1f) }
 
-    LaunchedEffect(marks) {
+    LaunchedEffect(doodle) {
         coroutineScope {
             marks.forEachIndexed { index, mark ->
                 launch {
@@ -98,7 +77,7 @@ internal fun DoodleDrawing(
                 }
             }
         }
-        if (blinkCaret) {
+        if (doodle == NoteDoodle.Paper) {
             repeat(CaretBlinks) {
                 delay(CaretBlinkMs)
                 blink.snapTo(0f)
@@ -109,7 +88,7 @@ internal fun DoodleDrawing(
     }
 
     Canvas(modifier = modifier) {
-        val unit = size.width / viewBoxWidth
+        val unit = size.width / ViewBoxWidth
         scale(unit, unit, pivot = Offset.Zero) {
             marks.forEachIndexed { index, mark ->
                 val p = progress[index].value
@@ -163,7 +142,7 @@ internal enum class DoodleInk {
     }
 }
 
-internal sealed interface DoodleMark {
+private sealed interface DoodleMark {
     val delayMs: Long
     val ink: DoodleInk
     val path: Path

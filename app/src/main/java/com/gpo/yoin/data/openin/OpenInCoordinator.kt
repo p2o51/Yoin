@@ -80,7 +80,7 @@ class OpenInCoordinator(
     private val lookup: MusicLinkLookup,
     private val profiles: suspend () -> List<Profile>,
     private val activeProfileId: () -> String?,
-    /** Settings › Smart assist › Music links: whether links from a service are read at all (all on by default). */
+    /** Settings › Smart assist › Magic links: whether links from a service are read at all (all on by default). */
     private val serviceEnabled: (YoinMusicLinkService) -> Boolean = { true },
 ) {
     private val _prompt = MutableStateFlow<OpenInPrompt?>(null)
@@ -106,7 +106,7 @@ class OpenInCoordinator(
      * caller doesn't count it as offered.
      */
     suspend fun offerClipboard(link: YoinMusicLink): Boolean =
-        // A service turned off in Settings › Smart assist › Music links: its links are left alone.
+        // A service turned off in Settings › Smart assist › Magic links: its links are left alone.
         serviceEnabled(link.service) && showPrompt(link, fromShare = false)
 
     private suspend fun showPrompt(link: YoinMusicLink, fromShare: Boolean): Boolean {

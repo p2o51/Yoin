@@ -4,7 +4,7 @@
     <string name="settings_assist_title">Smart assist</string>
     <!-- Under the illustration at the top of the page. -->
     <!-- The Settings row's summary until an AI service is set up. -->
-    <string name="settings_assist_summary_empty">Translation, About, Music links and more</string>
+    <string name="settings_assist_summary_empty">Translation, About, Magic links and more</string>
     <string name="settings_assist_caption">A little help while you listen</string>
     <string name="settings_assist_group_listening">While you listen</string>
     <string name="settings_assist_group_models">Models and services</string>
@@ -24,7 +24,7 @@
     <string name="assist_feature_on">%1$s on</string>
     <string name="assist_feature_off">%1$s off</string>
     <string name="assist_needs_nano">Needs Gemini Nano</string>
-    <string name="assist_ai_no_key">No API key yet</string>
+    <string name="assist_ai_no_key">No API key</string>
     <string name="assist_nano_ready">Ready</string>
     <string name="assist_nano_downloadable">Not downloaded</string>
     <string name="assist_nano_downloading">Downloading</string>
@@ -33,19 +33,19 @@
 
     <!-- Lyrics page. %1$s: the AI service; %2$s: the answer language. -->
     <string name="assist_lyrics_translation_title">Lyrics translation</string>
-    <string name="assist_lyrics_translation_body">Tap Translate on the lyrics page. %1$s translates into %2$s.</string>
+    <string name="assist_lyrics_translation_body">Tap Translate on the lyrics page. %1$s translates into %2$s</string>
     <string name="assist_lyrics_find_title">Finding lyrics</string>
-    <string name="assist_lyrics_find_body">When a song\'s name doesn\'t match, %1$s looks up its original release name.</string>
+    <string name="assist_lyrics_find_body">When a title doesn\'t match, %1$s looks up its original release name</string>
     <!-- About and Ask page. -->
-    <string name="assist_about_info_title">Song and album info</string>
-    <string name="assist_about_info_body">%1$s writes About after searching the web.</string>
-    <string name="assist_about_ask_body">Ask anything about the song you\'re playing.</string>
+    <string name="assist_about_info_title">Song and album About</string>
+    <string name="assist_about_info_body">%1$s writes song and album background</string>
+    <string name="assist_about_ask_body">Ask about the song you\'re playing</string>
     <!-- Home and Memories page. -->
     <string name="assist_memories_title">Memories titles</string>
-    <string name="assist_memories_body">%1$s names your album memories and writes their lines.</string>
+    <string name="assist_memories_body">%1$s writes titles and lines for your album Memories</string>
 
     <!-- The looping header (option B): one scene per assist, each with its caption. -->
-    <string name="assist_scene_link_caption">Copied a song link? Open it in Yoin</string>
+    <string name="assist_scene_link_caption">Open copied song links right in Yoin</string>
     <string name="assist_scene_link_url" translatable="false">open.spotify.com/track/4uLU6h…</string>
     <string name="assist_scene_lyrics_caption">A translation under every line</string>
     <!-- Lyrics in another language than the app's, and their translation into the app's language. -->
@@ -58,12 +58,24 @@
     <string name="assist_scene_about_answer">Written on a night ferry, it\'s about waiting for someone already on their way.</string>
     <string name="assist_scene_home_caption">Home greets you by what you play</string>
     <string name="assist_scene_home_greeting">Evening. Mira Sol again tonight?</string>
-    <string name="assist_scene_listen">Listen</string>
+    <string name="assist_scene_listen">Play</string>
 
     <!-- Music links › the apps whose links Yoin reads, each with its switch (owner 2026-12-02: all on by default). -->
-    <string name="assist_link_services_label">Recognized apps</string>
-    <string name="assist_link_services_note">Links from an app you turn off are left alone, on the clipboard and in Open in Yoin.</string>
+    <string name="assist_link_services_label">Supported apps</string>
+    <string name="assist_link_services_note">Links from apps you turn off won\'t be detected from the clipboard or Open in Yoin.</string>
     <!-- Smart assist › Music links row: how many apps are on. -->
     <string name="assist_link_services_all">All %1$d apps</string>
     <string name="assist_link_services_some">%1$d of %2$d apps</string>
+
+    <!-- Online AI row: the service with its tier, "Gemini (Good)". -->
+    <string name="assist_service_with_tier">%1$s (%2$s)</string>
+    <!-- The answer languages (GeminiConfig.SUPPORTED_TARGET_LANGUAGES) as copy shows them. -->
+    <string name="assist_language_english">English</string>
+    <string name="assist_language_zh_hans">Simplified Chinese</string>
+    <string name="assist_language_zh_hant">Traditional Chinese</string>
+    <string name="assist_language_japanese">Japanese</string>
+    <string name="assist_language_korean">Korean</string>
+    <string name="assist_language_spanish">Spanish</string>
+    <string name="assist_language_french">French</string>
+    <string name="assist_language_german">German</string>
 </resources>

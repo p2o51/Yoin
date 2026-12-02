@@ -38,7 +38,7 @@ import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinTheme
 
 /*
- * Settings › Smart assist › Music links (Carbon + Rebecca, owner-approved 2026-11-24; under Smart assist since
+ * Settings › Smart assist › Magic links (Carbon + Rebecca, owner-approved 2026-11-24; under Smart assist since
  * 2026-12-02; docs/open-in-yoin.md): a SettingsFeatureActivity page, in the right pane on wide windows. The
  * clipboard toggle on top, then each app whose links Yoin reads with its switch (all on by default), then two
  * read-only rows on how links reach Yoin.
@@ -128,7 +128,7 @@ internal fun MusicLinksPageBody(
     }
 }
 
-/** Music links › Detect music links in clipboard; on by default. A switch to TalkBack, state included. */
+/** Magic links › Detect music links in clipboard; on by default. A switch to TalkBack, state included. */
 @Composable
 internal fun ClipboardLinksRow(enabled: Boolean, onEnabledChange: (Boolean) -> Unit) {
     val haptics = rememberYoinHaptics()

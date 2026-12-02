@@ -2,7 +2,6 @@ package com.gpo.yoin.ui.settings
 
 import android.graphics.Bitmap
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,9 +37,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of Settings › Smart assist (prototype 2026-12-02; not a check: skipped unless YOIN_RENDER_OUT
- * names a folder): the Settings root with the renamed row, the Smart assist page with header A (doodle) and
- * B (looping scenes), and its Online AI, Lyrics, Home and Music links sub-pages, at phone (412dp) and tablet portrait
- * (800dp) widths, light and dark, English and Chinese. `scenesLoop*` writes header B as a 30 fps frame
+ * names a folder): the Settings root with the renamed row, the Smart assist page with its morphing header, and
+ * its Online AI, Lyrics, Home and Magic links sub-pages, at phone (412dp) and tablet portrait
+ * (800dp) widths, light and dark, English and Chinese. `headerLoop*` writes the header as a 30 fps frame
  * sequence (`<out>/loop-<locale>-<theme>/NNNN.png`) for ffmpeg and key frames.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*SmartAssistRenders'`
@@ -79,18 +78,17 @@ class SmartAssistRenders {
     @Test fun tabletZhDark() = pages("tablet", 800, 1280, "zh", "dark")
 
     @Config(qualifiers = "zh-rCN-w412dp-h1200dp-notnight-xhdpi")
-    @Test fun scenesLoopZhLight() = loop("zh", "light")
+    @Test fun headerLoopZhLight() = loop("zh", "light")
 
     @Config(qualifiers = "en-w412dp-h1200dp-notnight-xhdpi")
-    @Test fun scenesLoopEnLight() = loop("en", "light")
+    @Test fun headerLoopEnLight() = loop("en", "light")
 
     @Config(qualifiers = "zh-rCN-w412dp-h1200dp-night-xhdpi")
-    @Test fun scenesLoopZhDark() = loop("zh", "dark")
+    @Test fun headerLoopZhDark() = loop("zh", "dark")
 
     private enum class Page(val file: String) {
         Root("1-settings-root"),
-        AssistA("2-assist-A-doodle"),
-        AssistB("3-assist-B-scenes"),
+        Assist("2-assist"),
         OnlineAi("4-sub-online-ai"),
         Lyrics("5-sub-lyrics"),
         Home("6-sub-home"),
@@ -116,12 +114,13 @@ class SmartAssistRenders {
             rule.mainClock.advanceTimeByFrame()
             rule.waitForIdle()
             // Long enough for the doodle to finish drawing; header B stays on its first scene, settled.
-            rule.mainClock.advanceTimeBy(if (p == Page.AssistB) 2_400L else 4_600L)
+            // The header's doodle drawn in and resting (it turns into the first assist at about 5.4 s).
+            rule.mainClock.advanceTimeBy(4_600L)
             save(rule.onRoot().captureToImage().asAndroidBitmap(), File(root, "${p.file}-$device-$locale-$theme.png"))
         }
     }
 
-    /** Header B from its first frame over a little more than one loop, at exactly 30 fps. */
+    /** The header from its first frame over a little more than one loop, at exactly 30 fps. */
     private fun loop(locale: String, theme: String) {
         val root = out
         assumeTrue("YOIN_RENDER_OUT not set", root != null)
@@ -130,7 +129,7 @@ class SmartAssistRenders {
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = 412, heightDp = 1200) {
-                    PageUnderTest(Page.AssistB)
+                    PageUnderTest(Page.Assist)
                 }
             }
         }
@@ -175,12 +174,8 @@ class SmartAssistRenders {
                 onConfirmDeleteProfile = {},
                 onClearCache = {},
             )
-            Page.AssistA, Page.AssistB -> CompositionLocalProvider(
-                LocalAssistHeader provides if (page == Page.AssistA) AssistHeader.Doodle else AssistHeader.Scenes,
-            ) {
-                SettingsFeaturePageFrame(title = stringResource(R.string.settings_assist_title), onBackClick = {}) {
-                    SmartAssistPageBody(state = state, actions = actions)
-                }
+            Page.Assist -> SettingsFeaturePageFrame(title = stringResource(R.string.settings_assist_title), onBackClick = {}) {
+                SmartAssistPageBody(state = state, actions = actions)
             }
             Page.OnlineAi -> SettingsFeaturePageFrame(
                 title = stringResource(R.string.assist_ai_service_title),
@@ -237,8 +232,8 @@ class SmartAssistRenders {
     }
 
     private companion object {
-        /** Five scenes and a little: a whole loop that starts on a change (the first scene has no entrance). */
-        const val LoopCaptureMs = SceneDwellMs * 5 + 1_600L
+        /** The draw-in, a whole loop of turns, and the start of the next. */
+        const val LoopCaptureMs = 30_000L
 
         val SampleCards = listOf(
             ProfileCard(id = "am", displayName = "Apple Music", subtitle = null, provider = ProviderKind.APPLE_MUSIC, isActive = true),

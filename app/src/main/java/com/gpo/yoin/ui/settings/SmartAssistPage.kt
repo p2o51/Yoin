@@ -41,11 +41,11 @@ import com.gpo.yoin.ui.settings.ai.providerName
 import com.gpo.yoin.ui.settings.ai.tierName
 
 /*
- * Settings › Smart assist (智慧辅助; owner 2026-12-02, prototype): what used to be AI features plus Music links.
+ * Settings › Smart assist (智慧辅助; owner 2026-12-02, prototype): what used to be AI features plus Magic links (魔法链接, was Music links).
  * The page opens on an illustration (SmartAssistHeader), then the assists as rows, each into its own page:
  *
  *   While you listen — Lyrics (translation, finding lyrics, Sing) · About and Ask (About, Ask, suggested
- *   questions) · Home and Memories (greeting, Lyric Cards, Memories titles) · Music links (clipboard, share)
+ *   questions) · Home and Memories (greeting, Lyric Cards, Memories titles) · Magic links (clipboard, share, apps)
  *   Models and services — Online AI (the old AI page: service, tier, key, language, Try a song) ·
  *   On-device models (Gemini Nano, Lyra Sing, diagnostics)
  *
@@ -59,7 +59,7 @@ internal data class SmartAssistState(
     val geminiKey: String = "",
     val targetLanguage: String = GeminiConfig.DEFAULT_TARGET_LANGUAGE,
     val clipboardOn: Boolean = true,
-    /** Music links › the apps turned off (LinkService keys). */
+    /** Magic links › the apps turned off (LinkService keys). */
     val disabledLinkServices: Set<String> = emptySet(),
     /** Gemini Nano here; null while it has never been asked. */
     val nano: NanoStatus? = null,
@@ -245,15 +245,19 @@ internal fun SmartAssistPageBody(
         SettingsGroup(title = stringResource(R.string.settings_assist_group_models)) {
             item(key = SettingsFeature.Gemini) {
                 val ai = state.ai
+                // "Gemini (Good)": the tier named beside the service, not as a word of its own (Rebecca).
+                val withDetail = when {
+                    ai.provider == AiProvider.Custom -> ai.modelId
+                    ai.provider.tiers.size > 1 -> tierName(state.aiPrefs.activeTier)
+                    else -> null
+                }
                 AssistRow(
                     icon = YoinSymbols.Sparkle,
                     title = stringResource(R.string.assist_ai_service_title),
-                    lead = if (ai.isReady) provider else stringResource(R.string.assist_ai_no_key),
-                    detail = when {
-                        !ai.isReady -> null
-                        ai.provider == AiProvider.Custom -> ai.modelId
-                        ai.provider.tiers.size > 1 -> tierName(state.aiPrefs.activeTier)
-                        else -> null
+                    lead = when {
+                        !ai.isReady -> stringResource(R.string.assist_ai_no_key)
+                        withDetail == null -> provider
+                        else -> stringResource(R.string.assist_service_with_tier, provider, withDetail)
                     },
                     onClick = { open(SettingsFeature.Gemini) },
                 )
@@ -289,6 +293,20 @@ private fun linkServicesSummary(off: Set<String>): String {
     } else {
         stringResource(R.string.assist_link_services_some, on, all)
     }
+}
+
+/** An answer language (GeminiConfig.SUPPORTED_TARGET_LANGUAGES, stored in English) in the app's language. */
+@Composable
+internal fun answerLanguageName(language: String): String = when (language) {
+    "English" -> stringResource(R.string.assist_language_english)
+    "Simplified Chinese" -> stringResource(R.string.assist_language_zh_hans)
+    "Traditional Chinese" -> stringResource(R.string.assist_language_zh_hant)
+    "Japanese" -> stringResource(R.string.assist_language_japanese)
+    "Korean" -> stringResource(R.string.assist_language_korean)
+    "Spanish" -> stringResource(R.string.assist_language_spanish)
+    "French" -> stringResource(R.string.assist_language_french)
+    "German" -> stringResource(R.string.assist_language_german)
+    else -> language
 }
 
 /** "Greeting on" / "Greeting off", or that it needs Gemini Nano where there is none. */
@@ -329,7 +347,11 @@ internal fun AssistLyricsPageBody(state: SmartAssistState, actions: SmartAssistA
                     icon = YoinSymbols.Translate,
                     title = stringResource(R.string.assist_lyrics_translation_title),
                     summary = YoinAlbumAbout.tightenCjkSpaces(
-                        stringResource(R.string.assist_lyrics_translation_body, provider, state.targetLanguage),
+                        stringResource(
+                            R.string.assist_lyrics_translation_body,
+                            provider,
+                            answerLanguageName(state.targetLanguage),
+                        ),
                     ),
                     onClick = { actions.open(SettingsFeature.Gemini) },
                 )

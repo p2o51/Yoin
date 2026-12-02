@@ -92,6 +92,7 @@ import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.settings.SecretTextField
+import com.gpo.yoin.ui.settings.answerLanguageName
 import com.gpo.yoin.ui.settings.SettingsFeature
 import com.gpo.yoin.ui.settings.SettingsFeatureActivity
 import com.gpo.yoin.ui.settings.SettingsItem
@@ -1027,7 +1028,7 @@ private fun LanguageRow(language: String, onPick: (String) -> Unit) {
                     onClick = { open = true },
                     trailing = {
                         Text(
-                            text = language,
+                            text = answerLanguageName(language),
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
@@ -1037,7 +1038,7 @@ private fun LanguageRow(language: String, onPick: (String) -> Unit) {
                 YoinDropdownMenu(expanded = open, onDismissRequest = { open = false }) {
                     GeminiConfig.SUPPORTED_TARGET_LANGUAGES.forEach { option ->
                         YoinDropdownMenuItem(
-                            text = option,
+                            text = answerLanguageName(option),
                             onClick = {
                                 haptics.performContextClick()
                                 open = false

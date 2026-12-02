@@ -8,11 +8,11 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 /**
- * Settings › Features and appearance › Music links › Detect music links in clipboard (on by default), and
+ * Settings › Smart assist › Magic links › Detect music links in clipboard (on by default), and
  * what the clipboard check remembers between foregrounds: the timestamp of the last clip it looked at and a
  * hash of the last link it offered. Never the clip itself. Kept on this device only.
  *
- * Settings › Smart assist › Music links › each app whose links Yoin reads (owner 2026-12-02: all on by default):
+ * Settings › Smart assist › Magic links › each app whose links Yoin reads (owner 2026-12-02: all on by default):
  * the services turned off, by [YoinMusicLinkService] name, so a service added later starts on. A link from a
  * service that is off is left alone by the clipboard check and by "Open in Yoin".
  */

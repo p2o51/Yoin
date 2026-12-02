@@ -65,8 +65,9 @@ class SmartAssistPageTest {
             "Ask Gemini",
             "Home and Memories",
             "Home greeting on",
-            "Music links",
+            "Magic links",
             "7 of 8 apps",
+            "Gemini (Good)",
             "Online AI",
             "On-device models",
         ).forEach { rule.onNodeWithText(it, substring = true).performScrollTo().assertIsDisplayed() }
@@ -75,7 +76,7 @@ class SmartAssistPageTest {
     @Test
     fun should_openEachRowsOwnPage_when_itsRowIsTapped() {
         show(SmartAssistState(nano = NanoStatus.UNAVAILABLE))
-        listOf("Lyrics", "About and Ask", "Home and Memories", "Music links", "Online AI", "On-device models")
+        listOf("Lyrics", "About and Ask", "Home and Memories", "Magic links", "Online AI", "On-device models")
             .forEach { rule.onNodeWithText(it).performScrollTo().performClick() }
         rule.runOnIdle {
             assertEquals(

@@ -20,7 +20,7 @@ import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
 
 /**
- * Settings › Smart assist › Music links: each app's switch (owner 2026-12-02, all on by default). One case per
+ * Settings › Smart assist › Magic links: each app's switch (owner 2026-12-02, all on by default). One case per
  * [YoinMusicLinkService]: turned off, its link is left alone on the clipboard and in Open in Yoin (the rest of
  * a share is searched); on, it is offered as before.
  */

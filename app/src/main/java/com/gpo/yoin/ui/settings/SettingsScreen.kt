@@ -103,7 +103,6 @@ import com.gpo.yoin.data.integration.neodb.NeoDBOAuthContract
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
-import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSettings
 import com.gpo.yoin.data.source.Capability
@@ -134,7 +133,6 @@ import com.gpo.yoin.ui.settings.ai.AiSettingsPageContent
 import com.gpo.yoin.ui.settings.ai.AiTiersPageContent
 import com.gpo.yoin.ui.settings.ai.AiTryPageContent
 import com.gpo.yoin.ui.settings.ai.providerName
-import com.gpo.yoin.ui.settings.ai.tierName
 import com.gpo.yoin.ui.settings.backup.PlaylistBackupsPageContent
 import com.gpo.yoin.ui.settings.service.ServiceSetupContract
 import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
@@ -1315,32 +1313,12 @@ private fun SmartAssistItem(
     selected: Boolean = false,
 ) {
     val ai = AiSettings(aiPrefs, geminiKey = apiKey)
-    val provider = providerName(ai.provider)
-    // Beside the service: Custom's model, the tier where the service has two, nothing for one tier.
-    val detail = when {
-        ai.provider == AiProvider.Custom -> ai.modelId
-        ai.provider.tiers.size > 1 -> tierName(aiPrefs.activeTier)
-        else -> null
-    }
     FeaturePageRow(
         icon = YoinSymbols.Sparkle,
         title = stringResource(R.string.settings_assist_title),
-        // Without a key the row says what is inside (Music links works without one).
-        summary = if (ai.isReady) null else stringResource(R.string.settings_assist_summary_empty),
-        summaryContent = if (ai.isReady) {
-            {
-                MetaLine(
-                    groups = listOfNotNull(
-                        MetaGroup.Plain(provider),
-                        detail?.let { MetaGroup.Plain(it, muted = true) },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            null
-        },
+        // Only the service (Rebecca: the tier alone, "Gemini 好", reads ambiguously); Smart assist › Online AI
+        // names the tier. Without a key the row says what is inside (Magic links works without one).
+        summary = if (ai.isReady) providerName(ai.provider) else stringResource(R.string.settings_assist_summary_empty),
         selected = selected,
         onClick = onOpenPage,
         listDetail = listDetail,

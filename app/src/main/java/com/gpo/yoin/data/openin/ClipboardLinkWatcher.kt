@@ -61,7 +61,7 @@ class ClipboardLinkWatcher(
         // The item's own text or URI only: coerceToText could open a content URI.
         val text = item?.text?.toString() ?: item?.uri?.toString() ?: return
         val link = YoinMusicLinkParser.findFirst(text) ?: return
-        // A service turned off in Settings › Smart assist › Music links: its links are left alone.
+        // A service turned off in Settings › Smart assist › Magic links: its links are left alone.
         if (!store.isServiceEnabled(link.service)) return
         val hash = ClipboardLinkGate.hash(link.key)
         if (!ClipboardLinkGate.shouldOffer(hash, store.lastHandledLinkHash)) return
