@@ -41,6 +41,10 @@ class MotionStage(
     private val rule: ComposeContentTestRule,
     private val dir: File,
     private val tag: String = StageTag,
+    /** Keep only this part of the stage (px), e.g. a screen's header strip. */
+    private val crop: android.graphics.Rect? = null,
+    /** What to capture instead of the [tag]ged node (e.g. a dialog window's root). */
+    private val node: (() -> androidx.compose.ui.test.SemanticsNodeInteraction)? = null,
 ) {
     private var startMs = -1L
     var frames = 0
@@ -68,7 +72,8 @@ class MotionStage(
             val delta = target - rule.mainClock.currentTime
             if (delta > 0) rule.mainClock.advanceTimeBy(delta, ignoreFrameDuration = true)
         }
-        val bitmap = rule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+        val full = (node?.invoke() ?: rule.onNodeWithTag(tag)).captureToImage().asAndroidBitmap()
+        val bitmap = crop?.let { Bitmap.createBitmap(full, it.left, it.top, it.width(), it.height()) } ?: full
         frames += 1
         File(dir, "%04d.png".format(frames)).outputStream().use {
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
@@ -76,6 +81,23 @@ class MotionStage(
     }
 
     fun frames(count: Int) = repeat(count) { frame() }
+
+    /**
+     * For a take whose motion starts on its own (a timer): drops the still frames off both ends but
+     * [keep] on each side (the holds), renumbering from 0001. Returns how many frames came off the front.
+     */
+    fun trimStill(keep: Int = 30): Int {
+        val files = (1..frames).map { File(dir, "%04d.png".format(it)) }
+        val digests = files.map { java.security.MessageDigest.getInstance("MD5").digest(it.readBytes()).toList() }
+        val changed = (1 until files.size).filter { digests[it] != digests[it - 1] }
+        if (changed.isEmpty()) return 0
+        val first = (changed.first() - 1 - keep).coerceAtLeast(0)
+        val last = (changed.last() + keep).coerceAtMost(files.size - 1)
+        files.forEachIndexed { i, file -> if (i < first || i > last) file.delete() }
+        (first..last).forEachIndexed { n, i -> files[i].renameTo(File(dir, "%04d.png".format(n + 1))) }
+        frames = last - first + 1
+        return first
+    }
 
     companion object {
         const val Fps = 60
@@ -163,6 +185,37 @@ class MotionStage(
                 android.content.res.Configuration.UI_MODE_NIGHT_MASK == android.content.res.Configuration.UI_MODE_NIGHT_YES
             val seed = kotlinx.coroutines.runBlocking { com.gpo.yoin.ui.theme.CoverSeedExtractor.extractSeedArgb(cover) }
             return com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory.fromSeed(seedArgb = checkNotNull(seed), isDark = night)
+        }
+
+        /**
+         * What the app root provides for the playing cover besides the theme (YoinActivityRoot, from
+         * PlaybackThemeState): the cover's field (Now Playing's room tint and Focus's dotted field) and
+         * its dark scheme. Wrap a Now Playing stage in this, or its background lacks the cover's room.
+         */
+        @Composable
+        fun ProvideCoverRoom(cover: Bitmap, content: @Composable () -> Unit) {
+            val room = androidx.compose.runtime.remember(cover) {
+                val palette = com.gpo.yoin.ui.theme.CoverSeedExtractor.palette(cover)
+                val swatches = listOfNotNull(
+                    palette.vibrantSwatch,
+                    palette.mutedSwatch,
+                    palette.darkVibrantSwatch,
+                    palette.lightVibrantSwatch,
+                    palette.darkMutedSwatch,
+                    palette.lightMutedSwatch,
+                    palette.dominantSwatch,
+                ).map { it.rgb }.distinct().toIntArray()
+                val pixels = IntArray(cover.width * cover.height)
+                cover.getPixels(pixels, 0, cover.width, 0, 0, cover.width, cover.height)
+                val seed = checkNotNull(com.gpo.yoin.ui.theme.CoverSeedExtractor.seedSwatch(palette)).rgb
+                com.gpo.yoin.ui.nowplaying.buildCoverField(pixels, cover.width, cover.height, swatches) to
+                    com.gpo.yoin.ui.theme.ExpressiveColorSchemeFactory.fromSeed(seedArgb = seed, isDark = true)
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.gpo.yoin.ui.nowplaying.LocalCoverField provides room.first,
+                com.gpo.yoin.ui.nowplaying.LocalCoverDarkScheme provides room.second,
+                content = content,
+            )
         }
 
         fun loadBitmap(resource: String): Bitmap =
