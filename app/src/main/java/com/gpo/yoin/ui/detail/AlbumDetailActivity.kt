@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
 import com.gpo.yoin.player.continueon.ContinueOnWindows
 import com.gpo.yoin.ui.experience.TakeNowPlayingRequests
 import android.content.Context
@@ -290,6 +291,24 @@ class AlbumDetailActivity : ComponentActivity() {
                             context.getString(R.string.detail_share_album)
                         }
                         shareAlbum(title)
+                    },
+                    onShareElsewhere = (uiState as? AlbumDetailUiState.Content)?.let { content ->
+                        {
+                            ShareElsewhere.open(
+                                context,
+                                ShareElsewhere.albumSubject(
+                                    context,
+                                    app.container,
+                                    albumId = albumId,
+                                    name = content.albumName,
+                                    artist = content.artistName,
+                                    year = content.year,
+                                    trackCount = content.songCount,
+                                    coverUrl = content.coverArtUrl,
+                                    webLink = webLink,
+                                ),
+                            )
+                        }
                     },
                     menu = menu,
                     onOpenArtist = (uiState as? AlbumDetailUiState.Content)?.artistId?.let { artistId ->

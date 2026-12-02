@@ -416,4 +416,38 @@ class YoinMusicLinkParserTest {
         assertEquals("YES or YES", line.title)
         assertEquals("TWICE", line.artist)
     }
+
+    @Test
+    fun should_parseDeezerLinks_acrossKindsLocalesAndShortLinks() {
+        val track = YoinMusicLinkParser.parse("https://www.deezer.com/track/4034974241")
+        assertEquals(YoinMusicLinkService.Deezer, track?.service)
+        assertEquals(YoinMusicLinkKind.Track, track?.kind)
+        assertEquals("4034974241", track?.id)
+        assertEquals("https://www.deezer.com/track/4034974241", track?.canonicalUrl)
+
+        val localized = YoinMusicLinkParser.parse("https://www.deezer.com/fr/album/189054902?utm_source=deezer")
+        assertEquals(YoinMusicLinkKind.Album, localized?.kind)
+        assertEquals("189054902", localized?.id)
+        assertEquals("https://www.deezer.com/album/189054902", localized?.canonicalUrl)
+
+        val artist = YoinMusicLinkParser.parse("deezer.com/pt-br/artist/108153772")
+        assertEquals(YoinMusicLinkKind.Artist, artist?.kind)
+        assertEquals("108153772", artist?.id)
+
+        val playlist = YoinMusicLinkParser.parse("https://www.deezer.com/en/playlist/908622995")
+        assertEquals(YoinMusicLinkKind.Playlist, playlist?.kind)
+
+        val short = YoinMusicLinkParser.findFirst("listen 🎧 https://link.deezer.com/s/30ALhUq3CdHvX8Ds6SUGs")
+        assertEquals(YoinMusicLinkService.Deezer, short?.service)
+        assertTrue(short?.needsRedirectResolution == true)
+        assertEquals("https://link.deezer.com/s/30ALhUq3CdHvX8Ds6SUGs", short?.url)
+
+        val firebase = YoinMusicLinkParser.parse("https://deezer.page.link/AbCd1234")
+        assertEquals(YoinMusicLinkKind.ShortLink, firebase?.kind)
+
+        // Not music: a Deezer page without an id, an unknown kind.
+        assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/en/"))
+        assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/en/show/1234"))
+        assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/track/notanid"))
+    }
 }

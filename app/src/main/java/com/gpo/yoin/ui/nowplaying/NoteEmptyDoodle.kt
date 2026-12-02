@@ -128,7 +128,7 @@ private fun DrawScope.drawFill(mark: DoodleMark.Fill, progress: Float, color: Co
     }
 }
 
-private enum class DoodleInk {
+internal enum class DoodleInk {
     Primary, Secondary, Tertiary, Paper, Outline;
 
     fun color(scheme: ColorScheme): Color = when (this) {

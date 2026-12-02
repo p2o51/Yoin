@@ -237,6 +237,19 @@ class AppContainer(private val context: Context) {
     val trackAlbumLinkEnricher: TrackAlbumLinkEnricher get() = featureGraph.trackAlbumLinkEnricher
     val openInCoordinator: OpenInCoordinator get() = featureGraph.openInCoordinator
     val clipboardLinkWatcher: ClipboardLinkWatcher get() = featureGraph.clipboardLinkWatcher
+    val shareElsewhereSearcher: com.gpo.yoin.data.shareelsewhere.ShareElsewhereSearcher
+        get() = networkGraph.shareElsewhereSearcher
+    val aggregateLinkClient: com.gpo.yoin.data.shareelsewhere.AggregateLinkClient
+        get() = networkGraph.aggregateLinkClient
+    // The Magic links switches (Settings › Smart assist): a service that is off is neither searched nor shown.
+    val linkServiceSwitches: com.gpo.yoin.data.shareelsewhere.LinkServiceSwitches by lazy {
+        com.gpo.yoin.data.shareelsewhere.LinkServiceSwitches {
+            com.gpo.yoin.shared.openin.YoinMusicLinkService.entries.filterTo(LinkedHashSet(), openInSettingsStore::isServiceEnabled)
+        }
+    }
+    val friendsAppsStore: com.gpo.yoin.data.shareelsewhere.FriendsAppsStore by lazy {
+        com.gpo.yoin.data.shareelsewhere.SharedPrefsFriendsAppsStore(context)
+    }
     val playlistBackupService: PlaylistBackupService get() = featureGraph.playlistBackupService
     val memoriesPortability: MemoriesPortability get() = featureGraph.memoriesPortability
     val lyricHighlightProcessor: LyricHighlightProcessor get() = featureGraph.lyricHighlightProcessor

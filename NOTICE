@@ -15,6 +15,12 @@ This product includes software developed by third parties:
   Licensed under the Apache License, Version 2.0.
   https://github.com/spotify/android-sdk
 
+- Simple Icons (app/src/main/res/drawable/ic_service_*.xml: the Spotify, Apple Music,
+  TIDAL, LINE, NetEase Cloud Music and Deezer logos)
+  Simple Icons Collaborators
+  Released under CC0 1.0 Universal. https://simpleicons.org
+  The logos remain their owners' trademarks; see licenses/simple-icons/.
+
 - Google Sans Flex (app/src/main/res/font/google_sans_flex_*.ttf)
   Copyright 2022 The Google Sans Flex Project Authors
   Licensed under the SIL Open Font License, Version 1.1.

@@ -163,6 +163,7 @@ internal class FeatureGraph(
             lookup = network.musicLinkLookup,
             profiles = { profiles.profiles.first() },
             activeProfileId = { profiles.activeProfileId.value },
+            serviceEnabled = storage.openInSettingsStore::isServiceEnabled,
         )
     }
 

@@ -92,6 +92,8 @@ object YoinMotion {
     // exactly like the afterglow (e^(−ωt)); 200 → 0.63, 800 → 0.98.
     const val SeamDisorderSpeed: Float = 200f
 
+    private const val AssistMorphStiffness = 60f
+
     private val expressiveMotionScheme = MotionScheme.expressive()
     private val standardMotionScheme = MotionScheme.standard()
 
@@ -289,6 +291,16 @@ object YoinMotion {
     fun <T> translationUnrollSpring(): FiniteAnimationSpec<T> = spring(
         dampingRatio = TranslationUnrollDamping,
         stiffness = TranslationUnrollStiffness,
+    )
+
+    /**
+     * Settings › Smart assist's header: the doodle turning into an assist's own UI and back (a ribbon
+     * straightening into a card, a sheet flattening into lyrics). Critically damped and slow, about a second,
+     * so the change of shape itself is seen rather than a swap.
+     */
+    fun assistMorphSpring(): FiniteAnimationSpec<Float> = spring(
+        dampingRatio = Spring.DampingRatioNoBouncy,
+        stiffness = AssistMorphStiffness,
     )
 
     /** The translation text's alpha: a little slower than its row's growth. */
