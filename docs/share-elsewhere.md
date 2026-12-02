@@ -65,6 +65,23 @@ scroll inside M3's sheet nested scroll: a drag scrolls the tiles first and moves
 the re-pick: a second sheet with the service's search field (prefilled with title + artist) and its candidates; a
 search runs on that service alone, a tap puts the result on the tile.
 
+## Friends' music apps (Magic sharing, 0.6.4)
+
+The listener tells Yoin which apps their friends listen on; holding Share puts those tiles first, in the order
+picked (song.link's banner stays on top). Nothing picked: the panel's own order. Stored on this device
+(`FriendsAppsStore`, `yoin_open_in`).
+
+- **Settings › Smart assist › 魔法链接与魔法分享 / Magic links & sharing** (renamed from 魔法链接): a section
+  「朋友常用的音乐 App / Your friends' music apps」, one row per app with its logo; a tap picks it (its place in
+  the order shows on the row) or lets it go.
+- **Landing**: a step after the screen corners, 「你朋友一般用什么软件听歌？ / What do your friends listen on?」:
+  the apps as logo chips (multi-select), and once one is picked, a small picture of holding Share and the tiles,
+  with one line on what it does. 下一步 saves; 跳过 leaves it empty.
+- **After the update**: a listener who finished the landing on an earlier version, has no friends' apps and was
+  never asked sees the same question once as a page of its own (新功能 / New) on the next open. 完成 saves, 跳过 /
+  back dismisses; either way it never comes back (`shouldAskFriendsApps`). A first run answers (or skips) it in
+  the landing and never sees the page; picking in Settings first also stops it.
+
 ## Which services resolve how
 
 | Service | How Yoin finds it | Notes |
