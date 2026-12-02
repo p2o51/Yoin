@@ -18,9 +18,12 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
 
+import '../nowplaying/haptics.dart';
+import '../platform/haptics/haptics_host.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
@@ -174,6 +177,7 @@ class DemoFinger {
 
   void _stop() {
     _stopped = true;
+    _cancelTouch();
     _timer?.cancel();
     final waiting = _waiting;
     _waiting = null;
@@ -281,6 +285,66 @@ class DemoFinger {
     return found;
   }
 
+  /// The scroll view inside the first widget [test] picks (a sheet's own list), if it is there.
+  ScrollPosition? scrollUnder(bool Function(Widget widget) test) {
+    ScrollableState? found;
+    void inside(Element element) {
+      if (found != null) return;
+      if (element is StatefulElement && element.state is ScrollableState) {
+        found = element.state as ScrollableState;
+        return;
+      }
+      element.visitChildElements(inside);
+    }
+
+    var matched = false;
+    void visit(Element element) {
+      if (matched) return;
+      if (test(element.widget)) {
+        matched = true;
+        element.visitChildElements(inside);
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    final root = _targets._root.currentContext;
+    if (root is Element) root.visitChildElements(visit);
+    final position = found?.position;
+    return position != null && position.hasContentDimensions ? position : null;
+  }
+
+  /// Drags from where the dot is up to ([fx], [fy]) over [ms], scrolling [position] by as much as the thumb
+  /// travels (to its end at most): a scroll the page's list takes as the user's.
+  Future<void> scrollBy(ScrollPosition? position, double fx, double fy, int ms) async {
+    final from = position?.pixels ?? 0;
+    final screen = _targets._root.currentContext?.findRenderObject();
+    final h = screen is RenderBox && screen.hasSize ? screen.size.height : 0.0;
+    final travel = (y.value - fy) * h;
+    await drag(fx, fy, ms, onProgress: (t) {
+      final p = position;
+      if (p == null || !p.hasContentDimensions) return;
+      p.jumpTo((from + travel * t).clamp(p.minScrollExtent, p.maxScrollExtent));
+    });
+  }
+
+  /// The widget keyed [key] on the screen (a real component's own key), if it is there.
+  W? widgetKeyed<W extends Widget>(Key key) {
+    W? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget.key == key && element.widget is W) {
+        found = element.widget as W;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    final root = _targets._root.currentContext;
+    if (root is Element) root.visitChildElements(visit);
+    return found;
+  }
+
   /// Goes to the line of text reading [words].
   Future<void> moveToText(String words, {double fx = 0.5, double fy = 0.5}) {
     final p = _found(_targets.fractionWhere((e) => demoText(e, words), fx: fx, fy: fy), '"$words"');
@@ -367,6 +431,103 @@ class DemoFinger {
       _dragClock.removeListener(step);
     }
     await Future.wait([_tween(alpha2, 0, TipTokens.liftMs), _spring(press, 0)]);
+  }
+
+  /// The real touch the dot is making (a [tapPage] or a [holdPage]), or null.
+  int? _touch;
+  Offset _touchAt = Offset.zero;
+  HapticsHost? _haptics;
+  static int _nextPointer = 0x7D00;
+
+  /// Whether the phone is feeding its own touch to the page now (its listener leaves the phone to the demo).
+  bool sending = false;
+
+  /// Where the dot is, in the window's coordinates.
+  Offset? _globalPoint() {
+    final screen = _targets._root.currentContext?.findRenderObject();
+    if (screen is! RenderBox || !screen.attached || !screen.hasSize) return null;
+    return screen.localToGlobal(Offset(screen.size.width * x.value, screen.size.height * y.value));
+  }
+
+  int get _viewId {
+    final context = _targets._root.currentContext;
+    return context == null ? 0 : View.maybeOf(context)?.viewId ?? 0;
+  }
+
+  void _send(PointerEvent event) {
+    sending = true;
+    try {
+      GestureBinding.instance.handlePointerEvent(event);
+    } finally {
+      sending = false;
+    }
+  }
+
+  /// A real touch goes down where the dot is: the page under it sees a finger, as it would the user's. The
+  /// phone keeps quiet meanwhile (no haptics from a demo).
+  void _touchDown() {
+    _cancelTouch();
+    final at = _globalPoint();
+    if (at == null) return;
+    _haptics = YoinHaptics.host;
+    YoinHaptics.host = const NoHapticsHost();
+    final pointer = _touch = _nextPointer++;
+    _touchAt = at;
+    _send(PointerDownEvent(pointer: pointer, position: at, viewId: _viewId));
+  }
+
+  void _touchUp() {
+    final pointer = _touch;
+    if (pointer == null) return;
+    _touch = null;
+    _send(PointerUpEvent(pointer: pointer, position: _touchAt, viewId: _viewId));
+    _quiet();
+  }
+
+  void _cancelTouch() {
+    final pointer = _touch;
+    if (pointer == null) return;
+    _touch = null;
+    _send(PointerCancelEvent(pointer: pointer, position: _touchAt, viewId: _viewId));
+    _quiet();
+  }
+
+  void _quiet() {
+    final haptics = _haptics;
+    if (haptics == null) return;
+    // After the frame: what the touch set off this frame (a menu opening) stays silent too.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(_haptics, haptics) && _touch == null) {
+        YoinHaptics.host = haptics;
+        _haptics = null;
+      }
+    });
+  }
+
+  /// A real tap where the dot is: the page's own control answers (a link opens its page, a chip filters),
+  /// then [after] if given. Use on the app's real pages; [tap] acts a scene's own state out.
+  Future<void> tapPage([VoidCallback? after]) async {
+    await _tween(press, 1, TipTokens.fingerTapMs);
+    _touchDown();
+    _touchUp();
+    after?.call();
+    ripple.value = 0;
+    await Future.wait([_tween(ripple, 1, TipTokens.rippleMs), _spring(press, 0)]);
+  }
+
+  /// A real long press where the dot is (the ring fills over the long-press timeout): the page's own
+  /// long-press answers.
+  Future<void> holdPage() async {
+    await _tween(press, 1, TipTokens.fingerHoldPressMs);
+    _touchDown();
+    ring.value = 0;
+    try {
+      await _tween(ring, 1, TipTokens.holdMs, curve: Curves.linear);
+    } finally {
+      _touchUp();
+    }
+    ring.value = 0;
+    await _spring(press, 0);
   }
 
   /// Comes up after a [drag] with `release: false`.
@@ -511,6 +672,8 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
   }
 
   void _onUserDown(PointerDownEvent _) {
+    // The demo's own touch on a real page is not the user's.
+    if (_finger.sending) return;
     if (!_userHas) {
       _userHas = true;
       _sync();
