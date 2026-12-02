@@ -572,7 +572,7 @@ internal fun AggregateCard(
                 Spacer(Modifier.width(12.dp))
                 ShareDisc(
                     onClick = { actions.onShareAggregate(url) },
-                    contentDescription = stringResource(R.string.share_elsewhere_share_on, "song.link"),
+                    contentDescription = stringResource(R.string.share_elsewhere_share_on, "song.link"), // i18n-allow: the service's own name
                 )
             }
         }
