@@ -70,6 +70,8 @@ struct OpenInCard: View {
     var onAcceptProfile: (String) -> Void
     var onPaste: (String) -> Void
     var onDismiss: () -> Void
+    /// The tip page's demo phone: the made-up album's cover, drawn where a real link's artwork loads.
+    var demoCover: Album? = nil
 
     private var hit: Bool { prompt.target.isHit }
 
@@ -204,7 +206,9 @@ struct OpenInCard: View {
         return ZStack {
             shape.fill(app.surfaceContainerHighest)
             YoinIcon(glyph, size: 24).foregroundStyle(app.onSurfaceVariant)
-            if let url = prompt.metadata?.artworkUrl {
+            if let demoCover {
+                CoverArt(palette: demoCover.palette, cornerRadius: 0, seed: demoCover.seed)
+            } else if let url = prompt.metadata?.artworkUrl {
                 RemoteCover(ref: CoverRef(url: url), placeholder: .clear)
                     .transition(.opacity)
             }
@@ -259,6 +263,7 @@ struct OpenInCard: View {
             }
             .buttonStyle(.plain).pointerHighlight()
             .accessibilityLabel(hit ? Text(String(localized: "Open")) : Text(String(localized: "Search on \(currentService)")))
+            .demoTarget("openInAccept")
 
             Button { menuOpen.toggle() } label: {
                 YoinIcon("chevron_down", size: 18)

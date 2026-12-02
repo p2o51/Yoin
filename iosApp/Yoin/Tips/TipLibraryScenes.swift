@@ -665,67 +665,76 @@ struct SearchByLinkDemo: View {
 
 // MARK: - Open in Yoin
 
-/// Open in Yoin card over the shell bar: open a shared or copied music link in its matching account or search.
+/// Open in Yoin (Android OpenInYoinDemo): a music link copied in another app (or shared to Yoin) comes up over
+/// Library as the Open in Yoin card: the album's cover, title and artist, the account it opens on. A tap on Open
+/// and the album's own page comes in.
 struct OpenInYoinDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var hitMode = true
+    @State private var card = false
+    @State private var opened = false
     @State private var menuOpen = false
 
-    private let album = TipDemo.albums[0]
+    private let album = TipDemo.pageAlbum(0)
 
-    var body: some View {
-        let link = OpenInLink.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj")
-        let target: OpenInTarget = hitMode
-            ? .hit(profileId: "b", profileName: "Okto", service: .spotify)
-            : .found(profileId: "a", profileName: "Navidrome", service: .subsonic)
-        let accounts = [
-            OpenInAccountChoice(
-                profileId: target.profileId,
-                displayName: target.profileName,
-                service: target.service,
-                isCurrent: true,
-                directOpen: hitMode
-            ),
-            OpenInAccountChoice(
-                profileId: hitMode ? "a" : "b",
-                displayName: hitMode ? "Navidrome" : "Okto",
-                service: hitMode ? .subsonic : .spotify,
-                isCurrent: false,
-                directOpen: !hitMode
-            ),
-        ]
-        let prompt = OpenInPrompt(
-            serial: hitMode ? 1 : 2,
-            link: link,
+    private var prompt: OpenInPrompt {
+        let target: OpenInTarget = .hit(profileId: "demo-b", profileName: "Okto", service: .spotify)
+        return OpenInPrompt(
+            serial: 1,
+            link: OpenInLink.parse("https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"),
             target: target,
             metadata: MusicLinkMetadata(kind: .album, title: album.title, artist: album.artist),
             resolved: true,
-            accounts: accounts
+            accounts: [
+                OpenInAccountChoice(profileId: "demo-b", displayName: "Okto", service: .spotify, isCurrent: true,
+                                    directOpen: true),
+                OpenInAccountChoice(profileId: "demo-a", displayName: "Mira", service: .subsonic, isCurrent: false,
+                                    directOpen: false),
+            ]
         )
+    }
+
+    private func open() {
+        withAnimation(Yoin.spatial) {
+            card = false
+            opened = true
+        }
+    }
+
+    var body: some View {
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            hitMode = true
-            try await DemoTiming.delay(1_100)
-            try await finger.moveTo("openInCard", fx: 0.78, fy: 0.7)
-            try await finger.tap { withAnimation(Yoin.spatial) { hitMode.toggle() } }
+            card = false
+            opened = false
+            try await DemoTiming.delay(900)
+            // The link was just copied: the card comes up.
+            withAnimation(Yoin.spatial) { card = true }
+            try await DemoTiming.delay(1_300)
+            try await finger.moveTo("openInAccept")
+            try await DemoTiming.delay(300)
+            try await finger.tap { open() }
             try await finger.lift()
-            try await DemoTiming.delay(2_200)
+            try await DemoTiming.delay(3_200)
         }) {
-            ZStack(alignment: .bottom) {
-                DemoLibraryPage(scheme: scheme, searching: false)
-                OpenInCard(
-                    prompt: prompt,
-                    app: scheme,
-                    currentService: target.service.name,
-                    menuOpen: $menuOpen,
-                    onAccept: { withAnimation(Yoin.spatial) { hitMode.toggle() } },
-                    onAcceptProfile: { _ in withAnimation(Yoin.spatial) { hitMode.toggle() } },
-                    onPaste: { _ in },
-                    onDismiss: {}
-                )
-                .padding(.horizontal, 16)
-                .padding(.bottom, 92)
-                .demoTarget("openInCard")
+            GeometryReader { geo in
+                ZStack(alignment: .bottom) {
+                    DemoLibraryPage(scheme: scheme, searching: false)
+                    if card {
+                        // OpenInCardLayer's place: 16 in, 96 over the screen's foot (over the bar).
+                        OpenInCard(prompt: prompt, app: scheme, currentService: prompt.target.service.name,
+                                   menuOpen: $menuOpen, onAccept: open, onAcceptProfile: { _ in open() },
+                                   onPaste: { _ in }, onDismiss: { withAnimation(Yoin.spatial) { card = false } },
+                                   demoCover: album)
+                            .padding(.horizontal, 16)
+                            .padding(.bottom, 96)
+                            .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.92))
+                                                        .combined(with: .opacity),
+                                                    removal: .move(edge: .bottom).combined(with: .opacity)))
+                    }
+                    if opened {
+                        DemoAlbumPage(album: album, demo: AlbumPageDemo(hero: true))
+                            .transition(.offset(x: geo.size.width / 3).combined(with: .opacity))
+                    }
+                }
             }
         }
     }
