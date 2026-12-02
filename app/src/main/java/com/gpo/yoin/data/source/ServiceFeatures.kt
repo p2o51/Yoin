@@ -44,6 +44,16 @@ data class ServiceFeatures(
      */
     val songsByTitle: Boolean = false,
     /**
+     * Library's Songs is read from the service this many at a time (its page
+     * limit), the pages all asked for at once and each shown as it lands; the
+     * last list read is kept per account and shown at once the next time Songs
+     * opens, while the service is read again (Apple Music: `/v1/me/library/songs`
+     * answers 100 at most, with catalog, album and artist includes, so 500 songs
+     * one page after another took ~15 s on the Pixel Tablet). Null where Songs
+     * comes in one read (Spotify's Liked Songs, from its synced local mirror).
+     */
+    val librarySongsPage: Int? = null,
+    /**
      * Library lists whose items carry the date they joined the library
      * ([com.gpo.yoin.data.model.Album.libraryAddedAt],
      * [com.gpo.yoin.data.model.Playlist.libraryAddedAt]), so Library offers
@@ -129,6 +139,7 @@ object ServiceFeatureCatalog {
         albumsHaveLibraryDates = true,
         playlistsHaveLibraryDates = true,
         songsByTitle = true,
+        librarySongsPage = 100,
         hasDevices = false,
         integrated = true,
         capabilities = setOf(
