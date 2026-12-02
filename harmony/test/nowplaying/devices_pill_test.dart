@@ -8,16 +8,22 @@ import 'package:yoin/nowplaying/now_playing_screen.dart';
 import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/nowplaying/overlay_controller.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../support/nowplaying_fakes.dart';
 
-Future<NowPlayingOverlayController> _pump(WidgetTester tester, Size size, {bool settle = true}) async {
+Future<NowPlayingOverlayController> _pump(
+  WidgetTester tester,
+  Size size, {
+  bool settle = true,
+  String provider = MediaId.providerSubsonic,
+}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   final tracks = [
     for (var i = 0; i < 2; i++)
-      Track(id: MediaId.subsonic('t$i'), title: 'Song $i', artist: 'Artist $i', album: 'Album', durationSec: 200),
+      Track(id: MediaId(provider, 't$i'), title: 'Song $i', artist: 'Artist $i', album: 'Album', durationSec: 200),
   ];
   final controller = NowPlayingOverlayController(vsync: tester);
   addTearDown(controller.dispose);
@@ -115,6 +121,25 @@ void main() {
     await tester.tap(button);
     await tester.pumpAndSettle();
     expect(find.byType(DevicesSheet), findsOneWidget);
+  });
+
+  // Owner 2026-12-01 「Apple music的 devices 应该删掉」.
+  testWidgets('should_showQueueAndWriteOnly_when_anAppleMusicSongPlays', (tester) async {
+    await _pump(tester, const Size(440, 900), provider: MediaId.providerAppleMusic);
+    expect(find.byKey(const ValueKey('np-pill-queue')), findsOneWidget);
+    expect(_devicesPill, findsNothing);
+    expect(find.byType(NowPlayingWritePill), findsOneWidget);
+  });
+
+  testWidgets('should_leaveDevicesOutOfTheTopBar_when_anAppleMusicSongPlaysDualPane', (tester) async {
+    final c = await _pump(tester, const Size(1280, 800), provider: MediaId.providerAppleMusic);
+    if (!c.fullscreen) {
+      c.toggleFullscreen();
+      await tester.pumpAndSettle();
+    }
+    expect(find.byKey(const ValueKey('np-topbar-devices')), findsNothing);
+    expect(find.byIcon(YoinSymbols.devices), findsNothing);
+    expect(find.byIcon(YoinSymbols.queue), findsWidgets);
   });
 
   testWidgets('should_offerDevicesInTheHeader_when_landscape', (tester) async {
