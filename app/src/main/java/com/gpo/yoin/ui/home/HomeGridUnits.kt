@@ -230,8 +230,8 @@ internal data class HomeUnitInfo(val row: Set<HomeSection>, val units: Int, val 
 
 // ── Shared pieces of a section on the grid ─────────────────────────────────
 
-/** The phone's (and one column's) shelf cover. */
-internal val HomeShelfCoverPhone = 82.dp
+/** The phone's (and one column's) shelf cover, aligned with Jump Back In's 3-column rhythm. */
+internal val HomeShelfCoverPhone = 108.dp
 
 /** The cover a shelf card shows: U − 44 on the grid, the phone's 82 elsewhere. */
 @Composable

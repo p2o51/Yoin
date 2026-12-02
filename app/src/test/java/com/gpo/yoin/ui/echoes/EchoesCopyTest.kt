@@ -50,10 +50,11 @@ class EchoesCopyTest {
     }
 
     @Test
-    fun should_takeTheRowOrFallBack_when_nothingIsWritten() {
+    fun should_promoteAnniversariesToCardsOrFallBack_when_nothingIsWritten() {
         val anniversaries = EchoesCopy.of(EchoesSamples.anniversariesOnly(), resources)
-        assertTrue(anniversaries.cards.isEmpty())
-        assertEquals(EchoesHomeMode.Row, anniversaries.mode(fallbackCount = 5))
+        assertEquals(3, anniversaries.cards.size)
+        assertEquals(1, anniversaries.row.size)
+        assertEquals(EchoesHomeMode.Cards, anniversaries.mode(fallbackCount = 5))
 
         val empty = EchoesCopy.of(EchoesSamples.empty(), resources)
         assertEquals(EchoesHomeMode.Fallback, empty.mode(fallbackCount = 5))

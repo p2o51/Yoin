@@ -195,8 +195,18 @@ internal object EchoRules {
         return worded && !w.text.isNullOrBlank()
     }
 
+    /** Cap on big cards when a day has no written notes/reviews (1–3 carousel; 4+ splits 3 cards + row). */
+    internal const val UNWRITTEN_MAX_CARDS: Int = 3
+
     fun home(day: EchoesDay, maxCards: Int, fallbackCount: Int): EchoesHome {
-        val carded = day.picks.indices.filter { isWritten(day.picks[it]) }.take(maxCards.coerceAtLeast(0)).toSet()
+        val cap = maxCards.coerceAtLeast(0)
+        val writtenIndices = day.picks.indices.filter { isWritten(day.picks[it]) }
+        val carded = if (writtenIndices.isNotEmpty()) {
+            writtenIndices.take(cap).toSet()
+        } else {
+            val unwrittenCap = minOf(cap, UNWRITTEN_MAX_CARDS)
+            day.picks.indices.take(unwrittenCap).toSet()
+        }
         val cards = carded.map { day.picks[it] }
         val row = day.picks.filterIndexed { i, _ -> i !in carded }
         val mode = when {
