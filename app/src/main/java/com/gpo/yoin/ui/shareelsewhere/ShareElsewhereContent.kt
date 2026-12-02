@@ -17,7 +17,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.shareelsewhere.ShareElsewhereState
 
 /**
- * The panel (owner 2026-12-02: the service-cards direction): a short title, the pinned reference (a tap edits the
+ * The panel (owner 2026-12-02: the app-tiles direction): a short title, the pinned reference (a tap edits the
  * search), then the service chips and cards. [bottomPadding]: the navigation bar, padded inside the scroll.
  */
 @Composable
@@ -44,6 +44,6 @@ internal fun ShareElsewhereContent(
             initiallyEditing = initiallyEditing,
             modifier = Modifier.padding(horizontal = 16.dp),
         )
-        ShareCarouselLayout(state, actions, bottomPadding)
+        ShareTilesLayout(state, actions, bottomPadding)
     }
 }

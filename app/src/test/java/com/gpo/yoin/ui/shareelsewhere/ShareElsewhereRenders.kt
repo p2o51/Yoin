@@ -49,9 +49,9 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of Share elsewhere (not a check: skipped unless YOIN_RENDER_OUT names a folder): the five
- * scenarios (song, album, artist, versions, slow network, nothing found) in the service-cards layout, as the sheet sits
- * over a page, into `<YOIN_RENDER_OUT>/cards-<scenario>-<device>-<theme>-<lang>.png`, the re-pick sheet, and entry-motion frames
- * (`cards-motion-<ms>ms.png`).
+ * scenarios (song, album, artist, versions, slow network, nothing found) in the app-tiles layout, as the sheet sits
+ * over a page, into `<YOIN_RENDER_OUT>/tiles-<scenario>-<device>-<theme>-<lang>.png`, the re-pick sheet, and entry-motion frames
+ * (`tiles-motion-<ms>ms.png`), and keyline overlays (`…-keylines.png`).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*ShareElsewhereRenders*'`
  */
@@ -63,21 +63,31 @@ abstract class ShareElsewhereRenderBase {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    protected fun render(device: String, theme: String, lang: String, widthDp: Int, heightDp: Int, scenario: Scenario) {
+    protected fun render(
+        device: String,
+        theme: String,
+        lang: String,
+        widthDp: Int,
+        heightDp: Int,
+        scenario: Scenario,
+        keylines: Boolean = false,
+    ) {
         val dir = requireOut()
         val state = fixtures(dir).state(scenario)
         rule.mainClock.autoAdvance = false
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = widthDp, heightDp = heightDp) {
-                    SheetFrame(rises = false) { bottom ->
-                        ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
+                    androidx.compose.runtime.CompositionLocalProvider(LocalTileKeylines provides keylines) {
+                        SheetFrame(rises = false) { bottom ->
+                            ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
+                        }
                     }
                 }
             }
         }
         settle()
-        save(dir, "cards-${scenario.key}-$device-$theme-$lang")
+        save(dir, "tiles-${scenario.key}-$device-$theme-$lang" + if (keylines) "-keylines" else "")
     }
 
     /** A card's 搜索: the re-pick sheet over the panel, for [service] in [scenario]. */
@@ -95,7 +105,7 @@ abstract class ShareElsewhereRenderBase {
             }
         }
         settle()
-        save(dir, "cards-repick-${scenario.key}-phone-$theme-zh")
+        save(dir, "tiles-repick-${scenario.key}-phone-$theme-zh")
     }
 
     private fun settle() {
@@ -127,7 +137,7 @@ abstract class ShareElsewhereRenderBase {
             rule.mainClock.advanceTimeBy(start + frame - at)
             at = start + frame
             Thread.sleep(120)
-            save(dir, "cards-motion-${frame}ms")
+            save(dir, "tiles-motion-${frame}ms")
         }
     }
 
@@ -262,6 +272,15 @@ class ShareElsewhereRendersPhoneDarkZh(private val scenario: Scenario) : ShareEl
 @Config(qualifiers = "w412dp-h915dp-notnight-xxhdpi")
 class ShareElsewhereRendersPhoneLightEn : ShareElsewhereRenderBase() {
     @Test fun track() = render("phone", "light", "en", 412, 915, Scenario.Track)
+}
+
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
+class ShareElsewhereRendersKeylines : ShareElsewhereRenderBase() {
+    @Test fun track() = render("phone", "light", "zh", 412, 915, Scenario.Track, keylines = true)
+
+    @Test fun album() = render("phone", "light", "zh", 412, 915, Scenario.Album, keylines = true)
 }
 
 @RunWith(RobolectricTestRunner::class)

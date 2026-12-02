@@ -41,4 +41,9 @@
     <string name="share_elsewhere_use">Use</string>
     <string name="share_elsewhere_try_other_words">Search with other words</string>
     <string name="share_elsewhere_repick_title">Pick on %1$s</string>
+    <string name="share_elsewhere_aggregate_short">Opens in their own app</string>
+    <plurals name="share_elsewhere_more">
+        <item quantity="one">%d more</item>
+        <item quantity="other">%d more</item>
+    </plurals>
 </resources>

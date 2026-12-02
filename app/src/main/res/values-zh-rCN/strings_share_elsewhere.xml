@@ -38,4 +38,8 @@
     <string name="share_elsewhere_use">换成这个</string>
     <string name="share_elsewhere_try_other_words">换个词搜索试试</string>
     <string name="share_elsewhere_repick_title">在 %1$s 中重新选择</string>
+    <string name="share_elsewhere_aggregate_short">各用各的 App 打开</string>
+    <plurals name="share_elsewhere_more">
+        <item quantity="other">其余 %d 条</item>
+    </plurals>
 </resources>
