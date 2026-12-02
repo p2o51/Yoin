@@ -9,6 +9,7 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -216,18 +217,20 @@ private fun ServiceTile(
                         CandidateArt(best, 36.dp)
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
+                            // Two lines: the edition ("- 2022 Mix", "(Live)") is what tells versions apart.
                             Text(
                                 text = best.title,
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                             )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                if (best.match == ShareMatch.SameRecording) {
-                                    SameRecordingBadge()
-                                    Spacer(Modifier.width(6.dp))
-                                }
+                            // Length first, the badge after it; a long badge ("Same recording") wraps under.
+                            FlowRow(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalArrangement = Arrangement.spacedBy(2.dp),
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
                                 best.durationSec?.takeIf { it > 0 }?.let {
                                     Text(
                                         text = formatDuration(it),
@@ -248,6 +251,7 @@ private fun ServiceTile(
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                                if (best.match == ShareMatch.SameRecording) SameRecordingBadge(withIcon = false)
                             }
                         }
                     }
@@ -374,4 +378,4 @@ private fun TileDetail(
 }
 
 private val TileMinWidth = 160.dp
-private val TileHeight = 172.dp
+private val TileHeight = 196.dp
