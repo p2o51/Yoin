@@ -27,12 +27,20 @@ import com.gpo.yoin.shared.openin.YoinMusicLinkService.Tidal
  */
 class ShareElsewhereFixtures(private val cover: (String) -> String?) {
 
-    enum class Scenario(val key: String) { Everyday("everyday"), Versions("versions"), Library("library"), Loading("loading"), Nothing("nothing") }
+    enum class Scenario(val key: String) {
+        Track("track"),
+        Album("album"),
+        Artist("artist"),
+        Versions("versions"),
+        Loading("loading"),
+        Nothing("nothing"),
+    }
 
     fun state(scenario: Scenario): ShareElsewhereState = when (scenario) {
-        Scenario.Everyday -> everyday()
+        Scenario.Track -> everyday()
+        Scenario.Album -> library()
+        Scenario.Artist -> artist()
         Scenario.Versions -> versions()
-        Scenario.Library -> library()
         Scenario.Loading -> loading()
         Scenario.Nothing -> nothing()
     }
@@ -193,6 +201,29 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
         )
     }
 
+    private fun artist(): ShareElsewhereState {
+        val subject = ShareSubject(
+            kind = ShareKind.Artist,
+            title = "YOASOBI",
+            coverUrl = cover("yoasobi"),
+            sourceName = "Spotify",
+            sourceService = Spotify.name,
+            sourceUrl = "https://open.spotify.com/artist/64tJ2EAv1R6UaZqc4iOCyj",
+        )
+        return build(
+            subject,
+            AggregateState.Unavailable,
+            mapOf(
+                AppleMusic to found(c(AppleMusic, "YOASOBI", null, kind = ShareKind.Artist, art = "yoasobi")),
+                QQMusic to found(
+                    c(QQMusic, "YOASOBI", null, kind = ShareKind.Artist, art = "yoasobi"),
+                    c(QQMusic, "幾田りら (ikura-YOASOBI成员)", null, kind = ShareKind.Artist, art = "ikura"),
+                ),
+                NetEaseMusic to found(c(NetEaseMusic, "YOASOBI", null, kind = ShareKind.Artist, art = "yoasobi")),
+            ),
+        )
+    }
+
     private fun loading(): ShareElsewhereState {
         val subject = ShareSubject(
             kind = ShareKind.Track,
@@ -256,6 +287,8 @@ class ShareElsewhereFixtures(private val cover: (String) -> String?) {
             "rekessoku" to Triple(0xFFFDE047, 0xFFF97316, "Re:"),
             "haru" to Triple(0xFF7DD3FC, 0xFF0284C7, "HARU"),
             "demo" to Triple(0xFFCBD5E1, 0xFF64748B, "DEMO"),
+            "yoasobi" to Triple(0xFF1E1B4B, 0xFFDB2777, "YOASOBI"),
+            "ikura" to Triple(0xFFFBCFE8, 0xFF9D174D, "ikura"),
         )
     }
 }

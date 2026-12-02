@@ -150,7 +150,31 @@ data class ShareElsewhereState(
     val query: String,
     val slots: List<ServiceSlot>,
     val aggregate: AggregateState,
+    /** A card's own search words (its 搜索 / re-pick), where the listener changed them for that service alone. */
+    val serviceQueries: Map<YoinMusicLinkService, String> = emptyMap(),
+    /** What the listener chose for a card; otherwise it shows its best match. */
+    val picks: Map<YoinMusicLinkService, ShareCandidate> = emptyMap(),
 ) {
+    fun queryFor(service: YoinMusicLinkService): String = serviceQueries[service] ?: query
+
+    /** What [service]'s card shows and shares: the listener's pick, else the best match. */
+    fun shown(service: YoinMusicLinkService): ShareCandidate? =
+        picks[service] ?: (slots.firstOrNull { it.service == service }?.result as? ServiceResult.Found)?.candidates?.firstOrNull()
+
+    /**
+     * The carousel's service cards, loaded ones first (in panel order), then the ones still searching, then the
+     * failed and the empty: a card that is still loading never sits in front of one that can be sent.
+     */
+    val cards: List<ServiceSlot>
+        get() = slots.filter { it.result !is ServiceResult.SearchOnWeb }.sortedBy {
+            when (it.result) {
+                is ServiceResult.Found -> 0
+                ServiceResult.Loading -> 1
+                is ServiceResult.Failed -> 2
+                else -> 3
+            }
+        }
+
     /** The listener changed the search: song.link's page names the subject, not the new words, so it steps aside. */
     val queryEdited: Boolean get() = query != subject.defaultQuery
 

@@ -10,10 +10,6 @@
     <string name="share_elsewhere_aggregate_unit">个平台</string>
     <string name="share_elsewhere_same_recording">同版</string>
     <string name="share_elsewhere_via_aggregate">由 song.link 匹配</string>
-    <plurals name="share_elsewhere_more">
-        <item quantity="other">其余 %d 条</item>
-    </plurals>
-    <string name="share_elsewhere_less">收起</string>
     <string name="share_elsewhere_failed">加载失败</string>
     <string name="share_elsewhere_rate_limited">请求过多</string>
     <string name="share_elsewhere_retry">重试</string>
@@ -32,11 +28,14 @@
     <string name="share_elsewhere_hold_hint">长按结果可复制链接</string>
     <string name="share_elsewhere_searching">正在搜索 %1$s</string>
     <string name="share_elsewhere_other_versions">其他版本</string>
-    <string name="share_elsewhere_back_to_apps">全部平台</string>
     <plurals name="share_elsewhere_tracks">
         <item quantity="other">%d 首</item>
     </plurals>
     <string name="share_elsewhere_edit_hint">点上方的歌曲可以换个词搜索</string>
-    <string name="share_elsewhere_tiles_hint">长按平台可查看其他版本</string>
     <string name="share_elsewhere_other_version">不同版本</string>
+    <string name="share_elsewhere_view">查看</string>
+    <string name="share_elsewhere_search">搜索</string>
+    <string name="share_elsewhere_use">换成这个</string>
+    <string name="share_elsewhere_try_other_words">换个词搜索试试</string>
+    <string name="share_elsewhere_repick_title">在 %1$s 中重新选择</string>
 </resources>

@@ -274,4 +274,42 @@ class ShareElsewhereSessionTest {
         val services = ShareElsewhereServices.forSubject(spotifySubject, setOf(Spotify, AppleMusic, QQMusic, Tidal))
         assertEquals(listOf(AppleMusic, QQMusic, Tidal), services)
     }
+
+    @Test
+    fun should_researchOneServiceAndKeepCardUntilPicked_when_cardSearchUsed() = runTest {
+        val searcher = FakeSearcher(setOf(AppleMusic, QQMusic))
+        val session = session(spotifySubject, listOf(AppleMusic, QQMusic), searcher, aggregate = null)
+        session.start()
+        runCurrent()
+        searcher.answer(AppleMusic, listOf(candidate(AppleMusic)))
+        searcher.answer(QQMusic, listOf(candidate(QQMusic, title = "夜に駆ける (伴奏)")))
+        runCurrent()
+        assertEquals("夜に駆ける (伴奏)", session.state.value.shown(QQMusic)?.title)
+
+        session.searchService(QQMusic, "夜に駆ける YOASOBI THE BOOK")
+        runCurrent()
+        assertEquals(ServiceResult.Loading, session.state.value.result(QQMusic))
+        assertTrue(session.state.value.result(AppleMusic) is ServiceResult.Found)
+        assertEquals("夜に駆ける YOASOBI THE BOOK", searcher.calls.last().second)
+        assertEquals("夜に駆ける YOASOBI THE BOOK", session.state.value.queryFor(QQMusic))
+        assertFalse(session.state.value.queryEdited)
+
+        val better = candidate(QQMusic, title = "夜に駆ける", url = "https://y.qq.com/n/ryqq/songDetail/better")
+        searcher.answer(QQMusic, listOf(better))
+        runCurrent()
+        session.pick(QQMusic, better)
+        assertEquals(better.url, session.state.value.shown(QQMusic)?.url)
+    }
+
+    @Test
+    fun should_putLoadedCardsFirst_when_somePending() = runTest {
+        val searcher = FakeSearcher(setOf(AppleMusic, QQMusic, NetEaseMusic))
+        val session = session(spotifySubject, listOf(AppleMusic, QQMusic, NetEaseMusic, Qobuz), searcher, aggregate = null)
+        session.start()
+        runCurrent()
+        searcher.answer(NetEaseMusic, listOf(candidate(NetEaseMusic)))
+        searcher.fail(AppleMusic, IOException("offline"))
+        runCurrent()
+        assertEquals(listOf(NetEaseMusic, QQMusic, AppleMusic), session.state.value.cards.map { it.service })
+    }
 }

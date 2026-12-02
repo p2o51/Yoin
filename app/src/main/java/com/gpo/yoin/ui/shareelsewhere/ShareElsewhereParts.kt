@@ -24,11 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -97,6 +94,12 @@ internal class ShareElsewhereActions(
     val onRetry: (YoinMusicLinkService) -> Unit = {},
     val onSearch: (query: String) -> Unit = {},
     val onShareTextOnly: () -> Unit = {},
+    /** A card's 搜索: open the re-pick for that service. */
+    val onRepick: (YoinMusicLinkService) -> Unit = {},
+    /** The re-pick's search, on one service. */
+    val onSearchService: (YoinMusicLinkService, query: String) -> Unit = { _, _ -> },
+    /** Put a candidate on a service's card. */
+    val onPick: (YoinMusicLinkService, ShareCandidate) -> Unit = { _, _ -> },
 )
 
 // ── Service identity ───────────────────────────────────────────────────────────────────────────────────
@@ -171,26 +174,6 @@ internal fun ServiceBadge(service: YoinMusicLinkService, modifier: Modifier = Mo
                 maxLines = 1,
             )
         }
-    }
-}
-
-// ── The primary action ─────────────────────────────────────────────────────────────────────────────────
-
-/**
- * The panel's one primary affordance, the same everywhere: a filled primary disc with the Share symbol. Every
- * thing that can be sent wears it; nothing else on the panel is filled primary.
- */
-@Composable
-internal fun ShareDisc(onClick: () -> Unit, contentDescription: String, modifier: Modifier = Modifier, size: Dp = 44.dp) {
-    FilledIconButton(
-        onClick = onClick,
-        modifier = modifier.size(size).handPointer(),
-        colors = IconButtonDefaults.filledIconButtonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
-        ),
-    ) {
-        Icon(YoinSymbols.Share, contentDescription = contentDescription, modifier = Modifier.size(size * 0.46f))
     }
 }
 
@@ -525,79 +508,6 @@ private fun QueryField(query: String, onSearch: (String) -> Unit) {
         },
     )
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-}
-
-// ── The aggregate card ─────────────────────────────────────────────────────────────────────────────────
-
-/**
- * song.link's page for every app, pinned high: the pick for a group chat. The panel's one tonal card, so it
- * reads first; the same [ShareDisc] as every candidate.
- */
-@Composable
-internal fun AggregateCard(
-    url: String,
-    serviceCount: Int?,
-    actions: ShareElsewhereActions,
-    modifier: Modifier = Modifier,
-    compact: Boolean = false,
-) {
-    val menu = rememberMenuState()
-    Box(modifier) {
-        Surface(
-            color = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            shape = RoundedCornerShape(28.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .shareTarget(url, actions, onShare = { actions.onShareAggregate(url) }, menu = menu)
-                    .padding(start = 16.dp, end = 12.dp, top = if (compact) 10.dp else 14.dp, bottom = if (compact) 10.dp else 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier
-                        .size(if (compact) 40.dp else 48.dp)
-                        .background(MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.10f), CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(YoinSymbols.Link, contentDescription = null, modifier = Modifier.size(22.dp))
-                }
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.share_elsewhere_aggregate_title),
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 1,
-                    )
-                    if (!compact) {
-                        Text(
-                            text = stringResource(R.string.share_elsewhere_aggregate_body),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.8f),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    MetaLine(
-                        groups = listOfNotNull(
-                            MetaGroup.Plain(url.removePrefix("https://").substringBefore('/'), muted = true),
-                            serviceCount?.let { MetaGroup.Stat(it.toString(), stringResource(R.string.share_elsewhere_aggregate_unit)) },
-                        ),
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        modifier = Modifier.padding(top = 2.dp),
-                    )
-                }
-                Spacer(Modifier.width(12.dp))
-                ShareDisc(
-                    onClick = { actions.onShareAggregate(url) },
-                    contentDescription = stringResource(R.string.share_elsewhere_share_on, "song.link"), // i18n-allow: the service's own name
-                )
-            }
-        }
-        ShareTargetMenu(url, actions, menu)
-    }
 }
 
 // ── Loading ────────────────────────────────────────────────────────────────────────────────────────────

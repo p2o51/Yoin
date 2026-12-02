@@ -72,12 +72,33 @@ class ShareElsewhereSession(
         services.forEach { launchService(it, subject.defaultQuery) }
     }
 
-    /** Search [service] again after it failed. */
+    /** Search [service] again after it failed (with the words it was last searched for). */
     fun retry(service: YoinMusicLinkService) {
         if (service !in services) return
-        val query = _state.value.query
+        val query = _state.value.queryFor(service)
         setSlot(service, ServiceResult.Loading)
         launchService(service, query)
+    }
+
+    /**
+     * A card's 搜索: search [service] alone for [query] (the re-pick sheet). Its card keeps what it shows until the
+     * listener [pick]s one of the new results.
+     */
+    fun searchService(service: YoinMusicLinkService, query: String) {
+        val trimmed = query.trim()
+        if (service !in services || trimmed.isEmpty()) return
+        _state.update { current ->
+            current.copy(
+                serviceQueries = current.serviceQueries + (service to trimmed),
+                slots = current.slots.map { if (it.service == service) it.copy(result = ServiceResult.Loading) else it },
+            )
+        }
+        launchService(service, trimmed)
+    }
+
+    /** The listener chose [candidate] for [service]'s card: what its 分享 sends from now on. */
+    fun pick(service: YoinMusicLinkService, candidate: ShareCandidate) {
+        _state.update { it.copy(picks = it.picks + (service to candidate)) }
     }
 
     /** Search every service for [query] (the listener edited the search). */
@@ -89,7 +110,12 @@ class ShareElsewhereSession(
         // The subject's own searches stop here: song.link reads what it already has, or nothing.
         seed.complete(null)
         _state.update { current ->
-            current.copy(query = trimmed, slots = current.slots.map { it.copy(result = ServiceResult.Loading) })
+            current.copy(
+                query = trimmed,
+                serviceQueries = emptyMap(),
+                picks = emptyMap(),
+                slots = current.slots.map { it.copy(result = ServiceResult.Loading) },
+            )
         }
         services.forEach { launchService(it, trimmed) }
     }
@@ -135,7 +161,7 @@ class ShareElsewhereSession(
         jobs[service]?.cancel()
         jobs[service] = scope.launch {
             val result = runService(service, query)
-            if (_state.value.query == query) setSlot(service, result)
+            if (_state.value.queryFor(service) == query) setSlot(service, result)
         }
     }
 

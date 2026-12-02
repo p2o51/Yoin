@@ -43,14 +43,15 @@ import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.ParameterizedRobolectricTestRunner
+import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of Share elsewhere (not a check: skipped unless YOIN_RENDER_OUT names a folder): the five
- * scenarios of Carbon's prototype in each of the three directions (A list, B carousel, C tiles), as the sheet sits
- * over a page, into `<YOIN_RENDER_OUT>/<variant>-<scenario>-<device>-<theme>-<lang>.png`, plus entry-motion frames
- * (`motion-<variant>-<ms>ms.png`).
+ * scenarios (song, album, artist, versions, slow network, nothing found) in the service-cards layout, as the sheet sits
+ * over a page, into `<YOIN_RENDER_OUT>/cards-<scenario>-<device>-<theme>-<lang>.png`, the re-pick sheet, and entry-motion frames
+ * (`cards-motion-<ms>ms.png`).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*ShareElsewhereRenders*'`
  */
@@ -62,7 +63,7 @@ abstract class ShareElsewhereRenderBase {
 
     private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
 
-    protected fun render(device: String, theme: String, lang: String, widthDp: Int, heightDp: Int, scenario: Scenario, variant: ShareElsewhereVariant) {
+    protected fun render(device: String, theme: String, lang: String, widthDp: Int, heightDp: Int, scenario: Scenario) {
         val dir = requireOut()
         val state = fixtures(dir).state(scenario)
         rule.mainClock.autoAdvance = false
@@ -70,27 +71,49 @@ abstract class ShareElsewhereRenderBase {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = widthDp, heightDp = heightDp) {
                     SheetFrame(rises = false) { bottom ->
-                        ShareElsewhereContent(state, ShareElsewhereActions(), variant, bottomPadding = bottom)
+                        ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
                     }
                 }
             }
         }
+        settle()
+        save(dir, "cards-${scenario.key}-$device-$theme-$lang")
+    }
+
+    /** A card's 搜索: the re-pick sheet over the panel, for [service] in [scenario]. */
+    protected fun repick(scenario: Scenario, service: com.gpo.yoin.shared.openin.YoinMusicLinkService, theme: String) {
+        val dir = requireOut()
+        val state = fixtures(dir).state(scenario)
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            YoinTheme {
+                ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
+                    SheetFrame(rises = false) { bottom ->
+                        RepickContent(service, state, onSearch = {}, onPick = {}, onRetry = {}, bottomPadding = bottom)
+                    }
+                }
+            }
+        }
+        settle()
+        save(dir, "cards-repick-${scenario.key}-phone-$theme-zh")
+    }
+
+    private fun settle() {
         repeat(6) {
             rule.mainClock.advanceTimeBy(500L)
             Thread.sleep(120)
         }
-        save(dir, "${variant.letter()}-${scenario.key}-$device-$theme-$lang")
     }
 
-    protected fun motion(variant: ShareElsewhereVariant) {
+    protected fun motion() {
         val dir = requireOut()
-        val state = fixtures(dir).state(Scenario.Everyday)
+        val state = fixtures(dir).state(Scenario.Track)
         rule.mainClock.autoAdvance = false
         rule.setContent {
             YoinTheme {
                 ProvidePreviewWindow(widthDp = 412, heightDp = 915) {
                     SheetFrame(rises = true) { bottom ->
-                        ShareElsewhereContent(state, ShareElsewhereActions(), variant, bottomPadding = bottom)
+                        ShareElsewhereContent(state, ShareElsewhereActions(), bottomPadding = bottom)
                     }
                 }
             }
@@ -104,7 +127,7 @@ abstract class ShareElsewhereRenderBase {
             rule.mainClock.advanceTimeBy(start + frame - at)
             at = start + frame
             Thread.sleep(120)
-            save(dir, "motion-${variant.letter()}-${frame}ms")
+            save(dir, "cards-motion-${frame}ms")
         }
     }
 
@@ -146,12 +169,6 @@ abstract class ShareElsewhereRenderBase {
         }
         canvas.drawText(label, 22f, size - 28f, text)
         file.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
-    }
-
-    protected fun ShareElsewhereVariant.letter(): String = when (this) {
-        ShareElsewhereVariant.List -> "a-list"
-        ShareElsewhereVariant.Carousel -> "b-carousel"
-        ShareElsewhereVariant.Tiles -> "c-tiles"
     }
 
     /**
@@ -214,17 +231,16 @@ abstract class ShareElsewhereRenderBase {
     }
 }
 
-private fun jobs(scenarios: List<Scenario>): List<Array<Any>> =
-    scenarios.flatMap { scenario -> ShareElsewhereVariant.entries.map { arrayOf<Any>(scenario, it) } }
+private fun jobs(scenarios: List<Scenario>): List<Array<Any>> = scenarios.map { arrayOf<Any>(it) }
 
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
-class ShareElsewhereRendersPhoneLightZh(private val scenario: Scenario, private val variant: ShareElsewhereVariant) : ShareElsewhereRenderBase() {
-    @Test fun render() = render("phone", "light", "zh", 412, 915, scenario, variant)
+class ShareElsewhereRendersPhoneLightZh(private val scenario: Scenario) : ShareElsewhereRenderBase() {
+    @Test fun render() = render("phone", "light", "zh", 412, 915, scenario)
 
     companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}")
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun params() = jobs(Scenario.entries)
     }
 }
@@ -232,47 +248,39 @@ class ShareElsewhereRendersPhoneLightZh(private val scenario: Scenario, private 
 @RunWith(ParameterizedRobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
-class ShareElsewhereRendersPhoneDarkZh(private val scenario: Scenario, private val variant: ShareElsewhereVariant) : ShareElsewhereRenderBase() {
-    @Test fun render() = render("phone", "dark", "zh", 412, 915, scenario, variant)
+class ShareElsewhereRendersPhoneDarkZh(private val scenario: Scenario) : ShareElsewhereRenderBase() {
+    @Test fun render() = render("phone", "dark", "zh", 412, 915, scenario)
 
     companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}")
+        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
         fun params() = jobs(Scenario.entries)
     }
 }
 
-@RunWith(ParameterizedRobolectricTestRunner::class)
+@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w412dp-h915dp-notnight-xxhdpi")
-class ShareElsewhereRendersPhoneLightEn(private val scenario: Scenario, private val variant: ShareElsewhereVariant) : ShareElsewhereRenderBase() {
-    @Test fun render() = render("phone", "light", "en", 412, 915, scenario, variant)
-
-    companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}")
-        fun params() = jobs(listOf(Scenario.Everyday, Scenario.Versions, Scenario.Loading))
-    }
+class ShareElsewhereRendersPhoneLightEn : ShareElsewhereRenderBase() {
+    @Test fun track() = render("phone", "light", "en", 412, 915, Scenario.Track)
 }
 
-@RunWith(ParameterizedRobolectricTestRunner::class)
+@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight-xhdpi")
-class ShareElsewhereRendersTabletLightZh(private val scenario: Scenario, private val variant: ShareElsewhereVariant) : ShareElsewhereRenderBase() {
-    @Test fun render() = render("tablet", "light", "zh", 800, 1280, scenario, variant)
-
-    companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0} {1}")
-        fun params() = jobs(listOf(Scenario.Everyday, Scenario.Library))
-    }
+class ShareElsewhereRendersTabletLightZh : ShareElsewhereRenderBase() {
+    @Test fun track() = render("tablet", "light", "zh", 800, 1280, Scenario.Track)
 }
 
-@RunWith(ParameterizedRobolectricTestRunner::class)
+@RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
-class ShareElsewhereRendersMotion(private val variant: ShareElsewhereVariant) : ShareElsewhereRenderBase() {
-    @Test fun frames() = motion(variant)
+class ShareElsewhereRendersRepick : ShareElsewhereRenderBase() {
+    @Test fun netEaseVersions() = repick(Scenario.Versions, com.gpo.yoin.shared.openin.YoinMusicLinkService.NetEaseMusic, "light")
+}
 
-    companion object {
-        @JvmStatic @ParameterizedRobolectricTestRunner.Parameters(name = "{0}")
-        fun params() = ShareElsewhereVariant.entries.map { arrayOf<Any>(it) }
-    }
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
+class ShareElsewhereRendersMotion : ShareElsewhereRenderBase() {
+    @Test fun frames() = motion()
 }

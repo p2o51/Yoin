@@ -22,13 +22,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.CreationExtras
-import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.shareelsewhere.ShareElsewhereServices
@@ -37,6 +40,8 @@ import com.gpo.yoin.data.shareelsewhere.ShareSubject
 import com.gpo.yoin.data.shareelsewhere.shareRegion
 import com.gpo.yoin.data.shareelsewhere.shareRegionStorefront
 import com.gpo.yoin.enableYoinEdgeToEdge
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
+import kotlinx.coroutines.launch
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.theme.YoinTheme
 
@@ -57,14 +62,14 @@ class ShareElsewhereActivity : ComponentActivity() {
             finish()
             return
         }
-        val variant = ShareElsewhereVariant.parse(intent.getStringExtra(ShareElsewhere.EXTRA_VARIANT))
-            ?: debugVariant()
-            ?: ShareElsewhereVariant.Default
         setContent {
             YoinTheme {
                 val state by session.state.collectAsState()
                 val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-                val actions = remember(session) { actions(session, state.subject) }
+                var repick by rememberSaveable { mutableStateOf<String?>(null) }
+                val actions = remember(session) {
+                    actions(session, state.subject, onRepick = { repick = it.name })
+                }
                 YoinModalBottomSheet(
                     onDismissRequest = { finish() },
                     sheetState = sheetState,
@@ -78,10 +83,36 @@ class ShareElsewhereActivity : ComponentActivity() {
                     ShareElsewhereContent(
                         state = state,
                         actions = actions,
-                        variant = variant,
                         bottomPadding = navBottom,
                         modifier = Modifier.fillMaxHeight(SHEET_HEIGHT),
                     )
+                }
+                // A card's 搜索: a second sheet over the panel, for that service alone.
+                val repickService = repick?.let { name -> YoinMusicLinkService.entries.firstOrNull { it.name == name } }
+                if (repickService != null) {
+                    val repickSheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+                    val scope = rememberCoroutineScope()
+                    YoinModalBottomSheet(
+                        onDismissRequest = { repick = null },
+                        sheetState = repickSheet,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        contentWindowInsets = {
+                            BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                        },
+                    ) {
+                        val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+                        RepickContent(
+                            service = repickService,
+                            state = state,
+                            onSearch = { query -> session.searchService(repickService, query) },
+                            onPick = { candidate ->
+                                session.pick(repickService, candidate)
+                                scope.launch { repickSheet.hide() }.invokeOnCompletion { repick = null }
+                            },
+                            onRetry = { session.retry(repickService) },
+                            bottomPadding = navBottom,
+                        )
+                    }
                 }
             }
         }
@@ -97,7 +128,11 @@ class ShareElsewhereActivity : ComponentActivity() {
         }
     }
 
-    private fun actions(session: ShareElsewhereSession, subject: ShareSubject) = ShareElsewhereActions(
+    private fun actions(
+        session: ShareElsewhereSession,
+        subject: ShareSubject,
+        onRepick: (YoinMusicLinkService) -> Unit,
+    ) = ShareElsewhereActions(
         onShare = { candidate -> send(ShareElsewhereServices.shareText(candidate.title, candidate.artist, candidate.url)) },
         onShareAggregate = { url -> send(ShareElsewhereServices.shareText(subject.title, subject.artist, url)) },
         onCopy = { url -> copy(url) },
@@ -105,6 +140,9 @@ class ShareElsewhereActivity : ComponentActivity() {
         onRetry = session::retry,
         onSearch = session::search,
         onShareTextOnly = { send(ShareElsewhereServices.shareText(subject.title, subject.artist, null)) },
+        onRepick = onRepick,
+        onSearchService = session::searchService,
+        onPick = session::pick,
     )
 
     private fun send(text: String) {
@@ -122,17 +160,6 @@ class ShareElsewhereActivity : ComponentActivity() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
             Toast.makeText(this, R.string.share_elsewhere_copied, Toast.LENGTH_SHORT).show()
         }
-    }
-
-    /** Debug builds: `adb shell setprop debug.yoin.share_variant list|carousel|tiles` picks the direction. */
-    private fun debugVariant(): ShareElsewhereVariant? {
-        if (!BuildConfig.DEBUG) return null
-        val value = runCatching {
-            Class.forName("android.os.SystemProperties")
-                .getMethod("get", String::class.java)
-                .invoke(null, "debug.yoin.share_variant") as? String
-        }.getOrNull()
-        return ShareElsewhereVariant.parse(value)
     }
 
     private companion object {

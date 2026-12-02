@@ -19,7 +19,6 @@ import kotlinx.serialization.json.Json
  */
 object ShareElsewhere {
     internal const val EXTRA_SUBJECT = "share_elsewhere_subject"
-    internal const val EXTRA_VARIANT = "share_elsewhere_variant"
     internal val json = Json { ignoreUnknownKeys = true }
 
     fun open(context: Context, subject: ShareSubject) {
