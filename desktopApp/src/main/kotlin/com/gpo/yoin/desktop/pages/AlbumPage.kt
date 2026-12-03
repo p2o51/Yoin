@@ -199,7 +199,8 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))
-        CoverImage(head.coverUrl, Modifier.size(56.dp), YoinArtworkShapes.Thumb, requestSize = 112.dp)
+        val roomy = LocalMainWidth.current >= 720f
+        if (roomy) CoverImage(head.coverUrl, Modifier.size(56.dp), YoinArtworkShapes.Thumb, requestSize = 112.dp)
         Column(Modifier.weight(1f).padding(start = 14.dp)) {
             Text(
                 head.title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.Medium),
@@ -208,21 +209,25 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 head.subtitle?.let { s ->
                     Text(
-                        s, style = MaterialTheme.typography.bodyMedium,
+                        s, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.then(
                             if (head.artistId != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { app.nav.go(Route.Artist(head.artistId, head.source)) } else Modifier,
                         ),
                     )
                 }
-                Text(stringResource(if (head.kind == ItemKind.ALBUM) Res.string.kind_album else Res.string.kind_playlist), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
-                head.year?.let { Text("$it", style = MaterialTheme.typography.bodyMedium) }
-                Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(Res.string.n_tracks, c.tracks.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(Res.string.n_minutes, minutes.toInt()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                lastPlay?.let { timeAgo(it) }?.let { Text(stringResource(Res.string.album_last_played, it), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+                // The rest on one line that gives way first when the page is narrow.
+                val kind = stringResource(if (head.kind == ItemKind.ALBUM) Res.string.kind_album else Res.string.kind_playlist)
+                val facts = listOfNotNull(
+                    head.year?.toString(),
+                    stringResource(Res.string.n_tracks, c.tracks.size),
+                    stringResource(Res.string.n_minutes, minutes.toInt()),
+                    lastPlay?.let { timeAgo(it) }?.let { stringResource(Res.string.album_last_played, it) },
+                ).joinToString(" · ")
+                Text(kind, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                Text(facts, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             }
         }
-        if (score != null) {
+        if (score != null && roomy) {
             ScoreCookie(score, size = 44.dp)
             Spacer(Modifier.width(12.dp))
         }
