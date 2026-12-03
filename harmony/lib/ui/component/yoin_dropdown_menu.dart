@@ -9,11 +9,30 @@ import '../../theme/motion.dart';
 /// One row of a [showYoinDropdownMenu].
 @immutable
 final class YoinMenuItem<T> {
-  const YoinMenuItem({required this.value, required this.label, this.icon, this.checked = false, this.trailingText});
+  const YoinMenuItem({
+    required this.value,
+    required this.label,
+    this.icon,
+    this.leading,
+    this.checked = false,
+    this.trailingText,
+    this.trailingAccent = false,
+    this.heading,
+  });
 
   final T value;
   final String label;
   final IconData? icon;
+
+  /// In place of [icon]: a glyph that isn't a symbol (a service's mark).
+  final Widget? leading;
+
+  /// [trailingText] in the primary colour (the Open in Yoin account menu's "Open").
+  final bool trailingAccent;
+
+  /// A section label over this row (the Open in Yoin account menu's "Other
+  /// accounts"), set off from the rows above by a divider.
+  final String? heading;
 
   /// A value quieter at the item's end (a note's realign shows the moment it
   /// would move to), set apart by space, not a dot.
@@ -159,7 +178,17 @@ class _MenuSurface<T> extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              for (final item in items)
+              for (final (i, item) in items.indexed) ...[
+                if (item.heading != null) ...[
+                  if (i > 0) Divider(height: 17, thickness: 1, color: colors.outlineVariant),
+                  Semantics(
+                    header: true,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 6),
+                      child: Text(item.heading!, style: text.labelMedium?.copyWith(color: colors.onSurfaceVariant)),
+                    ),
+                  ),
+                ],
                 InkWell(
                   onTap: () => Navigator.of(context).pop(item.value),
                   child: Semantics(
@@ -168,7 +197,13 @@ class _MenuSurface<T> extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
                       child: Row(
                         children: [
-                          if (item.icon != null) ...[
+                          if (item.leading != null) ...[
+                            IconTheme.merge(
+                              data: IconThemeData(size: 22, color: colors.onSurfaceVariant),
+                              child: item.leading!,
+                            ),
+                            const SizedBox(width: 12),
+                          ] else if (item.icon != null) ...[
                             Icon(item.icon, size: 22, color: colors.onSurfaceVariant),
                             const SizedBox(width: 12),
                           ],
@@ -180,7 +215,7 @@ class _MenuSurface<T> extends StatelessWidget {
                             Text(
                               item.trailingText!,
                               style: text.labelLarge?.copyWith(
-                                color: colors.onSurfaceVariant,
+                                color: item.trailingAccent ? colors.primary : colors.onSurfaceVariant,
                                 fontFeatures: const [FontFeature.tabularFigures()],
                               ),
                             ),
@@ -194,6 +229,7 @@ class _MenuSurface<T> extends StatelessWidget {
                     ),
                   ),
                 ),
+              ],
             ],
           ),
         ),
