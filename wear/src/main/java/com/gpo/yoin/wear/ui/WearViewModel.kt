@@ -33,6 +33,7 @@ import com.gpo.yoin.wear.data.BrowseState
 import com.gpo.yoin.wear.data.ContinueCard
 import com.gpo.yoin.wear.data.MemoryCard
 import com.gpo.yoin.wear.data.NowPlayingCard
+import com.gpo.yoin.wear.data.PhoneClock
 import com.gpo.yoin.wear.data.PhoneItem
 import com.gpo.yoin.wear.data.PhoneLink
 import com.gpo.yoin.wear.data.PhoneStatus
@@ -99,6 +100,9 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
     private val http by lazy { OkHttpClient() }
 
     private val published = MutableStateFlow(Published())
+
+    /** What [published]'s Now Playing snapshot was moved by: the phone's clock ahead of the watch's. */
+    private var phoneClockOffsetMs = 0L
     private val status = MutableStateFlow(PhoneStatus.CHECKING)
     private val overlay = MutableStateFlow(Overlay())
     private val starting = MutableStateFlow(false)
@@ -218,7 +222,8 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
             link.items().collect { item ->
                 when (item) {
                     is PhoneItem.NowPlaying -> {
-                        val card = item.state?.takeIf { it.trackId != null }?.let { NowPlayingCard(it, item.cover) }
+                        val card = item.state?.takeIf { it.trackId != null }
+                            ?.let { NowPlayingCard(it, item.cover).onWatchClock(phoneClockOffsetMs) }
                         published.update { it.copy(nowPlaying = card) }
                         // A new copy from the phone is the truth again for what it now covers: the play state
                         // always (the phone acted on the press, or didn't), a rating or heart once it shows it.
@@ -238,6 +243,14 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
         viewModelScope.launch { link.status().distinctUntilChanged().collect { status.value = it } }
+        // The phone's card runs on this watch's clock; a better reading of the two clocks moves it along.
+        viewModelScope.launch {
+            link.phoneClockOffsetMs.collect { offset ->
+                val delta = offset - phoneClockOffsetMs
+                phoneClockOffsetMs = offset
+                if (delta != 0L) published.update { p -> p.copy(nowPlaying = p.nowPlaying?.onWatchClock(delta)) }
+            }
+        }
         // Once connected, ask for a fresh copy: the stored one may be from before the phone app last ran.
         viewModelScope.launch {
             status.filter { it == PhoneStatus.CONNECTED }.first()
@@ -939,6 +952,13 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
             delay(NOTICE_MS)
             notice.value = null
         }
+    }
+
+    /** This card with its snapshot moved off the phone's clock by [offsetMs] ([PhoneClock]). */
+    private fun NowPlayingCard.onWatchClock(offsetMs: Long): NowPlayingCard = if (offsetMs == 0L) {
+        this
+    } else {
+        copy(state = state.copy(snapshotAtMs = PhoneClock.toWatch(state.snapshotAtMs, offsetMs)))
     }
 
     private fun Overlay.settledBy(card: NowPlayingCard?): Overlay {

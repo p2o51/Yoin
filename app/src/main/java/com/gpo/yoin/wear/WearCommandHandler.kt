@@ -59,6 +59,7 @@ internal class WearCommandHandler(private val context: Context, private val cont
             volume = volume.level,
             maxVolume = volume.max,
             track = track,
+            phoneTimeMs = System.currentTimeMillis(),
         )
     }
 

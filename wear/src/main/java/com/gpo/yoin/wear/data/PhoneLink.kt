@@ -36,6 +36,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
@@ -66,6 +69,10 @@ class PhoneLink(context: Context) {
     private val messageClient = Wearable.getMessageClient(app)
     private val capabilityClient = Wearable.getCapabilityClient(app)
     private val nodeClient = Wearable.getNodeClient(app)
+    private val _phoneClockOffsetMs = MutableStateFlow(0L)
+
+    /** How far the phone's clock runs ahead of this watch's ([PhoneClock]), from the commands' round trips. */
+    val phoneClockOffsetMs: StateFlow<Long> = _phoneClockOffsetMs.asStateFlow()
 
     /** The phone's items: the stored copy first, then every change. */
     fun items(): Flow<PhoneItem> = callbackFlow {
@@ -201,6 +208,7 @@ class PhoneLink(context: Context) {
             val node = phoneNode() ?: return@withContext null
             val payload = WearJson.encodeToString(WearCommand.serializer(), command).encodeToByteArray()
             val timeout = if (command is WearCommand.Start) START_TIMEOUT_MS else COMMAND_TIMEOUT_MS
+            val sentAtMs = System.currentTimeMillis()
             // withTimeoutOrNull, not withTimeout: its TimeoutCancellationException is a CancellationException and
             // would be rethrown below as if the caller were cancelled, leaving the caller waiting forever.
             val answer = withTimeoutOrNull(timeout) {
@@ -209,7 +217,10 @@ class PhoneLink(context: Context) {
                 Log.i(TAG, "Command $command: the phone didn't answer in time")
                 return@withContext null
             }
-            WearJson.decodeFromString(WearCommandResult.serializer(), answer.decodeToString())
+            val receivedAtMs = System.currentTimeMillis()
+            WearJson.decodeFromString(WearCommandResult.serializer(), answer.decodeToString()).also { result ->
+                PhoneClock.offsetOf(sentAtMs, result.phoneTimeMs, receivedAtMs)?.let { _phoneClockOffsetMs.value = it }
+            }
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {

@@ -253,6 +253,11 @@ data class WearCommandResult(
     val maxVolume: Int? = null,
     /** [WearCommand.DescribeTrack]'s answer. */
     val track: WearTrackInfo? = null,
+    /**
+     * The phone's wall clock as it answered (0 from phones before it was sent): with the request's round trip it
+     * tells the watch how far the two clocks disagree, so it can run [WearNowPlaying.snapshotAtMs] on its own.
+     */
+    val phoneTimeMs: Long = 0L,
 )
 
 /** What the phone has on a song the watch plays itself: the phone stays the record of ratings and notes. */
