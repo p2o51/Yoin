@@ -131,4 +131,7 @@ images (`iosApp/Yoin/Assets.xcassets/ServiceLogos/`, `OpenIn/ServiceLogo.swift`:
 for Amazon Music / Qobuz / QQ Music; CC0 notice in Settings › About › Open source licenses), `ShareElsewhere/FriendsAppsStore.swift`
 (`FriendsAppsStore`, `ShareElsewhereServices.order`, `orderByFriends`, `shouldAskFriendsApps`; UserDefaults
 `openIn.friendsMusicApps` / `openIn.friendsAppsPromptSeen`, device only) and the per-service switches (`OpenInSettings`).
+The friends' apps question is in on iOS (parity i3, 2026-12-03): the landing's Friends step right before Ready and the
+one-time 新功能 page after the update (`ShareElsewhere/FriendsAppsPromptPage.swift`, `FriendsAppsViews.swift`), with the
+same rules (`FriendsAppsPrompt`, `shouldAskFriendsApps`).
 HarmonyOS: not started (logged in [platforms.md](platforms.md)).
