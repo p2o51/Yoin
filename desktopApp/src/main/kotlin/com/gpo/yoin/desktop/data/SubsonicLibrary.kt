@@ -1,0 +1,152 @@
+package com.gpo.yoin.desktop.data
+
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.player.DesktopTrack
+import com.gpo.yoin.shared.data.model.AlbumInfo
+import com.gpo.yoin.shared.data.model.ArtistInfo
+import com.gpo.yoin.shared.data.model.Lyrics
+import com.gpo.yoin.shared.data.model.PlaylistSummary
+import com.gpo.yoin.shared.data.model.SongInfo
+import com.gpo.yoin.shared.data.subsonic.AlbumListType
+import com.gpo.yoin.shared.data.subsonic.SubsonicClient
+import com.gpo.yoin.shared.data.subsonic.SubsonicErrorKind
+import com.gpo.yoin.shared.data.subsonic.SubsonicException
+import kotlin.coroutines.cancellation.CancellationException
+
+/**
+ * Converts :shared's Subsonic models into the desktop's, with URLs built by the account's client. Pure
+ * apart from the URL builders, so the mapping is unit-tested with a client that never goes online.
+ */
+class SubsonicMapper(private val urls: SubsonicUrls) {
+    fun album(a: AlbumInfo) = LibraryItem(
+        id = a.id, kind = ItemKind.ALBUM, source = DesktopSource.SUBSONIC,
+        title = a.nameWithoutVersion, subtitle = a.artist,
+        coverUrl = urls.cover(a.coverArtId, COVER_PX), coverRef = a.coverArtId,
+        year = a.year, songCount = a.songCount, durationSec = a.durationSec, artistId = a.artistId,
+        addedAt = a.created, playedAt = a.played, playCount = a.playCount, releaseType = a.releaseType,
+        starred = a.starred,
+    )
+
+    fun artist(a: ArtistInfo) = LibraryItem(
+        id = a.id, kind = ItemKind.ARTIST, source = DesktopSource.SUBSONIC, title = a.name,
+        subtitle = null,
+        coverUrl = a.coverArtId?.let { urls.cover(it, COVER_PX) }, coverRef = a.coverArtId,
+        songCount = a.albumCount, starred = a.starred,
+    )
+
+    fun playlist(p: PlaylistSummary) = LibraryItem(
+        id = p.id, kind = ItemKind.PLAYLIST, source = DesktopSource.SUBSONIC, title = p.name,
+        subtitle = p.owner, coverUrl = urls.cover(p.coverArtId, COVER_PX), coverRef = p.coverArtId,
+        songCount = p.songCount, durationSec = p.durationSec, addedAt = p.created,
+    )
+
+    fun song(s: SongInfo) = TrackItem(
+        track = DesktopTrack(
+            id = s.id,
+            source = DesktopSource.SUBSONIC,
+            title = s.title ?: "",
+            artist = s.artist ?: "",
+            album = s.album,
+            coverUrl = s.coverArtId?.let { urls.cover(it, COVER_PX) },
+            durationMs = s.durationSec?.let { it * 1000L },
+            streamUrl = urls.stream(s.id),
+        ),
+        number = s.track, disc = s.disc, albumId = s.albumId, artistId = s.artistId, coverRef = s.coverArtId,
+        year = s.year, genre = s.genre, starred = s.starred, serverRating = s.userRating, playCount = s.playCount,
+        format = s.suffix?.uppercase(), bitRate = s.bitRate, sampleRate = s.audio?.samplingRate,
+        bitDepth = s.audio?.bitDepth, composer = s.composer, addedAt = s.created,
+    )
+
+    companion object {
+        const val COVER_PX = 600
+    }
+}
+
+/** The two authenticated URLs a Subsonic account hands out (auth params included). */
+interface SubsonicUrls {
+    fun cover(coverArtId: String, sizePx: Int?): String
+    fun stream(songId: String): String
+}
+
+class SubsonicLibrary(
+    private val client: SubsonicClient,
+    override val label: String,
+) : MusicLibrary {
+    override val source = DesktopSource.SUBSONIC
+    private val map = SubsonicMapper(object : SubsonicUrls {
+        override fun cover(coverArtId: String, sizePx: Int?) = client.coverArtUrl(coverArtId, sizePx)
+        override fun stream(songId: String) = client.streamUrl(songId, null, null)
+    })
+
+    private suspend fun <T> io(block: suspend () -> T): T = try {
+        block()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: SubsonicException) {
+        throw LibraryException(
+            when {
+                e.isAuthFailure -> LibraryException.Reason.SIGN_IN_AGAIN
+                e.kind == SubsonicErrorKind.NETWORK -> LibraryException.Reason.UNREACHABLE
+                e.kind == SubsonicErrorKind.NOT_FOUND -> LibraryException.Reason.NOT_FOUND
+                else -> LibraryException.Reason.OTHER
+            },
+            e.message ?: e.kind.name,
+            e,
+        )
+    }
+
+    private suspend fun list(type: AlbumListType, count: Int, offset: Int = 0) =
+        io { client.getAlbumList2(type, count, offset) }.map(map::album)
+
+    override suspend fun recentlyAdded(count: Int) = list(AlbumListType.NEWEST, count)
+    override suspend fun recentlyPlayed(count: Int) = list(AlbumListType.RECENT, count)
+    override suspend fun frequent(count: Int) = list(AlbumListType.FREQUENT, count)
+    override suspend fun albums(offset: Int, count: Int) = list(AlbumListType.ALPHABETICAL_BY_NAME, count, offset)
+    override suspend fun artists() = io { client.getArtists() }.flatMap { it.artists }.map(map::artist)
+    override suspend fun playlists() = io { client.getPlaylists() }.map(map::playlist)
+    override suspend fun songs(count: Int) = io { client.getRandomSongs(count) }.map(map::song)
+
+    override suspend fun favorites(): SearchHits {
+        val s = io { client.getStarred2() }
+        return SearchHits(s.songs.map(map::song), s.albums.map(map::album), s.artists.map(map::artist))
+    }
+
+    override suspend fun album(id: String): TrackCollection {
+        val a = io { client.getAlbum(id) } ?: throw LibraryException(LibraryException.Reason.NOT_FOUND, "album $id")
+        return TrackCollection(
+            head = map.album(a),
+            tracks = a.songs.sortedWith(compareBy({ it.disc ?: 1 }, { it.track ?: Int.MAX_VALUE })).map(map::song),
+            releaseDate = a.releaseDate,
+            genre = a.genre,
+            labels = a.recordLabels,
+        )
+    }
+
+    override suspend fun playlist(id: String): TrackCollection {
+        val p = io { client.getPlaylist(id) } ?: throw LibraryException(LibraryException.Reason.NOT_FOUND, "playlist $id")
+        return TrackCollection(head = map.playlist(p.summary), tracks = p.entries.map(map::song))
+    }
+
+    override suspend fun artist(id: String): ArtistPage {
+        val a = io { client.getArtist(id) } ?: throw LibraryException(LibraryException.Reason.NOT_FOUND, "artist $id")
+        val albums = a.albums.map(map::album).sortedByDescending { it.year ?: 0 }
+        val head = map.artist(a).let { if (it.coverUrl == null) it.copy(coverUrl = albums.firstOrNull()?.coverUrl) else it }
+        val top = runCatching { io { client.search3(a.name, 0, 0, 20) } }.getOrNull()
+            ?.songs?.filter { it.artistId == id || it.artist == a.name }?.map(map::song).orEmpty()
+        return ArtistPage(head, albums, top)
+    }
+
+    override suspend fun search(query: String): SearchHits {
+        val r = io { client.search3(query, 8, 20, 30) }
+        val playlists = runCatching { playlists() }.getOrDefault(emptyList())
+            .filter { it.title.contains(query, ignoreCase = true) }
+        return SearchHits(r.songs.map(map::song), r.albums.map(map::album), r.artists.map(map::artist), playlists)
+    }
+
+    override suspend fun lyrics(track: TrackItem): Lyrics? =
+        runCatching { io { client.lyricsFor(track.track.id, track.track.artist, track.track.title) } }.getOrNull()
+
+    override fun coverUrl(coverRef: String?, sizePx: Int): String? = coverRef?.let { client.coverArtUrl(it, sizePx) }
+
+    override fun close() = client.close()
+}

@@ -1,0 +1,155 @@
+package com.gpo.yoin.desktop.shell
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.ExperimentalComposeUiApi
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.onPointerEvent
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.image.CoverImage
+import com.gpo.yoin.desktop.ported.component.FocusBackdrop
+import com.gpo.yoin.desktop.ported.component.LyricsList
+import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.focus_leave
+import com.gpo.yoin.symbols.YoinSymbols
+import kotlinx.coroutines.delay
+import org.jetbrains.compose.resources.stringResource
+
+/** Focus's controls fade after this long without the pointer moving (SPEC item 6). */
+const val FocusIdleMs = 4_000L
+
+/**
+ * Whole-window Focus (⌘L, prototype dkFocus V1): the aurora and dot matrix in the cover's colours, the
+ * cover with artist and title on the left, the lyrics large on the right; the bottom bar and the leave
+ * key fade out after [FocusIdleMs] at ease and come back when the pointer moves.
+ */
+@OptIn(ExperimentalComposeUiApi::class)
+@Composable
+fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
+    val s by app.playback.collectAsState()
+    val item = s.current?.let(app::itemFor)
+    var lastMove by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    var idle by remember { androidx.compose.runtime.mutableStateOf(false) }
+    LaunchedEffect(lastMove) {
+        idle = false
+        delay(FocusIdleMs)
+        idle = true
+    }
+    val chrome by animateFloatAsState(if (idle) 0f else 1f, YoinMotion.slowEffectsSpec())
+    val ly by app.lyrics.collectAsState()
+    val pos = rememberPositionMs(s)
+    BoxWithConstraints(
+        Modifier.fillMaxSize()
+            .onPointerEvent(PointerEventType.Move) { lastMove = System.currentTimeMillis() }
+            .onPointerEvent(PointerEventType.Press) { lastMove = System.currentTimeMillis() },
+    ) {
+        FocusBackdrop(s.isPlaying)
+        val w = maxWidth.value
+        val h = maxHeight.value
+        val lyrics = ly?.takeIf { it.first == item?.key }?.second?.lyrics?.takeIf { it.lines.isNotEmpty() }
+        val margin = (0.06f * w).coerceIn(24f, 56f)
+        if (item != null) {
+            if (lyrics != null) {
+                val leftW = (0.42f * w).coerceIn(260f, 640f)
+                val cover = minOf(leftW - margin - 8f, h * 0.52f)
+                val rw = w - leftW - 2 * margin
+                val fs = (0.052f * rw).coerceIn(22f, 46f)
+                Row(Modifier.fillMaxSize()) {
+                    Box(Modifier.width(leftW.dp).fillMaxHeight().padding(start = margin.dp), contentAlignment = Alignment.CenterStart) {
+                        CoverMeta(item.track.coverUrl, item.track.artist, item.track.title, cover)
+                    }
+                    LyricsList(
+                        lines = lyrics.lines,
+                        currentIndex = lyrics.lineIndexAt(pos),
+                        onSeek = { app.player.seekTo(it) },
+                        lineStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium),
+                        modifier = Modifier.weight(1f).fillMaxHeight().padding(start = margin.dp, end = margin.dp),
+                        contentPadding = PaddingValues(vertical = (h * 0.4f).dp),
+                        anchor = 0.42f,
+                        linePadding = 10.dp,
+                    )
+                }
+            } else {
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    CoverMeta(item.track.coverUrl, item.track.artist, item.track.title, minOf(h * 0.5f, 520f), centred = true)
+                }
+            }
+        }
+        // The leave key, top right; it fades with the bar.
+        Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp).graphicsLayer { alpha = chrome }) {
+            Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))) {
+                RoundKey(YoinSymbols.CloseFullscreen, stringResource(Res.string.focus_leave), { app.focusMode = false }, keys = "Esc", size = 44.dp, iconSize = 20.dp)
+            }
+        }
+        // V1 keeps its own bar in Focus, fading at ease.
+        Box(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)
+                .graphicsLayer { alpha = chrome; translationY = (1f - chrome) * 24.dp.toPx() }
+                .clip(MaterialTheme.shapes.extraLarge)
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)),
+        ) {
+            if (chrome > 0.01f) BottomBar(app, m)
+        }
+    }
+}
+
+@Composable
+private fun CoverMeta(url: String?, artist: String, title: String, size: Float, centred: Boolean = false) {
+    val rounded = googleSansFlexRounded()
+    Column(horizontalAlignment = if (centred) Alignment.CenterHorizontally else Alignment.Start) {
+        AnimatedContent(url, transitionSpec = { fadeIn(YoinMotion.slowEffectsSpec()) togetherWith fadeOut(YoinMotion.defaultEffectsSpec()) }) { u ->
+            CoverImage(
+                u, Modifier.size(size.dp).shadow(24.dp, YoinArtworkShapes.NowPlayingCover, clip = false),
+                YoinArtworkShapes.NowPlayingCover, requestSize = (size * 1.2f).dp,
+            )
+        }
+        Text(
+            artist, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 20.dp), maxLines = 1, overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = rounded, fontWeight = FontWeight.SemiBold),
+            color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.width(size.dp),
+        )
+        androidx.compose.foundation.layout.Spacer(Modifier.height(8.dp))
+    }
+}

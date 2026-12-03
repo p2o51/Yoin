@@ -1,0 +1,176 @@
+package com.gpo.yoin.desktop.shell
+
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEvent
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.isShiftPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.utf16CodePoint
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Route
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.pages.AlbumPage
+import com.gpo.yoin.desktop.pages.ArtistPage
+import com.gpo.yoin.desktop.pages.HomePage
+import com.gpo.yoin.desktop.pages.LibraryPage
+import com.gpo.yoin.desktop.pages.PlaylistPage
+import com.gpo.yoin.desktop.pages.SearchPage
+import com.gpo.yoin.desktop.pages.SettingsPage
+import com.gpo.yoin.desktop.pages.SignInPage
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+
+/** The main page's width, for pages that lay out by it. */
+val LocalMainWidth = compositionLocalOf { 800f }
+
+/**
+ * The window (prototype V1 "Tinted rooms"): the top row, then the rail | the one main page | the optional
+ * right panel as cover-tinted rounded rooms, the bottom bar, and Focus over everything.
+ */
+@Composable
+fun YoinShell(app: YoinApp) {
+    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+        val m = ShellLayout.compute(maxWidth.value, app.railExpanded, app.panelOpen)
+        val railW by animateDpAsState(m.railWidth.dp, YoinMotion.spatialSpring())
+        Column(Modifier.fillMaxSize()) {
+            TitleRow(app, m)
+            Row(Modifier.weight(1f).fillMaxWidth().padding(horizontal = ShellLayout.GAP.dp)) {
+                LibraryRail(app, m.copy(railWidth = railW.value))
+                Spacer(Modifier.width(ShellLayout.GAP.dp))
+                Box(
+                    Modifier.weight(1f).fillMaxHeight().clip(YoinShapeTokens.ExtraLarge)
+                        .background(
+                            Brush.linearGradient(
+                                listOf(
+                                    lerpTo(MaterialTheme.colorScheme.surfaceContainerLowest, MaterialTheme.colorScheme.primaryContainer, 0.42f),
+                                    MaterialTheme.colorScheme.surfaceContainerLowest,
+                                ),
+                            ),
+                        ),
+                ) {
+                    CompositionLocalProvider(LocalMainWidth provides m.mainWidth) {
+                        AnimatedContent(
+                            app.nav.current,
+                            transitionSpec = {
+                                (fadeIn(YoinMotion.defaultEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = 0.98f)) togetherWith
+                                    fadeOut(YoinMotion.fastEffectsSpec())
+                            },
+                            contentKey = { r -> if (r is Route.Search) "search" else r },
+                        ) { route ->
+                            when (route) {
+                                Route.Home -> HomePage(app)
+                                Route.Library -> LibraryPage(app)
+                                is Route.Album -> AlbumPage(app, route)
+                                is Route.Playlist -> PlaylistPage(app, route)
+                                is Route.Artist -> ArtistPage(app, route)
+                                is Route.Search -> SearchPage(app, m)
+                                Route.Settings -> SettingsPage(app)
+                                Route.SignIn -> SignInPage(app)
+                            }
+                        }
+                    }
+                }
+                AnimatedVisibility(
+                    m.panelOpen,
+                    enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
+                    exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
+                ) {
+                    Row {
+                        Spacer(Modifier.width(ShellLayout.GAP.dp))
+                        RightPanel(app, m.panelWidth)
+                    }
+                }
+            }
+            BottomBar(app, m)
+        }
+        AnimatedVisibility(
+            app.focusMode,
+            enter = fadeIn(YoinMotion.slowEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = 1.03f),
+            exit = fadeOut(YoinMotion.defaultEffectsSpec()) + scaleOut(YoinMotion.spatialSpring(), targetScale = 1.03f),
+        ) {
+            FocusMode(app, m)
+        }
+        Overlays(app)
+        app.menu?.let { ContextMenuPopup(it) { app.menu = null } }
+    }
+}
+
+/**
+ * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
+ * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⌘, , Esc, ?. Space and the arrows type while a field has focus.
+ */
+fun handleShortcut(app: YoinApp, e: KeyEvent): Boolean {
+    if (e.type != KeyEventType.KeyDown) return false
+    val cmd = e.isMetaPressed
+    val shift = e.isShiftPressed
+    val current = app.playback.value.current
+    fun done(block: () -> Unit): Boolean { block(); return true }
+    if (cmd) {
+        return when (e.key) {
+            Key.F -> done { app.search(app.searchQuery); runCatching { app.searchFocus.requestFocus() } }
+            Key.B -> done { app.toggleRail() }
+            Key.P -> if (shift) done { app.togglePanel() } else false
+            Key.L -> done { app.focusMode = !app.focusMode }
+            Key.One -> done { app.nav.root(Route.Home) }
+            Key.Two -> done { app.nav.root(Route.Library) }
+            Key.LeftBracket -> done { app.nav.back() }
+            Key.RightBracket -> done { app.nav.forward() }
+            Key.DirectionLeft -> done { app.player.previous() }
+            Key.DirectionRight -> done { app.player.next() }
+            Key.N -> if (current != null) done { app.writeNoteNow() } else false
+            Key.D -> if (current != null) done { app.toggleLike(app.itemFor(current)) } else false
+            Key.Comma -> done { app.nav.go(Route.Settings) }
+            else -> false
+        }
+    }
+    if (e.key == Key.Escape) {
+        return when {
+            app.menu != null -> done { app.menu = null }
+            app.overlay != null -> done { app.overlay = null }
+            app.focusMode -> done { app.focusMode = false }
+            app.typing -> false
+            app.nav.canGoBack -> done { app.nav.back() }
+            else -> false
+        }
+    }
+    if (app.typing) return false
+    return when {
+        e.key == Key.Spacebar -> done { app.togglePlay() }
+        e.key == Key.DirectionLeft -> done { app.seekBy(-5_000) }
+        e.key == Key.DirectionRight -> done { app.seekBy(5_000) }
+        e.utf16CodePoint == '?'.code -> done { app.overlay = com.gpo.yoin.desktop.app.Overlay.Shortcuts }
+        else -> false
+    }
+}

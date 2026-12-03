@@ -1,0 +1,466 @@
+package com.gpo.yoin.desktop.pages
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkHorizontally
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Route
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.ItemKind
+import com.gpo.yoin.desktop.data.Note
+import com.gpo.yoin.desktop.data.StoreData
+import com.gpo.yoin.desktop.data.TrackCollection
+import com.gpo.yoin.desktop.data.TrackItem
+import com.gpo.yoin.desktop.image.CoverImage
+import com.gpo.yoin.desktop.ported.component.DashedSticky
+import com.gpo.yoin.desktop.ported.component.NotesClipping
+import com.gpo.yoin.desktop.ported.component.ScoreCookie
+import com.gpo.yoin.desktop.ported.component.Sticky
+import com.gpo.yoin.desktop.ported.component.Ticket
+import com.gpo.yoin.desktop.ported.component.dotPaper
+import com.gpo.yoin.desktop.ported.component.formatTrackDuration
+import com.gpo.yoin.desktop.ported.component.ratingLabel
+import com.gpo.yoin.desktop.ported.component.scrapTilt
+import com.gpo.yoin.desktop.ported.component.scrapbookColors
+import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
+import com.gpo.yoin.desktop.ported.theme.YoinMotion
+import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
+import com.gpo.yoin.desktop.ported.theme.withTabularFigures
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.album_hint
+import com.gpo.yoin.desktop.res.album_last_played
+import com.gpo.yoin.desktop.res.album_play
+import com.gpo.yoin.desktop.res.album_shuffle
+import com.gpo.yoin.desktop.res.kind_album
+import com.gpo.yoin.desktop.res.kind_playlist
+import com.gpo.yoin.desktop.res.n_minutes
+import com.gpo.yoin.desktop.res.n_plays
+import com.gpo.yoin.desktop.res.n_tracks
+import com.gpo.yoin.desktop.res.nav_back
+import com.gpo.yoin.desktop.res.note_save
+import com.gpo.yoin.desktop.res.scrap_album_note
+import com.gpo.yoin.desktop.res.scrap_close
+import com.gpo.yoin.desktop.res.scrap_open
+import com.gpo.yoin.desktop.res.scrap_title
+import com.gpo.yoin.desktop.res.scrap_track_empty
+import com.gpo.yoin.desktop.shell.FailedState
+import com.gpo.yoin.desktop.shell.Load
+import com.gpo.yoin.desktop.shell.LoadingState
+import com.gpo.yoin.desktop.shell.LocalMainWidth
+import com.gpo.yoin.desktop.shell.RoundKey
+import com.gpo.yoin.desktop.shell.ShellLayout
+import com.gpo.yoin.desktop.shell.Tip
+import com.gpo.yoin.desktop.shell.contextMenu
+import com.gpo.yoin.desktop.shell.menuLabels
+import com.gpo.yoin.desktop.shell.rememberLoad
+import com.gpo.yoin.desktop.shell.trackMenu
+import com.gpo.yoin.shared.detail.ScrapbookTilt
+import com.gpo.yoin.symbols.YoinSymbols
+import org.jetbrains.compose.resources.stringResource
+
+@Composable
+fun AlbumPage(app: YoinApp, route: Route.Album) {
+    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
+        app.library.value?.album(route.id) ?: throw IllegalStateException("no library")
+    }
+    when (load) {
+        Load.Loading -> LoadingState()
+        is Load.Failed -> FailedState(load.error, retry)
+        is Load.Ready -> CollectionPage(app, load.value, focusTrackId = route.focusTrackId)
+    }
+}
+
+@Composable
+fun PlaylistPage(app: YoinApp, route: Route.Playlist) {
+    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
+        app.library.value?.playlist(route.id) ?: throw IllegalStateException("no library")
+    }
+    when (load) {
+        Load.Loading -> LoadingState()
+        is Load.Failed -> FailedState(load.error, retry)
+        is Load.Ready -> CollectionPage(app, load.value, focusTrackId = null)
+    }
+}
+
+/** The album's score: the mean of its rated songs (Memories' album rule), null when none is rated. */
+fun albumScore(tracks: List<TrackItem>, ratings: Map<String, Float>): Float? =
+    tracks.mapNotNull { ratings[it.key] }.takeIf { it.isNotEmpty() }?.average()?.toFloat()
+
+/**
+ * An album (or playlist) page (SPEC item 7): the track list uses the page; a single click on a song opens
+ * the scrapbook on the right, scrolled to that song's entries (it scrolls on its own and has a close
+ * key); a double click plays; a right click opens the track menu.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: String?) {
+    val store by app.store.data.collectAsState()
+    val playing by app.playback.collectAsState()
+    val head = c.head
+    val isAlbum = head.kind == ItemKind.ALBUM
+    var selected by remember(head.key) { mutableStateOf(focusTrackId?.let { id -> c.tracks.firstOrNull { it.track.id == id }?.key }) }
+    var scrapOpen by remember(head.key) { mutableStateOf(focusTrackId != null && isAlbum) }
+    val score = albumScore(c.tracks, store.ratings)
+    LaunchedEffect(score, head.key) { if (isAlbum) app.store.setAlbumScore(head.key, score) }
+    val mainW = LocalMainWidth.current
+    val side = mainW >= ShellLayout.ALBUM_SIDE_BY_SIDE
+    val labels = menuLabels()
+    Column(Modifier.fillMaxSize()) {
+        Header(app, c, score, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen })
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+            val listVisible = !(scrapOpen && !side)
+            if (listVisible) {
+                TrackList(
+                    app, c, store, playing.current?.id, selected,
+                    onSelect = { t -> selected = t.key; if (isAlbum) scrapOpen = true },
+                    labels = labels,
+                    onViewScrapbook = { t -> selected = t.key; scrapOpen = true },
+                    modifier = Modifier.weight(if (scrapOpen && side) 0.44f else 1f),
+                )
+            }
+            AnimatedVisibility(
+                scrapOpen,
+                modifier = Modifier.weight(if (side) 0.56f else 1f),
+                enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
+                exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
+            ) {
+                Scrapbook(app, c, store, playing.current?.id, selected, score) { scrapOpen = false }
+            }
+        }
+    }
+}
+
+@Composable
+private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: Boolean, onToggleScrap: () -> Unit) {
+    val head = c.head
+    val minutes = c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
+    val store by app.store.data.collectAsState()
+    val lastPlay = store.plays.firstOrNull { p -> c.tracks.any { it.track.id == p.track.id } }?.playedAt
+    Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 20.dp, top = 16.dp), verticalAlignment = Alignment.CenterVertically) {
+        RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
+        Spacer(Modifier.width(12.dp))
+        CoverImage(head.coverUrl, Modifier.size(56.dp), YoinArtworkShapes.Thumb, requestSize = 112.dp)
+        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+            Text(
+                head.title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.Medium),
+                color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                head.subtitle?.let { s ->
+                    Text(
+                        s, style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.then(
+                            if (head.artistId != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { app.nav.go(Route.Artist(head.artistId, head.source)) } else Modifier,
+                        ),
+                    )
+                }
+                Text(stringResource(if (head.kind == ItemKind.ALBUM) Res.string.kind_album else Res.string.kind_playlist), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
+                head.year?.let { Text("$it", style = MaterialTheme.typography.bodyMedium) }
+                Text("·", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.n_tracks, c.tracks.size), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(stringResource(Res.string.n_minutes, minutes.toInt()), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                lastPlay?.let { timeAgo(it) }?.let { Text(stringResource(Res.string.album_last_played, it), style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+            }
+        }
+        if (score != null) {
+            ScoreCookie(score, size = 44.dp)
+            Spacer(Modifier.width(12.dp))
+        }
+        if (head.kind == ItemKind.ALBUM) {
+            RoundKey(YoinSymbols.Note, stringResource(if (scrapOpen) Res.string.scrap_close else Res.string.scrap_open), onToggleScrap, selected = scrapOpen)
+            Spacer(Modifier.width(8.dp))
+        }
+        PlayButton(stringResource(Res.string.album_play)) { app.play(c.tracks) }
+        Spacer(Modifier.width(8.dp))
+        Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)) {
+            RoundKey(YoinSymbols.Shuffle, stringResource(Res.string.album_shuffle), { app.play(c.tracks.shuffled()) }, size = 48.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer)
+        }
+    }
+}
+
+@Composable
+fun PlayButton(label: String, onClick: () -> Unit) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val bg by animateColorAsState(if (hovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.88f) else MaterialTheme.colorScheme.primary, YoinMotion.fastEffectsSpec())
+    Row(
+        Modifier.height(48.dp).clip(YoinShapeTokens.Full).background(bg).hoverable(source).pointerHoverIcon(PointerIcon.Hand)
+            .clickable(source, null, onClick = onClick).padding(start = 18.dp, end = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(YoinSymbols.PlayFilled, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp))
+        Spacer(Modifier.width(8.dp))
+        Text(label, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onPrimary)
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun TrackList(
+    app: YoinApp,
+    c: TrackCollection,
+    store: StoreData,
+    playingId: String?,
+    selected: String?,
+    onSelect: (TrackItem) -> Unit,
+    labels: com.gpo.yoin.desktop.shell.MenuLabels,
+    onViewScrapbook: (TrackItem) -> Unit,
+    modifier: Modifier,
+) {
+    val isAlbum = c.head.kind == ItemKind.ALBUM
+    LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
+        itemsIndexed(c.tracks, key = { _, t -> t.key }) { i, t ->
+            val source = remember { MutableInteractionSource() }
+            val hovered by source.collectIsHoveredAsState()
+            val now = t.track.id == playingId
+            val sel = t.key == selected
+            val bg by animateColorAsState(
+                when {
+                    sel -> MaterialTheme.colorScheme.secondaryContainer
+                    hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+                    else -> Color.Transparent
+                },
+                YoinMotion.fastEffectsSpec(),
+            )
+            val liked = t.key in store.likes
+            val score = store.ratings[t.key]
+            Row(
+                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+                    .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
+                    .contextMenu({ app.menu = it }) { at -> trackMenu(app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null) }
+                    .combinedClickable(source, null, onDoubleClick = { app.play(c.tracks, i) }) { onSelect(t) }
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Box(Modifier.width(28.dp), contentAlignment = Alignment.Center) {
+                    when {
+                        now -> Icon(YoinSymbols.Equalizer, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                        hovered -> Icon(YoinSymbols.PlayFilled, null, modifier = Modifier.size(16.dp))
+                        else -> Text("${if (isAlbum) (t.number ?: i + 1) else i + 1}", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+                if (!isAlbum) {
+                    CoverImage(t.track.coverUrl, Modifier.padding(start = 8.dp).size(36.dp), YoinArtworkShapes.Thumb, requestSize = 72.dp)
+                }
+                Column(Modifier.weight(1f).padding(start = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            t.track.title, style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                            color = if (now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false),
+                        )
+                        if (store.notes[t.key].orEmpty().isNotEmpty()) {
+                            Icon(YoinSymbols.Note, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
+                        }
+                    }
+                    if (!isAlbum || t.track.artist != c.head.subtitle) {
+                        Text(t.track.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                Text(score?.let { ratingLabel(it) } ?: "", style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(40.dp))
+                Text(t.track.durationMs?.let { formatTrackDuration(it) } ?: "", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp))
+                Box(
+                    Modifier.size(32.dp).clip(CircleShape)
+                        .background(if (liked) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent)
+                        .pointerHoverIcon(PointerIcon.Hand).clickable { app.toggleLike(t) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        if (liked) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, null, Modifier.size(18.dp),
+                        tint = if (liked) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        item {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp)) {
+                c.releaseDate?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                c.labels.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                Text(stringResource(Res.string.album_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+    }
+}
+
+/**
+ * The album's scrapbook (Android AlbumScrapbookPage, cut down): dot paper; the cover with the album score;
+ * the album notes as stickies with a dashed one to add; then a cluster per song that has something on it
+ * (score, heart, notes) or is selected: its ticket and its notes. It scrolls on its own and follows the
+ * selected song.
+ */
+@Composable
+private fun Scrapbook(
+    app: YoinApp,
+    c: TrackCollection,
+    store: StoreData,
+    playingId: String?,
+    selected: String?,
+    albumScore: Float?,
+    onClose: () -> Unit,
+) {
+    val colors = scrapbookColors()
+    val seed = c.head.id
+    val albumKey = c.head.key
+    val best = c.tracks.maxByOrNull { store.ratings[it.key] ?: -1f }?.takeIf { store.ratings[it.key] != null }?.key
+    val clusters = c.tracks.filter { t ->
+        t.key == selected || store.ratings[t.key] != null || t.key in store.likes || store.notes[t.key].orEmpty().isNotEmpty()
+    }
+    val list = rememberLazyListState()
+    val leading = 2 // the head and the stickies
+    LaunchedEffect(selected, clusters.size) {
+        val i = clusters.indexOfFirst { it.key == selected }
+        if (i >= 0) list.animateScrollToItem(leading + i)
+    }
+    var writing by remember { mutableStateOf(false) }
+    var text by remember { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    Box(Modifier.fillMaxSize().padding(end = 12.dp, bottom = 12.dp, top = 8.dp).clip(RoundedCornerShape(24.dp)).background(colors.paper).dotPaper(colors.dots)) {
+        LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
+            item(key = "head") {
+                Row(verticalAlignment = Alignment.Top) {
+                    Box {
+                        CoverImage(c.head.coverUrl, Modifier.size(150.dp).scrapTilt(ScrapbookTilt.tilt(seed, "cover", ScrapbookTilt.COVER)), YoinArtworkShapes.Hero, requestSize = 300.dp)
+                        if (albumScore != null) ScoreCookie(albumScore, Modifier.align(Alignment.BottomEnd).offset(16.dp, 12.dp), size = 56.dp)
+                    }
+                    Column(Modifier.padding(start = 28.dp).weight(1f)) {
+                        Text(stringResource(Res.string.scrap_title), style = MaterialTheme.typography.labelLarge, color = colors.muted)
+                        Text(c.head.title, style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+            item(key = "stickies") {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    store.albumNotes[albumKey].orEmpty().forEach { n ->
+                        Sticky(n.text, shortDate(n.createdAt), ScrapbookTilt.tilt(seed, n.id, ScrapbookTilt.PAPER), colors, Modifier.widthIn(max = 320.dp))
+                    }
+                    if (writing) {
+                        Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(6.dp)).background(colors.sticky).padding(14.dp)) {
+                            Box {
+                                if (text.isEmpty()) Text(stringResource(Res.string.scrap_album_note), color = colors.onSticky.copy(alpha = 0.6f), style = MaterialTheme.typography.bodyMedium)
+                                BasicTextField(
+                                    text, { text = it },
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = colors.onSticky),
+                                    cursorBrush = SolidColor(colors.onSticky),
+                                    modifier = Modifier.fillMaxWidth().focusRequester(focus).onFocusChanged { app.typing = it.isFocused }
+                                        .onPreviewKeyEvent { e ->
+                                            if (e.type == KeyEventType.KeyDown && e.key == Key.Escape) { writing = false; text = ""; true } else false
+                                        },
+                                )
+                            }
+                            Text(
+                                stringResource(Res.string.note_save), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = colors.onSticky,
+                                modifier = Modifier.align(Alignment.End).padding(top = 8.dp).pointerHoverIcon(PointerIcon.Hand).clickable {
+                                    if (text.isNotBlank()) app.store.addAlbumNote(albumKey, Note(text = text.trim()))
+                                    text = ""
+                                    writing = false
+                                },
+                            )
+                        }
+                        LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+                    } else {
+                        Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }) }
+                    }
+                }
+            }
+            itemsIndexed(clusters, key = { _, t -> "c:" + t.key }) { i, t ->
+                val notes = store.notes[t.key].orEmpty().sortedBy { it.atMs ?: -1 }
+                val mirror = (i % 2 == 1) xor ScrapbookTilt.startsMirrored(seed)
+                Column(
+                    Modifier.fillMaxWidth().animateItem(),
+                    horizontalAlignment = if (mirror) Alignment.End else Alignment.Start,
+                ) {
+                    val plays = t.playCount
+                    Ticket(
+                        number = t.number, title = t.track.title,
+                        meta = listOfNotNull(t.track.durationMs?.let { formatTrackDuration(it) }, plays?.let { stringResource(Res.string.n_plays, it) }).joinToString("  "),
+                        score = store.ratings[t.key], liked = t.key in store.likes, best = t.key == best,
+                        playing = t.track.id == playingId,
+                        tilt = ScrapbookTilt.tilt(seed, t.track.id, ScrapbookTilt.TICKET), colors = colors,
+                        onClick = { app.play(c.tracks, c.tracks.indexOf(t)) },
+                        modifier = Modifier.fillMaxWidth(0.62f).widthIn(min = 200.dp, max = 300.dp),
+                    )
+                    if (notes.isNotEmpty()) {
+                        NotesClipping(
+                            notes.map { n -> n.atMs?.let { formatTrackDuration(it) } to n.text },
+                            ScrapbookTilt.tilt(seed, t.track.id + "/notes", ScrapbookTilt.CARD), colors,
+                            modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).fillMaxWidth(0.8f).widthIn(max = 360.dp),
+                            onLine = { li ->
+                                val n = notes[li]
+                                if (playingId != t.track.id) app.play(c.tracks, c.tracks.indexOf(t))
+                                n.atMs?.let { app.player.seekTo(it) }
+                            },
+                        )
+                    } else if (t.key == selected) {
+                        Text(
+                            stringResource(Res.string.scrap_track_empty), style = MaterialTheme.typography.bodySmall, color = colors.muted,
+                            modifier = Modifier.padding(top = 8.dp, start = 24.dp, end = 24.dp),
+                        )
+                    }
+                }
+            }
+        }
+        Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
+            RoundKey(YoinSymbols.Close, stringResource(Res.string.scrap_close), onClose, size = 36.dp, iconSize = 18.dp)
+        }
+    }
+}

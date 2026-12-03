@@ -1,0 +1,314 @@
+#!/usr/bin/env python3
+"""A mock Navidrome / OpenSubsonic server with a small made-up library, for the Mac app (desktopApp).
+
+Never point it at, or copy data from, a real server. Everything is invented: 15 albums by 6 artists,
+5 playlists, generated covers (Pillow), synced lyrics for a few songs, and one generated tone as every
+song's stream (ffmpeg, optional). It checks Subsonic token auth (t = md5(password + s)) and never logs
+u / t / s.
+
+    python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
+    # sign in from the app with http://127.0.0.1:4534, user "demo", that password
+"""
+import argparse, hashlib, json, os, random, subprocess, sys, time
+from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
+
+USER = "demo"
+NOW = datetime(2026, 12, 4, 0, 0, tzinfo=timezone.utc)
+
+ARTISTS = [("ar-kiri", "Kiri Ono"), ("ar-meri", "The Meridians"), ("ar-lin", "林间"), ("ar-ada", "Ada Vale"),
+           ("ar-sora", "Sora Hayama"), ("ar-neon", "Neon Saints")]
+# id, name, artist id, year, colours (c0, c1, accent), motif, song titles, days since added, days since played, plays
+ALBUMS = [
+    ("al-harbor", "Harbor Lights", "ar-kiri", 2021, ("#3B2D5C", "#1E1838", "#F4A259"), "sun",
+     ["Morning Static", "Night Ferry", "Slow Tide", "Paper Lanterns", "Harbor Lights", "Postcards", "Pier", "Low Tide"], 40, 0.7, 41),
+    ("al-glass", "Glass Orchard", "ar-meri", 2019, ("#4A1F24", "#2A1215", "#E05A47"), "dots",
+     ["Neon Saints", "Glass Orchard", "Copper Wire", "Paper Crowns", "Satellites", "Running Lights", "Coastline", "Wildfire Season", "Goodnight, Tokyo"], 120, 0.8, 63),
+    ("al-yehang", "夜航", "ar-lin", 2023, ("#2F5D50", "#9CC9B0", "#F6EBC8"), "lamp",
+     ["灯塔", "雾港", "回声", "夜航", "北方的信", "潮汐", "岸边"], 9, 0.05, 88),
+    ("al-north", "Northern Field Recordings", "ar-ada", 2022, ("#7C8DB5", "#2E3A5C", "#E8EEF7"), "waves",
+     ["Frost", "Field One", "Field Two", "Aurora", "Thaw", "Birches"], 300, 210, 23),
+    ("al-soda", "午後のソーダ", "ar-sora", 2020, ("#F2B5C4", "#9ED9C9", "#FF7F6E"), "sun",
+     ["午後のソーダ", "坂道", "夏の終わり", "レモン", "夕凪"], 25, 6, 17),
+    ("al-blue", "Blue Hour", "ar-kiri", 2018, ("#2E5E9A", "#8AB6E8", "#F28C6B"), "waves",
+     ["Blue Hour", "Window Seat", "Halation", "Streetlight", "Last Train"], 200, 130, 41),
+    ("al-velvet", "Velvet Hours", "ar-meri", 2017, ("#3A1240", "#C8357A", "#FFD0E3"), "rings",
+     ["Velvet Hours", "Slow Dance in a Falling House", "Matinee", "Satin"], 260, 3, 29),
+    ("al-paper", "纸飞机", "ar-lin", 2021, ("#F5E7C6", "#E8A33D", "#2E4A7D"), "stripes",
+     ["纸飞机", "白昼梦", "风筝", "放学路上", "晴"], 60, 20, 12),
+    ("al-slow", "Slow Tide", "ar-kiri", 2024, ("#E07A3A", "#2A2350", "#FFC680"), "sun",
+     ["Slow Tide", "Undertow", "Shoreline", "Driftwood"], 5, 1.2, 9),
+    ("al-aurora", "V. Aurora", "ar-ada", 2025, ("#C9D3E8", "#5A6B9A", "#FFFFFF"), "waves",
+     ["V. Aurora", "Polar", "Lumen", "Night Sky"], 3, None, 0),
+    ("al-lowtide", "Low Tide Static", "ar-kiri", 2016, ("#4B7FB0", "#16324F", "#9FD3FF"), "stripes",
+     ["Low Tide Static", "Signal", "Noise Floor"], 500, 0.4, 30),
+    ("al-small", "Small Hours", "ar-ada", 2019, ("#1B2340", "#3E4F86", "#F5E29B"), "moon",
+     ["Small Hours", "3 AM", "Insomnia", "Dawn Chorus"], 400, 260, 15),
+    ("al-tide", "Tidepool", "ar-sora", 2022, ("#CFE7E2", "#3E8C83", "#F08A5D"), "rings",
+     ["Tidepool", "Anemone", "Salt", "Rockpool"], 90, 70, 8),
+    ("al-neon", "Neon Saints", "ar-neon", 2015, ("#151515", "#6B2EFF", "#FF4FD8"), "dots",
+     ["Neon Saints", "Halo", "Chrome", "Afterglow", "Cathedral"], 700, 400, 52),
+    ("al-dream", "白昼梦", "ar-lin", 2019, ("#F3D9A4", "#E57B54", "#3A3A68"), "sun",
+     ["白昼梦", "午睡", "蝉", "汽水"], 150, 45, 19),
+]
+PLAYLISTS = [
+    ("pl-rain", "雨天通勤", ["al-yehang", "al-blue", "al-lowtide", "al-north"]),
+    ("pl-focus", "Deep Focus", ["al-north", "al-small", "al-aurora"]),
+    ("pl-late", "Late Night Drive", ["al-velvet", "al-neon", "al-glass"]),
+    ("pl-sunday", "周日早晨", ["al-soda", "al-paper", "al-tide"]),
+    ("pl-harbor", "Harbor Mix", ["al-harbor", "al-slow", "al-blue"]),
+]
+LYRICS = {  # (album, track index) -> lines
+    ("al-yehang", 0): ["雾从海面升起来", "灯塔数着每一艘船", "你说远方只是另一种近", "我把名字留在潮水里", "夜航的人不说再见",
+                       "只把灯光留给岸边", "风翻过旧船票的背面", "那一行字还没有褪色", "北方的信还在路上", "我们在回声里等待", "灯亮了，又暗了"],
+    ("al-harbor", 0): ["Static on the morning radio", "Gulls above the harbor wall", "Coffee going cold beside me",
+                       "Waiting for the ferry call", "Brass and salt and early light", "Every boat a kind of song",
+                       "I was never good at leaving", "Stay a little, stay a little long"],
+    ("al-glass", 1): ["Intro, loud drums like rain", "Glass orchard in the summer", "Every branch a window pane",
+                      "We were younger, we were louder", "Satellites above the lane", "Goodnight to the glass orchard"],
+}
+
+def iso(days):
+    return None if days is None else (NOW - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+def songs_of(al):
+    aid, name, arid, year, cols, motif, titles, added, played, plays = al
+    artist = dict(ARTISTS)[arid]
+    out = []
+    for i, t in enumerate(titles):
+        rnd = random.Random(f"{aid}{i}")
+        dur = rnd.randint(150, 290)
+        out.append({
+            "id": f"{aid}-t{i+1}", "parent": aid, "isDir": False, "title": t, "album": name, "artist": artist,
+            "track": i + 1, "discNumber": 1, "year": year, "genre": "Indie", "coverArt": aid, "size": dur * 40000,
+            "contentType": "audio/flac", "suffix": "flac", "duration": dur, "bitRate": 980, "samplingRate": 48000,
+            "bitDepth": 24, "channelCount": 2, "albumId": aid, "artistId": arid, "type": "music",
+            "playCount": max(0, plays // len(titles) + rnd.randint(-2, 3)) if plays else 0,
+            "created": iso(added), **({"played": iso(played)} if played is not None else {}),
+            "displayComposer": artist,
+        })
+    return out
+
+def album_json(al, with_songs=False):
+    aid, name, arid, year, cols, motif, titles, added, played, plays = al
+    ss = songs_of(al)
+    d = {"id": aid, "name": name, "artist": dict(ARTISTS)[arid], "artistId": arid, "coverArt": aid,
+         "songCount": len(titles), "duration": sum(s["duration"] for s in ss), "year": year, "genre": "Indie",
+         "created": iso(added), "playCount": plays, "releaseTypes": ["Album"],
+         "recordLabels": [{"name": "Harbor Records"}], **({"played": iso(played)} if played is not None else {})}
+    if with_songs:
+        d["song"] = ss
+    return d
+
+ALL_SONGS = [s for al in ALBUMS for s in songs_of(al)]
+ALBUM_BY_ID = {a[0]: a for a in ALBUMS}
+
+def playlist_json(p, with_entries=False):
+    pid, name, albums = p
+    entries = [s for aid in albums for s in songs_of(ALBUM_BY_ID[aid])][:24]
+    d = {"id": pid, "name": name, "owner": USER, "public": False, "songCount": len(entries),
+         "duration": sum(s["duration"] for s in entries), "created": iso(30), "changed": iso(2), "coverArt": albums[0]}
+    if with_entries:
+        d["entry"] = entries
+    return d
+
+def make_cover(path, cols, motif, seed):
+    from PIL import Image, ImageDraw, ImageFilter
+    W = 600
+    c0, c1, acc = [tuple(int(c[i:i + 2], 16) for i in (1, 3, 5)) for c in cols]
+    img = Image.new("RGB", (W, W), c0)
+    d = ImageDraw.Draw(img)
+    for y in range(W):
+        t = y / W
+        d.line([(0, y), (W, y)], fill=tuple(int(c0[k] * (1 - t) + c1[k] * t) for k in range(3)))
+    rnd = random.Random(seed)
+    if motif == "sun":
+        d.ellipse([170, 170, 430, 430], fill=acc)
+        for k in range(5):
+            y = 330 + k * 22
+            d.rectangle([150, y, 450, y + 8], fill=c1)
+    elif motif == "dots":
+        for gy in range(6):
+            for gx in range(6):
+                col = rnd.choice([acc, c1, (245, 240, 230), c0])
+                d.ellipse([60 + gx * 82, 60 + gy * 82, 60 + gx * 82 + 70, 60 + gy * 82 + 70], fill=col)
+    elif motif == "lamp":
+        glow = Image.new("RGB", (W, W), (0, 0, 0))
+        ImageDraw.Draw(glow).ellipse([200, 100, 400, 300], fill=acc)
+        img = Image.blend(img, glow.filter(ImageFilter.GaussianBlur(60)), 0.35)
+        d = ImageDraw.Draw(img)
+        d.ellipse([270, 170, 330, 230], fill=acc)
+        d.rounded_rectangle([290, 200, 310, 470], 10, fill=acc)
+    elif motif == "waves":
+        for k in range(7):
+            y = 260 + k * 45
+            pts = [(x, y + 18 * __import__("math").sin(x / 60 + k)) for x in range(0, W + 10, 10)]
+            d.polygon(pts + [(W, W), (0, W)], fill=tuple(int(c1[i] * (0.6 + k * 0.06)) % 256 for i in range(3)))
+        d.ellipse([430, 90, 480, 140], fill=acc)
+    elif motif == "rings":
+        for k in range(6, 0, -1):
+            r = k * 45
+            d.ellipse([300 - r, 560 - r, 300 + r, 560 + r], outline=acc if k % 2 else c1, width=18)
+    elif motif == "stripes":
+        for k in range(4):
+            d.rounded_rectangle([110, 180 + k * 70, 490 - k * 40, 220 + k * 70], 20, fill=[acc, c1, (60, 60, 90), acc][k])
+    elif motif == "moon":
+        for _ in range(40):
+            x, y = rnd.randint(0, W), rnd.randint(0, W)
+            d.ellipse([x, y, x + 4, y + 4], fill=(240, 230, 200))
+        d.ellipse([350, 110, 470, 230], fill=acc)
+        d.ellipse([385, 95, 495, 205], fill=c0)
+    img.save(path, "PNG")
+
+def make_media(folder):
+    os.makedirs(folder, exist_ok=True)
+    for al in ALBUMS:
+        p = os.path.join(folder, al[0] + ".png")
+        if not os.path.exists(p):
+            make_cover(p, al[4], al[5], al[0])
+    for aid, _ in ARTISTS:
+        p = os.path.join(folder, aid + ".png")
+        if not os.path.exists(p):
+            al = next(a for a in ALBUMS if a[2] == aid)
+            make_cover(p, (al[4][2], al[4][0], al[4][1]), "sun", aid)
+    tone = os.path.join(folder, "tone.mp3")
+    if not os.path.exists(tone):
+        try:
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=330:duration=300",
+                            "-af", "volume=0.05", "-b:a", "96k", tone], check=True)
+        except Exception as e:
+            print("no ffmpeg tone:", e, file=sys.stderr)
+
+def lrc_lines(lines, dur):
+    step = dur * 1000 // (len(lines) + 2)
+    return [{"start": (i + 1) * step, "value": l} for i, l in enumerate(lines)]
+
+def handler(password, media):
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def send_json(self, body):
+            data = json.dumps({"subsonic-response": {"status": "ok", "version": "1.16.1", "type": "navidrome",
+                                                     "serverVersion": "mock-desktop", "openSubsonic": True, **body}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def fail(self, code, msg):
+            data = json.dumps({"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": code, "message": msg}}}).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.end_headers()
+            self.wfile.write(data)
+
+        def send_file(self, path, mime):
+            if not os.path.exists(path):
+                self.send_response(404); self.end_headers(); return
+            size = os.path.getsize(path)
+            start, end = 0, size - 1
+            rng = self.headers.get("Range")
+            if rng and rng.startswith("bytes="):
+                a, _, b = rng[6:].partition("-")
+                start = int(a) if a else 0
+                end = int(b) if b else size - 1
+                self.send_response(206)
+                self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            else:
+                self.send_response(200)
+            self.send_header("Content-Type", mime)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Length", str(end - start + 1))
+            self.end_headers()
+            with open(path, "rb") as f:
+                f.seek(start)
+                self.wfile.write(f.read(end - start + 1))
+
+        def do_GET(self):
+            q = urlparse(self.path)
+            p = {k: v[0] for k, v in parse_qs(q.query).items()}
+            ep = q.path.rsplit("/", 1)[-1].removesuffix(".view")
+            if "p" in p:
+                return self.fail(41, "Plain passwords are not accepted by this mock")
+            if p.get("u") != USER or p.get("t") != hashlib.md5((password + p.get("s", "")).encode()).hexdigest():
+                return self.fail(40, "Wrong username or password")
+            sys.stdout.write(f"{time.strftime('%H:%M:%S')} {ep} {p.get('id', '')} {p.get('type', '')}\n"); sys.stdout.flush()
+            if ep == "ping":
+                return self.send_json({})
+            if ep == "getOpenSubsonicExtensions":
+                return self.send_json({"openSubsonicExtensions": [{"name": "songLyrics", "versions": [1]}]})
+            if ep == "getAlbumList2":
+                t = p.get("type", "newest"); size = int(p.get("size", 10)); off = int(p.get("offset", 0))
+                al = list(ALBUMS)
+                if t == "newest": al.sort(key=lambda a: a[7])
+                elif t == "recent": al = sorted([a for a in al if a[8] is not None], key=lambda a: a[8])
+                elif t == "frequent": al.sort(key=lambda a: -a[9])
+                elif t == "alphabeticalByName": al.sort(key=lambda a: a[1].lower())
+                elif t == "random": random.shuffle(al)
+                return self.send_json({"albumList2": {"album": [album_json(a) for a in al[off:off + size]]}})
+            if ep == "getAlbum":
+                a = ALBUM_BY_ID.get(p.get("id"))
+                return self.send_json({"album": album_json(a, True)}) if a else self.fail(70, "Album not found")
+            if ep == "getArtists":
+                idx = {}
+                for aid, name in ARTISTS:
+                    n = sum(1 for a in ALBUMS if a[2] == aid)
+                    idx.setdefault(name[0].upper(), []).append({"id": aid, "name": name, "albumCount": n, "coverArt": aid})
+                return self.send_json({"artists": {"index": [{"name": k, "artist": v} for k, v in sorted(idx.items())]}})
+            if ep == "getArtist":
+                name = dict(ARTISTS).get(p.get("id"))
+                if not name: return self.fail(70, "Artist not found")
+                al = [album_json(a) for a in ALBUMS if a[2] == p["id"]]
+                return self.send_json({"artist": {"id": p["id"], "name": name, "coverArt": p["id"], "albumCount": len(al), "album": al}})
+            if ep == "getPlaylists":
+                return self.send_json({"playlists": {"playlist": [playlist_json(x) for x in PLAYLISTS]}})
+            if ep == "getPlaylist":
+                x = next((x for x in PLAYLISTS if x[0] == p.get("id")), None)
+                return self.send_json({"playlist": playlist_json(x, True)}) if x else self.fail(70, "Playlist not found")
+            if ep == "search3":
+                s = p.get("query", "").lower().strip('"')
+                ar = [{"id": a, "name": n, "coverArt": a} for a, n in ARTISTS if s in n.lower()]
+                al = [album_json(a) for a in ALBUMS if s in a[1].lower() or s in dict(ARTISTS)[a[2]].lower()]
+                so = [x for x in ALL_SONGS if s in x["title"].lower() or s in x["artist"].lower()]
+                return self.send_json({"searchResult3": {"artist": ar[:int(p.get("artistCount", 20))], "album": al[:int(p.get("albumCount", 20))], "song": so[:int(p.get("songCount", 20))]}})
+            if ep == "getStarred2":
+                return self.send_json({"starred2": {"artist": [], "album": [album_json(ALBUM_BY_ID["al-yehang"])], "song": ALL_SONGS[:3]}})
+            if ep == "getRandomSongs":
+                return self.send_json({"randomSongs": {"song": random.sample(ALL_SONGS, min(int(p.get("size", 10)), len(ALL_SONGS)))}})
+            if ep == "getSong":
+                x = next((x for x in ALL_SONGS if x["id"] == p.get("id")), None)
+                return self.send_json({"song": x}) if x else self.fail(70, "Song not found")
+            if ep == "getLyricsBySongId":
+                x = next((x for x in ALL_SONGS if x["id"] == p.get("id")), None)
+                key = (x["albumId"], x["track"] - 1) if x else None
+                if not x or key not in LYRICS:
+                    return self.send_json({"lyricsList": {"structuredLyrics": []}})
+                return self.send_json({"lyricsList": {"structuredLyrics": [{"lang": "xxx", "synced": True, "line": lrc_lines(LYRICS[key], x["duration"])}]}})
+            if ep == "getLyrics":
+                return self.send_json({"lyrics": {"value": ""}})
+            if ep == "getCoverArt":
+                return self.send_file(os.path.join(media, p.get("id", "") + ".png"), "image/png")
+            if ep == "stream":
+                return self.send_file(os.path.join(media, "tone.mp3"), "audio/mpeg")
+            if ep in ("scrobble", "star", "unstar", "setRating", "reportPlayback"):
+                return self.send_json({})
+            return self.fail(0, "Not in the mock: " + ep)
+    return H
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--port", type=int, default=4534)
+    ap.add_argument("--bind", default="127.0.0.1")
+    ap.add_argument("--password", required=True)
+    ap.add_argument("--media", required=True)
+    a = ap.parse_args()
+    make_media(a.media)
+    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media))
+    print(f"mock navidrome on http://{a.bind}:{a.port} (user {USER})", flush=True)
+    srv.serve_forever()
+
+if __name__ == "__main__":
+    main()

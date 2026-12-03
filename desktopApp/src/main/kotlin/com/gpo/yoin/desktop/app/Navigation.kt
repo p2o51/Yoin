@@ -1,0 +1,70 @@
+package com.gpo.yoin.desktop.app
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.gpo.yoin.desktop.player.DesktopSource
+
+/** The one main page the window shows. */
+sealed interface Route {
+    data object Home : Route
+    data object Library : Route
+    data class Album(val id: String, val source: DesktopSource, val focusTrackId: String? = null) : Route
+    data class Playlist(val id: String, val source: DesktopSource) : Route
+    data class Artist(val id: String, val source: DesktopSource) : Route
+    data class Search(val query: String = "") : Route
+    data object Settings : Route
+    data object SignIn : Route
+}
+
+/**
+ * Back / forward history like a browser (and Spotify's two chevrons): [go] pushes and clears forward,
+ * going to the page already shown does nothing, [back] / [forward] move along the history.
+ */
+class Navigator(start: Route = Route.Home) {
+    var current: Route by mutableStateOf(start)
+        private set
+    private val backStack = mutableStateListOf<Route>()
+    private val forwardStack = mutableStateListOf<Route>()
+
+    val canGoBack: Boolean get() = backStack.isNotEmpty()
+    val canGoForward: Boolean get() = forwardStack.isNotEmpty()
+
+    fun go(route: Route) {
+        if (route == current) return
+        // Typing in Search replaces the search page instead of stacking a page per keystroke.
+        if (route is Route.Search && current is Route.Search) {
+            current = route
+            return
+        }
+        backStack += current
+        forwardStack.clear()
+        current = route
+    }
+
+    /** Back to the root pages (Home / Library): the history starts over from there. */
+    fun root(route: Route) {
+        if (route == current) return
+        go(route)
+    }
+
+    fun back(): Boolean {
+        val prev = backStack.removeLastOrNull() ?: return false
+        forwardStack += current
+        current = prev
+        return true
+    }
+
+    fun forward(): Boolean {
+        val next = forwardStack.removeLastOrNull() ?: return false
+        backStack += current
+        current = next
+        return true
+    }
+
+    /** Replace the current page (sign-in finished → Home), dropping it from history. */
+    fun replace(route: Route) {
+        current = route
+    }
+}

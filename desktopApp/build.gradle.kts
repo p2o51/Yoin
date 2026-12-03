@@ -15,22 +15,44 @@ plugins {
     alias(libs.plugins.kotlin.jvm)
     alias(libs.plugins.kotlin.compose)
     alias(libs.plugins.compose.multiplatform)
+    alias(libs.plugins.kotlin.serialization)
 }
 
 kotlin {
     jvmToolchain(21)
 }
 
+// Every UI icon is YoinSymbols (AGENTS.md "Icons"). Its Kotlin is plain Compose, so the desktop app
+// compiles the sibling checkout's sources directly (never copied into this repo) until yoin-symbols
+// publishes a KMP artifact. -PyoinSymbolsDir overrides the location, as for the Android build.
+val yoinSymbolsSources = rootProject.file(
+    providers.gradleProperty("yoinSymbolsDir").getOrElse("../yoin-symbols") +
+        "/android/yoin-symbols/src/main/kotlin",
+)
+check(yoinSymbolsSources.isDirectory) { "Yoin Symbols not found at $yoinSymbolsSources (clone p2o51/yoin-symbols next to Yoin)" }
+sourceSets.main { kotlin.srcDir(yoinSymbolsSources) }
+
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
+    implementation(compose.components.resources)
     implementation(libs.cmp.material3)
     implementation(libs.kotlinx.coroutines.core)
+    implementation(libs.kotlinx.serialization.json)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:${libs.versions.kotlinxCoroutines.get()}")
     implementation("net.java.dev.jna:jna:5.19.1")
+    // JetBrains Runtime API: the custom title bar that centres the traffic lights on Yoin's top row.
+    // A no-op on other JDKs (JBR.isWindowDecorationsSupported() is false): the system title bar stays.
+    implementation("org.jetbrains.runtime:jbr-api:1.9.0")
 
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
+    testImplementation(libs.coroutines.test)
+}
+
+compose.resources {
+    packageOfResClass = "com.gpo.yoin.desktop.res"
+    generateResClass = always
 }
 
 // The Swift player (mac/YoinMacPlayer: MusicKit, AVQueuePlayer, Now Playing, media keys, Apple Music
@@ -75,6 +97,9 @@ compose.desktop {
         listOf(
             "yoin.macPlayerLib", "yoin.musickitBridge", "yoin.musickitToken", "yoin.musickitSelfTest",
             "yoin.testSongId", "yoin.playerSelfTest", "yoin.playerSelfTestUrls",
+            // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
+            "yoin.desktop.dataDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
+            "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks",
         ).forEach { key ->
             providers.gradleProperty(key).orNull?.let { jvmArgs += "-D$key=$it" }
         }
