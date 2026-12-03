@@ -31,6 +31,9 @@ enum class ShellShortcut {
 
     /** The desktop shell's Note key: write a note at this second. */
     WriteNote,
+
+    /** The desktop shell's library rail: covers ⇄ a list with names. */
+    ToggleRail,
 }
 
 /** A key with exactly these modifiers held. */
@@ -63,6 +66,7 @@ val ShellShortcut.chord: ShortcutChord
         ShellShortcut.AllMemories -> ShortcutChord(KeyEvent.KEYCODE_3, ctrl = true)
         ShellShortcut.Focus -> ShortcutChord(KeyEvent.KEYCODE_L, ctrl = true)
         ShellShortcut.WriteNote -> ShortcutChord(KeyEvent.KEYCODE_N, ctrl = true)
+        ShellShortcut.ToggleRail -> ShortcutChord(KeyEvent.KEYCODE_B, ctrl = true)
     }
 
 /**
@@ -186,6 +190,7 @@ fun ShellShortcut.isAvailable(
     ShellShortcut.Home,
     ShellShortcut.Library,
     ShellShortcut.AllMemories,
+    ShellShortcut.ToggleRail,
     -> true
 }
 

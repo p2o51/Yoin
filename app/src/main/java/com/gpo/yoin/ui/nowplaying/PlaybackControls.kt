@@ -153,6 +153,8 @@ internal fun PlaybackControls(
     progressFirst: Boolean = false,
     // The desktop shell's playback bar: the keys and the wave alone (owner 2026-12-03).
     showPlayMode: Boolean = true,
+    // The wave's track where the default (surfaceContainerHighest) would vanish into the surface behind.
+    waveTrackColor: Color? = null,
 ) {
     val away = atEase.coerceIn(0f, 1f)
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
@@ -482,6 +484,7 @@ internal fun PlaybackControls(
                                         onSeek(fraction)
                                     },
                                     isPlaying = isPlaying,
+                                    trackColor = waveTrackColor ?: MaterialTheme.colorScheme.surfaceContainerHighest,
                                     noteAnchorsMs = noteAnchorsMs,
                                     animating = live,
                                     actedScrub = actedScrub,

@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.desktop
 
+import android.content.res.Configuration
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.captionBar
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -144,7 +148,12 @@ internal fun DesktopNowPlayingPanel(
 private fun NotePage(pages: DesktopNowPlayingPages, writeRequest: Int) {
     var sortMode by rememberSaveable { mutableStateOf(NoteSortMode.Timeline) }
     val noteBar = rememberNoteWriteBarState(pages.noteDraft)
-    LaunchedEffect(writeRequest) { if (writeRequest > 0) noteBar.requestWriting() }
+    // The field takes focus (and the keyboard) only with a hardware keyboard at hand; by touch the soft
+    // keyboard would cover half the window before anything is typed, so the bar waits for a tap.
+    val configuration = LocalConfiguration.current
+    val hardwareKeyboard = configuration.keyboard == Configuration.KEYBOARD_QWERTY &&
+        configuration.hardKeyboardHidden == Configuration.HARDKEYBOARDHIDDEN_NO
+    LaunchedEffect(writeRequest) { if (writeRequest > 0 && hardwareKeyboard) noteBar.requestWriting() }
     Column(modifier = Modifier.fillMaxSize()) {
         NoteFullscreenPane(
             notes = pages.notes,
@@ -323,7 +332,7 @@ internal fun DesktopFocus(
             onClick = onExit,
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .windowInsetsPadding(WindowInsets.captionBar.only(WindowInsetsSides.Top))
+                .windowInsetsPadding(WindowInsets.statusBars.union(WindowInsets.captionBar).only(WindowInsetsSides.Top))
                 .padding(captionControls)
                 .padding(top = 12.dp, end = 16.dp)
                 .handPointer(),

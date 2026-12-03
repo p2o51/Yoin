@@ -14,7 +14,11 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.LocalContentColor
@@ -43,6 +47,7 @@ import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import kotlinx.coroutines.delay
@@ -99,8 +104,9 @@ internal const val DesktopFocusIdleMs = 4_000L
 internal fun DesktopShellScaffold(
     panelOpen: Boolean,
     focusOpen: Boolean,
+    railExpanded: Boolean = false,
     topStrip: @Composable () -> Unit,
-    rail: @Composable () -> Unit,
+    rail: @Composable (expanded: Boolean) -> Unit,
     stage: @Composable (restingWidth: Dp) -> Unit,
     panel: @Composable () -> Unit,
     focus: @Composable () -> Unit,
@@ -130,6 +136,8 @@ internal fun DesktopShellScaffold(
 
     val captionInsets = WindowInsets.captionBar
     val statusInsets = WindowInsets.statusBars
+    // A tablet's gesture handle (full screen) runs along the bottom: the bar stands above it.
+    val navigationInsets = WindowInsets.navigationBars
     val density = LocalDensity.current
     CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
     BoxWithConstraints(
@@ -147,7 +155,10 @@ internal fun DesktopShellScaffold(
             },
     ) {
         val windowWidth = maxWidth
-        val restingStageWidth = desktopStageWidth(windowWidth, if (panelOpen) 1f else 0f)
+        val railTarget = desktopRailWidth(windowWidth, railExpanded, panelOpen)
+        val railWidth = remember { Animatable(DesktopShellMetrics.RailWidth.value) }
+        LaunchedEffect(railTarget) { railWidth.animateTo(railTarget.value, panelSpec) }
+        val restingStageWidth = desktopStageWidth(windowWidth, if (panelOpen) 1f else 0f, railTarget)
         val roomShape = RoundedCornerShape(DesktopShellMetrics.RoomCorner)
         Layout(
             contents = listOf(
@@ -158,7 +169,7 @@ internal fun DesktopShellScaffold(
                             .layoutId(SlotRail)
                             .clip(roomShape)
                             .background(colors.room),
-                    ) { rail() }
+                    ) { rail(railTarget > DesktopShellMetrics.RailWidth) }
                 },
                 {
                     Box(
@@ -187,16 +198,18 @@ internal fun DesktopShellScaffold(
             val width = constraints.maxWidth
             val height = constraints.maxHeight
             val roomsTop = statusTop + roomsTopDp.roundToPx()
-            val roomsBottom = height - gap - DesktopShellMetrics.BarHeight.roundToPx() - gap
+            val navigationBottom = navigationInsets.getBottom(density)
+            val roomsBottom = height - navigationBottom - gap - DesktopShellMetrics.BarHeight.roundToPx() - gap
             val roomsHeight = (roomsBottom - roomsTop).coerceAtLeast(0)
             val panelWidth = desktopPanelWidth(width.toDp()).roundToPx()
             val panelSpace = ((panelWidth + gap) * panelFraction.value).roundToInt()
-            val stageStart = DesktopShellMetrics.StageStart.roundToPx()
+            val railPx = railWidth.value.dp.roundToPx()
+            val stageStart = gap + railPx + gap
             val stageWidth = (width - stageStart - gap - panelSpace).coerceAtLeast(0)
 
             val strip = measurables[0].firstOrNull()?.measure(Constraints.fixed(width, rowHeight.roundToPx()))
             val rail = measurables[1].firstOrNull()?.measure(
-                Constraints.fixed(DesktopShellMetrics.RailWidth.roundToPx(), roomsHeight),
+                Constraints.fixed(railPx, roomsHeight),
             )
             val stagePlaceable = measurables[2].firstOrNull()?.measure(Constraints.fixed(stageWidth, roomsHeight))
             val panelPlaceable = measurables[3].firstOrNull()?.measure(Constraints.fixed(panelWidth, roomsHeight))
@@ -222,6 +235,7 @@ internal fun DesktopShellScaffold(
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
+                .windowInsetsPadding(navigationInsets.only(WindowInsetsSides.Bottom))
                 .padding(DesktopShellMetrics.Gap)
                 .fillMaxWidth()
                 .height(DesktopShellMetrics.BarHeight)

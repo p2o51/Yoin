@@ -136,37 +136,59 @@ internal fun AlbumDesktopOverview(
     }
 }
 
-/** The cover and the album's own blocks (score, last play, comment) above the list, scrolling with it. */
+/**
+ * The cover and the album's own blocks (score, last play, comment) above the list, scrolling with it:
+ * side by side where the list is wide, the blocks under a smaller cover where it is narrow (the panel
+ * and the scrapbook both open).
+ */
 @Composable
 private fun AlbumDesktopHero(content: AlbumDetailUiState.Content, onEditComment: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 4.dp, bottom = 20.dp),
-        horizontalArrangement = Arrangement.spacedBy(24.dp),
-    ) {
-        ExpressiveMediaArtwork(
-            model = content.coverArtUrl,
-            contentDescription = content.albumName,
-            modifier = Modifier.size(AlbumDesktopCoverSide),
-            shape = YoinArtworkShapes.Hero,
-            fallbackIcon = YoinSymbols.Album,
-            tonalElevation = 3.dp,
-            requestSizePx = 600,
-        )
-        Column(modifier = Modifier.weight(1f).widthIn(max = 420.dp)) {
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 20.dp)) {
+        val stacked = maxWidth < AlbumDesktopHeroRowMinWidth
+        val cover: @Composable () -> Unit = {
+            ExpressiveMediaArtwork(
+                model = content.coverArtUrl,
+                contentDescription = content.albumName,
+                modifier = Modifier.size(if (stacked) AlbumDesktopStackedCoverSide else AlbumDesktopCoverSide),
+                shape = YoinArtworkShapes.Hero,
+                fallbackIcon = YoinSymbols.Album,
+                tonalElevation = 3.dp,
+                requestSizePx = 600,
+            )
+        }
+        val blocks: @Composable (Modifier) -> Unit = { blocksModifier ->
             AlbumHeroMetaBlocks(
                 content = content,
                 interactive = true,
                 onEditComment = onEditComment,
                 onTapBun = onEditComment,
+                modifier = blocksModifier,
             )
-            Spacer(Modifier.height(4.dp))
+        }
+        if (stacked) {
+            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                cover()
+                blocks(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(horizontalArrangement = Arrangement.spacedBy(24.dp)) {
+                cover()
+                blocks(Modifier.weight(1f, fill = false).widthIn(max = 460.dp))
+            }
         }
     }
 }
 
-/** The scrapbook's width beside the list: a little over half the page, kept readable. */
-internal fun desktopScrapbookWidth(pageWidth: Dp): Dp = (pageWidth * 0.54f).coerceIn(340.dp, 640.dp)
+/**
+ * The scrapbook's width beside the list: a little over half the page, kept readable, and never so wide
+ * that the list gets less than [AlbumDesktopListMinWidth] (it gives way first, down to 280).
+ */
+internal fun desktopScrapbookWidth(pageWidth: Dp): Dp =
+    minOf((pageWidth * 0.54f).coerceIn(340.dp, 640.dp), pageWidth - AlbumDesktopListMinWidth).coerceAtLeast(280.dp)
+
+/** Below this the hero stacks the blocks under the cover. */
+private val AlbumDesktopHeroRowMinWidth = 520.dp
+private val AlbumDesktopStackedCoverSide = 160.dp
+private val AlbumDesktopListMinWidth = 340.dp
 
 private val AlbumDesktopCoverSide = 200.dp

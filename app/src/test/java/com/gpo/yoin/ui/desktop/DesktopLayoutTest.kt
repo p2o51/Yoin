@@ -8,6 +8,9 @@ import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.ui.home.HomeMemoryPill
+import com.gpo.yoin.ui.home.HomeWidgetCard
+import com.gpo.yoin.ui.home.HomeWidgetTarget
+import com.gpo.yoin.ui.memories.MemoryEntityType
 import com.gpo.yoin.ui.home.memoryDeckAngle
 import com.gpo.yoin.ui.home.memoryDeckCards
 import com.gpo.yoin.ui.memories.MemoryScoreKind
@@ -106,6 +109,49 @@ class DesktopLayoutTest {
         )
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L), memoryDeckCards(pill).map { it.sessionId })
         assertTrue(memoryDeckCards(null).isEmpty())
+    }
+
+    @Test
+    fun should_keepTheRating_when_theHeartIsHeldAndLetGoWithoutADrag() {
+        assertFalse(shouldCommitHeldRating(lifted = true, moved = false, stored = 7.5f, draft = 7.5f))
+        assertFalse(shouldCommitHeldRating(lifted = true, moved = false, stored = null, draft = 0f))
+        assertFalse(shouldCommitHeldRating(lifted = false, moved = true, stored = 7.5f, draft = 9f))
+        assertFalse(shouldCommitHeldRating(lifted = true, moved = true, stored = 7.5f, draft = 7.5f))
+        assertTrue(shouldCommitHeldRating(lifted = true, moved = true, stored = null, draft = 6.2f))
+    }
+
+    @Test
+    fun should_openTheRail_only_when_theStageKeepsItsMinimum() {
+        assertEquals(280.dp, desktopRailWidth(1280.dp, expanded = true, panelOpen = false))
+        assertEquals(76.dp, desktopRailWidth(1000.dp, expanded = true, panelOpen = true))
+        assertEquals(280.dp, desktopRailWidth(1440.dp, expanded = true, panelOpen = true))
+        assertEquals(76.dp, desktopRailWidth(1920.dp, expanded = false, panelOpen = false))
+    }
+
+    @Test
+    fun should_dealJumpBackInCovers_when_thePillHasNoMemoriesYet() {
+        val cards = listOf(
+            HomeWidgetCard(
+                stableId = "s",
+                entityType = MemoryEntityType.ALBUM,
+                title = "t",
+                subtitle = "a",
+                coverArtUrl = "memory",
+                target = HomeWidgetTarget.MemoryFocus(9L),
+            ),
+        ) + (1..4).map { i ->
+            HomeWidgetCard(
+                stableId = "c$i",
+                entityType = MemoryEntityType.ALBUM,
+                title = "t",
+                subtitle = "a",
+                coverArtUrl = "cover$i",
+                target = HomeWidgetTarget.AlbumDetail("subsonic:c$i"),
+            )
+        }
+        val hand = memoryDeckCards(null, cards)
+        assertEquals(listOf(9L, null, null), hand.map { it.sessionId })
+        assertEquals(listOf("memory", "cover1", "cover2"), hand.map { it.coverUrl })
     }
 
     private fun activity(id: Long, type: ActivityEntityType, entity: String) = ActivityEvent(

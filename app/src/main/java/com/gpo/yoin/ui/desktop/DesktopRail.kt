@@ -4,11 +4,14 @@ package com.gpo.yoin.ui.desktop
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -38,9 +41,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.R
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
 import com.gpo.yoin.ui.component.handPointer
@@ -74,19 +80,39 @@ internal fun DesktopRail(
     onOpen: (DesktopRailItem) -> Unit,
     modifier: Modifier = Modifier,
     onSecondaryOpen: (DesktopRailItem) -> Unit = onOpen,
+    // Opened into a list (Ctrl+B): each cover with its name and what it is.
+    expanded: Boolean = false,
+    onToggleExpanded: (() -> Unit)? = null,
 ) {
-    LazyColumn(
-        modifier = modifier.fillMaxSize(),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 24.dp),
-    ) {
-        items(items, key = { it.key }) { item ->
-            RailCover(
-                item = item,
-                open = item.key == openKey,
-                playing = item.key == playingKey,
-                onClick = { onOpen(item) },
-                onDoubleClick = { onSecondaryOpen(item) },
-            )
+    Column(modifier = modifier.fillMaxSize()) {
+        if (onToggleExpanded != null) {
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp, start = 18.dp, end = 10.dp),
+                contentAlignment = if (expanded) Alignment.CenterEnd else Alignment.CenterStart,
+            ) {
+                BarTool(
+                    icon = if (expanded) YoinSymbols.ChevronLeft else YoinSymbols.Library,
+                    label = stringResource(R.string.cmp_bar_cd_library),
+                    shortcut = "Ctrl B",
+                    selected = false,
+                    onClick = onToggleExpanded,
+                )
+            }
+        }
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+        ) {
+            items(items, key = { it.key }) { item ->
+                RailCover(
+                    item = item,
+                    open = item.key == openKey,
+                    playing = item.key == playingKey,
+                    expanded = expanded,
+                    onClick = { onOpen(item) },
+                    onDoubleClick = { onSecondaryOpen(item) },
+                )
+            }
         }
     }
 }
@@ -97,6 +123,7 @@ private fun RailCover(
     item: DesktopRailItem,
     open: Boolean,
     playing: Boolean,
+    expanded: Boolean,
     onClick: () -> Unit,
     onDoubleClick: () -> Unit,
 ) {
@@ -110,8 +137,8 @@ private fun RailCover(
     val scheme = MaterialTheme.colorScheme
     Box(
         modifier = Modifier
-            .width(DesktopShellMetrics.RailWidth)
-            .height(54.dp),
+            .fillMaxWidth()
+            .height(if (expanded) 60.dp else 54.dp),
         contentAlignment = Alignment.CenterStart,
     ) {
         // The page in the stage: a short bar on the rail's start edge.
@@ -177,6 +204,29 @@ private fun RailCover(
                             .background(scheme.primary),
                     )
                 }
+            }
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier
+                    .padding(start = 76.dp, end = 12.dp)
+                    .fillMaxWidth()
+                    .handPointer()
+                    .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+            ) {
+                Text(
+                    text = item.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = item.subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }

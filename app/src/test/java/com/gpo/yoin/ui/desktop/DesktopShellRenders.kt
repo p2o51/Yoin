@@ -77,8 +77,8 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Review renders of the desktop shell (not a check: skipped unless YOIN_RENDER_OUT names a folder),
  * built from the shell's own parts around the app's real pages: Home, Home with the Now Playing
- * panel on Lyrics and on Note, the album page before and after a song's click opens its scrapbook,
- * and Focus. Files are `<YOIN_RENDER_OUT>/<YOIN_RENDER_TAG>-<size>-<theme>-<state>.png`.
+ * panel on Lyrics and on Note, the album page before and after a song's click opens its scrapbook (and
+ * with the panel open beside it: the narrow header), Focus, and the rail opened into a list. Files are `<YOIN_RENDER_OUT>/<YOIN_RENDER_TAG>-<size>-<theme>-<state>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*DesktopShellRenders'`
  */
@@ -110,7 +110,7 @@ class DesktopShellRenders {
     @Config(qualifiers = "w1920dp-h1080dp-night-hdpi")
     @Test fun w1920Dark() = render("1920x1080", 1920, 1080, "dark")
 
-    private enum class Scene { Home, PanelLyrics, PanelNote, Album, AlbumScrapbook, Focus }
+    private enum class Scene { Home, PanelLyrics, PanelNote, Album, AlbumScrapbook, PanelAlbumScrapbook, Focus, RailExpanded }
 
     private fun render(size: String, widthDp: Int, heightDp: Int, theme: String) {
         val dir = out
@@ -131,7 +131,12 @@ class DesktopShellRenders {
             }
         }
         for (next in Scene.entries) {
-            rule.runOnIdle { scene = if (next == Scene.AlbumScrapbook) Scene.Album else next }
+            rule.runOnIdle {
+                scene = when (next) {
+                    Scene.AlbumScrapbook -> Scene.Album
+                    else -> next
+                }
+            }
             rule.mainClock.advanceTimeBy(3_000L)
             if (next == Scene.AlbumScrapbook) {
                 rule.onAllNodesWithText("Night Ferry").onFirst().performClick()
@@ -143,15 +148,16 @@ class DesktopShellRenders {
 
     @Composable
     private fun Shell(scene: Scene) {
-        val panelOpen = scene == Scene.PanelLyrics || scene == Scene.PanelNote
+        val panelOpen = scene == Scene.PanelLyrics || scene == Scene.PanelNote || scene == Scene.PanelAlbumScrapbook
         val focus = scene == Scene.Focus
-        val album = scene == Scene.Album || scene == Scene.AlbumScrapbook
+        val album = scene == Scene.Album || scene == Scene.AlbumScrapbook || scene == Scene.PanelAlbumScrapbook
         val pages = remember { pages() }
         val bar = DesktopBarActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         CompositionLocalProvider(LocalDesktopShell provides true) {
             DesktopShellScaffold(
                 panelOpen = panelOpen,
                 focusOpen = focus,
+                railExpanded = scene == Scene.RailExpanded,
                 topStrip = {
                     DesktopTitleRow(
                         state = DesktopTitleRowState(
@@ -172,9 +178,11 @@ class DesktopShellRenders {
                         captionControls = PaddingValues(0.dp),
                     )
                 },
-                rail = {
+                rail = { expanded ->
                     DesktopRail(
                         items = railItems(),
+                        expanded = expanded,
+                        onToggleExpanded = {},
                         openKey = if (album) "subsonic:a2" else null,
                         playingKey = "subsonic:a1",
                         onOpen = {},

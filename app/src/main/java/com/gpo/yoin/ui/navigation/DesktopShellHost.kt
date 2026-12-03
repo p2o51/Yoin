@@ -82,6 +82,9 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 internal class DesktopShellControls {
     var focusOpen by mutableStateOf(false)
 
+    /** The rail opened into a list (Ctrl+B or its key). */
+    var railExpanded by mutableStateOf(false)
+
     /** Ticks once per Note press: the panel's Note page takes the keyboard. */
     var writeRequest by mutableStateOf(0)
 }
@@ -170,6 +173,7 @@ internal fun DesktopShellHost(
         DesktopShellScaffold(
             panelOpen = panelOpen && !controls.focusOpen,
             focusOpen = controls.focusOpen,
+            railExpanded = controls.railExpanded,
             modifier = modifier,
             topStrip = {
                 DesktopTitleRow(
@@ -205,9 +209,11 @@ internal fun DesktopShellHost(
                     },
                 )
             },
-            rail = {
+            rail = { expanded ->
                 DesktopRail(
                     items = railItems,
+                    expanded = expanded,
+                    onToggleExpanded = { controls.railExpanded = !controls.railExpanded },
                     openKey = paneTop?.entityId,
                     playingKey = playing?.albumId,
                     onOpen = { item ->

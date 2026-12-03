@@ -440,7 +440,10 @@ private fun AlbumDetailContent(
     val windowInfo = LocalYoinWindowInfo.current
     val landscape = windowInfo.isCompactHeight
     val layoutMode = windowInfo.layoutMode
-    val useWideOverview = !landscape && layoutMode == LayoutMode.Wide
+    // The desktop shell has its own album layout at every stage width (AlbumDesktopOverview): none of
+    // the narrower forms' reshape, cover flight or bar header.
+    val desktop = LocalDesktopShell.current
+    val useWideOverview = desktop || (!landscape && layoutMode == LayoutMode.Wide)
     val useMediumOverview = !landscape && !useWideOverview &&
         layoutMode != LayoutMode.Compact && layoutMode != LayoutMode.Tabletop
 
@@ -468,7 +471,6 @@ private fun AlbumDetailContent(
     val hasScrapbook = ALBUM_SECONDARY_PAGE_ENABLED && scrapbook != null
     // The desktop shell (owner 2026-12-03): one page, the track list; the
     // scrapbook opens beside it on a song's click (AlbumDesktopOverview).
-    val desktop = LocalDesktopShell.current
     var desktopScrapbookOpen by rememberSaveable(content.albumId) { mutableStateOf(false) }
     val pagedScrapbook = hasScrapbook && !desktop
     // When this page opened: a note link's request is for the window it opens, not one already behind.

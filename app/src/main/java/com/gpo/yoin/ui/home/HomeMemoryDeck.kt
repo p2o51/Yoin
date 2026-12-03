@@ -50,13 +50,12 @@ import kotlin.math.sin
  */
 @Composable
 internal fun HomeMemoryDeck(
-    pill: HomeMemoryPill?,
+    cards: List<MemoryDeckCard>,
     onOpenMemoryFocus: (sessionId: Long) -> Unit,
     onNavigateToMemories: () -> Unit,
     modifier: Modifier = Modifier,
     cardSize: Dp = 40.dp,
 ) {
-    val cards = remember(pill) { memoryDeckCards(pill) }
     if (cards.isEmpty()) return
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
@@ -132,13 +131,23 @@ internal fun HomeMemoryDeck(
 /** One card in the hand: the memory it opens on, and its cover. */
 internal data class MemoryDeckCard(val sessionId: Long?, val coverUrl: String?)
 
-/** The hand's cards: the latest memory, then the ones the reminder brings back, five at most. */
-internal fun memoryDeckCards(pill: HomeMemoryPill?): List<MemoryDeckCard> {
-    if (pill == null) return emptyList()
-    return (listOfNotNull(pill.latest) + pill.recall)
+/**
+ * The hand's cards: the latest memory, then the ones the reminder brings back; where the pill has none
+ * yet (a cold start, a snapshot), Jump Back In's memory cards. A hand of fewer than three is filled
+ * out with Jump Back In's other covers (they open Memories). Five at most.
+ */
+internal fun memoryDeckCards(pill: HomeMemoryPill?, jumpBackIn: List<HomeWidgetCard> = emptyList()): List<MemoryDeckCard> {
+    val memories = pill?.let { listOfNotNull(it.latest) + it.recall }.orEmpty()
         .distinctBy { it.sessionId }
-        .take(MemoryDeckMaxCards)
         .map { MemoryDeckCard(it.sessionId, it.coverArtUrl) }
+    val signals = jumpBackIn.mapNotNull { card ->
+        val focus = card.target as? HomeWidgetTarget.MemoryFocus ?: return@mapNotNull null
+        MemoryDeckCard(focus.sessionId, card.coverArtUrl)
+    }
+    val covers = jumpBackIn.filter { it.target !is HomeWidgetTarget.MemoryFocus && it.coverArtUrl != null }
+        .map { MemoryDeckCard(null, it.coverArtUrl) }
+    val hand = memories.ifEmpty { signals }
+    return (hand + covers.take((MemoryDeckMinCards - hand.size).coerceAtLeast(0))).take(MemoryDeckMaxCards)
 }
 
 /** A card's angle at [depth] (0 = on top): upright on top, then alternately fanned left and right, wider each pair. */
@@ -150,6 +159,7 @@ internal fun memoryDeckAngle(depth: Int): Float {
 }
 
 private const val MemoryDeckMaxCards = 5
+private const val MemoryDeckMinCards = 3
 private const val MemoryDeckFanDegrees = 9f
 
 /** How long the hand rests between two cards. */

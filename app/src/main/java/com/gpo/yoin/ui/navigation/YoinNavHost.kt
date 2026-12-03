@@ -457,8 +457,11 @@ private fun YoinShell(
     // layout): the desktop shell around the same pages (DesktopShellHost).
     val desktopShell = rememberDesktopShellActive()
     val desktopControls = remember { DesktopShellControls() }
-    // Pages left with the title row's Back, for its Forward.
-    val desktopForward = remember { mutableStateListOf<DetailPaneRoute>() }
+    // The title row's history: where Back returns between Home and Library
+    // (pages in the stage go back through the column's stack), and the pages
+    // and sections left with Back, for Forward (DetailPaneRoute or YoinSection).
+    val desktopSectionBack = remember { mutableStateListOf<YoinSection>() }
+    val desktopForward = remember { mutableStateListOf<Any>() }
     // One Button Group, three forms (断点交接 §1): portrait bar, edge-split
     // capsules for short windows, centred capped bar from Medium up. The old
     // Medium+ left rail is gone — tall windows no longer ration height.
@@ -895,6 +898,10 @@ private fun YoinShell(
             ShellShortcut.WriteNote -> {
                 if (!desktopShell) return@ShellShortcutSink false
                 desktopWriteNote()
+            }
+            ShellShortcut.ToggleRail -> {
+                if (!desktopShell) return@ShellShortcutSink false
+                desktopControls.railExpanded = !desktopControls.railExpanded
             }
             ShellShortcut.AllMemories -> {
                 // Memories never opens over edit mode (as Home's own way in).
@@ -1380,20 +1387,49 @@ private fun YoinShell(
     }
 
     // The desktop title row's Back and Forward: a page in the stage goes back
-    // through the column's stack (and can come forward again); with none,
-    // Back returns to Home.
+    // through the column's stack, then the stage goes back through the
+    // sections visited (Home ⇄ Library), then to Home; Forward retraces it.
+    val desktopShowSection: (YoinSection) -> Unit = { section ->
+        if (section == YoinSection.LIBRARY) {
+            homeEdit.snapExit()
+            showLibraryHome()
+        } else {
+            showHomeFeed()
+        }
+    }
+    // A section the user goes to from the title row: the one left joins Back's history.
+    val desktopGoToSection: (YoinSection) -> Unit = { section ->
+        if (paneHasEntries || section != selectedSection) {
+            if (!paneHasEntries) desktopSectionBack.add(selectedSection)
+            desktopForward.clear()
+        }
+        desktopControls.focusOpen = false
+        if (paneHasEntries) closePane()
+    }
     val desktopBack: () -> Unit = {
         when {
             paneHasEntries -> {
                 (paneStack.lastOrNull() as? DetailPaneRoute)?.let(desktopForward::add)
                 popPaneEntry()
             }
-            selectedSection != YoinSection.HOME -> showHomeFeed()
+            desktopSectionBack.isNotEmpty() -> {
+                desktopForward.add(selectedSection)
+                desktopShowSection(desktopSectionBack.removeAt(desktopSectionBack.lastIndex))
+            }
+            selectedSection != YoinSection.HOME -> {
+                desktopForward.add(selectedSection)
+                showHomeFeed()
+            }
         }
     }
     val desktopForwardStep: () -> Unit = {
-        desktopForward.removeLastOrNull()?.let { route ->
-            if (paneOpen) pushPane(route) else openPane(route)
+        when (val next = desktopForward.removeLastOrNull()) {
+            is DetailPaneRoute -> if (paneOpen) pushPane(next) else openPane(next)
+            is YoinSection -> {
+                desktopSectionBack.add(selectedSection)
+                desktopShowSection(next)
+            }
+            else -> Unit
         }
     }
     // Home or Library, as both shells show them: the touch shell's section
@@ -1667,7 +1703,7 @@ private fun YoinShell(
                 homeEditing = homeEditing,
                 barEditPose = barEditPose,
                 paneBarActions = paneStack.lastOrNull()?.let { paneRegistry[it] },
-                canGoBack = paneHasEntries || selectedSection != YoinSection.HOME,
+                canGoBack = paneHasEntries || desktopSectionBack.isNotEmpty() || selectedSection != YoinSection.HOME,
                 canGoForward = desktopForward.isNotEmpty(),
                 sectionPage = shellSectionPage,
                 panePage = {
@@ -1695,19 +1731,16 @@ private fun YoinShell(
                 onBack = desktopBack,
                 onForward = desktopForwardStep,
                 onHome = {
-                    desktopControls.focusOpen = false
-                    if (paneHasEntries) closePane()
+                    desktopGoToSection(YoinSection.HOME)
                     showHomeFeed()
                 },
                 onLibrary = {
-                    desktopControls.focusOpen = false
-                    if (paneHasEntries) closePane()
+                    desktopGoToSection(YoinSection.LIBRARY)
                     homeEdit.snapExit()
                     showLibraryHome()
                 },
                 onSearch = {
-                    desktopControls.focusOpen = false
-                    if (paneHasEntries) closePane()
+                    desktopGoToSection(YoinSection.LIBRARY)
                     homeEdit.snapExit()
                     openLibrarySearch()
                 },

@@ -82,6 +82,7 @@ import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.withTabularFigures
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** The song the playback bar shows; null fields where the provider has none. */
@@ -310,19 +311,26 @@ private fun HeartWithRating(playing: DesktopNowPlaying, actions: DesktopBarActio
                             return@awaitEachGesture
                         }
                         haptics.performLongPress()
-                        val startValue = latestRating ?: 0f
+                        val stored = latestRating
+                        val startValue = stored ?: 0f
                         val startY = long.position.y
                         draft = startValue
                         held = true
+                        // Only a drag rates: a hold let go where it started leaves the score as it was
+                        // (an unrated song stays unrated).
+                        var moved = false
                         val lifted = drag(long.id) { change ->
-                            val value = (startValue - (change.position.y - startY) / pxPerPoint).coerceIn(0f, 10f)
+                            val dy = change.position.y - startY
+                            if (!moved && abs(dy) < viewConfiguration.touchSlop) return@drag
+                            moved = true
+                            val value = (startValue - dy / pxPerPoint).coerceIn(0f, 10f)
                             val stepped = (value * 10f).roundToInt() / 10f
                             if (stepped != draft) haptics.performSegmentTick()
                             draft = stepped
                             change.consume()
                         }
                         held = false
-                        if (lifted) latestActions.onRatingCommit(draft)
+                        if (shouldCommitHeldRating(lifted, moved, stored, draft)) latestActions.onRatingCommit(draft)
                     }
                 },
             contentAlignment = Alignment.Center,
@@ -387,6 +395,8 @@ private fun BarTransport(
         controlSize = DesktopShellMetrics.BarControlSize,
         labelsBesideWave = true,
         showPlayMode = false,
+        // Always a visible track, a flat line while paused: the bar's room is darker than Now Playing's.
+        waveTrackColor = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 }
 
@@ -460,6 +470,13 @@ internal fun BarTool(
         }
     }
 }
+
+/**
+ * Whether letting go of the heart writes [draft]: only after a drag that changed the score, and only
+ * when the pointer came up on its own (not cancelled).
+ */
+internal fun shouldCommitHeldRating(lifted: Boolean, moved: Boolean, stored: Float?, draft: Float): Boolean =
+    lifted && moved && draft != stored
 
 /** The rating bar's height above the heart, and how far the pointer travels per point (0–10 over the bar). */
 private val RatingBarHeight = 168.dp

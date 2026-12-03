@@ -393,6 +393,11 @@ internal fun HomeEditorialContent(
     // Edit mode's "not now" on a Jump Back In card; null = no bubble.
     onHideJbiCard: ((HomeWidgetCard, JbiHideSpan) -> Unit)? = null,
 ) {
+    val desktopShell = LocalDesktopShell.current
+    // The desktop header's hand of memory covers (HomeMemoryDeck).
+    val memoryDeck = remember(desktopShell, memoryPill, widgetGrid) {
+        if (desktopShell) memoryDeckCards(memoryPill, widgetGrid) else emptyList()
+    }
     val listState = rememberLazyListState()
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -1577,6 +1582,7 @@ internal fun HomeEditorialContent(
                         onNavigateToMemories = onNavigateToMemories,
                         memoriesHintProgress = memoriesHintProgress,
                         memoryPill = memoryPill,
+                        memoryDeck = memoryDeck,
                         spotifyElsewhere = spotifyElsewhere,
                         spotifyElsewhereUp = spotifyElsewhereUp,
                         onSpotifyElsewhereClick = onSpotifyElsewhereClick,
@@ -1631,7 +1637,8 @@ internal fun HomeEditorialContent(
                             alpha = { motion.footerAlpha.value },
                         )
                     }
-                    homeEditFooterEntry(
+                    // The desktop shell has Edit Home in Home's header (and the account card).
+                    if (!desktopShell) homeEditFooterEntry(
                         newBadge = footerNewBadge,
                         deps = editDeps,
                         onEnter = { controller.enter(motion.displayed.lastOrNull(), lifted = false) },
@@ -2112,6 +2119,7 @@ private fun HomeContentHeader(
     // header only reports the span it leaves between the title and Settings.
     bubbleController: MemoryBubbleController? = null,
     memoryPill: HomeMemoryPill? = null,
+    memoryDeck: List<MemoryDeckCard> = emptyList(),
     memoryPillReveal: () -> Float = { 1f },
     spotifyElsewhere: SpotifyElsewhere? = null,
     spotifyElsewhereUp: Boolean = false,
@@ -2134,6 +2142,7 @@ private fun HomeContentHeader(
             iconsEnabled = iconsEnabled,
             editEngine = editEngine,
             memoryPill = memoryPill,
+            memoryDeck = memoryDeck,
             memoriesHintProgress = memoriesHintProgress,
             memoryPillReveal = memoryPillReveal,
             extractBackdropColors = extractBackdropColors,
@@ -2305,6 +2314,7 @@ private fun HomeDesktopHeader(
     iconsEnabled: Boolean,
     editEngine: HomeDragEngine?,
     memoryPill: HomeMemoryPill?,
+    memoryDeck: List<MemoryDeckCard>,
     memoriesHintProgress: () -> Float,
     memoryPillReveal: () -> Float,
     extractBackdropColors: Boolean,
@@ -2323,7 +2333,7 @@ private fun HomeDesktopHeader(
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             Row(verticalAlignment = Alignment.CenterVertically) {
             HomeMemoryDeck(
-                pill = memoryPill,
+                cards = memoryDeck,
                 onOpenMemoryFocus = onOpenMemoryFocus,
                 onNavigateToMemories = onNavigateToMemories,
                 modifier = Modifier

@@ -28,6 +28,9 @@ internal object DesktopShellMetrics {
     val RoomsGap: Dp = 6.dp
 
     val RailWidth: Dp = 76.dp
+
+    /** The rail opened into a list (Ctrl+B): covers with their names. */
+    val RailExpandedWidth: Dp = 280.dp
     val PanelWidth: Dp = 360.dp
     val PanelMinWidth: Dp = 280.dp
 
@@ -63,10 +66,28 @@ internal fun desktopPanelWidth(windowWidth: Dp): Dp {
     return room.coerceIn(DesktopShellMetrics.PanelMinWidth, DesktopShellMetrics.PanelWidth)
 }
 
-/** The stage's width in a window of [windowWidth], with the panel [panelFraction] of the way open. */
-internal fun desktopStageWidth(windowWidth: Dp, panelFraction: Float): Dp {
+/**
+ * The stage's width in a window of [windowWidth], with the panel [panelFraction] of the way open and a
+ * rail of [railWidth].
+ */
+internal fun desktopStageWidth(
+    windowWidth: Dp,
+    panelFraction: Float,
+    railWidth: Dp = DesktopShellMetrics.RailWidth,
+): Dp {
     val panel = (desktopPanelWidth(windowWidth) + DesktopShellMetrics.Gap) * panelFraction.coerceIn(0f, 1f)
-    return (windowWidth - DesktopShellMetrics.StageStart - DesktopShellMetrics.Gap - panel).coerceAtLeast(0.dp)
+    val stageStart = DesktopShellMetrics.Gap + railWidth + DesktopShellMetrics.Gap
+    return (windowWidth - stageStart - DesktopShellMetrics.Gap - panel).coerceAtLeast(0.dp)
+}
+
+/**
+ * The rail's width: open into a list when asked and the stage keeps
+ * [DesktopShellMetrics.StageMinWidth] beside it (with the panel as it will be), else the column of covers.
+ */
+internal fun desktopRailWidth(windowWidth: Dp, expanded: Boolean, panelOpen: Boolean): Dp {
+    if (!expanded) return DesktopShellMetrics.RailWidth
+    val stage = desktopStageWidth(windowWidth, if (panelOpen) 1f else 0f, DesktopShellMetrics.RailExpandedWidth)
+    return if (stage >= DesktopShellMetrics.StageMinWidth) DesktopShellMetrics.RailExpandedWidth else DesktopShellMetrics.RailWidth
 }
 
 /**
