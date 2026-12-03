@@ -27,5 +27,6 @@ song then plays a silent file, so play-from-a-note's-second runs on the real eng
   `tools/gen_sfsymbols.py --repo ../yoin-symbols --out <dir> <names…>` (needs `shapely`).
 - Fonts: Google Sans Flex 400–700 copied from the Android `res/font`.
 - Seek bar: `NowPlaying/WavyProgress.swift` (M3 Expressive wavy indicator port).
+- Library (one collection, grid / list): `-screen library[-albums|-artists|-playlists|-songs|-favorites]`, `-libraryLayout grid|list`; DEBUG `-libraryLayoutDemo toggle` (the switch every 2.5 s, for screen recordings), `-libraryKindsDemo YES` (the mock's albums as albums, EPs and singles: Albums' kind tabs).
 - Open in Yoin (share extension `YoinShare`, clipboard music links): `../docs/open-in-yoin.md#ios`; QA shots `-screen home -openInDemo hit|found|paste|results|settings`.
 - Notes: `docs/ipad.md`, `docs/symbols-ios.md`, `docs/wave-progress.md`.
