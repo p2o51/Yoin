@@ -3,6 +3,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../shell/app_messages.dart';
 import '../theme/tokens.dart';
+import '../ui/component/doodle/empty_doodles.dart';
 import '../ui/component/error_diagnostics.dart';
 import '../ui/component/explicit_badge.dart';
 import '../ui/component/yoin_loading_indicator.dart';
@@ -139,9 +140,11 @@ class DetailLoadingView extends StatelessWidget {
   Widget build(BuildContext context) => const Center(child: YoinLoadingIndicator());
 }
 
-/// DetailErrorState: message (bodyLarge, error) and Retry, padding 24,
-/// spacing 10; with [diagnostics] ([diagnosticReport]) Copy details beside
-/// Retry, 12 apart.
+/// DetailErrorState: the cut cable ([EmptyDoodle.offline]) over the message
+/// (bodyLarge, onSurfaceVariant: not alarm red, owner 2026-12-02) and Retry,
+/// padding 24, spacing 10; with [diagnostics] ([diagnosticReport]) Copy
+/// details beside Retry, 12 apart. The doodle drops out where the page has no
+/// room for it.
 class DetailErrorView extends StatelessWidget {
   const DetailErrorView({super.key, required this.message, required this.onRetry, this.diagnostics});
 
@@ -151,18 +154,15 @@ class DetailErrorView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.all(24),
+    return Padding(
+      padding: const EdgeInsets.all(DoodleTokens.linePaddingH),
+      child: EmptyDoodleColumn(
+        doodle: EmptyDoodle.offline,
+        reserve: DoodleTokens.detailErrorReserve,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.error),
-            ),
+            EmptyStateLine(message),
             const SizedBox(height: 10),
             Row(
               mainAxisSize: MainAxisSize.min,

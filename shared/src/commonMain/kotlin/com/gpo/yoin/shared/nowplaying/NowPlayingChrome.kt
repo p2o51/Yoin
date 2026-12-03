@@ -214,7 +214,14 @@ object NowPlayingChrome {
     const val SPINE_TWO_LINE_AIR = 4f
 
     /** Whether a spine band [thickness] across holds two lines of [lineHeight] (475 × 751: ~47 holds two). */
-    fun spineTwoLineRoom(thickness: Float, lineHeight: Float): Boolean = thickness >= lineHeight * 2 + SPINE_TWO_LINE_AIR
+    fun spineTwoLineRoom(thickness: Float, lineHeight: Float): Boolean = spineLines(thickness, lineHeight) >= 2
+
+    /**
+     * How many lines of [lineHeight] a spine band [thickness] across holds (at least one): a wide band between
+     * the cover and the rating column fills with a block of text, never a thin ribbon (layout v4).
+     */
+    fun spineLines(thickness: Float, lineHeight: Float): Int =
+        if (lineHeight <= 0f) 1 else ((thickness - SPINE_TWO_LINE_AIR) / lineHeight).toInt().coerceAtLeast(1)
 
     /**
      * How a fact [oneLineWidth] wide on one line sits on a spine [usable] long whose band does or doesn't have

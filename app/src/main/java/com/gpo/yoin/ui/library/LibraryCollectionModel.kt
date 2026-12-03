@@ -1,0 +1,172 @@
+package com.gpo.yoin.ui.library
+
+import androidx.compose.runtime.Immutable
+import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.Artist
+import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.ui.component.FastScrollSection
+import com.gpo.yoin.ui.component.ReleaseKindFilter
+
+/**
+ * One cell of Library's collection: the one grid every view shows, a chip
+ * being a filter over it (owner 2026-12-02: 选 Playlists 就是 All 里类型等于
+ * Playlist 的). An artist, an album, a playlist or a song keeps its key from
+ * view to view — the same keys All has always used ([LibraryItem.key]) — so a
+ * filter switch moves the cells two views share instead of swapping pages.
+ * [Wide] cells take a whole line: the head row, Albums' kind tabs, Songs'
+ * Random mix, Favorites' section titles, a view's loading or empty state and
+ * Songs' foot.
+ */
+@Immutable
+internal sealed interface LibraryCell {
+    val key: Any
+    val contentType: Any
+
+    sealed interface Wide : LibraryCell
+
+    /** The order and the grid / list switch ([LibraryCollectionHead]): every view's first line. */
+    data object Head : Wide {
+        override val key: Any = "library-sort-row"
+        override val contentType: Any = key
+    }
+
+    /** Albums' release-kind tabs, where the shelf holds two or more kinds. */
+    data object KindFilter : Wide {
+        override val key: Any = "library-kind-filter"
+        override val contentType: Any = key
+    }
+
+    /** Songs as a random sample: says so, with the reshuffle. */
+    data object RandomMix : Wide {
+        override val key: Any = "library-random-mix"
+        override val contentType: Any = key
+    }
+
+    data class Section(val section: LibraryFavoritesSection) : Wide {
+        override val key: Any get() = "library-section-${section.name}"
+        override val contentType: Any get() = "library-section"
+    }
+
+    /** The view's list hasn't come yet ([loading]), or came empty. */
+    data class Status(val tab: LibraryTab, val loading: Boolean) : Wide {
+        // One key for every view's: a filter switch cross-fades the message in place.
+        override val key: Any get() = "library-status-${if (loading) "loading" else "empty"}"
+        override val contentType: Any get() = "library-status"
+    }
+
+    /** Songs' foot while more can follow ([LibrarySongsMore]). */
+    data class Foot(val more: LibrarySongsMore) : Wide {
+        override val key: Any get() = "library-songs-foot"
+        override val contentType: Any get() = "library-songs-foot"
+    }
+
+    data class ArtistCell(val artist: Artist) : LibraryCell {
+        override val key: Any get() = "artist:${artist.id}"
+        override val contentType: Any get() = "artist"
+    }
+
+    data class AlbumCell(val album: Album) : LibraryCell {
+        override val key: Any get() = "album:${album.id}"
+        override val contentType: Any get() = "album"
+    }
+
+    data class PlaylistCell(val playlist: Playlist) : LibraryCell {
+        override val key: Any get() = "playlist:${playlist.id}"
+        override val contentType: Any get() = "playlist"
+    }
+
+    /**
+     * A song, at [index] in the list it plays on from: Songs' rows, or
+     * Favorites' songs ([favorite]).
+     */
+    data class SongCell(val track: Track, val index: Int, val favorite: Boolean) : LibraryCell {
+        override val key: Any get() = "song:${track.id}"
+        override val contentType: Any get() = "song"
+    }
+}
+
+/** Favorites' groups, each under its title. */
+internal enum class LibraryFavoritesSection { Artists, Albums, Songs }
+
+/**
+ * What the collection lists for the view on: its [cells] in order, how many
+ * [LibraryCell.Wide] lines come before the first item ([leadingItems], what
+ * the fast scroller counts past) and the fast scroller's [sections].
+ */
+@Immutable
+internal data class LibraryCollectionModel(
+    val cells: List<LibraryCell>,
+    val leadingItems: Int,
+    val itemCount: Int,
+    val sections: List<FastScrollSection>,
+)
+
+/**
+ * The cells [state]'s view lists, over the same lists the views always had:
+ * All its mixed items, Playlists under By You ([shownPlaylists]), Albums
+ * narrowed to [kindFilter] (one of [kindFilters], Albums' tabs), Songs with
+ * its Random mix and foot, Favorites in its three groups.
+ */
+internal fun libraryCollection(
+    state: LibraryUiState.Content,
+    kindFilters: List<ReleaseKindFilter>,
+    kindFilter: ReleaseKindFilter,
+): LibraryCollectionModel {
+    val tab = state.selectedTab
+    val cells = ArrayList<LibraryCell>()
+    cells += LibraryCell.Head
+    val activeKind = kindFilter.takeIf { it in kindFilters } ?: ReleaseKindFilter.All
+    if (tab == LibraryTab.Albums && kindFilters.isNotEmpty() && state.albums != null) cells += LibraryCell.KindFilter
+    if (tab == LibraryTab.Songs && state.canReshuffleSongs && state.songs != null) cells += LibraryCell.RandomMix
+    val leading = cells.size
+    val items: List<LibraryCell>? = when (tab) {
+        LibraryTab.All -> state.allItems?.map { item ->
+            when (item) {
+                is LibraryItem.ArtistItem -> LibraryCell.ArtistCell(item.artist)
+                is LibraryItem.AlbumItem -> LibraryCell.AlbumCell(item.album)
+                is LibraryItem.PlaylistItem -> LibraryCell.PlaylistCell(item.playlist)
+            }
+        }
+        LibraryTab.Playlists -> shownPlaylists(state.playlists, state.playlistsByYou)?.map(LibraryCell::PlaylistCell)
+        LibraryTab.Artists -> state.artists?.map(LibraryCell::ArtistCell)
+        LibraryTab.Albums -> state.albums
+            ?.let { albums -> if (activeKind == ReleaseKindFilter.All) albums else albums.filter { activeKind.accepts(it.releaseType) } }
+            ?.map(LibraryCell::AlbumCell)
+        LibraryTab.Songs -> state.songs?.mapIndexed { index, track -> LibraryCell.SongCell(track, index, favorite = false) }
+        LibraryTab.Favorites -> state.favorites?.let { starred ->
+            buildList {
+                if (starred.artists.isNotEmpty()) {
+                    add(LibraryCell.Section(LibraryFavoritesSection.Artists))
+                    starred.artists.mapTo(this, LibraryCell::ArtistCell)
+                }
+                if (starred.albums.isNotEmpty()) {
+                    add(LibraryCell.Section(LibraryFavoritesSection.Albums))
+                    starred.albums.mapTo(this, LibraryCell::AlbumCell)
+                }
+                if (starred.tracks.isNotEmpty()) {
+                    add(LibraryCell.Section(LibraryFavoritesSection.Songs))
+                    starred.tracks.forEachIndexed { index, track -> add(LibraryCell.SongCell(track, index, favorite = true)) }
+                }
+            }
+        }
+    }
+    when {
+        items == null -> cells += LibraryCell.Status(tab, loading = true)
+        items.isEmpty() -> cells += LibraryCell.Status(tab, loading = false)
+        else -> cells += items
+    }
+    if (tab == LibraryTab.Songs && items != null && state.songsMore != LibrarySongsMore.None) {
+        cells += LibraryCell.Foot(state.songsMore)
+    }
+    val sections = when {
+        tab == LibraryTab.Albums && activeKind != ReleaseKindFilter.All -> emptyList()
+        else -> state.scrollSections[tab].orEmpty()
+    }
+    return LibraryCollectionModel(
+        cells = cells,
+        leadingItems = leading,
+        itemCount = items?.size ?: 0,
+        sections = sections,
+    )
+}

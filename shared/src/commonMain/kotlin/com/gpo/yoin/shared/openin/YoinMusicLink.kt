@@ -19,6 +19,9 @@ enum class YoinMusicLinkService {
     NetEaseMusic,
     AmazonMusic,
     LineMusic,
+
+    /** Deezer (0.6.4): deezer.com/[locale/]{track|album|artist|playlist}/<id>, link.deezer.com short links. */
+    Deezer,
 }
 
 /** What a link points at. [ShortLink]: a redirect whose target isn't known yet. */
@@ -67,6 +70,7 @@ data class YoinMusicLink(
             service == YoinMusicLinkService.AmazonMusic ->
                 "https://music.amazon.${storefront ?: "com"}/${amazonPath(kind)}/$id"
             service == YoinMusicLinkService.LineMusic -> "https://music.line.me/webapp/${spotifyPath(kind)}/$id"
+            service == YoinMusicLinkService.Deezer -> "https://www.deezer.com/${spotifyPath(kind)}/$id"
             else -> url
         }
 
@@ -165,6 +169,9 @@ object YoinMusicLinkParser {
             url.host == "163cn.tv" -> parseSimpleShortLink(YoinMusicLinkService.NetEaseMusic, url)
             url.host.startsWith("music.amazon.") -> parseAmazonMusic(url, trimmed)
             url.host == "music.line.me" -> parseLineMusic(url, trimmed)
+            url.host == "deezer.com" || url.host == "www.deezer.com" -> parseDeezer(url, trimmed)
+            url.host == "link.deezer.com" -> parseDeezerShortLink(url)
+            url.host == "deezer.page.link" -> parseSimpleShortLink(YoinMusicLinkService.Deezer, url)
             else -> null
         }
     }
@@ -414,6 +421,28 @@ object YoinMusicLinkParser {
         return YoinMusicLink(YoinMusicLinkService.LineMusic, kind, id, storefront = null, url = original)
     }
 
+    /** Deezer: `deezer.com/[<locale>/]{track|album|artist|playlist}/<digits>` (locale `en`, `fr`, `pt-br`…). */
+    private fun parseDeezer(url: ParsedUrl, original: String): YoinMusicLink? {
+        val segments = url.segments.toMutableList()
+        if (segments.firstOrNull()?.let(DEEZER_LOCALE::matches) == true) segments.removeAt(0)
+        val kind = mediaKind(segments.getOrNull(0)) ?: return null
+        val id = segments.getOrNull(1)?.takeIf(DIGITS_ID::matches) ?: return null
+        return YoinMusicLink(YoinMusicLinkService.Deezer, kind, id, storefront = null, url = original)
+    }
+
+    /** `link.deezer.com/s/<code>`: Deezer's share link, a redirect to the item's page. */
+    private fun parseDeezerShortLink(url: ParsedUrl): YoinMusicLink? {
+        if (!url.segments.firstOrNull().equals("s", ignoreCase = true)) return null
+        val code = url.segments.getOrNull(1)?.takeIf(SHORT_CODE::matches) ?: return null
+        return YoinMusicLink(
+            service = YoinMusicLinkService.Deezer,
+            kind = YoinMusicLinkKind.ShortLink,
+            id = code,
+            storefront = null,
+            url = "https://link.deezer.com/s/$code",
+        )
+    }
+
     private fun mediaKind(segment: String?): YoinMusicLinkKind? = when (segment?.lowercase()) {
         "track", "song" -> YoinMusicLinkKind.Track
         "album" -> YoinMusicLinkKind.Album
@@ -479,6 +508,7 @@ object YoinMusicLinkParser {
     )
     private val AMAZON_ID = Regex("[A-Za-z0-9_-]{6,64}")
     private val LINE_ID = Regex("[A-Za-z0-9_-]{6,64}")
+    private val DEEZER_LOCALE = Regex("[a-z]{2}(-[a-z]{2})?", RegexOption.IGNORE_CASE)
     private val TRAILING_PUNCTUATION = charArrayOf('.', ',', ';', ':', '!', '?', ')', ']', '}', '>', '"', '\'')
 
     // Supported hosts (scheme optional). Ends at whitespace, quotes, angle brackets and CJK/full-width
@@ -486,7 +516,7 @@ object YoinMusicLinkParser {
     private val CANDIDATE = Regex(
         "(?i)(?:https?://)?(?:[a-z0-9-]+\\.)*(?:spotify\\.com|spotify\\.link|spoti\\.fi|spotify\\.app\\.link|" +
             "apple\\.com|tidal\\.com|qobuz\\.com|y\\.qq\\.com|163\\.com|163cn\\.tv|" +
-            "amazon\\.[a-z.]{2,8}|line\\.me)(?:[/?][^\\s<>\"'\\u3000-\\u303F\\uFF01-\\uFF0F\\uFF1A-\\uFF20\\uFF3B-\\uFF40\\uFF5B-\\uFF65]*)?",
+            "amazon\\.[a-z.]{2,8}|line\\.me|deezer\\.com|deezer\\.page\\.link)(?:[/?][^\\s<>\"'\\u3000-\\u303F\\uFF01-\\uFF0F\\uFF1A-\\uFF20\\uFF3B-\\uFF40\\uFF5B-\\uFF65]*)?",
     )
     private val SPOTIFY_URI_CANDIDATE =
         Regex("(?i)spotify:(?:user:[^\\s:]+:)?(?:track|album|playlist|artist):[A-Za-z0-9]{22}")

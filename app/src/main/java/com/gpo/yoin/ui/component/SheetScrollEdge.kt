@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.component
 
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.ui.Modifier
 
 /*
@@ -20,4 +21,8 @@ internal fun Modifier.sheetScrollEdge(state: ScrollState): Modifier =
 
 /** Put on the sheet's LazyColumn. */
 internal fun Modifier.sheetScrollEdge(state: LazyListState): Modifier =
+    seamDissolveViewport(style = SeamTopStyle.Tide) { state.seamScrolledPx() }
+
+/** Put on the sheet's LazyVerticalGrid. */
+internal fun Modifier.sheetScrollEdge(state: LazyGridState): Modifier =
     seamDissolveViewport(style = SeamTopStyle.Tide) { state.seamScrolledPx() }

@@ -191,6 +191,8 @@ fun AlbumDetailScreen(
     onPlayAlbum: () -> Unit = {},
     onShufflePlay: () -> Unit = {},
     onShare: () -> Unit = {},
+    // A hold on Share: the page's links on the other services (docs/share-elsewhere.md). Null: no hold.
+    onShareElsewhere: (() -> Unit)? = null,
     // The ▾ rows after Shuffle play (Play next, Add to queue, …): the host builds them.
     menu: DetailMenu = DetailMenu(),
     onOpenArtist: (() -> Unit)? = null,
@@ -378,6 +380,8 @@ fun AlbumDetailScreen(
                         BarExtraAction(
                             icon = YoinSymbols.Share,
                             label = stringResource(R.string.detail_album_share),
+                            onLongClick = onShareElsewhere,
+                            longClickLabel = stringResource(R.string.share_elsewhere_entry),
                             onClick = onShare,
                         ),
                     ),

@@ -44,7 +44,9 @@ import com.gpo.yoin.ui.library.LibrarySortStore
 import com.gpo.yoin.ui.library.SharedPrefsLibraryOpenStore
 import com.gpo.yoin.ui.library.SharedPrefsLibrarySortStore
 import com.gpo.yoin.ui.nowplaying.LyricHintStore
+import com.gpo.yoin.ui.nowplaying.NowPlayingPanelPreference
 import com.gpo.yoin.ui.nowplaying.SharedPrefsLyricHintStore
+import com.gpo.yoin.ui.nowplaying.SharedPrefsNowPlayingPanelPreference
 import com.gpo.yoin.ui.nowplaying.SharedPrefsSpotifyDeviceMemory
 import com.gpo.yoin.ui.nowplaying.SpotifyDeviceMemory
 import java.io.File
@@ -193,6 +195,9 @@ internal class StorageGraph(
 
     /** Recently seen Spotify Connect devices per account. */
     val spotifyDeviceMemory: SpotifyDeviceMemory by lazy { SharedPrefsSpotifyDeviceMemory(context) }
+
+    /** Whether Now Playing opens in the side panel (its corner toggle remembers the choice). */
+    val nowPlayingPanelPreference: NowPlayingPanelPreference by lazy { SharedPrefsNowPlayingPanelPreference(context) }
 
     /** Device-local Home edit-mode onboarding hints. */
     val homeEditHintStore: HomeEditHintStore by lazy { SharedPrefsHomeEditHintStore(context) }
