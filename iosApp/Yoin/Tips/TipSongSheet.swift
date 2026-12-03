@@ -52,8 +52,8 @@ enum DemoSheetMetrics {
     static let flashMs = 1_400
 }
 
-/// The song's sheet: the top row and rows the app's sheet lists for a song of an album or playlist, or for
-/// the playing one ([nowPlaying]: Favorite / Add to playlist / Share on top, Go to album below). [offline]:
+/// The song's sheet: the record row, the top row and rows the app's sheet lists for a song of an album or playlist,
+/// or for the playing one ([nowPlaying]: Favorite / Add to playlist / Share on top, Go to album below). [offline]:
 /// a Subsonic song's Download row, whose tap is told. Nothing here plays, queues, shares or opens a page:
 /// a row or Add to playlist sends the sheet down, as in the app.
 struct DemoSongSheet<Player: View>: View {
@@ -86,6 +86,7 @@ struct DemoSongSheet<Player: View>: View {
     var body: some View {
         TrackMenuBody(track: track, scheme: scheme, quick: quick,
                       groups: DemoSongSheetRows.groups(nowPlaying: nowPlaying, offline: offline, onOffline: onOffline),
+                      record: DemoSongSheetRows.record(onOpenScrapbook: onDismiss),
                       onQuick: { q in
                           q.action()
                           if q.closes { onDismiss() }
@@ -144,6 +145,14 @@ enum DemoSongSheetRows {
                 heart, share]
     }
 
+    /// The sheet's record row for the demo song (Android `DemoSongSheetRecord`, owner 2026-12-03): three notes, one
+    /// About, 8.6 on the bar, and the note button to its Scrapbook (it sends the sheet down, as a row does). A tap on
+    /// the bar moves it in the demo only; nothing is written.
+    static func record(onOpenScrapbook: @escaping () -> Void = {}) -> TrackMenuRecord {
+        TrackMenuRecord(songId: "tip-song-sheet", notes: 3, about: 1, rating: 8.6, onRatingCommit: { _ in },
+                        onOpenScrapbook: onOpenScrapbook, haptics: false)
+    }
+
     @MainActor
     static func groups(nowPlaying: Bool, offline: OfflineDownloads.Status? = nil,
                        onOffline: @escaping () -> Void = {}) -> [[TrackMenuRow]] {
@@ -156,7 +165,6 @@ enum DemoSongSheetRows {
         var go: [TrackMenuRow] = []
         // An album's own row has no Go to album (it is that album).
         if nowPlaying { go.append(TrackMenuRow(label: String(localized: "Go to album"), icon: "album")) }
-        go.append(TrackMenuRow(label: String(localized: "View in Scrapbook"), icon: "note"))
         go.append(TrackMenuRow(label: String(localized: "Go to artist"), icon: "artist"))
         return [queue, go].filter { !$0.isEmpty }
     }

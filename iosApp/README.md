@@ -23,7 +23,8 @@ song then plays a silent file, so play-from-a-note's-second runs on the real eng
   acts out the rating bar's clear drop on `-screen np`; `-singDemo on|toggle` shows Sing's bar (the rating bar's form).
 - States for screenshots (DEBUG): `-albumLinkedDemo <n>` (with `-screen album-scrapbook`) shows the mock album linked to n
   other mock albums (the "Also showing" line); `-offlineDemo none|failed|downloaded` (with `-screen song-menu`) puts the
-  Download row on the mock song's sheet in that state; `-shareSaveDemo failed` (with `-shareDemo …`) leaves Save as a
+  Download row on the mock song's sheet in that state, and `-songMenuRecordDemo <notes>,<about>,<score|none>` its record
+  row (the counts and the score in its bar); `-shareSaveDemo failed` (with `-shareDemo …`) leaves Save as a
   failed save does.
 - Home (DEBUG): `-homeScrollTo <section id>` opens the feed scrolled to that section; `-echoesDemo cards|row|fallback|hidden`
   (with `-screen home`) shows a sample 回响 day in its layouts, `-echoesDemoPage <n>` rests its pager on page n.
