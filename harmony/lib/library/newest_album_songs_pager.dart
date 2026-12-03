@@ -1,5 +1,6 @@
 import '../data/model/model.dart';
 import '../data/source/music_source.dart';
+import 'library_song_pages.dart';
 import 'library_sort.dart';
 
 /// Songs for a server with no song list (Subsonic): the songs of albums,
@@ -21,34 +22,67 @@ abstract interface class LibrarySongsPager {
 }
 
 /// Songs for a service whose library lists songs of its own (Android
-/// readLibrarySongs, Apple Music): its first [size], read at once, in title
-/// order (Android songsByTitle: Apple sends them in two A–Z runs). [latinNames]
-/// gives Han titles and artists their pinyin first, as Alphabetical does
-/// (null when none of them has Han).
+/// readLibrarySongs, Apple Music): its first [size], in title order (Android
+/// songsByTitle: Apple sends them in two A–Z runs). They are read as pages of
+/// [pageSize] (Apple's limit), at most [parallelism] at once ([readSongPages];
+/// the service resolves each page's regional names as it reads it), and
+/// [read]'s `onPage` gets the songs so far, ordered, as each page lands.
+/// [latinNames] gives Han titles and artists their pinyin first, as
+/// Alphabetical does (null when none of them has Han); a page's are looked up
+/// as it lands.
 final class ServiceLibrarySongsPager implements LibrarySongsPager {
-  ServiceLibrarySongsPager(this._collection, {this.size = 500, this.latinNames});
+  ServiceLibrarySongsPager(
+    this._collection, {
+    this.size = 500,
+    this.pageSize = 100,
+    this.parallelism = 4,
+    this.latinNames,
+  });
 
   final MusicLibraryCollection _collection;
   final int size;
+  final int pageSize;
+  final int parallelism;
   final Future<Map<String, String>>? Function(Iterable<String> names)? latinNames;
+  final _cancel = SongPagesCancel();
   bool _ended = false;
 
   @override
   bool get ended => _ended;
 
+  /// Stops the read for good: see [SongPagesCancel].
+  void cancel() => _cancel.cancel();
+  bool get cancelled => _cancel.cancelled;
+
   @override
   Future<List<Track>> next() async {
     if (_ended) return const [];
-    final songs = await _collection.librarySongs(size: size);
-    var latin = const <String, String>{};
-    try {
-      final fetch = latinNames?.call({
-        for (final t in songs) ...[(t.title ?? '').trim(), (t.artist ?? '').trim()],
-      });
-      if (fetch != null) latin = await fetch;
-    } catch (_) {
-      // Sorted by the names as written.
-    }
+    return await read() ?? const [];
+  }
+
+  /// The whole list (null once [cancel]led); [onPage] gets the songs read so far as each page lands.
+  /// Throws when a page before the library's end failed, after [onPage] had the ones that landed.
+  Future<List<Track>?> read({void Function(List<Track> soFar)? onPage}) async {
+    final latin = <String, String>{};
+    final songs = await readSongPages(
+      total: size,
+      pageSize: pageSize,
+      parallelism: parallelism,
+      cancel: _cancel,
+      readPage: (offset, n) => _collection.librarySongs(size: n, offset: offset),
+      prepare: (page) async {
+        try {
+          final fetch = latinNames?.call({
+            for (final t in page) ...[(t.title ?? '').trim(), (t.artist ?? '').trim()],
+          });
+          if (fetch != null) latin.addAll(await fetch);
+        } catch (_) {
+          // Sorted by the names as written.
+        }
+      },
+      onArrived: onPage == null ? null : (soFar) => onPage(librarySongsByTitle(soFar, latinNames: latin)),
+    );
+    if (songs == null) return null;
     _ended = true;
     return librarySongsByTitle(songs, latinNames: latin);
   }
