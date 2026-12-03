@@ -54,6 +54,14 @@ struct QueueSheet: View {
             if PlaylistActions.shared.adding != nil {
                 model.queueSheetOpen = false
             }
+            // A held Share: the panel rises from the root, so the queue steps aside first.
+            if ShareElsewhereCenter.shared.hasPending {
+                model.queueSheetOpen = false
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    ShareElsewhereCenter.shared.flushPending(model)
+                }
+            }
         }) { target in
             TrackMenuSheet(track: target.entry, context: target.context)
                 .environment(model)
