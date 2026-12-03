@@ -70,6 +70,7 @@
 
     <!-- Playback page -->
     <string name="wear_cd_output">Volume and output</string>
+    <string name="wear_cd_progress">%1$s of %2$s played</string>
 
     <!-- Library page (bottom) and the account switcher -->
     <string name="wear_library_recent">Recently played</string>

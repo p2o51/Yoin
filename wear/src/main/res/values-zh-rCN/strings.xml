@@ -56,6 +56,7 @@
     <string name="wear_notice_note_saved">笔记已保存</string>
 
     <string name="wear_cd_output">音量与输出</string>
+    <string name="wear_cd_progress">已播放 %1$s，共 %2$s</string>
 
     <string name="wear_library_recent">最近播放</string>
     <string name="wear_profiles_title">账号</string>

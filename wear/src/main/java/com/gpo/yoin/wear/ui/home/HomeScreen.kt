@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -27,6 +28,7 @@ import androidx.wear.compose.material3.VerticalPagerScaffold
 import com.gpo.yoin.shared.wear.WearContinue
 import com.gpo.yoin.shared.wear.WearMemory
 import com.gpo.yoin.shared.wear.WearPlace
+import com.gpo.yoin.wear.data.NowPlayingCard
 import com.gpo.yoin.wear.data.WearUiState
 import com.gpo.yoin.wear.ui.VolumeLevel
 import com.gpo.yoin.wear.ui.components.crownInput
@@ -36,6 +38,8 @@ import com.gpo.yoin.wear.ui.library.LibraryPage
 import com.gpo.yoin.wear.ui.nowplaying.NowPlayingActions
 import com.gpo.yoin.wear.ui.nowplaying.NowPlayingPage
 import com.gpo.yoin.wear.ui.nowplaying.PlaceInfo
+import com.gpo.yoin.wear.ui.nowplaying.PlaybackTimeText
+import com.gpo.yoin.wear.ui.nowplaying.rememberPlaybackNow
 import com.gpo.yoin.wear.ui.song.SongPage
 import com.gpo.yoin.wear.ui.theme.YoinWearTheme
 import kotlinx.coroutines.delay
@@ -206,7 +210,7 @@ private fun HomePage(
                 nowMs = nowMs?.invoke() ?: System.currentTimeMillis(),
             )
         }
-        else -> ScreenScaffold {
+        else -> PlayerPage(nowPlaying, nowMs) { now ->
             val continueCard = state.continueCard
             when {
                 nowPlaying != null -> YoinWearTheme(nowPlaying.state.seedArgb) {
@@ -217,7 +221,7 @@ private fun HomePage(
                         volume = volume,
                         volumeShown = volumeShown,
                         actions = actions.nowPlaying,
-                        nowMs = nowMs,
+                        now = now,
                         place = PlaceInfo(state.playingOn, state.canChoosePlace, state.watch),
                     )
                 }
@@ -237,6 +241,21 @@ private fun HomePage(
             }
         }
     }
+}
+
+/**
+ * The player page's scaffold: with a song, the top of the dial shows where it is ("1:23 / 4:56") in place of the
+ * clock, on the same clock as the ring; Continue playing and the empty page keep the time.
+ */
+@Composable
+private fun PlayerPage(
+    nowPlaying: NowPlayingCard?,
+    nowMs: (() -> Long)?,
+    content: @Composable (now: State<Long>) -> Unit,
+) {
+    val now = rememberPlaybackNow(nowPlaying?.state, nowMs)
+    val timeText: (@Composable () -> Unit)? = nowPlaying?.let { card -> { PlaybackTimeText(card.state, now) } }
+    ScreenScaffold(timeText = timeText) { content(now) }
 }
 
 private const val VOLUME_SHOWN_MS = 1_500L

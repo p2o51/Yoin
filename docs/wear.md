@@ -9,7 +9,7 @@
 | 页 / 屏 | 内容 | 代码 |
 |---|---|---|
 | ↑ 歌曲页 | 歌名；分数章（12 边饼干，点它进入打分）；这首歌最新一条笔记（写在第几秒 + 正文，最多 3 行，「手机上还有 n 条」）；底部「说一句」用系统听写记一条，锚在开口那一秒，和手机的笔记一样存进 `song_notes` | `wear/…/ui/song/SongPage.kt` |
-| ● 播放页（默认） | 像 Spotify：封面铺满整屏（压暗、Android 12+ 轻微模糊），上面歌名歌手，中间上一首 / 大的白色播放暂停 / 下一首，下面输出设备键（点它看音量）和心形，外圈进度。表冠 = 手机的媒体音量 | `ui/nowplaying/NowPlayingPage.kt` |
+| ● 播放页（默认） | 像 Spotify：封面铺满整屏（压暗、Android 12+ 轻微模糊），上面歌名歌手，中间上一首 / 大的白色播放暂停 / 下一首，下面输出设备键（点它看音量）和心形，外圈进度；表盘顶上原来的时钟换成这首歌的进度「1:23 / 4:56」（已播放 / 总长，不知道总长时只有已播放），和外圈同一个时钟走（2026-12-03 owner 要求；别的页和继续播放仍是时钟）。表冠 = 手机的媒体音量 | `ui/nowplaying/NowPlayingPage.kt`、`PlaybackClock.kt` |
 | ● 播放页 · 继续播放 | 手机上没有加载歌时：最近一张专辑 / 歌单的封面铺满，一个大播放键（在手机上从第一首放），下面是名字 | `ui/home/HomePages.kt` `ContinuePage` |
 | ↓ 资料库页 | 「资料库」；正在用的账号（服务标志 + 账号名，点开换账号）；「最近播放」8 项；「Memories」6 条（衬线标题、歌手 · 分数 · 多久没听）。点任一项打开它的曲目列表（下一行）。表冠滚动列表，到顶再往回转回到播放页 | `ui/library/LibraryPage.kt` |
 | 曲目列表（2026-12-01） | 封面、标题、歌手；「播放」和「随机播放」；然后每首歌：编号（专辑用曲目号，歌单用位置）、歌名（含不雅内容的后面跟「E」）、时长（歌单还有歌手），手机上打过分的带分数章；正在放的那首亮着。点一首就从这首开始放，队列是整张专辑 / 整个歌单。表冠滚动；右滑回到资料库页，停在原来的位置。详见下面「专辑 / 歌单的曲目」 | `ui/library/TrackListScreen.kt` |
@@ -46,7 +46,7 @@ WearListenerService ◀── MessageClient 请求 /yoin/command ── PhoneLin
 
 - **协议在 `:shared`**（`com.gpo.yoin.shared.wear`）：路径、`@Serializable` 数据（`WearNowPlaying`、`WearContinue`、`WearMemories`、`WearCommand`、`WearCommandResult`、`WearWrite`，P2 的 `WearLoginRequest` / `WearLoginGrant` / `WearSubsonicLogin` / `WearTrackInfo`，曲目列表的 `WearTracksRequest` / `WearTracksAnswer` / `WearTrackList` / `WearTrackRow`）和纯规则（`WearRatingSteps`、`WearClock`、`WearVolume`、`WearAge`，P2 的 `WearLoginRules`、`WearPlayRules`、`WearPlayLog`，曲目列表的 `WearTrackListRules`；播放计数规则 `ScrobbleRule` / `ScrobbleTracker` 在 `com.gpo.yoin.shared.scrobble`，手机和手表共用）。手表依赖 `:shared`，这也是 A′ 的 P0「把 Subsonic 客户端抽成手表能用的模块」：`:shared` 里已有 Ktor `SubsonicClient`，P2 直接用。
 - **只在有手表时工作**：`WearBridge` 先问 `CapabilityClient` 有没有装了 Yoin 的手表（`yoin_wear_app`，`res/values/wear.xml`）；没有手表、或手机没有 Wear OS 服务，就什么都不做。
-- **不轮询、不按秒推**：正在播放只在换歌、播放 / 暂停、评分、收藏、输出设备变化、或进度跳了（拖动、重播）时发一次（`WearSnapshots.shouldPublish`）。手表自己按时间推算进度（`WearClock`），播放页在前台时一秒走一格，离开前台就停。连续变化合并成一次（250 ms）。封面每首只解码、取色、编码一次（256 px JPEG）。
+- **不轮询、不按秒推**：正在播放只在换歌、播放 / 暂停、评分、收藏、输出设备变化、或进度跳了（拖动、重播）时发一次（`WearSnapshots.shouldPublish`）。手表自己按时间推算进度（`WearClock`），播放页在前台时一秒走一格（对齐到这首歌的整秒），离开前台就停。外圈直接给 Wear 的 `CircularProgressIndicator` 当前值，由它自己缓动每一格；换歌或拖动（离预计位置超过 2 秒，`PlaybackProgress.jumps`）时换一个新的指示器，直接停在新位置，不扫过去。不要在外面再套一层动画（`animateFloatAsState`）：值每帧都变，指示器的缓动每帧被打断、从头开始，外圈几乎不动、只能慢慢爬（真表上：换歌后像「播了一半」，拖到 90% 先停在 10% 再慢慢到 75%）。快照上的时间是手机的钟；手表每次命令的往返顺带读一次手机的钟（`WearCommandResult.phoneTimeMs`，NTP 的算法，`PhoneClock`），两边差出 1 秒以上时把快照换到手表的钟上再推算，两个钟对不上也不会让进度整体偏掉。连续变化合并成一次（250 ms）。封面每首只解码、取色、编码一次（256 px JPEG）。
 - **命令走 `PlaybackManager`**（`WearCommandHandler`），和手机播放页的按钮同一套调用：Navidrome、Yoin 里的 Apple Music（MusicKit）、从 Yoin 发起的 Spotify 都一样。命令是「即时」的：手机不在就直接提示，不排队。
 - **打分 / 收藏 / 笔记走仓库原来的路径**（`WearInbox`）：`YoinRepository.setRating` / `clearRating`（本地优先、云同步、Subsonic 回写）、`setFavorite` 和 `addNote`（带 `positionMs`；那首歌已经不在放时，按手表送来的歌名歌手存在原来那首上）。正在播放里带这首歌最新 3 条笔记的纯文本（`NoteMarkup.plainText`）和总条数。所以手表上打的分和手机上打的一样记录，包括从 Yoin 放的 Spotify 歌。只在同一个账号（profileId）下生效；手机上那首歌如果有更新的分（时间比手表那次晚），以手机为准。收藏只在服务支持收藏时出现（Apple Music 没有心形）。
 - **开始播放**（继续播放、曲目列表里的一首 / 播放 / 随机播放）复用 Play 微件的 `EntityPlayback`（从 `WidgetPlayActivity` 抽出来的）：`WearCommand.Start` 的 `startTrackId` 从那首开始（算用户点了这首），`shuffle` 和手机专辑页的随机播放一样由 Yoin 打乱。
