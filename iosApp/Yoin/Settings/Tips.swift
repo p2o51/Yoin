@@ -64,6 +64,18 @@ enum Tips {
 
     /// Every tip, in the order the bubble goes through them.
     static let catalog: [Tip] = [
+        // The Library redo and Magic sharing (Android #448, copy finalized in bd3287c0b): each acts its steps out
+        // with a caption per step (MagicSharingDemo.steps, LibraryCollectionDemo.steps).
+        Tip(id: "MagicSharing", icon: "share", updated: "2026-12-03",
+            title: "Magic sharing",
+            text: "Hold Share to send a link for your friend's music app — and open links they send you right in Yoin",
+            titleZhHans: "魔法分享",
+            textZhHans: "长按「分享」，发给朋友他们常用应用的链接；朋友发来的链接也能直接回 Yoin 打开"),
+        Tip(id: "LibraryCollection", icon: "library", updated: "2026-12-03",
+            title: "One Library",
+            text: "Playlists, artists, and albums live in one grid — filter with chips or switch to a list from the sort row",
+            titleZhHans: "资料库合为一处",
+            textZhHans: "播放列表、艺术家和专辑排在同一个网格里，点标签筛选，在排序栏右侧随时切回列表"),
         Tip(id: "SearchByLink", icon: "search", updated: "2026-11-29",
             title: "Search by link",
             text: "Paste a music link into search and press enter to turn it into the song and artist",
@@ -282,10 +294,11 @@ enum Tips {
             text: "Long-press the cover in Now Playing for Song options and quick actions",
             titleZhHans: "歌曲菜单",
             textZhHans: "正在播放里长按封面，打开歌曲菜单与快捷操作"),
-        // Android moved it to 11-07 when Library's song rows got the sheet (c1c717d25, 803294971); iOS's Library
-        // and search rows already open it on a long-press (LibraryView, SearchView `.trackRow`), and its pages
-        // leave search first (TrackMenuSheet.leaveOverlays). Android's line as given.
-        Tip(id: "SongMenu", icon: "queue", updated: "2026-11-07",
+        // Android moved it to 11-07 when Library's song rows got the sheet (c1c717d25, 803294971), and to 12-03
+        // when the sheet got its notes & rating row (#450, shown on the demo sheet). iOS's Library and search rows
+        // already open it on a long-press (LibraryView, SearchView `.trackRow`), and its pages leave search first
+        // (TrackMenuSheet.leaveOverlays). Android's line as given.
+        Tip(id: "SongMenu", icon: "queue", updated: "2026-12-03",
             title: "Song quick actions",
             text: "Long-press a song in an album, playlist, or Library to play next, queue, favorite, or share",
             titleZhHans: "长按歌曲操作",

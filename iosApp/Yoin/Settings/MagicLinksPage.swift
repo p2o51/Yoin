@@ -13,37 +13,18 @@ struct MagicLinksSettingsPage: View {
 
     var body: some View {
         SettingsPage(title: String(localized: "Magic links & sharing")) { app, row in
-            VStack(alignment: .leading, spacing: 28) {
-                AssistGroup(title: nil, app: app, row: row, rows: [
-                    AnyView(AssistSwitchRow(icon: "link", title: String(localized: "Detect music links in clipboard"),
-                                            summary: String(localized: "Checks the clipboard only when you open Yoin. Only looks for music links; nothing else is uploaded or saved."),
-                                            on: Binding(get: { settings.clipboardDetectionEnabled },
-                                                        set: { on in withAnimation(Yoin.effects) { settings.setClipboardDetectionEnabled(on) } }),
-                                            app: app)),
-                ])
-                AssistGroup(title: String(localized: "Supported apps"), app: app, row: row,
-                            rows: OpenInLink.Service.allCases.map { service in
-                                AnyView(LinkServiceRow(service: service, app: app,
-                                                       on: Binding(get: { settings.isServiceEnabled(service) },
-                                                                   set: { on in withAnimation(Yoin.effects) { settings.setServiceEnabled(service, on) } })))
-                            },
-                            note: String(localized: "Links from apps you turn off won't be detected from the clipboard or Open in Yoin."))
-                AssistGroup(title: String(localized: "Your friends' music apps"), app: app, row: row,
-                            rows: ShareElsewhereServices.order.map { service in
-                                AnyView(FriendAppRow(service: service, rank: friends.friendsApps.firstIndex(of: service), app: app) {
-                                    withAnimation(Yoin.effects) { MagicLinksSettingsPage.toggleFriend(service, in: friends) }
-                                })
-                            },
-                            note: String(localized: "When you hold Share, these apps come first, in the order you picked them."))
-                AssistGroup(title: nil, app: app, row: row, rows: [
-                    AnyView(AssistInfoRow(icon: "share", title: String(localized: "Open in Yoin"),
-                                          body: String(localized: "Choose \"Open in Yoin\" from the share menu in other apps to send a song or link straight to Yoin."),
-                                          app: app)),
-                    AnyView(AssistInfoRow(icon: "search", title: String(localized: "Open or search across services"),
-                                          body: String(localized: "Links open or search in your current service by default. You can switch to another account from the card's menu."),
-                                          app: app)),
-                ])
-            }
+            MagicLinksPageBody(
+                app: app, row: row,
+                clipboard: Binding(get: { settings.clipboardDetectionEnabled },
+                                   set: { on in withAnimation(Yoin.effects) { settings.setClipboardDetectionEnabled(on) } }),
+                serviceEnabled: { service in
+                    Binding(get: { settings.isServiceEnabled(service) },
+                            set: { on in withAnimation(Yoin.effects) { settings.setServiceEnabled(service, on) } })
+                },
+                friends: friends.friendsApps,
+                onToggleFriend: { service in
+                    withAnimation(Yoin.effects) { MagicLinksSettingsPage.toggleFriend(service, in: friends) }
+                })
         }
     }
 
@@ -53,6 +34,48 @@ struct MagicLinksSettingsPage: View {
         let now = store.friendsApps
         store.setFriendsApps(now.contains(service) ? now.filter { $0 != service } : now + [service])
         store.markPromptSeen()
+    }
+}
+
+/// The page's groups on what it is given (Android MusicLinksPageBody): the stores' in Settings, the tip page's demo
+/// phone's own there, so nothing a demo taps reaches the listener's settings.
+struct MagicLinksPageBody: View {
+    var app: CoverScheme
+    var row: Color
+    var clipboard: Binding<Bool>
+    var serviceEnabled: (OpenInLink.Service) -> Binding<Bool>
+    /// The friends' apps, in the order picked.
+    var friends: [OpenInLink.Service]
+    var onToggleFriend: (OpenInLink.Service) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 28) {
+            AssistGroup(title: nil, app: app, row: row, rows: [
+                AnyView(AssistSwitchRow(icon: "link", title: String(localized: "Detect music links in clipboard"),
+                                        summary: String(localized: "Checks the clipboard only when you open Yoin. Only looks for music links; nothing else is uploaded or saved."),
+                                        on: clipboard, app: app)),
+            ])
+            AssistGroup(title: String(localized: "Supported apps"), app: app, row: row,
+                        rows: OpenInLink.Service.allCases.map { service in
+                            AnyView(LinkServiceRow(service: service, app: app, on: serviceEnabled(service)))
+                        },
+                        note: String(localized: "Links from apps you turn off won't be detected from the clipboard or Open in Yoin."))
+            AssistGroup(title: String(localized: "Your friends' music apps"), app: app, row: row,
+                        rows: ShareElsewhereServices.order.map { service in
+                            AnyView(FriendAppRow(service: service, rank: friends.firstIndex(of: service), app: app) {
+                                onToggleFriend(service)
+                            })
+                        },
+                        note: String(localized: "When you hold Share, these apps come first, in the order you picked them."))
+            AssistGroup(title: nil, app: app, row: row, rows: [
+                AnyView(AssistInfoRow(icon: "share", title: String(localized: "Open in Yoin"),
+                                      body: String(localized: "Choose \"Open in Yoin\" from the share menu in other apps to send a song or link straight to Yoin."),
+                                      app: app)),
+                AnyView(AssistInfoRow(icon: "search", title: String(localized: "Open or search across services"),
+                                      body: String(localized: "Links open or search in your current service by default. You can switch to another account from the card's menu."),
+                                      app: app)),
+            ])
+        }
     }
 }
 

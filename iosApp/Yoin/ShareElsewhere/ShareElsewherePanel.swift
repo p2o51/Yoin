@@ -429,7 +429,8 @@ struct ShareOtherVersionLabel: View {
     }
 }
 
-/// A candidate's (or the subject's) cover; an artist's is round. `mock:<n>` draws a demo album's cover.
+/// A candidate's (or the subject's) cover; an artist's is round. `mock:<n>` draws a demo album's cover, `tip:<n>` one
+/// of the tip page's made-up albums (TipDemo).
 struct ShareCandidateArt: View {
     var url: String?
     var kind: ShareKind
@@ -459,6 +460,9 @@ struct ShareCandidateArt: View {
             if let url, url.hasPrefix("mock:"), let n = Int(url.dropFirst(5)) {
                 let albums = MockLibrary.allAlbums
                 let a = albums[n % albums.count]
+                CoverArt(palette: a.palette, cornerRadius: 0, seed: a.seed)
+            } else if let url, url.hasPrefix("tip:"), let n = Int(url.dropFirst(4)) {
+                let a = TipDemo.albums[n % TipDemo.albums.count]
                 CoverArt(palette: a.palette, cornerRadius: 0, seed: a.seed)
             } else if let url, let u = URL(string: url), u.scheme?.hasPrefix("http") == true {
                 RemoteCover(ref: CoverRef(url: u), placeholder: .clear)
