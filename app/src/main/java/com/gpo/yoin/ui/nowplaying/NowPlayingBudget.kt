@@ -514,22 +514,19 @@ data class DualPaneBudget(
      * stays at the foot).
      */
     val focusLift: Dp = 0.dp,
-    /** The About / Notes spine between the cover and the controls; null where the window has no room for it. */
-    val spine: DualPaneSpine? = null,
+    /** The About / Notes shelf under the controls ([DualPaneShelf]); null where the left column has no room. */
+    val shelf: DualPaneShelf? = null,
 )
 
 /**
- * The About / Notes spine of the DualPane left stack (owner 2026-12-03): closed, a [strip] under the
- * cover, [gap] clear of it; open, the cover shrinks to [openCover] and the box takes what it gave up,
- * [openBox] tall, so nothing under it moves. The lyrics keep the right column to themselves.
+ * The About / Notes shelf of the two-column player (owner 2026-12-03): in the room between the
+ * controls and the title, [gap] under the controls and [height] tall: a slim spine at
+ * [ShelfStrip], two tiles from [ShelfTilesMin] (up to [ShelfTilesMax]).
  */
 @Immutable
-data class DualPaneSpine(
-    val strip: Dp,
-    val gap: Dp,
-    val openCover: Dp,
-    val openBox: Dp,
-)
+data class DualPaneShelf(val gap: Dp, val height: Dp) {
+    val tiles: Boolean get() = height >= ShelfTilesMin
+}
 
 /**
  * The two-column player's left stack (owner 2026-11-06, prototype v10): the
@@ -542,10 +539,10 @@ data class DualPaneSpine(
  * window (layout v4, ≥ 1104) lifts the 312 cover cap with its height and, like
  * a song with no [lyrics], centres the left stack in focus.
  *
- * [spine] asks for the About / Notes spine under the cover ([DualPaneSpine]). It is a step of the
- * ladder after the title's second line: the window keeps it only where the title stays out of the
- * top bar and the open box gets at least [SpineOpenBoxMin]; elsewhere the budget is the one without
- * it, and About and Notes stay tabs beside the lyrics.
+ * [shelf] asks for the About / Notes shelf between the controls and the title. It never costs the
+ * cover (owner 2026-12-03): it takes the room the stack leaves, after the gaps and, where that is
+ * not enough, the title's second line. A window that can't give it even the slim spine without
+ * shrinking the cover keeps About and Notes as tabs beside the lyrics (null [DualPaneBudget.shelf]).
  */
 fun resolveDualPaneBudget(
     rowWidth: Dp,
@@ -554,18 +551,28 @@ fun resolveDualPaneBudget(
     metrics: DualPaneMetrics,
     wide: Boolean = false,
     lyrics: Boolean = true,
-    spine: Boolean = false,
+    shelf: Boolean = false,
 ): DualPaneBudget {
-    if (spine) {
-        val withSpine = dualPaneBudget(rowWidth, contentHeight, barHeight, metrics, wide, lyrics, spine = true)
-        val box = withSpine.spine
-        if (withSpine.titleForm != DualPaneTitleForm.TopBar && box != null && box.openBox >= SpineOpenBoxMin) {
-            return withSpine
-        }
+    val plain = dualPaneBudget(rowWidth, contentHeight, barHeight, metrics, wide, lyrics, shelfRoom = 0.dp, form = null)
+    if (!shelf) return plain
+    val forms = when (plain.titleForm) {
+        DualPaneTitleForm.TwoLines -> listOf(DualPaneTitleForm.TwoLines, DualPaneTitleForm.OneLine)
+        DualPaneTitleForm.OneLine -> listOf(DualPaneTitleForm.OneLine)
+        DualPaneTitleForm.TopBar -> emptyList()
     }
-    return dualPaneBudget(rowWidth, contentHeight, barHeight, metrics, wide, lyrics, spine = false)
+    for (form in forms) {
+        val withShelf = dualPaneBudget(
+            rowWidth, contentHeight, barHeight, metrics, wide, lyrics, shelfRoom = ShelfGap + ShelfStrip, form = form,
+        )
+        if (withShelf.rest.cover >= plain.rest.cover - 0.5.dp) return withShelf
+    }
+    return plain
 }
 
+/**
+ * One pass of the budget. [shelfRoom] > 0 reserves the shelf's slim spine (and its gap) under the
+ * controls and sizes the shelf from what is left; [form] pins the title's form (null: the ladder).
+ */
 private fun dualPaneBudget(
     rowWidth: Dp,
     contentHeight: Dp,
@@ -573,18 +580,17 @@ private fun dualPaneBudget(
     metrics: DualPaneMetrics,
     wide: Boolean,
     lyrics: Boolean,
-    spine: Boolean,
+    shelfRoom: Dp,
+    form: DualPaneTitleForm?,
 ): DualPaneBudget {
     val frameTop = NpGap(WideFrameNominal, WideFrameMin)
     val barGap = NpGap(WideBarGapNominal, WideBarGapMin)
     val frameBottom = NpGap(WideFrameNominal, WideFrameMin)
     val coverToTransport = NpGap(WideCoverToTransportNominal, WideCoverToTransportMin)
     val transportToTitle = NpGap(WideTransportToTitleNominal, WideTransportToTitleMin)
-    val spineGap = NpGap(SpineGapNominal, SpineGapMin)
     val lower = listOf(transportToTitle, frameBottom)
-    val upper = listOfNotNull(frameTop, barGap, coverToTransport, spineGap.takeIf { spine })
-    val spineStrip = if (spine) SpineStrip else 0.dp
-    val fixedContent = barHeight + metrics.transport + metrics.navBottom + spineStrip
+    val upper = listOf(frameTop, barGap, coverToTransport)
+    val fixedContent = barHeight + metrics.transport + metrics.navBottom + shelfRoom
     val gapsNominal = (lower + upper).fold(0.dp) { acc, g -> acc + g.nominal }
     val gapsSlack = slackOf(lower) + slackOf(upper)
     // The right column keeps its minimum beside the cover and its rating.
@@ -637,7 +643,10 @@ private fun dualPaneBudget(
             title = restPose.title,
         )
         val focusGroup = focusCover + WideCoverToTransportMin + metrics.transport + WideFocusTitleGap + restPose.title
-        val openCover = (restCover * SpineOpenCoverShare).coerceIn(minOf(DualPaneCoverFloor, restCover), restCover)
+        // What the resting stack leaves over its gaps: the shelf grows into it.
+        val spare = contentHeight - fixedContent - title - restCover - frameTop.at(restSqueeze.upper) -
+            barGap.at(restSqueeze.upper) - coverToTransport.at(restSqueeze.upper) -
+            transportToTitle.at(restSqueeze.lower) - frameBottom.at(restSqueeze.lower)
         return DualPaneBudget(
             frameTop = frameTop.at(restSqueeze.upper),
             barGap = barGap.at(restSqueeze.upper),
@@ -650,12 +659,11 @@ private fun dualPaneBudget(
             } else {
                 0.dp
             },
-            spine = if (spine) {
-                DualPaneSpine(
-                    strip = SpineStrip,
-                    gap = spineGap.at(restSqueeze.upper),
-                    openCover = openCover,
-                    openBox = SpineStrip + restCover - openCover,
+            shelf = if (shelfRoom > 0.dp) {
+                val room = ShelfStrip + spare.coerceAtLeast(0.dp)
+                DualPaneShelf(
+                    gap = ShelfGap,
+                    height = if (room >= ShelfTilesMin) room.coerceAtMost(ShelfTilesMax) else ShelfStrip,
                 )
             } else {
                 null
@@ -663,6 +671,12 @@ private fun dualPaneBudget(
         )
     }
 
+    when (form) {
+        DualPaneTitleForm.TwoLines -> return budgetFor(form, metrics.titleTwoLines)
+        DualPaneTitleForm.OneLine -> return budgetFor(form, metrics.titleOneLine)
+        DualPaneTitleForm.TopBar -> return budgetFor(form, 0.dp)
+        null -> Unit
+    }
     // Ladder: gaps → two-line title → one-line → cover shrinks → title to the
     // top bar.
     return when {
@@ -847,16 +861,11 @@ private val WideFocusTitleGap = 24.dp
 private val WideColumnGapToken = 24.dp
 private val WideRightColumnMinToken = 320.dp
 
-/** The closed spine: one 48dp touch row. */
-val SpineStrip = 48.dp
-private val SpineGapNominal = 12.dp
-private val SpineGapMin = 8.dp
-
-/** The open spine's cover: this share of the resting one, never under the DualPane floor. */
-private const val SpineOpenCoverShare = 0.4f
-
-/** The least the open box may be (its tabs and a few lines of About or Notes); a shorter window keeps the tabs. */
-val SpineOpenBoxMin = 200.dp
+/** The About / Notes shelf: its slim spine, its gap under the controls, and the tiles' least and most. */
+val ShelfStrip = 48.dp
+val ShelfGap = 12.dp
+val ShelfTilesMin = 112.dp
+val ShelfTilesMax = 168.dp
 
 /** Dense two columns: the least the controls take (a 320dp phone's column less its insets). */
 internal val DenseTransportMin = NowPlayingChrome.DENSE_TRANSPORT_MIN.dp

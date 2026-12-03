@@ -57,21 +57,24 @@ internal fun SyncDetailPageWithPager(
 }
 
 /**
- * The model's [detailPage] side effects where no pager shows it (the two-column spine opens About
- * and Notes in a box): About opening asks for its facts, and leaving Note lets go of the keyboard.
+ * The model's [detailPage] side effects where no pager shows it (the two-column shelf opens About
+ * and Notes over the left column while [open]): About opening asks for its facts, and leaving Note
+ * (or closing it) lets go of the keyboard.
  */
 @Composable
 internal fun SpineDetailPageEffects(
     detailPage: NowPlayingDetailPage,
+    open: Boolean,
     onAboutOpened: () -> Unit,
 ) {
     val latestOnAboutOpened by rememberUpdatedState(onAboutOpened)
     val focusManager = LocalFocusManager.current
     var previous by remember { mutableStateOf<NowPlayingDetailPage?>(null) }
-    LaunchedEffect(detailPage) {
-        if (leftNotePage(previous, detailPage)) focusManager.clearFocus()
-        previous = detailPage
-        if (detailPage == NowPlayingDetailPage.About) latestOnAboutOpened()
+    val shown = if (open) detailPage else NowPlayingDetailPage.Lyrics
+    LaunchedEffect(shown) {
+        if (leftNotePage(previous, shown)) focusManager.clearFocus()
+        previous = shown
+        if (shown == NowPlayingDetailPage.About) latestOnAboutOpened()
     }
 }
 

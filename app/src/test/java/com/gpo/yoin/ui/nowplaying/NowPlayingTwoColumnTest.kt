@@ -150,62 +150,61 @@ class NowPlayingTwoColumnTest {
 
     @Config(qualifiers = "w1280dp-h800dp-land")
     @Test
-    fun should_keepTheLyricsRightAndTheSpineUnderTheCover_when_tabletLandscape() {
+    fun should_shelveAboutAndNotesUnderTheControls_when_tabletLandscape() {
         setPlayer(1280, 800, NowPlayingPresentation.DualPane)
         val root = rule.onRoot().getBoundsInRoot()
         val cover = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
-        val spine = rule.onNodeWithTag(AboutNoteSpineTag).getBoundsInRoot()
+        val shelf = rule.onNodeWithTag(AboutNoteShelfTag).getBoundsInRoot()
         val transport = assertTransportOnScreen()
-        // About and Notes left the right column: no tabs over the lyrics.
+        // About and Notes left the right column: no tabs over the lyrics, the lyric keys stay.
         assertTrue("tabs on the right", tabBounds().isEmpty())
-        assertEquals(2, rule.onAllNodesWithTag(AboutNoteSpineTabTag).fetchSemanticsNodes().size)
-        // Closed, the spine is one strip between the cover and the controls, inside the left column.
-        assertTrue("spine ${spine.top} into the cover ${cover.bottom}", spine.top >= cover.bottom - 0.5.dp)
-        assertTrue("spine ${spine.height}", abs((spine.height - SpineStrip).value) <= 0.5f)
-        transport.forEach { key ->
-            assertTrue("key ${key.top} into the spine ${spine.bottom}", key.top >= spine.bottom - 0.5.dp)
-            assertTrue("key ${key.bottom} off the window", key.bottom <= root.bottom + 0.5.dp)
-        }
-        assertTrue("spine reaches the lyrics", spine.right <= cover.right + DualPaneRatingSide + 0.5.dp)
+        assertKeys(lyricKeys(optional = true))
+        assertEquals(2, rule.onAllNodesWithTag(AboutNoteShelfTabTag).fetchSemanticsNodes().size)
+        // The cover keeps its size on main (no shelf costs it): half the 776dp frame, up to 440.
+        assertTrue("cover ${cover.height}", cover.height >= 380.dp)
+        // The shelf sits under the controls and over the title, inside the left column.
+        transport.forEach { key -> assertTrue("shelf ${shelf.top} over key ${key.bottom}", shelf.top >= key.bottom - 0.5.dp) }
+        val title = rule.onAllNodesWithText("Goodnight, Tokyo").fetchSemanticsNodes().map { it.boundsDp() }
+        assertTrue("shelf ${shelf.bottom} into the title", title.all { it.top >= shelf.bottom - 0.5.dp })
+        assertTrue("shelf ${shelf.height}", shelf.height >= ShelfStrip - 0.5.dp)
+        assertTrue("shelf off the window", shelf.bottom <= root.bottom + 0.5.dp)
+        assertTrue("shelf reaches the lyrics", shelf.right <= cover.right + DualPaneRatingSide + 0.5.dp)
     }
 
     @Config(qualifiers = "w1280dp-h800dp-land")
     @Test
-    fun should_openAboutInTheSpineAndShrinkTheCover_when_tabletLandscape() {
-        setPlayer(1280, 800, NowPlayingPresentation.DualPane)
-        val restCover = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
-        val restKeys = assertTransportOnScreen()
-        setPlayer(1280, 800, NowPlayingPresentation.DualPane, page = NowPlayingDetailPage.About)
+    fun should_openThePhonesAboutPageOnTheLeft_when_tabletLandscape() {
+        setPlayer(1280, 800, NowPlayingPresentation.DualPane, stage = NowPlayingStageMode.Expanded, page = NowPlayingDetailPage.About)
         val root = rule.onRoot().getBoundsInRoot()
-        val cover = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
-        val box = rule.onNodeWithTag(AboutNoteSpineTag).getBoundsInRoot()
-        val keys = assertTransportOnScreen()
-        assertTrue("cover ${cover.height} did not give way to ${restCover.height}", cover.height < restCover.height - 100.dp)
-        assertTrue("box ${box.height}", box.height >= SpineOpenBoxMin - 0.5.dp)
-        // The box takes what the cover gave up: the controls stay exactly where they were.
-        keys.zip(restKeys).forEach { (open, rest) ->
-            assertTrue("key moved ${rest.top} → ${open.top}", abs((open.top - rest.top).value) <= 0.5f)
-            assertTrue("key ${open.top} into the box ${box.bottom}", open.top >= box.bottom - 0.5.dp)
-            assertTrue("key off the window", open.bottom <= root.bottom + 0.5.dp)
-        }
-        // About reads inside the box; Ask sits at the foot of the lyrics' column.
+        val left = rule.onNodeWithTag(TwoColumnLeftPageTag).getBoundsInRoot()
+        // The lyrics and their keys keep the right column.
+        val keys = lyricKeys(optional = true)
+        assertKeys(keys)
+        keys.forEach { assertTrue("lyric key ${it.left} on the left page", it.left >= left.right) }
+        assertTrue(rule.onAllNodesWithText("Paper lanterns, carry me home").fetchSemanticsNodes().isNotEmpty())
+        // About reads inside the left page; Ask sits at its foot, bottom-left.
         val credit = rule.onAllNodesWithText("Mara Quinn").fetchSemanticsNodes().map { it.boundsDp() }
         assertTrue("no About rows", credit.isNotEmpty())
-        credit.forEach { row ->
-            assertTrue("$row outside the box $box", row.left >= box.left - 0.5.dp && row.right <= box.right + 0.5.dp)
-        }
+        credit.forEach { row -> assertTrue("$row outside $left", row.left >= left.left - 0.5.dp && row.right <= left.right + 0.5.dp) }
         val ask = rule.onNodeWithTag(PageAskTag, useUnmergedTree = true).getBoundsInRoot()
-        assertTrue("ask ${ask.left} on the left column", ask.left >= box.right)
-        // The lyrics stay on the right.
-        assertTrue(rule.onAllNodesWithText("Paper lanterns, carry me home").fetchSemanticsNodes().isNotEmpty())
+        assertTrue("ask ${ask.right} beside the lyrics", ask.right <= left.right + 0.5.dp)
+        assertTrue("ask ${ask.bottom} off the window", ask.bottom <= root.bottom + 0.5.dp)
+        assertTrue("ask ${ask.top} not at the foot", ask.top >= left.bottom - 120.dp)
+        // Two tabs, About and Note (no Lyrics), and the phone's header with its back arrow.
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_tab_lyrics)).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_tab_note)).fetchSemanticsNodes().isNotEmpty())
+        assertTrue(
+            rule.onAllNodes(hasContentDescription(res.getString(R.string.np_cd_stage_back_now_playing)))
+                .fetchSemanticsNodes().isNotEmpty(),
+        )
     }
 
-    @Config(qualifiers = "w1024dp-h640dp-land")
+    @Config(qualifiers = "w860dp-h500dp-land")
     @Test
-    fun should_keepAboutAndNotesAsTabs_when_theWindowIsTooShortForTheSpine() {
-        setPlayer(1024, 640, NowPlayingPresentation.DualPane)
+    fun should_keepAboutAndNotesAsTabs_when_theWindowIsTooShortForTheShelf() {
+        setPlayer(860, 500, NowPlayingPresentation.DualPane)
         assertEquals(3, tabBounds().size)
-        assertTrue(rule.onAllNodesWithTag(AboutNoteSpineTag).fetchSemanticsNodes().isEmpty())
+        assertTrue(rule.onAllNodesWithTag(AboutNoteShelfTag).fetchSemanticsNodes().isEmpty())
         assertTransportOnScreen()
     }
 

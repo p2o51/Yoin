@@ -32,9 +32,10 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Review renders of the two-column player's About / Notes spine (not a check: skipped unless
- * YOIN_RENDER_OUT names a folder): closed, open on About, open on Notes and in focus, on the tablet
- * on its side, a foldable's inner screen and a short desktop window, plus the tablet upright.
+ * Review renders of the two-column player's About / Notes shelf (not a check: skipped unless
+ * YOIN_RENDER_OUT names a folder): at rest (the shelf under the controls), the left page open on
+ * About and on Notes (the Expanded stage), and in focus, on the tablet on its side, a foldable's
+ * inner screen and desktop windows, plus the tablet upright (unchanged).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*TabletSpineRenders'`
  */
@@ -59,15 +60,18 @@ class TabletSpineRenders {
     @Config(qualifiers = "w1024dp-h640dp-land-notnight")
     @Test fun shortDesktop() = render("desktop-1024x640", 1024, 640, NowPlayingPresentation.DualPane)
 
+    @Config(qualifiers = "w1100dp-h900dp-land-notnight")
+    @Test fun desktop() = render("desktop-1100x900", 1100, 900, NowPlayingPresentation.DualPane)
+
     @Config(qualifiers = "w800dp-h1280dp-notnight")
     @Test fun tabletPortrait() = render("tablet-800x1280", 800, 1280, NowPlayingPresentation.Enlarged)
 
     private data class Shot(val name: String, val page: NowPlayingDetailPage, val stage: NowPlayingStageMode)
 
     private val shots = listOf(
-        Shot("closed", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Compact),
-        Shot("about", NowPlayingDetailPage.About, NowPlayingStageMode.Compact),
-        Shot("notes", NowPlayingDetailPage.Note, NowPlayingStageMode.Compact),
+        Shot("rest", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Compact),
+        Shot("about", NowPlayingDetailPage.About, NowPlayingStageMode.Expanded),
+        Shot("notes", NowPlayingDetailPage.Note, NowPlayingStageMode.Expanded),
         Shot("focus", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Immersive),
     )
 
@@ -87,7 +91,7 @@ class TabletSpineRenders {
                             .background(MaterialTheme.colorScheme.background)
                             .padding(top = 24.dp, bottom = 24.dp),
                     ) {
-                        key(shot.stage) {
+                        key(shot) {
                             NowPlayingScreen(
                                 uiState = playing(),
                                 positionMs = { 66_000L },

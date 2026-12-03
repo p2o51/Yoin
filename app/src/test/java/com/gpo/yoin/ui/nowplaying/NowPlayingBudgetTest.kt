@@ -362,51 +362,42 @@ class NowPlayingBudgetTest {
     }
 
     @Test
-    fun should_openTheSpineInTheCoversRoom_when_tabletLandscape() {
+    fun should_shelveAboutAndNotesWithoutTheCover_when_tabletLandscape() {
         // 1280 × 800 on its side less the 24dp status bar; 1280 − 48 frame.
-        val budget = resolveDualPaneBudget(
-            rowWidth = 1232.dp,
-            contentHeight = 776.dp,
-            barHeight = 48.dp,
-            metrics = dual(),
-            wide = true,
-            spine = true,
-        )
-        val spine = nn(budget.spine)
-        assertEquals(DualPaneTitleForm.TwoLines, budget.titleForm)
-        assertDp(SpineStrip, spine.strip)
-        // Open, the box takes exactly what the cover gives up: nothing under it moves.
-        assertDp(budget.rest.cover + spine.strip, spine.openCover + spine.openBox)
-        assertTrue("open box ${spine.openBox}", spine.openBox >= SpineOpenBoxMin)
-        assertTrue("open cover ${spine.openCover}", spine.openCover >= 140.dp - 0.5.dp)
-        // The resting stack still fits the window: bar, gaps, cover, strip, controls, title.
-        val stack = budget.frameTop + 48.dp + budget.barGap + budget.rest.cover + spine.gap + spine.strip +
-            budget.rest.coverToTransport + dual().transport + budget.rest.transportToTitle + budget.rest.title +
+        val plain = resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true)
+        val budget = resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true, shelf = true)
+        val shelf = nn(budget.shelf)
+        // The shelf never costs the cover (owner 2026-12-03); the title's second line may go.
+        assertDp(plain.rest.cover, budget.rest.cover)
+        assertTrue(budget.titleForm != DualPaneTitleForm.TopBar)
+        assertTrue("shelf ${shelf.height}", shelf.height >= ShelfStrip - 0.5.dp)
+        // The resting stack fits the window with the shelf in it.
+        val stack = budget.frameTop + 48.dp + budget.barGap + budget.rest.cover + budget.rest.coverToTransport +
+            dual().transport + shelf.gap + shelf.height + budget.rest.transportToTitle + budget.rest.title +
             budget.frameBottom + dual().navBottom
         assertTrue("stack $stack", stack <= 776.dp + 0.5.dp)
-        // The strip steps away in focus: the focus cover is never smaller than without the spine.
-        val plain = resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true)
-        assertTrue(budget.focus.cover >= plain.focus.cover - 0.5.dp)
-        assertTrue(budget.focus.cover >= budget.rest.cover)
     }
 
     @Test
-    fun should_keepTheTabs_when_theWindowIsTooShortForTheSpine() {
-        // A 1024 × 640 desktop window: the open box would be under its least, so About and Notes stay tabs.
-        val budget = resolveDualPaneBudget(
-            rowWidth = 976.dp,
-            contentHeight = 616.dp,
-            barHeight = 48.dp,
-            metrics = dual(),
-            spine = true,
-        )
-        assertEquals(null, budget.spine)
-        assertEquals(resolveDualPaneBudget(976.dp, 616.dp, 48.dp, dual()), budget)
+    fun should_growTheShelfIntoTiles_when_theStackLeavesRoom() {
+        // A tall window keeps the 312 cover with plenty of room under the controls.
+        val budget = resolveDualPaneBudget(1080.dp, 1000.dp, 48.dp, dual(), shelf = true)
+        val shelf = nn(budget.shelf)
+        assertTrue(shelf.tiles)
+        assertDp(ShelfTilesMax, shelf.height)
+        assertDp(312.dp, budget.rest.cover)
     }
 
     @Test
-    fun should_neverAddTheSpine_when_notAskedFor() {
-        assertEquals(null, resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true).spine)
+    fun should_keepTheTabs_when_theWindowIsTooShortForTheShelf() {
+        val budget = resolveDualPaneBudget(852.dp, 420.dp, 48.dp, dual(), shelf = true)
+        assertEquals(null, budget.shelf)
+        assertEquals(resolveDualPaneBudget(852.dp, 420.dp, 48.dp, dual()), budget)
+    }
+
+    @Test
+    fun should_neverAddTheShelf_when_notAskedFor() {
+        assertEquals(null, resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true).shelf)
     }
 
     // ── Dense two columns (phone landscape, PR 3) ────────────────────────
