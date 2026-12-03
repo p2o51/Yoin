@@ -104,6 +104,14 @@ final class NoteMentions {
         navigate(target)
     }
 
+    /// Whether a mention link just navigated within `window`: enclosing `Button` rows (notes/reviews)
+    /// check this so tapping a mention pill never also fires the row's sheet presentation.
+    func recentlyOpened(within window: TimeInterval = 0.4, now: Date = Date()) -> Bool {
+        guard let at = openedAt else { return false }
+        let dt = now.timeIntervalSince(at)
+        return dt >= 0 && dt < window
+    }
+
     // MARK: Pure parts
 
     /// The mention in [text] whose link [url] is.

@@ -589,7 +589,10 @@ struct AlbumScrapbookView: View {
             .padding(.top, AlbumAboutLayout.openingTopGap)
             // Title present → the review goes below, full width.
             if let review {
-            Button { onEditReview?() } label: {
+            Button {
+                guard !NoteMentions.shared.recentlyOpened() else { return }
+                onEditReview?()
+            } label: {
             VStack(alignment: .leading, spacing: 6) {
                 // ReviewClipping: GSF 15, line 1.55 em; its date in labelMedium.
                 let ink = Self.paperInk(s)
@@ -1000,7 +1003,10 @@ struct AlbumScrapbookView: View {
                 ForEach(Array(ns.prefix(ScrapbookRules.notesShown).enumerated()), id: \.offset) { _, n in
                     // A note opens itself (owner 2026-11-24, no longer plays): the sheet's Notes page, the note
                     // brought into view and ringed, Edit and Play from a tap away.
-                    Button { trackSheet = ScrapSheetOpen(track: t, tab: .notes, note: n.id) } label: {
+                    Button {
+                        guard !NoteMentions.shared.recentlyOpened() else { return }
+                        trackSheet = ScrapSheetOpen(track: t, tab: .notes, note: n.id)
+                    } label: {
                         HStack(alignment: .firstTextBaseline, spacing: 0) {
                             Text(n.time).font(.gsf(12, .medium)).monospacedDigit().foregroundStyle(s.onPrimaryContainer)
                                 .frame(width: 42, alignment: .leading)

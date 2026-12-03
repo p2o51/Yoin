@@ -419,9 +419,11 @@ struct AlbumDetailView: View {
                     motion.pageBase = hold.from
                     motion.page = hold.to
                     deferredReady = true
+                } else {
+                    // Never appear frozen mid-page if a previous transition or disappear stopped the spring.
+                    motion.settleIfStranded(springRunning: pageSpring.isRunning)
                 }
-                AlbumPopGate.set(offFirstPage, by: gateID)
-                AlbumPopGate.edgeDrag = { state, dx, vx in
+                AlbumPopGate.claim(offFirstPage, by: gateID) { state, dx, vx in
                     switch state {
                     case .began, .changed: pagerDragged(dx, width: pageWidth)
                     case .ended: pagerReleased(vx, cancelled: false, width: pageWidth)
@@ -430,8 +432,20 @@ struct AlbumDetailView: View {
                 }
             }
             .onDisappear {
-                pageSpring.stop()
-                pullSpring.stop()
+                // Land any in-flight spring cleanly at its target instead of leaving the pager/pull
+                // frozen halfway between pages when a transition or sheet interrupts it.
+                pageSpring.finish()
+                pullSpring.finish()
+                if Self.pageHold == nil {
+                    motion.cancelDragAndSettle()
+                    motion.settleIfStranded(springRunning: false)
+                }
+                if dragBase != nil {
+                    dragBase = nil
+                    pullArmed = nil
+                    pullLanding = false
+                    motion.p = motion.p > 0.5 ? 1 : 0
+                }
                 AlbumPopGate.release(by: gateID)
             }
             .onChange(of: offFirstPage) { _, off in if demo == nil { AlbumPopGate.set(off, by: gateID) } }
@@ -531,7 +545,8 @@ struct AlbumDetailView: View {
     private func followScrapFocus() {
         let focus = ScrapbookFocusRequest.shared
         let forSong = focus.pending.map { r in album.tracks.contains { $0.id == r.songId } } ?? false
-        guard playlist == nil, forSong || focus.wantsAlbum(routeAlbum.id), motion.pageTarget < 1 else { return }
+        let alreadyHeadingThere = motion.pageTarget >= 1 && (motion.page >= 0.999 || pageSpring.isRunning)
+        guard playlist == nil, forSong || focus.wantsAlbum(routeAlbum.id), !alreadyHeadingThere else { return }
         if !deferredReady { deferredReady = true }
         settlePage(to: 1, velocity: 0)
     }
@@ -902,7 +917,10 @@ struct AlbumDetailView: View {
     @ViewBuilder
     private func comment(_ comment: (text: String, at: String?)?) -> some View {
         if let comment {
-            Button { rating = true } label: {
+            Button {
+                guard !NoteMentions.shared.recentlyOpened() else { return }
+                rating = true
+            } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     NoteMarkupText(text: comment.text, size: Tokens.type.bodyMedium.size.cg,
                                    mentionColor: app.primary, glyphColor: app.primary)
