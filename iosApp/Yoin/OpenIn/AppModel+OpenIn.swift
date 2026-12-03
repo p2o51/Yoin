@@ -7,6 +7,7 @@ extension AppModel {
         openIn.lookup = MusicLinkResolver(activeSpotify: { store.spotify })
         openIn.profiles = { [weak self] in self?.profiles.profiles ?? [] }
         openIn.activeId = { [weak self] in self?.profiles.activeId }
+        openIn.serviceEnabled = { OpenInSettings.shared.isServiceEnabled($0) }
     }
 
     /// A hit opens or plays in the account on the link's service (switched to first), a found link opens
@@ -91,7 +92,7 @@ extension AppModel {
             let entry: PlaylistEntry? = switch link.service {
             case .spotify: try? await store.spotify?.track(id)
             case .appleMusic: await store.apple?.catalogEntry(id)
-            case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic: nil
+            case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic, .deezer: nil
             }
             guard let entry else {
                 PlaylistActions.shared.show(String(localized: "Couldn't load this song here."))

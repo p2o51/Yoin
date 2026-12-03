@@ -334,7 +334,7 @@ enum OpenInMatcher {
             } else {
                 rawSlug = nil
             }
-        case .spotify, .qqMusic, .netEaseMusic, .lineMusic:
+        case .spotify, .qqMusic, .netEaseMusic, .lineMusic, .deezer:
             rawSlug = nil
         }
         guard let rawSlug else { return nil }
