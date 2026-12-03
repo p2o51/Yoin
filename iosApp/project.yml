@@ -107,6 +107,9 @@ targets:
         # A playlist restore's and offline downloads' progress on the Lock Screen and in the Dynamic Island
         # (Data/Backup/RestoreLiveActivity.swift, Data/Cache/DownloadLiveActivity.swift).
         NSSupportsLiveActivities: true
+        # Unlock 120 Hz ProMotion for custom CADisplayLink springs (Now Playing morph, Memories,
+        # album header shrink, Home drag, sheet recede) on ProMotion iPhones.
+        CADisableMinimumFrameDurationOnPhone: true
         # Handoff of what's playing (App/PlayingHandoff.swift), the native Mac's activity type.
         NSUserActivityTypes:
           - com.gpo.yoin.playing

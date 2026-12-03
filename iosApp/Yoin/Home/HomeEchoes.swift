@@ -309,6 +309,10 @@ struct EchoBigCard: View {
         .accessibilityHint(openable ? Text("Open album") : Text(""))
     }
 
+    private var hasAnyWords: Bool {
+        !(card.words ?? "").isEmpty || quotes.contains { !$0.isEmpty }
+    }
+
     @ViewBuilder
     private func content(_ s: CoverScheme) -> some View {
         switch form {
@@ -318,7 +322,9 @@ struct EchoBigCard: View {
                     cover(Self.stackedTile)
                     heading(s, big: true)
                 }
-                quote(s, big: true)
+                if hasAnyWords {
+                    quote(s, big: true)
+                }
                 footer(s, compact: false)
             }
             .padding(Self.stackedPadding)
@@ -327,7 +333,9 @@ struct EchoBigCard: View {
                 cover(Self.sideTile)
                 VStack(alignment: .leading, spacing: 0) {
                     heading(s, big: true)
-                    quote(s, big: true).padding(.top, 12)
+                    if hasAnyWords {
+                        quote(s, big: true).padding(.top, 12)
+                    }
                     footer(s, compact: false).padding(.top, 16)
                 }
             }
@@ -337,8 +345,10 @@ struct EchoBigCard: View {
                 cover(HomeGrid.unit - Self.compactPadding * 2)
                 VStack(alignment: .leading, spacing: 0) {
                     heading(s, big: false)
-                    Spacer(minLength: 2)
-                    quote(s, big: false)
+                    if hasAnyWords {
+                        Spacer(minLength: 2)
+                        quote(s, big: false)
+                    }
                     Spacer(minLength: 2)
                     footer(s, compact: true)
                 }

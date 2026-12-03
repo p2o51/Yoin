@@ -29,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.BottomSheetDefaults
@@ -56,8 +57,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
@@ -67,12 +70,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import com.gpo.yoin.R
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinDropdownMenu
+import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.dashedOutline
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.notes.LocalNoteMentions
+import com.gpo.yoin.ui.notes.NoteDestination
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -246,30 +254,93 @@ internal fun ScrapLinkHint(
     }
 }
 
-/** A linked page's quiet last line: the link glyph and the other copies' names. */
+/**
+ * A linked page's quiet line naming the other copies whose records are shown. Tapping opens that
+ * edition directly when one copy is linked, or shows a picker when several copies are linked.
+ */
 @Composable
-internal fun ScrapLinkedLine(piece: ScrapPiece.Linked, colors: ScrapbookColors, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier
-            .widthIn(max = 420.dp)
-            .seamFade(),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = YoinSymbols.Link,
-            contentDescription = null,
-            tint = colors.muted,
-            modifier = Modifier.size(14.dp),
-        )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            text = stringResource(
-                R.string.detail_album_linked_line,
-                piece.names.joinToString(stringResource(R.string.detail_album_link_list_separator)),
-            ),
-            style = MaterialTheme.typography.bodySmall,
-            color = colors.muted,
-        )
+internal fun ScrapLinkedLine(
+    piece: ScrapPiece.Linked,
+    colors: ScrapbookColors,
+    modifier: Modifier = Modifier,
+    onOpenAlbum: ((MediaId) -> Unit)? = null,
+) {
+    val mentions = LocalNoteMentions.current
+    val context = LocalContext.current
+    val haptics = rememberYoinHaptics()
+    val opener: ((MediaId) -> Unit)? = onOpenAlbum ?: mentions?.let { controller ->
+        { id -> controller.open(context, NoteDestination.AlbumScrapbook(id)) }
+    }
+    val openable = remember(piece.copies) { piece.copies.filter { it.id != null } }
+    val canOpen = opener != null && openable.isNotEmpty()
+    var pickerOpen by remember { mutableStateOf(false) }
+
+    Box(modifier = modifier.widthIn(max = 420.dp).seamFade()) {
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .then(
+                    if (canOpen) {
+                        Modifier
+                            .handPointer()
+                            .clickable(role = Role.Button) {
+                                haptics.performTick()
+                                if (openable.size == 1) {
+                                    openable.first().id?.let { opener.invoke(it) }
+                                } else {
+                                    pickerOpen = true
+                                }
+                            }
+                    } else {
+                        Modifier
+                    },
+                )
+                .padding(horizontal = 4.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = YoinSymbols.Link,
+                contentDescription = null,
+                tint = colors.muted,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                text = stringResource(
+                    R.string.detail_album_linked_line,
+                    piece.names.joinToString(stringResource(R.string.detail_album_link_list_separator)),
+                ),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.muted,
+                modifier = Modifier.weight(1f, fill = false),
+            )
+            if (canOpen) {
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = YoinSymbols.ChevronRight,
+                    contentDescription = null,
+                    tint = colors.muted,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
+        if (openable.size > 1 && opener != null) {
+            YoinDropdownMenu(
+                expanded = pickerOpen,
+                onDismissRequest = { pickerOpen = false },
+            ) {
+                openable.forEach { copy ->
+                    YoinDropdownMenuItem(
+                        text = copy.name,
+                        onClick = {
+                            pickerOpen = false
+                            haptics.performTick()
+                            copy.id?.let { opener.invoke(it) }
+                        },
+                    )
+                }
+            }
+        }
     }
 }
 
