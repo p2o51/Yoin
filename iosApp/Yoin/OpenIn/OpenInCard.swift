@@ -13,8 +13,8 @@ import UniformTypeIdentifiers
 ///   Button ("Search") with account switcher.
 ///
 /// Until the link's title is read the card says "<service> link in clipboard" (or "Shared <service> link").
-/// It leaves on its own after 12 s while its menu is closed (not while VoiceOver runs), and hides while Now
-/// Playing or Search covers the shell.
+/// It leaves on its own after 12 s while its menu is closed (not while VoiceOver runs), and hides only during
+/// the first-run landing so it stays visible over Home, Library, Detail, Now Playing, and Search.
 struct OpenInCardLayer: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
@@ -26,7 +26,11 @@ struct OpenInCardLayer: View {
         model.isIdle ? .brand(dark: colorScheme == .dark) : CoverScheme(album: model.playback.album, dark: colorScheme == .dark)
     }
 
-    private var covered: Bool { model.landing != nil || (!model.isPad && model.npExpanded) || model.searchActive }
+    private var covered: Bool { model.landing != nil }
+
+    private var bottomPadding: CGFloat {
+        (model.isPad || model.npExpanded || model.searchActive) ? 24 : 96
+    }
 
     var body: some View {
         ZStack(alignment: .bottom) {
@@ -39,7 +43,7 @@ struct OpenInCardLayer: View {
                            onDismiss: { withAnimation(Yoin.spatial) { coordinator.dismiss() } })
                     .frame(maxWidth: 420)
                     .padding(.horizontal, 16)
-                    .padding(.bottom, model.isPad ? 24 : 96)
+                    .padding(.bottom, bottomPadding)
                     .transition(.asymmetric(insertion: .move(edge: .bottom).combined(with: .scale(scale: 0.92)).combined(with: .opacity),
                                             removal: .move(edge: .bottom).combined(with: .opacity)))
                     .id(prompt.serial)
@@ -70,6 +74,8 @@ struct OpenInCard: View {
     var onAcceptProfile: (String) -> Void
     var onPaste: (String) -> Void
     var onDismiss: () -> Void
+    /// The tip page's demo phone: the made-up album's cover, drawn where a real link's artwork loads.
+    var demoCover: Album? = nil
 
     private var hit: Bool { prompt.target.isHit }
 
@@ -204,7 +210,9 @@ struct OpenInCard: View {
         return ZStack {
             shape.fill(app.surfaceContainerHighest)
             YoinIcon(glyph, size: 24).foregroundStyle(app.onSurfaceVariant)
-            if let url = prompt.metadata?.artworkUrl {
+            if let demoCover {
+                CoverArt(palette: demoCover.palette, cornerRadius: 0, seed: demoCover.seed)
+            } else if let url = prompt.metadata?.artworkUrl {
                 RemoteCover(ref: CoverRef(url: url), placeholder: .clear)
                     .transition(.opacity)
             }
@@ -259,6 +267,7 @@ struct OpenInCard: View {
             }
             .buttonStyle(.plain).pointerHighlight()
             .accessibilityLabel(hit ? Text(String(localized: "Open")) : Text(String(localized: "Search on \(currentService)")))
+            .demoTarget("openInAccept")
 
             Button { menuOpen.toggle() } label: {
                 YoinIcon("chevron_down", size: 18)

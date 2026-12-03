@@ -34,6 +34,8 @@ struct RootView: View {
                 TypeSpecimenView()
             } else if LaunchConfig.baseScreen.hasPrefix("emblem-award") {
                 EmblemAwardLab()
+            } else if DoodleGallery.requested {
+                DoodleGallery()
             } else if hsc == .regular {
                 PadShell()
             } else {

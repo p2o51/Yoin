@@ -347,3 +347,21 @@ internal data class PlaylistDto(
         )
     }
 }
+
+/**
+ * Library's Songs as last read for one account ([DetailCacheStore.readLibrarySongs]), in the order
+ * Library showed them, so the tab opens with them while the service is read again.
+ */
+@Serializable
+internal data class LibrarySongsDto(
+    val tracks: List<TrackDto> = emptyList(),
+    /** Which format wrote the row ([DetailCacheFormat]); 0 on rows from before it was kept. */
+    val format: Int = 0,
+) {
+    fun toDomain(): List<Track> = tracks.map(TrackDto::toDomain)
+
+    companion object {
+        fun from(tracks: List<Track>): LibrarySongsDto =
+            LibrarySongsDto(tracks = tracks.map(TrackDto::from), format = DetailCacheFormat.CURRENT)
+    }
+}

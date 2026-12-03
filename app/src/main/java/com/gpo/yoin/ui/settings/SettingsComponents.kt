@@ -253,6 +253,8 @@ internal fun SettingsItem(
     iconTone: SettingsTone? = null,
     checked: Boolean? = null,
     trailing: (@Composable RowScope.() -> Unit)? = null,
+    // In place of [icon]'s column: a 40dp badge of the row's own (a music service's mark or monogram).
+    leading: (@Composable () -> Unit)? = null,
 ) {
     val haptics = rememberYoinHaptics()
     val row: @Composable () -> Unit = {
@@ -264,7 +266,7 @@ internal fun SettingsItem(
             horizontalArrangement = Arrangement.spacedBy(SettingsRowIconGap),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SettingsRowIcon(icon, tone = iconTone)
+            if (leading != null) leading() else SettingsRowIcon(icon, tone = iconTone)
             Column(modifier = Modifier.weight(1f).seamFade(), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = title,

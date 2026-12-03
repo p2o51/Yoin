@@ -285,15 +285,29 @@ struct NoteMomentsDemo: View {
 
 // MARK: - Share cards
 
-/// Share as cards: tap tabs (Lyrics -> About -> Note) and colour tones on a compact preview sheet.
+/// Share as cards (Android ShareCardsDemo): the share sheet itself (ShareSheetView) over Now Playing, open on the
+/// lyrics as a poster. A tap on Classic sets the same lines as the classic card; one on a deep swatch turns it the
+/// deep pair; one on About and the song's credits come up as a receipt.
 struct ShareCardsDemo: View {
     var playing: Bool
     var scheme: CoverScheme
     @State private var demo = TipDemo.nowPlaying()
-    @State private var tab: ShareTab = .lyrics
-    @State private var tone: ShareTone = .soft
+    @State private var pick = ShareSheetDemoPick(serial: 0, tab: .lyrics, layout: .lyricsposter, tone: .soft)
 
     private var album: Album { TipDemo.albums[0] }
+
+    /// The demo's own remembered layouts (never the listener's): the lyrics open as a poster.
+    private static let store: ShareLayoutStore = {
+        let defaults = UserDefaults(suiteName: "com.gpo.yoin.tip-demo-share") ?? .standard
+        let store = ShareLayoutStore(defaults: defaults)
+        store.set(.lyricsposter, for: .lyrics)
+        store.set(.aboutreceipt, for: .about)
+        return store
+    }()
+
+    private func next(_ tab: ShareTab, _ layout: ShareLayout, _ tone: ShareTone) {
+        pick = ShareSheetDemoPick(serial: pick.serial + 1, tab: tab, layout: layout, tone: tone)
+    }
 
     private var render: ShareRender {
         let labels = ShareStrings.aboutLabels()
@@ -331,282 +345,150 @@ struct ShareCardsDemo: View {
                            aiName: AiProviderName.current)
     }
 
-    private var layout: ShareLayout {
-        switch tab {
-        case .lyrics: .lyricsposter
-        case .about: .aboutquote
-        case .note: .notetimeline
-        default: .lyricsposter
-        }
-    }
-
     var body: some View {
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            tab = .lyrics
-            tone = .soft
-            try await DemoTiming.delay(700)
-            try await finger.moveTo("shareTabAbout")
-            try await finger.tap {
-                withAnimation(Yoin.spatial) {
-                    tab = .about
-                    tone = .mist
-                }
-            }
-            try await DemoTiming.delay(900)
-            try await finger.moveTo("shareTabNote")
-            try await finger.tap {
-                withAnimation(Yoin.spatial) {
-                    tab = .note
-                    tone = .paper
-                }
-            }
-            try await DemoTiming.delay(800)
-            try await finger.moveTo("shareToneVivid")
-            try await finger.tap {
-                withAnimation(Yoin.effects) { tone = .vivid }
-            }
-            try await DemoTiming.delay(1_800)
+            next(.lyrics, .lyricsposter, .soft)
+            try await DemoTiming.delay(1_000)
+            // Another layout: the same lines as the classic card.
+            try await finger.moveTo("shareThumb.\(ShareLayout.lyricsclassic.name)")
+            try await DemoTiming.delay(250)
+            try await finger.tap { next(.lyrics, .lyricsclassic, .soft) }
+            try await DemoTiming.delay(1_400)
+            // Another colour: the deep pair.
+            try await finger.moveTo("shareTone.\(ShareTone.deep.name)")
+            try await DemoTiming.delay(250)
+            try await finger.tap { next(.lyrics, .lyricsclassic, .deep) }
+            try await DemoTiming.delay(1_400)
+            // About: the song's credits as a receipt.
+            try await finger.moveTo("shareTab.\(ShareTab.about.name)")
+            try await DemoTiming.delay(250)
+            try await finger.tap { next(.about, .aboutreceipt, .paper) }
+            try await finger.lift()
+            try await DemoTiming.delay(2_400)
         }) {
             ZStack(alignment: .bottom) {
                 DemoNowPlaying(demo: demo, playing: playing)
-
-                VStack(spacing: 12) {
-                    HStack(spacing: 6) {
-                        tabPill(String(localized: "Lyrics"), target: "shareTabLyrics", selected: tab == .lyrics) {
-                            tab = .lyrics
-                            tone = .soft
-                        }
-                        tabPill(String(localized: "About"), target: "shareTabAbout", selected: tab == .about) {
-                            tab = .about
-                            tone = .mist
-                        }
-                        tabPill(String(localized: "Notes"), target: "shareTabNote", selected: tab == .note) {
-                            tab = .note
-                            tone = .paper
-                        }
-                    }
-
-                    ShareImage(render: render, layout: layout, format: .card, tone: tone, scheme: scheme)
-                        .scaleEffect(0.58, anchor: .top)
-                        .frame(width: ShareMetrics.cardWidth * 0.58, height: 175, alignment: .top)
-                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .animation(Yoin.effects, value: tab)
-                        .animation(Yoin.effects, value: tone)
-
-                    HStack(spacing: 10) {
-                        ForEach([ShareTone.soft, .mist, .vivid, .paper], id: \.name) { option in
-                            let colors = option.colors(scheme, role: layout.tab.role)
-                            Button {
-                                withAnimation(Yoin.effects) { tone = option }
-                            } label: {
-                                Circle()
-                                    .fill(colors.card)
-                                    .overlay {
-                                        if tone == option {
-                                            Circle().strokeBorder(scheme.primary, lineWidth: 2)
-                                        } else {
-                                            Circle().strokeBorder(scheme.outlineVariant, lineWidth: 1)
-                                        }
-                                    }
-                                    .frame(width: 24, height: 24)
-                            }
-                            .buttonStyle(.plain)
-                            .demoTarget(option == .vivid ? "shareToneVivid" : "shareTone_\(option.name)")
-                        }
-                    }
-                    .padding(.bottom, 6)
+                    .overlay { Color.black.opacity(DemoSheetMetrics.scrim) }
+                DemoSystemSheet(scheme: scheme, heightShare: 0.95) {
+                    // A window shorter than the phone's: the preview keeps to its box, so the tones and Save /
+                    // Share stay in sight under it.
+                    ShareSheetView(item: ShareSheetItem(render: render, initialTab: .lyrics), scheme: scheme,
+                                   store: Self.store,
+                                   window: CGSize(width: DemoPhoneMetrics.screenWidth, height: 400),
+                                   demoPick: pick)
+                        .padding(.top, -14)
                 }
-                .padding(.horizontal, 16)
-                .padding(.top, 16)
-                .padding(.bottom, 12)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(scheme.surfaceContainer)
-                )
             }
         }
-    }
-
-    private func tabPill(_ label: String, target: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
-            withAnimation(Yoin.spatial) { action() }
-        } label: {
-            Text(label)
-                .yoinRole(Tokens.type.labelMedium, weight: .semibold)
-                .foregroundStyle(selected ? scheme.onPrimaryContainer : scheme.onSurfaceVariant)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .background(
-                    Capsule().fill(selected ? scheme.primaryContainer : scheme.surfaceContainerHigh)
-                )
-        }
-        .buttonStyle(.plain)
-        .demoTarget(target)
     }
 }
 
 // MARK: - Long-press note
 
-/// Long-press a note in Now Playing to edit it, align its timestamp to now, or share it.
+/// Edit a song note (Android LongPressNoteDemo, as iOS edits one): on Now Playing's Note page a long press on a note
+/// (the ring fills) puts it in the write bar: its words to edit, its moment in the stamp, Share in the corner. A tap
+/// on the stamp aligns it to now, Save files it there: the note's time on the page reads this second.
 struct LongPressNoteDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var demo = TipDemo.nowPlaying()
-    @State private var noteTime = "00:42"
-    @State private var editorOpen = false
+    @State private var demo: NowPlayingDemo = {
+        let d = TipDemo.nowPlaying()
+        d.page = .note
+        d.notes = LongPressNoteDemo.notes(d)
+        return d
+    }()
+
+    static let heldId = "tip-n1"
+
+    /// The demo song's notes on its timeline (Android demoSongNotes); the second is the one held.
+    static func notes(_ demo: NowPlayingDemo) -> [SongNote] {
+        [("tip-n0", "Streetlights in the intro, so quiet", 14_000),
+         (heldId, "The guitar drops out right before the chorus", 42_000),
+         ("tip-n2", "Harbour lights, the whole way home", 96_000),
+         ("tip-n3", "That last chord holds forever", 188_000)].map { id, words, at in
+            SongNote(id: id, provider: demo.track.id.provider, trackId: demo.track.id.rawId, content: words,
+                     createdAt: Int64(at), updatedAt: Int64(at), title: demo.track.title, artist: demo.album.artist,
+                     positionMs: Int64(at))
+        }
+    }
 
     var body: some View {
-        DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            noteTime = "00:42"
-            editorOpen = false
-            try await DemoTiming.delay(800)
-            try await finger.moveTo("npNoteCard")
-            try await finger.hold {
-                withAnimation(Yoin.spatial) { editorOpen = true }
-            }
+        // The 20:9 phone: the write bar's edit card holds its formatting row, Cancel and Save on one line.
+        DemoPhone(playing: playing, tall: true, scheme: scheme, script: { finger in
+            demo.editing = nil
+            demo.notes = Self.notes(demo)
+            try await DemoTiming.delay(1_000)
+            try await finger.moveTo("noteLine.\(Self.heldId)", fx: 0.5)
+            try await DemoTiming.delay(250)
+            try await finger.hold { demo.editing = Self.heldId }
+            try await DemoTiming.delay(600)
+            try await finger.moveTo("composerStamp")
+            try await DemoTiming.delay(300)
+            try await finger.tap { demo.realignTaps += 1 }
+            try await DemoTiming.delay(700)
+            try await finger.moveTo("composerSave")
+            try await DemoTiming.delay(250)
+            try await finger.tap { demo.saveTaps += 1 }
             try await finger.lift()
-            try await DemoTiming.delay(900)
-            try await finger.moveTo("npNoteAlign")
-            try await finger.tap {
-                withAnimation(Yoin.spatial) {
-                    noteTime = "00:58"
-                    editorOpen = false
-                }
-            }
-            try await DemoTiming.delay(2_000)
+            try await DemoTiming.delay(3_000)
         }) {
-            ZStack(alignment: .bottom) {
-                DemoNowPlaying(demo: demo, playing: playing)
-
-                VStack(alignment: .leading, spacing: 12) {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(noteTime)
-                            .yoinRole(Tokens.type.labelMedium, weight: .semibold)
-                            .monospacedDigit()
-                            .foregroundStyle(scheme.onPrimaryContainer)
-                        Text("The guitar drops out right before the chorus")
-                            .yoinRole(Tokens.type.bodyMedium)
-                            .foregroundStyle(scheme.onPrimaryContainer)
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 18, style: .continuous)
-                            .fill(scheme.primaryContainer)
-                    )
-                    .contentShape(.rect)
-                    .onLongPressGesture(minimumDuration: 0.4) {
-                        withAnimation(Yoin.spatial) { editorOpen = true }
-                    }
-                    .demoTarget("npNoteCard")
-
-                    if editorOpen {
-                        Button {
-                            withAnimation(Yoin.spatial) {
-                                noteTime = "00:58"
-                                editorOpen = false
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                YoinIcon("edit_note", size: 18)
-                                Text("00:58")
-                                    .yoinRole(Tokens.type.labelLarge, weight: .semibold)
-                                    .monospacedDigit()
-                            }
-                            .foregroundStyle(scheme.onSurface)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(.horizontal, 14)
-                            .padding(.vertical, 10)
-                            .background(
-                                RoundedRectangle(cornerRadius: 14, style: .continuous)
-                                    .fill(scheme.surfaceContainerHigh)
-                            )
-                        }
-                        .buttonStyle(.plain)
-                        .demoTarget("npNoteAlign")
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.top, 18)
-                .padding(.bottom, 22)
-                .frame(maxWidth: .infinity)
-                .background(
-                    RoundedRectangle(cornerRadius: 24, style: .continuous)
-                        .fill(scheme.surfaceContainer)
-                )
-            }
+            DemoNowPlaying(demo: demo, playing: playing)
         }
     }
 }
 
 // MARK: - Sing mode
 
-/// Sing mode: tap the microphone in lyrics to turn down vocals and slide vocal volume.
+/// Sing (Android SingModeDemo): on the full-screen lyrics the microphone is the first key; a tap and it opens into
+/// the vocal capsule, its fill sliding down low: the vocals turned down. The phone closes in on the lyrics' foot
+/// meanwhile, so the capsule opens large, and pulls back out before the loop.
 struct SingModeDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var demo = TipDemo.nowPlaying()
-    @State private var singActive = false
-    @State private var vocalPos: Float = SingGainCurve.defaultSlider
+    @State private var demo: NowPlayingDemo = {
+        let d = TipDemo.nowPlaying()
+        d.page = .lyrics
+        return d
+    }()
+    /// The camera: 0 the whole screen, 1 close on the lyrics' foot (the lit line, the title, the keys).
+    @State private var zoom: CGFloat = 0
+
+    static let closeUp: CGFloat = 1.45
+    static let closeUpAnchor = UnitPoint(x: 0.04, y: 0.97)
+
+    /// The capsule's fill from all the way to where Sing starts, a frame at a time over [ms].
+    private func lowerVocals(ms: Int) async throws {
+        let frames = max(1, ms / 16)
+        let from: Float = 1, to = SingGainCurve.defaultSlider
+        for i in 1...frames {
+            try await DemoTiming.delay(16)
+            let t = Float(DemoTiming.tweenCurve.value(at: Double(i) / Double(frames)))
+            demo.singLevel = from + (to - from) * t
+        }
+    }
 
     var body: some View {
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            singActive = false
-            vocalPos = SingGainCurve.defaultSlider
-            try await DemoTiming.delay(800)
-            try await finger.moveTo("singMicBtn")
-            try await finger.tap {
-                withAnimation(Yoin.spatial) {
-                    singActive = true
-                    vocalPos = 0.25
-                }
-            }
+            demo.singPhase = .off
+            demo.singLevel = 1
+            zoom = 0
+            try await DemoTiming.delay(1_100)
+            try await finger.moveTo("singKey")
+            try await DemoTiming.delay(300)
+            try await finger.tap { withAnimation(Yoin.spatial) { demo.singPhase = .preparing } }
+            try await finger.lift()
+            // In close while the mic gets ready, so the capsule opens large.
+            withAnimation(Yoin.slowSpatial) { zoom = 1 }
+            try await DemoTiming.delay(600)
+            withAnimation(Yoin.spatial) { demo.singPhase = .active }
+            try await DemoTiming.delay(700)
+            try await lowerVocals(ms: 1_400)
             try await DemoTiming.delay(2_200)
+            withAnimation(Yoin.slowSpatial) { zoom = 0 }
+            try await DemoTiming.delay(900)
         }) {
-            ZStack(alignment: .bottomLeading) {
-                LyricLinesView(
-                    lines: demo.lyrics.map(\.text),
-                    active: max(demo.activeLyric, 0),
-                    anchor: 0.36,
-                    primary: scheme.primary,
-                    onSurfaceVariant: scheme.onSurfaceVariant
-                )
-                .padding(.horizontal, 24)
-                .padding(.top, DemoPhoneMetrics.statusBar + 20)
-                .padding(.bottom, 88)
-
-                SingLyricsCapsuleKey(
-                    phase: singActive ? .active : .off,
-                    level: vocalPos,
-                    scheme: scheme,
-                    haptics: false,
-                    onToggle: {
-                        withAnimation(Yoin.spatial) {
-                            singActive.toggle()
-                            if singActive { vocalPos = 0.25 }
-                        }
-                    },
-                    onLevelChange: { vocalPos = $0 },
-                    onExit: {
-                        withAnimation(Yoin.spatial) { singActive = false }
-                    }
-                )
-                .demoTarget("singMicBtn")
-                .padding(.horizontal, 24)
-                .padding(.bottom, 22)
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(scheme.surfaceContainerHigh)
-            .onChange(of: playing, initial: true) { _, on in demo.isPlaying = on }
-            .task(id: playing) {
-                guard playing else { return }
-                while !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(DemoNowPlaying.tickMs))
-                    demo.advance(by: Double(DemoNowPlaying.tickMs) / 1000)
-                }
-            }
+            DemoNowPlaying(demo: demo, playing: playing)
+                .scaleEffect(1 + (Self.closeUp - 1) * zoom, anchor: Self.closeUpAnchor)
         }
     }
 }

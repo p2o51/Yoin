@@ -241,4 +241,213 @@ class YoinMusicLinkParserTest {
         val link = YoinMusicLinkParser.findFirst(text)
         assertEquals(YoinMusicLinkKind.ShortLink, link?.kind)
     }
+
+    @Test
+    fun should_parseTidalLinks_across_trackAlbumArtistPlaylistAndShort() {
+        val track = YoinMusicLinkParser.parse("https://tidal.com/browse/track/147569388?u")
+        assertEquals(YoinMusicLinkService.Tidal, track?.service)
+        assertEquals(YoinMusicLinkKind.Track, track?.kind)
+        assertEquals("147569388", track?.id)
+        assertFalse(track?.supportsDirectOpen ?: true)
+
+        val album = YoinMusicLinkParser.parse("https://tidal.com/album/the-ascension/147569387/u")
+        assertEquals(YoinMusicLinkKind.Album, album?.kind)
+        assertEquals("147569387", album?.id)
+
+        val artist = YoinMusicLinkParser.parse("https://listen.tidal.com/artist/64638")
+        assertEquals(YoinMusicLinkKind.Artist, artist?.kind)
+        assertEquals("64638", artist?.id)
+
+        val playlist = YoinMusicLinkParser.parse("https://tidal.com/browse/playlist/1b538a7c-4f25-4435-942c-05264f950f49")
+        assertEquals(YoinMusicLinkKind.Playlist, playlist?.kind)
+
+        val short = YoinMusicLinkParser.parse("https://link.tidal.com/abc123")
+        assertEquals(YoinMusicLinkService.Tidal, short?.service)
+        assertEquals(YoinMusicLinkKind.ShortLink, short?.kind)
+
+        val albumContextTrack = YoinMusicLinkParser.parse("https://listen.tidal.com/album/77646169/track/77646170")
+        assertEquals(YoinMusicLinkService.Tidal, albumContextTrack?.service)
+        assertEquals(YoinMusicLinkKind.Track, albumContextTrack?.kind)
+        assertEquals("77646170", albumContextTrack?.id)
+        assertEquals("https://tidal.com/browse/track/77646170", albumContextTrack?.canonicalUrl)
+
+        val browseAlbumTrack = YoinMusicLinkParser.parse("https://tidal.com/browse/album/77646169/track/77646170/u")
+        assertEquals(YoinMusicLinkKind.Track, browseAlbumTrack?.kind)
+        assertEquals("77646170", browseAlbumTrack?.id)
+    }
+
+    @Test
+    fun should_parseQobuzLinks_across_kindsAndLocaleUrls() {
+        val track = YoinMusicLinkParser.parse("https://open.qobuz.com/track/100642716")
+        assertEquals(YoinMusicLinkService.Qobuz, track?.service)
+        assertEquals(YoinMusicLinkKind.Track, track?.kind)
+        assertEquals("100642716", track?.id)
+
+        val album = YoinMusicLinkParser.parse("https://www.qobuz.com/us-en/album/songs-in-the-key-of-life/0060253780968")
+        assertEquals(YoinMusicLinkKind.Album, album?.kind)
+        assertEquals("0060253780968", album?.id)
+
+        val artist = YoinMusicLinkParser.parse("https://open.qobuz.com/interpreter/stevie-wonder/20856")
+        assertEquals(YoinMusicLinkKind.Artist, artist?.kind)
+        assertEquals("20856", artist?.id)
+    }
+
+    @Test
+    fun should_parseQQMusicLinks_including_shortAndMobileLinks() {
+        val track = YoinMusicLinkParser.parse("https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV")
+        assertEquals(YoinMusicLinkService.QQMusic, track?.service)
+        assertEquals(YoinMusicLinkKind.Track, track?.kind)
+        assertEquals("0039MnYb0qxYhV", track?.id)
+
+        val album = YoinMusicLinkParser.parse("https://i.y.qq.com/n2/m/share/details/album.html?albummid=000MkMni19ClKG")
+        assertEquals(YoinMusicLinkKind.Album, album?.kind)
+        assertEquals("000MkMni19ClKG", album?.id)
+
+        val artist = YoinMusicLinkParser.parse("https://i.y.qq.com/n2/m/share/details/singer.html?singermid=0025NhlN2yWrP4")
+        assertEquals(YoinMusicLinkKind.Artist, artist?.kind)
+        assertEquals("0025NhlN2yWrP4", artist?.id)
+
+        val playlist = YoinMusicLinkParser.parse("https://i.y.qq.com/n2/m/share/details/taoge.html?id=7326220501")
+        assertEquals(YoinMusicLinkKind.Playlist, playlist?.kind)
+        assertEquals("7326220501", playlist?.id)
+
+        val short = YoinMusicLinkParser.findFirst("分享周杰伦的单曲《晴天》: https://c6.y.qq.com/base/fcgi-bin/u?__=HxQt6by2D0bZ")
+        assertEquals(YoinMusicLinkService.QQMusic, short?.service)
+        assertEquals(YoinMusicLinkKind.ShortLink, short?.kind)
+        assertEquals("https://c6.y.qq.com/base/fcgi-bin/u?__=HxQt6by2D0bZ", short?.url)
+
+        val legacySong = YoinMusicLinkParser.parse("https://y.qq.com/n/yqq/song/0039MnYb0qxYhV.html")
+        assertEquals(YoinMusicLinkService.QQMusic, legacySong?.service)
+        assertEquals(YoinMusicLinkKind.Track, legacySong?.kind)
+        assertEquals("0039MnYb0qxYhV", legacySong?.id)
+
+        val legacyTaoge = YoinMusicLinkParser.parse("https://y.qq.com/n/m/detail/taoge/index.html?id=7326220501")
+        assertEquals(YoinMusicLinkKind.Playlist, legacyTaoge?.kind)
+        assertEquals("7326220501", legacyTaoge?.id)
+    }
+
+    @Test
+    fun should_parseNetEaseLinks_including_hashRoutesAnd163ShortLinks() {
+        val hashSong = YoinMusicLinkParser.findFirst("分享单曲：https://music.163.com/#/song?id=186016")
+        assertEquals(YoinMusicLinkService.NetEaseMusic, hashSong?.service)
+        assertEquals(YoinMusicLinkKind.Track, hashSong?.kind)
+        assertEquals("186016", hashSong?.id)
+
+        val mobileAlbum = YoinMusicLinkParser.parse("https://y.music.163.com/m/album?id=18905")
+        assertEquals(YoinMusicLinkKind.Album, mobileAlbum?.kind)
+        assertEquals("18905", mobileAlbum?.id)
+
+        val hashArtist = YoinMusicLinkParser.parse("https://music.163.com/#/artist?id=6452")
+        assertEquals(YoinMusicLinkKind.Artist, hashArtist?.kind)
+        assertEquals("6452", hashArtist?.id)
+
+        val hashPlaylist = YoinMusicLinkParser.parse("https://music.163.com/#/playlist?id=3778678")
+        assertEquals(YoinMusicLinkKind.Playlist, hashPlaylist?.kind)
+        assertEquals("3778678", hashPlaylist?.id)
+
+        val short = YoinMusicLinkParser.parse("https://163cn.tv/blIYqVsJ")
+        assertEquals(YoinMusicLinkService.NetEaseMusic, short?.service)
+        assertEquals(YoinMusicLinkKind.ShortLink, short?.kind)
+    }
+
+    @Test
+    fun should_parseAmazonAndLineMusicLinks_and_ignoreNonMusicShoppingUrls() {
+        val amazonTrack = YoinMusicLinkParser.parse("https://music.amazon.com/albums/B01NBTSVDN?trackAsin=B01NBTSVDL&ref=dm_sh")
+        assertEquals(YoinMusicLinkService.AmazonMusic, amazonTrack?.service)
+        assertEquals(YoinMusicLinkKind.Track, amazonTrack?.kind)
+        assertEquals("B01NBTSVDL", amazonTrack?.id)
+        assertEquals("com", amazonTrack?.storefront)
+
+        val amazonJpAlbum = YoinMusicLinkParser.parse("https://music.amazon.co.jp/albums/B076YSK8CS")
+        assertEquals(YoinMusicLinkKind.Album, amazonJpAlbum?.kind)
+        assertEquals("co.jp", amazonJpAlbum?.storefront)
+        assertEquals("https://music.amazon.co.jp/albums/B076YSK8CS", amazonJpAlbum?.canonicalUrl)
+
+        assertNull(YoinMusicLinkParser.parse("https://www.amazon.com/dp/B076YSK8CS"))
+        assertNull(YoinMusicLinkParser.parse("https://music.amazon.com.co/albums/B076YSK8CS"))
+
+        val lineTrack = YoinMusicLinkParser.findFirst("Listen https://music.line.me/webapp/track/mt000000002737776c")
+        assertEquals(YoinMusicLinkService.LineMusic, lineTrack?.service)
+        assertEquals(YoinMusicLinkKind.Track, lineTrack?.kind)
+        assertEquals("mt000000002737776c", lineTrack?.id)
+
+        val lineLaunch = YoinMusicLinkParser.parse("https://music.line.me/launch?target=track&item=mt000000002737776c")
+        assertEquals(YoinMusicLinkService.LineMusic, lineLaunch?.service)
+        assertEquals(YoinMusicLinkKind.Track, lineLaunch?.kind)
+        assertEquals("mt000000002737776c", lineLaunch?.id)
+
+        val lineAlbum = YoinMusicLinkParser.parse("https://music.line.me/album/mb0000000001740a8f")
+        assertEquals(YoinMusicLinkKind.Album, lineAlbum?.kind)
+    }
+
+    @Test
+    fun should_parsePublicHtmlMeta_across_newServices() {
+        val tidal = YoinSpotifyPageParser.parseServicePage(
+            YoinMusicLinkService.Tidal,
+            YoinMusicLinkKind.Track,
+            """<title>Make Me An Offer I Cannot Refuse by Sufjan Stevens on TIDAL</title>
+               <meta property="og:title" content="Sufjan Stevens - Make Me An Offer I Cannot Refuse">""",
+        )
+        assertEquals("Make Me An Offer I Cannot Refuse", tidal.title)
+        assertEquals("Sufjan Stevens", tidal.artist)
+
+        val qobuz = YoinSpotifyPageParser.parseServicePage(
+            YoinMusicLinkService.Qobuz,
+            YoinMusicLinkKind.Album,
+            """<meta property="og:title" content="Songs In The Key Of Life by Stevie Wonder is on Qobuz.com">""",
+        )
+        assertEquals("Songs In The Key Of Life", qobuz.title)
+        assertEquals("Stevie Wonder", qobuz.artist)
+
+        val amazon = YoinSpotifyPageParser.parseServicePage(
+            YoinMusicLinkService.AmazonMusic,
+            YoinMusicLinkKind.Track,
+            """<meta property="og:title" content="Hard Times – Miko Marks"><meta property="music:duration" content="220">""",
+        )
+        assertEquals("Hard Times", amazon.title)
+        assertEquals("Miko Marks", amazon.artist)
+        assertEquals(220, amazon.durationSec)
+
+        val line = YoinSpotifyPageParser.parseServicePage(
+            YoinMusicLinkService.LineMusic,
+            YoinMusicLinkKind.Track,
+            """<meta property="og:title" content="YES or YES - TWICE"><meta property="og:description" content="LINE MUSICで TWICE 「YES or YES」 を聴こう！">""",
+        )
+        assertEquals("YES or YES", line.title)
+        assertEquals("TWICE", line.artist)
+    }
+
+    @Test
+    fun should_parseDeezerLinks_acrossKindsLocalesAndShortLinks() {
+        val track = YoinMusicLinkParser.parse("https://www.deezer.com/track/4034974241")
+        assertEquals(YoinMusicLinkService.Deezer, track?.service)
+        assertEquals(YoinMusicLinkKind.Track, track?.kind)
+        assertEquals("4034974241", track?.id)
+        assertEquals("https://www.deezer.com/track/4034974241", track?.canonicalUrl)
+
+        val localized = YoinMusicLinkParser.parse("https://www.deezer.com/fr/album/189054902?utm_source=deezer")
+        assertEquals(YoinMusicLinkKind.Album, localized?.kind)
+        assertEquals("189054902", localized?.id)
+        assertEquals("https://www.deezer.com/album/189054902", localized?.canonicalUrl)
+
+        val artist = YoinMusicLinkParser.parse("deezer.com/pt-br/artist/108153772")
+        assertEquals(YoinMusicLinkKind.Artist, artist?.kind)
+        assertEquals("108153772", artist?.id)
+
+        val playlist = YoinMusicLinkParser.parse("https://www.deezer.com/en/playlist/908622995")
+        assertEquals(YoinMusicLinkKind.Playlist, playlist?.kind)
+
+        val short = YoinMusicLinkParser.findFirst("listen 🎧 https://link.deezer.com/s/30ALhUq3CdHvX8Ds6SUGs")
+        assertEquals(YoinMusicLinkService.Deezer, short?.service)
+        assertTrue(short?.needsRedirectResolution == true)
+        assertEquals("https://link.deezer.com/s/30ALhUq3CdHvX8Ds6SUGs", short?.url)
+
+        val firebase = YoinMusicLinkParser.parse("https://deezer.page.link/AbCd1234")
+        assertEquals(YoinMusicLinkKind.ShortLink, firebase?.kind)
+
+        // Not music: a Deezer page without an id, an unknown kind.
+        assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/en/"))
+        assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/en/show/1234"))
+        assertNull(YoinMusicLinkParser.parse("https://www.deezer.com/track/notanid"))
+    }
 }

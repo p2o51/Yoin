@@ -1,13 +1,17 @@
 package com.gpo.yoin.player
 
 import java.io.File
-import java.nio.file.Files
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 
 class PlayTraceTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
 
     @Test
     fun should_cutTokens_when_lineCarriesBearerOrOAuthValues() {
@@ -58,7 +62,7 @@ class PlayTraceTest {
 
     @Test
     fun should_readThePreviousRunsTail_when_theFileAlreadyHasLines() {
-        val file = File(Files.createTempDirectory("playtrace").toFile(), "playtrace.log")
+        val file = File(tempFolder.newFolder("playtrace"), "playtrace.log")
         PlayTraceRing(capacity = 3, file = file).apply { (1..4).forEach { append("old $it") } }
         val next = PlayTraceRing(capacity = 3, file = file)
         next.append("new 1")
@@ -67,7 +71,7 @@ class PlayTraceTest {
 
     @Test
     fun should_cutTheFileBackToCapacity_when_capacityMoreLinesWereWritten() {
-        val file = File(Files.createTempDirectory("playtrace").toFile(), "playtrace.log")
+        val file = File(tempFolder.newFolder("playtrace"), "playtrace.log")
         val ring = PlayTraceRing(capacity = 3, file = file)
         (1..7).forEach { ring.append("line $it") }
         assertTrue(file.readLines().filter { it.isNotEmpty() }.size <= 6)

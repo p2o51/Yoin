@@ -11,6 +11,10 @@ import SwiftUI
 /// app scheme for everything else.
 struct ArtistDetailView: View {
     var ref: ArtistRef
+    /// The tip page's demo phone: this made-up page as given (nothing read from the account, played or
+    /// followed), and ← tells [onDemoBack].
+    var demo: ArtistPage? = nil
+    var onDemoBack: () -> Void = {}
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -21,8 +25,8 @@ struct ArtistDetailView: View {
 
     /// The server's page when signed in (releases, Most Played by play
     /// count), else the mock artist.
-    private var page: ArtistPage { model.artistPage(ref) }
-    private var isMock: Bool { page.id.provider == "mock" }
+    private var page: ArtistPage { demo ?? model.artistPage(ref) }
+    private var isMock: Bool { demo != nil || page.id.provider == "mock" }
     private var artist: String { page.name }
     private var following: Bool { model.store.isStarred(artist: page) }
     /// The discography: one row per explicit / clean pair ([AppModel.discography]).
@@ -38,12 +42,14 @@ struct ArtistDetailView: View {
     /// blocks, or Retry once the request failed. The header stays throughout.
     private enum BodyState: Equatable { case content, loading, failed }
     private var state: BodyState {
-        guard model.store.isReal, let id = ref.id, model.store.artistPage(id) == nil else { return .content }
+        guard demo == nil, model.store.isReal, let id = ref.id, model.store.artistPage(id) == nil else { return .content }
         return model.store.phase("artist:\(id)") == .failed ? .failed : .loading
     }
     /// Follow is a favorite: Apple Music has none (Android supportsFavorites),
     /// and there is nothing to follow before the page has loaded.
-    private var showFollow: Bool { state == .content && page.id.provider != AppleMusicMapping.provider }
+    private var showFollow: Bool {
+        demo == nil && state == .content && page.id.provider != AppleMusicMapping.provider
+    }
     private var app: CoverScheme {
         model.isIdle ? .brand(dark: colorScheme == .dark)
                      : CoverScheme(album: model.playback.album, dark: colorScheme == .dark)
@@ -116,7 +122,7 @@ struct ArtistDetailView: View {
         // Loading → content / Retry: an alpha change, the effects spring.
         .animation(Yoin.effects, value: state)
         .task(id: "\(model.store.generation)|\(ref.id ?? ref.name)") {
-            guard let id = ref.id, model.store.isReal else { return }
+            guard demo == nil, let id = ref.id, model.store.isReal else { return }
             await model.store.loadArtist(id)
             // The activity log's visit (Android recordArtistVisit).
             if let page = model.store.artistPage(id) { model.store.recordArtistVisit(page) }
@@ -152,7 +158,7 @@ struct ArtistDetailView: View {
 
     private var header: some View {
         HStack(spacing: 0) {
-            Button { model.back() } label: {
+            Button { if demo != nil { onDemoBack() } else { model.back() } } label: {
                 YoinIcon("back", size: 22)
                     .foregroundStyle(app.onSurface)
                     .frame(width: 40, height: 40)
@@ -210,7 +216,7 @@ struct ArtistDetailView: View {
     @ViewBuilder
     private func pendingBody(portrait: CGFloat) -> some View {
         if state == .failed {
-            RetryRow(scheme: app, details: ref.id.flatMap { model.store.failureReports["artist:\($0)"] }) {
+            RetryRow(scheme: app, details: ref.id.flatMap { model.store.failureReports["artist:\($0)"] }, doodle: true) {
                 guard let id = ref.id else { return }
                 Task { await model.store.loadArtist(id, force: true) }
             }
@@ -422,7 +428,9 @@ struct ArtistDetailView: View {
     /// Year column (48, first row of each year), 56 bare cover, title over
     /// MetaLine [Latest] [kind] [N songs].
     private func releaseRow(_ r: Album, firstOfYear: Bool, latest: Bool) -> some View {
-        SecondaryEntityButton(target: .album(r), onOpen: { model.open(r) }, onPrimaryTap: { model.open(r) }) {
+        // The demo phone opens nothing of the app's: a release goes back to the album it came from.
+        let open = { if demo != nil { onDemoBack() } else { model.open(r) } }
+        return SecondaryEntityButton(target: .album(r), onOpen: open, onPrimaryTap: open) {
             HStack(spacing: 0) {
                 Text(firstOfYear ? String(r.year) : "")
                     .monospacedDigit()

@@ -124,7 +124,7 @@ private fun LazyListState.isWithinAScreenOfEnd(): Boolean {
 }
 
 @Composable
-private fun LibrarySongsFoot(failed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
+internal fun LibrarySongsFoot(failed: Boolean, onRetry: () -> Unit, modifier: Modifier = Modifier) {
     val haptics = rememberYoinHaptics()
     Box(
         modifier = modifier

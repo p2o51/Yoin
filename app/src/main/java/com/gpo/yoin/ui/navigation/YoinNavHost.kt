@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.navigation
 import com.gpo.yoin.data.memory.mediaId
 import com.gpo.yoin.ui.memories.MemoryOtherProfile
 import com.gpo.yoin.ui.library.seekWhenCurrent
+import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.shared.data.model.MediaRef
 import com.gpo.yoin.shared.search.NoteOpenAction
@@ -33,6 +34,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -100,7 +102,6 @@ import com.gpo.yoin.data.openin.OpenInHitAction
 import com.gpo.yoin.data.openin.OpenInRequest
 import com.gpo.yoin.data.openin.OpenInRouting
 import com.gpo.yoin.ui.openin.OpenInCard
-import com.gpo.yoin.ui.openin.OpenInResultsActivity
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.data.repository.YoinRepository
@@ -645,7 +646,7 @@ private fun YoinShell(
             )
             if (!panelFitsBesideColumns) {
                 experienceSessionStore.setNowPlayingExpanded(false)
-            } else if (npFrame.presentation == NowPlayingPresentation.DualPane) {
+            } else if (npFrame.presentation != NowPlayingPresentation.Panel) {
                 nowPlayingViewModel.setMediumFullscreen(false)
             }
         }
@@ -745,7 +746,18 @@ private fun YoinShell(
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
         // LaunchedEffect(homeSurface) handles the close animation.
     }
-    val openNowPlayingFromShell: () -> Unit = {
+    val openNowPlayingFromShell: () -> Unit = open@{
+        val playback = playbackManager.playbackState.value
+        if (playback.currentTrack == null && playback.pendingTrack == null) {
+            // Nothing to play: no empty "Nothing playing" page (owner 2026-12-02). The pill and the
+            // shortcut go to Library, where something can be picked.
+            dismissMemoriesIfActive()
+            homeEdit.snapExit()
+            libraryViewModel.showLibraryHome()
+            experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
+            experienceSessionStore.setHomeSurface(HomeSurface.Feed)
+            return@open
+        }
         dismissMemoriesIfActive()
         if (homeEdit.isEditing && !nowPlayingCoversHome(npFrame.presentation)) {
             // The side panel leaves Home in view: animate out
@@ -764,16 +776,41 @@ private fun YoinShell(
         experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
     }
-    // Library search, empty (the shortcut) or already searching [query] (text shared to "Open in Yoin").
-    val openLibrarySearchFor: (String) -> Unit = { query ->
-        val scope = when (app.container.repository.currentProviderId()) {
+    // A Now Playing that covers the window: the Go keys, Search, and Open in Yoin close it first.
+    val closeCoveringNowPlaying: () -> Unit = {
+        if (showNowPlaying && !npPanel.panelOpen) {
+            nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
+            experienceSessionStore.setNowPlayingExpanded(false)
+        }
+    }
+    // Library / catalog search, empty (the shortcut) or already searching [query] (shared text or cross-service link).
+    val openSearchFor: (
+        provider: String?,
+        query: String,
+        targetProfileId: String?,
+        matchMetadata: com.gpo.yoin.data.openin.MusicLinkMetadata?,
+        unresolvedUrl: String?,
+    ) -> Unit = { provider, query, targetProfileId, matchMetadata, unresolvedUrl ->
+        val scope = when (provider) {
             MediaId.PROVIDER_SPOTIFY -> LibrarySearchScope.SpotifyGlobal
             MediaId.PROVIDER_APPLE_MUSIC -> LibrarySearchScope.AppleMusicGlobal
             else -> LibrarySearchScope.CurrentLibrary
         }
-        libraryViewModel.openSearchShortcut(scope, query)
+        closeCoveringNowPlaying()
+        dismissMemoriesIfActive()
+        homeEdit.snapExit()
+        libraryViewModel.openSearchShortcut(
+            scope = scope,
+            query = query,
+            targetProfileId = targetProfileId,
+            matchMetadata = matchMetadata,
+            unresolvedUrl = unresolvedUrl,
+        )
         experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
+    }
+    val openLibrarySearchFor: (String) -> Unit = { query ->
+        openSearchFor(app.container.repository.currentProviderId(), query, null, null, null)
     }
     val openLibrarySearch: () -> Unit = { openLibrarySearchFor("") }
     // Flip the bar to detail chrome the moment the tap lands — the nav→split
@@ -792,13 +829,6 @@ private fun YoinShell(
     // to answers it, exactly as a system back would.
     val shellShortcutSink = ShellShortcutSink { shortcut ->
         val track = playbackManager.playbackState.value.currentTrack
-        // A Now Playing that covers the window: the Go keys and Search close it first.
-        val closeCoveringNowPlaying = {
-            if (showNowPlaying && !npPanel.panelOpen) {
-                nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
-                experienceSessionStore.setNowPlayingExpanded(false)
-            }
-        }
         val available = shortcut.isAvailable(
             hasTrack = track != null,
             nowPlayingOpen = showNowPlaying,
@@ -1143,20 +1173,32 @@ private fun YoinShell(
     }
     MemorySwitchNotice(searchSwitchGate)
     // "Open in Yoin" and the clipboard prompt (docs/open-in-yoin.md): a hit opens in the account on the link's
-    // service (switching to it through Home's switcher), a found link opens Choose a match, other shared text
-    // searches the Library.
+    // service (switching to it through Home's switcher), a found link opens Catalog/Library Search directly,
+    // and other shared text searches the Library.
     val openIn = app.container.openInCoordinator
     val openInPrompt by openIn.prompt.collectAsState()
+    val openInSongLoadError = stringResource(R.string.detail_album_error_load)
     val openInHit: (OpenInRequest.OpenHit) -> Unit = { request ->
         val action = OpenInRouting.hitAction(request.link)
         if (action != null) {
             val open: () -> Unit = {
-                if (action !is OpenInHitAction.PlayTrack && showNowPlaying && !npPanel.panelOpen) {
-                    nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
-                    experienceSessionStore.setNowPlayingExpanded(false)
-                }
+                closeCoveringNowPlaying()
                 when (action) {
-                    is OpenInHitAction.PlayTrack -> shellScope.launch { app.container.playOpenInTrack(action.id) }
+                    is OpenInHitAction.OpenTrack -> shellScope.launch {
+                        app.container.openOpenInTrack(
+                            id = action.id,
+                            openAlbum = { albumId, songId ->
+                                AlbumTrackFocusRequest.request(songId = songId.toString(), albumId = albumId.toString())
+                                navigateToAlbumFromShell(albumId.toString(), null)
+                            },
+                            openSearchFallback = { query ->
+                                openSearchFor(action.id.provider, query, request.target.profileId, null, null)
+                            },
+                            onLoadError = {
+                                snackbarHostState.showSnackbar(openInSongLoadError)
+                            },
+                        )
+                    }
                     is OpenInHitAction.OpenAlbum -> navigateToAlbumFromShell(action.id.toString(), null)
                     is OpenInHitAction.OpenArtist -> navigateToArtistFromShell(action.id.toString(), null)
                     is OpenInHitAction.OpenPlaylist -> navigateToPlaylistFromShell(action.id.toString(), null)
@@ -1170,7 +1212,7 @@ private fun YoinShell(
         }
     }
     val currentOpenInHit by rememberUpdatedState(openInHit)
-    val currentOpenLibrarySearchFor by rememberUpdatedState(openLibrarySearchFor)
+    val currentOpenSearchFor by rememberUpdatedState(openSearchFor)
     LaunchedEffect(openIn, lifecycleOwner) {
         // A share can start Yoin cold: the accounts are read first, so the account in use is known.
         app.container.profileStartupDone.first { it }
@@ -1179,22 +1221,29 @@ private fun YoinShell(
             openIn.requests.collect { request ->
                 when (request) {
                     is OpenInRequest.OpenHit -> currentOpenInHit(request)
-                    is OpenInRequest.ShowResults -> {
-                        val launchResults: () -> Unit = {
-                            shellContext.startActivity(
-                                OpenInResultsActivity.intent(shellContext, request.link.canonicalUrl, request.metadata),
+                    is OpenInRequest.SearchTarget -> {
+                        val openSearch: () -> Unit = {
+                            currentOpenSearchFor(
+                                request.target.provider,
+                                request.query,
+                                request.target.profileId,
+                                request.metadata,
+                                request.unresolvedLink?.url,
                             )
                         }
                         if (request.target.profileId == app.container.profileManager.activeProfileId.value) {
-                            launchResults()
+                            openSearch()
                         } else {
-                            accountSwitcher.switchTo(request.target.profileId, onLanded = launchResults)
+                            accountSwitcher.switchTo(request.target.profileId, onLanded = openSearch)
                         }
                     }
-                    is OpenInRequest.SearchLibrary -> {
-                        homeEdit.snapExit()
-                        currentOpenLibrarySearchFor(request.query)
-                    }
+                    is OpenInRequest.SearchLibrary -> currentOpenSearchFor(
+                        app.container.repository.currentProviderId(),
+                        request.query,
+                        null,
+                        null,
+                        null,
+                    )
                 }
             }
         }
@@ -1963,14 +2012,18 @@ private fun YoinShell(
                 .besideNowPlayingPanel(npPanel),
             contentAlignment = Alignment.BottomCenter,
         ) {
-            // The clipboard prompt; not over a Now Playing that covers the window.
+            val windowCovered = LocalWindowCovered.current.value
+            val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val openInBottom = maxOf(shellChromeInsets.calculateBottomPadding(), navBottom)
+            // Show over every shell surface (Home, Library, Search, Memories, Now Playing);
+            // only suppress when a detail/settings Activity is covering MainActivity (which draws its own).
             OpenInCard(
-                prompt = openInPrompt.takeUnless { showNowPlaying && !npPanel.panelOpen },
+                prompt = openInPrompt.takeUnless { windowCovered },
                 onAccept = openIn::accept,
                 onAcceptProfile = openIn::acceptProfile,
                 onDismiss = openIn::dismiss,
                 currentProvider = app.container.profileManager.activeSource.collectAsState().value?.id,
-                modifier = Modifier.padding(bottom = shellChromeInsets.calculateBottomPadding()),
+                modifier = Modifier.padding(bottom = openInBottom),
             )
             YoinSnackbarHost(
                 hostState = snackbarHostState,
@@ -2068,7 +2121,16 @@ internal fun AppContainer.playSearchResults(songs: List<Track>, startIndex: Int)
  * account is the one in use: read whole where the service can, else started by its id alone (Spotify and
  * Apple Music start by id; the player fills in the rest).
  */
-internal suspend fun AppContainer.playOpenInTrack(id: MediaId) {
+/**
+ * Resolves a song link on its own service and opens its album with the track highlighted instead of
+ * starting playback automatically. Falls back to Search if the track carries a title without an album ID.
+ */
+internal suspend fun AppContainer.openOpenInTrack(
+    id: MediaId,
+    openAlbum: (albumId: MediaId, songId: MediaId) -> Unit,
+    openSearchFallback: (query: String) -> Unit,
+    onLoadError: suspend () -> Unit,
+) {
     // Just switched (or started cold by a share): the account's source may still be on its way.
     val source = withTimeoutOrNull(OPEN_IN_SOURCE_WAIT_MS) {
         profileManager.activeSource.first { it?.id == id.provider }
@@ -2079,21 +2141,19 @@ internal suspend fun AppContainer.playOpenInTrack(id: MediaId) {
         throw cancelled
     } catch (_: Exception) {
         null
-    } ?: Track(
-        id = id,
-        title = null,
-        artist = null,
-        artistId = null,
-        album = null,
-        albumId = null,
-        coverArt = null,
-        durationSec = null,
-        trackNumber = null,
-        year = null,
-        genre = null,
-        userRating = null,
-    )
-    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) { playSearchResults(listOf(track), 0) }
+    }
+    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+        val albumId = track?.albumId
+        val fallbackQuery = listOfNotNull(track?.title, track?.artist)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .joinToString(" ")
+        when {
+            albumId != null -> openAlbum(albumId, track.id)
+            fallbackQuery.isNotBlank() -> openSearchFallback(fallbackQuery)
+            else -> onLoadError()
+        }
+    }
 }
 
 private const val OPEN_IN_SOURCE_WAIT_MS = 10_000L

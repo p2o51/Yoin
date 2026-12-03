@@ -17,6 +17,9 @@ struct HomeView: View {
     private var edit: HomeEditController { model.homeEditor }
     /// The Memories bubble's motion and turns (HomeMemoryBubble.swift).
     @State private var bubble = MemoryBubbleController()
+    /// The time of day the greeting says (read again at the top of each hour and on coming back to the front):
+    /// the greeting that slid away comes back when it moves on (HomeGreetingAwayLatch).
+    @State private var dayPart = HomeDayPart.of(Date())
     /// Another Spotify account's playback, shown 5 s in the header (HomeSpotifyElsewhere.swift).
     @State private var spotifyElsewhere = SpotifyElsewhereWatch()
     @Environment(\.scenePhase) private var scenePhase
@@ -154,7 +157,12 @@ struct HomeView: View {
             // Songs nothing here names the album of, asked of their service: the grid reads the same ledger,
             // so this runs when the app opens, not only on All Memories (Android LedgerTrackResolver).
             await MemoryLedgerSource.shared.resolveSongs(model: model)
+            // 回响's anniversaries: the account in use's release dates, read again once a day.
+            await EchoesSource.shared.fillReleaseDatesIfDue(model: model)
         }
+        // 回响 reads the ledger's day: again whenever the ledger is read (Home showing, a write, the app coming
+        // back, an account change, Memories closing).
+        .onChange(of: MemoryLedgerSource.shared.revision, initial: true) { EchoesSource.shared.reload(model: model) }
         .onAppear {
             edit.homesShown += 1
             edit.load(scope: model.store.homeScope)
@@ -166,11 +174,28 @@ struct HomeView: View {
         }
         // One look each time the app opens or comes back; none outlives leaving or a switch.
         .task { spotifyElsewhere.look(model) }
+        // The time of day, read again at the top of each hour while Home is up.
+        .task {
+            while !Task.isCancelled {
+                let now = Date()
+                try? await Task.sleep(for: .seconds(max(HomeDayPart.nextChange(after: now).timeIntervalSince(now), 1)))
+                guard !Task.isCancelled else { return }
+                let part = HomeDayPart.of(Date())
+                if part != dayPart { dayPart = part }
+            }
+        }
         #if DEBUG
         .task { await OnDeviceAIDemo.runGreetingIfRequested(model) }
         #endif
         .onChange(of: scenePhase) { _, phase in
             if phase == .active { spotifyElsewhere.look(model) } else if phase == .background { spotifyElsewhere.reset() }
+            // The greeting: the time of day read again on coming to the front (the hourly wait runs on a clock that
+            // stops while the device sleeps), so a new time of day while away shows it again; the return itself never
+            // does (Android #421).
+            if phase == .active {
+                let part = HomeDayPart.of(Date())
+                if part != dayPart { dayPart = part }
+            }
             // Off to the background: a drag rolls back, then edit mode closes (design.md 退出).
             if phase == .background {
                 edit.cancelDrag()
@@ -310,7 +335,8 @@ struct HomeView: View {
                     RetryRow(
                         scheme: scheme,
                         message: model.store.failures["home"],
-                        details: model.store.failureReports["home"]
+                        details: model.store.failureReports["home"],
+                        doodle: true
                     ) { Task { await model.store.loadHome(force: true) } }
                 } else {
                     HomeSkeleton(width: contentWidth, scheme: scheme)
@@ -330,6 +356,15 @@ struct HomeView: View {
             guard !edit.list.on else { return }
             withAnimation(Yoin.spatial) { proxy.scrollTo(HomeEditTray.id, anchor: UnitPoint(x: 0.5, y: 0.1)) }
         }
+        #if DEBUG
+        // `-homeScrollTo <section id>` (screenshots): the feed opens scrolled to that section.
+        .task(id: feed != nil) {
+            guard feed != nil, let id = UserDefaults.standard.string(forKey: "homeScrollTo"),
+                  let section = HomeSection(rawValue: id) else { return }
+            try? await Task.sleep(for: .seconds(1.6))
+            proxy.scrollTo(section, anchor: UnitPoint(x: 0.5, y: 0.08))
+        }
+        #endif
         }
         .environment(\.homeMargin, density.margin)
         .contentMargins(.bottom, 24, for: .scrollContent)
@@ -419,7 +454,7 @@ struct HomeView: View {
 
     /// [s] on the grid (Android's two-column section layouts): Activities the phone's bento for the column at the
     /// units' preset; Jump Back In unit rows of covers; Recently Added three track rows a unit; the cover shelves one
-    /// or two rows of cards a unit tall; Rediscover's unit cards; Lyric Cards' unit cards; All Memories' card.
+    /// or two rows of cards a unit tall; 回响's compact big card and row; Lyric Cards' unit cards; All Memories' card.
     @ViewBuilder
     private func gridSection(_ s: HomeSection, _ feed: HomeFeed, _ cell: HomeCell, units: Int) -> some View {
         switch s {
@@ -427,7 +462,7 @@ struct HomeView: View {
             activities(feed.activities, preset: HomeGrid.activityPreset(units: min(max(units, 1), 3)), cell)
         case .jumpBackIn: gridJumpBackIn(feed, cell, units: units)
         case .recentlyAdded: gridRecentlyAdded(feed, cell, units: units)
-        case .rediscover: gridRediscover(feed.rediscover, cell, units: units)
+        case .rediscover: HomeEchoesSection(echoes: echoes, fallback: echoesFallback(feed), cell: cell)
         case .recentlyPlayed:
             gridShelf(HomeSection.recentlyPlayed.title, cell, units: units, items: feed.recentlyPlayed) { album in
                 AlbumMini(album: album, mark: feed.memoryMarks[album.id.rawId], tile: "recent-played", size: HomeGrid.cover)
@@ -519,33 +554,6 @@ struct HomeView: View {
         }
     }
 
-    /// Rediscover on the grid (Android RediscoverSection on the grid): every card one unit tall, a unit's row of
-    /// them, two rows at 2 units; two cards a page in a half, the full row's free shelf otherwise.
-    private func gridRediscover(_ cards: [RediscoverEntry], _ cell: HomeCell, units: Int) -> some View {
-        let rows = min(max(units, 1), 2)
-        let width = cell.half ? HomeGrid.cardWidth(page: cell.width, perPage: 2) : min(cell.width * 0.86, 420)
-        let stacks = stride(from: 0, to: cards.count, by: rows).map { Array(cards[$0..<min($0 + rows, cards.count)]) }
-        return HomeGridShelf(title: String(localized: "Rediscover"), cell: cell, cardWidth: width, cards: stacks.count,
-                             fullGap: Tokens.home.REDISCOVER_GAP.cg, minGap: 14) { _ in
-            ForEach(Array(stacks.enumerated()), id: \.offset) { _, stack in
-                VStack(alignment: .leading, spacing: HomeGrid.gap) {
-                    ForEach(Array(stack.enumerated()), id: \.offset) { _, c in
-                        Group {
-                            if let song = c.song {
-                                RediscoverSongCard(entry: song, away: c.away, score: c.score, snippet: c.noteSnippet)
-                            } else {
-                                RediscoverCard(album: c.album, reason: c.reason, away: c.away, score: c.score,
-                                               footnote: (c.footnoteDate, c.footnotePlays))
-                            }
-                        }
-                        .frame(width: width, height: HomeGrid.unit)
-                        .clipped()
-                    }
-                }
-            }
-        }
-    }
-
     // MARK: Sections (the account's layout, Android HomeSection catalog)
 
     private func hasContent(_ s: HomeSection, _ feed: HomeFeed) -> Bool {
@@ -555,6 +563,8 @@ struct HomeView: View {
         case .lyricHighlight: !lyricCards.isEmpty || (!LyricHighlightStore.shared.introSeen && !LyricHighlightStore.shared.optedIn)
         case .otherProfiles: !otherAccounts.isEmpty
         case .madeForYou: !model.store.madeForYou.isEmpty
+        // 回响 holds Rediscover's slot: hidden only when neither the day nor Rediscover's picks have anything.
+        case .rediscover: homeEchoesMode(echoes, fallbackCount: echoesFallback(feed).count) != .hidden
         default: feed.hasContent(s)
         }
     }
@@ -583,6 +593,17 @@ struct HomeView: View {
 
     private var otherAccounts: [OtherAccountItem] { HomeOtherAccounts.items(model: model) }
 
+    /// Today's 回响 (Data/Echoes): read when the ledger is, after an account change and at midnight.
+    private var echoes: HomeEchoes? { EchoesSource.shared.home }
+
+    /// Rediscover's picks: 回响's row on a day with nothing (Android RediscoverSelection, unchanged).
+    private func echoesFallback(_ feed: HomeFeed) -> [RediscoverEntry] {
+        #if DEBUG
+        if EchoesDemo.hidesFallback { return [] }
+        #endif
+        return feed.rediscover
+    }
+
     @ViewBuilder
     private func sectionView(_ s: HomeSection, _ feed: HomeFeed, _ cell: HomeCell) -> some View {
         if !hasContent(s, feed) {
@@ -604,7 +625,7 @@ struct HomeView: View {
             case .activities: activities(feed.activities, preset: edit.rowsOf(.activities), cell)
             case .jumpBackIn: jumpBackIn(feed, preset: edit.rowsOf(.jumpBackIn), cell)
             case .recentlyAdded: recentlyAdded(feed, cell)
-            case .rediscover: rediscover(feed.rediscover, cell)
+            case .rediscover: HomeEchoesSection(echoes: echoes, fallback: echoesFallback(feed), cell: cell)
             case .recentlyPlayed: recentlyPlayed(feed, cell)
             case .yourPlaylists: yourPlaylists(feed.playlists, cell)
             case .otherProfiles: OtherAccountsShelf(items: otherAccounts)
@@ -621,6 +642,9 @@ struct HomeView: View {
     private func covers(_ s: HomeSection, _ feed: HomeFeed) -> [CoverPalette] {
         if s == .yourPlaylists { return Array(feed.playlists.prefix(3).map(\.palette)) }
         if s == .madeForYou { return Array(model.store.madeForYou.prefix(3).map(\.palette)) }
+        if s == .rediscover, let echoes, !echoes.copy.isEmpty {
+            return Array(echoes.copy.all.prefix(3).map { echoes.covers[$0.key] ?? .placeholder($0.key) })
+        }
         let albums: [Album] = switch s {
         case .activities: feed.activities.map(\.album)
         case .jumpBackIn: feed.signals.map(\.album) + feed.jumpBackIn.compactMap(\.album)
@@ -660,6 +684,7 @@ struct HomeView: View {
         // LocalHomeGreetingOverride).
         if let demo = UserDefaults.standard.string(forKey: "greetingDemo") { return demo }
         #endif
+        _ = dayPart
         let now = Date.now
         if LyricHighlightStore.shared.greetingsEnabled,
            let line = HomeGreetingStore.shared.text(at: now, profileId: model.profiles.active?.id) {
@@ -718,7 +743,7 @@ struct HomeView: View {
                 .padding(.trailing, Tokens.home.HEADER_TITLE_BREATHING.cg)
             // The span between the title and the account button: the greeting, and Spotify's pill over it.
             ZStack(alignment: .trailing) {
-                HomeGreetingLine(text: greeting, edit: edit, bubble: bubble, intro: intro,
+                HomeGreetingLine(text: greeting, edit: edit, bubble: bubble, intro: intro, dayPart: dayPart,
                                  pillUp: spotifyElsewhereUp, scheme: scheme)
                     .padding(.trailing, HomeGreetingMetrics.endGap)
                 if spotifyElsewhereUp, let e = spotifyElsewhere.shown {
@@ -1131,33 +1156,6 @@ struct HomeView: View {
         }
     }
 
-    // MARK: Rediscover (peeking shelf)
-
-    private func rediscover(_ cards: [RediscoverEntry], _ cell: HomeCell) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HomeSectionTitle(String(localized: "Rediscover"))
-            ScrollView(.horizontal) {
-                // A smaller song card sits on the album cards' centre line.
-                LazyHStack(alignment: .center, spacing: Tokens.home.REDISCOVER_GAP.cg) {
-                    ForEach(Array(cards.enumerated()), id: \.offset) { _, c in
-                        Group {
-                            if let song = c.song {
-                                RediscoverSongCard(entry: song, away: c.away, score: c.score, snippet: c.noteSnippet)
-                            } else {
-                                RediscoverCard(album: c.album, reason: c.reason, away: c.away, score: c.score,
-                                               footnote: (c.footnoteDate, c.footnotePlays))
-                            }
-                        }
-                        .frame(width: cell.width * 0.86)
-                    }
-                }
-                .frame(minHeight: cards.contains { $0.song == nil } ? Tokens.home.REDISCOVER_CARD_HEIGHT.cg : nil)
-                .padding(.horizontal, cell.density.margin)
-            }
-            .scrollIndicators(.hidden)
-            .padding(.horizontal, -cell.density.margin)
-        }
-    }
 }
 
 /// Home with no account (a skipped sign-in, the last account removed, Apple
@@ -1273,6 +1271,20 @@ private struct MetaLine: View {
 
 // MARK: - Activities cards
 
+/// Pure helper for `HeroCard`'s metadata row (`[year] [N songs] [M min]`), unit-tested.
+enum HomeHeroMeta {
+    static func groups(for album: Album) -> [(String, String?)] {
+        var g: [(String, String?)] = []
+        if album.year > 0 { g.append(("\(album.year)", nil)) }
+        // A played album constructed from play history has no track count yet: skip 0 rather than
+        // showing "0 songs" (matches Android's homeHeroFootnote).
+        if album.trackCount > 0 { g.append(("\(album.trackCount)", String(localized: "songs"))) }
+        let mins = album.id.provider == "mock" ? 48 : album.totalSec / 60
+        if mins > 0 { g.append(("\(mins)", String(localized: "min"))) }
+        return g
+    }
+}
+
 private struct HeroCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.homeEdit) private var edit
@@ -1280,22 +1292,16 @@ private struct HeroCard: View {
     @Environment(\.zoomNamespace) private var zoomNS
     var entry: ActivityEntry
     var tile: String = "act-hero"
-    private var album: Album { entry.album }
+    private var album: Album { entry.entity == .album ? model.resolved(entry.album) : entry.album }
     private var timeAgo: String { entry.eyebrow }
 
     /// [year] [N songs] [M min]; the mock keeps its hand-set 48 min.
-    private var heroMeta: [(String, String?)] {
-        var g: [(String, String?)] = []
-        if album.year > 0 { g.append(("\(album.year)", nil)) }
-        g.append(("\(album.trackCount)", String(localized: "songs")))
-        let mins = album.id.provider == "mock" ? 48 : album.totalSec / 60
-        if mins > 0 { g.append(("\(mins)", String(localized: "min"))) }
-        return g
-    }
+    private var heroMeta: [(String, String?)] { HomeHeroMeta.groups(for: album) }
 
     var body: some View {
         let s = scheme!
         let muted = s.onSurfaceVariant
+        let meta = heroMeta
         SecondaryEntityButton(
             target: .album(album),
             onOpen: { model.open(album, tile: tile) },
@@ -1309,7 +1315,9 @@ private struct HeroCard: View {
                     Text(timeAgo).homeType(Tokens.type.labelSmall).foregroundStyle(muted)
                     Text(album.title).homeType(Tokens.type.titleLarge, .semibold).foregroundStyle(s.onSurface)
                     Text(entry.kindLine).homeType(Tokens.type.bodySmall).foregroundStyle(muted)
-                    MetaLine(groups: heroMeta, color: muted)
+                    if !meta.isEmpty {
+                        MetaLine(groups: meta, color: muted)
+                    }
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1318,6 +1326,13 @@ private struct HeroCard: View {
             .homeGlassCard(album.palette, scheme: s, shape: RoundedRectangle(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
         }
         .buttonStyle(PressScale())
+        // Hydrate an album that only came from play history so year, song count and minutes fill in
+        // once loaded (Android HomeViewModel hero album hydration).
+        .task(id: entry.album.id) {
+            guard model.store.isReal, entry.entity == .album,
+                  album.trackCount == 0, !album.id.rawId.hasPrefix("song:") else { return }
+            await model.store.loadAlbum(album.id.rawId)
+        }
     }
 }
 
@@ -1764,20 +1779,22 @@ private struct SignalCard: View {
             } else {
                 SecondaryEntityButton(
                     target: .album(album),
-                    onOpen: { model.open(album) },
+                    onOpen: {
+                        if signal.kind == .ratedAlbum { ScrapbookFocusRequest.shared.requestAlbum(album.id) }
+                        model.open(album)
+                    },
                     onSecondaryIntercept: {
                         if edit?.isEditing == true { hideOpen = true; return true }
                         return false
                     },
                     onPrimaryTap: {
                         jbiCardTap(edit, open: $hideOpen) {
-                            // A memory 1×2 opens Memories stopped on its album (Android onOpenMemoryFocus);
-                            // a noted track plays its song.
+                            // A memory 1×2 opens the album straight on its Scrapbook (Android HomeWidgetTarget.MemoryFocus,
+                            // HomeEditorialContent.kt:556); a noted track plays its song.
                             if signal.kind == .ratedAlbum {
-                                model.memories.open(focus: album.id.rawId)
-                            } else {
-                                model.open(album)
+                                ScrapbookFocusRequest.shared.requestAlbum(album.id)
                             }
+                            model.open(album)
                         }
                     }
                 ) {
@@ -1914,162 +1931,6 @@ private struct PlaylistMini: View {
             YoinDrag.add($0, to: item, model: model)
         }
         .accessibilityLabel(item.title)
-    }
-}
-
-// MARK: - Rediscover
-
-private struct RediscoverCard: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.homeEdit) private var edit
-    @Environment(\.homeScheme) private var scheme
-    var album: Album
-    var reason: String
-    var away: String
-    var score: Double?
-    var footnote: (String, String)
-
-    @Environment(\.colorScheme) private var colorScheme
-
-    var body: some View {
-        let s = scheme!
-        let ink = cardInk(album.palette, dark: colorScheme == .dark)
-        let container = cardWash(s, album.palette)
-        SecondaryEntityButton(
-            target: .album(album),
-            onOpen: { model.open(album) },
-            onSecondaryIntercept: { edit?.isEditing == true },
-            onPrimaryTap: { homeTap(edit) { model.open(album) } }
-        ) {
-            HStack(spacing: 14) {
-                EntityBackdrop(entity: .album, palette: album.palette, seed: album.seed,
-                               size: Tokens.home.REDISCOVER_BACKDROP.cg, stroke: s.primary)
-                    .overlay(alignment: .bottomTrailing) {
-                        if let score, CoverMarks.onCover(provider: album.id.provider) {
-                            Text(String(format: "%.1f", score))
-                                .homeType(Tokens.type.labelLarge, .bold, digits: true)
-                                .foregroundStyle(container)
-                                .padding(.horizontal, Tokens.home.REDISCOVER_BADGE_PADDING.cg)
-                                .frame(height: Tokens.home.REDISCOVER_BADGE_HEIGHT.cg)
-                                .background(ink, in: .capsule)
-                                .offset(x: Tokens.home.REDISCOVER_BADGE_HANG.cg)
-                        }
-                    }
-                VStack(alignment: .leading, spacing: 0) {
-                    // A Spotify cover: the score heads the text instead (CoverMarks).
-                    if let score, !CoverMarks.onCover(provider: album.id.provider) {
-                        Text(String(format: "%.1f", score))
-                            .homeType(Tokens.type.labelLarge, .bold, digits: true)
-                            .foregroundStyle(container)
-                            .padding(.horizontal, Tokens.home.REDISCOVER_BADGE_PADDING.cg)
-                            .frame(height: Tokens.home.REDISCOVER_BADGE_HEIGHT.cg)
-                            .background(ink, in: .capsule)
-                            .padding(.bottom, 4)
-                    }
-                    // A scored card has no reason line; a note card no away line.
-                    if !reason.isEmpty { Text(reason).homeType(Tokens.type.labelMedium).foregroundStyle(ink) }
-                    if !away.isEmpty { Text(away).homeType(Tokens.type.labelMedium).foregroundStyle(ink) }
-                    Text(album.title)
-                        .homeType(Tokens.type.titleLarge, .semibold, size: 20, lineHeight: 26)
-                        .foregroundStyle(s.onSurface)
-                        .padding(.top, 2)
-                    Text(album.artist).homeType(Tokens.type.bodyMedium).foregroundStyle(s.onSurfaceVariant)
-                    // First-play month and plays in Yoin; either half drops when unknown.
-                    let groups: [(String, String?)] = (footnote.0.isEmpty ? [] : [(footnote.0, nil)])
-                        + (footnote.1.isEmpty ? [] : [(footnote.1, footnote.1 == "1" ? String(localized: "play") : String(localized: "plays"))])
-                    if !groups.isEmpty {
-                        MetaLine(groups: groups, color: s.onSurfaceVariant)
-                            .padding(.top, 4)
-                    }
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(Tokens.home.REDISCOVER_PADDING.cg)
-            .frame(height: Tokens.home.REDISCOVER_CARD_HEIGHT.cg)
-            .homeGlassCard(album.palette, scheme: s, shape: RoundedRectangle(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
-        }
-        .buttonStyle(PressScale())
-        .yoinDraggable { YoinDrag.album(album, model: model) }
-    }
-}
-
-/// A song you rated or noted, as the album card's smaller sibling (Android RediscoverSongCard):
-/// the song's circle backdrop at 76, the away line, title, artist and album, and, with no score
-/// to badge, one line of its newest note on a rail. Tapping plays it alone.
-private struct RediscoverSongCard: View {
-    @Environment(AppModel.self) private var model
-    @Environment(\.homeEdit) private var edit
-    @Environment(\.homeScheme) private var scheme
-    @Environment(\.colorScheme) private var colorScheme
-    var entry: PlaylistEntry
-    var away: String
-    var score: Double?
-    var snippet: String?
-
-    /// Android RediscoverSongCardHeight / BackdropSize / CardPadding.
-    private static let height: CGFloat = 116, backdrop: CGFloat = 76, padding: CGFloat = 12
-
-    var body: some View {
-        let s = scheme!
-        let album = entry.album
-        let ink = cardInk(album.palette, dark: colorScheme == .dark)
-        let container = cardWash(s, album.palette)
-        let onCover = CoverMarks.onCover(provider: album.id.provider)
-        Button { homeTap(edit) { model.play([entry]) } } label: {
-            HStack(spacing: Self.padding) {
-                EntityBackdrop(entity: .song, palette: album.palette, seed: album.seed, size: Self.backdrop, stroke: s.primary)
-                    .overlay(alignment: .bottomTrailing) { if onCover { badge(ink, container) } }
-                VStack(alignment: .leading, spacing: 0) {
-                    if !onCover { badge(ink, container).padding(.bottom, 4) }
-                    Text(away).homeType(Tokens.type.labelMedium).foregroundStyle(ink)
-                    Text(entry.track.title)
-                        .homeType(Tokens.type.titleMedium, .semibold, size: 17, lineHeight: 22)
-                        .foregroundStyle(s.onSurface)
-                        .padding(.top, 2)
-                    HStack(alignment: .firstTextBaseline, spacing: Tokens.metaLine.GROUP_GAP.cg) {
-                        if let artist = entry.track.artist, !artist.isEmpty { Text(artist) }
-                        if !album.title.isEmpty { Text(album.title).opacity(Tokens.metaLine.MUTED_ALPHA) }
-                    }
-                    .homeType(Tokens.type.bodyMedium)
-                    .foregroundStyle(s.onSurfaceVariant)
-                    if let snippet, !snippet.isEmpty {
-                        Text(snippet)
-                            .homeType(Tokens.type.bodySmall)
-                            .foregroundStyle(s.onSurface)
-                            .padding(.top, 2)
-                            .padding(.leading, 10)
-                            .overlay(alignment: .leading) { Capsule().fill(ink).frame(width: 2).padding(.vertical, 2) }
-                    }
-                }
-                .lineLimit(1)
-                Spacer(minLength: 0)
-            }
-            .padding(Self.padding)
-            .frame(height: Self.height)
-            .homeGlassCard(album.palette, scheme: s, shape: RoundedRectangle(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
-            .onSecondaryClick {
-                if edit?.isEditing != true {
-                    PlaylistActions.shared.openMenu(entry, context: .library)
-                }
-            }
-        }
-        .buttonStyle(PressScale())
-        .yoinDraggable { YoinDrag.song(entry, model: model) }
-        .accessibilityHint(String(localized: "Play"))
-    }
-
-    @ViewBuilder
-    private func badge(_ ink: Color, _ container: Color) -> some View {
-        if let score {
-            Text(String(format: "%.1f", score))
-                .homeType(Tokens.type.labelLarge, .bold, digits: true)
-                .foregroundStyle(container)
-                .padding(.horizontal, Tokens.home.REDISCOVER_BADGE_PADDING.cg)
-                .frame(height: Tokens.home.REDISCOVER_BADGE_HEIGHT.cg)
-                .background(ink, in: .capsule)
-                .offset(x: CoverMarks.onCover(provider: entry.album.id.provider) ? Tokens.home.REDISCOVER_BADGE_HANG.cg : 0)
-        }
     }
 }
 

@@ -13,10 +13,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.IntOffset
 import com.gpo.yoin.data.local.SongNote
 import com.gpo.yoin.ui.component.NoteSaveRequest
@@ -27,7 +23,6 @@ import com.gpo.yoin.ui.component.NoteSortMode
 import com.gpo.yoin.ui.component.NoteTarget
 import com.gpo.yoin.ui.component.NoteWriteBarState
 import com.gpo.yoin.ui.component.sortNotes
-import kotlin.math.roundToInt
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -100,25 +95,6 @@ internal fun resolveNoteTrack(target: NoteTarget?, playback: PlaybackState): Tra
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun isImeUp(): Boolean = WindowInsets.isImeVisible
-
-/**
- * Steps an element aside by [fraction] (0 = in place, 1 = gone): its height
- * shrinks and it fades. Read in the layout / draw phases only, so an animated
- * fraction never recomposes the caller.
- */
-internal fun Modifier.yieldHeight(fraction: () -> Float): Modifier = this
-    // Outside the layout step, so the clip is the SHRUNK height — inside it,
-    // it would clip at the full height and the row would spill onto its
-    // neighbour while it yields.
-    .clipToBounds()
-    .layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints)
-        val kept = 1f - fraction().coerceIn(0f, 1f)
-        layout(placeable.width, (placeable.height * kept).roundToInt()) {
-            placeable.placeRelative(0, 0)
-        }
-    }
-    .graphicsLayer { alpha = 1f - fraction().coerceIn(0f, 1f) }
 
 /**
  * The Write pill's keyboard waits for the stage to (nearly) finish expanding:

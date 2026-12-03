@@ -147,9 +147,8 @@ import com.gpo.yoin.ui.component.nameWithoutKindSuffix
 import com.gpo.yoin.data.model.ReleaseType
 import com.gpo.yoin.ui.component.releaseKindLabel
 
-// Page 1 of the pager is the scrapbook (AlbumScrapbookPage, D3 — owner-approved
-// 2026-10-05). It also needs a host that passes `scrapbook`: a host that doesn't
-// (yet) keeps the page single and the dots hidden. False hides it everywhere.
+// Page 1 of the pager is the scrapbook (AlbumScrapbookPage). Requires a host passing `scrapbook`;
+// hosts that omit it remain single-page with the pager dots hidden. False disables it globally.
 private const val ALBUM_SECONDARY_PAGE_ENABLED = true
 
 @Composable
@@ -172,8 +171,7 @@ fun AlbumDetailScreen(
     trackMenu: TrackMenuHost? = null,
     onRatingCommit: (Float) -> Unit = {},
     onReviewDraftChange: (String) -> Unit = {},
-    // The rate sheet's life and its NeoDB line (owner R3): opened → read where
-    // NeoDB stands; closed → keep the words and sync.
+    // Rate sheet NeoDB sync lifecycle: opened reads status; closed persists review and syncs.
     neoDb: AlbumNeoDbSync = AlbumNeoDbSync.Unknown,
     onRateSheetOpened: () -> Unit = {},
     onRateSheetClosed: () -> Unit = {},
@@ -193,6 +191,8 @@ fun AlbumDetailScreen(
     onPlayAlbum: () -> Unit = {},
     onShufflePlay: () -> Unit = {},
     onShare: () -> Unit = {},
+    // A hold on Share: the page's links on the other services (docs/share-elsewhere.md). Null: no hold.
+    onShareElsewhere: (() -> Unit)? = null,
     // The ▾ rows after Shuffle play (Play next, Add to queue, …): the host builds them.
     menu: DetailMenu = DetailMenu(),
     onOpenArtist: (() -> Unit)? = null,
@@ -380,6 +380,8 @@ fun AlbumDetailScreen(
                         BarExtraAction(
                             icon = YoinSymbols.Share,
                             label = stringResource(R.string.detail_album_share),
+                            onLongClick = onShareElsewhere,
+                            longClickLabel = stringResource(R.string.share_elsewhere_entry),
                             onClick = onShare,
                         ),
                     ),
@@ -444,12 +446,14 @@ private fun AlbumDetailContent(
     // Pull-up reshape: reuse RevealState. fraction 1 = hero, 0 = track list.
     // Compact and landscape only — the >=Medium overviews compose none of the
     // reveal machine, so the state (and its settle effect) does not exist there.
+    val opensOnTrack = remember(content.albumId) { AlbumTrackFocusRequest.waitsFor(content.albumId) }
     val revealState = if (useMediumOverview || useWideOverview) {
         null
     } else {
-        rememberRevealState(initialFraction = 1f)
+        rememberRevealState(initialFraction = if (opensOnTrack) 0f else 1f)
     }
-    var expanded by rememberSaveable(content.albumId) { mutableStateOf(false) }
+    var expanded by rememberSaveable(content.albumId) { mutableStateOf(opensOnTrack) }
+    var highlightedSongId by rememberSaveable(content.albumId) { mutableStateOf<String?>(null) }
     if (revealState != null) {
         // SINGLE settle owner (cf. the NowPlaying "ONE settle driver" rule):
         // `expanded` is the durable source of truth; this one effect drives the
@@ -463,10 +467,9 @@ private fun AlbumDetailContent(
     val hasScrapbook = ALBUM_SECONDARY_PAGE_ENABLED && scrapbook != null
     // When this page opened: a note link's request is for the window it opens, not one already behind.
     val pageOpenedAt = remember { android.os.SystemClock.elapsedRealtime() }
-    // Opened to show a memory (Home's Jump Back In, Library search, a note's link, "View in Scrapbook" from
-    // Now Playing): the page opens on the scrapbook itself. Sliding there from page 1 as the page arrived
-    // carried the hero, its blocks and the cover across the screen before they could fade (owner 2026-11-30:
-    // 「能不能直接到目的地」 / 「蝴蝶来不及变淡就往右移动」). A request for a page already open still slides.
+    // When opened specifically to focus a memory (e.g. Jump Back In, Library search, note mention,
+    // or "View in Scrapbook"), land directly on the scrapbook page without animating past page 1.
+    // Focus requests on an already-open album still animate smoothly.
     val opensOnScrapbook = remember {
         hasScrapbook && ScrapbookFocusRequest.waitsFor(content.albumId, content.songs.map { it.id }, pageOpenedAt)
     }
@@ -505,6 +508,22 @@ private fun AlbumDetailContent(
         if (ScrapbookFocusRequest.takeForAlbum(content.albumId, pageOpenedAt)) {
             pagerScope.launch { pagerState.animateScrollToPage(1, animationSpec = pageSpec) }
         }
+    }
+    // A song link opened directly into its album: land on page 1, expand the track list, and highlight the song.
+    val pendingTrackFocus = AlbumTrackFocusRequest.pending
+    LaunchedEffect(pendingTrackFocus, content.albumId, content.songs) {
+        if (pendingTrackFocus == null || content.songs.isEmpty()) return@LaunchedEffect
+        AlbumTrackFocusRequest.takeFor(content.albumId, content.songs.map { it.id })?.let { songId ->
+            highlightedSongId = songId
+            expanded = true
+            if (pagerState.currentPage != 0) {
+                pagerScope.launch { pagerState.animateScrollToPage(0, animationSpec = pageSpec) }
+            }
+        }
+    }
+    val effectiveOnSongClick: (String) -> Unit = { songId ->
+        highlightedSongId = null
+        onSongClick(songId)
     }
 
     // Back always finishes the Activity (native cross-Activity predictive back):
@@ -573,10 +592,9 @@ private fun AlbumDetailContent(
         // Beside the Now Playing side panel that is playing THIS album, the
         // panel already shows its cover: the phone-layout hero drops its own
         // (cover + blocks fade, the slot closes, the meta and titles move up)
-        // — the portrait hero and the short one beside a landscape panel.
-        // so the two columns never show the same cover twice (owner
-        // 2026-11-03). Only the hero at rest yields — the pulled-up stamp, the
-        // scrapbook page and every other layout and state are unchanged.
+        // — the portrait hero and the short one beside a landscape panel —
+        // so the two columns never show the same cover twice. Only the hero at
+        // rest yields; the pulled-up stamp, scrapbook page, and other layouts are unchanged.
         val coverYielded = albumHeroYieldsCover(
             layout = barLayout,
             panelBeside = LocalNowPlayingPanelBeside.current,
@@ -671,8 +689,7 @@ private fun AlbumDetailContent(
         val heroYieldHidden: () -> Float = {
             coverYieldNow() * (1f - smoothStep(0.5f, 1f, progress()))
         }
-        // Phone and short hero: the cover flies to the scrapbook page's cover with
-        // the pager instead of sliding off (owner 2026-10-29).
+        // Phone and short hero: the cover flies to the scrapbook page's cover with the pager.
         val flies = hasScrapbook && (barLayout == AlbumBarLayout.Compact || barLayout == AlbumBarLayout.Short)
         val flight = remember(flies, widthPx, rtl, reduced) {
             if (!flies) {
@@ -720,11 +737,8 @@ private fun AlbumDetailContent(
                 progress = progress,
                 coverNow = coverNow,
                 pageShift = pageShift,
-                // Short screens (Fold outer, 16:9) set the cover beside the meta on the
-                // 16dp line: the mark could only hug it there, the old look the redo
-                // left behind, so they go without it (owner 2026-11-07). Tablets too:
-                // on Medium the hugging blocks only peek out round the cover (owner
-                // 2026-11-14, 「平板上面这个蝴蝶还没下」).
+                // Omit butterfly blocks on Short and Medium layouts where tighter cover bounds
+                // leave no room for them to frame the artwork cleanly.
                 butterfly = barLayout != AlbumBarLayout.Short && barLayout != AlbumBarLayout.Medium,
                 // The blocks sit behind the cover on their own layer: cubed, so
                 // they fade out ahead of it (and in after it) and never show
@@ -897,7 +911,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -910,7 +925,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -925,7 +941,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -942,7 +959,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -959,7 +977,8 @@ private fun AlbumDetailContent(
                                     notedSongIds = notedSongIds,
                                     currentTrackId = currentTrackId,
                                     isPlaying = isPlaying,
-                                    onSongClick = onSongClick,
+                                    highlightedSongId = highlightedSongId,
+                                    onSongClick = effectiveOnSongClick,
                                     onToggleStar = onToggleStar,
                                     trackMenu = pageTrackMenu,
                                     onEditComment = { showEditSheet = true },
@@ -1023,10 +1042,9 @@ private fun AlbumDetailContent(
 }
 
 /**
- * The hero gives its cover up to the Now Playing side panel beside it: the two
- * columns would otherwise show the same cover twice (owner 2026-11-03). Only
- * the portrait hero and the short one (cover beside the meta — a ~440dp column
- * beside a landscape tablet's panel) yield, and only while the panel is playing a song
+ * Yields the hero cover to the Now Playing side panel so the two columns never
+ * display the same cover twice. Only the portrait hero and the short hero beside
+ * a landscape tablet panel yield, and only while the panel is playing a song
  * off THIS album — a panel playing anything else, a full-window player, a
  * closed player and every other layout keep the hero as it is.
  */
@@ -1136,8 +1154,7 @@ private fun AlbumTopHeader(
                         )
                     }
                 }
-                // The artist name is a link (owner 2026-11-27; iOS has had it all along): straight to the
-                // page for one artist, a chooser under the line for several ("JAY-Z & Kanye West").
+                // Artist name links directly to the artist page, or opens a chooser when multiple artists are credited.
                 var artistChooser by remember { mutableStateOf(false) }
                 val openArtist: (() -> Unit)? = when {
                     visualOnly || onArtistClick == null || artistLinks.isEmpty() -> null
@@ -1209,10 +1226,7 @@ private fun AlbumTopHeader(
                 onPageClick = onPageClick,
                 count = pageCount,
                 visualOnly = visualOnly,
-                // ≈16dp from the subtitle's baseline down to the dots, matching
-                // the ≈16dp from the dots to each page's first piece (the pages'
-                // own top insets are set for it) — owner 2026-10-05: the gap
-                // under the dots was twice the gap above.
+                // ~16dp from subtitle baseline to dots, balancing the ~16dp from dots to page content.
                 modifier = Modifier
                     .padding(top = 5.dp)
                     .align(Alignment.CenterHorizontally),
@@ -1309,6 +1323,7 @@ private fun AlbumOverviewPage(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1329,7 +1344,6 @@ private fun AlbumOverviewPage(
         travelPx.floatValue = with(density) { maxHeight.toPx() } * DetailPullUpTravelFraction
         val maxW = maxWidth
 
-        // ---- Gesture wiring (shared with Playlist, see DetailPullUpReshape) ----
         val gestures = rememberDetailPullUpGestures(
             revealState = revealState,
             listState = listState,
@@ -1383,6 +1397,7 @@ private fun AlbumOverviewPage(
                             notedSongIds = notedSongIds,
                             currentTrackId = currentTrackId,
                             isPlaying = isPlaying,
+                            highlightedSongId = highlightedSongId,
                             onSongClick = onSongClick,
                             onToggleStar = onToggleStar,
                             trackMenu = trackMenu,
@@ -1457,8 +1472,7 @@ private fun AlbumHeroDetails(
         modifier = modifier.padding(top = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        // Score emblem + comment on one row, cover-width. Last Play rides the
-        // track-count line below (owner 2026-10-29).
+        // Score emblem + comment on one row; Last Play rides the track-count line below.
         AlbumHeroMetaBlocks(
             content = content,
             interactive = interactive,
@@ -1527,8 +1541,7 @@ private fun AlbumHeroMetaBlocks(
     // Short portrait: one block per line (Last Play, then the score, then the
     // comment) in the narrow column beside the cover, instead of Last Play | score.
     stacked: Boolean = false,
-    // Compact portrait drops the Last Play block: the phone hero carries it on
-    // the track-count line instead (owner 2026-10-29).
+    // Compact portrait omits the Last Play block because the hero carries it on the track-count line.
     showLastPlay: Boolean = true,
     // Compact portrait: the score emblem and the comment share one row.
     scoreBesideComment: Boolean = false,
@@ -1537,8 +1550,7 @@ private fun AlbumHeroMetaBlocks(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Stacked (the narrow column beside the cover), Last Play steps down a
-        // size: at full size it outweighed the cover beside it (owner 2026-10-29).
+        // Step Last Play typography down in the narrow stacked column beside the cover.
         val dayStyle = if (stacked) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodyLarge
         val timeStyle = if (stacked) MaterialTheme.typography.bodySmall else MaterialTheme.typography.bodyMedium
         val lastPlay: @Composable () -> Unit = {
@@ -1588,7 +1600,7 @@ private fun AlbumHeroMetaBlocks(
                 }
             }
         }
-        // No "Rating"/"Avg." caption: the emblem says what it is (owner 2026-10-05).
+        // No "Rating"/"Avg." caption: the emblem is self-explanatory.
         val emblem: @Composable () -> Unit = {
             AlbumScoreEmblem(
                 spec = content.emblemSpec(),
@@ -1672,7 +1684,7 @@ private fun AlbumHeroComment(
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis,
                 )
-                // When it was written (owner 2026-10-05: "写了就留 comment，再加一个写的日期").
+                // Timestamp when the review was written.
                 if (writtenAt != null) {
                     Text(
                         text = writtenAt,
@@ -1704,6 +1716,7 @@ private fun AlbumTrackList(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String? = null,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1718,6 +1731,26 @@ private fun AlbumTrackList(
     footer: (@Composable () -> Unit)? = null,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    LaunchedEffect(highlightedSongId, content.songs) {
+        val targetId = highlightedSongId ?: return@LaunchedEffect
+        var itemIndex = if (header != null) 1 else 0
+        if (content.songs.isNotEmpty()) itemIndex += 1
+        val discs = content.songs.mapNotNullTo(mutableSetOf()) { it.discNumber }
+        var foundIndex: Int? = null
+        content.songs.forEachIndexed { index, song ->
+            val disc = song.discNumber
+            if (discs.size > 1 && disc != null && content.songs.getOrNull(index - 1)?.discNumber != disc) {
+                itemIndex += 1
+            }
+            if (song.id == targetId && foundIndex == null) {
+                foundIndex = itemIndex
+            }
+            itemIndex += 1
+        }
+        foundIndex?.let { index ->
+            listState.animateScrollToItem(index = index, scrollOffset = -160)
+        }
+    }
     // The song whose long-press sheet is up (null = none).
     var menuSongId by remember { mutableStateOf<String?>(null) }
     if (trackMenu != null) {
@@ -1774,6 +1807,7 @@ private fun AlbumTrackList(
                     hasNote = song.id in notedSongIds,
                     isNowPlaying = song.id == currentTrackId,
                     isPlaying = isPlaying,
+                    isHighlighted = song.id == highlightedSongId,
                     accent = accent,
                     onClick = { onSongClick(song.id) },
                     // Long-press opens the song sheet; notes live on the Scrapbook page now.
@@ -1828,6 +1862,7 @@ private fun AlbumMediumOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1840,6 +1875,7 @@ private fun AlbumMediumOverview(
         notedSongIds = notedSongIds,
         currentTrackId = currentTrackId,
         isPlaying = isPlaying,
+        highlightedSongId = highlightedSongId,
         onSongClick = onSongClick,
         onToggleStar = onToggleStar,
         trackMenu = trackMenu,
@@ -1901,6 +1937,7 @@ private fun AlbumWideOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -1919,14 +1956,10 @@ private fun AlbumWideOverview(
                 .width(AlbumWideIdentityWidth)
                 .fillMaxHeight()
                 .verticalScroll(rememberScrollState())
-                // The cover's top level with the track list's first row, 4dp under the
-                // header: the page dots clear it by as much as the meta line clears them
-                // (owner 2026-11-27; it sat 44dp down, three times the gap above the dots).
+                // Align cover top with the track list's first row so spacing matches the gap above the dots.
                 .padding(top = AlbumTrackListTopPadding, bottom = 120.dp),
         ) {
-            // No hugging blocks on tablets (owner 2026-11-14): they only peeked
-            // out round the cover. The box keeps its width and the 20dp under the
-            // cover, so the meta under it stays where it was against the cover.
+            // Omit hugging butterfly blocks on tablets while keeping the box width and 20dp bottom spacing.
             Box(
                 modifier = Modifier.size(width = AlbumWideCoverSide + 40.dp, height = AlbumWideCoverSide + 20.dp),
                 contentAlignment = Alignment.TopCenter,
@@ -1958,6 +1991,7 @@ private fun AlbumWideOverview(
             notedSongIds = notedSongIds,
             currentTrackId = currentTrackId,
             isPlaying = isPlaying,
+            highlightedSongId = highlightedSongId,
             onSongClick = onSongClick,
             onToggleStar = onToggleStar,
             trackMenu = trackMenu,
@@ -1991,6 +2025,7 @@ private fun AlbumLandscapeOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -2017,6 +2052,7 @@ private fun AlbumLandscapeOverview(
                 notedSongIds = notedSongIds,
                 currentTrackId = currentTrackId,
                 isPlaying = isPlaying,
+                highlightedSongId = highlightedSongId,
                 onSongClick = onSongClick,
                 onToggleStar = onToggleStar,
                 trackMenu = trackMenu,
@@ -2109,6 +2145,7 @@ private fun AlbumShortOverview(
     notedSongIds: Set<String>,
     currentTrackId: String?,
     isPlaying: Boolean,
+    highlightedSongId: String?,
     onSongClick: (songId: String) -> Unit,
     onToggleStar: (songId: String) -> Unit,
     trackMenu: TrackMenuHost?,
@@ -2140,6 +2177,7 @@ private fun AlbumShortOverview(
                 notedSongIds = notedSongIds,
                 currentTrackId = currentTrackId,
                 isPlaying = isPlaying,
+                highlightedSongId = highlightedSongId,
                 onSongClick = onSongClick,
                 onToggleStar = onToggleStar,
                 trackMenu = trackMenu,

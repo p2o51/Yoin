@@ -380,16 +380,6 @@ abstract final class NowPlayingTokens {
 
   /// The Devices pill's corner (RoundedCornerShape(20.dp); the others are capsules).
   static const double devicesPillCorner = 20;
-
-  /// CastButton connected: a 40 tall tonal button, 24 side padding, 18 icon, 6 gap; 6 to the pills.
-  static const double castChipHeight = 40;
-  static const double castChipPaddingH = 24;
-  static const double castChipIcon = 18;
-  static const double castChipIconGap = 6;
-  static const double castChipRowGap = 6;
-
-  /// TopBarDeviceNameMax: the cast name in the top bar's chip.
-  static const double topBarDeviceNameMax = 96;
 }
 
 /// The 16:9 one-line lyric row's once-a-day unfold hint (NowPlayingScreen.kt
@@ -1310,11 +1300,42 @@ abstract final class LibraryTokens {
   static const double metaPillPaddingH = 10;
   static const double metaPillPaddingV = 6;
   static const double metaPillAlpha = 0.9;
+}
 
-  /// EmptyState panel: padding (h / v), its surfaceContainerHighest alpha.
-  static const double emptyStatePaddingH = 20;
-  static const double emptyStatePaddingV = 18;
-  static const double emptyStateAlpha = 0.72;
+/// The empty, waiting and error states' doodles (ui/component/doodle/Doodle.kt, EmptyDoodles.kt and the
+/// pages that place them, PR #440): no panel, the line centred under the doodle.
+abstract final class DoodleTokens {
+  /// How wide a page's doodle gets (DoodleMaxWidth), and the gap to its words (EmptyDoodleColumn).
+  static const double maxWidth = 220;
+  static const double gap = 16;
+
+  /// The words' side room on an empty page (EmptyState: 24 a side, so the doodle measures 48 narrower).
+  static const double linePaddingH = 24;
+
+  /// Room an empty view keeps for its line (and some air) under the doodle (EmptyLineReserve).
+  static const double emptyLineReserve = 96;
+
+  /// Room an error keeps for its message, buttons and diagnostics: Library and its search
+  /// (ErrorReserve), Home, a detail page and Memories.
+  static const double libraryErrorReserve = 180;
+  static const double homeErrorReserve = 140;
+  static const double detailErrorReserve = 120;
+  static const double memoriesErrorReserve = 120;
+
+  /// Memories with nothing kept, and Now Playing with nothing to play: one line under the doodle.
+  static const double oneLineReserve = 64;
+
+  /// The lyrics page's no-lyrics doodle (LyricsDisplay: smaller, it sits beside the cover); the
+  /// full-screen lyrics take a page's.
+  static const double lyricsWidth = 180;
+  static const double lyricsGap = 12;
+  static const double lyricsReserve = 48;
+
+  /// The empty playlist's cassette (PlaylistDoodleSize): smaller, it sits under the hero; the room its
+  /// line keeps under it.
+  static const double playlistWidth = 160;
+  static const double playlistGap = 12;
+  static const double playlistReserve = 48;
 }
 
 /// Library search (LibraryScreen.kt search results; iOS SearchView).

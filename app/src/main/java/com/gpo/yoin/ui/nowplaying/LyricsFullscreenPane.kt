@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
@@ -68,6 +69,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.component.LyricsTrackTransition
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
@@ -254,15 +257,14 @@ private fun LyricsFullscreenList(
     halftoneFocus: () -> Float = { 0f },
 ) {
     if (lyrics.isEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(end = endOverflow),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) {
-                YoinLoadingIndicator(size = 36.dp)
-            } else {
+        val box = modifier
+            .fillMaxSize()
+            .padding(end = endOverflow)
+        if (loading) {
+            Box(modifier = box, contentAlignment = Alignment.Center) { YoinLoadingIndicator(size = 36.dp) }
+        } else {
+            // No lyrics: the blank sheet and its pencil over the line, where the page has room for it.
+            EmptyDoodleColumn(doodle = EmptyDoodle.LyricsMissing, reserve = 64.dp, modifier = box) {
                 Text(
                     text = stringResource(R.string.np_lyrics_none),
                     style = MaterialTheme.typography.titleMedium,
@@ -1166,13 +1168,18 @@ private fun LyricRow(
         // variable cut (ROND 100); non-current drops one more step to Medium.
         // The previous ExtraBold had no real 800 file anyway — it faux-bolded
         // off the 700.
+        val lineType = if (LocalLyricsLargeType.current) {
+            MaterialTheme.typography.headlineMedium
+        } else {
+            MaterialTheme.typography.headlineSmall
+        }
         val lineStyle = if (emphasized) {
-            MaterialTheme.typography.headlineSmall.copy(
+            lineType.copy(
                 fontFamily = GoogleSansFlexRounded,
                 fontWeight = FontWeight.SemiBold,
             )
         } else {
-            MaterialTheme.typography.headlineSmall.copy(
+            lineType.copy(
                 fontWeight = FontWeight.Medium,
             )
         }
@@ -1219,6 +1226,9 @@ private fun LyricRow(
         }
     }
 }
+
+/** The lines a type step up: the wide window's broad lyrics column (layout v4). */
+internal val LocalLyricsLargeType = staticCompositionLocalOf { false }
 
 private fun Modifier.tapWithoutConsumingDrag(onTap: () -> Unit): Modifier =
     pointerInput(onTap) {

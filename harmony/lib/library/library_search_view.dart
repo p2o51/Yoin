@@ -21,6 +21,7 @@ import '../shell/bar_suppression.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/component/doodle/empty_doodles.dart';
 import '../ui/component/empty_state_panel.dart';
 import '../ui/component/expressive_segment_chip.dart';
 import '../settings/settings_components.dart' show SpringReveal;
@@ -389,21 +390,22 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
       : 'results';
 
   Widget _results(BuildContext context, LibrarySearchState state, LibraryStrings strings) {
-    final colors = Theme.of(context).colorScheme;
     if (_waiting(state)) return const Center(child: YoinLoadingIndicator());
     if (state.error != null) {
-      return Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
+      // The cut cable over a quiet line (not alarm red, owner 2026-12-02), where there is room for it.
+      return Padding(
+        padding: const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
+        child: EmptyDoodleColumn(
+          doodle: EmptyDoodle.offline,
+          reserve: DoodleTokens.libraryErrorReserve,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
               // The failure's own line (connectivity, the server's words), else Search failed.
-              userMessageText(context, state.error, strings.errorSearch),
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.error),
-            ),
-            TextButton(onPressed: _search.retry, child: Text(strings.searchRetry)),
-          ],
+              EmptyStateLine(userMessageText(context, state.error, strings.errorSearch)),
+              TextButton(onPressed: _search.retry, child: Text(strings.searchRetry)),
+            ],
+          ),
         ),
       );
     }
@@ -431,7 +433,7 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
       LibrarySearchFilter.songs => r.tracks.isEmpty,
       LibrarySearchFilter.playlists => r.playlists.isEmpty,
     };
-    if (empty) return EmptyStatePanel(message: strings.emptySearch);
+    if (empty) return EmptyStatePanel(message: strings.emptySearch, doodle: EmptyDoodle.noResults);
     switch (state.filter) {
       case LibrarySearchFilter.artists:
         return _grid(

@@ -12,34 +12,25 @@ class NowPlayingPresentationTest {
 
     @Test
     fun should_sizeThePanelLikeAPhone_when_foldOrTabletPortrait() {
-        assertEquals(360.dp, nowPlayingPanelWidth(690.dp))
-        assertEquals(400.dp, nowPlayingPanelWidth(800.dp))
-        assertEquals(420.dp, nowPlayingPanelWidth(900.dp))
+        assertEquals(360.dp, nowPlayingPanelWidth(1104.dp))
+        assertEquals(390.dp, nowPlayingPanelWidth(1134.dp))
+        assertEquals(420.dp, nowPlayingPanelWidth(1164.dp))
+        assertEquals(420.dp, nowPlayingPanelWidth(1280.dp))
     }
 
     @Test
-    fun should_openThePanel_when_mediumFullWindow() {
-        assertEquals(
-            NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 800.dp, fullscreen = false),
-        )
-        assertEquals(
-            NowPlayingPresentation.Enlarged,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 800.dp, fullscreen = true),
-        )
-    }
-
-    @Test
-    fun should_goStraightToTheEnlargedPhone_when_noRoomBesideThePanel() {
-        // 640 − 360 = 280 < 360 (a split-screen half).
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Medium, true, windowWidth = 640.dp))
-        // 700 − 360 = 340: a phone column of 320 would fit, the shell's 360 doesn't (iPad's line, 2026-11-27).
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Medium, true, windowWidth = 700.dp))
-        // 720 − 360 = 360: just enough.
-        assertTrue(canOpenNowPlayingPanel(LayoutMode.Medium, true, windowWidth = 720.dp))
+    fun should_neverOpenAPanel_when_under1104() {
+        // Layout v4: fold inner screens, tablet portrait and split halves go straight to their Full player.
+        for ((w, mode) in listOf(640 to LayoutMode.Medium, 800 to LayoutMode.Medium, 906 to LayoutMode.Wide, 1103 to LayoutMode.Wide)) {
+            assertFalse("$w", canOpenNowPlayingPanel(mode, true, windowWidth = w.dp))
+        }
         assertEquals(
             NowPlayingPresentation.Enlarged,
-            resolveNowPlayingPresentation(LayoutMode.Medium, true, windowWidth = 640.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Medium, true, 800.dp, 1280.dp, fullscreen = false),
+        )
+        assertEquals(
+            NowPlayingPresentation.DualPane,
+            resolveNowPlayingPresentation(LayoutMode.Medium, true, 832.dp, 750.dp, fullscreen = false),
         )
     }
 
@@ -48,97 +39,81 @@ class NowPlayingPresentationTest {
         assertFalse(canOpenNowPlayingPanel(LayoutMode.Compact, true, windowWidth = 599.dp))
         assertEquals(
             NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, true, windowWidth = 576.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Compact, true, 576.dp, 1280.dp, fullscreen = false),
         )
         // The flag is inert on a handset: there is no Full state to toggle to.
         assertEquals(
             NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, true, windowWidth = 576.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Compact, true, 576.dp, 1280.dp, fullscreen = true),
         )
     }
 
     @Test
-    fun should_openThePanelFirst_when_wideAndTall() {
-        // Pixel Tablet landscape: 1280 − 420 = 860 beside the panel.
+    fun should_offerThePanel_when_wideAndTall() {
+        // Pixel Tablet landscape: 1280 − 420 = 860 beside the panel. Shown only when not full screen,
+        // which a fresh open is unless the user keeps the panel.
         assertTrue(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1280.dp))
+        assertTrue(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1104.dp))
         assertEquals(
             NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1280.dp, 800.dp, fullscreen = false),
         )
         assertEquals(
             NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1280.dp, 800.dp, fullscreen = true),
         )
     }
 
     @Test
-    fun should_keepTwoColumns_when_wideButNoRoomForAPanel() {
-        // Width alone can never deny a Wide window its panel (840 − 420 = 420
-        // ≥ 360); only height can. A landscape handset is Wide by width but
-        // short: LandscapeNP, no panel, no two columns.
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Wide, false, windowWidth = 844.dp))
+    fun should_keepTwoColumns_when_wideButShort() {
+        // A landscape handset is Wide by width but short: the dense two columns, no panel.
+        assertFalse(canOpenNowPlayingPanel(LayoutMode.Wide, false, windowWidth = 1200.dp))
         assertEquals(
             NowPlayingPresentation.Landscape,
-            resolveNowPlayingPresentation(LayoutMode.Wide, false, windowWidth = 844.dp, fullscreen = false),
-        )
-        // Rotating a tablet between portrait (Medium) and landscape (Wide)
-        // keeps the user's Panel / Full choice; growing out of Compact lands
-        // in the Full state.
-        assertTrue(fullscreenAfterLayoutChange(LayoutMode.Medium, LayoutMode.Wide, expanded = true, wasFullscreen = true))
-        assertTrue(fullscreenAfterLayoutChange(LayoutMode.Compact, LayoutMode.Wide, expanded = true, wasFullscreen = false))
-        assertFalse(fullscreenAfterLayoutChange(LayoutMode.Wide, LayoutMode.Medium, expanded = true, wasFullscreen = false))
-    }
-
-    @Test
-    fun should_keepTwoColumns_onlyWhenWideAndTall() {
-        assertEquals(
-            NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, windowWidth = 1280.dp, fullscreen = true),
-        )
-        // A landscape handset is Wide by width but short: LandscapeNP.
-        assertEquals(
-            NowPlayingPresentation.Landscape,
-            resolveNowPlayingPresentation(LayoutMode.Wide, false, windowWidth = 844.dp, fullscreen = true),
+            resolveNowPlayingPresentation(LayoutMode.Wide, false, 844.dp, 400.dp, fullscreen = false),
         )
         // A short AND narrow split half stays on the phone column.
         assertEquals(
             NowPlayingPresentation.Phone,
-            resolveNowPlayingPresentation(LayoutMode.Compact, false, windowWidth = 411.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Compact, false, 411.dp, 400.dp, fullscreen = false),
         )
     }
 
     @Test
-    fun should_landInTheEnlargedPhone_when_unfoldingWithNowPlayingOpen() {
+    fun should_keepTheUsersChoice_when_theWindowChanges() {
+        // Growing out of Compact lands in the Full state; Medium ⇄ Wide keeps the user's choice.
         assertTrue(fullscreenAfterLayoutChange(LayoutMode.Compact, LayoutMode.Medium, expanded = true, wasFullscreen = false))
-        // Medium ⇄ Wide keeps the user's choice either way.
         assertTrue(fullscreenAfterLayoutChange(LayoutMode.Wide, LayoutMode.Medium, expanded = true, wasFullscreen = true))
         assertFalse(fullscreenAfterLayoutChange(LayoutMode.Medium, LayoutMode.Wide, expanded = true, wasFullscreen = false))
-        // Any other arrival in a panel-capable tier starts as the panel.
-        assertFalse(fullscreenAfterLayoutChange(LayoutMode.Tabletop, LayoutMode.Medium, expanded = true, wasFullscreen = true))
-        assertFalse(fullscreenAfterLayoutChange(LayoutMode.Compact, LayoutMode.Medium, expanded = false, wasFullscreen = false))
+        // Any other arrival starts as the user keeps it: full window unless the panel is preferred.
+        assertTrue(fullscreenAfterLayoutChange(LayoutMode.Tabletop, LayoutMode.Wide, expanded = true, wasFullscreen = false))
+        assertFalse(
+            fullscreenAfterLayoutChange(LayoutMode.Tabletop, LayoutMode.Wide, expanded = true, wasFullscreen = true, panelPreferred = true),
+        )
         // Outside those tiers the flag is inert and kept as it was.
         assertTrue(fullscreenAfterLayoutChange(LayoutMode.Medium, LayoutMode.Compact, expanded = true, wasFullscreen = true))
     }
 
     @Test
-    fun should_skipThePanel_when_twoColumnsCannotFitBesideIt() {
-        // Pixel Tablet landscape: 1280 − 420 = 860 ≥ 744 → the panel opens
-        // beside the shell and the detail column.
+    fun should_rememberThePanelChoice() {
+        val pref = NowPlayingPanelPreference.InMemory()
+        assertFalse(pref.panelPreferred())
+        pref.setPanelPreferred(true)
+        assertTrue(pref.panelPreferred())
+    }
+
+    @Test
+    fun should_keepTwoColumnsBesideThePanel_when_wideAtAll() {
+        // The panel takes what two phone columns and their gutter leave (layout v4), so from 1104
+        // (360 + 744) the shell's detail column always fits beside it.
         val twoColumns = 360.dp * 2 + 24.dp
-        assertTrue(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1280.dp, minContentWidth = twoColumns))
-        // A 1000dp desktop window: 1000 − 420 = 580 < 744 → straight to the
-        // two-column player while a column is open; the panel when it is not.
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = 1000.dp, minContentWidth = twoColumns))
-        assertEquals(
-            NowPlayingPresentation.DualPane,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1000.dp, fullscreen = false, minContentWidth = twoColumns),
-        )
+        for (w in listOf(1104, 1134, 1164, 1280, 1440)) {
+            assertTrue("$w", canOpenNowPlayingPanel(LayoutMode.Wide, true, windowWidth = w.dp, minContentWidth = twoColumns))
+        }
         assertEquals(
             NowPlayingPresentation.Panel,
-            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1000.dp, fullscreen = false),
+            resolveNowPlayingPresentation(LayoutMode.Wide, true, 1104.dp, 800.dp, fullscreen = false, minContentWidth = twoColumns),
         )
-        // A smaller floor never undercuts the phone column.
-        assertFalse(canOpenNowPlayingPanel(LayoutMode.Medium, true, windowWidth = 640.dp, minContentWidth = 0.dp))
     }
 
     @Test

@@ -107,6 +107,27 @@ internal fun PickScene(
     }
 }
 
+/**
+ * 魔法链接与魔法分享: links you get open in Yoin, links you send go out as your friends' apps' links. The mascot asks
+ * the friends' apps question; its chips sit with the second direction.
+ */
+@Composable
+internal fun FriendsScene(
+    friends: List<com.gpo.yoin.shared.openin.YoinMusicLinkService>,
+    onToggle: (com.gpo.yoin.shared.openin.YoinMusicLinkService) -> Unit,
+    animate: Boolean = true,
+) {
+    LandingSceneColumn {
+        com.gpo.yoin.ui.shareelsewhere.MagicTwoWays(
+            friends = friends,
+            onToggle = onToggle,
+            question = false,
+            animate = animate,
+            container = MaterialTheme.colorScheme.surfaceContainerHigh,
+        )
+    }
+}
+
 @StringRes
 private fun SetupService.pickLine(): Int = when (this) {
     SetupService.Subsonic -> R.string.landing_pick_subsonic

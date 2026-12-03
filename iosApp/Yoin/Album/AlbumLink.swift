@@ -212,6 +212,8 @@ struct AlbumLinkedLine: View {
 /// rest, with a search field. A pick links this album to it and closes the sheet; dragging down closes it.
 struct AlbumLinkPickerSheet: View {
     var album: Album
+    /// The tip page's demo phone: these rows instead of the account's, and a pick is told here (nothing linked).
+    var demo: AlbumLinkPickerDemo? = nil
 
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
@@ -226,6 +228,7 @@ struct AlbumLinkPickerSheet: View {
     }
 
     private var rows: [AlbumLinkRules.PickerRow] {
+        if let demo { return demo.rows }
         guard let options else { return [] }
         return AlbumLinkRules.pickerRows(for: album, options: options,
                                          edges: AlbumLinkStore.shared.edges(provider: album.id.provider), query: query)
@@ -285,6 +288,10 @@ struct AlbumLinkPickerSheet: View {
         .presentationContentInteraction(.scrolls)
         .sensoryFeedback(.selection, trigger: picked)
         .task {
+            if let demo {
+                options = demo.rows.map(\.option)
+                return
+            }
             #if DEBUG
             if let demo = AlbumLinkDemo.pickerQuery { query = demo }
             #endif
@@ -321,6 +328,7 @@ struct AlbumLinkPickerSheet: View {
     private func row(_ option: AlbumLinkOption) -> some View {
         Button {
             picked += 1
+            if let demo { return demo.onPick(option) }
             dismiss()
             AlbumLinkCenter.shared.link(album, to: option.id)
         } label: {
@@ -360,7 +368,14 @@ struct AlbumLinkPickerSheet: View {
         .buttonStyle(PressScale())
         .pointerHighlight()
         .transition(.opacity)
+        .demoTarget("linkRow.\(option.id)")
     }
+}
+
+/// What the tip page's demo phone hands the picker: its made-up rows (likely ones first) and where a pick goes.
+struct AlbumLinkPickerDemo {
+    var rows: [AlbumLinkRules.PickerRow]
+    var onPick: (AlbumLinkOption) -> Void
 }
 
 // MARK: Root host

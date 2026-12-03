@@ -13,11 +13,9 @@ import '../continueon/continue_on_card.dart';
 import '../continueon/continue_on_controller.dart';
 import '../continueon/continue_on_cursor.dart';
 import '../data/model/model.dart' show MediaId;
-import '../data/release/release_marks.dart' show ReleaseKindFilter;
 import '../detail/detail_track_rows.dart' show PlaylistTrackRow, TrackCountLine;
 import '../detail/playback_projection.dart' show trackPlayStateProvider;
 import '../detail/playlist_row_presence.dart';
-import '../library/library_cells.dart' show AlbumGridCell, libraryCellExtent;
 import '../library/library_search.dart';
 import '../library/library_search_view.dart' show librarySearchFilterLabel;
 import '../library/library_strings.dart';
@@ -820,69 +818,6 @@ class _RemoveFromPlaylistDemoState extends State<RemoveFromPlaylistDemo> with De
               onRemoveFromPlaylist: () => put(() => _removed.add(_row)),
             ),
           ],
-        ),
-      ),
-    );
-  }
-}
-
-/// Filter albums by release kind: tap Singles & EPs, then All.
-class LibraryKindFilterDemo extends StatefulWidget {
-  const LibraryKindFilterDemo({super.key, required this.playing});
-  final bool playing;
-
-  @override
-  State<LibraryKindFilterDemo> createState() => _LibraryKindFilterDemoState();
-}
-
-class _LibraryKindFilterDemoState extends State<LibraryKindFilterDemo> with DemoSceneState {
-  ReleaseKindFilter _kind = ReleaseKindFilter.all;
-
-  Future<void> _script(DemoFinger f) async {
-    put(() => _kind = ReleaseKindFilter.all);
-    await f.wait(700);
-    await f.moveTo('kindFilterRow', fx: 0.65);
-    await f.tap(() => put(() => _kind = ReleaseKindFilter.singlesAndEps));
-    await f.wait(1100);
-    await f.moveTo('kindFilterRow', fx: 0.12);
-    await f.tap(() => put(() => _kind = ReleaseKindFilter.all));
-    await f.wait(1200);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final filtered = switch (_kind) {
-      ReleaseKindFilter.singlesAndEps => [demoLibraryAlbums[1], demoLibraryAlbums[3], demoLibraryAlbums[5]],
-      ReleaseKindFilter.compilations => [demoLibraryAlbums[2], demoLibraryAlbums[4]],
-      ReleaseKindFilter.albums => [demoLibraryAlbums[0], demoLibraryAlbums[4], demoLibraryAlbums[6]],
-      ReleaseKindFilter.all => demoLibraryAlbums,
-    };
-    const columns = 3;
-    final cellWidth =
-        (TipTokens.screenWidth - 2 * TipSceneTokens.pagePaddingH - LibraryTokens.gridGutterH * (columns - 1)) / columns;
-    return DemoPhone(
-      playing: widget.playing,
-      script: _script,
-      child: DemoLibraryPage(
-        showKindFilter: true,
-        kindFilter: _kind,
-        onKindFilter: (k) => put(() => _kind = k),
-        body: (_) => GridView.builder(
-          physics: const NeverScrollableScrollPhysics(),
-          padding: const EdgeInsets.fromLTRB(
-            TipSceneTokens.pagePaddingH,
-            TipSceneTokens.gridTop,
-            TipSceneTokens.pagePaddingH,
-            TipSceneTokens.gridBottom,
-          ),
-          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-            crossAxisCount: columns,
-            crossAxisSpacing: LibraryTokens.gridGutterH,
-            mainAxisSpacing: LibraryTokens.gridGutterV,
-            mainAxisExtent: libraryCellExtent(cellWidth, MediaQuery.textScalerOf(context)),
-          ),
-          itemCount: filtered.length,
-          itemBuilder: (context, i) => AlbumGridCell(album: filtered[i], onTap: () {}),
         ),
       ),
     );

@@ -57,6 +57,18 @@ final class NowPlayingDemo {
     @ObservationIgnored var onDevices: () -> Void = {}
     /// The device the pill names, as it names the Spotify device Yoin is the remote of; nil: "Devices".
     var deviceName: String?
+    /// The page the player opens expanded on (the lyrics full screen, the Note page); nil: the player at rest.
+    var page: NowPlayingDetailPage?
+    /// The song's notes on the Note page: the phone's own (an edit saved there changes them here, nothing else).
+    var notes: [SongNote] = []
+    /// Sing on the lyrics page's first key: the phone's own phase and vocal level (nothing is sung or heard).
+    var singPhase: SingSessionController.Phase = .off
+    var singLevel: Float = 1
+    /// The script's hand on the Note page: the note held (its edit opens; nil ends an edit), the composer's stamp
+    /// tapped (aligned to now) and Save tapped, one more per tap.
+    var editing: String?
+    var realignTaps = 0
+    var saveTaps = 0
 
     init(album: Album, track: Track, lyrics: [(at: Double, text: String)], startSec: Double, formatTag: String?) {
         self.album = album

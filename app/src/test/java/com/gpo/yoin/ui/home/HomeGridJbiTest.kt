@@ -1,5 +1,7 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.shared.home.HomeGridCell
+import com.gpo.yoin.shared.home.homeGridColumns
 import com.gpo.yoin.ui.memories.MemoryEntityType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue

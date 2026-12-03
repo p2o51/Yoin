@@ -9,14 +9,17 @@ import YoinShared
 
 /// A music link as Swift keeps it: the shared parser's `YoinMusicLink`, copied into a Sendable value.
 struct OpenInLink: Hashable, Sendable {
-    enum Service: String, Sendable { case spotify, appleMusic }
+    /// In the shared `YoinMusicLinkService` order (Android's Magic links switches list them so).
+    enum Service: String, Sendable, CaseIterable {
+        case spotify, appleMusic, tidal, qobuz, qqMusic, netEaseMusic, amazonMusic, lineMusic, deezer
+    }
     enum Kind: String, Sendable { case track, album, playlist, artist, shortLink }
 
     var service: Service
     var kind: Kind
-    /// The service's own id (Spotify base-62, an Apple Music catalog id or `pl.…`), or a short link's code.
+    /// The service's own id (or a short link's code/path).
     var id: String
-    /// The Apple Music storefront the URL names; nil when it names none and for Spotify.
+    /// Storefront / region TLD the URL names (`jp` for Apple Music, `co.jp` for Amazon Music); nil otherwise.
     var storefront: String?
     /// The link as it was found (what a short link is followed from).
     var url: String
@@ -27,8 +30,29 @@ struct OpenInLink: Hashable, Sendable {
 
     var needsRedirectResolution: Bool { kind == .shortLink }
 
-    init(_ link: YoinMusicLink) {
-        service = link.service == .spotify ? .spotify : .appleMusic
+    var httpURL: URL? {
+        guard let parsed = URL(string: url),
+              let scheme = parsed.scheme?.lowercased(),
+              scheme == "http" || scheme == "https" else { return nil }
+        return parsed
+    }
+
+    init?(_ link: YoinMusicLink) {
+        guard let mappedService: Service = switch link.service {
+        case .spotify: .spotify
+        case .applemusic: .appleMusic
+        case .tidal: .tidal
+        case .qobuz: .qobuz
+        case .qqmusic: .qqMusic
+        case .neteasemusic: .netEaseMusic
+        case .amazonmusic: .amazonMusic
+        case .linemusic: .lineMusic
+        case .deezer: .deezer
+        default: nil
+        } else {
+            return nil
+        }
+        service = mappedService
         kind = switch link.kind {
         case .track: .track
         case .album: .album
@@ -45,32 +69,91 @@ struct OpenInLink: Hashable, Sendable {
 
     /// The first supported link in [text] (shared text, the clipboard), by the shared parser. Never throws.
     static func findFirst(_ text: String) -> OpenInLink? {
-        YoinMusicLinkParser.shared.findFirst(text: text).map(OpenInLink.init)
+        YoinMusicLinkParser.shared.findFirst(text: text).flatMap(OpenInLink.init)
     }
 
     /// [value] read as one link (a redirect's target), or nil.
     static func parse(_ value: String) -> OpenInLink? {
-        YoinMusicLinkParser.shared.parse(value: value).map(OpenInLink.init)
+        YoinMusicLinkParser.shared.parse(value: value).flatMap(OpenInLink.init)
     }
 
     /// The storefront a catalog read uses when the link names none (`YoinMusicLink.DEFAULT_STOREFRONT`).
     static var defaultStorefront: String { YoinMusicLink.companion.DEFAULT_STOREFRONT }
 
     /// The service's name as the card says it ("Spotify link in clipboard").
-    var serviceName: String { service.profileService.name }
+    var serviceName: String {
+        switch service {
+        case .spotify: Profile.Service.spotify.name
+        case .appleMusic: Profile.Service.appleMusic.name
+        case .tidal: "TIDAL"
+        case .qobuz: "Qobuz"
+        case .qqMusic: String(localized: "QQ Music")
+        case .netEaseMusic: String(localized: "NetEase Cloud Music")
+        case .amazonMusic: "Amazon Music"
+        case .lineMusic: "LINE MUSIC"
+        case .deezer: "Deezer"
+        }
+    }
 }
 
 extension OpenInLink.Service {
-    /// The accounts this service's links belong to.
-    var profileService: Profile.Service {
+    /// The Yoin account service that opens a link from this service directly, or `nil` for search-only services.
+    var profileService: Profile.Service? {
         switch self {
         case .spotify: .spotify
         case .appleMusic: .appleMusic
+        case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic, .deezer: nil
         }
     }
 
+    /// The shared `YoinMusicLinkService` name ("AppleMusic", "Deezer"): what the stores keep, as Android's do.
+    var storageName: String {
+        switch self {
+        case .spotify: "Spotify"
+        case .appleMusic: "AppleMusic"
+        case .tidal: "Tidal"
+        case .qobuz: "Qobuz"
+        case .qqMusic: "QQMusic"
+        case .netEaseMusic: "NetEaseMusic"
+        case .amazonMusic: "AmazonMusic"
+        case .lineMusic: "LineMusic"
+        case .deezer: "Deezer"
+        }
+    }
+
+    init?(storageName: String) {
+        guard let match = Self.allCases.first(where: { $0.storageName == storageName }) else { return nil }
+        self = match
+    }
+
     /// Yoin's provider token for the service's ids (`MediaId.provider`).
-    var provider: String { profileService.provider }
+    var provider: String { profileService?.provider ?? "" }
+
+    var kotlinService: YoinMusicLinkService {
+        switch self {
+        case .spotify: .spotify
+        case .appleMusic: .applemusic
+        case .tidal: .tidal
+        case .qobuz: .qobuz
+        case .qqMusic: .qqmusic
+        case .netEaseMusic: .neteasemusic
+        case .amazonMusic: .amazonmusic
+        case .lineMusic: .linemusic
+        case .deezer: .deezer
+        }
+    }
+}
+
+extension OpenInLink.Kind {
+    var kotlinKind: YoinMusicLinkKind {
+        switch self {
+        case .track: .track
+        case .album: .album
+        case .playlist: .playlist
+        case .artist: .artist
+        case .shortLink: .shortlink
+        }
+    }
 }
 
 extension Profile.Service {
@@ -115,7 +198,7 @@ enum OpenInTarget: Hashable, Sendable {
 
 /// What a hit does with its item, by the raw id on the link's own service.
 enum OpenInHitAction: Hashable, Sendable {
-    case playTrack(String)
+    case openTrack(String)
     case openAlbum(String)
     case openArtist(String)
     case openPlaylist(String)
@@ -155,7 +238,7 @@ enum OpenInRouting {
 
     /// Direct page navigation for a link pasted or submitted in Library Search when it matches [currentService].
     static func directSearchAction(_ link: OpenInLink, currentService: OpenInLink.Service?) -> OpenInSearchAction? {
-        guard let currentService, link.service == currentService else { return nil }
+        guard let currentService, link.service == currentService, link.service.profileService != nil else { return nil }
         switch link.kind {
         case .album: return .openAlbum(link.id)
         case .artist: return .openArtist(link.id)
@@ -165,10 +248,11 @@ enum OpenInRouting {
         }
     }
 
-    /// What opening [link] on its own service does; nil for a short link not yet followed.
+    /// What opening [link] on its own service does; nil for a short link not yet followed or search-only services.
     static func hitAction(_ link: OpenInLink) -> OpenInHitAction? {
-        switch link.kind {
-        case .track: .playTrack(link.id)
+        guard link.service.profileService != nil else { return nil }
+        return switch link.kind {
+        case .track: .openTrack(link.id)
         case .album: .openAlbum(link.id)
         case .artist: .openArtist(link.id)
         case .playlist: .openPlaylist(link.id)
@@ -190,13 +274,26 @@ struct MusicLinkMetadata: Hashable, Sendable {
 
     var isEmpty: Bool { (title ?? "").trimmingCharacters(in: .whitespaces).isEmpty }
 
+    /// A public page's OpenGraph/HTML metadata parsed via the shared `YoinSpotifyPageParser` rules.
+    static func fromServicePage(_ service: OpenInLink.Service, _ kind: OpenInLink.Kind, html: String) -> MusicLinkMetadata {
+        let page = YoinSpotifyPageParser.shared.parseServicePage(
+            service: service.kotlinService,
+            kind: kind.kotlinKind,
+            html: html
+        )
+        return MusicLinkMetadata(
+            kind: kind,
+            title: page.title,
+            artist: kind == .playlist ? (page.owner ?? page.artist) : page.artist,
+            album: page.album,
+            durationSec: page.durationSec.map { Int($0.int32Value) },
+            artworkUrl: page.imageUrl.flatMap(URL.init(string:))
+        )
+    }
+
     /// A Spotify page's `<meta>` tags (shared YoinSpotifyPageParser); a playlist's owner stands for the artist.
     static func fromSpotifyPage(_ kind: OpenInLink.Kind, html: String) -> MusicLinkMetadata {
-        let page = YoinSpotifyPageParser.shared.parse(html: html)
-        return MusicLinkMetadata(kind: kind, title: page.title,
-                                 artist: kind == .playlist ? page.owner : page.artist,
-                                 album: page.album, durationSec: page.durationSec.map { Int($0.int32Value) },
-                                 artworkUrl: page.imageUrl.flatMap(URL.init(string:)))
+        fromServicePage(.spotify, kind, html: html)
     }
 
     /// An Apple Music catalog resource (`GET /v1/catalog/{storefront}/{songs|albums|artists|playlists}/{id}`'s

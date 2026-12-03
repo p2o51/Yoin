@@ -63,6 +63,18 @@ final class AlbumSpring: NSObject {
         link = nil
     }
 
+    /// Completes a running spring immediately at its target (e.g. when a page disappears mid-flight,
+    /// so its state never freezes partway between two resting positions).
+    func finish() {
+        guard link != nil else { return }
+        stop()
+        let end = from + delta
+        let apply = self.apply
+        let completion = self.completion
+        apply(end)
+        completion()
+    }
+
     @objc private func tick(_ link: CADisplayLink) {
         let t = link.targetTimestamp - start
         if t >= duration {
@@ -167,8 +179,18 @@ enum AlbumPopGate {
     static var edgeDrag: ((UIGestureRecognizer.State, CGFloat, CGFloat) -> Void)?
     static var edgeOrigin: CGFloat = 0
 
-    static func set(_ blocks: Bool, by id: UUID) {
+    /// Claims the edge swipe for the currently visible album page (`onAppear`).
+    static func claim(_ blocks: Bool, by id: UUID,
+                      edgeDrag: @escaping (UIGestureRecognizer.State, CGFloat, CGFloat) -> Void) {
         owner = id
+        blocksPop = blocks
+        self.edgeDrag = edgeDrag
+    }
+
+    /// Updates `blocksPop` only if `id` still owns the gate, so a backgrounded album page on the
+    /// navigation stack cannot hijack or clear the top album page's edge-swipe state.
+    static func set(_ blocks: Bool, by id: UUID) {
+        guard owner == id else { return }
         blocksPop = blocks
     }
 
@@ -226,6 +248,25 @@ final class AlbumDetailMotionState {
 
     var pageFrac: CGFloat {
         Self.computePageFrac(page: page, pageBase: pageBase, forced: forcedPageFrac)
+    }
+
+    /// Snaps `page` to `pageTarget` if neither a drag nor a spring is actively moving it.
+    func settleIfStranded(springRunning: Bool) {
+        guard !springRunning, pageBase == nil else { return }
+        if abs(page - pageTarget) > 0.001 || pageMoving {
+            page = pageTarget
+            pageMoving = false
+        }
+    }
+
+    /// Cancels an active drag when the view leaves screen so `page` does not freeze mid-swipe.
+    func cancelDragAndSettle() {
+        guard pageBase != nil else { return }
+        let target: CGFloat = page > 0.5 ? 1 : 0
+        pageBase = nil
+        pageTarget = target
+        page = target
+        pageMoving = false
     }
 
     private static func computePageFrac(page: CGFloat, pageBase: CGFloat?, forced: CGFloat?) -> CGFloat {

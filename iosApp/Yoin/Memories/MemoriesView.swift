@@ -65,11 +65,17 @@ struct MemoriesView: View {
                 MemoriesAurora(palettes: cardPalettes, pager: pagerModel, dark: dark)
                     .background(scheme.background)
                     .ignoresSafeArea()
-                if cards.isEmpty {
-                    Text("No memories yet")
-                        .homeType(Tokens.type.headlineSmall)
-                        .foregroundStyle(scheme.onSurface)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if cards.isEmpty || EmptyDemo.on("memories") {
+                    // Nothing kept yet (Android MemoriesEmptyState, #440): the blank polaroid, waiting, over the
+                    // empty and error pages' one line (bodyLarge, onSurfaceVariant).
+                    EmptyDoodleColumn(doodle: .memories, scheme: scheme, reserve: 64) {
+                        Text("No memories yet")
+                            .homeType(Tokens.type.bodyLarge)
+                            .foregroundStyle(scheme.onSurfaceVariant)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ForEach(visibleIndices, id: \.self) { i in
                         page(i, size: geo.size)
@@ -168,7 +174,8 @@ struct MemoriesView: View {
         // `revision`), and the albums its memories need and the app had no track list for (after a
         // relaunch, a sync). Again when the account changes under it (Go to album or a song of another
         // account's memory switches there): every card then reads its own account's rows afresh.
-        .task(id: [String(presentation.openCount), model.profiles.activeId ?? "", String(model.store.generation)]) {
+        .task(id: [String(presentation.openCount), String(presentation.warming), model.profiles.activeId ?? "", String(model.store.generation)]) {
+            guard !presentation.warming else { return }
             let open = presentation.openCount, generation = model.store.generation
             let again = loaded.open == open
             loaded.open = open
@@ -186,8 +193,9 @@ struct MemoriesView: View {
         }
         // Titles and narration for the cards not yet tried in this language (MemoryGeneration: once per
         // album and language, never again on the next open); each answer lands on its card in place.
-        .task(id: [String(presentation.openCount), String(dealt), GeminiSettings.shared.targetLanguage,
+        .task(id: [String(presentation.openCount), String(presentation.warming), String(dealt), GeminiSettings.shared.targetLanguage,
                    GeminiSettings.shared.hasKey ? "key" : ""]) {
+            guard !presentation.warming else { return }
             let open = presentation.openCount
             await model.generateMemoryText(in: { cardIds }) {
                 guard open == presentation.openCount else { return }
@@ -370,10 +378,14 @@ struct MemoriesView: View {
     /// use (Android rememberMemoryAlbumOpen). The first time ever the notice asks before switching, on
     /// the button tapped ([anchor]), since a switch stops what is playing.
     private func open(_ card: MemoryCard, from anchor: String) {
-        guard let owner = card.owner else { return model.open(card.album) }
+        guard let owner = card.owner else {
+            ScrapbookFocusRequest.shared.requestAlbum(card.album.id)
+            return model.open(card.album)
+        }
         deck.switchGate.request(from: anchor, account: owner.name, subject: card.album.title, opensAlbum: true) {
             Task {
                 guard await model.switchAccount(to: owner.profileId, provider: card.album.id.provider) else { return }
+                ScrapbookFocusRequest.shared.requestAlbum(card.album.id)
                 model.open(card.album)
             }
         }

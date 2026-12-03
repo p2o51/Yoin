@@ -1,6 +1,7 @@
 import XCTest
 import SwiftUI
 @testable import Yoin
+import YoinShared
 
 /// The tip page and its demo phone (Tips/): the frame's sizes, where the demo touch goes, the page's Next,
 /// and the made-up data the scenes show. Numbers are Android's (ui/tips/TipDemoPhone.kt, TipScreen.kt).
@@ -167,7 +168,7 @@ final class TipDemoTests: XCTestCase {
 
     func test_should_onlyShowDemos_when_theTipExists() {
         XCTAssertEqual(TipIllustration.scenes, [
-            "SearchByLink", "OpenInYoin", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
+            "SearchByLink", "OpenInYoin", "AlbumLinks", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
             "LibraryKindFilter", "NoteMentions", "MentionedIn", "MemorySearch",
             "SpotifyElsewhere", "MemoryLedger", "LyricHighlight", "AccountQuickSwitch", "FocusCover", "Downloads",
             "EditHome", "CoverMenu", "SongMenu", "PlayModes", "KeepScreenOn", "MiniPlayerMenu", "NoteMoments",
@@ -428,5 +429,93 @@ final class TipDemoTests: XCTestCase {
         XCTAssertEqual(items.filter { $0.kind == .artist }.map(\.title), ["The Lanterns", "Mira Sol"])
         XCTAssertEqual(items[2].kind, .artist)
         XCTAssertEqual(Set(items.map(\.id)).count, items.count)
+    }
+
+    // MARK: The redrawn demos (Android PR #431: each on the real page, ending on the app's answer)
+
+    func test_should_openTheArtistsPage_when_theDemoTapsTheArtistName() {
+        let album = TipDemo.pageAlbum(0)
+        XCTAssertEqual(album.tracks.count, 6)
+        XCTAssertEqual(album.tracks.map(\.starred), [false, true, false, false, false, false])
+        let page = TipDemo.artistPage(of: album)
+        XCTAssertEqual(page.name, "Mira Sol")
+        // Her two albums, newest first: the one the page was, and the other.
+        XCTAssertEqual(page.releases.map(\.title), ["Harbour Lights", "Golden Hour"])
+        XCTAssertEqual(page.releases.map(\.year), [2024, 2023])
+        XCTAssertTrue(page.mostPlayed.isEmpty)
+    }
+
+    func test_should_offerTheDeluxeEditionFirst_when_theDemoOpensLinkTo() {
+        let rows = TipDemo.linkPickerRows
+        XCTAssertEqual(rows.map(\.likely), [true, false, false])
+        XCTAssertEqual(rows[0].option.name, "Harbour Lights (Deluxe Edition)")
+        XCTAssertEqual(rows[0].option.counts, AlbumLinkCounts(notes: 3, ratings: 1, plays: 12))
+        XCTAssertEqual(Set(rows.map(\.id)).count, rows.count)
+    }
+
+    func test_should_showTheLinkedCopysRecords_when_theDemoLinks() {
+        // Linked, the hero reads the other copy's score and review (AlbumPageDemo overrides the page's own).
+        let page = AlbumPageDemo(hero: true, score: TipDemo.linkedScore, review: (TipDemo.linkedReview, nil))
+        XCTAssertTrue(page.hero)
+        XCTAssertEqual(page.score, 8.6)
+        XCTAssertEqual(page.review?.text, "Bought the vinyl at the harbour market.")
+        // The demo's own default page is the list pulled up, nothing overridden.
+        let list = AlbumPageDemo(onLongPress: { _ in })
+        XCTAssertFalse(list.hero)
+        XCTAssertNil(list.score)
+        XCTAssertNil(list.onArtist)
+    }
+
+    func test_should_offerEveryKind_when_theKindDemoShowsAlbums() {
+        let shelf = TipDemo.kindShelf
+        XCTAssertEqual(shelf.count, TipDemo.albums.count * 2)
+        XCTAssertEqual(Set(shelf.map(\.id)).count, shelf.count)
+        let kinds = shelf.map { $0.album?.releaseType }
+        XCTAssertEqual(ReleaseMarks.offeredFilters(kinds), [.all, .albums, .singlesAndEps, .compilations])
+        // Each chip the script taps leaves a different, smaller grid.
+        let singles = shelf.filter { ReleaseMarks.Filter.singlesAndEps.accepts($0.album?.releaseType) }
+        let albums = shelf.filter { ReleaseMarks.Filter.albums.accepts($0.album?.releaseType) }
+        XCTAssertEqual(singles.count, 6)
+        XCTAssertEqual(albums.count, 4)
+        XCTAssertTrue(Set(singles.map(\.id)).isDisjoint(with: albums.map(\.id)))
+    }
+
+    func test_should_turnTheLinkIntoTheSongAndArtist_when_theDemoSearches() {
+        XCTAssertEqual(SearchByLinkDemo.keyword, "Slow Light Mira Sol")
+        XCTAssertTrue(OpenInLink.parse(SearchByLinkDemo.link) != nil)
+        let results = SearchByLinkDemo.results
+        XCTAssertEqual(results.tracks.map(\.1.title).first, "Slow Light")
+        XCTAssertEqual(results.albums.map(\.title), ["Harbour Lights", "Golden Hour"])
+        XCTAssertEqual(results.artists.map(\.name), ["Mira Sol"])
+    }
+
+    func test_should_holdTheGuitarNote_when_theNoteDemoStarts() {
+        let demo = TipDemo.nowPlaying()
+        let notes = LongPressNoteDemo.notes(demo)
+        XCTAssertEqual(notes.map(\.positionMs), [14_000, 42_000, 96_000, 188_000])
+        let held = notes.first { $0.id == LongPressNoteDemo.heldId }
+        XCTAssertEqual(held?.content, "The guitar drops out right before the chorus")
+        XCTAssertTrue(notes.allSatisfy { $0.trackId == demo.track.id.rawId && $0.provider == TipDemo.provider })
+        // Aligned to now, the note moves from 0:42 to the playhead (0:58 in).
+        XCTAssertGreaterThan(Int64(TipDemo.songStartSec * 1000), held?.positionMs ?? .max)
+    }
+
+    func test_should_applyEveryNewPick_when_theShareDemoTaps() {
+        let a = ShareSheetDemoPick(serial: 1, tab: .lyrics, layout: .lyricsclassic, tone: .soft)
+        let b = ShareSheetDemoPick(serial: 2, tab: .lyrics, layout: .lyricsclassic, tone: .soft)
+        // The same picks again (the loop's reset) are still a change the sheet applies.
+        XCTAssertNotEqual(a, b)
+        // Each tab the script visits offers the tone it picks.
+        XCTAssertTrue(YoinShareCards.shared.tones(tab: .lyrics).contains(.deep))
+        XCTAssertTrue(YoinShareCards.shared.tones(tab: .about).contains(.paper))
+    }
+
+    func test_should_closeInOnTheKeys_when_singStarts() {
+        // Android SingZoom / SingZoomOrigin: 1.45 × toward the lyrics' foot, beside the mic key.
+        XCTAssertEqual(SingModeDemo.closeUp, 1.45, accuracy: 0.0001)
+        XCTAssertEqual(SingModeDemo.closeUpAnchor.x, 0.04, accuracy: 0.0001)
+        XCTAssertEqual(SingModeDemo.closeUpAnchor.y, 0.97, accuracy: 0.0001)
+        // The capsule's fill ends where Sing starts: the vocals turned down.
+        XCTAssertLessThan(SingGainCurve.defaultSlider, 0.5)
     }
 }

@@ -8,16 +8,23 @@ import com.gpo.yoin.data.memory.memoryEligible
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.ui.component.ScoreEmblemKind
 import com.gpo.yoin.ui.component.albumDisplayName
+import com.gpo.yoin.ui.memories.MemoryProfileSource
+import com.gpo.yoin.ui.memories.OtherMemoryProfiles
+import com.gpo.yoin.ui.memories.albumMemoryAiTitle
 import com.gpo.yoin.ui.memories.composeAlbumMemoryCopy
+import com.gpo.yoin.ui.memories.containerOtherMemoryProfiles
 import com.gpo.yoin.ui.memories.copy.MemoryExcerpt
 import com.gpo.yoin.ui.memories.copy.MemoryProseLanguage
 import com.gpo.yoin.ui.memories.copy.MemorySentences
 import com.gpo.yoin.ui.memories.loadAlbumMemoryFacts
 import com.gpo.yoin.ui.memories.memoryAlbumId
 import com.gpo.yoin.ui.memories.memoryBasis
+import com.gpo.yoin.util.runSuspendCatching
 import java.time.LocalDate
 import java.time.ZoneId
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 
 /** The one memory the Memories widget shows, with what its larger sizes add. */
 internal data class MemoryCard(
@@ -111,14 +118,22 @@ internal class MemoryWidgetPool(
         val container = context.yoinContainer
         val repository = container.repository
         val albumId = memoryAlbumId(MediaId(candidate.provider, candidate.albumId))
-        val title = runCatching { container.albumMemoryTitleResolver.resolve(candidate) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull()
-            ?.takeIf { it.source != AlbumMemoryTitleSource.ALBUM }
-            ?.text
-        val facts = runCatching { loadAlbumMemoryFacts(repository, albumId) }
-            .onFailure { if (it is CancellationException) throw it }
-            .getOrNull()
+        // Another account's memory reads that account's rows and cached album, never the source in use.
+        val owner = candidate.profileId.takeIf { it != repository.currentProfileId() }
+        val facts = runSuspendCatching { loadAlbumMemoryFacts(repository, albumId, owner) }.getOrNull()
+        val title = if (owner == null) {
+            runSuspendCatching { container.albumMemoryTitleResolver.resolve(candidate) }
+                .getOrNull()
+                ?.takeIf { it.source != AlbumMemoryTitleSource.ALBUM }
+                ?.text
+        } else {
+            // As the deck titles another account's memory: that account's own title, else its cached AI title.
+            runSuspendCatching { container.albumMemoryTitleStore.getTitleFor(owner, albumId) }.getOrNull()
+                ?.takeIf(String::isNotBlank)
+                ?: facts?.let { f ->
+                    runSuspendCatching { albumMemoryAiTitle(repository, f, generate = false, profileId = owner) }.getOrNull()
+                }
+        }
         val trackRated = facts?.songs?.map { song -> facts.ratings[song.id]?.rating != null }
             ?: List(candidate.totalTracks.coerceAtLeast(0)) { it < candidate.ratedTrackCount }
         val average = facts?.rated?.mapNotNull(LocalRating::rating)?.takeIf { it.isNotEmpty() }?.average()?.toFloat()
@@ -130,7 +145,7 @@ internal class MemoryWidgetPool(
             else -> null to ScoreEmblemKind.Unrated
         }
         val excerpts = facts?.let {
-            runCatching {
+            runSuspendCatching {
                 val copy = composeAlbumMemoryCopy(
                     facts = it,
                     basis = candidate.memoryBasis(),
@@ -168,24 +183,53 @@ internal class MemoryWidgetPool(
         const val TIMELINE_LIMIT = 6
 
         /**
-         * The account in use's Memory pool — the same memories as its Memories deck (memory-eligible albums:
-         * AlbumMemoryCandidateBuilder). Empty ([count] 0) when it has none; null when it could not be read (no
-         * source yet, a failed read), which the widget does not take for "no memories".
+         * The Memory pool — the same memories as the Memories deck: the account in use's memory-eligible albums
+         * (AlbumMemoryCandidateBuilder) and every other usable account's (Memories shows every account's
+         * memories, owner 2026-11-08). Empty ([count] 0) when there are none; null when the account in use could
+         * not be read (no source yet, a failed read), which the widget does not take for "no memories".
          */
         suspend fun load(context: Context, today: LocalDate = LocalDate.now()): MemoryWidgetPool? {
             val container = context.yoinContainer
             if (container.repository.awaitActiveSource(SOURCE_TIMEOUT_MS) == null) return null
-            // The eligible candidates only: includeIneligible would also build Rediscover's extra seeds, never
-            // memories, and the first read on a cold album cache must not spend its time on them.
-            val pool = runCatching { container.repository.getAlbumMemoryCandidates(limit = POOL_LIMIT) }
-                .onFailure { if (it is CancellationException) throw it }
-                .getOrNull()
-                ?.memoryEligible(POOL_LIMIT)
-                ?: return null
+            val pool = memoryWidgetCandidates(
+                // The eligible candidates only: includeIneligible would also build Rediscover's extra seeds,
+                // never memories, and the first read on a cold album cache must not spend its time on them.
+                own = { container.repository.getAlbumMemoryCandidates(limit = POOL_LIMIT).memoryEligible(POOL_LIMIT) },
+                others = containerOtherMemoryProfiles(container),
+                // Local rows and disk-cached albums only (no network), as the deck reads them.
+                otherCandidates = { source ->
+                    container.repository.getOtherProfileAlbumMemoryCandidates(
+                        profileId = source.profile.id,
+                        provider = source.provider,
+                        resolveCoverUrl = { ref, size -> source.resolveCoverUrl(ref, size) },
+                    )
+                },
+            ) ?: return null
             return MemoryWidgetPool(context, MemoryWidgetPick.dailyOrder(pool) { it.sessionId }, today.toEpochDay())
         }
 
         private const val POOL_LIMIT = 48
         private const val SOURCE_TIMEOUT_MS = 8_000L
     }
+}
+
+/**
+ * The widget's pool, as the Memories deck builds its own (MemoriesDeckCoordinator.ensureCandidates): [own] (the
+ * account in use) then every account [others] lists. Null when [own] could not be read; another account that
+ * fails adds nothing, so one unreachable account never hides the rest.
+ */
+internal suspend fun memoryWidgetCandidates(
+    own: suspend () -> List<AlbumMemoryCandidate>,
+    others: OtherMemoryProfiles,
+    otherCandidates: suspend (MemoryProfileSource) -> List<AlbumMemoryCandidate>,
+): List<AlbumMemoryCandidate>? {
+    val mine = runSuspendCatching { own() }.getOrNull() ?: return null
+    val sources = runSuspendCatching { others.list() }.getOrDefault(emptyList())
+    val theirs = coroutineScope {
+        sources
+            .map { source -> async { runSuspendCatching { otherCandidates(source) }.getOrDefault(emptyList()) } }
+            .awaitAll()
+            .flatten()
+    }
+    return (mine + theirs).distinctBy(AlbumMemoryCandidate::sessionId)
 }

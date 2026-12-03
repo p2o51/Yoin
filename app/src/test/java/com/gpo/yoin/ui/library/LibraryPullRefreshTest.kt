@@ -32,6 +32,7 @@ import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -48,6 +49,13 @@ class LibraryPullRefreshTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val viewModels = LibraryTestViewModelStore()
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+    }
 
     @Test
     fun should_keepAllOnScreenAndTakeTheNewLists_when_allIsPulled() = runTest {
@@ -270,7 +278,7 @@ class LibraryPullRefreshTest {
     fun should_readTheLibrarysSongsAgain_when_appleSongsIsPulled() = runTest {
         var songs = listOf(track(MediaId.PROVIDER_APPLE_MUSIC, "s1", "Alpha"))
         val repository = repositoryFor(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers { songs }
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers { songs }
         val viewModel = shownLibrary(repository)
         viewModel.selectTab(LibraryTab.Songs)
         advanceUntilIdle()
@@ -280,7 +288,7 @@ class LibraryPullRefreshTest {
         advanceUntilIdle()
 
         assertEquals(listOf("s1", "s2"), content(viewModel).songs.orEmpty().map { it.id.rawId })
-        coVerify(exactly = 2) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 2) { repository.getLibrarySongs(size = 100, offset = 0) }
     }
 
     @Test
@@ -430,13 +438,15 @@ class LibraryPullRefreshTest {
 
     /** Library loaded and on screen, All showing. */
     private fun TestScope.shownLibrary(repository: YoinRepository): LibraryViewModel {
-        val viewModel = LibraryViewModel(
-            repository = repository,
-            clock = { 0L },
-            sortDispatcher = mainDispatcherRule.dispatcher,
-            nameOrder = { String.CASE_INSENSITIVE_ORDER },
-            scrollIndex = { JvmLibraryScrollIndex }
-        )
+        val viewModel = viewModels.track {
+            LibraryViewModel(
+                repository = repository,
+                clock = { 0L },
+                sortDispatcher = mainDispatcherRule.dispatcher,
+                nameOrder = { String.CASE_INSENSITIVE_ORDER },
+                scrollIndex = { JvmLibraryScrollIndex }
+            )
+        }
         advanceUntilIdle()
         viewModel.ensureSelectedTabLoaded()
         advanceUntilIdle()

@@ -13,13 +13,13 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeUp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.LifecycleRegistry
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.gpo.yoin.data.local.ActivityActionType
 import com.gpo.yoin.data.local.ActivityEntityType
 import com.gpo.yoin.data.local.ActivityEvent
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
@@ -157,7 +157,7 @@ class HomeActivityArtistsShownTest {
 
     @Test
     fun should_reportNotAtRest_when_homeIsNotResumed() {
-        val owner = TestOwner()
+        val owner = TestLifecycleOwner()
         owner.registry.currentState = Lifecycle.State.RESUMED
         setHome(lifecycleOwner = owner)
         assertEquals(true, atRest.last())
@@ -181,12 +181,6 @@ class HomeActivityArtistsShownTest {
         rule.waitForIdle()
 
         assertEquals(false, atRest.last())
-    }
-
-    private class TestOwner : LifecycleOwner {
-        val registry: LifecycleRegistry = LifecycleRegistry.createUnsafe(this)
-
-        override val lifecycle: Lifecycle get() = registry
     }
 
     private fun tabletWindow(feedUnits: Int) = YoinWindowInfo(

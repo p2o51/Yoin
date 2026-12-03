@@ -79,7 +79,7 @@ class _MenuRoute<T> extends PopupRoute<T> {
     final media = MediaQuery.of(context);
     return capturedThemes.wrap(
       CustomSingleChildLayout(
-        delegate: _MenuLayout(anchor, media.padding),
+        delegate: _MenuLayout(_local(anchor), media.padding),
         child: AnimatedBuilder(
           animation: animation,
           builder: (context, child) {
@@ -98,6 +98,16 @@ class _MenuRoute<T> extends PopupRoute<T> {
         ),
       ),
     );
+  }
+}
+
+extension on _MenuRoute<Object?> {
+  /// [anchor] in the navigator's own coordinates: the window's on the app's navigator; a navigator drawn
+  /// scaled (the Tips demo phone's) opens the menu where the anchor is drawn on it.
+  Rect _local(Rect anchor) {
+    final box = navigator?.overlay?.context.findRenderObject();
+    if (box is! RenderBox || !box.attached || !box.hasSize) return anchor;
+    return Rect.fromPoints(box.globalToLocal(anchor.topLeft), box.globalToLocal(anchor.bottomRight));
   }
 }
 

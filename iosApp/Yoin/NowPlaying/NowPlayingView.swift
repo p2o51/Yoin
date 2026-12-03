@@ -103,6 +103,9 @@ struct NowPlayingView: View, Equatable {
     /// Latest pre-keyboard geometry kept off the render path so morph frames don't invalidate `body`.
     @State private var restGeometry = GeometryBox()
     @State private var keyboardHeight: CGFloat = 0
+    /// Stays true until `keyboardDidHideNotification` fires so `frozenGeometry` is never released
+    /// while the keyboard is still animating down (which caused the docked cover to bounce big→small).
+    @State private var keyboardVisible = false
     @State private var spotifyDevicesOpen = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// iPad round 2: where Queue and Devices pop over from (nil: their sheets). Two columns: the top bar's icons;
@@ -195,6 +198,8 @@ struct NowPlayingView: View, Equatable {
     private var asking: Bool { about.askState == .focused }
     /// The keyboard is up for the composer or the Ask bar: the page keeps its geometry.
     private var keyboardOwned: Bool { composing || asking }
+    /// Keep `frozenGeometry` pinned while the keyboard is up or still animating down.
+    private var holdGeometry: Bool { keyboardOwned || keyboardVisible || frozenGeometry != nil }
 
     private var palette: CoverPalette { playback.album.palette }
     private var scheme: CoverScheme { CoverScheme(album: playback.album, dark: colorScheme == .dark) }
@@ -222,6 +227,26 @@ struct NowPlayingView: View, Equatable {
                         tab = NowPlayingDetailPage.lyrics.rawValue
                         stage = on ? .focus : .compact
                     }
+                }
+                // The script opens a page full screen (the lyrics, the Note page) and puts it back.
+                .onChange(of: demo.page, initial: true) { _, page in
+                    guard let page else { return }
+                    tab = page.rawValue
+                    stage = .expanded
+                }
+                .onChange(of: demo.editing) { _, id in
+                    if let note = demo.notes.first(where: { $0.id == id }) {
+                        startEditing(note)
+                    } else if composing {
+                        endEditing()
+                    }
+                }
+                .onChange(of: demo.realignTaps) { _, _ in
+                    withAnimation(Yoin.spatialFast) { draftAnchorMs = playheadMs }
+                }
+                .onChange(of: demo.saveTaps) { _, _ in
+                    saveNote()
+                    demo.editing = nil
                 }
         } else {
             appBody
@@ -294,6 +319,8 @@ struct NowPlayingView: View, Equatable {
                         composing = false
                         editingNoteId = nil
                         keyboardHeight = 0
+                        keyboardVisible = false
+                        frozenGeometry = nil
                         leaveLyricsSelect(follow: true)
                         about.resetAsk()
                     }
@@ -467,29 +494,68 @@ struct NowPlayingView: View, Equatable {
     /// tools' alpha rides the same transaction.
     private static var lyricToolsSpring: Animation { Yoin.stageSettle }
 
+    /// The page with keyboard frame/hide observers split out to keep `withSheets` fast to type-check.
+    private var pageWithKeyboard: some View {
+        page
+            .offset(y: max(0, dragY))
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+                handleKeyboardFrameChange(n)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                handleKeyboardWillHide()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                handleKeyboardDidHide()
+            }
+    }
+
+    private func handleKeyboardFrameChange(_ n: Notification) {
+        guard npMorph?.mounted != false else {
+            if keyboardHeight != 0 { keyboardHeight = 0 }
+            if keyboardVisible { keyboardVisible = false }
+            if frozenGeometry != nil { frozenGeometry = nil }
+            return
+        }
+        guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let screen = (n.object as? UIScreen) ?? UIApplication.shared.connectedScenes
+                .compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
+        let h = max(0, screen.bounds.maxY - end.minY)
+        if h > 0.5 {
+            if keyboardOwned {
+                if frozenGeometry == nil { frozenGeometry = restGeometry.value }
+                if !keyboardVisible { keyboardVisible = true }
+            }
+        } else {
+            // Also release when keyboard frame returns to 0 (e.g. iPad hardware keyboard where
+            // `keyboardDidHideNotification` may never fire).
+            if keyboardVisible { keyboardVisible = false }
+            if !keyboardOwned && frozenGeometry != nil { clearFrozenGeometry() }
+        }
+        withAnimation(Yoin.spatial) { keyboardHeight = h }
+    }
+
+    private func handleKeyboardWillHide() {
+        guard npMorph?.mounted != false else {
+            if keyboardHeight != 0 { keyboardHeight = 0 }
+            if keyboardVisible { keyboardVisible = false }
+            if frozenGeometry != nil { frozenGeometry = nil }
+            return
+        }
+        withAnimation(Yoin.spatial) { keyboardHeight = 0 }
+    }
+
+    private func handleKeyboardDidHide() {
+        if keyboardVisible { keyboardVisible = false }
+        if !keyboardOwned && frozenGeometry != nil {
+            clearFrozenGeometry()
+        }
+    }
+
     /// The page, its keyboard tracking, its sheets and their song resets.
     private var withSheets: some View {
         // The page doesn't move for the keyboard; the composer sits on it
         // (see `page`).
-        page
-            .offset(y: max(0, dragY))
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
-                guard npMorph?.mounted != false else {
-                    if keyboardHeight != 0 { keyboardHeight = 0 }
-                    return
-                }
-                guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-                      let screen = (n.object as? UIScreen) ?? UIApplication.shared.connectedScenes
-                        .compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
-                withAnimation(Yoin.spatial) { keyboardHeight = max(0, screen.bounds.maxY - end.minY) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                guard npMorph?.mounted != false else {
-                    if keyboardHeight != 0 { keyboardHeight = 0 }
-                    return
-                }
-                withAnimation(Yoin.spatial) { keyboardHeight = 0 }
-            }
+        pageWithKeyboard
         // iPad Full only; on the phone the morph owns the drag.
         .gesture(dismissDrag, isEnabled: !panel && npMorph == nil)
         // Gemini preset: dim the page under the Queue sheet so its controls
@@ -746,15 +812,15 @@ struct NowPlayingView: View, Equatable {
                     .npFade(open, contentFade)
             }
             GeometryReader { geo in
-                // With the keyboard up the shell hands this page a shorter
-                // frame (and drops its top inset); the page keeps the
-                // geometry it had before the keyboard, pinned to the screen.
+                // With the keyboard up (or still sliding down after composer dismiss) the shell hands
+                // this page a shorter frame (and drops its top inset); keep the pre-keyboard geometry
+                // pinned until the keyboard has finished hiding so the docked cover never bounces.
                 // Avoid reading `.frame(in: .global)` while the keyboard is down so
                 // 120 Hz open/close morph transforms don't re-evaluate `GeometryReader`.
-                let liveMinY: CGFloat = keyboardOwned ? geo.frame(in: .global).minY : 0
+                let liveMinY: CGFloat = holdGeometry ? geo.frame(in: .global).minY : 0
                 let live = PageGeometry(size: geo.size, top: geo.safeAreaInsets.top,
                                         bottom: geo.safeAreaInsets.bottom, minY: liveMinY)
-                let g = keyboardOwned ? (frozenGeometry ?? restGeometry.value ?? live) : live
+                let g = holdGeometry ? (frozenGeometry ?? restGeometry.value ?? live) : live
                 // iPad Full: the window's size picks the frame (Android
                 // NowPlayingPresentation) — two columns when Wide, else the
                 // enlarged phone column. The side panel is the phone column.
@@ -798,18 +864,18 @@ struct NowPlayingView: View, Equatable {
                         .padding(.leading, column?.x ?? 0)
                         .padding(.trailing, column.map { g.size.width - $0.x - $0.width } ?? 0)
                     }
-                    .offset(y: keyboardOwned ? g.minY - liveMinY : 0)
+                    .offset(y: holdGeometry ? g.minY - liveMinY : 0)
             }
             .background {
                 Color.clear.onGeometryChange(for: PageGeometry.self) { proxy in
                     PageGeometry(size: proxy.size, top: proxy.safeAreaInsets.top,
                                  bottom: proxy.safeAreaInsets.bottom, minY: proxy.frame(in: .global).minY)
                 } action: { now in
-                    if !keyboardOwned { restGeometry.value = now }
+                    handleRestGeometry(now)
                 }
             }
             .onChange(of: keyboardOwned) { _, owned in
-                frozenGeometry = owned ? restGeometry.value : nil
+                handleKeyboardOwnedChange(owned)
             }
             .onChange(of: stage == .focus) { _, focused in
                 if focused {
@@ -818,6 +884,35 @@ struct NowPlayingView: View, Equatable {
                 }
             }
         }
+    }
+
+    private func handleRestGeometry(_ now: PageGeometry) {
+        // Window resize or rotation (e.g. iPad Split View / Stage Manager) always updates geometry.
+        if let frozen = frozenGeometry, abs(now.size.width - frozen.size.width) > 1 {
+            if keyboardVisible && keyboardHeight <= 0.5 { keyboardVisible = false }
+            clearFrozenGeometry()
+            restGeometry.value = now
+            return
+        }
+        guard !keyboardOwned && !keyboardVisible else { return }
+        if let frozen = frozenGeometry, abs(now.size.height - frozen.size.height) <= 1 {
+            clearFrozenGeometry()
+        }
+        if frozenGeometry == nil { restGeometry.value = now }
+    }
+
+    private func handleKeyboardOwnedChange(_ owned: Bool) {
+        if owned {
+            if frozenGeometry == nil { frozenGeometry = restGeometry.value }
+        } else if !keyboardVisible && frozenGeometry != nil {
+            clearFrozenGeometry()
+        }
+    }
+
+    private func clearFrozenGeometry() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { frozenGeometry = nil }
     }
 
     struct PageGeometry: Equatable {
@@ -968,6 +1063,8 @@ struct NowPlayingView: View, Equatable {
                 // their slot folds; the title sinks, the lyrics grow.
                 : page == .lyrics && engineTrack != nil
                     ? (lyricToolsIdle ? NowPlayingExpanded.bareAccessory : NowPlayingExpanded.lyricTools)
+                // The demo phone's lyrics keep their keys (no idle there).
+                : page == .lyrics && demo != nil ? NowPlayingExpanded.lyricTools
                 : NowPlayingExpanded.bareAccessory)
             : pose.pills
         let slack = expanded ? 0 : pose.slack
@@ -1634,6 +1731,9 @@ struct NowPlayingView: View, Equatable {
                     .opacity(lyricToolsIdle ? 0 : 1)
                     .lyricKeysInteractive(LyricToolsIdleRules.keysInteractive(hidden: lyricToolsHidden))
                     .transition(.opacity.combined(with: .offset(y: 12)))
+            } else if expanded && page == .lyrics, let demo {
+                demoLyricTools(demo, maxWidth: rowWidth)
+                    .transition(.opacity.combined(with: .offset(y: 12)))
             }
             if expanded && page == .about {
                 AskGeminiBar(state: about.askState, scheme: scheme, onFocus: startAsking,
@@ -1776,6 +1876,40 @@ struct NowPlayingView: View, Equatable {
             }
         }
         .animation(Yoin.effects, value: lyricsSelecting)
+    }
+
+    /// The lyrics page's bottom row on the tip page's demo phone: the same keys as `lyricTools`, Sing first, over the
+    /// demo's own Sing (nothing is sung, searched or translated; the other keys only look).
+    private func demoLyricTools(_ demo: NowPlayingDemo, keySize: CGFloat = 52, maxWidth: CGFloat?) -> some View {
+        let shown = NPChrome.lyricsVisibleKeys(maxWidth: maxWidth, iconSize: keySize, singSupported: true)
+        let fit = NPChrome.lyricsKeyFit(maxWidth: maxWidth, iconSize: keySize, keyCount: shown.count,
+                                        singSupported: true, singExpanded: demo.singPhase == .active)
+        return GlassEffectContainer(spacing: 0) {
+            HStack(spacing: fit.gap) {
+                SingLyricsCapsuleKey(
+                    phase: demo.singPhase, level: demo.singLevel, scheme: scheme, keySize: keySize,
+                    maxExpandedWidth: maxWidth == nil ? nil : fit.capsuleMax, haptics: false,
+                    onToggle: {
+                        withAnimation(Yoin.spatial) {
+                            demo.singPhase = demo.singPhase == .active ? .off : .active
+                            if demo.singPhase == .active { demo.singLevel = SingGainCurve.defaultSlider }
+                        }
+                    },
+                    onLevelChange: { demo.singLevel = $0 },
+                    onExit: { withAnimation(Yoin.spatial) { demo.singPhase = .off } })
+                    .demoTarget("singKey")
+                LyricKeyRow(keys: shown.map { key -> LyricKey in
+                    switch key {
+                    case .search: LyricKey(icon: "search", label: String(localized: "Search lyrics")) {}
+                    case .translate: LyricKey(icon: "translate", label: String(localized: "Translate lyrics")) {}
+                    case .recenter: LyricKey(icon: "recenter", label: String(localized: "Return to current line"),
+                                             enabled: false) {}
+                    case .select: LyricKey(icon: "check", label: String(localized: "Select lyrics")) {}
+                    }
+                }, scheme: scheme, size: keySize, keyWidth: fit.keyWidth, spacing: fit.gap)
+            }
+        }
+        .animation(Yoin.spatial, value: demo.singPhase)
     }
 
     /// Android LyricsFullscreenPane on the expanded page.
@@ -2333,7 +2467,9 @@ struct NowPlayingView: View, Equatable {
         switch page {
         case .lyrics:
             lyricsHandoff(height: height) {
-                if let t = engineTrack, case .lines(let loaded) = data.lyricsState(t) {
+                if EmptyDemo.on("lyrics") {
+                    lyricsMissing(clear: height, full: true)
+                } else if let t = engineTrack, case .lines(let loaded) = data.lyricsState(t) {
                     expandedLyrics(t, loaded, wideType: wideType, height: height)
                         // New lyrics (a search / edit applied) open as a new list.
                         .id(ObjectIdentifier(loaded.lyrics))
@@ -2345,7 +2481,7 @@ struct NowPlayingView: View, Equatable {
                         .frame(height: height, alignment: .top)
                 } else {
                     lyrics(p, clear: height, under: 0, anchor: height * Tokens.np.LYRICS_ANCHOR_FRACTION.cg,
-                           fadeTop: true)
+                           fadeTop: true, full: true)
                 }
             }
         case .about:
@@ -2367,7 +2503,7 @@ struct NowPlayingView: View, Equatable {
     /// straight to it; the list shows the draft while writing.
     private var notePage: some View {
         let key = currentNoteKey
-        let notes = NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
+        let notes = demo?.notes ?? NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
         return NowPlayingNotePage(
             notes: NotesStore.sorted(notes, noteSort), sort: $noteSort, scheme: scheme,
             draftAnchorMs: draftAnchorMs, writing: composing,
@@ -2397,7 +2533,8 @@ struct NowPlayingView: View, Equatable {
             editingId: editingNoteId,
             onEdit: { startEditing($0) },
             deleteRequest: noteDeleteRequest,
-            onDeleteRequestTaken: { noteDeleteRequest = nil }
+            onDeleteRequestTaken: { noteDeleteRequest = nil },
+            songKey: "\(key.provider):\(key.rawId)"
         )
     }
 
@@ -2428,8 +2565,11 @@ struct NowPlayingView: View, Equatable {
 
     @ViewBuilder
     private func lyrics(_ p: PlaybackSnapshot, clear: CGFloat, under: CGFloat,
-                        anchor: CGFloat, fadeTop: Bool, wraps: Bool = true, solo: Bool = false) -> some View {
-        if let t = engineTrack {
+                        anchor: CGFloat, fadeTop: Bool, wraps: Bool = true, solo: Bool = false,
+                        full: Bool = false) -> some View {
+        if EmptyDemo.on("lyrics") {
+            lyricsMissing(clear: clear, full: full)
+        } else if let t = engineTrack {
             switch data.lyricsState(t) {
             case .loading:
                 // Android LyricsDisplay: the loading indicator at the window's start.
@@ -2440,8 +2580,7 @@ struct NowPlayingView: View, Equatable {
                     .frame(height: clear, alignment: .center)
                     .accessibilityLabel("Loading lyrics")
             case .none:
-                // Android LyricsDisplay: the empty label at the window's start.
-                windowLabel(String(localized: "No lyrics available"), clear: clear)
+                lyricsMissing(clear: clear, full: full)
             case .lines(let loaded) where loaded.synced && !wraps && !solo:
                 // The one-line row (Android OneLineLyricRow): the line replaced
                 // in place, never a list scrolled through a 32 pt slot.
@@ -2547,6 +2686,35 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// A plain label at the window's start (bodyMedium, onSurfaceVariant).
+    /// No lyrics (Android LyricsDisplay / LyricsFullscreenPane, #440): the blank lyric sheet and its pencil over
+    /// the line, where the slot has room for it. The resting slot: a smaller sheet at the window's start over the
+    /// bodyMedium label; the Lyrics page: centred, titleMedium.
+    @ViewBuilder
+    private func lyricsMissing(clear: CGFloat, full: Bool) -> some View {
+        let text = String(localized: "No lyrics available")
+        if full {
+            EmptyDoodleColumn(doodle: .lyricsMissing, scheme: scheme, reserve: 64) {
+                Text(text)
+                    .yoinRole(Tokens.type.titleMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity)
+            .frame(height: clear)
+        } else {
+            // Android LyricsDoodleWidth: a little smaller than a page's, the lyrics sit beside the cover.
+            EmptyDoodleColumn(doodle: .lyricsMissing, scheme: scheme, reserve: 48, widest: 180, spacing: 12,
+                              alignment: .leading) {
+                Text(text)
+                    .yoinRole(Tokens.type.bodyMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .frame(height: clear, alignment: .center)
+        }
+    }
+
     private func windowLabel(_ text: String, clear: CGFloat) -> some View {
         Text(text)
             .yoinRole(Tokens.type.bodyMedium)
@@ -3324,12 +3492,23 @@ struct NowPlayingView: View, Equatable {
             stage = .expanded
             composing = true
         }
-        composerFocused = true
+        // The demo phone never takes the keyboard.
+        if demo == nil { composerFocused = true }
     }
 
     /// Save on an edit: the words (and the moment, when the stamp was
     /// tapped to align it to now) go back to the note.
     private func saveEdit(_ id: String) {
+        // The demo phone's note changes on the phone alone.
+        if let demo {
+            if let i = demo.notes.firstIndex(where: { $0.id == id }) {
+                withAnimation(Yoin.spatial) {
+                    demo.notes[i].content = draft
+                    demo.notes[i].positionMs = draftAnchorMs
+                }
+            }
+            return endEditing()
+        }
         // Deleted meanwhile: nothing to write back to.
         guard let before = NotesStore.shared.notes.first(where: { $0.id == id }) else { return endEditing() }
         // Emptied: the note is deleted, Undo standing in its line (Android: an emptied edit deletes).
@@ -3349,7 +3528,7 @@ struct NowPlayingView: View, Equatable {
 
     /// The note being edited while its words and moment are still as saved (Android `isUntouchedEdit`).
     private var untouchedEditId: String? {
-        guard let id = editingNoteId, let note = NotesStore.shared.notes.first(where: { $0.id == id }),
+        guard let id = editingNoteId, let note = (demo?.notes ?? NotesStore.shared.notes).first(where: { $0.id == id }),
               note.content == draft, note.positionMs == draftAnchorMs else { return nil }
         return id
     }

@@ -7,7 +7,8 @@ import 'package:yoin/nowplaying/note_empty_doodle.dart';
 import 'package:yoin/theme/tokens.dart';
 
 // The empty Note page's doodle (NoteEmptyDoodle.kt, NoteFullscreenPane
-// NoteEmptyState): one of three drawings per song, drawing itself in, then resting.
+// NoteEmptyState): one of three drawings per song, drawing itself in, then resting. The shared
+// hand (path parser, caret blink, reduced motion) is tested in test/ui/component/doodle_test.dart.
 
 Future<void> _pump(
   WidgetTester tester, {
@@ -44,30 +45,6 @@ void main() {
     final random = math.Random(7);
     final picks = {for (var i = 0; i < 60; i++) noteDoodleFor(MediaId.subsonic('s$i'), random: random)};
     expect(picks, NoteDoodle.values.toSet());
-  });
-
-  test('should_blinkThreeTimesThenStayOn_when_drawn', () {
-    expect(noteCaretBlink(0), 1);
-    expect(noteCaretBlink(600), 0);
-    expect(noteCaretBlink(1200), 1);
-    expect(noteCaretBlink(1600), 0);
-    expect(noteCaretBlink(2600), 0);
-    expect(noteCaretBlink(3000), 1);
-    expect(noteCaretBlink(99999), 1);
-  });
-
-  test('should_readArcsSmoothCurvesAndRelativeLines_when_parsingThePrototypePaths', () {
-    final dot = doodlePath('M25 104 a5 5 0 1 0 10 0 a5 5 0 1 0 -10 0 Z').getBounds();
-    expect(dot.left, closeTo(25, 0.01));
-    expect(dot.right, closeTo(35, 0.01));
-    expect(dot.top, closeTo(99, 0.01));
-    expect(dot.bottom, closeTo(109, 0.01));
-    final wave = doodlePath('M30 104 C44 78 58 128 74 104 S102 78 116 104').getBounds();
-    expect(wave.left, closeTo(30, 0.01));
-    expect(wave.right, closeTo(116, 0.01));
-    final tick = doodlePath('M232 66 l8 -8').getBounds();
-    expect(tick, const Rect.fromLTRB(232, 58, 240, 66));
-    expect(() => doodlePath('M0 0 Q1 1 2 2'), throwsFormatException);
   });
 
   testWidgets('should_showTheDoodleOverTheLabel_when_thereIsRoom', (tester) async {

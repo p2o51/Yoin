@@ -20,9 +20,6 @@ enum Route: Hashable {
     /// What others say on NeoDB about an album (Android NeoDbVoicesActivity, #192): from the rate sheet's
     /// NeoDB line and the memory diary.
     case neoDBVoices(Album)
-    /// Choose a match: a music link from a service the user has no account on, searched on the account in
-    /// use (Open in Yoin, docs/open-in-yoin.md; Android OpenInResultsActivity).
-    case openInResults(OpenInResultsRequest)
 }
 
 enum ShellSection: Hashable {
@@ -181,6 +178,10 @@ final class AppModel {
     @ObservationIgnored let clipboardWatcher = ClipboardLinkWatcher()
     /// Text Search opens with, taken once (Open in Yoin's shared text that holds no link).
     @ObservationIgnored var searchStartQuery: String?
+    /// Link metadata Search opens with, taken once alongside [searchStartQuery] to rank & pin the match.
+    @ObservationIgnored var searchStartMetadata: MusicLinkMetadata?
+    /// Non-nil when an unresolved Open in Yoin link opens Search empty so the user sees a note / browser option.
+    var searchUnresolvedURL: URL?
     /// Queue sheet on Now Playing.
     var queueSheetOpen = false
     /// Bumps when songs went into Spotify's own queue: the queue sheet reads it again.
@@ -589,7 +590,7 @@ final class AppModel {
         case .album(let a): return a
         case .artist(let ref): return artistPage(ref).releases.first
         case .playlist(let id): return playlistInfo(id).asAlbum
-        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, .openInResults, nil: return nil
+        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, nil: return nil
         }
     }
 
@@ -982,7 +983,7 @@ final class AppModel {
             }
             if out.isEmpty { return page.mostPlayed }
             return Array(out.prefix(limit))
-        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, .openInResults, nil:
+        case .settings, .tips, .tip, .allMemories, .labs, .neoDBVoices, nil:
             return []
         }
     }

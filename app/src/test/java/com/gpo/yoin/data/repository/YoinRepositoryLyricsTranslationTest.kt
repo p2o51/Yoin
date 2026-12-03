@@ -1,18 +1,11 @@
 package com.gpo.yoin.data.repository
 
-import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
-import com.gpo.yoin.data.local.AlbumNoteDao
-import com.gpo.yoin.data.local.AlbumRatingDao
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.LyricsCache
 import com.gpo.yoin.data.local.LyricsCacheDao
 import com.gpo.yoin.data.local.LyricsTranslationCache
 import com.gpo.yoin.data.local.LyricsTranslationCacheDao
-import com.gpo.yoin.data.local.MemoryCopyCacheDao
-import com.gpo.yoin.data.local.SongAboutEntryDao
-import com.gpo.yoin.data.local.SongNoteDao
-import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.lyrics.HuaweiLrc
 import com.gpo.yoin.data.lyrics.LrcParser
 import com.gpo.yoin.data.lyrics.LyricPayload
@@ -23,14 +16,18 @@ import com.gpo.yoin.data.lyrics.SongMatch
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.remote.GeminiService
 import com.gpo.yoin.data.repository.YoinRepository.LyricsTranslationResult
-import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
 import io.mockk.slot
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -46,29 +43,28 @@ class YoinRepositoryLyricsTranslationTest {
     private val lyricsCacheDao = mockk<LyricsCacheDao>(relaxed = true)
     private val lyricsTranslationCacheDao = mockk<LyricsTranslationCacheDao>(relaxed = true)
     private val geminiService = mockk<GeminiService>(relaxed = true)
+    private val repositoryScope = CoroutineScope(SupervisorJob())
 
     private val qq = StubProvider(name = "qq")
     private val netease = StubProvider(name = "netease")
     private val huawei = StubProvider(name = "huawei", automatic = false)
     private val lrclib = StubProvider(name = "lrclib", nativeTranslation = null)
 
-    private val repository = YoinRepository(
-        activeSource = MutableStateFlow(mockk<MusicSource>(relaxed = true)),
+    private val repository = testYoinRepository(
+        repositoryScope = repositoryScope,
         activeProfileId = MutableStateFlow("spotify-profile"),
-        database = mockk<YoinDatabase>(relaxed = true),
         geminiService = geminiService,
-        songAboutEntryDao = mockk<SongAboutEntryDao>(relaxed = true),
         geminiConfigDao = geminiConfigDao,
         lyricsCacheDao = lyricsCacheDao,
         lyricsTranslationCacheDao = lyricsTranslationCacheDao,
-        songNoteDao = mockk<SongNoteDao>(relaxed = true),
-        albumNoteDao = mockk<AlbumNoteDao>(relaxed = true),
-        albumRatingDao = mockk<AlbumRatingDao>(relaxed = true),
-        memoryCopyCacheDao = mockk<MemoryCopyCacheDao>(relaxed = true),
-        neoDbSyncService = mockk<NeoDBSyncService>(relaxed = true),
         lyricsProviderRegistry = LyricsProviderRegistry(providers = listOf(qq, netease, huawei, lrclib)),
         clock = { 5_000L },
     )
+
+    @After
+    fun tearDown() {
+        repositoryScope.cancel()
+    }
 
     init {
         target("Simplified Chinese")

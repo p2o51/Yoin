@@ -19,25 +19,18 @@ internal data class SpotifyQueueView(
 )
 
 /**
- * Yoin's copy of the queue it handed Spotify. App Remote reports only the
- * song playing, never Spotify's queue, so the copy follows Spotify's rules
- * itself (Gemini review 2026-10-20, every way the queue used to empty):
+ * Local mirror of the queue handed to Spotify. App Remote reports only the
+ * currently playing track rather than the full queue, so the mirror tracks
+ * Spotify's queue semantics locally:
  *
- * - Add to queue goes into Spotify's own queue, which plays right after the
- *   current song, ahead of the rest of the album or playlist: the copy puts
- *   it there too ([add]), after what the user queued before, and marks it as
- *   queued. It used to go at the end, and when Spotify played it the queue
- *   "jumped" to the end and the rest of the album vanished.
- * - A song is looked up near the last one Spotify played ([onPlaying]), so a
- *   queued copy of an album's song, or a playlist that repeats one, doesn't
- *   jump the queue to another of its copies.
- * - With shuffle on, Spotify's order is its own: what's left is every song
- *   not played yet, queued ones first ([SpotifyQueueView.upcoming]). It used
- *   to be only the songs after the current one in Yoin's list, none at all
- *   once Spotify shuffled onto the list's last song.
- * - A song from outside the queue shows as the song now playing, right after
- *   the last song of the queue Spotify played, with the queue continuing
- *   after it. It used to show the list's first song as the one playing.
+ * - User-queued tracks ([add]) play immediately after the current track and
+ *   ahead of the remaining context.
+ * - Playback updates ([onPlaying]) resolve tracks nearest the last known
+ *   position so repeated or queued copies do not jump the cursor.
+ * - While shuffling, [SpotifyQueueView.upcoming] lists unplayed queued tracks
+ *   first followed by all remaining unplayed context tracks.
+ * - Foreign tracks playing outside the mirrored queue render inline right after
+ *   the last played context track while preserving the remaining queue.
  */
 internal class SpotifyQueueMirror {
     var tracks: List<Track> = emptyList()
@@ -72,12 +65,10 @@ internal class SpotifyQueueMirror {
     fun clear() = reset(emptyList(), -1)
 
     /**
-     * Playback Yoin didn't start (picked in the Spotify app, on another
-     * device): the queue is [playing] and what Spotify reports next
-     * (`GET /me/player/queue`, its user queue and then the album or playlist,
-     * about twenty songs). It used to be the song alone (owner device QA
-     * 2026-10-22, Gemini review D). Read again at every song, since Spotify
-     * reports only so far ahead; it doesn't say which songs are queued ones.
+     * Adopts external Spotify playback (started in the Spotify app or another
+     * device) using [playing] and the upcoming tracks returned by
+     * `GET /me/player/queue`. Re-fetched on each track change because Spotify
+     * only returns a ~20-track lookahead without distinguishing user-queued items.
      */
     fun adopt(playing: Track, next: List<Track>) {
         reset(listOf(playing) + next, 0)
@@ -105,17 +96,12 @@ internal class SpotifyQueueMirror {
     }
 
     /**
-     * Spotify's own word on what plays next ([reported], `GET /me/player/queue`).
-     * Songs queued in Spotify before Yoin's start (in the Spotify app, or on
-     * another device) play first, ahead of anything Yoin adds: owner device QA
-     * 2026-10-21 had forty of them, and the sheet said a song just added was
-     * next. Spotify doesn't mark which of its entries are queued ones; they
-     * are the run before the first song of the album or playlist. A song Yoin
-     * queued counts as Yoin's wherever it shows up, so a queued song of the
-     * album itself doesn't end the run (another song of the album queued in
-     * the Spotify app does). Yoin's songs Spotify doesn't list yet stay after
-     * the run, where Spotify adds them. False when nothing changed, or nothing
-     * is mirrored (playback adopted from the Spotify app).
+     * Reconciles pending user-queued items against `GET /me/player/queue` ([reported]).
+     * Tracks queued externally before Yoin's start play ahead of anything Yoin adds;
+     * since Spotify does not flag queued entries, the leading prefix before the first
+     * context track is treated as the user queue (while keeping Yoin-queued tracks
+     * matched even if they also belong to the context, and preserving unconfirmed
+     * Yoin additions at the tail). Returns false if nothing changed or no queue is mirrored.
      */
     fun syncUserQueue(reported: List<Track>): Boolean {
         if (tracks.isEmpty()) return false

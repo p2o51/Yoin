@@ -9,8 +9,10 @@ import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import okhttp3.OkHttpClient
 import okhttp3.mockwebserver.Dispatcher
@@ -30,6 +32,7 @@ import org.junit.Test
  * requests an album, artist or playlist open makes, and how the library
  * lists are shared and kept across likes.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 class SpotifyMusicSourceTest {
 
     private lateinit var server: MockWebServer
@@ -241,18 +244,19 @@ class SpotifyMusicSourceTest {
 
     @Test
     fun should_shareOneRequest_when_savedTracksRequestedConcurrently() = runTest {
-        routes["/v1/me/tracks"] = {
-            Thread.sleep(200)
-            ok(savedTrackPage(listOf("t1")))
-        }
+        val latches = savedTracksBehindLatch()
         val source = newSource()
 
         // A library sync's warm-up and a profile switch's prime, side by side.
-        listOf(
+        val calls = listOf(
             async { source.warmLibraryCaches() },
             async { source.prime() },
-            async { source.warmLibraryCaches() }
-        ).awaitAll()
+            async { source.warmLibraryCaches() },
+        )
+        runCurrent()
+        assertTrue(latches.started.await(5, TimeUnit.SECONDS))
+        latches.release.countDown()
+        calls.awaitAll()
         val album = source.library().getAlbum(MediaId.spotify("a1"))
 
         assertEquals(1, requestsTo("/v1/me/tracks"))
@@ -497,14 +501,19 @@ class SpotifyMusicSourceTest {
 
     @Test
     fun should_shareRecentlyPlayed_when_activitiesAndShelfLoadTogether() = runTest {
+        val latches = Latches()
         routes["/v1/me/player/recently-played"] = {
-            Thread.sleep(100)
+            latches.started.countDown()
+            latches.release.await(5, TimeUnit.SECONDS)
             ok("""{"items":[{"played_at":"2026-10-01T00:00:00Z","track":${track("t1", album = "a1")}}]}""")
         }
         val source = newSource()
 
         val history = async { source.getRecentlyPlayed(limit = 50) }
         val shelf = async { source.library().getRecentlyPlayedAlbums(size = 20) }
+        runCurrent()
+        assertTrue(latches.started.await(5, TimeUnit.SECONDS))
+        latches.release.countDown()
 
         assertEquals(1, history.await().size)
         assertEquals(listOf("a1"), shelf.await().map { it.id.rawId })
@@ -652,17 +661,25 @@ class SpotifyMusicSourceTest {
     @Test
     fun should_returnNull_when_artistAndItsReleasesNotFound() = runTest {
         // The lookup answers first and the cancelled releases read fails after it...
-        routes["/v1/artists/gone"] = { notFound() }
+        val goneArtistAnswered = CountDownLatch(1)
+        routes["/v1/artists/gone"] = {
+            goneArtistAnswered.countDown()
+            notFound()
+        }
         routes["/v1/artists/gone/albums"] = {
-            Thread.sleep(200)
+            goneArtistAnswered.await(5, TimeUnit.SECONDS)
             notFound()
         }
         // ...or the releases read fails while the lookup is still out.
+        val gone2AlbumsAnswered = CountDownLatch(1)
         routes["/v1/artists/gone2"] = {
-            Thread.sleep(200)
+            gone2AlbumsAnswered.await(5, TimeUnit.SECONDS)
             notFound()
         }
-        routes["/v1/artists/gone2/albums"] = { notFound() }
+        routes["/v1/artists/gone2/albums"] = {
+            gone2AlbumsAnswered.countDown()
+            notFound()
+        }
         val source = newSource()
 
         assertNull(source.library().getArtist(MediaId.spotify("gone")))
@@ -673,10 +690,7 @@ class SpotifyMusicSourceTest {
     fun should_returnNullWithoutReadingSavedTracks_when_albumNotFound() = runTest {
         // The saved-tracks list fails and would answer before the 404: an
         // album open that awaited it would turn this null into an error.
-        routes["/v1/albums/gone"] = {
-            Thread.sleep(200)
-            notFound()
-        }
+        routes["/v1/albums/gone"] = { notFound() }
         routes["/v1/me/tracks"] = { MockResponse().setResponseCode(500) }
         val source = newSource()
 
@@ -686,11 +700,15 @@ class SpotifyMusicSourceTest {
 
     @Test
     fun should_returnNull_when_playlistNotFoundAndProfileReadFails() = runTest {
+        val meAnswered = CountDownLatch(1)
         routes["/v1/playlists/gone"] = {
-            Thread.sleep(200)
+            meAnswered.await(5, TimeUnit.SECONDS)
             notFound()
         }
-        routes["/v1/me"] = { MockResponse().setResponseCode(500) }
+        routes["/v1/me"] = {
+            meAnswered.countDown()
+            MockResponse().setResponseCode(500)
+        }
         val source = newSource()
 
         assertNull(source.library().getPlaylist(MediaId.spotify("gone")))

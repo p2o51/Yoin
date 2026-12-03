@@ -10,13 +10,26 @@ import YoinShared
 /// The album page with its track list up, and the bar's Play split over its foot.
 struct DemoAlbumPage: View {
     var album: Album
-    var onLongPress: (Int) -> Void
+    var demo: AlbumPageDemo
+    /// ▾ beside Play was tapped (nil: the split is only looked at).
+    var onPlayMenu: (() -> Void)? = nil
+
+    init(album: Album, demo: AlbumPageDemo, onPlayMenu: (() -> Void)? = nil) {
+        self.album = album
+        self.demo = demo
+        self.onPlayMenu = onPlayMenu
+    }
+
+    /// The track list up, a song's hold told.
+    init(album: Album, onLongPress: @escaping (Int) -> Void) {
+        self.init(album: album, demo: AlbumPageDemo(notedTrack: TipDemo.notedTrack, onLongPress: onLongPress))
+    }
 
     var body: some View {
         ZStack(alignment: .bottomLeading) {
-            AlbumDetailView(album: album, demo: AlbumPageDemo(notedTrack: TipDemo.notedTrack, onLongPress: onLongPress))
+            AlbumDetailView(album: album, demo: demo)
                 .safeAreaPadding(.top, DemoPhoneMetrics.statusBar)
-            DemoPlaySplit(album: album)
+            DemoPlaySplit(album: album, onMenu: onPlayMenu)
                 .padding(.leading, 14)
                 .padding(.bottom, DemoHomeMetrics.barBottom)
         }
@@ -27,6 +40,8 @@ struct DemoAlbumPage: View {
 /// both halves' glass), as it floats over an album page with nothing playing. Looked at, not pressed.
 struct DemoPlaySplit: View {
     var album: Album
+    /// ▾'s tap (nil: the split is only looked at).
+    var onMenu: (() -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -50,13 +65,16 @@ struct DemoPlaySplit: View {
                     .foregroundStyle(s.onPrimary)
                     .padding(.horizontal, 14)
                     .frame(height: 60)
+                    .contentShape(.rect)
+                    .onTapGesture { onMenu?() }
                     .yGlassEffect(.regular.tint(tint), solid: tint,
                                  in: UnevenRoundedRectangle(topLeadingRadius: inner, bottomLeadingRadius: inner,
                                                             bottomTrailingRadius: 30, topTrailingRadius: 30))
+                    .demoTarget("playMenu")
             }
         }
         .frame(width: Tokens.bar.SPLIT_WIDTH.cg, height: 60)
-        .allowsHitTesting(false)
+        .allowsHitTesting(onMenu != nil)
     }
 }
 
@@ -393,119 +411,276 @@ struct MentionedInDemo: View {
 
 // MARK: - Jump to an artist
 
-/// Tap the artist name below an album cover to open the artist page.
+/// Jump to an artist (Android AlbumArtistLinkDemo): on the album page the artist name under the title is a link; a
+/// tap and the artist's own page comes in from the side with their albums, the one this was and the other.
 struct AlbumArtistLinkDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var openArtist = false
+    @State private var onArtist = false
 
-    private let album = TipDemo.albums[0]
-    private let companion = TipDemo.albums[4]
+    private let album = TipDemo.pageAlbum(0)
 
     var body: some View {
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            withAnimation(Yoin.spatial) { openArtist = false }
-            try await DemoTiming.delay(900)
-            try await finger.moveTo("artistLink")
-            try await finger.tap { withAnimation(Yoin.spatial) { openArtist = true } }
+            withAnimation(Yoin.effects) { onArtist = false }
+            try await DemoTiming.delay(1_100)
+            try await finger.moveTo("artistName", fx: 0.4)
+            try await DemoTiming.delay(350)
+            try await finger.tap { withAnimation(Yoin.spatial) { onArtist = true } }
             try await finger.lift()
-            try await DemoTiming.delay(2_200)
+            try await DemoTiming.delay(3_000)
         }) {
-            Group {
-                if !openArtist {
-                    VStack(spacing: 12) {
-                        CoverArt(palette: album.palette, cornerRadius: 0, seed: album.seed)
-                            .frame(width: 150, height: 150)
-                            .clipShape(.rect(cornerRadius: Tokens.shape.COVER.cg, style: .continuous))
-                        Text(album.title).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
-                        Button { withAnimation(Yoin.spatial) { openArtist = true } } label: {
-                            Text(album.artist).underline().yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.primary)
-                        }
-                        .buttonStyle(.plain)
-                        .demoTarget("artistLink")
-                        Spacer()
+            GeometryReader { geo in
+                ZStack {
+                    if onArtist {
+                        ArtistDetailView(ref: ArtistRef(album.artist), demo: TipDemo.artistPage(of: album),
+                                         onDemoBack: { withAnimation(Yoin.spatial) { onArtist = false } })
+                            .safeAreaPadding(.top, DemoPhoneMetrics.statusBar)
+                            .transition(.asymmetric(insertion: .offset(x: geo.size.width / 3).combined(with: .opacity),
+                                                    removal: .opacity))
+                    } else {
+                        DemoAlbumPage(album: album, demo: AlbumPageDemo(
+                            hero: true, review: (TipDemo.artistReview, nil),
+                            onArtist: { withAnimation(Yoin.spatial) { onArtist = true } }))
+                            .transition(.asymmetric(insertion: .opacity,
+                                                    removal: .offset(x: -geo.size.width / 6).combined(with: .opacity)))
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.top, DemoPhoneMetrics.statusBar + 28)
-                } else {
-                    VStack(alignment: .leading, spacing: 14) {
-                        HStack(spacing: 8) {
-                            YoinIcon("back", size: 20)
-                            Text(album.artist).yoinRole(Tokens.type.titleLarge).foregroundStyle(scheme.onSurface)
-                        }
-                        HStack(spacing: 12) {
-                            ForEach([album, companion]) { item in
-                                VStack(alignment: .leading, spacing: 6) {
-                                    CoverArt(palette: item.palette, cornerRadius: 0, seed: item.seed)
-                                        .aspectRatio(1, contentMode: .fit)
-                                        .clipShape(.rect(cornerRadius: Tokens.shape.COVER.cg, style: .continuous))
-                                    Text(item.title).yoinRole(Tokens.type.bodyMedium).foregroundStyle(scheme.onSurface)
-                                }
-                            }
-                        }
-                        Spacer()
-                    }
-                    .padding(.horizontal, 16)
-                    .padding(.top, DemoPhoneMetrics.statusBar + 20)
                 }
             }
-            .background(scheme.surface)
+        }
+    }
+}
+
+// MARK: - Album links
+
+/// Link duplicate albums (Android AlbumLinksDemo): on the album page ▾ beside Play holds Link to…; it lists the
+/// albums you left records on, the likely other version first. A pick links the two, and the page now shows that
+/// copy's score, review and last play.
+struct AlbumLinksTipDemo: View {
+    var playing: Bool
+    var scheme: CoverScheme
+    @State private var menu = false
+    @State private var picker = false
+    @State private var linked = false
+
+    private let album = TipDemo.pageAlbum(0)
+    /// The linked copy's last play: two days ago, so the page reads the same every loop.
+    private static var linkedAt: Int64 { Int64(Date().timeIntervalSince1970 * 1000) - 2 * 86_400_000 }
+
+    private var page: AlbumPageDemo {
+        guard linked else { return AlbumPageDemo(hero: true) }
+        let now = Int64(Date().timeIntervalSince1970 * 1000)
+        return AlbumPageDemo(hero: true, score: TipDemo.linkedScore,
+                             review: (TipDemo.linkedReview, HomeHistory.relativeDay(Self.linkedAt, now: now)),
+                             lastPlay: HomeHistory.lastPlayLabels(Self.linkedAt, now: now))
+    }
+
+    private func pick() {
+        withAnimation(Yoin.spatial) { picker = false }
+        withAnimation(Yoin.effects) { linked = true }
+    }
+
+    var body: some View {
+        DemoPhone(playing: playing, scheme: scheme, script: { finger in
+            menu = false
+            picker = false
+            linked = false
+            try await DemoTiming.delay(1_000)
+            try await finger.moveTo("playMenu")
+            try await DemoTiming.delay(250)
+            try await finger.tap { withAnimation(Yoin.spatialFast) { menu = true } }
+            try await DemoTiming.delay(650)
+            try await finger.moveTo("menuLinkTo", fx: 0.4)
+            try await DemoTiming.delay(250)
+            try await finger.tap {
+                withAnimation(Yoin.effects) { menu = false }
+                withAnimation(Yoin.spatial) { picker = true }
+            }
+            try await DemoTiming.delay(1_300)
+            try await finger.moveTo("linkRow.\(TipDemo.linkPickerRows[0].id)", fx: 0.45)
+            try await DemoTiming.delay(300)
+            try await finger.tap { pick() }
+            try await finger.lift()
+            try await DemoTiming.delay(3_200)
+        }) {
+            DemoSheetStage(open: picker, onDismiss: { withAnimation(Yoin.spatial) { picker = false } }) {
+                ZStack(alignment: .bottomLeading) {
+                    DemoAlbumPage(album: album, demo: page, onPlayMenu: { withAnimation(Yoin.spatialFast) { menu.toggle() } })
+                    if menu {
+                        Color.clear.contentShape(.rect)
+                            .onTapGesture { withAnimation(Yoin.effects) { menu = false } }
+                        DemoPlayMenu(scheme: scheme) {
+                            withAnimation(Yoin.effects) { menu = false }
+                            withAnimation(Yoin.spatial) { picker = true }
+                        }
+                        .padding(.leading, 14)
+                        .padding(.bottom, DemoHomeMetrics.barBottom + 60 + 10)
+                        .transition(.scale(scale: 0.6, anchor: .bottomLeading).combined(with: .opacity))
+                    }
+                }
+            } sheet: {
+                DemoSystemSheet(scheme: scheme, heightShare: 0.7) {
+                    AlbumLinkPickerSheet(album: album, demo: AlbumLinkPickerDemo(rows: TipDemo.linkPickerRows) { _ in pick() })
+                }
+            }
+        }
+    }
+}
+
+/// ▾ beside Play, as the system draws its menu (ShellBar's play split): the album's rows down to Link to….
+/// The app's menu is a system menu (a window of its own), so the phone draws it in its own words.
+struct DemoPlayMenu: View {
+    var scheme: CoverScheme
+    var onLinkTo: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            row(String(localized: "Shuffle play"))
+            Divider().opacity(0.5)
+            row(String(localized: "Play next"))
+            Divider().opacity(0.5)
+            row(String(localized: "Add to queue"))
+            Rectangle().fill(scheme.outlineVariant.opacity(0.35)).frame(height: 8)
+            Button(action: onLinkTo) { row(String(localized: "Link to…")) }
+                .buttonStyle(.plain)
+                .demoTarget("menuLinkTo")
+        }
+        .frame(width: 250)
+        .yGlassEffect(.regular.tint(scheme.surfaceContainerHigh.opacity(0.85)), in: .rect(cornerRadius: 24, style: .continuous),
+                      solid: scheme.surfaceContainerHigh)
+    }
+
+    private func row(_ label: String) -> some View {
+        Text(label)
+            .font(.gsf(17))
+            .foregroundStyle(scheme.onSurface)
+            .padding(.horizontal, 18)
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .contentShape(.rect)
+    }
+}
+
+/// A system sheet on the phone (as DemoSongSheet floats): the grabber, glass, [heightShare] of the screen tall.
+struct DemoSystemSheet<Content: View>: View {
+    var scheme: CoverScheme
+    var heightShare: CGFloat
+    @ViewBuilder var content: () -> Content
+
+    var body: some View {
+        GeometryReader { geo in
+            content()
+                .padding(.top, 14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .overlay(alignment: .top) {
+                    Capsule()
+                        .fill(scheme.onSurfaceVariant.opacity(0.4))
+                        .frame(width: DemoSheetMetrics.grabber.width, height: DemoSheetMetrics.grabber.height)
+                        .padding(.top, DemoSheetMetrics.grabberTop)
+                }
+                .background(scheme.surfaceContainerLow)
+                .clipShape(.rect(cornerRadius: DemoSheetMetrics.corner, style: .continuous))
+                .padding(.horizontal, DemoSheetMetrics.inset)
+                .padding(.bottom, DemoSheetMetrics.inset)
+                .frame(height: geo.size.height * heightShare)
+                .frame(maxHeight: .infinity, alignment: .bottom)
         }
     }
 }
 
 // MARK: - Album About
 
-/// Read production credits and background notes in the album Scrapbook, or ask follow-up questions.
+/// Album About (Android AlbumAboutDemo): the scrapbook's About card holds what is known of the record. A tap opens
+/// its sheet (AlbumAboutSheetBody: the credits as a receipt, the paragraph), and the question field under them asks
+/// a follow-up: it is asked (the dots think) and answered on a card of its own.
 struct AlbumAboutTipDemo: View {
     var playing: Bool
     var scheme: CoverScheme
-    @State private var sheetOpen = false
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var sheet = false
+    @State private var asking: [String] = []
+    @State private var asks: [AlbumAboutAsk] = []
+
+    /// Android's demo words (TipScrapbookScenes.kt): demo credits and a demo answer, not UI copy.
+    static let question = "Where was it recorded?"
+    static let answerTitle = "Bayside, in three evenings"
+    static let answer = "At Harbour Sound, a two-room studio by the water."
+    static let blurb = "Recorded over three evenings in a two-room studio on the bay, warm tape synths under a borrowed acoustic guitar."
+
+    /// Harbour Lights on its scrapbook: four songs, three scored, the second with a note.
+    private static let album: Album = {
+        var a = TipDemo.pageAlbum(0, tracks: 4)
+        for (i, score) in [(0, 8.2), (1, 8.8), (3, 7.6)] { a.tracks[i].rating = score }
+        return a
+    }()
+
+    private var content: AlbumAboutContent {
+        let credits = AlbumAiCredits(label: ["Harbour Records"], producers: [Self.album.artist, "Theo Lind"],
+                                     mastering: [], mixing: ["June Okafor"], recordedTime: "Spring 2024",
+                                     recordedStudios: [], source: nil, firstReleased: nil)
+        return AlbumAboutContent(credits: credits, blurb: Self.blurb, asks: asks, generated: true)
+    }
+
+    private func ask(_ question: String) {
+        guard asking.isEmpty, asks.isEmpty else { return }
+        withAnimation(Yoin.spatial) { asking = [question] }
+        Task {
+            try? await DemoTiming.delay(1_600)
+            answer()
+        }
+    }
+
+    private func answer() {
+        guard !asking.isEmpty else { return }
+        withAnimation(Yoin.spatial) {
+            asking = []
+            asks = [AlbumAboutAsk(question: Self.question, title: Self.answerTitle, answer: Self.answer)]
+        }
+    }
 
     var body: some View {
+        let about = content
         DemoPhone(playing: playing, scheme: scheme, script: { finger in
-            withAnimation(Yoin.spatial) { sheetOpen = false }
-            try await DemoTiming.delay(900)
-            try await finger.moveTo("aboutCard")
-            try await finger.tap { withAnimation(Yoin.spatial) { sheetOpen = true } }
+            sheet = false
+            asking = []
+            asks = []
+            try await DemoTiming.delay(1_000)
+            try await finger.moveTo("aboutCard", fx: 0.45, fy: 0.45)
+            try await DemoTiming.delay(250)
+            try await finger.tap { withAnimation(Yoin.spatial) { sheet = true } }
             try await finger.lift()
-            try await DemoTiming.delay(2_200)
+            try await DemoTiming.delay(1_500)
+            try await finger.moveTo("askField", fx: 0.4)
+            try await DemoTiming.delay(300)
+            try await finger.tap { withAnimation(Yoin.spatial) { asking = [Self.question] } }
+            try await finger.lift()
+            try await DemoTiming.delay(1_600)
+            answer()
+            try await DemoTiming.delay(3_000)
         }) {
-            ZStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("Harbour Records · Mira Sol")
-                        .yoinRole(Tokens.type.labelMedium)
-                        .foregroundStyle(scheme.tertiary)
-                    Button { withAnimation(Yoin.spatial) { sheetOpen = true } } label: {
-                        Text("Recorded live to tape in a two-room studio overlooking the bay.")
-                            .yoinRole(Tokens.type.bodyMedium)
-                            .foregroundStyle(scheme.onTertiaryContainer)
-                            .padding(14)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
+            let s = CoverScheme(album: Self.album, dark: colorScheme == .dark)
+            DemoSheetStage(open: sheet, onDismiss: { withAnimation(Yoin.spatial) { sheet = false } }) {
+                AlbumScrapbookView(album: Self.album, settled: true, topInset: DemoPhoneMetrics.statusBar,
+                                   pageWidth: DemoPhoneMetrics.screenWidth,
+                                   demo: ScrapbookDemo(review: TipDemo.artistReview,
+                                                       notes: [2: ("1:04", "The bass walks in here")],
+                                                       about: about,
+                                                       onOpenAbout: { withAnimation(Yoin.spatial) { sheet = true } }))
+                    .background(s.surface)
+            } sheet: {
+                DemoSystemSheet(scheme: scheme, heightShare: 0.9) {
+                    // One scroll for the whole sheet, kept at its foot as the answer comes in under the question.
+                    ScrollView {
+                        AlbumAboutSheetBody(album: Self.album, content: about,
+                                            piece: AlbumAboutPiece.of(about, serviceNotes: nil, writing: false),
+                                            credits: AlbumCredits.items(Self.album, ai: about.credits), scheme: s,
+                                            regenerating: false, asking: asking, notice: nil,
+                                            providerName: AiProviderName.current, onRegenerate: {}, onAsk: ask,
+                                            scrolls: false, demoQuestion: Self.question)
                     }
-                    .buttonStyle(.plain)
-                    .demoTarget("aboutCard")
-                    Spacer()
-                }
-                .padding(.horizontal, 16)
-                .padding(.top, DemoPhoneMetrics.statusBar + 24)
-                .background(scheme.surface)
-
-                if sheetOpen {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Text("Harbour Records · Mira Sol").yoinRole(Tokens.type.labelMedium).foregroundStyle(scheme.tertiary)
-                        Text("Recorded live to tape in a two-room studio overlooking the bay, blending warm analog synths with quiet guitar lines.")
-                            .yoinRole(Tokens.type.bodyMedium).foregroundStyle(scheme.onSurface)
-                        Text("Where was it recorded?").yoinRole(Tokens.type.labelMedium)
-                            .foregroundStyle(scheme.onTertiaryContainer)
-                            .padding(.horizontal, 12).padding(.vertical, 8)
-                            .background(scheme.tertiaryContainer, in: .capsule)
-                    }
-                    .padding(18)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(scheme.surfaceContainer, in: .rect(cornerRadius: 24, style: .continuous))
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .defaultScrollAnchor(.top, for: .initialOffset)
+                    .defaultScrollAnchor(.bottom, for: .sizeChanges)
+                    .scrollIndicators(.hidden)
+                    .padding(.top, -14)
                 }
             }
         }

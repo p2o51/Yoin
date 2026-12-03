@@ -31,22 +31,19 @@ data class YoinSpotifyPageMeta(
 object YoinSpotifyPageParser {
 
     fun parse(html: String): YoinSpotifyPageMeta {
-        val meta = metaTags(html)
-        fun first(name: String): String? = meta.firstOrNull { it.first == name }?.second?.takeIf(String::isNotBlank)
-
-        val ogType = first("og:type")
-        val description = first("og:description") ?: first("twitter:description")
+        val page = PageTags(html)
+        val ogType = page.first("og:type")
+        val description = page.first("og:description") ?: page.first("twitter:description")
         val parts = description?.split(" · ")?.map(String::trim).orEmpty()
-        val pageTitle = TITLE_TAG.find(html)?.groupValues?.get(1)?.let(::decodeEntities)?.trim()
-        val rawTitle = first("og:title") ?: first("twitter:title") ?: pageTitle
+        val rawTitle = page.first("og:title") ?: page.first("twitter:title") ?: page.pageTitle
         val titled = rawTitle?.let(::splitTitle)
-        val fromPageTitle = pageTitle?.let(::splitTitle)
+        val fromPageTitle = page.pageTitle?.let(::splitTitle)
 
         val isSong = ogType == "music.song" || parts.getOrNull(2).equals("Song", ignoreCase = true)
         val isAlbum = ogType == "music.album" || parts.getOrNull(1).equals("album", ignoreCase = true)
         val isPlaylist = ogType == "music.playlist" || parts.firstOrNull().equals("Playlist", ignoreCase = true)
 
-        val artist = first("music:musician_description")
+        val artist = page.first("music:musician_description")
             ?: titled?.artist
             ?: fromPageTitle?.artist
             ?: parts.takeIf { isSong || isAlbum }?.let(::artistFromDescription)
@@ -62,11 +59,157 @@ object YoinSpotifyPageParser {
             artist = artist?.takeIf(String::isNotBlank),
             album = album?.takeIf(String::isNotBlank),
             owner = owner,
-            durationSec = first("music:duration")?.toIntOrNull()?.takeIf { it > 0 },
-            imageUrl = (first("og:image") ?: first("twitter:image"))?.takeIf { it.startsWith("https://") },
+            durationSec = page.first("music:duration")?.toIntOrNull()?.takeIf { it > 0 },
+            imageUrl = page.imageUrl,
             ogType = ogType,
         )
     }
+
+    /**
+     * Reads public HTML `<meta>` / `<title>` tags for any [YoinMusicLinkService] whose public share page
+     * serves OpenGraph metadata without login (Spotify, TIDAL, Qobuz, Amazon Music, LINE MUSIC, QQ/NetEase HTML fallback).
+     */
+    fun parseServicePage(service: YoinMusicLinkService, kind: YoinMusicLinkKind, html: String): YoinSpotifyPageMeta {
+        if (service == YoinMusicLinkService.Spotify) return parse(html)
+        val page = PageTags(html)
+        val ogTitle = page.first("og:title") ?: page.first("twitter:title")
+        val description = page.first("og:description") ?: page.first("twitter:description")
+        val durationSec = page.first("music:duration")?.toIntOrNull()?.takeIf { it > 0 }
+        val ogType = page.first("og:type")
+        val imageUrl = page.imageUrl
+
+        fun result(title: String?, artist: String? = null, album: String? = null): YoinSpotifyPageMeta =
+            YoinSpotifyPageMeta(
+                title = title?.trim()?.takeIf(String::isNotBlank),
+                artist = artist?.trim()?.takeIf(String::isNotBlank),
+                album = album?.trim()?.takeIf(String::isNotBlank),
+                owner = null,
+                durationSec = durationSec,
+                imageUrl = imageUrl,
+                ogType = ogType,
+            )
+
+        return when (service) {
+            YoinMusicLinkService.Tidal -> {
+                // <title> = "Title by Artist on TIDAL" or "Artist on TIDAL"; og:title = "Artist - Title".
+                val pageLine = page.pageTitle?.removeSuffixIgnoringCase(" on TIDAL")
+                    ?.takeIf { !it.equals("TIDAL", ignoreCase = true) }
+                val byMatch = if (kind == YoinMusicLinkKind.Track || kind == YoinMusicLinkKind.Album) {
+                    pageLine?.let(::splitLastBy)
+                } else {
+                    null
+                }
+                if (byMatch != null) {
+                    result(byMatch.first, byMatch.second)
+                } else {
+                    val ogClean = ogTitle?.takeIf { !it.equals("TIDAL", ignoreCase = true) }
+                    val dashMatch = if (kind == YoinMusicLinkKind.Track || kind == YoinMusicLinkKind.Album) {
+                        ogClean?.let { splitSeparator(it, " - ", firstIsTitle = false) }
+                    } else {
+                        null
+                    }
+                    result(dashMatch?.first ?: pageLine ?: ogClean, dashMatch?.second)
+                }
+            }
+            YoinMusicLinkService.Qobuz -> {
+                val raw = (ogTitle ?: page.pageTitle)
+                    ?.takeIf { !it.equals("Open Qobuz", ignoreCase = true) }
+                    ?.removeSuffixIgnoringCase(" is on Qobuz.com")
+                    ?.removeSuffixIgnoringCase(" on Qobuz.com")
+                    ?.removeSuffixIgnoringCase(" | Qobuz")
+                val by = if (kind == YoinMusicLinkKind.Track || kind == YoinMusicLinkKind.Album) {
+                    raw?.let(::splitLastBy)
+                } else {
+                    null
+                }
+                result(by?.first ?: raw, by?.second)
+            }
+            YoinMusicLinkService.AmazonMusic -> {
+                val raw = ogTitle?.takeIf { !it.equals("Amazon Music", ignoreCase = true) }
+                val split = if (kind == YoinMusicLinkKind.Track || kind == YoinMusicLinkKind.Album) {
+                    raw?.let { splitSeparator(it, " \u2013 ", firstIsTitle = true) ?: splitSeparator(it, " - ", firstIsTitle = true) }
+                } else {
+                    null
+                }
+                result(split?.first ?: raw, split?.second)
+            }
+            YoinMusicLinkService.LineMusic -> {
+                val raw = (ogTitle ?: page.pageTitle)?.takeIf { !it.equals("LINE MUSIC", ignoreCase = true) }
+                val fromDesc = if (kind == YoinMusicLinkKind.Track || kind == YoinMusicLinkKind.Album) {
+                    description?.let { LINE_DESC_PATTERN.find(it) }?.let { m ->
+                        m.groupValues[2] to m.groupValues[1]
+                    }
+                } else {
+                    null
+                }
+                val fromDash = if (fromDesc == null && (kind == YoinMusicLinkKind.Track || kind == YoinMusicLinkKind.Album)) {
+                    raw?.let { splitSeparator(it, " - ", firstIsTitle = true) }
+                } else {
+                    null
+                }
+                val pair = fromDesc ?: fromDash
+                result(pair?.first ?: raw, pair?.second)
+            }
+            YoinMusicLinkService.QQMusic -> {
+                val raw = (ogTitle ?: page.pageTitle)
+                    ?.let { QQ_SUFFIX.replace(it, "") }
+                    ?.takeIf { !it.equals("QQ音乐", ignoreCase = true) }
+                result(raw)
+            }
+            YoinMusicLinkService.NetEaseMusic -> {
+                val raw = ogTitle?.takeIf { it != "网易云音乐" }
+                result(
+                    title = raw,
+                    artist = page.first("og:music:artist"),
+                    album = page.first("og:music:album"),
+                )
+            }
+            YoinMusicLinkService.Spotify -> parse(html)
+            YoinMusicLinkService.AppleMusic -> result(null)
+            // Deezer is read through its public API (api.deezer.com); its page only as a fallback, by its og:title.
+            YoinMusicLinkService.Deezer -> result(ogTitle?.takeIf { !it.equals("Deezer", ignoreCase = true) })
+        }
+    }
+
+    private class PageTags(html: String) {
+        private val meta = metaTags(html)
+        val pageTitle: String? = TITLE_TAG.find(html)?.groupValues?.get(1)?.let(::decodeEntities)?.trim()
+            ?.takeIf(String::isNotBlank)
+
+        fun first(name: String): String? = meta.firstOrNull { it.first == name }?.second?.takeIf(String::isNotBlank)
+
+        val imageUrl: String?
+            get() = (first("og:image") ?: first("twitter:image"))?.let { raw ->
+                if (raw.startsWith("http://music.") || raw.startsWith("http://p")) {
+                    "https://${raw.removePrefix("http://")}"
+                } else {
+                    raw
+                }
+            }?.takeIf { it.startsWith("https://") }
+    }
+
+    private fun splitLastBy(text: String): Pair<String, String>? {
+        val idx = text.lastIndexOf(" by ")
+        if (idx <= 0) return null
+        val left = text.substring(0, idx).trim()
+        val right = text.substring(idx + 4).trim()
+        return if (left.isNotEmpty() && right.isNotEmpty()) left to right else null
+    }
+
+    private fun splitSeparator(text: String, sep: String, firstIsTitle: Boolean): Pair<String, String>? {
+        val idx = if (firstIsTitle) text.lastIndexOf(sep) else text.indexOf(sep)
+        if (idx <= 0) return null
+        val left = text.substring(0, idx).trim()
+        val right = text.substring(idx + sep.length).trim()
+        if (left.isEmpty() || right.isEmpty()) return null
+        return if (firstIsTitle) left to right else right to left
+    }
+
+    private fun String.removeSuffixIgnoringCase(suffix: String): String =
+        if (endsWith(suffix, ignoreCase = true)) dropLast(suffix.length).trim() else this
+
+    private val LINE_DESC_PATTERN = Regex("LINE MUSICで\\s+(.+?)\\s+「(.+?)」")
+    private val QQ_SUFFIX = Regex("\\s*-\\s*QQ音乐.*$")
 
     private class Title(val title: String, val artist: String?)
 

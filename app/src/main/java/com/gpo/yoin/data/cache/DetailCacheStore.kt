@@ -7,7 +7,9 @@ import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.perf.YoinPerf
+import com.gpo.yoin.util.runSuspendCatching
 import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -139,6 +141,28 @@ class DetailCacheStore(
             json.encodeToString(PlaylistDto.serializer(), PlaylistDto.from(value))
         }
 
+    /**
+     * Library's Songs as last read for [profileId]'s [provider] account, one row per account
+     * (kind [KIND_LIBRARY_SONGS], keyed by the provider). Ages out, trims and goes with the
+     * account's other rows ([removeProfile]: a name-region change) like a detail row.
+     */
+    suspend fun readLibrarySongs(profileId: String, provider: String): Cached<List<Track>>? =
+        read(profileId, KIND_LIBRARY_SONGS, provider) { row ->
+            val dto = json.decodeFromString(LibrarySongsDto.serializer(), row)
+            check(dto.format >= DetailCacheFormat.CURRENT) { "library songs row predates its format" }
+            dto.toDomain()
+        }
+
+    /** [stillCurrent] guards a background write; see [write]. */
+    suspend fun writeLibrarySongs(
+        profileId: String,
+        provider: String,
+        tracks: List<Track>,
+        stillCurrent: () -> Boolean = { true },
+    ) = write(profileId, KIND_LIBRARY_SONGS, provider, stillCurrent) {
+        json.encodeToString(LibrarySongsDto.serializer(), LibrarySongsDto.from(tracks))
+    }
+
     /** Drop an album's cached copy (e.g. after a track favorite changes it). */
     suspend fun removeAlbum(profileId: String, id: String) =
         deleteTracked(profileId, KIND_ALBUM, id)
@@ -153,13 +177,13 @@ class DetailCacheStore(
 
     /** Every entry of [profileId]: what it holds was read under settings it no longer has. */
     suspend fun removeProfile(profileId: String) {
-        runCatching { dao.deleteProfile(profileId) }
+        runSuspendCatching { dao.deleteProfile(profileId) }
         sizeLock.withLock { totalBytesEstimate = null }
     }
 
     /** Hygiene pass (call once on startup): age out anything past [maxAgeMs]. */
     suspend fun purgeExpired() {
-        runCatching {
+        runSuspendCatching {
             val cutoff = clock() - maxAgeMs
             val victims = dao.cachedBefore(cutoff)
                 .filter { row -> !keeps(row.profileId, row.kind, row.entityId) }
@@ -194,7 +218,7 @@ class DetailCacheStore(
                 val now = clock()
                 val key = Triple(profileId, kind, id)
                 touchesPending += key
-                scope.launch { runCatching { dao.touch(profileId, kind, id, now) } }
+                scope.launch { runSuspendCatching { dao.touch(profileId, kind, id, now) } }
                     .invokeOnCompletion { touchesPending -= key }
             } else {
                 // … never a corrupt one: delete it, or it would sit
@@ -223,7 +247,7 @@ class DetailCacheStore(
         val perf = YoinPerf.begin("detail.diskWrite")
         var chars = -1
         var skipped = false
-        val result = runCatching {
+        val result = runSuspendCatching {
             val encoded = withContext(codecDispatcher) { encode() }
             chars = encoded.length
             val now = clock()
@@ -265,11 +289,11 @@ class DetailCacheStore(
     private suspend fun deleteTracked(profileId: String, kind: String, id: String) {
         sizeLock.withLock {
             val len = if (totalBytesEstimate != null) {
-                runCatching { dao.jsonLength(profileId, kind, id) }.getOrNull()
+                runSuspendCatching { dao.jsonLength(profileId, kind, id) }.getOrNull()
             } else {
                 null
             }
-            runCatching { dao.delete(profileId, kind, id) }.onSuccess {
+            runSuspendCatching { dao.delete(profileId, kind, id) }.onSuccess {
                 if (len != null) {
                     totalBytesEstimate = totalBytesEstimate?.minus(len)?.coerceAtLeast(0)
                 }
@@ -332,6 +356,7 @@ class DetailCacheStore(
         const val KIND_ALBUM = "ALBUM"
         private const val KIND_ARTIST = "ARTIST"
         const val KIND_PLAYLIST = "PLAYLIST"
+        private const val KIND_LIBRARY_SONGS = "LIBRARY_SONGS"
 
         /** ~24 MB on-disk cap (JSON char count proxy). */
         const val DEFAULT_MAX_BYTES = 24L * 1024 * 1024

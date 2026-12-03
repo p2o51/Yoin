@@ -39,6 +39,7 @@ import 'chrome_back.dart';
 import 'desktop_shortcuts.dart';
 import 'detail_chrome.dart';
 import 'shell_back_order.dart';
+import 'shell_library.dart';
 import 'shell_state.dart';
 import 'yoin_section.dart';
 import 'yoin_bottom_bar.dart';
@@ -434,6 +435,7 @@ class _ChromeBar extends ConsumerWidget {
                   detailActions: actions,
                   onLibraryLongPress: librarySearch,
                   onPillLongPress: songMenu,
+                  onPillNothingPlaying: () => openLibraryFromShell(ref),
                   editPose: editPose,
                 )
               : Align(
@@ -459,7 +461,11 @@ class _ChromeBar extends ConsumerWidget {
                             onLibraryLongPress: librarySearch,
                             editPose: editPose,
                             pillBuilder: (context, onPress) =>
-                                NowPlayingPill(onPressChanged: onPress, onLongPress: songMenu),
+                                NowPlayingPill(
+                                  onPressChanged: onPress,
+                                  onLongPress: songMenu,
+                                  onNothingPlaying: () => openLibraryFromShell(ref),
+                                ),
                           ),
                         ),
                       ),

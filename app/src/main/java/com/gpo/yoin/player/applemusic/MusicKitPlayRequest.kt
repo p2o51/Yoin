@@ -1,18 +1,15 @@
 package com.gpo.yoin.player.applemusic
 
 /**
- * A play or pause MusicKit hasn't answered yet.
+ * Tracks an in-flight play or pause command until MusicKit catches up.
  *
- * `play()` / `pause()` return before MusicKit's own playback state moves, and
- * the session publishes the player's state right after every command: reading
- * MusicKit there handed the controller the OLD playWhenReady, which overrode
- * its masked new one until MusicKit's callback brought the new one back. The
- * PLAY/PAUSE pill flipped new → old → new inside 100ms (ticket 4, Apple Music).
- * While a request is in flight the request is what's published; it retires
- * the first time MusicKit reports the state it asked for, or when the player
- * gives up waiting ([clear]). A reversal that still matches MusicKit's old
- * state waits for the first command to arrive before accepting that match;
- * otherwise its late answer could undo the user's second tap.
+ * `play()` / `pause()` return asynchronously before MusicKit updates its own
+ * playback state, while MediaSession publishes player state immediately after
+ * each command. Publishing the requested `playWhenReady` until MusicKit reports
+ * the matching state (or [clear] is called) prevents a transient new → old → new
+ * flip in the transport UI. When a quick reversal matches MusicKit's stale state,
+ * the request waits for the first command to depart before retiring so a late
+ * callback cannot undo the user's second tap.
  */
 internal class MusicKitPlayRequest {
     private var wanted: Boolean? = null

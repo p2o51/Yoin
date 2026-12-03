@@ -96,6 +96,29 @@ class MemoryWidgetPickTest {
         assertNull(memory.excerptFor(widthDp = 60f, fontSp = 13f, lines = 1))
     }
 
+    @Test
+    fun should_keepMemoryWideExcerptWithinSafeCjkHeight_when_titleWrapsToTwoLines() {
+        // 4×2 / 3×2 cell (~148dp inner height) with 2-line title + album line fits at most 1 safe excerpt line.
+        val lines4x2 = memoryWideExcerptLines(
+            availableHeightDp = 148f,
+            topRowHeightDp = 34f,
+            titleLines = 2,
+            titleSizeSp = 18f,
+            hasAlbumLine = true,
+        )
+        assertEquals(1, lines4x2)
+
+        // Single-line title leaves room for 2 lines cleanly.
+        val linesOneLineTitle = memoryWideExcerptLines(
+            availableHeightDp = 148f,
+            topRowHeightDp = 34f,
+            titleLines = 1,
+            titleSizeSp = 18f,
+            hasAlbumLine = true,
+        )
+        assertEquals(2, linesOneLineTitle)
+    }
+
     private fun card(provider: String) = MemoryCard(
         sessionId = 1L,
         albumId = MediaId(provider, "a"),

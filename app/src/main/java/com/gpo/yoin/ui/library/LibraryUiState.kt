@@ -1,15 +1,19 @@
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.R
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.Artist
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResultType
 import com.gpo.yoin.data.model.SearchResults
-import com.gpo.yoin.shared.search.MemoryAttachment
-import com.gpo.yoin.shared.search.MemorySearchMatches
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.source.Capability
+import com.gpo.yoin.data.source.ServiceFeatureCatalog
+import com.gpo.yoin.shared.search.MemoryAttachment
+import com.gpo.yoin.shared.search.MemorySearchMatches
+import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.FastScrollSection
 
@@ -46,6 +50,11 @@ sealed interface LibraryUiState {
         val canSearchSpotifyCatalog: Boolean = false,
         val canSearchAppleMusicCatalog: Boolean = false,
         val searchFocusRequestId: Long = 0L,
+        val searchHideKeyboardRequestId: Long = 0L,
+        val searchPinnedBest: SearchPageBest? = null,
+        val searchPinnedRelevantKeys: Set<String> = emptySet(),
+        /** HTTP(S) URL of an unresolved shared/clipboard music link that opened Search empty. */
+        val searchUnresolvedUrl: String? = null,
         /**
          * The result type the search surface lists. Back to All whenever the
          * search is cleared or reopened, and normalised against
@@ -171,7 +180,7 @@ enum class LibrarySearchScope { CurrentLibrary, SpotifyGlobal, AppleMusicGlobal 
 
 /** One-shot navigation when a pasted music link resolves directly to a detail page. */
 sealed interface LibrarySearchNavigation {
-    data class OpenAlbum(val id: MediaId) : LibrarySearchNavigation
+    data class OpenAlbum(val id: MediaId, val focusTrackId: MediaId? = null) : LibrarySearchNavigation
     data class OpenArtist(val id: MediaId) : LibrarySearchNavigation
     data class OpenPlaylist(val id: MediaId) : LibrarySearchNavigation
 }
@@ -184,3 +193,32 @@ data class SearchLinkRewrite(
 )
 
 data class LibraryActionFeedback(val message: String, val isError: Boolean = false)
+
+internal fun visibleLibraryTabs(capabilities: Set<Capability>, providerId: String?): List<LibraryTab> {
+    val features = ServiceFeatureCatalog.forProvider(providerId)
+    val listsSongs = Capability.LIBRARY_SONGS in capabilities || features.songsFromNewestAlbums ||
+        Capability.RANDOM_SONGS in capabilities
+    return LibraryTab.Chips.filter { tab ->
+        when (tab) {
+            LibraryTab.Playlists -> Capability.PLAYLISTS_READ in capabilities
+            LibraryTab.Favorites -> Capability.FAVORITES in capabilities && !features.favoritesAreLibrary
+            LibraryTab.Songs -> listsSongs
+            else -> true
+        }
+    }
+}
+
+internal fun canReshuffleLibrarySongs(capabilities: Set<Capability>, providerId: String?): Boolean =
+    Capability.RANDOM_SONGS in capabilities && Capability.LIBRARY_SONGS !in capabilities &&
+        !ServiceFeatureCatalog.forProvider(providerId).songsFromNewestAlbums
+
+internal fun LibraryTab.loadFailureRes(): Int = when (this) {
+    LibraryTab.All -> R.string.library_error_load_library
+    LibraryTab.Artists -> R.string.library_error_load_tab_artists
+    LibraryTab.Albums -> R.string.library_error_load_tab_albums
+    LibraryTab.Songs -> R.string.library_error_load_tab_songs
+    LibraryTab.Playlists -> R.string.library_error_load_tab_playlists
+    LibraryTab.Favorites -> R.string.library_error_load_tab_favorites
+}
+
+internal fun LibraryTab.loadFailure(): UiText = UiText.Res(loadFailureRes())

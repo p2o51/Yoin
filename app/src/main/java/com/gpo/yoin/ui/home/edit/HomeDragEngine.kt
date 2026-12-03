@@ -25,11 +25,17 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.shared.home.HomeDragTokens as SharedDragTokens
+import com.gpo.yoin.shared.home.DragArrangement
 import com.gpo.yoin.shared.home.HomeDragCore
 import com.gpo.yoin.shared.home.HomeDragFrame
+import com.gpo.yoin.shared.home.HomeDragLane
+import com.gpo.yoin.shared.home.HomeDragTokens as SharedDragTokens
 import com.gpo.yoin.shared.home.HomeDragView
 import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.dragExitKeepsDrop
+import com.gpo.yoin.shared.home.dragLaneOf
+import com.gpo.yoin.shared.home.dragRescaleGrabX
+import com.gpo.yoin.shared.home.sections
 import com.gpo.yoin.ui.home.HomeLayout
 import com.gpo.yoin.ui.home.HomeSection
 import kotlin.math.roundToInt
@@ -176,8 +182,8 @@ internal class HomeDragEngine(
      * lifted drops where it is with no kick, the press lets go and the list
      * folds back into the feed.
      */
-    fun onExit(reason: HomeEditExitReason, press: HomeEditPressState) {
-        motion.onExit(reason)
+    fun onExit(press: HomeEditPressState) {
+        motion.onExit()
         dropLift(0f)
         press.release(scope, specs)
         list.close()

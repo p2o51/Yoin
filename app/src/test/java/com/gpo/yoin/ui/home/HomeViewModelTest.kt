@@ -56,6 +56,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -68,6 +69,11 @@ class HomeViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    @After
+    fun tearDown() {
+        HomeViewModel.clearHomeContentCacheForTest()
+    }
 
     @Test
     fun should_render_stale_grid_pools_before_network_rotation() = runTest {
@@ -156,7 +162,7 @@ class HomeViewModelTest {
             repository.replaceHomeGridPools(albums = any(), tracks = any(), playlists = any())
         } just runs
 
-        val now = Instant.now()
+        val now = Instant.ofEpochMilli(NOW)
         // Legacy Subsonic servers emit zone-less date-times — must parse as UTC.
         val zoneless = LocalDateTime.ofInstant(now.minus(3, ChronoUnit.DAYS), ZoneOffset.UTC).toString()
         coEvery { repository.getStarred() } returns Starred(
@@ -182,6 +188,7 @@ class HomeViewModelTest {
             repository = repository,
             activeProfileId = profileId,
             homeLayoutStore = homeLayoutStore,
+            nowMillis = { NOW },
         )
 
         advanceUntilIdle()
@@ -203,10 +210,8 @@ class HomeViewModelTest {
     @Test
     fun widget_grid_composes_wide_cards_with_dedup_and_twelve_cell_budget() = runTest {
         val repository = mockk<YoinRepository>(relaxed = true)
-        // Distinct profile id — the static homeContentCache is keyed by
-        // provider|profile and would leak other tests' content otherwise.
         val profileId = MutableStateFlow("subsonic-grid")
-        val now = System.currentTimeMillis()
+        val now = NOW
 
         every { repository.currentProviderId() } returns MediaId.PROVIDER_SUBSONIC
         every { repository.activeProviderId } returns flowOf(MediaId.PROVIDER_SUBSONIC)
@@ -305,6 +310,7 @@ class HomeViewModelTest {
             repository = repository,
             activeProfileId = profileId,
             homeLayoutStore = homeLayoutStore,
+            nowMillis = { NOW },
             // The shared resolver (Memories / album page / Home) hands back the cached AI title.
             memoryTitle = { candidate ->
                 ResolvedMemoryTitle(
@@ -915,7 +921,7 @@ class HomeViewModelTest {
             rediscoverCandidate("free", profile, albumRating = 8f),
         )
         coEvery { repository.countNotes() } returns 0
-        val yesterday = Instant.now().minus(1, ChronoUnit.DAYS).toString()
+        val yesterday = Instant.ofEpochMilli(NOW).minus(1, ChronoUnit.DAYS).toString()
         coEvery { repository.getStarred() } returns Starred(
             tracks = listOf(savedTrack("s-fresh", yesterday)),
             albums = listOf(album("fresh", "Fresh").copy(addedAt = yesterday)),
@@ -955,7 +961,7 @@ class HomeViewModelTest {
             rediscoverCandidate("free", profile, albumRating = 8f),
         )
         coEvery { repository.countNotes() } returns 0
-        val yesterday = Instant.now().minus(1, ChronoUnit.DAYS).toString()
+        val yesterday = Instant.ofEpochMilli(NOW).minus(1, ChronoUnit.DAYS).toString()
         coEvery { repository.getStarred() } returns Starred(
             albums = listOf(album("fresh", "Fresh").copy(addedAt = yesterday)),
         )
@@ -2567,6 +2573,7 @@ class HomeViewModelTest {
         homeLayoutStore = mockk<HomeLayoutStore>(relaxed = true).also { store ->
             every { store.documentFlow(any()) } returns flowOf(null)
         },
+        nowMillis = { NOW },
         configurationRevision = revision
     )
 
@@ -2580,6 +2587,7 @@ class HomeViewModelTest {
         homeLayoutStore = mockk<HomeLayoutStore>(relaxed = true).also { store ->
             every { store.documentFlow(any()) } returns flowOf(null)
         },
+        nowMillis = { NOW },
         switchingState = switching
     )
 
@@ -2594,7 +2602,7 @@ class HomeViewModelTest {
 
     /** A library album saved an hour ago: inside Recently Added's window. */
     private fun recentAlbum(rawId: String): Album =
-        album(rawId, "Album $rawId").copy(addedAt = Instant.now().minus(1, ChronoUnit.HOURS).toString())
+        album(rawId, "Album $rawId").copy(addedAt = Instant.ofEpochMilli(NOW).minus(1, ChronoUnit.HOURS).toString())
 
     private fun memorySignalRepository(
         profile: String,
@@ -2631,7 +2639,7 @@ class HomeViewModelTest {
             every { store.documentFlow(any()) } returns flowOf(null)
         },
         homeEditHintStore: HomeEditHintStore = HomeEditHintStore.InMemory(),
-        nowMillis: () -> Long = System::currentTimeMillis,
+        nowMillis: () -> Long = { NOW },
         rediscoverSongs: RediscoverSongSource = RediscoverSongSource.None,
     ): HomeViewModel = HomeViewModel(
         repository = repository,

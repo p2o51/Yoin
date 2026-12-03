@@ -6,7 +6,6 @@ import com.gpo.yoin.ui.component.pointerPressPreview
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
@@ -38,17 +37,11 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
-import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -60,7 +53,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AppBarWithSearch
 import androidx.compose.material3.ExpandedFullScreenSearchBar
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,13 +73,12 @@ import com.gpo.yoin.data.model.albumNameWithoutVersion
 import com.gpo.yoin.ui.component.RowEndBadges
 import com.gpo.yoin.ui.component.coverKindTag
 import com.gpo.yoin.ui.component.nameWithoutKindSuffix
-import com.gpo.yoin.ui.home.WidgetShapeKind
 import androidx.compose.runtime.State
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.IntSize
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -97,11 +88,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.NestedScrollSource
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.pluralStringResource
@@ -115,12 +102,9 @@ import androidx.compose.ui.unit.isSpecified
 import androidx.compose.ui.unit.sp
 import com.gpo.yoin.ui.component.AlbumCard
 import com.gpo.yoin.ui.component.AlbumVersionTitle
-import com.gpo.yoin.ui.component.ReleaseKindFilter
-import com.gpo.yoin.ui.component.releaseKindFilterLabel
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.topBarsPadding
-import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.home.AccountSwitcherViewModel
 import com.gpo.yoin.ui.home.HomeAccountAvatarHold
 import com.gpo.yoin.ui.home.HomeAccountButton
@@ -135,15 +119,23 @@ import com.gpo.yoin.data.model.isUnplayableAppleImport
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResults
-import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
 // VisualizerData intentionally removed: LibraryScreen consumes a
 // pre-smoothed playbackSignal from AudioVisualizerManager instead.
 import com.gpo.yoin.symbols.YoinSymbols
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.UriHandler
+import com.gpo.yoin.ui.detail.AlbumTrackFocusRequest
 import com.gpo.yoin.ui.detail.ScrapbookFocusRequest
 import com.gpo.yoin.shared.memory.MemoryLedgerAlbum
 import com.gpo.yoin.data.search.buildSearchPage
+import com.gpo.yoin.shared.search.SearchPageBest
 import com.gpo.yoin.shared.search.SearchSection
 import com.gpo.yoin.shared.search.SearchQuery
 import com.gpo.yoin.shared.search.NoteSearchHit
@@ -153,15 +145,11 @@ import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.CopyDiagnosticsButton
 import com.gpo.yoin.ui.component.ExpressiveBackdropArtwork
-import com.gpo.yoin.ui.component.ExpressiveBackdropVariant
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
-import com.gpo.yoin.ui.component.ExpressiveMetaPill
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.ExpressiveSectionPanel
 import com.gpo.yoin.ui.component.ExpressiveSegmentChip
 import com.gpo.yoin.ui.component.ExpressiveSegmentRow
-import com.gpo.yoin.ui.component.ExpressiveSegmentedTabs
-import com.gpo.yoin.ui.component.FastScrollSection
 import com.gpo.yoin.ui.component.MetaGroup
 import com.gpo.yoin.ui.component.durationMetaGroup
 import com.gpo.yoin.ui.component.MetaLine
@@ -170,17 +158,17 @@ import com.gpo.yoin.ui.component.TrackLibraryButton
 import com.gpo.yoin.ui.component.YoinPageWidths
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.YoinPullToRefreshBox
-import com.gpo.yoin.ui.component.expressiveEntrance
 import com.gpo.yoin.ui.component.noRippleClickable
 import com.gpo.yoin.ui.component.minimumTouchTarget
-import com.gpo.yoin.ui.component.rememberExpressiveEntranceProgress
 import com.gpo.yoin.ui.component.seamDissolve
 import com.gpo.yoin.ui.component.seamDissolveViewport
-import com.gpo.yoin.ui.component.expressivePageSeamBackground
 import com.gpo.yoin.ui.component.seamFade
-import com.gpo.yoin.ui.component.seamRemainingPx
 import com.gpo.yoin.ui.component.seamScrolledPx
 import com.gpo.yoin.ui.component.yoinPageContentWidth
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
+import com.gpo.yoin.ui.component.doodle.EmptyStateDoodle
+import com.gpo.yoin.ui.component.doodle.doodleSize
 import com.gpo.yoin.ui.experience.LayoutMode
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
@@ -190,15 +178,16 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.first
 
+
 private val FloatingBottomGroupContentPaddingBase = 108.dp
-private const val MaxAnimatedLibraryItems = 10
 
 @Composable
-private fun floatingBottomGroupContentPadding(): Dp =
+internal fun floatingBottomGroupContentPadding(): Dp =
     // Landscape handsets keep the Button Group in the cutout band (either edge) — the
     // grid only clears the nav bar at the bottom (断点交接 §2.2).
     (
@@ -235,7 +224,7 @@ private val LibraryLandscapeSearchWidth = 208.dp
 // past Compact: pass [itemCount] and the grid's [viewportHeight]
 // (LibrarySparseGrid.kt). Search results keep the usual cells.
 @Composable
-private fun libraryGridCells(
+internal fun libraryGridCells(
     itemCount: Int = -1,
     viewportHeight: Dp = Dp.Unspecified,
     leading: Dp = 0.dp,
@@ -274,22 +263,6 @@ private fun Modifier.libraryPageWidth(fillCanvas: Boolean): Modifier =
 // What libraryPageWidth adds outside the content past Compact; the fast
 // scroller reaches across it to hug the page's edge.
 private val LibraryCanvasGutter = 16.dp
-
-@Composable
-private fun rememberLibraryItemEntrance(
-    key: Any,
-    index: Int,
-    delayStepMillis: Long,
-    enabled: Boolean = true,
-): Float {
-    if (!enabled || index >= MaxAnimatedLibraryItems) {
-        return 1f
-    }
-    return rememberExpressiveEntranceProgress(
-        key = key,
-        delayMillis = index * delayStepMillis,
-    )
-}
 
 @Composable
 fun LibraryScreen(
@@ -332,6 +305,10 @@ fun LibraryScreen(
     val trackLibraryStates by viewModel.trackLibraryStates.collectAsState()
     val workingLibraryTrackIds by viewModel.workingLibraryTrackIds.collectAsState()
     val copyResources = LocalContext.current.resources
+    // Grid or rows, the whole collection's, kept on this device (LibraryLayoutStore).
+    val layoutContext = LocalContext.current
+    val layoutStore = remember(layoutContext) { SharedPrefsLibraryLayoutStore(layoutContext) }
+    var libraryLayout by remember(layoutStore) { mutableStateOf(layoutStore.layout()) }
     SideEffect { viewModel.updateCopyResources(copyResources) }
     // Library is on screen: the view it shows loads now if it hasn't (All's
     // albums and playlists wait for this, not the app's cold start).
@@ -385,7 +362,12 @@ fun LibraryScreen(
         viewModel.searchNavigations.collect { navigation ->
             searchCollapseTrigger += 1L
             when (navigation) {
-                is LibrarySearchNavigation.OpenAlbum -> openSearchAlbum(navigation.id.toString())
+                is LibrarySearchNavigation.OpenAlbum -> {
+                    navigation.focusTrackId?.let { songId ->
+                        AlbumTrackFocusRequest.request(songId.toString(), navigation.id.toString())
+                    }
+                    openSearchAlbum(navigation.id.toString())
+                }
                 is LibrarySearchNavigation.OpenArtist -> openSearchArtist(navigation.id.toString())
                 is LibrarySearchNavigation.OpenPlaylist -> openSearchPlaylist(navigation.id.toString())
             }
@@ -479,6 +461,11 @@ fun LibraryScreen(
                 coverArtUrlBuilder = viewModel::buildCoverArtUrl,
                 headerAction = accountButton,
                 modifier = Modifier.fillMaxSize(),
+                libraryLayout = libraryLayout,
+                onLibraryLayoutChange = { picked ->
+                    libraryLayout = picked
+                    layoutStore.setLayout(picked)
+                },
             )
             HomeAccountAvatarHold(
                 hold = avatarHold,
@@ -551,9 +538,19 @@ fun LibraryContent(
     modifier: Modifier = Modifier,
     // The header's corner control (the account avatar); null = the Settings gear.
     headerAction: (@Composable (Modifier) -> Unit)? = null,
-    // The All view's grid: the tip page's demo scrolls it on cue.
+    // The collection's grid (every view's): the tip page's demo scrolls it on cue.
     allGridState: LazyGridState? = null,
+    // Grid (the default) or rows, for the whole collection; LibraryScreen keeps the choice
+    // (LibraryLayoutStore). Left unhoisted, the page keeps it itself.
+    libraryLayout: LibraryLayout? = null,
+    onLibraryLayoutChange: (LibraryLayout) -> Unit = {},
 ) {
+    var ownLayout by rememberSaveable { mutableStateOf(LibraryLayout.Grid) }
+    val shownLayout = libraryLayout ?: ownLayout
+    val changeLayout: (LibraryLayout) -> Unit = { picked ->
+        ownLayout = picked
+        onLibraryLayoutChange(picked)
+    }
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         val haptics = rememberYoinHaptics()
         ExpressivePageBackground(modifier = modifier) {
@@ -580,11 +577,13 @@ fun LibraryContent(
                     }
 
                     is LibraryUiState.Error -> {
-                        Box(
+                        // The cut cable over the message, where there is room for it.
+                        EmptyDoodleColumn(
+                            doodle = EmptyDoodle.Offline,
+                            reserve = ErrorReserve,
                             modifier = Modifier
                                 .fillMaxSize()
                                 .padding(horizontal = 24.dp),
-                            contentAlignment = Alignment.Center,
                         ) {
                             Column(
                                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -592,8 +591,9 @@ fun LibraryContent(
                             ) {
                                 Text(
                                     text = state.message.asString(),
-                                    color = MaterialTheme.colorScheme.error,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     style = MaterialTheme.typography.bodyLarge,
+                                    textAlign = TextAlign.Center,
                                 )
                                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                     TextButton(
@@ -662,6 +662,8 @@ fun LibraryContent(
                             searchCollapseTrigger = searchCollapseTrigger,
                             headerAction = headerAction,
                             allGridState = allGridState,
+                            libraryLayout = shownLayout,
+                            onLibraryLayoutChange = changeLayout,
                         )
                     }
                 }
@@ -713,6 +715,8 @@ private fun LibraryContentBody(
     searchCollapseTrigger: Long = 0L,
     headerAction: (@Composable (Modifier) -> Unit)? = null,
     allGridState: LazyGridState? = null,
+    libraryLayout: LibraryLayout = LibraryLayout.Grid,
+    onLibraryLayoutChange: (LibraryLayout) -> Unit = {},
 ) {
     val haptics = rememberYoinHaptics()
     val scope = rememberCoroutineScope()
@@ -731,18 +735,9 @@ private fun LibraryContentBody(
     // floating in a band far wider than itself.
     val isMediumHeader = !isLandscapePhone && LocalYoinWindowInfo.current.layoutMode == LayoutMode.Medium
 
-    // One remembered scroll state per tab, hoisted above the tab
-    // AnimatedContent: exited tab content is disposed, so a lazy state
-    // created inside a tab body would reset and returning to that tab
-    // would land back at the top instead of where the user left off.
-    val allGrid = allGridState ?: rememberLazyGridState()
-    val artistsGridState = rememberLazyGridState()
-    val albumsGridState = rememberLazyGridState()
-    val songsListState = rememberLazyListState()
-    // Songs' first row as last shown, beside its state: a new like at the head lands in sight.
-    val songsHead = remember { LibraryListHead() }
-    val playlistsListState = rememberLazyListState()
-    val favoritesListState = rememberLazyListState()
+    // The collection's one grid (every view is a filter over it, LibraryCollection): its
+    // position outlives the views, each of which comes back where it was left.
+    val collectionGrid = allGridState ?: rememberLazyGridState()
 
     // M3 Expressive Search. The collapsed bar lives in the page header; tapping
     // it morphs the input into a full-screen results surface (the official
@@ -810,20 +805,50 @@ private fun LibraryContentBody(
         activeRewrite = null
     }
     // A focus request from elsewhere (e.g. a "search" shortcut) opens the bar.
+    var handledFocusRequestId by remember { mutableStateOf(0L) }
     LaunchedEffect(state.searchFocusRequestId) {
-        if (state.searchFocusRequestId > 0L) {
+        val requestId = state.searchFocusRequestId
+        if (requestId <= 0L) {
+            handledFocusRequestId = 0L
+        } else if (requestId > handledFocusRequestId) {
+            handledFocusRequestId = requestId
+            // Wait a frame so freshly mounted SearchBar pills have laid out before animating open.
+            withFrameNanos { }
             searchBarState.animateToExpanded()
+        }
+    }
+    // Auto-run Open in Yoin / link-morph searches shouldn't leave the soft keyboard over results.
+    var handledHideKeyboardId by remember { mutableStateOf(0L) }
+    var pendingHideKeyboard by remember { mutableStateOf(false) }
+    var inputFocusTick by remember { mutableStateOf(0) }
+    LaunchedEffect(state.searchHideKeyboardRequestId) {
+        val requestId = state.searchHideKeyboardRequestId
+        if (requestId <= 0L) {
+            handledHideKeyboardId = 0L
+            pendingHideKeyboard = false
+        } else if (requestId > handledHideKeyboardId) {
+            handledHideKeyboardId = requestId
+            pendingHideKeyboard = true
         }
     }
     // Collapsing the bar (back gesture / close) leaves the search context —
     // the query and the type filter — except when a result opened the Wide
     // shell's detail column, which keeps both for the way back.
     var keepQueryOnCollapse by remember { mutableStateOf(false) }
+    var wasSearchExpanded by remember { mutableStateOf(searchBarState.currentValue != SearchBarValue.Collapsed) }
     LaunchedEffect(searchBarState.currentValue) {
-        if (searchBarState.currentValue == SearchBarValue.Collapsed) {
+        if (searchBarState.currentValue != SearchBarValue.Collapsed) {
+            wasSearchExpanded = true
+        } else if (wasSearchExpanded) {
+            wasSearchExpanded = false
+            pendingHideKeyboard = false
             if (keepQueryOnCollapse) {
                 keepQueryOnCollapse = false
-            } else if (state.searchQuery.isNotBlank() || state.searchFilter != LibrarySearchFilter.All) {
+            } else if (
+                state.searchQuery.isNotBlank() ||
+                state.searchFilter != LibrarySearchFilter.All ||
+                state.searchUnresolvedUrl != null
+            ) {
                 onClearSearch()
             }
         }
@@ -860,7 +885,13 @@ private fun LibraryContentBody(
         } else {
             defaultInputColors
         }
-        Box {
+        Box(
+            modifier = Modifier.onFocusChanged { focusState ->
+                if (focusState.hasFocus && pendingHideKeyboard) {
+                    inputFocusTick += 1
+                }
+            },
+        ) {
             SearchBarDefaults.InputField(
                 textFieldState = textFieldState,
                 searchBarState = searchBarState,
@@ -1050,113 +1081,36 @@ private fun LibraryContentBody(
                 enabled = onRefresh != null,
                 modifier = Modifier.weight(1f),
             ) {
-                val tabSizeSpec = YoinMotion.spatialSpring<IntSize>()
-                AnimatedContent(
-                    targetState = state.selectedTab,
-                    // Unclipped: every view fills this box, so there is no size
-                    // change to clip, and the fast scroller's handle reaches
-                    // past the box across the page gutter (LibraryGridFastScroller)
-                    // — a clipped cross-fade would cut it to a sliver. The fades
-                    // draw each view through a layer of the view's own size, which
-                    // clips just the same: so each view spans the gutter too
-                    // (overhangEnd), and keeps its content off it with padding.
-                    transitionSpec = {
-                        (
-                            YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                                YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                            ) using SizeTransform(clip = false) { _, _ -> tabSizeSpec }
-                    },
-                    label = "tabContent",
+                // Spans the page gutter (overhangEnd) so the fast scroller's handle
+                // hugs the page's edge, and keeps its content off it with padding.
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .overhangEnd(scrollerEndOverhang),
-                ) { tab ->
-                    // Each view's order and the orders it offers; under two, no sort row.
-                    val sort = state.sorts[tab]
-                    val sortOptions = state.sortOptions[tab].orEmpty()
-                    val sortRow = remember(tab, sort, sortOptions, onSortSelected) {
-                        LibrarySortRowSpec(
-                            sort = sort,
-                            options = sortOptions,
-                            onSortSelected = { picked -> onSortSelected(tab, picked) }
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .testTag(LIBRARY_VIEW_TAG)
-                            .padding(end = scrollerEndOverhang)
-                    ) {
-                        when (tab) {
-                            LibraryTab.All -> AllTabContent(
-                                items = state.allItems,
-                                gridState = allGrid,
-                                sortRow = sortRow,
-                                scrollSections = state.scrollSections[tab].orEmpty(),
-                                scrollerEndOverhang = scrollerEndOverhang,
-                                onArtistClick = onArtistClick,
-                                onAlbumClick = onAlbumClick,
-                                onPlaylistClick = onPlaylistClick,
-                                coverArtUrlBuilder = coverArtUrlBuilder
-                            )
-                            LibraryTab.Artists -> ArtistsTabContent(
-                                artists = state.artists,
-                                gridState = artistsGridState,
-                                sortRow = sortRow,
-                                scrollSections = state.scrollSections[tab].orEmpty(),
-                                scrollerEndOverhang = scrollerEndOverhang,
-                                onArtistClick = onArtistClick,
-                                coverArtUrlBuilder = coverArtUrlBuilder,
-                            )
-                            LibraryTab.Albums -> AlbumsTabContent(
-                                albums = state.albums,
-                                gridState = albumsGridState,
-                                sortRow = sortRow,
-                                scrollSections = state.scrollSections[tab].orEmpty(),
-                                scrollerEndOverhang = scrollerEndOverhang,
-                                onAlbumClick = onAlbumClick,
-                                coverArtUrlBuilder = coverArtUrlBuilder,
-                            )
-                            LibraryTab.Songs -> SongsTabContent(
-                                songs = state.songs,
-                                listState = songsListState,
-                                head = songsHead,
-                                activeSongId = activeSongId,
-                                isPlaying = isPlaying,
-                                notedSongIds = notedSongIds,
-                                onSongClick = onSongsListClick,
-                                onSongLongClick = { song -> onSongLongClick(song) {} },
-                                onReshuffle = onReshuffleSongs,
-                                canReshuffle = state.canReshuffleSongs,
-                                more = state.songsMore,
-                                onLoadMore = onLoadMoreSongs,
-                                coverArtUrlBuilder = coverArtUrlBuilder,
-                            )
-                            LibraryTab.Playlists -> PlaylistsTabContent(
-                                playlists = remember(state.playlists, state.playlistsByYou) {
-                                    shownPlaylists(state.playlists, state.playlistsByYou)
-                                },
-                                listState = playlistsListState,
-                                sortRow = sortRow,
-                                onPlaylistClick = onPlaylistClick,
-                                onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
-                                coverArtUrlBuilder = coverArtUrlBuilder,
-                            )
-                            LibraryTab.Favorites -> FavoritesTabContent(
-                                favorites = state.favorites,
-                                listState = favoritesListState,
-                                activeSongId = activeSongId,
-                                isPlaying = isPlaying,
-                                notedSongIds = notedSongIds,
-                                onArtistClick = onArtistClick,
-                                onAlbumClick = onAlbumClick,
-                                onSongClick = onSongClick,
-                                onFavoriteSongClick = onFavoriteSongClick,
-                                onSongLongClick = { song -> onSongLongClick(song) {} },
-                                coverArtUrlBuilder = coverArtUrlBuilder,
-                            )
-                        }
-                    }
+                        .overhangEnd(scrollerEndOverhang)
+                        .testTag(LIBRARY_VIEW_TAG)
+                        .padding(end = scrollerEndOverhang),
+                ) {
+                    LibraryCollection(
+                        state = state,
+                        layout = libraryLayout,
+                        onLayoutChange = onLibraryLayoutChange,
+                        gridState = collectionGrid,
+                        scrollerEndOverhang = scrollerEndOverhang,
+                        activeSongId = activeSongId,
+                        isPlaying = isPlaying,
+                        notedSongIds = notedSongIds,
+                        onSortSelected = onSortSelected,
+                        onArtistClick = onArtistClick,
+                        onAlbumClick = onAlbumClick,
+                        onPlaylistClick = onPlaylistClick,
+                        onSongsListClick = onSongsListClick,
+                        onFavoriteSongClick = onFavoriteSongClick,
+                        onSongLongClick = { song -> onSongLongClick(song) {} },
+                        onReshuffleSongs = onReshuffleSongs,
+                        onLoadMoreSongs = onLoadMoreSongs,
+                        onCreatePlaylist = onCreatePlaylist.takeIf { state.canCreatePlaylists },
+                        coverArtUrlBuilder = coverArtUrlBuilder,
+                    )
                 }
             }
         }
@@ -1179,6 +1133,32 @@ private fun LibraryContentBody(
         ) {
             // Full bleed, unlike the results column below: the chips rest on the
             // results' left edge and scroll out under the surface's edges.
+            // A non-editable focus target inside the Search dialog holds focus while auto-run
+            // searches settle so Android View focus search never bounces focus back to InputField.
+            val neutralFocus = remember { FocusRequester() }
+            val dialogKeyboard = LocalSoftwareKeyboardController.current
+            Box(
+                modifier = Modifier
+                    .size(1.dp)
+                    .focusRequester(neutralFocus)
+                    .focusable(),
+            )
+            LaunchedEffect(pendingHideKeyboard, searchBarState.currentValue, inputFocusTick) {
+                if (pendingHideKeyboard && searchBarState.currentValue == SearchBarValue.Expanded) {
+                    withFrameNanos { }
+                    neutralFocus.requestFocus()
+                    dialogKeyboard?.hide()
+                }
+            }
+            LaunchedEffect(pendingHideKeyboard, searchBarState.currentValue) {
+                if (pendingHideKeyboard && searchBarState.currentValue == SearchBarValue.Expanded) {
+                    delay(350L)
+                    withFrameNanos { }
+                    neutralFocus.requestFocus()
+                    dialogKeyboard?.hide()
+                    pendingHideKeyboard = false
+                }
+            }
             LibrarySearchFilterRow(
                 catalogScope = when {
                     state.canSearchAppleMusicCatalog -> LibrarySearchScope.AppleMusicGlobal
@@ -1193,6 +1173,16 @@ private fun LibraryContentBody(
                 fillCanvas = fillCanvas,
                 modifier = Modifier.padding(vertical = 8.dp)
             )
+            val unresolvedUrl = state.searchUnresolvedUrl?.takeIf { state.searchQuery.isEmpty() }
+            if (unresolvedUrl != null) {
+                val uriHandler = LocalUriHandler.current
+                UnresolvedLinkSearchNote(
+                    onOpenInBrowser = { openHttpUrlSafely(uriHandler, unresolvedUrl) },
+                    modifier = Modifier
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .libraryPageWidth(fillCanvas),
+                )
+            }
             SearchResultsContent(
                 searchResults = state.searchResults,
                 isSearching = state.isSearching,
@@ -1222,6 +1212,8 @@ private fun LibraryContentBody(
                 memoryAttachments = state.searchMemoryAttachments,
                 profileId = state.searchProfileId,
                 providerName = state.searchProviderName,
+                pinnedBest = state.searchPinnedBest,
+                pinnedRelevantKeys = state.searchPinnedRelevantKeys,
                 onNoteClick = { note, track -> leaveSearch(); onSearchNoteClick(note, track) },
                 onMemoryAlbumClick = { albumId ->
                     ScrapbookFocusRequest.requestAlbum(albumId)
@@ -1472,90 +1464,6 @@ private fun LibrarySearchScope.chipLabel(): String = when (this) {
 // ── Tab content composables ─────────────────────────────────────────────
 
 @Composable
-private fun ArtistsTabContent(
-    artists: List<Artist>?,
-    gridState: LazyGridState,
-    sortRow: LibrarySortRowSpec,
-    scrollSections: List<FastScrollSection>,
-    scrollerEndOverhang: Dp,
-    onArtistClick: (String) -> Unit,
-    coverArtUrlBuilder: ((String) -> String)?,
-    modifier: Modifier = Modifier,
-) {
-    if (artists == null) {
-        TabLoadingState(modifier = modifier)
-        return
-    }
-    if (artists.isEmpty()) {
-        EmptyState(message = stringResource(R.string.library_empty_artists), modifier = modifier, pullable = true)
-        return
-    }
-    val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        // 3-column portrait grid on phones (one artist per row wasted most of
-        // the width); adaptive at Medium+ — see libraryGridCells.
-        LazyVerticalGrid(
-            columns = libraryGridCells(
-                itemCount = artists.size,
-                viewportHeight = if (constraints.hasBoundedHeight) maxHeight - 8.dp - floatingBottomGroupContentPadding() else Dp.Unspecified,
-                leading = if (sortRow.shown) LibrarySparseSortRow else 0.dp,
-            ),
-            state = gridState,
-            // Items dissolve (artwork) and fade (text) into the chips above
-            // instead of being cut at the grid's top edge.
-            modifier = Modifier
-                .fillMaxSize()
-                .seamDissolveViewport(
-                    background = expressivePageSeamBackground(),
-                    remainingPx = { gridState.seamRemainingPx() },
-                ) { gridState.seamScrolledPx() },
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = 8.dp,
-                end = 16.dp,
-                bottom = floatingBottomGroupContentPadding(),
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            librarySortRow(sortRow)
-            itemsIndexed(artists, key = { _, artist -> artist.id.toString() }) { index, artist ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = artist.id,
-                    index = index,
-                    delayStepMillis = 24L,
-                )
-                ArtistGridItem(
-                    artist = artist,
-                    coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
-                    onClick = { onArtistClick(artist.id.toString()) },
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(
-                            progress = entranceProgress,
-                            initialOffsetY = 22.dp,
-                            initialScale = 0.92f,
-                        ),
-                )
-            }
-        }
-        LibraryGridFastScroller(
-            state = gridState,
-            sections = scrollSections,
-            leadingItems = sortRow.leadingItems,
-            anchor = anchor,
-            endOverhang = scrollerEndOverhang,
-            bottomInset = floatingBottomGroupContentPadding(),
-            modifier = Modifier.matchParentSize()
-        )
-    }
-}
-
-@Composable
 private fun ArtistGridItem(
     artist: Artist,
     coverArtUrl: String?,
@@ -1608,167 +1516,6 @@ private fun ArtistGridItem(
     }
 }
 
-@Composable
-private fun ArtistListItem(
-    artist: Artist,
-    coverArtUrl: String?,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth().handPointer(),
-        shape = YoinContainerShapes.ListRow,
-        color = androidx.compose.ui.graphics.Color.Transparent,
-        tonalElevation = 0.dp,
-        shadowElevation = 0.dp,
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ExpressiveMediaArtwork(
-                model = coverArtUrl,
-                contentDescription = artist.name,
-                modifier = Modifier.size(48.dp).seamDissolve(),
-                shape = CircleShape,
-                fallbackIcon = YoinSymbols.Artist,
-            )
-            Spacer(modifier = Modifier.width(12.dp))
-            Text(
-                text = artist.name,
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f).seamFade(),
-            )
-            val albumCount = artist.albumCount
-            if (albumCount != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                ExpressiveMetaPill(
-                    text = pluralStringResource(
-                        R.plurals.library_artist_row_album_count,
-                        albumCount,
-                        albumCount,
-                    ),
-                    modifier = Modifier.seamFade(),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun AlbumsTabContent(
-    albums: List<Album>?,
-    gridState: LazyGridState,
-    sortRow: LibrarySortRowSpec,
-    scrollSections: List<FastScrollSection>,
-    scrollerEndOverhang: Dp,
-    onAlbumClick: (String) -> Unit,
-    coverArtUrlBuilder: ((String) -> String)?,
-    modifier: Modifier = Modifier,
-) {
-    if (albums == null) {
-        TabLoadingState(modifier = modifier)
-        return
-    }
-    if (albums.isEmpty()) {
-        EmptyState(message = stringResource(R.string.library_empty_albums), modifier = modifier, pullable = true)
-        return
-    }
-    // The artist page's kind filter (owner 2026-11-26: "EP 和专辑能不能试着分开？"), offered only when
-    // the shelf holds at least two kinds the services named.
-    val filters = remember(albums) { ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }
-    var filter by rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
-    val activeFilter = filter.takeIf { it in filters } ?: ReleaseKindFilter.All
-    val shownAlbums = if (activeFilter == ReleaseKindFilter.All) albums else albums.filter { activeFilter.accepts(it.releaseType) }
-    val filterLabels = filters.associateWith { releaseKindFilterLabel(it) }
-    val readColors = libraryColorGate(gridState)
-    val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            columns = libraryGridCells(
-                itemCount = shownAlbums.size,
-                viewportHeight = if (constraints.hasBoundedHeight) maxHeight - 8.dp - floatingBottomGroupContentPadding() else Dp.Unspecified,
-                leading = if (sortRow.shown) LibrarySparseSortRow else 0.dp,
-            ),
-            state = gridState,
-            // Items dissolve (artwork) and fade (text) into the chips above
-            // instead of being cut at the grid's top edge.
-            modifier = Modifier
-                .fillMaxSize()
-                .seamDissolveViewport(
-                    background = expressivePageSeamBackground(),
-                    remainingPx = { gridState.seamRemainingPx() },
-                ) { gridState.seamScrolledPx() },
-            // 16dp page margins to match the home feed; 12dp gutters, and a
-            // tighter row gap now that the cards no longer reserve dead space.
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = 8.dp,
-                end = 16.dp,
-                bottom = floatingBottomGroupContentPadding(),
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp),
-        ) {
-            librarySortRow(sortRow)
-            if (filters.isNotEmpty()) {
-                item(key = "library-kind-filter", span = { GridItemSpan(maxLineSpan) }, contentType = "library-kind-filter") {
-                    ExpressiveSegmentedTabs(
-                        items = filters,
-                        selectedItem = activeFilter,
-                        label = { filterLabels.getValue(it) },
-                        onSelectedChange = { filter = it },
-                        modifier = Modifier.demoTarget("kindFilterRow"),
-                    )
-                }
-            }
-            itemsIndexed(shownAlbums, key = { _, album -> album.id.toString() }) { index, album ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = album.id,
-                    index = index,
-                    delayStepMillis = 24L,
-                )
-                AlbumGridItem(
-                    album = album,
-                    onClick = { onAlbumClick(album.id.toString()) },
-                    coverArtUrl =
-                        libraryCoverArtUrl(album.coverArt, coverArtUrlBuilder)
-                            ?: album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                            ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                    extractColors = readColors.value,
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(
-                            progress = entranceProgress,
-                            initialOffsetY = 22.dp,
-                            initialScale = 0.92f,
-                        ),
-                )
-            }
-        }
-        LibraryGridFastScroller(
-            state = gridState,
-            // A filtered shelf has no letter sections of its own: the bare scroller.
-            sections = if (activeFilter == ReleaseKindFilter.All) scrollSections else emptyList(),
-            leadingItems = sortRow.leadingItems + if (filters.isNotEmpty()) 1 else 0,
-            anchor = anchor,
-            endOverhang = scrollerEndOverhang,
-            bottomInset = floatingBottomGroupContentPadding(),
-            modifier = Modifier.matchParentSize()
-        )
-    }
-}
-
 /**
  * Library's palette gate, Home's rule: covers are read for their colour only while [state] rests, so a
  * fling never decodes and quantises covers; the gate reopening reads the ones on screen once. Read
@@ -1807,285 +1554,8 @@ private fun AlbumGridItem(
     )
 }
 
-/** A playlist as a square cover in the All grid, beside the albums (the same card). */
-@Suppress("ktlint:standard:function-naming") // a Composable
 @Composable
-private fun PlaylistGridItem(
-    playlist: Playlist,
-    onClick: () -> Unit,
-    coverArtUrl: String?,
-    extractColors: Boolean,
-    modifier: Modifier = Modifier
-) {
-    AlbumCard(
-        coverArtUrl = coverArtUrl,
-        title = playlist.name,
-        subtitle = playlist.owner?.takeIf { it.isNotBlank() } ?: stringResource(R.string.library_playlist_fallback),
-        onClick = onClick,
-        extractBackdropColors = extractColors,
-        modifier = modifier.fillMaxWidth(),
-        fixedWidth = null,
-        fallbackIcon = YoinSymbols.Playlist,
-        backdropKind = WidgetShapeKind.Playlist,
-    )
-}
-
-/**
- * All, the view with no chip on: artists, albums and playlists in one grid,
- * in the view's sort order, and no songs (Spotify's Your Library). Artists are
- * round, albums and playlists square — the same cells the Artists and Albums
- * grids use, so the columns follow the width the same way at every size.
- */
-@Suppress("ktlint:standard:function-naming") // a Composable
-@Composable
-private fun AllTabContent(
-    items: List<LibraryItem>?,
-    gridState: LazyGridState,
-    sortRow: LibrarySortRowSpec,
-    scrollSections: List<FastScrollSection>,
-    scrollerEndOverhang: Dp,
-    onArtistClick: (String) -> Unit,
-    onAlbumClick: (String) -> Unit,
-    onPlaylistClick: (String) -> Unit,
-    coverArtUrlBuilder: ((String) -> String)?,
-    modifier: Modifier = Modifier
-) {
-    if (items == null) {
-        TabLoadingState(modifier = modifier)
-        return
-    }
-    if (items.isEmpty()) {
-        EmptyState(message = stringResource(R.string.library_empty_all), modifier = modifier, pullable = true)
-        return
-    }
-    val readColors = libraryColorGate(gridState)
-    val anchor = KeepGridAnchorAcrossWidthChanges(gridState)
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        LazyVerticalGrid(
-            columns = libraryGridCells(
-                itemCount = items.size,
-                viewportHeight = if (constraints.hasBoundedHeight) maxHeight - 8.dp - floatingBottomGroupContentPadding() else Dp.Unspecified,
-                leading = if (sortRow.shown) LibrarySparseSortRow else 0.dp,
-            ),
-            state = gridState,
-            modifier = Modifier
-                .fillMaxSize()
-                .seamDissolveViewport(
-                    background = expressivePageSeamBackground(),
-                    remainingPx = { gridState.seamRemainingPx() }
-                ) { gridState.seamScrolledPx() },
-            contentPadding = PaddingValues(
-                start = 16.dp,
-                top = 8.dp,
-                end = 16.dp,
-                bottom = floatingBottomGroupContentPadding()
-            ),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            librarySortRow(sortRow)
-            itemsIndexed(
-                items = items,
-                key = { _, item -> item.key },
-                contentType = { _, item -> item::class }
-            ) { index, item ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = item.key,
-                    index = index,
-                    delayStepMillis = 24L
-                )
-                // A new sort moves each cell to its new place on the spatial spring.
-                val itemModifier = Modifier
-                    .animateItem(
-                        fadeInSpec = YoinMotion.effectsSpring(),
-                        placementSpec = YoinMotion.spatialSpring(),
-                        fadeOutSpec = YoinMotion.effectsSpring()
-                    )
-                    .expressiveEntrance(
-                        progress = entranceProgress,
-                        initialOffsetY = 22.dp,
-                        initialScale = 0.92f
-                    )
-                when (item) {
-                    is LibraryItem.ArtistItem -> ArtistGridItem(
-                        artist = item.artist,
-                        coverArtUrl = libraryCoverArtUrl(item.artist.coverArt, coverArtUrlBuilder),
-                        onClick = { onArtistClick(item.artist.id.toString()) },
-                        modifier = itemModifier
-                    )
-                    is LibraryItem.AlbumItem -> AlbumGridItem(
-                        album = item.album,
-                        onClick = { onAlbumClick(item.album.id.toString()) },
-                        coverArtUrl = libraryCoverArtUrl(item.album.coverArt, coverArtUrlBuilder)
-                            ?: item.album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                                ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                        extractColors = readColors.value,
-                        modifier = itemModifier
-                    )
-                    is LibraryItem.PlaylistItem -> PlaylistGridItem(
-                        playlist = item.playlist,
-                        onClick = { onPlaylistClick(item.playlist.id.toString()) },
-                        coverArtUrl = playlistBackdropArtUrl(item.playlist, coverArtUrlBuilder),
-                        extractColors = readColors.value,
-                        modifier = itemModifier
-                    )
-                }
-            }
-        }
-        LibraryGridFastScroller(
-            state = gridState,
-            sections = scrollSections,
-            leadingItems = sortRow.leadingItems,
-            anchor = anchor,
-            endOverhang = scrollerEndOverhang,
-            bottomInset = floatingBottomGroupContentPadding(),
-            modifier = Modifier.matchParentSize()
-        )
-    }
-}
-
-/** A view's sort row: its order, the orders it offers, and where a choice goes. */
-private class LibrarySortRowSpec(
-    val sort: LibrarySort?,
-    val options: List<LibrarySort>,
-    val onSortSelected: (LibrarySort) -> Unit
-) {
-    val shown: Boolean get() = sort != null && options.size > 1
-
-    /** The rows it adds before a grid's first item: the fast scroller counts past them. */
-    val leadingItems: Int get() = if (shown) 1 else 0
-}
-
-private const val LIBRARY_SORT_ROW_KEY = "library-sort-row"
-
-/** The sort row as a grid's first, full-width item: it scrolls away with the cells. */
-private fun LazyGridScope.librarySortRow(spec: LibrarySortRowSpec) {
-    val sort = spec.sort ?: return
-    if (!spec.shown) return
-    item(key = LIBRARY_SORT_ROW_KEY, span = { GridItemSpan(maxLineSpan) }, contentType = LIBRARY_SORT_ROW_KEY) {
-        LibrarySortRow(sort = sort, options = spec.options, onSortSelected = spec.onSortSelected)
-    }
-}
-
-/** [librarySortRow] for a list, whose rows carry their own 16dp margin. */
-private fun LazyListScope.librarySortRow(spec: LibrarySortRowSpec) {
-    val sort = spec.sort ?: return
-    if (!spec.shown) return
-    item(key = LIBRARY_SORT_ROW_KEY, contentType = LIBRARY_SORT_ROW_KEY) {
-        LibrarySortRow(
-            sort = sort,
-            options = spec.options,
-            onSortSelected = spec.onSortSelected,
-            modifier = Modifier.padding(horizontal = 16.dp)
-        )
-    }
-}
-
-@Composable
-private fun SongsTabContent(
-    songs: List<Track>?,
-    listState: LazyListState,
-    head: LibraryListHead,
-    activeSongId: String? = null,
-    isPlaying: Boolean = false,
-    notedSongIds: Set<String>,
-    onSongClick: (track: Track, queue: List<Track>, startIndex: Int) -> Unit,
-    onSongLongClick: ((Track) -> Unit)?,
-    onReshuffle: () -> Unit,
-    canReshuffle: Boolean = true,
-    // A list read a page at a time reads on near its end; its foot shows how.
-    more: LibrarySongsMore = LibrarySongsMore.None,
-    onLoadMore: () -> Unit = {},
-    coverArtUrlBuilder: ((String) -> String)?,
-    modifier: Modifier = Modifier,
-) {
-    if (songs == null) {
-        TabLoadingState(modifier = modifier)
-        return
-    }
-    val scope = rememberCoroutineScope()
-    LoadMoreSongsEffect(listState = listState, more = more, songCount = songs.size, onLoadMore = onLoadMore)
-    KeepListTopForANewHead(listState, headKey = songs.firstOrNull()?.id, last = head)
-    Column(modifier = modifier.fillMaxSize()) {
-        // The tab is a random 50-song sample, not the whole library — say so,
-        // and offer a reshuffle (the only way to redraw; favorite toggles
-        // deliberately never reshuffle the visible list).
-        if (canReshuffle) {
-            RandomMixHeader(
-                onReshuffle = {
-                    onReshuffle()
-                    // A fresh sample shares nothing with the old one; restoring
-                    // the retained mid-list offset into it would be meaningless.
-                    scope.launch { listState.scrollToItem(0) }
-                },
-            )
-        }
-        if (songs.isEmpty()) {
-            EmptyState(
-                message = stringResource(R.string.library_empty_songs),
-                modifier = Modifier.weight(1f),
-                pullable = true,
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth()
-                    .seamDissolveViewport(
-                        background = expressivePageSeamBackground(),
-                        remainingPx = { listState.seamRemainingPx() },
-                    ) { listState.seamScrolledPx() },
-                contentPadding = PaddingValues(
-                    start = 0.dp,
-                    top = 8.dp,
-                    end = 0.dp,
-                    bottom = floatingBottomGroupContentPadding(),
-                ),
-            ) {
-                itemsIndexed(songs, key = { _, song -> song.id.toString() }) { index, song ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = song.id,
-                        index = index,
-                        delayStepMillis = 20L,
-                    )
-                    SongListItem(
-                        title = song.title.orEmpty(),
-                        artist = song.artist.orEmpty(),
-                        album = song.shownAlbum,
-                        durationSeconds = song.durationSec,
-                        coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
-                        // Known limit (Subsonic, read a page at a time): the queue is the rows read
-                        // so far, around this one (startWindowQueue's 100), and pages read later
-                        // don't join it. A tap in the last rows before the next page lands queues
-                        // only what follows on screen; Repeat All then comes back round to the
-                        // window's start. Spotify plays its Liked Songs context and Apple Music's
-                        // list is read whole, so neither stops short.
-                        onClick = { onSongClick(song, songs, index) },
-                        onLongClick = onSongLongClick?.let { open -> { open(song) } },
-                        isCurrentTrack = song.id.toString() == activeSongId,
-                        isPlaying = isPlaying,
-                        extractBackdropColors = false,
-                        hasNote = song.id.toString() in notedSongIds,
-                        isExplicit = song.isExplicit,
-                        isUnavailable = song.isUnplayableAppleImport,
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
-                    )
-                }
-                librarySongsFoot(more = more, onRetry = onLoadMore)
-            }
-        }
-    }
-}
-
-@Composable
-private fun RandomMixHeader(
+internal fun RandomMixHeader(
     onReshuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -2120,148 +1590,7 @@ private fun RandomMixHeader(
 }
 
 @Composable
-private fun PlaylistsTabContent(
-    playlists: List<Playlist>?,
-    listState: LazyListState,
-    sortRow: LibrarySortRowSpec,
-    onPlaylistClick: (String) -> Unit,
-    /** `null` hides the "+" FAB (provider without PLAYLISTS_WRITE). */
-    onCreatePlaylist: ((name: String) -> Unit)?,
-    coverArtUrlBuilder: ((String) -> String)?,
-    modifier: Modifier = Modifier,
-) {
-    if (playlists == null) {
-        TabLoadingState(modifier = modifier)
-        return
-    }
-    var showCreateDialog by remember { mutableStateOf(false) }
-    val haptics = rememberYoinHaptics()
-    val canCreate = onCreatePlaylist != null
-
-    // Scroll-aware FAB visibility. NestedScrollConnection.onPreScroll fires
-    // for every gesture delta before the LazyColumn consumes it: negative y
-    // = content moving up (user scrolling down) → hide; positive y = user
-    // scrolling up → show. The 1px threshold ignores micro-jitter from
-    // overscroll snap that would otherwise flicker the FAB. Stays visible
-    // when the list is short / not scrollable.
-    var fabVisible by remember { mutableStateOf(true) }
-    val nestedScrollConnection = remember {
-        object : NestedScrollConnection {
-            override fun onPreScroll(
-                available: Offset,
-                source: NestedScrollSource,
-            ): Offset {
-                when {
-                    available.y < -1f -> fabVisible = false
-                    available.y > 1f -> fabVisible = true
-                }
-                return Offset.Zero
-            }
-        }
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .nestedScroll(nestedScrollConnection),
-    ) {
-        if (playlists.isEmpty()) {
-            EmptyState(
-                message = stringResource(R.string.library_empty_playlists),
-                modifier = Modifier.fillMaxSize(),
-                pullable = true,
-            )
-        } else {
-            LazyColumn(
-                state = listState,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .seamDissolveViewport(
-                        background = expressivePageSeamBackground(),
-                        remainingPx = { listState.seamRemainingPx() },
-                    ) { listState.seamScrolledPx() },
-                contentPadding = PaddingValues(
-                    start = 0.dp,
-                    top = 8.dp,
-                    end = 0.dp,
-                    bottom = floatingBottomGroupContentPadding(),
-                ),
-            ) {
-                librarySortRow(sortRow)
-                itemsIndexed(playlists, key = { _, playlist -> playlist.id.toString() }) { index, playlist ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = playlist.id,
-                        index = index,
-                        delayStepMillis = 24L,
-                    )
-                    PlaylistListItem(
-                        playlist = playlist,
-                        onClick = { onPlaylistClick(playlist.id.toString()) },
-                        coverArtUrl = playlistBackdropArtUrl(playlist, coverArtUrlBuilder),
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
-                    )
-                }
-            }
-        }
-
-        // Bottom-right FAB. Instead of fully hiding on scroll, we use
-        // Material's scroll-aware `ExtendedFloatingActionButton` pattern:
-        // `expanded = fabVisible` keeps the button on screen the whole
-        // time, but collapses the "New playlist" label away and slides
-        // back to a bare icon when the user scrolls down. The label
-        // re-expands the moment they scroll up or stop. It's the M3
-        // canonical answer for "hide a FAB while browsing a list
-        // without making it feel like the entry point vanished."
-        if (canCreate) {
-            ExtendedFloatingActionButton(
-                onClick = {
-                    haptics.performTick()
-                    showCreateDialog = true
-                },
-                // An empty list has nothing to scroll: a drag over it (a pull to refresh) doesn't fold the label.
-                expanded = fabVisible || playlists.isEmpty(),
-                // The label row is hidden from accessibility (M3 keeps the
-                // name steady whether it is expanded or not): the icon names
-                // the button, in both states.
-                icon = {
-                    Icon(
-                        imageVector = YoinSymbols.Add,
-                        contentDescription = stringResource(R.string.library_playlist_fab),
-                    )
-                },
-                text = { Text(stringResource(R.string.library_playlist_fab)) },
-                containerColor = MaterialTheme.colorScheme.primaryContainer,
-                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(
-                        end = 16.dp,
-                        bottom = floatingBottomGroupContentPadding(),
-                    ).handPointer(),
-            )
-        }
-    }
-
-    if (showCreateDialog && onCreatePlaylist != null) {
-        CreatePlaylistDialog(
-            onDismiss = { showCreateDialog = false },
-            onConfirm = { name ->
-                haptics.performConfirm()
-                showCreateDialog = false
-                onCreatePlaylist(name)
-            },
-        )
-    }
-}
-
-@Composable
-private fun CreatePlaylistDialog(
+internal fun CreatePlaylistDialog(
     onDismiss: () -> Unit,
     onConfirm: (name: String) -> Unit,
 ) {
@@ -2315,7 +1644,6 @@ private fun PlaylistListItem(
             ExpressiveBackdropArtwork(
                 model = coverArtUrl,
                 contentDescription = playlist.name,
-                variant = ExpressiveBackdropVariant.Ghostish,
                 modifier = Modifier.size(48.dp).seamDissolve(),
                 shape = YoinArtworkShapes.Thumb,
                 fallbackIcon = YoinSymbols.Playlist,
@@ -2337,147 +1665,6 @@ private fun PlaylistListItem(
                     overflow = TextOverflow.Ellipsis,
                 )
                 PlaylistMeta(playlist)
-            }
-        }
-    }
-}
-
-@Composable
-private fun FavoritesTabContent(
-    favorites: Starred?,
-    listState: LazyListState,
-    activeSongId: String? = null,
-    isPlaying: Boolean = false,
-    notedSongIds: Set<String>,
-    onArtistClick: (String) -> Unit,
-    onAlbumClick: (String) -> Unit,
-    onSongClick: (Track) -> Unit,
-    onFavoriteSongClick: (track: Track, queue: List<Track>, startIndex: Int) -> Unit,
-    onSongLongClick: ((Track) -> Unit)?,
-    coverArtUrlBuilder: ((String) -> String)?,
-    modifier: Modifier = Modifier,
-) {
-    if (favorites == null) {
-        TabLoadingState(modifier = modifier)
-        return
-    }
-    val hasContent = favorites.artists.isNotEmpty() ||
-        favorites.albums.isNotEmpty() ||
-        favorites.tracks.isNotEmpty()
-
-    if (!hasContent) {
-        EmptyState(message = stringResource(R.string.library_empty_favorites), modifier = modifier, pullable = true)
-        return
-    }
-
-    LazyColumn(
-        state = listState,
-        modifier = modifier
-            .fillMaxSize()
-            .seamDissolveViewport(
-                background = expressivePageSeamBackground(),
-                remainingPx = { listState.seamRemainingPx() },
-            ) { listState.seamScrolledPx() },
-        contentPadding = PaddingValues(
-            start = 0.dp,
-            top = 8.dp,
-            end = 0.dp,
-            bottom = floatingBottomGroupContentPadding(),
-        ),
-    ) {
-        if (favorites.artists.isNotEmpty()) {
-            item {
-                SectionHeader(title = stringResource(R.string.library_favorites_section_artists))
-            }
-            itemsIndexed(
-                items = favorites.artists,
-                key = { _, artist -> "fav-artist-${artist.id}" },
-            ) { index, artist ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = "fav-artist-${artist.id}",
-                    index = index,
-                    delayStepMillis = 24L,
-                )
-                ArtistListItem(
-                    artist = artist,
-                    coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
-                    onClick = { onArtistClick(artist.id.toString()) },
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(entranceProgress),
-                )
-            }
-        }
-        if (favorites.albums.isNotEmpty()) {
-            item {
-                SectionHeader(title = stringResource(R.string.library_favorites_section_albums))
-            }
-            itemsIndexed(
-                items = favorites.albums,
-                key = { _, album -> "fav-album-${album.id}" },
-            ) { index, album ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = "fav-album-${album.id}",
-                    index = index,
-                    delayStepMillis = 24L,
-                )
-                AlbumListItem(
-                    album = album,
-                    onClick = { onAlbumClick(album.id.toString()) },
-                    coverArtUrl =
-                        libraryCoverArtUrl(album.coverArt, coverArtUrlBuilder)
-                            ?: album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                                ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(entranceProgress),
-                )
-            }
-        }
-        if (favorites.tracks.isNotEmpty()) {
-            item {
-                SectionHeader(title = stringResource(R.string.library_favorites_section_songs))
-            }
-            itemsIndexed(
-                items = favorites.tracks,
-                key = { _, song -> "fav-song-${song.id}" },
-            ) { index, song ->
-                val entranceProgress = rememberLibraryItemEntrance(
-                    key = "fav-song-${song.id}",
-                    index = index,
-                    delayStepMillis = 20L,
-                )
-                SongListItem(
-                    title = song.title.orEmpty(),
-                    artist = song.artist.orEmpty(),
-                    album = song.shownAlbum,
-                    durationSeconds = song.durationSec,
-                    coverArtUrl = libraryCoverArtUrl(song.coverArt, coverArtUrlBuilder),
-                    onClick = {
-                        onFavoriteSongClick(song, favorites.tracks, index)
-                    },
-                    onLongClick = onSongLongClick?.let { open -> { open(song) } },
-                    isCurrentTrack = song.id.toString() == activeSongId,
-                    isPlaying = isPlaying,
-                    extractBackdropColors = false,
-                    hasNote = song.id.toString() in notedSongIds,
-                    isExplicit = song.isExplicit,
-                    modifier = Modifier
-                        .animateItem(
-                            fadeInSpec = YoinMotion.effectsSpring(),
-                            placementSpec = YoinMotion.spatialSpring(),
-                            fadeOutSpec = YoinMotion.effectsSpring(),
-                        )
-                        .expressiveEntrance(entranceProgress),
-                )
             }
         }
     }
@@ -2507,7 +1694,6 @@ internal fun AlbumListItem(
             ExpressiveBackdropArtwork(
                 model = coverArtUrl,
                 contentDescription = album.name,
-                variant = ExpressiveBackdropVariant.Bun,
                 // 48dp aligns these covers with the artist avatars beside
                 // them in the Favorites mixed list; full-bleed kills the
                 // ghost margin left by the removed backdrop shape.
@@ -2558,7 +1744,7 @@ internal fun AlbumListItem(
 }
 
 @Composable
-private fun PlaylistMeta(playlist: Playlist, modifier: Modifier = Modifier) {
+internal fun PlaylistMeta(playlist: Playlist, modifier: Modifier = Modifier) {
     val groups = buildList {
         playlist.owner?.takeIf { it.isNotBlank() }?.let { add(MetaGroup.Plain(it)) }
         playlist.songCount?.let { count ->
@@ -2633,6 +1819,8 @@ private fun SearchResultsContent(
     profileId: String? = null,
     // The service's name, for "N less relevant from Spotify"; null hides that line.
     providerName: String? = null,
+    pinnedBest: SearchPageBest? = null,
+    pinnedRelevantKeys: Set<String> = emptySet(),
     onNoteClick: (note: NoteSearchHit, track: Track?) -> Unit = { _, _ -> },
     onMemoryAlbumClick: (albumId: String) -> Unit = onAlbumClick,
     onLedgerAlbumClick: (MemoryLedgerAlbum) -> Unit = {},
@@ -2653,11 +1841,12 @@ private fun SearchResultsContent(
     // A failed search is not "No results found" — surface the failure with a
     // way back in (same message/Retry language as the page-level Error state).
     if (searchError != null) {
-        Box(
+        EmptyDoodleColumn(
+            doodle = EmptyDoodle.Offline,
+            reserve = ErrorReserve,
             modifier = modifier
                 .fillMaxSize()
                 .padding(horizontal = 24.dp),
-            contentAlignment = Alignment.Center,
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
@@ -2665,7 +1854,7 @@ private fun SearchResultsContent(
             ) {
                 Text(
                     text = searchError.asString(),
-                    color = MaterialTheme.colorScheme.error,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     style = MaterialTheme.typography.bodyLarge,
                     textAlign = TextAlign.Center,
                 )
@@ -2722,8 +1911,16 @@ private fun SearchResultsContent(
         // Only the type the chips show now reads more; one fading out keeps its foot still.
         val shownMore = if (shownFilter == filter) more else LibrarySongsMore.None
         val query = remember(resultsQuery) { SearchQuery(resultsQuery) }
-        val page = remember(query, results, memories, memoryAttachments, profileId) {
-            buildSearchPage(query, results, memories, memoryAttachments, profileId)
+        val page = remember(query, results, memories, memoryAttachments, profileId, pinnedBest, pinnedRelevantKeys) {
+            buildSearchPage(
+                query = query,
+                results = results,
+                memories = memories,
+                attachments = memoryAttachments,
+                activeProfileId = profileId,
+                pinnedBest = pinnedBest,
+                pinnedRelevantKeys = pinnedRelevantKeys,
+            )
         }
         val actions = remember(results, onSongClick, onAlbumClick, onMemoryAlbumClick, onLedgerAlbumClick, onNoteClick) {
             SearchTileActions(
@@ -2761,7 +1958,7 @@ private fun SearchResultsContent(
                 bottomReserve = SearchResultsBottomReserve,
             )
             shownFilter == LibrarySearchFilter.All && page.isEmpty ->
-                EmptyState(message = stringResource(R.string.library_empty_search))
+                EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
             shownFilter == LibrarySearchFilter.All -> SearchAllTiles(
                 page = page,
                 query = query,
@@ -2772,7 +1969,7 @@ private fun SearchResultsContent(
                 columns = searchTileColumns(),
                 bottomReserve = SearchResultsBottomReserve,
             )
-            shown.isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search))
+            shown.isEmpty -> EmptyState(message = stringResource(R.string.library_empty_search), doodle = EmptyDoodle.NoResults)
             shownFilter == LibrarySearchFilter.Artists || shownFilter == LibrarySearchFilter.Albums ->
                 SearchResultsGrid(
                     results = shown,
@@ -2805,172 +2002,6 @@ private fun searchTileColumns(): Int {
     val width = LocalConfiguration.current.screenWidthDp.dp
     val minimum = if (windowInfo.isCompactHeight) LibraryGridLandscapeMinSize else LibraryGridMinSize
     return ((width - 32.dp + 12.dp) / (minimum + 12.dp)).toInt().coerceIn(3, 8)
-}
-
-/** Every type, sectioned: artists, albums, playlists, then songs. */
-@Composable
-private fun SearchAllResults(
-    searchResults: SearchResults,
-    listState: LazyListState,
-    onArtistClick: (String) -> Unit,
-    onAlbumClick: (String) -> Unit,
-    onPlaylistClick: (String) -> Unit,
-    coverArtUrlBuilder: ((String) -> String)?,
-    songRow: @Composable (Track, Modifier) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val readColors = libraryColorGate(listState)
-    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val windowInfo = LocalYoinWindowInfo.current
-        val minimumAlbumWidth = when {
-            windowInfo.isCompactHeight -> LibraryGridLandscapeMinSize
-            else -> LibraryGridMinSize
-        }
-        // Match Library's grid: Compact keeps three columns, while larger
-        // search surfaces use their actual available width and the same cells.
-        val albumColumns = if (windowInfo.layoutMode == LayoutMode.Compact && !windowInfo.isCompactHeight) {
-            3
-        } else {
-            ((maxWidth - 32.dp + 12.dp) / (minimumAlbumWidth + 12.dp)).toInt().coerceAtLeast(1)
-        }
-        // Results dissolve into the chips above like every other Library
-        // list (seam-dissolve top); no floating bar lives in the search
-        // surface, so there is no bottom field — just the nav-bar reserve.
-        val navBarBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .seamDissolveViewport { listState.seamScrolledPx() },
-            contentPadding = PaddingValues(
-                start = 0.dp,
-                top = 8.dp,
-                end = 0.dp,
-                bottom = navBarBottom + SearchResultsBottomReserve,
-            ),
-        ) {
-            if (searchResults.artists.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_artists))
-                }
-                itemsIndexed(
-                    items = searchResults.artists,
-                    key = { _, artist -> "search-artist-${artist.id}" },
-                ) { index, artist ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = "search-artist-${artist.id}",
-                        index = index,
-                        delayStepMillis = 24L,
-                        enabled = false,
-                    )
-                    ArtistListItem(
-                        artist = artist,
-                        coverArtUrl = libraryCoverArtUrl(artist.coverArt, coverArtUrlBuilder),
-                        onClick = { onArtistClick(artist.id.toString()) },
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
-                    )
-                }
-            }
-            if (searchResults.albums.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_albums))
-                }
-                // Keep cover sizes consistent with the main Library grid.
-                items(
-                    items = searchResults.albums.chunked(albumColumns),
-                    key = { row -> row.joinToString("|") { "search-album-${it.id}" } },
-                ) { row ->
-                    Row(
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        row.forEach { album ->
-                            AlbumGridItem(
-                                album = album,
-                                onClick = { onAlbumClick(album.id.toString()) },
-                                coverArtUrl =
-                                    libraryCoverArtUrl(album.coverArt, coverArtUrlBuilder)
-                                        ?: album.id.takeIf { it.provider == MediaId.PROVIDER_SUBSONIC }
-                                            ?.rawId?.let { coverArtUrlBuilder?.invoke(it) },
-                                extractColors = readColors.value,
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                        repeat(albumColumns - row.size) {
-                            Spacer(modifier = Modifier.weight(1f))
-                        }
-                    }
-                }
-            }
-            if (searchResults.playlists.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_playlists))
-                }
-                itemsIndexed(
-                    items = searchResults.playlists,
-                    key = { _, playlist -> "search-playlist-${playlist.id}" },
-                ) { index, playlist ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = "search-playlist-${playlist.id}",
-                        index = index,
-                        delayStepMillis = 24L,
-                        enabled = false,
-                    )
-                    PlaylistListItem(
-                        playlist = playlist,
-                        onClick = { onPlaylistClick(playlist.id.toString()) },
-                        coverArtUrl = playlistBackdropArtUrl(playlist, coverArtUrlBuilder),
-                        modifier = Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress),
-                    )
-                }
-            }
-            if (searchResults.tracks.isNotEmpty()) {
-                item {
-                    SectionHeader(title = stringResource(R.string.library_search_section_songs))
-                }
-                itemsIndexed(
-                    items = searchResults.tracks,
-                    key = { _, song -> "search-song-${song.id}" },
-                ) { index, song ->
-                    val entranceProgress = rememberLibraryItemEntrance(
-                        key = "search-song-${song.id}",
-                        index = index,
-                        delayStepMillis = 20L,
-                        enabled = false,
-                    )
-                    songRow(
-                        song,
-                        Modifier
-                            .animateItem(
-                                fadeInSpec = YoinMotion.effectsSpring(),
-                                placementSpec = YoinMotion.spatialSpring(),
-                                fadeOutSpec = YoinMotion.effectsSpring(),
-                            )
-                            .expressiveEntrance(entranceProgress)
-                    )
-                }
-            }
-        }
-    }
 }
 
 /**
@@ -3163,7 +2194,7 @@ private fun SearchResultsList(
     }
 }
 
-private fun playlistBackdropArtUrl(
+internal fun playlistBackdropArtUrl(
     playlist: Playlist,
     coverArtUrlBuilder: ((String) -> String)?,
 ): String? {
@@ -3177,7 +2208,7 @@ private fun playlistBackdropArtUrl(
     }
 }
 
-private fun libraryCoverArtUrl(
+internal fun libraryCoverArtUrl(
     ref: CoverRef?,
     coverArtUrlBuilder: ((String) -> String)?,
 ): String? = when (ref) {
@@ -3235,9 +2266,10 @@ private fun previewTrack(
 )
 
 @Composable
-private fun SectionHeader(
+internal fun SectionHeader(
     title: String,
     modifier: Modifier = Modifier,
+    horizontalPadding: Dp = 16.dp,
 ) {
     Text(
         text = title,
@@ -3246,67 +2278,67 @@ private fun SectionHeader(
         // Top-heavy: the header belongs to the group BELOW it, so it pulls
         // away from the previous list and sits close to its own.
         modifier = modifier
-            .padding(start = 16.dp, end = 16.dp, top = 18.dp, bottom = 6.dp)
+            .padding(start = horizontalPadding, end = horizontalPadding, top = 18.dp, bottom = 6.dp)
             .seamFade(),
     )
-}
-
-/**
- * A tab whose payload hasn't arrived yet (`null` in [LibraryUiState.Content]).
- * Distinct from [EmptyState]: loading must never read as "No X found".
- */
-@Composable
-private fun TabLoadingState(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-    ) {
-        YoinLoadingIndicator()
-    }
 }
 
 /**
  * [pullable]: a view's empty state inside Library's pull box. Nothing scrolls
  * here, so it takes the drag the way a list at its top would and hands it on:
  * an empty view can be pulled to read it again like any other. It never moves
- * (no range, no overscroll).
+ * (no range, no overscroll). [doodle] draws over the line where the view has
+ * room for it (an empty crate for a view, the magnifier for a search).
  */
 @Composable
-private fun EmptyState(
+internal fun EmptyState(
     message: String,
     modifier: Modifier = Modifier,
     pullable: Boolean = false,
+    doodle: EmptyDoodle = EmptyDoodle.EmptyLibrary,
+    horizontalPadding: Dp = 16.dp,
 ) {
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            .then(
-                if (pullable) {
-                    Modifier.verticalScroll(state = rememberScrollState(), overscrollEffect = null)
-                } else {
-                    Modifier
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        ExpressiveSectionPanel(
+    // Measured outside the scroll: inside it the height is unbounded.
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val doodleSize = doodleSize(maxWidth - 48.dp, maxHeight, reserve = EmptyLineReserve)
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp),
-            shape = YoinContainerShapes.Card,
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f),
-            tonalElevation = 1.dp,
-            shadowElevation = 0.dp,
+                .fillMaxSize()
+                .padding(horizontal = horizontalPadding)
+                .then(
+                    if (pullable) {
+                        Modifier.verticalScroll(state = rememberScrollState(), overscrollEffect = null)
+                    } else {
+                        Modifier
+                    },
+                ),
+            contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-            )
+            // The line centred under the doodle, on the page itself: no panel (owner 2026-12-02).
+            Column(
+                modifier = Modifier.padding(horizontal = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (doodleSize != null) {
+                    EmptyStateDoodle(doodle, Modifier.size(doodleSize))
+                    Spacer(Modifier.height(16.dp))
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                )
+            }
         }
     }
 }
+
+/** Room an empty view keeps for its line (and some air) under the doodle. */
+private val EmptyLineReserve = 96.dp
+
+/** Room the error keeps for its message, buttons and diagnostics under the doodle. */
+private val ErrorReserve = 180.dp
 
 // ── Previews ────────────────────────────────────────────────────────────
 
@@ -3528,4 +2560,44 @@ internal fun searchFieldSync(vmQuery: String, fieldText: String, sent: Set<Strin
     fieldText -> SearchFieldSync.InSync
     in sent -> SearchFieldSync.LateEcho
     else -> SearchFieldSync.ExternalReset
+}
+
+@Composable
+private fun UnresolvedLinkSearchNote(
+    onOpenInBrowser: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = stringResource(R.string.open_in_unresolved_link_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(
+                onClick = onOpenInBrowser,
+                modifier = Modifier.handPointer(),
+            ) {
+                Text(text = stringResource(R.string.open_in_open_in_browser))
+            }
+        }
+    }
+}
+
+private fun openHttpUrlSafely(uriHandler: UriHandler, url: String) {
+    val safe = url.trim().takeIf {
+        it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+    } ?: return
+    runCatching { uriHandler.openUri(safe) }
 }

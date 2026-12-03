@@ -6,6 +6,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.gpo.yoin.testutil.TestLifecycleOwner
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.theme.YoinTheme
@@ -22,7 +25,8 @@ import org.robolectric.RobolectricTestRunner
 
 /**
  * Home's greeting is said once (owner 2026-11-30): it slides off to the right as the Memories bubble's
- * mark first comes out, stays away when the bubble has gone, and is back for a new day part.
+ * mark first comes out, stays away when the bubble has gone — and through the app going to the background
+ * and back — and is back only for a new day part (or a new process; owner 2026-12-01).
  */
 @RunWith(RobolectricTestRunner::class)
 class HomeGreetingSlideTest {
@@ -38,16 +42,20 @@ class HomeGreetingSlideTest {
     @Before
     fun reset() {
         HomeGreetingAwayLatch.awayFor = null
-        HomeGreetingAwayLatch.stoppedAt = -1L
     }
 
     @After
     fun tearDown() = reset()
 
+    private val owner = TestLifecycleOwner()
+
     private fun setHeader(profile: MotionProfile = MotionProfile.Full) {
+        owner.registry.currentState = Lifecycle.State.RESUMED
         rule.mainClock.autoAdvance = false
         rule.setContent {
-            CompositionLocalProvider(LocalMotionProfile provides profile) {
+            CompositionLocalProvider(LocalMotionProfile provides profile, LocalLifecycleOwner provides owner) {
+                // The shell above the section switch watches the app's lifecycle too.
+                rememberMemoryBubbleShell()
                 YoinTheme {
                     val greeting = HomeGreeting(HomeIntro(atRest = true), "Good afternoon", dayPart)
                     slide = rememberHomeGreetingSlide(controller, greeting)!!
@@ -102,6 +110,24 @@ class HomeGreetingSlideTest {
 
         assertEquals(1f, rule.runOnIdle { slide.progress.value })
         assertEquals(HomeDayPart.Afternoon, HomeGreetingAwayLatch.awayFor)
+    }
+
+    @Test
+    fun should_stayAway_when_theAppComesBackFromTheBackground() {
+        setHeader()
+        markComesOut()
+        advance(1_000L)
+        rule.runOnIdle { runBlocking { controller.markIn.snapTo(0f) } }
+        // Out of the app and back, however long: same day part, same process.
+        rule.runOnIdle { owner.registry.currentState = Lifecycle.State.CREATED }
+        advance(16L)
+        rule.runOnIdle { owner.registry.currentState = Lifecycle.State.RESUMED }
+        advance(16L)
+        advance(5_000L)
+
+        assertEquals(HomeDayPart.Afternoon, HomeGreetingAwayLatch.awayFor)
+        assertEquals(1f, rule.runOnIdle { slide.progress.value })
+        assertFalse(rule.runOnIdle { controller.greetingUp })
     }
 
     @Test

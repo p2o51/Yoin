@@ -1,7 +1,6 @@
 package com.gpo.yoin.ui.home
 
 import android.content.Context
-import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
@@ -119,31 +118,16 @@ import kotlinx.coroutines.flow.merge
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 
-// ── The Memories speech bubble (owner 2026-10-04, re-cut 2026-10-09) ────
-//
-// The chevron lives in the window's safe area — just below the camera cutout,
-// or the page's top centre when there is none (or the cutout isn't over this
-// page). When the bubble speaks, the header's title turns into the latest
-// memory (owner's Figma prototype, file 88nMgCqBFkNPAyBjvtYE9f node 766:465):
-//
-// 1. the Yoin mark blooms at the title's left and pushes the two lines right;
-// 2. it rolls right, and the bubble unrolls behind it from the title's place —
-//    a plain rounded body whose tail rises at the end to hold the chevron at
-//    the centre of its round tip; the mark lands on the body's bottom-right
-//    corner. Tucking away runs it all backwards.
-//
-// It says only the latest memory's cover and title (「只要封面，标题就行」), on
-// a wash of the cover's own colour. It speaks only when it has something to
-// say (owner: 「有新内容出现，如果很久不动也可以出现」): something written since
-// it last spoke (per profile, remembered across launches), or the page left
-// untouched for a while — that one at most once each time the app comes to
-// the foreground. Said in full, it holds six seconds and flies back into the
-// arrow (owner 2026-10-11). Any touch elsewhere — the bar included — tucks it
-// back sooner; the app going to the background puts it away unseen.
+// Memories speech bubble anchored to the safe-area chevron (below the camera cutout, or top centre).
+// When speaking, the Yoin mark blooms beside the header title and rolls right as a rounded speech
+// bubble unrolls behind it with its tail rising into the chevron; dismissing reverses or flies up
+// into the arrow. Displays the latest memory's cover and title on a cover-tinted wash whenever new
+// activity arrives or Home sits untouched, holding for 6 s before retracting (or immediately on
+// external touch / backgrounding).
 
 /** The body: a cover and a title on one line, where the header's title was. */
 private val BubbleBodyHeight = 60.dp
-/** Fully round ends (owner 10-09, option B). */
+/** Fully round ends. */
 private val BubbleCorner = 30.dp
 private val BubbleCoverSize = 40.dp
 private val BubbleCoverInset = 15.dp
@@ -154,8 +138,8 @@ private val BubbleTrail = 48.dp
 
 /**
  * The tail: a sharp tip this far above the chevron (it may run up into the
- * status bar), the chevron this far above the body's top, and each flank's
- * base this far to either side of the chevron (owner 10-09: 左右对称).
+ * status bar), the chevron this far above the body's top, and each symmetric
+ * flank's base this far to either side of the chevron.
  */
 private val BubbleTipAboveChevron = 26.dp
 private val BubbleChevronAboveBody = 10.dp
@@ -196,18 +180,15 @@ private val ArrowPullNudge = 2.dp
 private val ArrowScrollFade = 48.dp
 
 /**
- * "不动就出现": Home readable and untouched this long, the bubble speaks — and
- * again each time it has gone and Home is left alone again (owner 2026-10-17;
- * replaces the once-per-foreground reminder of 2026-10-11). In the app the
- * wait is picked from [MemoryBubbleIdleRangeMs] each time, a pulse rather than
- * a metronome; this midpoint is the fixed wait harnesses use.
+ * Idle delay before the bubble speaks when Home is readable and untouched,
+ * repeating after each dismissal. Runtime picks from [MemoryBubbleIdleRangeMs]
+ * for organic cadence; this midpoint is the fixed wait used by harnesses.
  */
 internal const val MemoryBubbleIdleMs = 4_500L
 
 /**
- * News said in full (the bubble out, its spring at rest) holds this long, then
- * flies back into the arrow on its own (owner 2026-10-11: 说完停 6 秒). What it
- * says when left alone holds [MemoryBubbleChatterDwellRangeMs].
+ * Dwell duration after news finishes unrolling before automatically flying back
+ * into the arrow. Idle chatter uses [MemoryBubbleChatterDwellRangeMs].
  */
 internal val MemoryBubbleDwellMs: Long = 6_000L
 
@@ -234,8 +215,6 @@ internal val LocalMemoryBubbleChatterDwellMs = staticCompositionLocalOf<Long?> {
 
 /** How often a turn of idle chatter becomes the next one before it goes; harnesses pin it. */
 internal val LocalMemoryBubbleChainChance = staticCompositionLocalOf { MemoryBubbleChainChance }
-
-// ── What the bubble remembers ──────────────────────────────────────────
 
 /**
  * The last [HomeMemoryPill.newsKey] the bubble spoke, per profile scope — and
@@ -344,8 +323,6 @@ internal fun isMemoryNews(pill: HomeMemoryPill?, lastSeen: String?): Boolean {
     return now.first > seen.first || now.second > seen.second
 }
 
-// ── When it speaks, when it goes (owner 2026-10-11) ────────────────────
-
 internal enum class BubbleReason { News, Idle }
 
 /**
@@ -377,10 +354,9 @@ internal enum class MemoryBubbleCue {
 }
 
 /**
- * The bubble's rules. News is always told. Left alone, it speaks again each
- * time it has gone quiet (owner 2026-10-17) — never over a bubble already
- * speaking. Everything else tucks it away; the background also starts the
- * next time in the foreground afresh (unseen, so it isn't a hard cut).
+ * Bubble transition rules: news always speaks; idle speaks again whenever the
+ * bubble is quiet without interrupting active speech. All other cues dismiss it,
+ * and backgrounding resets foreground state cleanly.
  */
 internal fun MemoryBubbleTurn.after(cue: MemoryBubbleCue): MemoryBubbleTurn = when (cue) {
     MemoryBubbleCue.News -> MemoryBubbleTurn(reason = BubbleReason.News, spokeThisForeground = true)
@@ -449,12 +425,12 @@ internal fun memoryBubbleWindowReadable(state: Lifecycle.State, focused: Boolean
     focused && state.isAtLeast(Lifecycle.State.RESUMED)
 
 /**
- * A press the window's root reported: Home's root saw it too if the down
- * times match — Home deals with those (a tap on the bubble is not a tuck) —
- * else it landed outside Home (the bar, the Now Playing pill) and counts as
- * a touch (owner 2026-10-11: 碰底栏也算碰屏). The root reports on the Final
- * pass, after every Initial pass inside, so Home's [MemoryBubbleController.lastDownAt]
- * is already written whenever (and on whatever dispatcher) this is asked.
+ * Classifies a window-root press: matching down times mean Home's root already
+ * handled it (taps on the bubble itself do not dismiss), whereas unmatched times
+ * landed outside Home (e.g. bottom bar or Now Playing pill) and count as a
+ * dismissing touch. The root reports on [PointerEventPass.Final] after every
+ * inner [PointerEventPass.Initial] pass, so [MemoryBubbleController.lastDownAt]
+ * is already updated before this runs.
  */
 internal fun isShellOnlyPress(shellDownAt: Long, homeDownAt: Long): Boolean = shellDownAt != homeDownAt
 
@@ -477,19 +453,11 @@ internal class MemoryBubbleShell {
 
 internal val LocalMemoryBubbleShell = staticCompositionLocalOf<MemoryBubbleShell?> { null }
 
-/**
- * The shell's [MemoryBubbleShell]: the app going to the background frees the idle reminder again —
- * and, away long enough, brings Home's greeting back ([HomeGreetingAwayLatch]).
- */
+/** The shell's [MemoryBubbleShell]: the app going to the background frees the idle reminder again. */
 @Composable
 internal fun rememberMemoryBubbleShell(): MemoryBubbleShell {
     val shell = remember { MemoryBubbleShell() }
-    LifecycleEventEffect(Lifecycle.Event.ON_STOP) {
-        shell.spokeThisForeground = false
-        HomeGreetingAwayLatch.onStop(SystemClock.elapsedRealtime())
-    }
-    // Back after a while: a new visit, and Home's greeting shows again.
-    LifecycleEventEffect(Lifecycle.Event.ON_START) { HomeGreetingAwayLatch.onStart(SystemClock.elapsedRealtime()) }
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { shell.spokeThisForeground = false }
     return shell
 }
 
@@ -504,8 +472,6 @@ internal fun Modifier.reportMemoryBubbleShellPresses(shell: MemoryBubbleShell): 
         shell.presses.tryEmit(down.uptimeMillis)
     }
 }
-
-// ── Controller: touches and the header's free span ─────────────────────
 
 /**
  * Shared between Home's root (which watches every press, [watchMemoryBubbleTouches]),
@@ -563,16 +529,15 @@ internal class MemoryBubbleController {
     internal val unroll = Animatable(0f)
 
     /**
-     * Tucking away from a spoken bubble (owner 10-09: 「直接飞走恢复标题」):
-     * 0 → 1 the bubble and its mark fly up into the arrow while the title
-     * slides back; then everything resets to 0 at once.
+     * Dismiss animation from a spoken bubble: 0 → 1 flies the bubble and mark up
+     * into the arrow while the title slides back, then resets to 0.
      */
     internal val flyAway = Animatable(0f)
 
     /**
-     * Home's greeting is still up beside the title ([rememberHomeGreetingSlide]): the first idle
-     * wait is then the shorter [MemoryBubbleGreetingIdleRangeMs] — the mark comes out about 3 s
-     * after the greeting and sends it away (owner 2026-11-30).
+     * True while Home's greeting is visible beside the title ([rememberHomeGreetingSlide]);
+     * shortens the initial idle wait to [MemoryBubbleGreetingIdleRangeMs] (~3 s) so the mark
+     * dismisses the greeting promptly.
      */
     internal var greetingUp by mutableStateOf(false)
 
@@ -695,11 +660,9 @@ internal fun MemoryBubbleController.titleStepPx(density: Density): Float =
  * tips' demo header still uses it; Home's own greeting slides away for good
  * instead ([rememberHomeGreetingSlide]).
  *
- * It starts with the mark, not the unroll: the mark blooming beside the title
- * pushes the title right by its own width ([memoryBubbleTitle]), and a long
- * greeting (or one wrapped on a phone) sits closer than that — the title ran
- * over it at full ink (owner 2026-11-30). Gone before the title has used up
- * the breathing room between them, back only once the title has slid back.
+ * Begins with [markIn] rather than [unroll] so the stepping title never collides
+ * with a long or wrapped greeting, staying hidden until the title returns inside
+ * the breathing gap.
  */
 internal fun MemoryBubbleController?.greetingAway(): Float {
     if (this == null) return 0f
@@ -717,11 +680,9 @@ private const val GreetingAwayByMarkIn = 0.35f
 private const val GreetingBackFromFly = 0.6f
 
 /**
- * Home's greeting is said once (owner 2026-11-30: 「首页问候语出现一次之后大概3s之后（吉祥物出来唤起胶囊）
- * 就可以往右移动隐藏」): as the bubble's mark first comes out — news or idle — the greeting slides off to the
- * right on the slow standard spatial spring (reduced motion: fades on the effects spring), and stays away when
- * the bubble has gone ([HomeGreetingAwayLatch]: back for a new day part, or a return to the app after a
- * while). Null with no bubble (the trial's pill entry): the greeting simply stays.
+ * Slides Home's greeting off to the right (or fades under reduced motion) the first time the
+ * bubble mark appears — news or idle — and latches it hidden for the rest of the day part
+ * ([HomeGreetingAwayLatch]). Returns `null` when no bubble controller is attached.
  */
 @Composable
 internal fun rememberHomeGreetingSlide(controller: MemoryBubbleController?, greeting: HomeGreeting): HomeGreetingSlide? {
@@ -748,7 +709,7 @@ internal fun rememberHomeGreetingSlide(controller: MemoryBubbleController?, gree
             slide.progress.animateTo(1f, currentSpec)
             return@LaunchedEffect
         }
-        // Up (again — a new day part, a new visit): it comes back in from the right.
+        // Up (again — a new day part): it comes back in from the right.
         slide.progress.animateTo(0f, currentSpec)
         snapshotFlow { controller.markIn.value > 0f }.first { it }
         // The mark is out: away for this day part (the effect restarts and slides it off).
@@ -787,8 +748,6 @@ internal fun Modifier.memoryBubblePage(controller: MemoryBubbleController?): Mod
     }
 }
 
-// ── Where the arrow goes ───────────────────────────────────────────────
-
 /**
  * The arrow's centre x in the overlay's space, and whether it sits under the
  * camera cutout. The bubble's body runs from the header's title ([titleLeft])
@@ -811,8 +770,6 @@ internal fun memoryArrowCenterX(
     if (fits(pageCentre)) return pageCentre to false
     return (titleLeft + minLeft) to false
 }
-
-// ── The bubble's outline ───────────────────────────────────────────────
 
 /** Where the speaking bubble lands, in the overlay's px. */
 @Immutable
@@ -843,8 +800,7 @@ internal fun MemoryBubbleGeometry.bodyAt(s: Float, markHalf: Float): Rect {
 // A quarter circle's cubic handle, as a fraction of its radius.
 private const val ArcHandle = 0.5523f
 
-// How far along its base each flank keeps level before it rises: long and
-// flat, so it settles softly into the top edge (owner 10-09, option B).
+// Fraction of each flank base kept flat so the tail merges softly into the top edge.
 private const val FlankSettle = 0.62f
 
 /**
@@ -890,8 +846,6 @@ internal fun memoryBubbleOutline(
     path.cubicTo(l + rr - h, b, l, b - rr + h, l, b - rr)
     path.close()
 }
-
-// ── The overlay ────────────────────────────────────────────────────────
 
 private enum class BubbleSlot { Arrow, Surface, Content, Mark }
 
@@ -1020,11 +974,8 @@ internal fun MemoryBubbleOverlay(
             store.markSeen(news.scope, news.newsKey)
         }
     }
-    // "不动就出现": once it is quiet, readable and untouched for a fresh pick
-    // of 4–5 s, speak; gone again, the clock starts over (owner 2026-10-17).
-    // While Home's greeting is still up, 2.5–3.5 s (owner 2026-11-30).
-    // A touch, or Home out of reach, starts the wait over; tips mean there is
-    // always something to say.
+    // Speak after an idle window (4–5 s normally; 2.5–3.5 s while Home's greeting is up),
+    // resetting on touch or whenever Home leaves focus.
     LaunchedEffect(idleMs, shell) {
         lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
             val readable = snapshotFlow { canSpeak() }
@@ -1109,8 +1060,7 @@ internal fun MemoryBubbleOverlay(
     LaunchedEffect(speaking, reduced) {
         controller.settle(speaking = speaking, reduced = reduced, springs = springs, flyHome = say !is BubbleSay.Tip)
     }
-    // A tip is a plain capsule (owner 2026-10-17): no tail, fully round ends. A line that turns
-    // into a tip mid-speech (or back) reshapes on the spatial spring; from rest it starts in shape.
+    // Tips render as a tailless capsule; mid-speech transitions reshape on the spatial spring.
     val capsule = remember { Animatable(0f) }
     val isTip = say is BubbleSay.Tip
     LaunchedEffect(isTip) {
@@ -1333,8 +1283,7 @@ internal suspend fun MemoryBubbleController.settle(
     speaking: Boolean,
     reduced: Boolean,
     springs: MemoryBubbleSprings,
-    // A tip is a plain capsule with no tail (owner 2026-10-17): it folds back into the title
-    // instead of flying off into the arrow.
+    // Tailless tips fold back into the title instead of flying into the arrow.
     flyHome: Boolean = true,
 ) {
     val target = if (speaking) 1f else 0f
@@ -1723,7 +1672,7 @@ private fun BubbleMemoryLine(
                 }
                 val title = latest.memoryTitle
                 if (title != null) {
-                    // The app's own face here, not the cards' serif (owner 10-09).
+                    // Uses the app sans typeface rather than the memory cards' serif.
                     Text(
                         text = title,
                         style = headline,

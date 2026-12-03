@@ -1,16 +1,10 @@
 package com.gpo.yoin.ui.tips
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,15 +13,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.input.placeCursorAtEnd
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -38,15 +26,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.R
 import com.gpo.yoin.data.album.AlbumScrapbookAlbumNote
 import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
@@ -54,11 +37,6 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.albumabout.AlbumAboutAsk
 import com.gpo.yoin.shared.albumabout.AlbumAboutContent
 import com.gpo.yoin.shared.albumabout.AlbumAiCredits
-import com.gpo.yoin.symbols.YoinSymbols
-import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
-import com.gpo.yoin.ui.component.ExpressivePageBackground
-import com.gpo.yoin.ui.component.handPointer
-import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.data.notes.BacklinkSource
 import com.gpo.yoin.data.notes.BacklinkTarget
 import com.gpo.yoin.data.notes.BacklinkTrack
@@ -71,7 +49,11 @@ import com.gpo.yoin.shared.notes.MentionKind
 import com.gpo.yoin.shared.notes.NoteMarkup
 import com.gpo.yoin.shared.notes.NoteMention
 import com.gpo.yoin.ui.detail.AlbumDetailUiState
+import com.gpo.yoin.ui.detail.AlbumAboutSheetBody
 import com.gpo.yoin.ui.detail.AlbumScrapbookPage
+import com.gpo.yoin.ui.detail.ScrapGemini
+import com.gpo.yoin.ui.detail.ScrapPiece
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.gpo.yoin.ui.detail.AlbumScrapbookUiState
 import com.gpo.yoin.ui.detail.AlbumSong
 import com.gpo.yoin.ui.detail.ScrapEdit
@@ -397,357 +379,122 @@ private fun MentionedInDemoPreview() {
 }
 
 /**
- * Album links: choose Link to… in the album menu and pick another release of the same album to
- * share notes, ratings, and plays across both copies.
+ * Album About: the scrapbook's About card holds what is known of the record. A tap opens its sheet — the
+ * production credits as a receipt, the paragraph — and the question field under them asks a follow-up: it
+ * is asked (the dots think) and answered on a card of its own.
  */
-@Composable
-internal fun AlbumLinksDemo(playing: Boolean) {
-    val album = DemoAlbums[0]
-    val other = DemoAlbums[4]
-    val cover = demoCoverUrl(album)
-    val otherCover = demoCoverUrl(other)
-    var pickerOpen by remember { mutableStateOf(false) }
-    var linked by remember { mutableStateOf(false) }
-
-    DemoPhone(playing = playing, script = {
-        pickerOpen = false
-        linked = false
-        delay(800)
-        moveTo("albumMenuLink")
-        tap { pickerOpen = true }
-        delay(800)
-        moveTo("albumLinkPick")
-        tap {
-            linked = true
-            pickerOpen = false
-        }
-        delay(2_200)
-    }) {
-        ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .statusBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    ExpressiveMediaArtwork(
-                        model = cover,
-                        contentDescription = null,
-                        shape = YoinArtworkShapes.Thumb,
-                        fallbackIcon = YoinSymbols.Album,
-                        modifier = Modifier.size(64.dp),
-                    )
-                    Column {
-                        Text(text = album.name, style = MaterialTheme.typography.titleMedium)
-                        Text(
-                            text = album.artist,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
-                AnimatedVisibility(visible = linked) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        shape = RoundedCornerShape(14.dp),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        ) {
-                            Icon(imageVector = YoinSymbols.Link, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = stringResource(R.string.detail_album_linked_line, other.name),
-                                style = MaterialTheme.typography.labelMedium,
-                            )
-                        }
-                    }
-                }
-                Surface(
-                    onClick = { pickerOpen = true },
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .demoTarget("albumMenuLink")
-                        .handPointer(),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    ) {
-                        Icon(imageVector = YoinSymbols.Link, contentDescription = null)
-                        Spacer(modifier = Modifier.width(12.dp))
-                        Text(
-                            text = stringResource(R.string.detail_menu_link_album),
-                            style = MaterialTheme.typography.bodyLarge,
-                        )
-                    }
-                }
-            }
-            if (pickerOpen) {
-                Surface(
-                    color = MaterialTheme.colorScheme.surfaceContainer,
-                    shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.detail_album_link_picker_title),
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                        Surface(
-                            onClick = {
-                                linked = true
-                                pickerOpen = false
-                            },
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(16.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .demoTarget("albumLinkPick")
-                                .handPointer(),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            ) {
-                                ExpressiveMediaArtwork(
-                                    model = otherCover,
-                                    contentDescription = null,
-                                    shape = YoinArtworkShapes.Thumb,
-                                    fallbackIcon = YoinSymbols.Album,
-                                    modifier = Modifier.size(44.dp),
-                                )
-                                Column {
-                                    Text(text = other.name, style = MaterialTheme.typography.titleSmall)
-                                    Text(
-                                        text = "${other.artist} · ★ 8.8", // i18n-allow: demo preview metadata
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                }
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(16.dp))
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Album artist link: tap the artist name under the album cover to open the artist's page. */
-@Composable
-internal fun AlbumArtistLinkDemo(playing: Boolean) {
-    val album = DemoAlbums[0]
-    val companion = DemoAlbums[4]
-    val cover = demoCoverUrl(album)
-    val companionCover = demoCoverUrl(companion)
-    var onArtistPage by remember { mutableStateOf(false) }
-
-    DemoPhone(playing = playing, script = {
-        onArtistPage = false
-        delay(900)
-        moveTo("artistLink")
-        tap { onArtistPage = true }
-        delay(2_200)
-    }) {
-        ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
-            AnimatedContent(
-                targetState = onArtistPage,
-                transitionSpec = {
-                    YoinMotion.fadeIn(YoinMotionRole.Standard) togetherWith YoinMotion.fadeOut(YoinMotionRole.Standard)
-                },
-                label = "albumArtistLinkDemo",
-            ) { artistOpen ->
-                if (!artistOpen) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .padding(horizontal = 24.dp, vertical = 28.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        ExpressiveMediaArtwork(
-                            model = cover,
-                            contentDescription = null,
-                            shape = YoinArtworkShapes.Cover,
-                            fallbackIcon = YoinSymbols.Album,
-                            modifier = Modifier.size(164.dp),
-                        )
-                        Text(text = album.name, style = MaterialTheme.typography.headlineSmall)
-                        Text(
-                            text = album.artist,
-                            style = MaterialTheme.typography.titleMedium.copy(textDecoration = TextDecoration.Underline),
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier
-                                .demoTarget("artistLink")
-                                .clickable { onArtistPage = true }
-                                .padding(horizontal = 8.dp, vertical = 4.dp)
-                                .handPointer(),
-                        )
-                    }
-                } else {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .statusBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 20.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Icon(
-                                imageVector = YoinSymbols.Back,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .clickable { onArtistPage = false }
-                                    .padding(4.dp)
-                                    .handPointer(),
-                            )
-                            Text(text = album.artist, style = MaterialTheme.typography.headlineSmall)
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            listOf(album to cover, companion to companionCover).forEach { (item, url) ->
-                                Column(verticalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.weight(1f)) {
-                                    ExpressiveMediaArtwork(
-                                        model = url,
-                                        contentDescription = null,
-                                        shape = YoinArtworkShapes.Cover,
-                                        fallbackIcon = YoinSymbols.Album,
-                                        modifier = Modifier.size(140.dp),
-                                    )
-                                    Text(text = item.name, style = MaterialTheme.typography.bodyMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** Album About: view release credits and editorial background in Scrapbook, and ask follow-up questions. */
 @Composable
 internal fun AlbumAboutDemo(playing: Boolean) {
     val album = DemoAlbums[0]
     val cover = demoCoverUrl(album)
     val content = remember(cover) {
-        demoScrapbookAlbum(0, cover, review = DemoStickyReview, noted = true, tracks = 2)
+        demoScrapbookAlbum(0, cover, review = DemoStickyReview, noted = true, tracks = 4)
     }
-    val data = remember {
-        AlbumScrapbookData(
+    var asks by remember { mutableStateOf(emptyList<AlbumAboutAsk>()) }
+    var asking by remember { mutableStateOf(emptyList<String>()) }
+    var sheet by remember { mutableStateOf(false) }
+    val book = remember(content, asks) {
+        fun id(t: Int) = MediaId(MediaId.PROVIDER_SUBSONIC, "tip-al0-t$t")
+        val data = AlbumScrapbookData(
+            ratings = mapOf(id(0) to 8.2f, id(1) to 8.8f, id(3) to 7.6f),
+            notes = mapOf(id(1) to listOf(AlbumScrapbookNote("tip-n-a1", DemoMentionedNote, 64_000, 1L))),
+            playCounts = mapOf(id(0) to 6, id(1) to 9, id(2) to 3, id(3) to 4),
             albumAbout = AlbumAboutContent(
                 credits = AlbumAiCredits(
-                    label = listOf("Harbour Records"), // i18n-allow: demo credits
-                    producers = listOf("Mira Sol"), // i18n-allow: demo credits
+                    label = listOf(DemoAboutLabel),
+                    producers = listOf(album.artist, DemoAboutProducer),
+                    mixing = listOf(DemoAboutMixer),
+                    recordedTime = DemoAboutRecorded,
                 ),
-                blurb = "Recorded in a seaside two-room studio in 2024, pairing warm tape synths with acoustic guitar.", // i18n-allow: demo blurb
-                asks = listOf(
-                    AlbumAboutAsk(
-                        question = "Where was it recorded?", // i18n-allow: demo ask
-                        title = "Recording", // i18n-allow: demo ask
-                        answer = "Recorded by Harbour Sound Studio across three evenings.", // i18n-allow: demo ask
-                    ),
-                ),
+                blurb = DemoAboutBlurb,
+                asks = asks,
                 generated = true,
             ),
         )
+        buildAlbumScrapbook(content, data, nowMillis = DemoNow)
     }
-    val book = remember(content, data) { buildAlbumScrapbook(content, data, nowMillis = DemoNow) }
-    val scroll = rememberScrollState()
-    var sheetOpen by remember { mutableStateOf(false) }
-
+    val about = remember(book) { book.pieces.firstNotNullOfOrNull { it as? ScrapPiece.AlbumAbout } }
+    val credits = remember(book) { book.pieces.firstNotNullOfOrNull { it as? ScrapPiece.Opening }?.credits.orEmpty() }
     DemoPhone(playing = playing, script = {
-        sheetOpen = false
-        scroll.scrollTo(0)
-        delay(800)
-        scroll.animateScrollTo(240, tween(700))
-        delay(400)
-        moveTo("aboutSheetTap")
-        tap { sheetOpen = true }
-        delay(2_200)
+        sheet = false
+        asks = emptyList()
+        asking = emptyList()
+        delay(1_000)
+        moveTo("aboutBand", fx = 0.45f, fy = 0.45f)
+        delay(250)
+        tap { sheet = true }
+        lift()
+        delay(1_500)
+        moveTo("askField", fx = 0.4f)
+        delay(300)
+        tap { asking = listOf(DemoAboutQuestion) }
+        lift()
+        delay(1_600)
+        asking = emptyList()
+        asks = listOf(AlbumAboutAsk(question = DemoAboutQuestion, title = DemoAboutAnswerTitle, answer = DemoAboutAnswer))
+        delay(3_000)
     }) {
         val colors = rememberScrapbookColors(MaterialTheme.colorScheme)
-        ExpressivePageBackground(modifier = Modifier.fillMaxSize()) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                AlbumScrapbookPage(
-                    state = AlbumScrapbookUiState.Ready(book),
-                    content = content,
-                    colors = colors,
-                    currentTrackId = null,
-                    pageOffset = { 0f },
-                    onSongClick = {},
-                    onNoteMomentClick = { _, _ -> },
-                    onEditReview = {},
-                    scrollState = scroll,
-                    backlinks = emptyList(),
-                    modifier = Modifier.fillMaxSize(),
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .height(140.dp)
-                        .padding(horizontal = 20.dp)
-                        .demoTarget("aboutSheetTap")
-                        .clickable { sheetOpen = !sheetOpen }
-                        .handPointer(),
-                )
-                if (sheetOpen) {
-                    Surface(
-                        color = MaterialTheme.colorScheme.surfaceContainer,
-                        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-                        tonalElevation = 4.dp,
+        AlbumScrapbookPage(
+            state = AlbumScrapbookUiState.Ready(book),
+            content = content,
+            colors = colors,
+            currentTrackId = null,
+            pageOffset = { 0f },
+            onSongClick = {},
+            onNoteMomentClick = { _, _ -> },
+            onEditReview = {},
+            backlinks = emptyList(),
+            modifier = Modifier.fillMaxSize(),
+        )
+        // The card opens its sheet in a window of its own: over the card's band, the phone's sheet opens instead.
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .padding(top = DemoAboutBandTop)
+                .height(DemoAboutBandHeight)
+                .demoTarget("aboutBand")
+                .clickable(interactionSource = remember { MutableInteractionSource() }, indication = null) { sheet = true },
+        )
+        if (about != null) {
+            DemoPhoneSheet(open = sheet, onDismiss = { sheet = false }, color = MaterialTheme.colorScheme.surfaceContainerLow) {
+                Box {
+                    AlbumAboutSheetBody(
+                        albumName = content.albumName,
+                        about = about,
+                        credits = credits,
+                        colors = colors,
+                        gemini = ScrapGemini(albumAsking = asking),
+                        onEdit = { edit ->
+                            if (edit is ScrapEdit.AskAlbum) asking = listOf(edit.question)
+                        },
+                    )
+                    // The question field, the sheet's last row: the dot asks there.
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)
-                            .fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                        ) {
-                            Text(
-                                text = "Harbour Records · Mira Sol", // i18n-allow: demo credits
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.tertiary,
-                            )
-                            Text(
-                                text = data.albumAbout.blurb.orEmpty(),
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
-                            Surface(
-                                color = MaterialTheme.colorScheme.tertiaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                                shape = RoundedCornerShape(14.dp),
-                            ) {
-                                Text(
-                                    text = "Where was it recorded?", // i18n-allow: demo ask
-                                    style = MaterialTheme.typography.labelMedium,
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                )
-                            }
-                            Spacer(modifier = Modifier.height(12.dp))
-                        }
-                    }
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .padding(bottom = 24.dp)
+                            .height(64.dp)
+                            .demoTarget("askField"),
+                    )
                 }
             }
         }
     }
 }
+
+private const val DemoAboutLabel = "Harbour Records" // i18n-allow: demo credits
+private const val DemoAboutProducer = "Theo Lind" // i18n-allow: demo credits
+private const val DemoAboutMixer = "June Okafor" // i18n-allow: demo credits
+private const val DemoAboutRecorded = "Spring 2024" // i18n-allow: demo credits
+private const val DemoAboutBlurb = "Recorded over three evenings in a two-room studio on the bay, warm tape synths under a borrowed acoustic guitar." // i18n-allow: demo paragraph
+private const val DemoAboutQuestion = "Where was it recorded?" // i18n-allow: demo ask
+private const val DemoAboutAnswerTitle = "Bayside, in three evenings" // i18n-allow: demo ask
+private const val DemoAboutAnswer = "At Harbour Sound, a two-room studio by the water." // i18n-allow: demo ask
+
+/** Where the About card lies on the scrapbook as the demo opens it (its band across the page). */
+private val DemoAboutBandTop = 270.dp
+private val DemoAboutBandHeight = 150.dp

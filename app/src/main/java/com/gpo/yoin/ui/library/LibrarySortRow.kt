@@ -3,15 +3,21 @@
 package com.gpo.yoin.ui.library
 
 import com.gpo.yoin.ui.component.handPointer
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,10 +40,105 @@ import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.minimumTouchTarget
 import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 
 /** The press area reaches this far past the label each side, the label staying on the page edge. */
 private val SortRowPressBleed = 8.dp
+
+/** The layout switch's 48dp button around a 20dp mark: its padding reaches into the page margin. */
+private val LayoutTogglePressBleed = 14.dp
+
+/**
+ * The head of Library's collection, Spotify's "↕ Recents ……… ⊞": the view's
+ * order on the left (only where it offers two or more, [LibrarySortRow]) and
+ * the grid / list switch at the right end, on every view. One row for every
+ * filter (one key in the grid), so a filter switch leaves it in place: the
+ * order's name cross-fades, and a view without orders lets it fade out.
+ */
+@Composable
+internal fun LibraryCollectionHead(
+    sort: LibrarySort?,
+    options: List<LibrarySort>,
+    onSortSelected: (LibrarySort) -> Unit,
+    layout: LibraryLayout,
+    onLayoutChange: (LibraryLayout) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(modifier = modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        val shownSort = sort?.takeIf { options.size > 1 }
+        AnimatedVisibility(
+            visible = shownSort != null,
+            enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+        ) {
+            // The last order shown stays while the label fades out.
+            var lastSort by remember { mutableStateOf(shownSort ?: LibrarySort.Recents) }
+            if (shownSort != null) lastSort = shownSort
+            AnimatedContent(
+                targetState = lastSort to options,
+                transitionSpec = {
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                },
+                contentKey = { it.first },
+                label = "librarySort"
+            ) { (shown, offered) ->
+                LibrarySortRow(sort = shown, options = offered, onSortSelected = onSortSelected)
+            }
+        }
+        Spacer(modifier = Modifier.weight(1f))
+        LibraryLayoutToggle(layout = layout, onLayoutChange = onLayoutChange)
+    }
+}
+
+/**
+ * Grid ↔ list, at the sort row's end (Spotify's Your Library). The mark is the
+ * layout a tap switches to: rows while the grid shows, cards while the list does.
+ */
+@Composable
+internal fun LibraryLayoutToggle(
+    layout: LibraryLayout,
+    onLayoutChange: (LibraryLayout) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptics = rememberYoinHaptics()
+    val next = if (layout == LibraryLayout.Grid) LibraryLayout.List else LibraryLayout.Grid
+    val label = stringResource(
+        if (next == LibraryLayout.List) R.string.library_layout_show_list else R.string.library_layout_show_grid
+    )
+    IconButton(
+        onClick = {
+            haptics.performTick()
+            onLayoutChange(next)
+        },
+        // The mark's own edge sits on the page's: the button's padding reaches into the margin.
+        modifier = modifier
+            .offset(x = LayoutTogglePressBleed)
+            .minimumTouchTarget()
+            .demoTarget("libraryLayoutToggle")
+            .handPointer()
+            .seamFade()
+    ) {
+        AnimatedContent(
+            targetState = next,
+            transitionSpec = {
+                (YoinMotion.fadeIn(role = YoinMotionRole.Standard) + YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = 0.6f)) togetherWith
+                    (YoinMotion.fadeOut(role = YoinMotionRole.Standard) + YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.6f))
+            },
+            label = "libraryLayoutMark"
+        ) { target ->
+            Icon(
+                imageVector = if (target == LibraryLayout.List) YoinSymbols.ViewList else YoinSymbols.ViewCards,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
 
 /**
  * The order a Library view is in, at the top of its list (it scrolls away with
