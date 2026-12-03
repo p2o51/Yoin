@@ -23,6 +23,9 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 /// the [text]. [updated] is the day the tip last changed what it shows: a
 /// tip read before that comes back unread.
 enum HomeBubbleTip {
+  // The Library redo (Android #436 / #448). Android's MagicSharing, which comes before it there, waits for
+  // Share elsewhere on HarmonyOS.
+  libraryCollection(YoinSymbols.library, (2026, 12, 3)),
   albumLinks(YoinSymbols.link, (2026, 11, 29)),
   shareCards(YoinSymbols.share, (2026, 11, 29)),
   longPressNote(YoinSymbols.editNote, (2026, 11, 29)),
@@ -105,6 +108,7 @@ enum HomeBubbleTip {
   }
 
   String title({required bool zh}) => switch (this) {
+    libraryCollection => zh ? '资料库合为一处' : 'One Library', // home_tip_library_collection_title
     albumLinks => zh ? '链接同名专辑' : 'Link duplicate albums', // home_tip_album_links_title
     shareCards => zh ? '把歌词、关于和笔记做成图片' : 'Share as cards',
     longPressNote => zh ? '长按笔记编辑' : 'Edit a song note',
@@ -159,6 +163,11 @@ enum HomeBubbleTip {
   /// What the bubble's reader and the tip's page say. [largeScreen] false (a device that can never lay Home out
   /// in two columns: a phone) leaves out what only large screens do (Rearrange Home's drop beside a section).
   String text({required bool zh, bool largeScreen = true}) => switch (this) {
+    // home_tip_library_collection
+    libraryCollection =>
+      zh
+          ? '播放列表、艺术家和专辑排在同一个网格里，点标签筛选，在排序栏右侧随时切回列表'
+          : 'Playlists, artists, and albums live in one grid — filter with chips or switch to a list from the sort row',
     // home_tip_album_links
     albumLinks =>
       zh
