@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -7,6 +8,9 @@ import '../../playback/keep_screen_on.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../../app/providers.dart';
+import '../../data/about/song_about_repository.dart';
+import '../../data/albumlink/linked_song_ratings.dart';
+import '../../data/memory/memory_store.dart';
 import '../../data/model/model.dart';
 import '../../data/offline/offline_model.dart';
 import '../../data/source/music_source.dart';
@@ -16,7 +20,9 @@ import '../../detail/scrapbook_focus.dart';
 import '../../offline/offline_providers.dart';
 import '../../offline/offline_toggle.dart';
 import '../../nowplaying/haptics.dart';
+import '../../nowplaying/now_playing_view_model.dart' show linkedSongCounterpartsProvider;
 import '../../nowplaying/nowplaying_strings.dart';
+import '../../playback/local_ratings.dart';
 import '../../playback/playback_controller.dart';
 import '../../playback/song_links.dart';
 import '../../theme/tokens.dart';
@@ -25,6 +31,7 @@ import 'component_strings.dart';
 import 'cover_art.dart';
 import 'expressive/expressive_shapes.dart';
 import 'expressive/expressive_surface_button.dart';
+import 'track_menu_record_row.dart';
 
 /// One row of the sheet: a symbol and a label; [onTap] runs as the sheet goes down.
 @immutable
@@ -112,12 +119,14 @@ List<TrackMenuRow> goToArtistRows(Track track, ValueChanged<MediaId>? go, Compon
 
 /// A song's long-press sheet, rising from the bottom (owner 2026-10-17: a
 /// bottom sheet, never a dropdown; TrackMenu.kt TrackMenuSheet): the song
-/// (cover, title, artist, format), a top row of one-tap actions, then Add to
-/// playlist and Download (an account that downloads), then Go to album / View
-/// in Scrapbook / Go to artist (one row per credited artist when the service
+/// (cover, title, artist, format), its record row (notes and About counts in
+/// its rating bar, and the note button to its Scrapbook; owner 2026-12-03,
+/// [TrackMenuRecordRow]), a top row of one-tap actions, then Add to
+/// playlist and Download (an account that downloads), then Go to album /
+/// Go to artist (one row per credited artist when the service
 /// names several) / Open in Apple Music. Rows the song or provider can't do
 /// are left out ([onGoToAlbum] / [onGoToArtist] null leaves those out: an
-/// album row has no Go to album — it is that album). View in Scrapbook moves
+/// album row has no Go to album — it is that album). The note button moves
 /// the album page to its scrapbook at this song ([onViewInScrapbook], on the
 /// album page), or opens the album there ([onGoToAlbum] with a
 /// [ScrapbookFocusRequest]). [onAddToPlaylist] null leaves out Add to
@@ -267,6 +276,56 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     then();
   }
 
+  /// The record row's content (TrackMenu.kt recordRow): the counts, the score (its own, else a linked album copy's,
+  /// as Now Playing reads it), the write a committed score makes, and the way to the Scrapbook.
+  TrackMenuRecord _record(ProviderContainer container) {
+    final track = _track;
+    final counts =
+        ref
+            .watch(
+              trackMenuRecordCountsProvider((
+                id: track.id,
+                title: track.title ?? '',
+                artist: track.artist ?? '',
+                album: track.album ?? '',
+              )),
+            )
+            .value ??
+        const TrackMenuRecordCounts();
+    final linked = track.albumId == null
+        ? const <MediaId>[]
+        : ref.watch(linkedSongCounterpartsProvider((song: track.id, album: track.albumId))).value ?? const <MediaId>[];
+    final rating = ref.watch(
+      localRatingsProvider.select((m) => LinkedSongRatings.scoreOf(track.id, linked, (id) => m[id]?.rating)),
+    );
+    final ratings = ref.read(localRatingsProvider.notifier);
+    // The song's cards on its album's second page: in place on the album page, or the album opened at page 2 from
+    // anywhere else. Was the "View in Scrapbook" row; now the note button at the record row's end.
+    final VoidCallback? openScrapbook = switch ((widget.onViewInScrapbook, widget.onGoToAlbum, track.albumId)) {
+      (final view?, _, _) => () => view(track.id),
+      (null, final go?, final id?) => () {
+        ScrapbookFocusRequest.request(container, track.id);
+        go(id);
+      },
+      _ => null,
+    };
+    return TrackMenuRecord(
+      songId: track.id.toString(),
+      notes: counts.notes,
+      about: counts.about,
+      rating: rating,
+      onRatingCommit: (value) => unawaited(ratings.setRating(track.id, (value * 10).round() / 10)),
+      onRatingClear: () => unawaited(ratings.clearRating(track.id)),
+      onOpenScrapbook: switch (openScrapbook) {
+        null => null,
+        final open => () {
+          YoinHaptics.contextClick();
+          _close(open);
+        },
+      },
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = ComponentStrings.of(context);
@@ -362,15 +421,6 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
     final goRows = [
       if ((widget.onGoToAlbum, _track.albumId) case (final go?, final id?))
         TrackMenuRow(strings.goToAlbum, YoinSymbols.album, () => go(id)),
-      // The song's cards on its album's second page: in place on the album
-      // page, or the album opened at page 2 from anywhere else.
-      if (widget.onViewInScrapbook case final view?)
-        TrackMenuRow(strings.viewInScrapbook, YoinSymbols.note, () => view(_track.id))
-      else if ((widget.onGoToAlbum, _track.albumId) case (final go?, final id?))
-        TrackMenuRow(strings.viewInScrapbook, YoinSymbols.note, () {
-          ScrapbookFocusRequest.request(container, _track.id);
-          go(id);
-        }),
       ...goToArtistRows(_track, widget.onGoToArtist, strings),
       if ((link, openIn) case (final url?, final label?))
         TrackMenuRow(label, YoinSymbols.launch, () => openDetailLink(container, url)),
@@ -380,8 +430,12 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
       if (widget.onRemoveFromPlaylist case final remove?)
         TrackMenuRow(strings.removeFromPlaylist, YoinSymbols.delete, remove),
     ];
+    // The row above the buttons (owner 2026-12-03): the song's notes, its About entries and its score, live. It
+    // starts at nothing so the row is there as the sheet rises; the counts and the fill arrive on their springs.
+    final record = _track.id.rawId.trim().isEmpty ? null : _record(container);
     return TrackMenuContent(
       track: _track,
+      record: record,
       quick: layout.quick,
       groups: [playlistRows, goRows, editRows],
       onQuick: (action) {
@@ -402,8 +456,8 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
   }
 }
 
-/// The song sheet's body (TrackMenu.kt TrackMenuSheetContent): the song, the
-/// top row of one-tap actions, then each group of rows, then [footer]. What
+/// The song sheet's body (TrackMenu.kt TrackMenuSheetBody): the song, its
+/// [record] row, the top row of one-tap actions, then each group of rows, then [footer]. What
 /// a tap does is the caller's ([onQuick], [onRow]); the tip pages' demo
 /// phone shows the same body with its own rows.
 class TrackMenuContent extends StatelessWidget {
@@ -416,6 +470,7 @@ class TrackMenuContent extends StatelessWidget {
     required this.onRow,
     this.footer,
     this.rowWrapper,
+    this.record,
   });
 
   final Track track;
@@ -427,6 +482,9 @@ class TrackMenuContent extends StatelessWidget {
 
   /// Wraps each row (the demo names one for its touch).
   final Widget Function(TrackMenuRow row, Widget child)? rowWrapper;
+
+  /// The record row above the buttons; null leaves it out.
+  final TrackMenuRecord? record;
 
   @override
   Widget build(BuildContext context) {
@@ -441,6 +499,10 @@ class TrackMenuContent extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Header(track: track, tags: tags),
+          if (record case final record?) ...[
+            const SizedBox(height: SheetTokens.trackMenuGroupGap),
+            TrackMenuRecordRow(key: ValueKey(record.songId), record: record),
+          ],
           if (quick.isNotEmpty) ...[
             const SizedBox(height: SheetTokens.trackMenuGroupGap),
             _QuickRow(actions: quick, onTap: onQuick),
@@ -682,3 +744,65 @@ class _QuickRow extends StatelessWidget {
     );
   }
 }
+
+/// Which song the record row counts for: its id (notes) and its title, artist and album (About's keys).
+typedef TrackMenuRecordKey = ({MediaId id, String title, String artist, String album});
+
+/// [key]'s notes on the active account and its About entries (questions asked and the listener's own entries; the
+/// AI's credits and paragraph are not counted), live (TrackMenu.kt trackMenuRecordCounts). Nothing counted while a
+/// side can't be read.
+final trackMenuRecordCountsProvider = StreamProvider.autoDispose.family<TrackMenuRecordCounts, TrackMenuRecordKey>((
+  ref,
+  key,
+) {
+  final out = StreamController<TrackMenuRecordCounts>();
+  var notes = 0;
+  var about = 0;
+  void emit() {
+    if (!out.isClosed) out.add(TrackMenuRecordCounts(notes: notes, about: about));
+  }
+
+  final subscriptions = <StreamSubscription<Object?>>[];
+  var closed = false;
+  ref.onDispose(() {
+    closed = true;
+    for (final s in subscriptions) {
+      s.cancel();
+    }
+    out.close();
+  });
+
+  Future<void> readNotes(MemoryStore store) async {
+    try {
+      final rows = await store.notesForTracks([key.id]);
+      notes = rows.where((n) => !n.isBlank).length;
+      emit();
+    } catch (_) {
+      // Unreadable: the notes stay as last read.
+    }
+  }
+
+  // The account's store: another account rebuilds the counts.
+  final storeFuture = ref.watch(memoryStoreProvider.future);
+  () async {
+    try {
+      final store = await storeFuture;
+      if (store == null || closed) return;
+      subscriptions.add(store.changes.where((c) => c == MemoryStoreChange.songNotes).listen((_) => readNotes(store)));
+      await readNotes(store);
+    } catch (_) {
+      // No account or no store: no notes.
+    }
+  }();
+  try {
+    subscriptions.add(
+      ref.read(songAboutRepositoryProvider).watch(key.title, key.artist, key.album).listen((rows) {
+        about = rows.where((r) => !r.isCanonical && r.answerText.trim().isNotEmpty).length;
+        emit();
+      }, onError: (Object _) {}),
+    );
+  } catch (_) {
+    // No About store: no About.
+  }
+  return out.stream;
+});
