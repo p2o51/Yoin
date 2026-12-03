@@ -43,6 +43,7 @@ import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 
 /** The press area reaches this far past the label each side, the label staying on the page edge. */
 private val SortRowPressBleed = 8.dp
@@ -117,6 +118,7 @@ internal fun LibraryLayoutToggle(
         modifier = modifier
             .offset(x = LayoutTogglePressBleed)
             .minimumTouchTarget()
+            .demoTarget("libraryLayoutToggle")
             .handPointer()
             .seamFade()
     ) {

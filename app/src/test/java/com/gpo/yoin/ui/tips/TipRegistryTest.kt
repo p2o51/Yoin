@@ -68,4 +68,20 @@ class TipRegistryTest {
             assertTrue(tip in HomeBubbleTip.available(sdk = 26))
         }
     }
+
+    @Test
+    fun should_carryTheirDayAndEveryStepsCaption_when_theTipIsTheLibraryRedoOrMagicSharing() {
+        val stepped = mapOf(
+            HomeBubbleTip.LibraryCollection to LibraryCollectionSteps,
+            HomeBubbleTip.MagicSharing to MagicSharingSteps,
+        )
+        stepped.forEach { (tip, steps) ->
+            assertEquals(LocalDate.of(2026, 12, 3), tip.updated)
+            assertTrue(tip in HomeBubbleTip.available(sdk = 26))
+            listOf(Locale.ENGLISH, Locale.SIMPLIFIED_CHINESE).forEach { locale ->
+                val res = resourcesFor(locale)
+                steps.forEach { assertFalse("$tip step ($locale)", res.getString(it).isBlank()) }
+            }
+        }
+    }
 }

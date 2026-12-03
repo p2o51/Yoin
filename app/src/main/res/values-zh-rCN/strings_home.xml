@@ -225,6 +225,23 @@
     <string name="home_tip_note_moments">在正在播放写的笔记，会钉在那一秒</string>
     <string name="home_tip_note_mentions_title">在笔记里 @ 提及</string>
     <string name="home_tip_note_mentions">写笔记或乐评时输入 @，提及歌曲、专辑或艺术家</string>
+    <!-- DRAFT: copy pending review -->
+    <!-- 资料库重做（PR #436）与魔法分享（PR #438）两条 Tips：Rebecca 定稿前的占位文案。_step_ 是演示手机每一步下面的说明（最多两行）。 -->
+    <string name="home_tip_library_collection_title">一个资料库</string>
+    <string name="home_tip_library_collection">资料库合成一个合集：点标签筛选，在排序行末尾切换网格或列表</string>
+    <string name="tip_library_collection_step_1">播放列表、艺术家、专辑都在一个网格里</string>
+    <string name="tip_library_collection_step_2">点一个标签，只看这一类</string>
+    <string name="tip_library_collection_step_3">专辑还能按发行类型再筛</string>
+    <string name="tip_library_collection_step_4">排序行末尾的开关，切换成列表</string>
+    <string name="tip_library_collection_step_5">点 ✕ 回到全部，排版保持不变</string>
+    <string name="home_tip_magic_sharing_title">魔法分享</string>
+    <string name="home_tip_magic_sharing">长按「分享」，用朋友常用 App 的链接发歌；朋友发来的链接也能在 Yoin 里打开</string>
+    <string name="tip_magic_sharing_step_1">在歌曲菜单里长按「分享」</string>
+    <string name="tip_magic_sharing_step_2">上面是通用链接，下面每个 App 一块</string>
+    <string name="tip_magic_sharing_step_3">点一块的分享，发出那个 App 的链接</string>
+    <string name="tip_magic_sharing_step_4">点搜索，在那个 App 里换一个结果</string>
+    <string name="tip_magic_sharing_step_5">在智慧辅助 › 魔法链接与魔法分享选好朋友的 App，排在最前</string>
+    <string name="tip_magic_sharing_step_6">复制朋友发来的链接，直接在 Yoin 里打开</string>
     <!-- 定稿文案（Rebecca，2026-11-29）。 -->
     <string name="home_tip_search_by_link_title">粘贴链接直接搜</string>
     <string name="home_tip_search_by_link">在搜索框粘贴音乐链接按回车，会自动换成歌名和艺人来搜</string>

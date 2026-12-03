@@ -65,6 +65,7 @@ import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.withTabularFigures
+import com.gpo.yoin.ui.tips.demoTarget
 
 /*
  * App tiles (owner 2026-12-02: direction C, the compact round-1 tiles). song.link's banner across the top, then a
@@ -110,7 +111,13 @@ internal fun ShareTilesLayout(
                 // Every tile in a row takes the tallest one's height.
                 Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(TileGap)) {
                     row.forEach { slot ->
-                        ServiceTile(slot, state, actions, Modifier.weight(1f).fillMaxHeight().staggerIn(order++))
+                        ServiceTile(
+                            slot,
+                            state,
+                            actions,
+                            // The Tips demo's touch finds a tile by its service.
+                            Modifier.weight(1f).fillMaxHeight().staggerIn(order++).demoTarget("shareTile-${slot.service.name}"),
+                        )
                     }
                     repeat(columns - row.size) { Spacer(Modifier.weight(1f)) }
                 }

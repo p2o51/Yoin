@@ -77,4 +77,35 @@ class TipListOpensItsTipTest {
         }
         assertEquals("tips that did not stay on their own page", emptyList<String>(), wrong)
     }
+
+    @Test
+    fun should_openOnItsTitleAndPlayItsSteps_when_aSteppedTipIsOpened() {
+        val tips = HomeBubbleTip.available()
+        rule.mainClock.autoAdvance = false
+        var start by mutableStateOf<HomeBubbleTip?>(null)
+        rule.setContent {
+            YoinTheme {
+                CompositionLocalProvider(LocalTipReadStore provides InMemoryTipReadStore()) {
+                    start?.let { tip ->
+                        key(tip) { TipScreen(startTip = tip, onBackClick = {}, modifier = Modifier.fillMaxSize()) }
+                    }
+                }
+            }
+        }
+        // The 2026-12-03 tips: opened from their rows, on their own page and title, then left to play every step.
+        listOf(HomeBubbleTip.LibraryCollection to 20_000L, HomeBubbleTip.MagicSharing to 29_000L).forEach { (tip, loop) ->
+            start = null
+            Snapshot.sendApplyNotifications()
+            rule.mainClock.advanceTimeBy(100)
+            start = tip
+            Snapshot.sendApplyNotifications()
+            rule.mainClock.advanceTimeBy(1_000)
+            val position = context.getString(R.string.tip_position, tips.indexOf(tip) + 1, tips.size)
+            rule.onNodeWithText(position).assertExists()
+            rule.onNodeWithText(context.getString(tip.title)).assertExists()
+            rule.mainClock.advanceTimeBy(loop)
+            rule.onNodeWithText(position).assertExists()
+            rule.onNodeWithText(context.getString(tip.title)).assertExists()
+        }
+    }
 }
