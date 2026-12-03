@@ -230,7 +230,8 @@ class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTicker
         ? card
         : SizeTransition(
             sizeFactor: CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
-            alignment: AlignmentDirectional.topStart,
+            // axisAlignment, not alignment: the HarmonyOS toolchain (Flutter 3.41-ohos) has no `alignment` yet.
+            axisAlignment: -1.0,
             child: FadeTransition(opacity: _controller, child: card),
           );
     return Align(alignment: Alignment.topCenter, child: body);

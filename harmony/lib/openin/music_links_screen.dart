@@ -10,12 +10,12 @@ import '../settings/settings_metrics.dart';
 import '../settings/settings_page.dart';
 import '../settings/settings_rows.dart';
 import '../theme/tokens.dart';
+import '../ui/component/meta_line.dart';
 import 'open_in_strings.dart';
 
-/// Settings › Features and appearance › Magic links & sharing (Android
-/// SettingsScreen MusicLinksItem): its summary says whether the clipboard is
-/// checked. Under Smart assist on Android since 0.6.4; HarmonyOS keeps it in
-/// Features until its Smart assist page lands.
+/// Settings › Smart assist › Magic links & sharing (Android SmartAssistPage's
+/// MusicLinks row): whether the clipboard is checked, then how many apps'
+/// links Yoin reads, quieter (a MetaLine).
 class MusicLinksEntryRow extends ConsumerWidget {
   const MusicLinksEntryRow({super.key, required this.onOpen, this.trailing});
 
@@ -25,11 +25,19 @@ class MusicLinksEntryRow extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = OpenInStrings.of(context);
-    final on = ref.watch(openInSettingsProvider.select((s) => s.clipboardEnabled));
+    final state = ref.watch(openInSettingsProvider);
+    final theme = Theme.of(context);
     return SettingsItem(
       icon: YoinSymbols.link,
       title: strings.musicLinksTitle,
-      summary: on ? strings.musicLinksSummaryOn : strings.musicLinksSummaryOff,
+      summaryContent: MetaLine(
+        groups: [
+          MetaPlain(state.clipboardEnabled ? strings.musicLinksSummaryOn : strings.musicLinksSummaryOff),
+          MetaMuted(strings.linkServicesSummary(state.enabledCount, MusicLinkService.values.length)),
+        ],
+        style: theme.textTheme.bodyMedium,
+        color: theme.colorScheme.onSurfaceVariant,
+      ),
       trailing: trailing,
       onTap: onOpen,
     );
@@ -56,6 +64,8 @@ class MusicLinksScreen extends ConsumerWidget {
     return SettingsSubPage(
       title: strings.musicLinksTitle,
       inPane: inPane,
+      // Opened from Smart assist: back returns there.
+      paneBack: inPane,
       children: [
         SettingsSegments(
           children: [
