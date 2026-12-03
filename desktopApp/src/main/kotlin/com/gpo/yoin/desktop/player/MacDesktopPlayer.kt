@@ -1,0 +1,330 @@
+package com.gpo.yoin.desktop.player
+
+import kotlin.math.abs
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+
+/**
+ * The Mac player: routes each track to a native engine by [DesktopSource] —
+ * APPLE_MUSIC → MusicKit's ApplicationMusicPlayer, SUBSONIC → AVQueuePlayer on [DesktopTrack.streamUrl],
+ * SPOTIFY_CONNECT → not yet (reports an error) — and keeps the system's Now Playing entry and the
+ * media keys in step.
+ *
+ * Mixed queues: the JVM owns the queue. Each engine gets the *segment* around the current track — the
+ * contiguous run of tracks it can play — so it moves between them itself (gapless on AVQueuePlayer,
+ * MusicKit's own transitions). When an engine runs off the end of its segment, the next segment loads
+ * on whichever engine it needs. A generation number on every native queue drops stale events.
+ *
+ * Thread-safe: public calls and native events serialize on one lock; native calls never block.
+ */
+class MacDesktopPlayer(
+    private val native: MacPlayerNative,
+    private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+) : DesktopPlayer {
+    private val lock = Any()
+    private val _state = MutableStateFlow(DesktopPlaybackState())
+    override val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
+
+    /** The queue slice [start, end) currently loaded on [engine]. */
+    internal data class Segment(val engine: MacEngine, val start: Int, val end: Int)
+
+    internal var segment: Segment? = null
+        private set
+    private var generation = 0L
+    private var volume = 1f
+    /** The active segment played to its end and the queue has nothing after it. */
+    private var finished = false
+    private var released = false
+    private var nowPlaying: NowPlayingSnapshot? = null
+
+    private data class NowPlayingSnapshot(
+        val index: Int,
+        val trackId: String,
+        val playing: Boolean,
+        val positionMs: Long,
+        val sampledAtMs: Long,
+        val durationMs: Long?,
+    )
+
+    init {
+        native.setListener(::onEvent)
+        native.setRemoteCommandsEnabled(true)
+    }
+
+    // region DesktopPlayer
+
+    override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) = locked {
+        if (queue.isEmpty()) {
+            stopEngine()
+            _state.value = DesktopPlaybackState()
+            syncNowPlaying()
+            return@locked
+        }
+        _state.value = DesktopPlaybackState(queue = queue, index = startIndex.coerceIn(queue.indices))
+        segment = segment?.copy(start = 0, end = 0) // the old slice is meaningless for the new queue
+        load(_state.value.index, positionMs.coerceAtLeast(0), autoplay = true)
+    }
+
+    override fun pause() = locked {
+        val s = _state.value
+        if (s.current == null) return@locked
+        segment?.let { native.pause(it.engine) }
+        setState { it.copy(isPlaying = false, positionMs = positionNow(), positionSampledAtMs = clock()) }
+        syncNowPlaying()
+    }
+
+    override fun resume() = locked {
+        val s = _state.value
+        if (s.current == null) return@locked
+        val seg = segment
+        when {
+            finished -> load(s.index, 0, autoplay = true)
+            seg == null -> load(s.index, s.positionMs, autoplay = true)
+            else -> {
+                native.play(seg.engine)
+                setState { it.copy(isPlaying = true, positionSampledAtMs = clock(), error = null) }
+                syncNowPlaying()
+            }
+        }
+    }
+
+    override fun togglePlayPause() = locked {
+        if (_state.value.isPlaying) pause() else resume()
+    }
+
+    override fun next() = locked {
+        val s = _state.value
+        if (s.index + 1 < s.queue.size) skipToIndex(s.index + 1)
+    }
+
+    /** Restarts the track when more than 3 s in (or on the first track), else goes to the previous one. */
+    override fun previous() = locked {
+        val s = _state.value
+        if (s.current == null) return@locked
+        if (positionNow() > RESTART_THRESHOLD_MS || s.index == 0) seekTo(0) else skipToIndex(s.index - 1)
+    }
+
+    override fun seekTo(positionMs: Long) = locked {
+        val s = _state.value
+        if (s.current == null) return@locked
+        val p = positionMs.coerceAtLeast(0).let { p -> s.durationMs?.let { p.coerceAtMost(it) } ?: p }
+        val seg = segment
+        if (seg != null && !finished) native.seek(seg.engine, p)
+        setState { it.copy(positionMs = p, positionSampledAtMs = clock()) }
+        syncNowPlaying()
+    }
+
+    /** 0…1. Applies to AVQueuePlayer; MusicKit's ApplicationMusicPlayer follows the system volume only. */
+    override fun setVolume(volume: Float) = locked {
+        this.volume = volume.coerceIn(0f, 1f)
+        native.setVolume(MacEngine.AV, this.volume)
+    }
+
+    override fun release() = locked {
+        if (released) return@locked
+        stopEngine()
+        native.clearNowPlaying()
+        native.setRemoteCommandsEnabled(false)
+        native.setListener(null)
+        released = true
+    }
+
+    // endregion
+
+    /** Plays queue item [index] (beyond the contract: for a queue list's "play this"). */
+    fun skipToIndex(index: Int) = locked {
+        val s = _state.value
+        if (index !in s.queue.indices) return@locked
+        val seg = segment
+        if (seg != null && !finished && index in seg.start until seg.end) {
+            native.skipTo(seg.engine, index - seg.start)
+            setState {
+                it.copy(
+                    index = index, isPlaying = true, positionMs = 0, positionSampledAtMs = clock(),
+                    durationMs = it.queue[index].durationMs, error = null,
+                )
+            }
+            syncNowPlaying()
+        } else {
+            load(index, 0, autoplay = true)
+        }
+    }
+
+    private fun load(index: Int, positionMs: Long, autoplay: Boolean) {
+        val queue = _state.value.queue
+        val track = queue[index]
+        generation++
+        finished = false
+        val seg = segmentAround(queue, index)
+        if (seg == null) {
+            stopEngine()
+            setState {
+                it.copy(
+                    index = index, isPlaying = false, positionMs = 0, positionSampledAtMs = clock(),
+                    durationMs = track.durationMs, error = unplayableReason(track),
+                )
+            }
+            syncNowPlaying()
+            return
+        }
+        segment?.takeIf { it.engine != seg.engine }?.let { native.stop(it.engine) }
+        segment = seg
+        val items = (seg.start until seg.end).map { itemFor(queue[it]) }
+        if (seg.engine == MacEngine.AV) native.setVolume(MacEngine.AV, volume)
+        native.setQueue(seg.engine, generation, items, index - seg.start, positionMs, autoplay)
+        setState {
+            it.copy(
+                index = index, isPlaying = autoplay, positionMs = positionMs, positionSampledAtMs = clock(),
+                durationMs = track.durationMs, error = null,
+            )
+        }
+        syncNowPlaying()
+    }
+
+    private fun stopEngine() {
+        segment?.let { native.stop(it.engine) }
+        segment = null
+        generation++
+    }
+
+    private fun onEvent(event: MacPlayerEvent) = locked {
+        if (released) return@locked
+        when (event) {
+            is MacPlayerEvent.Remote -> when (event.command) {
+                RemoteCommand.PLAY -> resume()
+                RemoteCommand.PAUSE -> pause()
+                RemoteCommand.TOGGLE -> togglePlayPause()
+                RemoteCommand.NEXT -> next()
+                RemoteCommand.PREVIOUS -> previous()
+                RemoteCommand.SEEK -> seekTo(event.positionMs)
+            }
+            is MacPlayerEvent.State -> {
+                val seg = current(event.engine, event.generation) ?: return@locked
+                if (finished) return@locked
+                val queue = _state.value.queue
+                val index = if (event.index >= 0) seg.start + event.index else _state.value.index
+                if (index !in queue.indices) return@locked
+                setState {
+                    it.copy(
+                        index = index,
+                        isPlaying = event.playing,
+                        positionMs = event.positionMs,
+                        positionSampledAtMs = clock(),
+                        durationMs = event.durationMs ?: queue[index].durationMs,
+                        error = if (index != it.index) null else it.error,
+                    )
+                }
+                syncNowPlaying()
+            }
+            is MacPlayerEvent.Ended -> {
+                val seg = current(event.engine, event.generation) ?: return@locked
+                if (seg.end < _state.value.queue.size) {
+                    load(seg.end, 0, autoplay = true)
+                } else {
+                    finished = true
+                    setState {
+                        it.copy(
+                            index = seg.end - 1, isPlaying = false,
+                            positionMs = it.durationMs ?: it.positionMs, positionSampledAtMs = clock(),
+                        )
+                    }
+                    syncNowPlaying()
+                }
+            }
+            is MacPlayerEvent.Error -> {
+                val seg = current(event.engine, event.generation) ?: return@locked
+                val failed = if (event.index >= 0) seg.start + event.index else -1
+                setState {
+                    it.copy(
+                        error = event.message,
+                        isPlaying = if (failed == it.index) false else it.isPlaying,
+                        positionMs = if (failed == it.index) positionNow() else it.positionMs,
+                        positionSampledAtMs = if (failed == it.index) clock() else it.positionSampledAtMs,
+                    )
+                }
+                syncNowPlaying()
+            }
+        }
+    }
+
+    /** The active segment, if [engine]/[generation] are the ones it was loaded with. */
+    private fun current(engine: MacEngine, generation: Long): Segment? =
+        segment?.takeIf { it.engine == engine && generation == this.generation }
+
+    private fun positionNow(): Long {
+        val s = _state.value
+        val p = s.positionMs + if (s.isPlaying) (clock() - s.positionSampledAtMs).coerceAtLeast(0) else 0
+        return s.durationMs?.let { p.coerceAtMost(it) } ?: p
+    }
+
+    /** Tells the system about track changes, play/pause, duration and seeks; the system extrapolates the rest. */
+    private fun syncNowPlaying() {
+        val s = _state.value
+        val track = s.current
+        if (track == null) {
+            if (nowPlaying != null) native.clearNowPlaying()
+            nowPlaying = null
+            return
+        }
+        val now = clock()
+        val position = positionNow()
+        val last = nowPlaying
+        val snapshot = NowPlayingSnapshot(s.index, track.id, s.isPlaying, position, now, s.durationMs)
+        if (last == null || last.index != s.index || last.trackId != track.id) {
+            native.setNowPlaying(
+                NowPlayingInfo(track.title, track.artist, track.album, track.coverUrl, s.durationMs, position, s.isPlaying),
+            )
+            nowPlaying = snapshot
+            return
+        }
+        val expected = last.positionMs + if (last.playing) now - last.sampledAtMs else 0
+        if (last.playing != s.isPlaying || last.durationMs != s.durationMs || abs(expected - position) > NOW_PLAYING_DRIFT_MS) {
+            native.updateNowPlaying(position, s.durationMs, s.isPlaying)
+            nowPlaying = snapshot
+        }
+    }
+
+    private inline fun setState(f: (DesktopPlaybackState) -> DesktopPlaybackState) = _state.update(f)
+
+    private inline fun <T> locked(block: () -> T): T = synchronized(lock, block)
+
+    internal companion object {
+        const val RESTART_THRESHOLD_MS = 3_000L
+        const val NOW_PLAYING_DRIFT_MS = 1_500L
+        /** How far a segment reaches around the current track. */
+        const val SEGMENT_BEHIND = 50
+        const val SEGMENT_AHEAD = 150
+
+        fun engineFor(track: DesktopTrack): MacEngine? = when (track.source) {
+            DesktopSource.APPLE_MUSIC -> MacEngine.MUSIC_KIT
+            DesktopSource.SUBSONIC -> if (track.streamUrl.isNullOrBlank()) null else MacEngine.AV
+            // TODO(mac-player): Spotify via the Web API's Connect endpoints (as YoinMac does), with
+            //  this Mac's Spotify app or another Connect device as the target. Not built yet.
+            DesktopSource.SPOTIFY_CONNECT -> null
+        }
+
+        fun itemFor(track: DesktopTrack): String = when (engineFor(track)) {
+            MacEngine.MUSIC_KIT -> track.id
+            MacEngine.AV -> track.streamUrl!!
+            null -> error("unplayable")
+        }
+
+        fun unplayableReason(track: DesktopTrack): String = when (track.source) {
+            DesktopSource.SPOTIFY_CONNECT -> "Spotify playback isn't available on the Mac yet"
+            DesktopSource.SUBSONIC -> "No stream URL for \"${track.title}\""
+            DesktopSource.APPLE_MUSIC -> "Can't play \"${track.title}\""
+        }
+
+        /** The run of tracks around [index] that play on the same engine, capped to a window. */
+        fun segmentAround(queue: List<DesktopTrack>, index: Int): Segment? {
+            val engine = engineFor(queue[index]) ?: return null
+            var start = index
+            while (start > 0 && index - start < SEGMENT_BEHIND && engineFor(queue[start - 1]) == engine) start--
+            var end = index + 1
+            while (end < queue.size && end - index < SEGMENT_AHEAD && engineFor(queue[end]) == engine) end++
+            return Segment(engine, start, end)
+        }
+    }
+}

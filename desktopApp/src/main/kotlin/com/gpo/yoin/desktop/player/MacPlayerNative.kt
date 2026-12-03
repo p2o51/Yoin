@@ -1,0 +1,89 @@
+package com.gpo.yoin.desktop.player
+
+/** The two native engines in libYoinMacPlayer; [id] matches the Swift side. */
+enum class MacEngine(val id: Int) {
+    MUSIC_KIT(0),
+    AV(1),
+    ;
+
+    companion object {
+        fun of(id: Int): MacEngine? = entries.firstOrNull { it.id == id }
+    }
+}
+
+enum class RemoteCommand { PLAY, PAUSE, TOGGLE, NEXT, PREVIOUS, SEEK }
+
+/** What the Swift player reports. Indexes are within the queue last given to that engine. */
+sealed interface MacPlayerEvent {
+    data class State(
+        val engine: MacEngine,
+        val generation: Long,
+        val playing: Boolean,
+        val index: Int,
+        val positionMs: Long,
+        val durationMs: Long?,
+        val itemId: String,
+    ) : MacPlayerEvent
+
+    /** The engine played past the last item of its queue. */
+    data class Ended(val engine: MacEngine, val generation: Long) : MacPlayerEvent
+
+    data class Error(val engine: MacEngine, val generation: Long, val index: Int, val message: String) : MacPlayerEvent
+
+    /** Media keys, headphones, Control Center. */
+    data class Remote(val command: RemoteCommand, val positionMs: Long) : MacPlayerEvent
+
+    companion object {
+        /** Parses the Swift side's (kind, tab-separated payload); null for anything malformed. */
+        fun parse(kind: Int, payload: String?): MacPlayerEvent? = runCatching {
+            val f = payload.orEmpty().split('\t')
+            when (kind) {
+                1 -> State(
+                    engine = MacEngine.of(f[0].toInt())!!,
+                    generation = f[1].toLong(),
+                    playing = f[2] == "1",
+                    index = f[3].toInt(),
+                    positionMs = f[4].toLong(),
+                    durationMs = f[5].toLong().takeIf { it > 0 },
+                    itemId = f.getOrElse(6) { "" },
+                )
+                2 -> Ended(MacEngine.of(f[0].toInt())!!, f[1].toLong())
+                3 -> Error(MacEngine.of(f[0].toInt())!!, f[1].toLong(), f[2].toInt(), f.drop(3).joinToString(" "))
+                4 -> Remote(RemoteCommand.valueOf(f[0].uppercase()), f.getOrNull(1)?.toLongOrNull() ?: 0)
+                else -> null
+            }
+        }.getOrNull()
+    }
+}
+
+data class NowPlayingInfo(
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val artworkUrl: String?,
+    val durationMs: Long?,
+    val positionMs: Long,
+    val playing: Boolean,
+)
+
+/**
+ * The native player as [MacDesktopPlayer] sees it: [JnaMacPlayerNative] in the app, a fake in tests.
+ * Every call returns at once; results arrive through the listener (on any thread).
+ */
+interface MacPlayerNative {
+    fun setListener(listener: ((MacPlayerEvent) -> Unit)?)
+
+    /** [items]: Apple Music song ids (MUSIC_KIT) or URLs (AV). [generation] comes back on every event about this queue. */
+    fun setQueue(engine: MacEngine, generation: Long, items: List<String>, start: Int, positionMs: Long, autoplay: Boolean)
+    fun play(engine: MacEngine)
+    fun pause(engine: MacEngine)
+    fun stop(engine: MacEngine)
+    fun skipTo(engine: MacEngine, index: Int)
+    fun seek(engine: MacEngine, positionMs: Long)
+    fun setVolume(engine: MacEngine, volume: Float)
+
+    fun setNowPlaying(info: NowPlayingInfo)
+    fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean)
+    fun clearNowPlaying()
+    fun setRemoteCommandsEnabled(enabled: Boolean)
+}
