@@ -429,6 +429,12 @@ struct TrackMenuSheet: View {
                 }
             })
         }
+        #if DEBUG
+        // `-offlineDemo failed`: the Download row on a mock song's sheet, in that state (screenshots).
+        if !store.isReal, let demo = OfflineDownloads.demoStatus {
+            queue.append(Row(label: OfflineDownloads.rowLabel(demo), icon: OfflineDownloads.rowIcon(demo)) {})
+        }
+        #endif
         var go: [Row] = []
         if context.kind != .album, let album = goAlbum {
             go.append(Row(label: String(localized: "Go to album"), icon: "album") { [model] in

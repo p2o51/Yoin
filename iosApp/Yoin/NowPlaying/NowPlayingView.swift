@@ -3570,8 +3570,10 @@ struct NowPlayingView: View, Equatable {
             return
         }
         notesSaved += 1
-        // Ink rises from Write to the line, which lights.
-        glow.glow(.noteSave, at: glow.frame(.write) ?? glow.frame(.progress), targetY: glow.lyricsLineY)
+        // Ink rises from Write to the line, which lights; a note filed on the previous song lights nothing.
+        if NoteTarget.shouldGlowNoteSave(target: target, current: currentNoteTarget) {
+            glow.glow(.noteSave, at: glow.frame(.write) ?? glow.frame(.progress), targetY: glow.lyricsLineY)
+        }
         draft = ""
         // The keyboard stays up for the next line, filed at the next moment
         // of what plays now.

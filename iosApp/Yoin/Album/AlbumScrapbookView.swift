@@ -93,6 +93,8 @@ struct AlbumScrapbookView: View {
     private static let openingID = "scrap-opening"
 
     private var s: CoverScheme { CoverScheme(album: album, dark: colorScheme == .dark) }
+    /// The Ask cards', About card's and fact tags' roles (calmed in a dark theme whose tertiary container is bright).
+    private var aboutRoles: AlbumAboutRoles { s.about }
 
     /// The Memory title's serif (Android FontFamily.Serif), 22 SemiBold.
     private static let titleFont: UIFont = {
@@ -347,8 +349,8 @@ struct AlbumScrapbookView: View {
                         .transition(.asymmetric(insertion: .opacity.combined(with: .scale(scale: 0.96, anchor: .top)),
                                                 removal: .opacity.combined(with: .scale(scale: 0.9, anchor: .top))))
                 }
-                if !linked.isEmpty {
-                    AlbumLinkedLine(names: linked.compactMap { $0.name.nonBlank }, scheme: s)
+                if linked.contains(where: { $0.name.nonBlank != nil }) {
+                    AlbumLinkedLine(copies: linked.filter { $0.name.nonBlank != nil }, scheme: s)
                         .transition(.opacity)
                 }
                 // The album's About: after the opening, before the tracks (owner + Carbon 2026-11-25).
@@ -1086,26 +1088,26 @@ struct AlbumScrapbookView: View {
             VStack(alignment: .leading, spacing: 0) {
                 Text(question)
                     .font(.gsf(14)).lineSpacing(YoinType.lineSpacing(size: 14, lineHeight: 14 * 1.45))
-                    .foregroundStyle(s.onTertiaryContainer.opacity(0.8))
+                    .foregroundStyle(aboutRoles.content.opacity(0.8))
                 if let title {
                     Text(title).font(.gsf(16, .semibold))
-                        .foregroundStyle(s.onTertiaryContainer)
+                        .foregroundStyle(aboutRoles.content)
                         .padding(.top, 8)
                 }
                 Text(Self.bold(excerpt.text))
                     .font(.gsf(14.5)).lineSpacing(YoinType.lineSpacing(size: 14.5, lineHeight: 14.5 * 1.55))
-                    .foregroundStyle(s.onTertiaryContainer)
+                    .foregroundStyle(aboutRoles.content)
                     .padding(.top, 4)
                 if excerpt.truncated || more > 0 {
                     HStack(spacing: 8) {
-                        // Android colors it askMark (tertiary); on a light container that read as nothing.
+                        // Android colors it askMark; on a light container that read as nothing.
                         Text("Read all").yoinRole(Tokens.type.labelLarge, weight: .semibold)
-                            .foregroundStyle(s.onTertiaryContainer)
+                            .foregroundStyle(aboutRoles.content)
                         if more > 0 {
                             Text("+\(more)").font(.gsf(11, .medium)).monospacedDigit()
                                 .foregroundStyle(s.onTertiary)
                                 .padding(.horizontal, 6).padding(.vertical, 1)
-                                .background(s.tertiary, in: .capsule)
+                                .background(aboutRoles.mark, in: .capsule)
                         }
                     }
                     .padding(.top, 6)
@@ -1114,11 +1116,11 @@ struct AlbumScrapbookView: View {
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 16).padding(.top, 16).padding(.bottom, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(s.tertiaryContainer, in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
+            .background(aboutRoles.container, in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
             .overlay(alignment: .topLeading) {
                 Text("Q").font(.gsf(14, .semibold)).foregroundStyle(s.onTertiary)
                     .frame(width: 28, height: 28)
-                    .background(s.tertiary, in: .circle)
+                    .background(aboutRoles.mark, in: .circle)
                     .rotationEffect(.degrees(tiltValue * 6))
                     .offset(x: -11, y: -12)
             }
@@ -1136,15 +1138,15 @@ struct AlbumScrapbookView: View {
         Button { trackSheet = ScrapSheetOpen(track: t) } label: {
             VStack(alignment: .leading, spacing: 6) {
                 Text("About").yoinRole(Tokens.type.labelLarge, weight: .semibold)
-                    .foregroundStyle(s.onTertiaryContainer.opacity(0.8))
+                    .foregroundStyle(aboutRoles.content.opacity(0.8))
                 Text(Self.bold(line))
                     .font(.gsf(14.5)).lineSpacing(YoinType.lineSpacing(size: 14.5, lineHeight: 14.5 * 1.55))
-                    .foregroundStyle(s.onTertiaryContainer)
+                    .foregroundStyle(aboutRoles.content)
             }
             .multilineTextAlignment(.leading)
             .padding(.horizontal, 16).padding(.vertical, 12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(s.tertiaryContainer, in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
+            .background(aboutRoles.container, in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
         }
         .buttonStyle(.plain).pointerHighlight()
         .accessibilityLabel("About \(t.title): \(line)")
@@ -1157,17 +1159,17 @@ struct AlbumScrapbookView: View {
     private func factTag(_ t: Track, _ tag: ScrapAboutPieces.Tag, index: Int, extra: Int) -> some View {
         Button { trackSheet = ScrapSheetOpen(track: t) } label: {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(tag.label).font(.gsf(11.5, .medium)).foregroundStyle(s.onTertiaryContainer.opacity(0.75))
+                Text(tag.label).font(.gsf(11.5, .medium)).foregroundStyle(aboutRoles.content.opacity(0.75))
                 Text(extra > 0 ? String(localized: "\(tag.value)  +\(extra)") : tag.value)
                     .yoinRole(Tokens.type.labelLarge)
-                    .foregroundStyle(s.onTertiaryContainer)
+                    .foregroundStyle(aboutRoles.content)
                     .lineLimit(2)
                     .multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 14).padding(.vertical, 7)
             // A capped radius, not a capsule: a long value wraps (Android FactTagShape). Generated: tertiary, with
             // the Ask card it sits under (51, 2026-11-25; was secondaryContainer).
-            .background(s.tertiaryContainer, in: .rect(cornerRadius: 16, style: .continuous))
+            .background(aboutRoles.container, in: .rect(cornerRadius: 16, style: .continuous))
         }
         .buttonStyle(.plain).pointerHighlight()
         .frame(maxWidth: 340, alignment: .leading)
