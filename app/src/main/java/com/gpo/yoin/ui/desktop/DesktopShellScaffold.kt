@@ -5,8 +5,6 @@ package com.gpo.yoin.ui.desktop
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -213,9 +211,9 @@ internal fun DesktopShellScaffold(
         AnimatedVisibility(
             visible = focusOpen,
             enter = YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
-                scaleIn(YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard), initialScale = 0.96f),
+                YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = 0.96f),
             exit = YoinMotion.fadeOut(role = YoinMotionRole.Standard) +
-                scaleOut(YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard), targetScale = 0.96f),
+                YoinMotion.scaleOut(role = YoinMotionRole.Standard, targetScale = 0.96f),
             modifier = Modifier.fillMaxSize(),
         ) {
             focus()

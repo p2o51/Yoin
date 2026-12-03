@@ -3,8 +3,6 @@
 package com.gpo.yoin.ui.detail
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandHorizontally
-import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -104,14 +102,10 @@ internal fun AlbumDesktopOverview(
             )
             AnimatedVisibility(
                 visible = scrapbookOpen,
-                enter = expandHorizontally(
-                    YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-                    expandFrom = Alignment.Start,
-                ) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
-                exit = shrinkHorizontally(
-                    YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
-                    shrinkTowards = Alignment.Start,
-                ) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                enter = YoinMotion.expandHorizontally(role = YoinMotionRole.Standard, expandFrom = Alignment.Start) +
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                exit = YoinMotion.shrinkHorizontally(role = YoinMotionRole.Standard, shrinkTowards = Alignment.Start) +
+                    YoinMotion.fadeOut(role = YoinMotionRole.Standard),
             ) {
                 Box(
                     modifier = Modifier
