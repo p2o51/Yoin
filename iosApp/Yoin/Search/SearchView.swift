@@ -410,10 +410,11 @@ struct SearchView: View {
         return store.searchPhase == .idle ? .loading : store.searchPhase
     }
 
-    /// Android EmptyState: a Card (16) panel 16 in from each side,
-    /// surfaceContainerHighest at 72 %, bodyLarge onSurfaceVariant, padding
-    /// 20 × 18, centred in the results area (the search surface yields to
-    /// the keyboard, so the centre is above it). Labels only, no prompt.
+    /// Android EmptyState (#440): one bodyLarge onSurfaceVariant line under the
+    /// magnifier doodle (`EmptyDoodle.noResults`), no panel, centred in the
+    /// results area (the search surface yields to the keyboard, so the centre
+    /// is above it; the doodle drops out when the keyboard leaves too little
+    /// room). Labels only, no prompt.
     @ViewBuilder
     private var noResults: some View {
         if !model.store.isReal && model.activeNeedsReconnect {
@@ -426,15 +427,7 @@ struct SearchView: View {
     }
 
     private var noResultsLabel: some View {
-        Text("No results found")
-            .yoinRole(Tokens.type.bodyLarge)
-            .foregroundStyle(scheme.onSurfaceVariant)
-            .padding(.horizontal, Tokens.library.EMPTY_STATE_PADDING_H.cg)
-            .padding(.vertical, Tokens.library.EMPTY_STATE_PADDING_V.cg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(scheme.surfaceContainerHighest.opacity(Tokens.library.EMPTY_STATE_ALPHA),
-                        in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
-            .padding(.horizontal, 16)
+        EmptyStateLine(text: String(localized: "No results found"), doodle: .noResults, scheme: scheme)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .allowsHitTesting(false)
     }
@@ -635,7 +628,8 @@ struct SearchView: View {
                 RetryRow(
                     scheme: scheme,
                     message: model.store.searchFailure,
-                    details: model.store.failureReports["search"]
+                    details: model.store.failureReports["search"],
+                    doodle: true
                 ) {
                     Task { await model.store.runSearch(query, scope: scope.store) }
                 }
