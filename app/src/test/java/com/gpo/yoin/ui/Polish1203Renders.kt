@@ -99,6 +99,21 @@ class Polish1203Renders {
     @Test fun trackMenuUnratedDarkZh() = render("trackmenu-unrated", "dark", "zh") { SongSheet(notes = 0, about = 0, rating = null) }
 
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
+    @Test fun trackMenuTenLightZh() = render("trackmenu-10", "light", "zh") { SongSheet(notes = 12, about = 3, rating = 10f) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-night-xxhdpi")
+    @Test fun trackMenuTenDarkZh() = render("trackmenu-10", "dark", "zh") { SongSheet(notes = 12, about = 3, rating = 10f) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
+    @Test fun trackMenuOneLightZh() = render("trackmenu-1", "light", "zh") { SongSheet(notes = 0, about = 1, rating = 1f) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-night-xxhdpi")
+    @Test fun trackMenuOneDarkZh() = render("trackmenu-1", "dark", "zh") { SongSheet(notes = 0, about = 1, rating = 1f) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
+    @Test fun trackMenuUnratedLightZh() = render("trackmenu-unrated", "light", "zh") { SongSheet(notes = 0, about = 0, rating = null) }
+
+    @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight-xxhdpi")
     @Test fun tipsLightZh() = render("tips", "light", "zh") { Tips() }
 
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-night-xxhdpi")

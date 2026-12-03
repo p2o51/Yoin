@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -108,6 +109,8 @@ import kotlin.math.roundToInt
  * @param labelStyle the number's style.
  * @param startLabel horizontal only: words at the track's start (the song sheet's "4 notes, 2 About"), split
  *   along the fill's edge like the number, so they read over the track and over the fill alike.
+ * @param labelEndPadding horizontal only: the number's room from the bar's end, the number set flush to
+ *   it (the song sheet's compact bar keeps the whole score inside its end cap). Null: Now Playing's slot.
  */
 @Composable
 fun RatingSlider(
@@ -124,6 +127,7 @@ fun RatingSlider(
     thickness: Dp = ColumnBarThickness,
     labelStyle: TextStyle = MaterialTheme.typography.titleLarge,
     startLabel: String? = null,
+    labelEndPadding: Dp? = null,
 ) {
     val isVertical = orientation == Orientation.Vertical
     val haptics = rememberYoinHaptics()
@@ -373,6 +377,7 @@ fun RatingSlider(
             isVertical = isVertical,
             trackContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = labelAlpha),
             fillContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = labelAlpha),
+            endPadding = labelEndPadding ?: ColumnBarLabelEndPadding,
         ) { color ->
             Text(
                 text = shownLabel,
@@ -380,6 +385,7 @@ fun RatingSlider(
                 color = color,
                 maxLines = 1,
                 softWrap = false,
+                textAlign = if (labelEndPadding != null) TextAlign.End else TextAlign.Unspecified,
                 modifier = Modifier.widthIn(min = 36.dp),
             )
         }
@@ -431,12 +437,14 @@ internal fun BoxScope.ColumnBarLabel(
     trackContentColor: Color,
     fillContentColor: Color,
     atStart: Boolean = false,
+    endPadding: Dp = ColumnBarLabelEndPadding,
     content: @Composable (Color) -> Unit,
 ) {
-    ColumnBarLabelLayer(isVertical, atStart = atStart) { content(trackContentColor) }
+    ColumnBarLabelLayer(isVertical, atStart = atStart, endPadding = endPadding) { content(trackContentColor) }
     ColumnBarLabelLayer(
         isVertical = isVertical,
         atStart = atStart,
+        endPadding = endPadding,
         // The same label again: one is enough for TalkBack.
         modifier = Modifier.clearAndSetSemantics {}.drawWithContent {
             // Read in draw: the fill's spring redraws the split, no recomposition.
@@ -453,6 +461,7 @@ private fun BoxScope.ColumnBarLabelLayer(
     isVertical: Boolean,
     modifier: Modifier = Modifier,
     atStart: Boolean = false,
+    endPadding: Dp = ColumnBarLabelEndPadding,
     content: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.matchParentSize().then(modifier)) {
@@ -471,7 +480,7 @@ private fun BoxScope.ColumnBarLabelLayer(
                         isVertical -> Modifier.padding(top = 8.dp)
                         // Clear of the number at the end (its 36dp slot and padding).
                         atStart -> Modifier.padding(start = 16.dp, end = StartLabelEndReserve)
-                        else -> Modifier.padding(end = 12.dp)
+                        else -> Modifier.padding(end = endPadding)
                     },
                 ),
         ) { content() }
@@ -494,6 +503,9 @@ private fun DrawScope.columnBarFillOutline(fraction: Float, isVertical: Boolean)
         is Outline.Generic -> Outline.Generic(Path().apply { addPath(outline.path, origin) })
     }
 }
+
+/** A lying bar's number from its end (Now Playing's). */
+private val ColumnBarLabelEndPadding = 12.dp
 
 /** A lying bar's start words stop this far before the end, where the number sits. */
 private val StartLabelEndReserve = 64.dp

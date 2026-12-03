@@ -724,6 +724,8 @@ internal fun TrackMenuRecordRow(record: TrackMenuRecord, modifier: Modifier = Mo
             thickness = TrackMenuRecordHeight,
             labelStyle = MaterialTheme.typography.titleMedium,
             startLabel = line,
+            // The whole score inside the end cap, flush to its padding; the fill's edge splits its colour, never its glyphs.
+            labelEndPadding = TrackMenuRecordScoreEndPadding,
             modifier = Modifier.weight(1f).testTag(TrackMenuRecordBarTag),
         )
         record.onOpenScrapbook?.let { open ->
@@ -853,3 +855,6 @@ private val TrackMenuQuickHeight = 76.dp
 
 /** The record row's bar across, and its note button: Now Playing's bar (48dp), smaller. */
 private val TrackMenuRecordHeight = 40.dp
+
+/** The score's room from the record bar's end: inside the 20dp end cap's straight part. */
+private val TrackMenuRecordScoreEndPadding = 16.dp
