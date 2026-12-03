@@ -122,8 +122,12 @@ fun DetailBottomBar(
     // Launched while the Home feed had the shell bar scrolled away: start
     // hidden and rise on the first frame, through the bar's own enter.
     val context = LocalContext.current
+    val hostMode = LocalDetailHostMode.current
     var risen by rememberSaveable {
-        mutableStateOf(context.findActivityOrNull()?.intent?.getBooleanExtra(DETAIL_EXTRA_BAR_RISES, false) != true)
+        mutableStateOf(
+            hostMode != DetailHostMode.Window ||
+                context.findActivityOrNull()?.intent?.getBooleanExtra(DETAIL_EXTRA_BAR_RISES, false) != true,
+        )
     }
     // The window composes and settles its first frames before it shows; rise
     // with the page's own entrance, or the rise plays unseen.

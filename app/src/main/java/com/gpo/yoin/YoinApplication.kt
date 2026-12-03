@@ -65,6 +65,7 @@ class YoinApplication : Application(), SingletonImageLoader.Factory {
         // never reached that composition (Keep screen on came back off after a restart).
         NowPlayingKeepScreenOn.ensureLoaded(this)
         ScreenCorners.install(this)
+        com.gpo.yoin.ui.navigation.DetailNav3Transitions.ensureLoaded(this)
         retireLegacyImageDiskCache(cacheDir)
         registerArtworkNetworkRetry()
         ProcessLifecycleOwner.get().lifecycle.addObserver(ArtworkForegroundRetry())

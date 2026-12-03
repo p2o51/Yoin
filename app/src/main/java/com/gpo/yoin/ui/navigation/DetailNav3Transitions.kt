@@ -1,0 +1,121 @@
+package com.gpo.yoin.ui.navigation
+
+import android.content.Context
+import androidx.compose.animation.ContentTransform
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.dp
+import androidx.core.content.edit
+import com.gpo.yoin.ui.theme.YoinMotion
+
+/**
+ * Opt-in prototype flag + iOS-style horizontal slide transitions for full-screen
+ * Navigation 3 detail routes (`Album`, `Artist`, `Playlist`) inside `YoinNavHost`
+ * (and stacked pushes inside `DetailPaneHost`).
+ *
+ * Default OFF: when off, detail pages keep their existing standalone Activity
+ * launches unchanged. When on, full-screen detail routes push onto the shell's
+ * Navigation 3 `NavDisplay` so push, pop, and predictive back all run inside one
+ * window with 1:1 finger tracking, mid-drag cancel, and preserved ViewModel /
+ * scroll state.
+ */
+object DetailNav3Transitions {
+    private const val PREFS_NAME = "yoin_ui_preferences"
+    const val KEY_ENABLED = "nav3_detail_slide_transitions"
+
+    /** How far the covered page shifts toward the start edge during a push/pop (iOS ~30%). */
+    const val UnderlayParallaxFraction = 0.30f
+
+    /** Alpha the covered page dims to against the black NavDisplay backing while beneath a pushed page. */
+    const val UnderlayDimAlpha = 0.82f
+
+    /** Linear tween duration used by Nav3's SeekableTransitionState during predictive back. */
+    const val PredictivePopDurationMs = 320
+
+    private val enabledState = mutableStateOf(false)
+
+    @Volatile
+    private var loaded = false
+
+    val enabled: Boolean get() = enabledState.value
+
+    fun ensureLoaded(context: Context) {
+        if (loaded) return
+        val app = context.applicationContext
+        val stored = prefs(app).getBoolean(KEY_ENABLED, false)
+        Snapshot.global { enabledState.value = stored }
+        loaded = true
+    }
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        loaded = true
+        enabledState.value = enabled
+        prefs(context.applicationContext).edit { putBoolean(KEY_ENABLED, enabled) }
+    }
+
+    /** Test-only helper for overriding the in-memory toggle without touching disk. */
+    internal fun resetForTest(enabled: Boolean = false) {
+        loaded = true
+        enabledState.value = enabled
+    }
+
+    private fun prefs(context: Context) =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    /** Target z-index matching stack depth so pushed pages always draw above underlays on both push and pop. */
+    fun stackZIndex(targetStackSize: Int): Float = targetStackSize.coerceAtLeast(1).toFloat()
+
+    /** Push: incoming detail slides in from trailing edge while underlay shifts 30% left and dims. */
+    fun pushTransform(targetStackSize: Int): ContentTransform = YoinMotion.nav3SlidePushTransform(
+        targetStackSize = targetStackSize,
+        underlayParallaxFraction = UnderlayParallaxFraction,
+        underlayDimAlpha = UnderlayDimAlpha,
+    )
+
+    /** Programmatic / button pop: leaving detail slides out to trailing edge while underlay returns. */
+    fun popTransform(targetStackSize: Int): ContentTransform = YoinMotion.nav3SlidePopTransform(
+        targetStackSize = targetStackSize,
+        underlayParallaxFraction = UnderlayParallaxFraction,
+        underlayDimAlpha = UnderlayDimAlpha,
+    )
+
+    /** Predictive back: linear 1:1 seeked version of [popTransform] for finger-tracking + mid-drag cancel. */
+    fun predictivePopTransform(targetStackSize: Int): ContentTransform = YoinMotion.nav3SlidePredictivePopTransform(
+        targetStackSize = targetStackSize,
+        underlayParallaxFraction = UnderlayParallaxFraction,
+        underlayDimAlpha = UnderlayDimAlpha,
+        durationMillis = PredictivePopDurationMs,
+    )
+}
+
+/**
+ * Draws a subtle soft drop shadow just outside the leading edge of a sliding Nav3 page
+ * (matching iOS UINavigationController's leading edge separation over the dimmed underlay).
+ */
+internal fun Modifier.nav3SlideEdgeShadow(): Modifier = drawWithContent {
+    drawContent()
+    val shadowWidthPx = 16.dp.toPx()
+    val rtl = layoutDirection == LayoutDirection.Rtl
+    val left = if (rtl) size.width else -shadowWidthPx
+    val colors = if (rtl) {
+        listOf(Color.Black.copy(alpha = 0.22f), Color.Transparent)
+    } else {
+        listOf(Color.Transparent, Color.Black.copy(alpha = 0.22f))
+    }
+    drawRect(
+        brush = Brush.horizontalGradient(
+            colors = colors,
+            startX = left,
+            endX = left + shadowWidthPx,
+        ),
+        topLeft = Offset(left, 0f),
+        size = Size(shadowWidthPx, size.height),
+    )
+}

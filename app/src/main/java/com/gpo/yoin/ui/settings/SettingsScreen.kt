@@ -1830,6 +1830,27 @@ internal fun AppearancePageContent() {
                     },
                 )
             }
+            item(key = "nav3_detail_slide_transitions") {
+                val haptics = rememberYoinHaptics()
+                val enabled = com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled
+                SettingsItem(
+                    icon = YoinSymbols.Sparkle,
+                    title = stringResource(R.string.settings_motion_nav3_transitions_title),
+                    summary = stringResource(R.string.settings_motion_nav3_transitions_summary),
+                    onClick = {
+                        haptics.performContextClick()
+                        com.gpo.yoin.ui.navigation.DetailNav3Transitions.setEnabled(context, !enabled)
+                    },
+                    checked = enabled,
+                    trailing = {
+                        androidx.compose.material3.Switch(
+                            checked = enabled,
+                            onCheckedChange = null,
+                            modifier = Modifier.handPointer(),
+                        )
+                    },
+                )
+            }
         }
     }
 }
