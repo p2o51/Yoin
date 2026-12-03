@@ -6,6 +6,7 @@ import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/ai/ai_client.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
 import 'package:yoin/detail/detail_page.dart' show DetailBackButton;
+import 'package:yoin/openin/music_links_screen.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/platform/window/display_corners.dart';
 import 'package:yoin/settings/ai_settings_screen.dart';
@@ -15,6 +16,7 @@ import 'package:yoin/settings/settings_screen.dart';
 import 'package:yoin/settings/smart_assist_screen.dart';
 import 'package:yoin/ui/adaptive/yoin_window_info.dart';
 import 'package:yoin/ui/component/doodle/doodle.dart';
+import 'package:yoin/ui/component/meta_line.dart';
 
 import '../support/fake_ai_client.dart';
 import '../support/fake_music_source.dart';
@@ -82,6 +84,17 @@ void main() {
     return ProviderScope.containerOf(tester.element(find.byWidget(home)));
   }
 
+  /// The Magic links row's MetaLine: the lead, then the muted apps count (dropped on screen when it doesn't fit).
+  List<String> linksSummary(WidgetTester tester) => [
+    for (final g in tester
+        .widget<MetaLine>(find.descendant(of: find.byType(MusicLinksEntryRow), matching: find.byType(MetaLine)))
+        .groups)
+      switch (g) {
+        MetaPlain(:final text) || MetaMuted(:final text) => text,
+        _ => '?',
+      },
+  ];
+
   Future<void> tapText(WidgetTester tester, String text) async {
     await tester.ensureVisible(find.text(text).last);
     await tester.pumpAndSettle();
@@ -92,7 +105,8 @@ void main() {
   testWidgets('should_nameOnlyTheService_when_rootRowHasAKey', (tester) async {
     final container = await pump(tester, const Material(child: SmartAssistRow()));
     expect(find.text('Smart assist'), findsOneWidget);
-    expect(find.text('No API key'), findsOneWidget);
+    // Without a key it says what is inside (Magic links works without one).
+    expect(find.text('Translation, About, Magic links and more'), findsOneWidget);
 
     final notifier = container.read(aiSettingsProvider.notifier);
     await notifier.setGeminiKey('k');
@@ -110,9 +124,11 @@ void main() {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.text('No API key'), findsNWidgets(4));
-    // Not on HarmonyOS: Android's on-device rows, and Magic links until Open in Yoin is here.
+    // Magic links & sharing works without a key: the clipboard, then the apps.
+    expect(find.text('Magic links & sharing'), findsOneWidget);
+    expect(linksSummary(tester), ['Clipboard detection on', 'All 9 apps']);
+    // Not on HarmonyOS: Android's on-device row.
     expect(find.text('On-device models'), findsNothing);
-    expect(find.text('Magic links & sharing'), findsNothing);
 
     final notifier = container.read(aiSettingsProvider.notifier);
     await notifier.setGeminiKey('k');
@@ -149,6 +165,8 @@ void main() {
     expect(find.text('模型与服务'), findsOneWidget);
     expect(find.text('首页与 Memories'), findsOneWidget);
     expect(find.text('未填写密钥'), findsNWidgets(4));
+    expect(find.text('魔法链接与魔法分享'), findsOneWidget);
+    expect(linksSummary(tester), ['剪贴板识别已开启', '全部 9 个应用']);
 
     final notifier = container.read(aiSettingsProvider.notifier);
     await notifier.setProvider(AiProvider.qwen);
@@ -210,6 +228,18 @@ void main() {
 
     await tapText(tester, 'Home and Memories');
     expect(find.text('Gemini writes titles and lines for your album Memories'), findsOneWidget);
+    await tester.pageBack();
+    await settle(tester);
+
+    await tapText(tester, 'Magic links & sharing');
+    expect(find.byType(MusicLinksScreen), findsOneWidget);
+    expect(find.text('Supported apps'), findsOneWidget);
+  });
+
+  testWidgets('should_listMagicLinksUnderSmartAssistOnly_when_settingsOpen', (tester) async {
+    await pump(tester, const SettingsScreen(), size: const Size(420, 2400));
+    expect(find.text('Smart assist'), findsOneWidget);
+    expect(find.text('Magic links & sharing'), findsNothing, reason: 'moved from Features and appearance');
   });
 
   testWidgets('should_keepTheRowPickedAndGoBackInThePane_when_wideWindow', (tester) async {
@@ -227,6 +257,16 @@ void main() {
     expect(find.byType(AssistAboutScreen), findsOneWidget);
     expect(picked(), {0}, reason: 'every page under Smart assist keeps its row the open one');
 
+    await tester.tap(find.byType(DetailBackButton).last);
+    await settle(tester);
+    await tapText(tester, 'Magic links & sharing');
+    expect(find.byType(MusicLinksScreen), findsOneWidget);
+    expect(picked(), {0}, reason: 'Magic links is a Smart assist page');
+    await tester.tap(find.byType(DetailBackButton).last);
+    await settle(tester);
+    expect(find.byType(SmartAssistScreen), findsOneWidget);
+
+    await tapText(tester, 'About and Ask');
     await tapText(tester, 'Song and album About');
     expect(find.byType(AiSettingsScreen), findsOneWidget);
     expect(picked(), {0});
@@ -246,6 +286,7 @@ void main() {
     expect(const AiPane(from: AssistLyricsPane()).parent, const AssistLyricsPane());
     expect(const AssistHomePane().parent, const SmartAssistPane());
     expect(const SmartAssistPane().parent, isNull);
+    expect(const MusicLinksPane().parent, const SmartAssistPane());
     expect(const AiPane(from: AssistAboutPane()), isNot(const AiPane()));
   });
 }

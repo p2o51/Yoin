@@ -25,6 +25,7 @@ import 'platform/motion/system_motion.dart';
 import 'platform/playback/channel_playback_engine.dart';
 import 'platform/posture/display_posture.dart';
 import 'platform/window/window_caption.dart';
+import 'openin/open_in_host_widget.dart';
 import 'platform/yoin_platform.dart';
 import 'playback/play_trace.dart';
 import 'playback/playback_controller.dart';
@@ -164,6 +165,8 @@ class YoinApp extends ConsumerWidget {
                       // A Continue On hand-off's card, over everything, the first-run landing included (Android
                       // MainActivity draws it above LandingHost): a device without the account still says so.
                       const ContinueOnCardHost(),
+                      // Open in Yoin: text shared to Yoin, the clipboard's music links and their card.
+                      const OpenInCardHost(),
                     ],
                   ),
                 ),

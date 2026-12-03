@@ -14,7 +14,7 @@ sealed class SettingsPane {
     StreamQualityPane(:final profileId) ||
     DownloadsPane(:final profileId) ||
     VolumeLevelingPane(:final profileId) => AccountPane(profileId),
-    AssistLyricsPane() || AssistAboutPane() || AssistHomePane() => const SmartAssistPane(),
+    AssistLyricsPane() || AssistAboutPane() || AssistHomePane() || MusicLinksPane() => const SmartAssistPane(),
     AiPane(:final from) => from ?? const SmartAssistPane(),
     AiTiersPane() || AiTryPane() => const AiPane(),
     ScrollEdgePane() || ScreenCornersPane() => const AppearancePane(),
@@ -213,6 +213,15 @@ final class AiTryPane extends SettingsPane {
   bool operator ==(Object other) => other is AiTryPane;
   @override
   int get hashCode => 9;
+}
+
+/// Smart assist › Magic links & sharing (MusicLinksPage.kt).
+final class MusicLinksPane extends SettingsPane {
+  const MusicLinksPane();
+  @override
+  bool operator ==(Object other) => other is MusicLinksPane;
+  @override
+  int get hashCode => 24;
 }
 
 /// Settings › Appearance › Scroll edge (ScrollEdgePage.kt).

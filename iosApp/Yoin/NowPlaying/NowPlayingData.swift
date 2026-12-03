@@ -849,4 +849,10 @@ struct NoteTarget: Equatable {
     var artist: String
 
     func sameSong(_ other: NoteTarget) -> Bool { provider == other.provider && rawId == other.rawId }
+
+    /// Whether saving a note to [target] lights Now Playing (Android `shouldGlowNoteSave`): not when the song moved on
+    /// while the listener wrote and the note lands on the previous one, whose line isn't the one on screen.
+    static func shouldGlowNoteSave(target: NoteTarget?, current: NoteTarget) -> Bool {
+        target.map { $0.sameSong(current) } ?? true
+    }
 }

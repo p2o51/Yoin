@@ -481,9 +481,9 @@ struct EchoTile: View {
                 EntityBackdrop(entity: tile.song ? .song : .album, palette: tile.palette, seed: EchoBigCard.seed(tile.id),
                                size: size - Self.labelLine, stroke: s.primary)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(tile.title)
-                        .homeType(Tokens.type.bodySmall, .medium)
-                        .foregroundStyle(s.onSurface)
+                    let role = Tokens.type.bodySmall
+                    HomeCardTitle(text: tile.title, size: role.size.cg, lineHeight: role.lineHeight.cg,
+                                  font: .gsf(role.size.cg, .medium), tracking: role.letterSpacing.cg, color: s.onSurface)
                     Text(tile.subtitle)
                         .homeType(Tokens.type.labelSmall)
                         .foregroundStyle(s.onSurfaceVariant)

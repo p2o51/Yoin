@@ -18,14 +18,14 @@ import '../ui/component/spring_cross_fade.dart';
 import '../ui/component/user_message.dart';
 import '../ui/component/yoin_loading_indicator.dart';
 import '../ui/component/yoin_pull_to_refresh.dart';
+import 'library_collection.dart';
+import 'library_collection_view.dart';
 import 'library_filter_row.dart';
-import 'library_grid_anchor.dart';
 import 'library_search.dart';
 import 'library_search_view.dart';
 import 'library_strings.dart';
 import 'library_view_model.dart';
-import 'library_views.dart';
-import 'new_playlist_fab.dart';
+import 'library_stores.dart';
 import 'playlist_writes.dart';
 
 /// Library root (RootSection; Android LibraryScreen, Compact): search pill
@@ -39,17 +39,6 @@ class LibraryScreen extends ConsumerStatefulWidget {
 }
 
 class _LibraryScreenState extends ConsumerState<LibraryScreen> {
-  /// One scroll controller per view, above the switcher, so returning to a
-  /// view lands where the user left it. The grids' keep their anchor with
-  /// them: a view that comes back at another width finds its place.
-  final _scrolls = {
-    for (final tab in LibraryTab.values)
-      tab: switch (tab) {
-        LibraryTab.all || LibraryTab.artists || LibraryTab.albums => LibraryGridScrollController(),
-        LibraryTab.songs || LibraryTab.playlists || LibraryTab.favorites => ScrollController(),
-      },
-  };
-
   @override
   void initState() {
     super.initState();
@@ -58,14 +47,6 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
         ref.read(libraryViewModelProvider.notifier).onShown();
       }
     });
-  }
-
-  @override
-  void dispose() {
-    for (final c in _scrolls.values) {
-      c.dispose();
-    }
-    super.dispose();
   }
 
   void _openSettings() => openSettings(context);
@@ -125,7 +106,7 @@ class _LibraryScreenState extends ConsumerState<LibraryScreen> {
                     diagnostics: diagnostics,
                     onSettings: _openSettings,
                   ),
-                  LibraryContent() => _Content(state: state, scrolls: _scrolls),
+                  LibraryContent() => _Content(state: state),
                 },
               ),
             ),
@@ -210,24 +191,41 @@ class _SearchHeader extends StatelessWidget {
   }
 }
 
-class _Content extends ConsumerWidget {
-  const _Content({required this.state, required this.scrolls});
+class _Content extends ConsumerStatefulWidget {
+  const _Content({required this.state});
 
   final LibraryContent state;
-  final Map<LibraryTab, ScrollController> scrolls;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<_Content> createState() => _ContentState();
+}
+
+class _ContentState extends ConsumerState<_Content> {
+  LibraryContent? _modelOf;
+  late LibraryCollectionModel _model;
+
+  /// The cells, worked out again only when the state changes.
+  LibraryCollectionModel get _collection {
+    if (!identical(_modelOf, widget.state)) {
+      _modelOf = widget.state;
+      _model = libraryCollection(widget.state);
+    }
+    return _model;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = widget.state;
     final vm = ref.read(libraryViewModelProvider.notifier);
-    final strings = LibraryStrings.of(context);
-    final tab = state.selected;
+    final layout = ref.watch(libraryLayoutProvider);
+    final layoutNotifier = ref.read(libraryLayoutProvider.notifier);
     final canAddPlaylists = playlistAbilities(ref.watch(activeSourceProvider).value).canAdd;
     final colors = Theme.of(context).colorScheme;
     return Column(
       children: [
         LibraryFilterRow(
           tabs: state.availableTabs,
-          selected: tab,
+          selected: state.selected,
           onSelect: vm.selectTab,
           byYou: state.playlistsByYou,
           onByYouChange: vm.selectPlaylistsByYou,
@@ -238,63 +236,19 @@ class _Content extends ConsumerWidget {
           // instead of being cut at the views' top edge, in the user's style.
           child: ChromeSeam(
             background: SeamBackground([colors.surfaceContainer, colors.surface, colors.surfaceContainerLow]),
-            // Artwork near the bar opens into the bottom field, in every tab.
+            // Artwork near the bar opens into the bottom field, in every view.
             field: true,
             child: YoinPullToRefresh(
               refreshing: state.isRefreshing,
               onRefresh: vm.refresh,
-              child: SpringCrossFade(
-                childKey: tab,
-                child: switch (tab) {
-                  LibraryTab.all => LibraryGridView(
-                    tab: tab,
-                    view: state.sorted.all,
-                    sort: state.sortOf(tab),
-                    controller: scrolls[tab]! as LibraryGridScrollController,
-                    emptyText: strings.emptyAll,
-                    loading: !state.allSettled,
-                  ),
-                  LibraryTab.artists => LibraryGridView(
-                    tab: tab,
-                    view: state.sorted.of(tab),
-                    sort: state.sortOf(tab),
-                    controller: scrolls[tab]! as LibraryGridScrollController,
-                    emptyText: strings.emptyArtists,
-                  ),
-                  // EP and album apart (owner 2026-11-26): the kind filter, offered with 2+ kinds.
-                  LibraryTab.albums => LibraryGridView(
-                    tab: tab,
-                    view: state.shownAlbums,
-                    sort: state.sortOf(tab),
-                    controller: scrolls[tab]! as LibraryGridScrollController,
-                    emptyText: strings.emptyAlbums,
-                    kindFilters: state.albumKindFilters,
-                    kindFilter: state.activeAlbumKindFilter,
-                    onKindFilter: vm.selectAlbumKindFilter,
-                  ),
-                  LibraryTab.playlists => Stack(
-                    fit: StackFit.expand,
-                    children: [
-                      LibraryPlaylistsView(
-                        view: state.shownPlaylists,
-                        sort: state.sortOf(tab),
-                        controller: scrolls[tab]!,
-                      ),
-                      if (canAddPlaylists && state.shownPlaylists != null)
-                        PositionedDirectional(
-                          end: PlaylistFabTokens.endMargin,
-                          bottom: libraryBottomPadding(context),
-                          child: NewPlaylistFab(controller: scrolls[tab]!),
-                        ),
-                    ],
-                  ),
-                  LibraryTab.songs => LibrarySongsView(
-                    songs: state.songs,
-                    more: state.songsMore,
-                    controller: scrolls[tab]!,
-                  ),
-                  LibraryTab.favorites => LibraryFavoritesView(favorites: state.favorites, controller: scrolls[tab]!),
-                },
+              // One collection; the chips filter it (Android LibraryCollection, #436).
+              child: LibraryCollectionView(
+                state: state,
+                model: _collection,
+                layout: layout,
+                onLayoutChange: layoutNotifier.choose,
+                animateLayout: layoutNotifier.chosen,
+                canCreatePlaylist: canAddPlaylists,
               ),
             ),
           ),

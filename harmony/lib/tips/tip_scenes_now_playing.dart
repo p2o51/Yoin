@@ -559,7 +559,7 @@ class _LyricsToolsDemoState extends State<LyricsToolsDemo> with DemoSceneState {
                       for (final (i, source) in const ['qq', 'netease', 'lrclib'].indexed)
                         DemoTarget(
                           'lyricResult$i',
-                          // On the sheet's own surface: a clear Material for the tile's ink to paint on.
+                          // Its own (clear) Material: the sheet's painted paper would hide the row's ink.
                           child: Material(
                             type: MaterialType.transparency,
                             child: ListTile(

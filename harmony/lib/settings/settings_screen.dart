@@ -36,6 +36,7 @@ import 'apple_music_setup_screen.dart';
 import 'backup/playlist_backup_screen.dart';
 import 'backup/playlist_backup_strings.dart';
 import 'backup/playlist_backups_screen.dart';
+import '../openin/music_links_screen.dart';
 import 'appearance/appearance_group.dart';
 import 'appearance/screen_corners_screen.dart';
 import 'appearance/scroll_edge_screen.dart';
@@ -207,6 +208,8 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         navigator.push(YoinPushRoute<void>(builder: (_) => const AiTryScreen()));
       case AppearancePane():
         navigator.push(YoinPushRoute<void>(builder: (_) => const AppearanceScreen()));
+      case MusicLinksPane():
+        navigator.push(YoinPushRoute<void>(builder: (_) => const MusicLinksScreen()));
       case SyncAndBackupsPane():
         navigator.push(YoinPushRoute<void>(builder: (_) => const SyncAndBackupsScreen()));
       case StoragePane():
@@ -369,6 +372,7 @@ class _ListDetail extends StatelessWidget {
       AiTiersPane() => const AiTiersScreen(inPane: true),
       AiTryPane() => const AiTryScreen(inPane: true),
       AppearancePane() => const AppearanceScreen(inPane: true),
+      MusicLinksPane() => const MusicLinksScreen(inPane: true),
       SyncAndBackupsPane() => const SyncAndBackupsScreen(inPane: true),
       StoragePane() => const StorageScreen(inPane: true),
       HelpAndFeedbackPane() => const HelpAndFeedbackScreen(inPane: true),
@@ -501,7 +505,8 @@ class _FeaturesGroup extends StatelessWidget {
             open is AssistHomePane ||
             open is AiPane ||
             open is AiTiersPane ||
-            open is AiTryPane)
+            open is AiTryPane ||
+            open is MusicLinksPane)
           0,
         if (open is AppearancePane || open is ScrollEdgePane || open is ScreenCornersPane) 1,
       },

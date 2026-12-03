@@ -29,6 +29,7 @@ import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
 import '../ui/component/component_strings.dart';
 import '../ui/component/explicit_badge.dart';
+import '../ui/component/highlighter_ink.dart';
 import '../ui/component/seam/seam.dart';
 import '../ui/shapes/cookie_unit.dart';
 import 'library_search_memories.dart';
@@ -1025,8 +1026,9 @@ class _OtherAccountBadge extends StatelessWidget {
 }
 
 /// [text] with [marks] inked like a marker pen: a band over the lower part of
-/// each line the hit covers, a little slanted and ragged, in the theme's
-/// tertiary container, under the glyphs (Android MarkedText).
+/// each line the hit covers, a little slanted and ragged, under the glyphs, in
+/// [searchHighlighterInk] (the tertiary container; a dark tone of it in the
+/// dark theme) (Android MarkedText).
 class MarkedText extends StatelessWidget {
   const MarkedText({super.key, required this.text, required this.marks, required this.style, required this.maxLines});
 
@@ -1044,7 +1046,7 @@ class MarkedText extends StatelessWidget {
     final label = Text(text, style: style, maxLines: maxLines, overflow: TextOverflow.ellipsis);
     final faded = SeamFade(fontSize: style.fontSize ?? 14, child: label);
     if (shown.isEmpty) return faded;
-    final ink = Theme.of(context).colorScheme.tertiaryContainer;
+    final ink = searchHighlighterInk(Theme.of(context).colorScheme);
     final full = DefaultTextStyle.of(context).style.merge(style);
     final scaler = MediaQuery.textScalerOf(context);
     final direction = Directionality.of(context);

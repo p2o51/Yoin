@@ -4,6 +4,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/ai/ai_settings.dart';
 import '../home/widgets/seam.dart' show SeamFade;
+import '../openin/music_links_screen.dart';
 import '../ui/component/doodle/doodle.dart';
 import '../ui/navigation/yoin_push_route.dart';
 import 'ai_settings_screen.dart';
@@ -14,16 +15,17 @@ import 'settings_rows.dart';
 import 'settings_strings.dart';
 
 /*
- * Settings › Smart assist (智慧辅助; Android SmartAssistPage.kt, owner 2026-12-02): what used to be AI features.
+ * Settings › Smart assist (智慧辅助; Android SmartAssistPage.kt, owner 2026-12-02): what used to be AI features, plus Magic links.
  * The page opens on an illustration (SmartAssistHeader), then the assists as rows, each into its own page:
  *
- *   While you listen — Lyrics (translation) · About and Ask (About, Ask) · Home and Memories (Memories titles)
+ *   While you listen — Lyrics (translation) · About and Ask (About, Ask) · Home and Memories (Memories titles) ·
+ *   Magic links & sharing (clipboard, each app's switch; MusicLinksScreen)
  *   Models and services — Online AI (the old AI page: service, tier, key, language, Try a song)
  *
  * A feature sits where the user meets it (lyrics page, About, Home), not by which model runs it. HarmonyOS has
  * what Android's online AI service does here; what Android runs on Gemini Nano or Lyra Sing (finding lyrics by
  * the original release name, Sing, suggested questions, the Home greeting, Lyric Cards) and so the On-device
- * models row are not on HarmonyOS. Magic links & sharing joins While you listen with Open in Yoin.
+ * models row are not on HarmonyOS.
  */
 
 /// Settings › Features and appearance › Smart assist (Android SmartAssistItem): the service in use (only the
@@ -44,9 +46,8 @@ class SmartAssistRow extends ConsumerWidget {
     return SettingsItem(
       icon: YoinSymbols.sparkle,
       title: strings.assistTitle,
-      // Android says what is inside without a key (settings_assist_summary_empty), naming Magic links; until
-      // HarmonyOS has them, the row says what is missing.
-      summary: ai.isReady ? strings.aiProvider(ai.provider) : strings.assistAiNoKey,
+      // Without a key the row says what is inside (Magic links works without one).
+      summary: ai.isReady ? strings.aiProvider(ai.provider) : strings.assistSummaryEmpty,
       trailing: trailing,
       onTap: onOpen ?? () => openSmartAssistPage(context, const SmartAssistPane()),
     );
@@ -95,6 +96,7 @@ class SmartAssistScreen extends ConsumerWidget {
               summary: ai.isReady ? strings.assistMemoriesTitle : strings.assistAiNoKey,
               onTap: () => open(const AssistHomePane()),
             ),
+            MusicLinksEntryRow(onOpen: () => open(const MusicLinksPane())),
           ],
         ),
         const SizedBox(height: SettingsMetrics.sectionGap),
@@ -239,6 +241,7 @@ void openSmartAssistPage(BuildContext context, SettingsPane pane) {
     AssistAboutPane() => const AssistAboutScreen(),
     AssistHomePane() => const AssistHomeScreen(),
     AiPane() => const AiSettingsScreen(),
+    MusicLinksPane() => const MusicLinksScreen(),
     _ => const SmartAssistScreen(),
   };
   Navigator.of(context).push(YoinPushRoute<void>(builder: (_) => page));

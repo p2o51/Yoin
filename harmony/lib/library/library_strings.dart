@@ -66,6 +66,10 @@ class LibraryStrings {
   String get sortRecentlyAdded => zh ? '最近添加' : 'Recently added'; // library_sort_recently_added
   String get sortAlphabetical => zh ? '字母顺序' : 'Alphabetical'; // library_sort_alphabetical
   String get sortCreator => zh ? '创建者' : 'Creator'; // library_sort_creator
+  String get layoutShowList => zh ? '以列表显示' : 'Show as list'; // library_layout_show_list
+  String get layoutShowGrid => zh ? '以网格显示' : 'Show as grid'; // library_layout_show_grid
+  String get kindArtist => zh ? '艺术家' : 'Artist'; // library_kind_artist
+  String get kindAlbum => zh ? '专辑' : 'Album'; // library_kind_album
 
   String get recentsToday => zh ? '今天' : 'Today'; // library_recents_today
   String get recentsThisWeek => zh ? '本周' : 'This week'; // library_recents_this_week

@@ -838,9 +838,11 @@ abstract final class HomeTokens {
   static const double jbiColumnGap = 12;
   static const double jbiRowGap = 16;
 
-  /// Recently Added: track-tile cover, album-card cover, and the gap inside the track grid.
+  /// Recently Added: track-tile cover, album-card cover (every phone shelf's card: Recently Added's albums,
+  /// Recently Played, Your Playlists, Made For You, Other accounts; 108 since Android #434, in step with Jump
+  /// Back In's three columns), and the gap inside the track grid.
   static const double recentlyAddedTrackCover = 52;
-  static const double recentlyAddedAlbumCover = 82;
+  static const double recentlyAddedAlbumCover = 108;
   static const double recentlyAddedTileGap = 8;
 
   /// Rediscover card (RediscoverSection.kt): height, backdrop, padding, shelf gap.
@@ -1280,6 +1282,23 @@ abstract final class LibraryTokens {
   /// LibrarySortRow: the press area bleeds this far past the label (padded, then pulled back).
   static const double sortRowPressBleed = 8;
 
+  /// The grid / list switch (LibraryLayoutToggle): its 20 mark in a 48 button whose padding reaches
+  /// this far into the page margin, so the mark's edge sits on the page's.
+  static const double layoutToggleIcon = 20;
+  static const double layoutTogglePressBleed = 14;
+
+  /// The collection as rows (LibraryCollection.kt, LibraryMorphCell.kt): the row's artwork (and height),
+  /// artwork → text, text → the end marks, the gap between rows, and past Compact the narrowest row
+  /// (rows sit side by side).
+  static const double listThumb = 56;
+  static const double listTextGap = 12;
+  static const double listTrailingGap = 8;
+  static const double listRowGap = 12;
+  static const double listMinWidth = 320;
+
+  /// A view's loading / empty line in the collection: never shorter than this.
+  static const double statusMinHeight = 160;
+
   /// SongListItem: padding (h / v), the Thumb cover, cover → text.
   static const double rowPaddingH = 16;
 
@@ -1573,6 +1592,20 @@ abstract final class SheetTokens {
   static const double trackMenuPaddingH = 16;
   static const double trackMenuRowPaddingH = 20;
   static const double trackMenuIconGap = 16;
+
+  /// TrackMenuRecordHeight: the record row's bar across, and its note button (Now Playing's 48, smaller).
+  static const double trackMenuRecordHeight = 40;
+
+  /// The record row's bar → note button (TrackMenuRecordRow's spacedBy).
+  static const double trackMenuRecordGap = 8;
+
+  /// TrackMenuRecordScoreEndPadding: the score's room from the bar's end, inside the 20 end cap's straight part.
+  static const double trackMenuRecordScoreEndPadding = 16;
+
+  /// A lying bar's start words (ColumnBarLabelLayer atStart): in from the start, and stopping this far before the
+  /// end, where the number sits (StartLabelEndReserve).
+  static const double trackMenuRecordStartPadding = 16;
+  static const double trackMenuRecordStartEndReserve = 64;
 
   /// Settings-style segmented group: outer corner, inner corner.
   static const double segmentOuterCorner = 20;
@@ -2527,6 +2560,67 @@ abstract final class ContinueOnCardTokens {
   static const double enterScale = 0.92;
 }
 
+/// The Open in Yoin card (Android ui/openin/OpenInCard.kt): the clipboard /
+/// share prompt over the shell, on Continue On's inverse surface.
+abstract final class OpenInCardTokens {
+  /// Around it in the window, and its widest.
+  static const double outer = 16;
+  static const double maxWidth = 420;
+
+  /// YoinShapeTokens.ExtraLarge.
+  static const double corner = 28;
+  static const double paddingStart = 14;
+  static const double paddingTop = 12;
+  static const double paddingEnd = 12;
+  static const double paddingBottom = 12;
+
+  /// Between the lines row and the button row; between items in a row.
+  static const double rowGap = 10;
+  static const double itemGap = 12;
+
+  /// A hit's cover; a found link's link glyph on its circle.
+  static const double cover = 56;
+  static const double foundMark = 40;
+  static const double foundGlyph = 20;
+
+  /// The account line under the lines: the service's glyph and the gap after it.
+  static const double accountGlyph = 16;
+  static const double accountGap = 6;
+
+  /// The Split Button.
+  static const double splitHeight = 40;
+  static const double splitLeadingPadding = 14;
+  static const double splitTrailingPadding = 10;
+  static const double splitChevron = 18;
+
+  /// Lines: between the service, title and artist.
+  static const double lineGap = 2;
+
+  /// It rises from half its height and this scale.
+  static const double enterScale = 0.92;
+
+  /// It leaves after this unless its menu is open (AUTO_DISMISS_MS); doubled
+  /// while a screen reader is on (calculateRecommendedTimeoutMillis's spirit).
+  static const int autoDismissMs = 12000;
+
+  /// Settings › Magic links & sharing: a service's badge and the mark on it (Android LinkServiceBadge).
+  static const double badge = 40;
+  static const double badgeMark = 22;
+
+  /// The Paste card's slot the system Paste button stands in (its own width
+  /// is the system's: icon and "Paste"), as tall as the Split Button.
+  static const double pasteSlotWidth = 104;
+
+  /// Search's "Couldn't read details from this link" note (UnresolvedLinkSearchNote).
+  static const double noteCorner = 16;
+  static const double noteMarginH = 16;
+  static const double noteMarginV = 4;
+  static const double notePaddingStart = 16;
+  static const double notePaddingEnd = 8;
+  static const double notePaddingV = 6;
+  static const double noteGap = 8;
+}
+
 /// NeoDB: the "别人怎么说" page (Android NeoDbVoicesScreen.kt), the rate
 /// sheet's NeoDB line (AlbumDetailComponents AlbumNeoDbLine) and the Memories
 /// diary's (MemoryDiary DiaryNeoDbLine).
@@ -2849,6 +2943,6 @@ abstract final class NoteBacklinkTokens {
   static const double tiltShare = 0.6;
   static const int snippetLines = 3;
 
-  /// The highlighter over a mention that points here: the ask colour at this alpha.
+  /// The highlighter over a mention that points here, over light paper: the tertiary container at this alpha.
   static const double markerAlpha = 0.55;
 }

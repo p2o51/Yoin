@@ -51,6 +51,10 @@ class SettingsStrings {
   String get assistOnlineAiTitle => _zh ? '在线 AI' : 'Online AI'; // assist_ai_service_title
   String get assistAiNoKey => _zh ? '未填写密钥' : 'No API key'; // assist_ai_no_key
 
+  /// The Settings row's summary until an AI service is set up (Magic links works without one).
+  String get assistSummaryEmpty =>
+      _zh ? '歌词翻译、关于、魔法链接等' : 'Translation, About, Magic links and more'; // settings_assist_summary_empty
+
   /// assist_translation_by: the service by its row name (Custom as such, ai_provider_custom).
   String assistTranslationBy(AiProvider p) =>
       YoinAlbumAbout.tightenCjkSpaces(_zh ? '${aiProvider(p)} 翻译' : 'Translation by ${aiProvider(p)}');
