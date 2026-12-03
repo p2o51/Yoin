@@ -43,7 +43,7 @@ struct RootView: View {
             }
         }
         // Covered by the landing: out of VoiceOver's reach until it hands off.
-        .accessibilityHidden(model.landing != nil)
+        .accessibilityHidden(model.landing != nil || model.friendsPrompt != nil)
         // Song sheet, Add to playlist, playlist dialogs, confirmations (Library/TrackMenuSheet.swift).
         .playlistActionsHost()
         .albumLinkHost()
@@ -113,6 +113,8 @@ struct RootView: View {
         .background(LastTouchInstaller())
         .background(SlowMotionInstaller())
         .background(LyricsPrefetchHost(model: model))
+        // The one-time 新功能 page after the update: above the shell, under the landing (Android FriendsAppsPromptHost).
+        .modifier(FriendsAppsPromptHost(model: model))
         // The first-run landing / Welcome guide: above the shell (bar included), like Android's
         // LandingHost. Mounted and removed without a transition; it fades itself in and out.
         .overlay {

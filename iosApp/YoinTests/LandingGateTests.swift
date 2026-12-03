@@ -65,11 +65,11 @@ final class LandingGateTests: XCTestCase {
     // MARK: Steps
 
     func test_should_listOneConnectStepPerPickedService_when_picked() {
-        XCTAssertEqual(landingSteps(picked: []), [.hello, .pick, .about, .ready])
-        XCTAssertEqual(landingSteps(picked: [.appleMusic, .subsonic]), [.hello, .pick, .about, .subsonic, .appleMusic, .ready])
-        XCTAssertEqual(landingSteps(picked: [.spotify]), [.hello, .pick, .about, .spotoolfy, .spotify, .ready])
+        XCTAssertEqual(landingSteps(picked: []), [.hello, .pick, .about, .friends, .ready])
+        XCTAssertEqual(landingSteps(picked: [.appleMusic, .subsonic]), [.hello, .pick, .about, .subsonic, .appleMusic, .friends, .ready])
+        XCTAssertEqual(landingSteps(picked: [.spotify]), [.hello, .pick, .about, .spotoolfy, .spotify, .friends, .ready])
         XCTAssertEqual(landingSteps(picked: [.appleMusic, .spotify, .subsonic]),
-                       [.hello, .pick, .about, .subsonic, .spotoolfy, .spotify, .appleMusic, .ready])
+                       [.hello, .pick, .about, .subsonic, .spotoolfy, .spotify, .appleMusic, .friends, .ready])
     }
 
     func test_should_pickSpotify_when_toggled() {
@@ -89,14 +89,14 @@ final class LandingGateTests: XCTestCase {
         flow.toggle(.subsonic)
         flow.toggle(.appleMusic)
         XCTAssertEqual(flow.step, .pick)
-        XCTAssertEqual(flow.steps.count, 6)
+        XCTAssertEqual(flow.steps.count, 7)
         flow.next(); flow.next(); flow.next()
         XCTAssertEqual(flow.step, .appleMusic)
         // Back on Pick, unpicking a later service leaves Pick where it is.
         flow.goTo(.pick)
         flow.toggle(.appleMusic)
         XCTAssertEqual(flow.step, .pick)
-        XCTAssertEqual(flow.steps, [.hello, .pick, .about, .subsonic, .ready])
+        XCTAssertEqual(flow.steps, [.hello, .pick, .about, .subsonic, .friends, .ready])
     }
 
     func test_should_stopAtEnds_when_steppingPastThem() {
