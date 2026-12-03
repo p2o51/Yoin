@@ -278,6 +278,7 @@ private fun AlbumRatedCoverage(ratedCount: Int, total: Int) {
 internal fun AlbumSectionLabel(
     text: String,
     modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -291,7 +292,7 @@ internal fun AlbumSectionLabel(
                 textDecoration = TextDecoration.Underline,
                 fontWeight = FontWeight.Medium,
             ),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = color,
         )
         if (trailing != null) trailing()
     }

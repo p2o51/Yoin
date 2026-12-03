@@ -145,7 +145,7 @@ class AlbumDetailViewModel(
     val scrapbook: StateFlow<AlbumScrapbookUiState> = scrapbookCoordinator.observeUiState(
         uiState = _uiState,
         linkHint = linkCoordinator.linkHint,
-        linkedNames = linkCoordinator.linkedNames,
+        linkedCopies = linkCoordinator.linkedCopies,
     )
 
     /** Auxiliary feeds read by the scrapbook track sheet: timed lyrics, AI work state, and events. */
@@ -248,7 +248,7 @@ class AlbumDetailViewModel(
                     songs = songs,
                     linkedIds = linkCoordinator.linkedIds,
                     resolveLinked = linkCoordinator::linkedQuery,
-                    onLinkedNames = linkCoordinator::updateLinkedNames,
+                    onLinkedCopies = linkCoordinator::updateLinkedCopies,
                     onData = ::mergeRatingSummary,
                 )
 
