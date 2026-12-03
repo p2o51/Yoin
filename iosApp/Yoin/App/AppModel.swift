@@ -433,6 +433,7 @@ final class AppModel {
         runProfilesScript()
         runSpotifyIssueDemo()
         OpenInDemo.launch(self)
+        ShareElsewhereDemo.launch(self)
         // `-landingReset YES`: forget that the landing was seen (QA of the first-run gate).
         if UserDefaults.standard.bool(forKey: "landingReset") { DefaultsLandingStore().reset() }
         #endif

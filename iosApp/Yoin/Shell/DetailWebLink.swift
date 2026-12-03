@@ -98,21 +98,36 @@ final class DetailWebLinkState {
 struct DetailLinkMenuItems: View {
     var target: DetailLinkTarget?
     var link: DetailWebLinkState
+    /// False where the bar has Share as a button of its own (iPad's detail column, Android's promoted Share).
+    var includeShare = true
     @Environment(\.openURL) private var openURL
     @Environment(AppModel.self) private var model
 
     var body: some View {
         if let target, let url = link.url {
-            ShareLink(item: WebLinks.shareText(title: target.title, url: url)) { Text("Share") }
+            if includeShare {
+                ShareLink(item: WebLinks.shareText(title: target.title, url: url)) { Text("Share") }
+            }
             if let label = WebLinks.openInLabel(url) {
                 Button(label) { openURL(url) }
             }
-        } else if let target, SubsonicShareLinks.canShare(target.kind, target.id), let client = model.store.client {
-            Button("Share") {
-                SubsonicShareLinks.shared.share(target, client: client) { [model] in
-                    model.playlistInfo(target.id.rawId).entries.map(\.track.id.rawId)
-                }
-            }
+        } else if includeShare, let target, Self.canShare(target, link: link, model: model) {
+            Button("Share") { Self.share(target, link: link, model: model) }
+        }
+    }
+
+    /// The page can be shared: it has a public link, or its server makes share links.
+    static func canShare(_ target: DetailLinkTarget?, link: DetailWebLinkState, model: AppModel) -> Bool {
+        guard let target else { return false }
+        return link.url != nil || (SubsonicShareLinks.canShare(target.kind, target.id) && model.store.client != nil)
+    }
+
+    /// Share: the page's title and public link, or a share link its server makes (Android rememberDetailShare).
+    static func share(_ target: DetailLinkTarget, link: DetailWebLinkState, model: AppModel) {
+        if let url = link.url { return SystemShare.present(WebLinks.shareText(title: target.title, url: url)) }
+        guard SubsonicShareLinks.canShare(target.kind, target.id), let client = model.store.client else { return }
+        SubsonicShareLinks.shared.share(target, client: client) { [model] in
+            model.playlistInfo(target.id.rawId).entries.map(\.track.id.rawId)
         }
     }
 }

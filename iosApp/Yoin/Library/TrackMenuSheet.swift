@@ -243,7 +243,8 @@ private struct TrackMenuTrigger: ViewModifier {
 ///
 /// Present it with `.trackMenu(for:)` (or `PlaylistActions.shared.openMenu`).
 /// Hosting it in a sheet of your own works too: call
-/// `PlaylistActions.shared.flushPendingAdd()` from that sheet's onDismiss.
+/// `PlaylistActions.shared.flushPendingAdd()` from that sheet's onDismiss (and
+/// `ShareElsewhereCenter.shared.flushPending` once nothing of yours is up: a held Share).
 struct TrackMenuSheet: View {
     var track: PlaylistEntry
     var context: TrackMenuContext
@@ -320,6 +321,24 @@ struct TrackMenuSheet: View {
         WebLinks.shareText(title: [track.track.title, artist].filter { !$0.isEmpty }.joined(separator: " — "), url: link)
     }
 
+    /// Hold Share: the song's links on the other services (docs/share-elsewhere.md); the sheet goes down first and
+    /// the panel rises once it has gone (PlaylistActionsHost flushes it).
+    private var shareElsewhere: (() -> Void)? {
+        guard store.isReal, !track.track.title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let entry = resolved ?? track
+        let subject = ShareSubject.track(entry, webLink: link, model: model)
+        let id = track.track.id
+        let isrc: (() async -> String?)? = switch id.provider {
+        case AppleMusicMapping.provider: { [store] in await store.apple?.isrc(trackId: id.rawId) }
+        case SpotifyMapping.provider: { [store] in await store.spotify?.isrc(trackId: id.rawId) }
+        default: nil
+        }
+        return { [dismiss] in
+            ShareElsewhereCenter.shared.openAfterDismiss(subject, isrc: isrc)
+            dismiss()
+        }
+    }
+
     /// The song as the engine's queue entry, for the heart Now Playing uses
     /// (NowPlayingData): the playing one itself in Now Playing context, else
     /// the store's entry; signed out, a local stand-in (nothing to write to).
@@ -373,6 +392,7 @@ struct TrackMenuSheet: View {
                 SubsonicShareLinks.shared.share(target, client: client)
             }
         }
+        share.onHold = shareElsewhere
         if context.kind == .nowPlaying {
             var row = [favoriteQuick].compactMap { $0 }
             if actions.canAddToPlaylist(store) {
@@ -644,6 +664,8 @@ struct TrackMenuQuick: Identifiable {
     /// Leaves the sheet (Add to playlist opens a sheet of its own).
     var closes = false
     var action: () -> Void = {}
+    /// A hold does something else (Share's Share elsewhere); VoiceOver lists it as "Share from another app".
+    var onHold: (() -> Void)? = nil
 }
 
 /// One list row of the song sheet (Android TrackMenuRow).
@@ -672,6 +694,8 @@ struct TrackMenuBody<Player: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     /// The top-row button under the finger (it widens, its corners squeeze).
     @State private var pressedQuick: String?
+    /// The top-row button just held: the tap its release makes is not a tap.
+    @State private var heldQuick: String?
 
     var body: some View {
         VStack(spacing: 12) {
@@ -753,7 +777,22 @@ struct TrackMenuBody<Player: View>: View {
             .contentShape(shape)
             .animation(Yoin.spatialFast, value: pressed)
             .animation(Yoin.spatialFast, value: q.checked)
-        if let text = q.share {
+        if let text = q.share, let hold = q.onHold {
+            // Tap shares as before; held past the long-press time the hold runs and the tap that ends it is dropped
+            // (Android alsoOnLongPress).
+            Button {
+                if heldQuick == q.id { heldQuick = nil; return }
+                onShare()
+                SystemShare.present(text)
+            } label: { label }
+                .buttonStyle(style)
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                    heldQuick = q.id
+                    hold()
+                })
+                .accessibilityAction(named: Text("shareElsewhere.entry", comment: "Android share_elsewhere_entry")) { hold() }
+                .sensoryFeedback(.impact(weight: .medium), trigger: heldQuick) { _, new in new != nil }
+        } else if let text = q.share {
             ShareLink(item: text) { label }
                 .buttonStyle(style)
                 .simultaneousGesture(TapGesture().onEnded { onShare() })
@@ -900,7 +939,10 @@ private struct PlaylistActionsHost: ViewModifier {
         @Bindable var actions = PlaylistActions.shared
         content
             .sheet(item: Binding(get: { pops(actions.menu) ? nil : actions.menu }, set: { actions.menu = $0 }),
-                   onDismiss: { PlaylistActions.shared.flushPendingAdd() }) { t in
+                   onDismiss: {
+                       PlaylistActions.shared.flushPendingAdd()
+                       ShareElsewhereCenter.shared.flushPending(model)
+                   }) { t in
                 TrackMenuSheet(track: t.entry, context: t.context).environment(model).reportsSheetRise().ySolidSheet()
             }
             .overlay {
@@ -917,7 +959,10 @@ private struct PlaylistActionsHost: ViewModifier {
                             .environment(\.inPopover, true)
                             .ySolidSheet()
                             .presentationCompactAdaptation(.sheet)
-                            .onDisappear { PlaylistActions.shared.flushPendingAdd() }
+                            .onDisappear {
+                                PlaylistActions.shared.flushPendingAdd()
+                                ShareElsewhereCenter.shared.flushPending(model)
+                            }
                     }
             }
             .sheet(item: $actions.adding) { t in
@@ -957,6 +1002,7 @@ private struct PlaylistActionsHost: ViewModifier {
             .task { await PlaylistActions.shared.runDemo(model) }
             #endif
             .background(KeepScreenOnObserver())
+            .shareElsewhereHost()
     }
 }
 
