@@ -142,6 +142,18 @@ final class NowPlayingPresentation {
         }
     }
 
+    /// Cancels an unused touch-down prewarm immediately (e.g. when a long-press opens the song sheet)
+    /// so `WorldRecede` never waits 1.2 s before handing off to `SheetRise`.
+    func cancelPrewarm() {
+        guard warming else { return }
+        warmTask?.cancel()
+        warmTask = nil
+        warming = false
+        if !dragging && target == 0 {
+            setMounted(false)
+        }
+    }
+
     /// How long a prewarmed page waits for its tap.
     nonisolated static let warmHoldMs = 1200
 
@@ -354,11 +366,13 @@ struct NowPlayingMorph: View {
                 ZStack(alignment: .topLeading) {
                     surface(shape: shape, rect: rect, screen: screen, q: q)
 
-                    // The pill's own content (artist) rides the shape's bottom edge
-                    // and fades as the page takes over; kept mounted without its wash
-                    // so crossing q = 0.22 on close never rebuilds subviews mid-spring.
+                    // The pill's own content (artist + progress wash) rides the shape's bottom edge
+                    // and fades as the page takes over; `washLive` stays false above `q = 0.25` so
+                    // 4 Hz ticks and the wave timeline stay off while the page is open, then hand
+                    // off seamlessly to the bar's `PillWash` on settle.
                     if !fromPanel {
-                        PillContent(showCover: false, showTitle: false, showWash: false)
+                        PillContent(showCover: false, showTitle: false, showWash: true,
+                                    inMorph: true, washLive: q < 0.25)
                             .frame(width: pill.width, height: pill.height)
                             .offset(x: 0, y: rect.height - pill.height)
                             .opacity(q < 0.22 ? 1 - smooth(0, 0.22, q) : 0)
