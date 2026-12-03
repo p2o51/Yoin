@@ -13,6 +13,7 @@ import '../settings_page.dart';
 import '../settings_pane.dart';
 import '../settings_rows.dart';
 import 'appearance_strings.dart';
+import 'desktop_layout_setting.dart';
 import 'screen_corners.dart';
 import 'screen_corners_screen.dart';
 import 'scroll_edge_screen.dart';
@@ -47,7 +48,7 @@ class AppearanceEntryRow extends ConsumerWidget {
 }
 
 /// Settings › Features and appearance › Appearance (v4): inline Scroll edge
-/// live preview cards above, Screen corners row below.
+/// live preview cards above, Screen corners row below, then Desktop layout.
 class AppearanceScreen extends ConsumerWidget {
   const AppearanceScreen({super.key, this.inPane = false});
 
@@ -107,6 +108,9 @@ class AppearanceScreen extends ConsumerWidget {
             ),
           ],
         ),
+        // Desktop layout (Android DesktopLayoutSection, owner 2026-12-03): the shell for PC windows.
+        const SizedBox(height: SettingsMetrics.sectionGap),
+        const DesktopLayoutSection(),
       ],
     );
   }

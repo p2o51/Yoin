@@ -1,0 +1,55 @@
+import 'package:flutter/widgets.dart';
+
+/// The desktop shell's words, English and Simplified Chinese, copied from Android
+/// res/values{,-zh-rCN}/strings_desktop.xml and the shared strings it reuses (key in the comment).
+class DesktopStrings {
+  const DesktopStrings._(this._zh);
+
+  const DesktopStrings.forLanguage({required bool chinese}) : _zh = chinese;
+
+  final bool _zh;
+
+  static DesktopStrings of(BuildContext context) =>
+      DesktopStrings._(Localizations.maybeLocaleOf(context)?.languageCode == 'zh');
+
+  // ── strings_desktop.xml ─────────────────────────────────────────────
+  String get layoutTitle => _zh ? '桌面布局' : 'Desktop layout'; // desktop_layout_title
+  String get layoutSummary => _zh
+      ? '资料库栏、播放条和「正在播放」侧栏，用于 960 × 600 及以上的窗口。「自动」只在桌面窗口里使用；「开启」全屏时也使用。'
+      : 'A library rail, a playback bar and a Now Playing panel, for windows of 960 × 600 or larger. Auto uses it '
+            'in desktop windows; On also uses it full screen.'; // desktop_layout_summary
+  String get layoutAuto => _zh ? '自动' : 'Auto'; // desktop_layout_auto
+  String get layoutOn => _zh ? '开启' : 'On'; // desktop_layout_on
+  String get layoutOff => _zh ? '关闭' : 'Off'; // desktop_layout_off
+  String get forward => _zh ? '前进' : 'Forward'; // desktop_forward
+  String get searchPlaceholder => _zh ? '搜索歌曲、专辑、笔记' : 'Search songs, albums, notes'; // desktop_search_placeholder
+  String get focus => _zh ? '聚焦' : 'Focus'; // desktop_focus
+  String get exitFocus => _zh ? '退出聚焦' : 'Exit Focus'; // desktop_exit_focus
+  String get holdToRate => _zh ? '按住评分' : 'Press and hold to rate'; // desktop_hold_to_rate
+  String get closeScrapbook => _zh ? '关闭剪贴簿' : 'Close scrapbook'; // desktop_close_scrapbook
+  String get albumHint => _zh
+      ? '单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多'
+      : 'Click a song for its scrapbook · double-click to play · right-click for more'; // desktop_album_hint
+
+  // ── shared strings the shell reuses ─────────────────────────────────
+  String get back => _zh ? '返回' : 'Back'; // shortcut_back
+  String get home => _zh ? '首页' : 'Home'; // cmp_bar_cd_home
+  String get library => _zh ? '资料库' : 'Library'; // cmp_bar_cd_library
+  String get search => _zh ? '搜索' : 'Search'; // shortcut_search
+  String get keyboardShortcuts => _zh ? '键盘快捷键' : 'Keyboard shortcuts'; // home_tip_keyboard_shortcuts_title
+  String get settings => _zh ? '设置' : 'Settings'; // shortcut_settings
+  String get nowPlaying => _zh ? '正在播放' : 'Now Playing'; // shortcut_now_playing
+  String get like => _zh ? '喜欢' : 'Like'; // shortcut_like
+  String rated(String score) => _zh ? '评分 $score / 10' : 'Rated $score out of 10'; // cmp_rating_state
+  String get unrated => _zh ? '未评分' : 'Not rated'; // cmp_rating_state_unrated
+  String get queue => _zh ? '队列' : 'Queue'; // np_pill_queue
+  String get devices => _zh ? '设备' : 'Devices'; // np_pill_devices
+  String get writeNote => _zh ? '写笔记' : 'Write a note'; // cmp_note_write_bar_cd
+  String get close => _zh ? '关闭' : 'Close'; // np_cd_wide_close
+  String get editHome => _zh ? '编辑首页' : 'Edit Home'; // home_edit_action_header
+  String get add => _zh ? '添加' : 'Add'; // cmp_bar_label_add
+  String get undo => _zh ? '撤销' : 'Undo'; // cmp_bar_label_undo
+  String get done => _zh ? '完成' : 'Done'; // cmp_bar_label_done
+  String get memories => 'Memories'; // home_cd_memories (not translated)
+  String get shuffle => _zh ? '随机播放' : 'Shuffle play'; // cmp_play_menu_shuffle
+}
