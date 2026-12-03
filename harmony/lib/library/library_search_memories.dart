@@ -220,6 +220,8 @@ LibrarySearchPage buildLibrarySearchPage(
   MemorySearchMatches memories,
   MemorySearchSnapshot ledger, {
   int columns = 3,
+  SearchPageBest? pinnedBest,
+  Set<String> pinnedRelevantKeys = const {},
 }) {
   final q = SearchQuery(query);
   if (q.isBlank) return LibrarySearchPage.empty;
@@ -256,6 +258,8 @@ LibrarySearchPage buildLibrarySearchPage(
     columns: columns,
     maxRows: SearchTokens.allMaxRows,
     maxWide: SearchTokens.allMaxWide,
+    pinnedBest: pinnedBest,
+    pinnedRelevantKeys: pinnedRelevantKeys,
   );
   LibrarySearchTile tile(SearchPageTile t) => switch (t.kind) {
     SearchTileKind.song => SearchSongTile(tracks[t.index], t.note),
