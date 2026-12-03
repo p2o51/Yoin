@@ -3350,7 +3350,10 @@ private fun TwoColumnPlayingContent(
                                             .clipToBounds(),
                                     ) {
                                         AboutNoteShelf(
-                                            noteCount = notesState.size,
+                                            items = rememberNowPlayingSpineItems(state, aboutUiState),
+                                            songKey = state.songId,
+                                            length = slotWidth,
+                                            tabs = shelf.tabs,
                                             onOpen = { page ->
                                                 onDetailPageChange(page)
                                                 onStageModeChange(NowPlayingStageMode.Expanded)

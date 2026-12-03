@@ -159,15 +159,20 @@ class NowPlayingTwoColumnTest {
         // About and Notes left the right column: no tabs over the lyrics, the lyric keys stay.
         assertTrue("tabs on the right", tabBounds().isEmpty())
         assertKeys(lyricKeys(optional = true))
-        assertEquals(2, rule.onAllNodesWithTag(AboutNoteShelfTabTag).fetchSemanticsNodes().size)
+        // Short of room: the flat spine of About's facts, no tabs.
+        assertTrue(rule.onAllNodesWithTag(AboutNoteShelfTabsTag).fetchSemanticsNodes().isEmpty())
+        val spine = rule.onNodeWithTag(AboutNoteShelfSpineTag).getBoundsInRoot()
         // The cover keeps its size on main (no shelf costs it): half the 776dp frame, up to 440.
         assertTrue("cover ${cover.height}", cover.height >= 380.dp)
         // The shelf sits under the controls and over the title, inside the left column.
         transport.forEach { key -> assertTrue("shelf ${shelf.top} over key ${key.bottom}", shelf.top >= key.bottom - 0.5.dp) }
         val title = rule.onAllNodesWithText("Goodnight, Tokyo").fetchSemanticsNodes().map { it.boundsDp() }
         assertTrue("shelf ${shelf.bottom} into the title", title.all { it.top >= shelf.bottom - 0.5.dp })
-        // One row, like a book's spine.
+        // One band, like the spine beside a Fold's cover, laid flat.
         assertTrue("shelf ${shelf.height}", abs((shelf.height - ShelfStrip).value) <= 0.5f)
+        assertTrue("spine ${spine.width}", abs((spine.width - shelf.width).value) <= 0.5f)
+        val fact = rule.onAllNodesWithTag(SpineTextTag, useUnmergedTree = true).fetchSemanticsNodes().map { it.boundsDp() }
+        assertTrue("no fact on the spine", fact.isNotEmpty())
         assertTrue("shelf off the window", shelf.bottom <= root.bottom + 0.5.dp)
         assertTrue("shelf reaches the lyrics", shelf.right <= cover.right + DualPaneRatingSide + 0.5.dp)
     }
@@ -198,6 +203,18 @@ class NowPlayingTwoColumnTest {
             rule.onAllNodes(hasContentDescription(res.getString(R.string.np_cd_stage_back_now_playing)))
                 .fetchSemanticsNodes().isNotEmpty(),
         )
+    }
+
+    @Config(qualifiers = "w1100dp-h900dp-land")
+    @Test
+    fun should_showTheAboutAndNoteTabsUnderTheSpine_when_theLeftColumnHasRoom() {
+        setPlayer(1100, 900, NowPlayingPresentation.DualPane)
+        val spine = rule.onNodeWithTag(AboutNoteShelfSpineTag).getBoundsInRoot()
+        val tabs = rule.onNodeWithTag(AboutNoteShelfTabsTag).getBoundsInRoot()
+        assertTrue("tabs ${tabs.top} over the spine ${spine.bottom}", tabs.top >= spine.bottom - 0.5.dp)
+        assertTrue(rule.onAllNodesWithText(res.getString(R.string.np_tab_note)).fetchSemanticsNodes().isNotEmpty())
+        val title = rule.onAllNodesWithText("Goodnight, Tokyo").fetchSemanticsNodes().map { it.boundsDp() }
+        assertTrue("tabs ${tabs.bottom} into the title", title.all { it.top >= tabs.bottom - 0.5.dp })
     }
 
     @Config(qualifiers = "w860dp-h500dp-land")

@@ -1,143 +1,93 @@
 package com.gpo.yoin.ui.nowplaying
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.ripple
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import androidx.compose.ui.unit.Dp
 import com.gpo.yoin.R
-import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 
 /*
  * The About / Notes shelf (owner 2026-12-03): on the two-column player the lyrics keep the right
- * column, and About and Notes wait in the room between the controls and the title as one slim row
- * read like a book's spine — "ABOUT · NOTE 3", left-aligned, a chevron at its end. Either word opens
- * the phone's expanded page for it over the left column; the rest of the row opens About.
+ * column, and About and Notes wait in the room between the controls and the title. Short of room it
+ * is the spine laid flat — About's facts one at a time, as on a Fold's outer screen beside the cover
+ * — and a tap opens About; with room, the About and Note tabs show under it. Either opens the phone's
+ * expanded page over the left column (Notes is also the top bar's Write icon).
  */
 
 /** Whether [this] page opens over the left column (About, Notes); Lyrics stays on the right. */
 internal val NowPlayingDetailPage.opensSpine: Boolean
     get() = this != NowPlayingDetailPage.Lyrics
 
-/** The spine: one [ShelfStrip]-tall row; [noteCount] follows Note; [onOpen] gets About or Note. */
+/**
+ * The shelf, [length] wide: the flat spine of [items] (restarting on [songKey]) and, with [tabs], the
+ * About and Note tabs under it. [onOpen] gets About or Note.
+ */
 @Composable
 internal fun AboutNoteShelf(
-    noteCount: Int,
+    items: List<SpineItem>,
+    songKey: String,
+    length: Dp,
+    tabs: Boolean,
     onOpen: (NowPlayingDetailPage) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
-    val open: (NowPlayingDetailPage) -> Unit = { page ->
-        haptics.performSegmentTick()
-        onOpen(page)
-    }
-    val ink = MaterialTheme.colorScheme.onSurface
     val aboutLabel = stringResource(R.string.np_text_tab_about)
-    Row(
-        modifier = modifier
-            .clip(SpineShape)
-            .background(ink.copy(alpha = SpineWashAlpha))
-            .border(1.dp, ink.copy(alpha = SpineHairlineAlpha), SpineShape)
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(),
-                onClickLabel = aboutLabel,
-                role = Role.Button,
-            ) { open(NowPlayingDetailPage.About) }
-            .handPointer()
-            .padding(start = 8.dp, end = 12.dp)
-            .testTag(AboutNoteShelfTag),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        SpineWord(aboutLabel, count = null) { open(NowPlayingDetailPage.About) }
-        Text(
-            text = "·",
-            style = MaterialTheme.typography.labelMedium,
-            color = ink.copy(alpha = SpineCountAlpha),
-        )
-        SpineWord(stringResource(R.string.np_text_tab_note), count = noteCount.takeIf { it > 0 }) {
-            open(NowPlayingDetailPage.Note)
-        }
-        Spacer(modifier = Modifier.weight(1f))
-        Icon(
-            imageVector = YoinSymbols.ChevronUp,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.size(20.dp),
-        )
-    }
-}
-
-/** One word on the spine, small and letter-spaced, the row's full height its touch target. */
-@Composable
-private fun SpineWord(label: String, count: Int?, onClick: () -> Unit) {
-    val ink = MaterialTheme.colorScheme.onSurface
-    Row(
-        modifier = Modifier
-            .fillMaxHeight()
-            .clickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = ripple(bounded = false),
-                role = Role.Button,
-                onClick = onClick,
+    Column(modifier = modifier.testTag(AboutNoteShelfTag)) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(ShelfStrip)
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClickLabel = aboutLabel,
+                    role = Role.Button,
+                ) {
+                    haptics.performSegmentTick()
+                    onOpen(NowPlayingDetailPage.About)
+                }
+                .handPointer()
+                .testTag(AboutNoteShelfSpineTag),
+        ) {
+            NowPlayingSpine(
+                items = items,
+                songKey = songKey,
+                length = length,
+                thickness = ShelfStrip,
+                horizontal = true,
+                modifier = Modifier.fillMaxSize(),
             )
-            .handPointer()
-            .padding(horizontal = 8.dp)
-            .testTag(AboutNoteShelfTabTag),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label.uppercase(),
-            style = MaterialTheme.typography.labelMedium.copy(
-                fontWeight = FontWeight.Medium,
-                letterSpacing = SpineLetterSpacing,
-            ),
-            color = ink.copy(alpha = SpineLabelAlpha),
-            maxLines = 1,
-        )
-        if (count != null) {
-            Box(modifier = Modifier.width(5.dp))
-            Text(
-                text = count.toString(),
-                style = MaterialTheme.typography.labelSmall,
-                color = ink.copy(alpha = SpineCountAlpha),
-                maxLines = 1,
+        }
+        if (tabs) {
+            Spacer(modifier = Modifier.height(ShelfTabsGap))
+            // The expanded page's own tabs, none chosen yet: the page opens on the one tapped.
+            FullscreenTabGroup(
+                selected = NowPlayingDetailPage.Lyrics,
+                onSelect = onOpen,
+                pages = ShelfPages,
+                modifier = Modifier.testTag(AboutNoteShelfTabsTag),
             )
         }
     }
 }
 
-private val SpineShape = RoundedCornerShape(12.dp)
-private val SpineLetterSpacing = 1.6.sp
-private const val SpineWashAlpha = 0.04f
-private const val SpineHairlineAlpha = 0.12f
-private const val SpineLabelAlpha = 0.78f
-private const val SpineCountAlpha = 0.55f
+private val ShelfPages = listOf(NowPlayingDetailPage.About, NowPlayingDetailPage.Note)
 
-/** Test tags of the spine and of its two words. */
+/** Test tags of the shelf, its flat spine and its tabs. */
 internal const val AboutNoteShelfTag = "np_about_note_shelf"
-internal const val AboutNoteShelfTabTag = "np_about_note_shelf_tab"
+internal const val AboutNoteShelfSpineTag = "np_about_note_shelf_spine"
+internal const val AboutNoteShelfTabsTag = "np_about_note_shelf_tabs"

@@ -519,11 +519,12 @@ data class DualPaneBudget(
 )
 
 /**
- * The About / Notes shelf of the two-column player (owner 2026-12-03): one slim row read like a
- * book's spine, [height] tall, [gap] under the controls, in the room before the title.
+ * The About / Notes shelf of the two-column player (owner 2026-12-03), [gap] under the controls in
+ * the room before the title, [height] tall: the spine laid flat (About's facts one at a time) and,
+ * where the room allows, the About and Note [tabs] under it.
  */
 @Immutable
-data class DualPaneShelf(val gap: Dp, val height: Dp)
+data class DualPaneShelf(val gap: Dp, val height: Dp, val tabs: Boolean)
 
 /**
  * The two-column player's left stack (owner 2026-11-06, prototype v10): the
@@ -640,6 +641,11 @@ private fun dualPaneBudget(
             title = restPose.title,
         )
         val focusGroup = focusCover + WideCoverToTransportMin + metrics.transport + WideFocusTitleGap + restPose.title
+        // What the resting stack leaves over its gaps: the shelf's tabs need this much more.
+        val spare = contentHeight - fixedContent - title - restCover - frameTop.at(restSqueeze.upper) -
+            barGap.at(restSqueeze.upper) - coverToTransport.at(restSqueeze.upper) -
+            transportToTitle.at(restSqueeze.lower) - frameBottom.at(restSqueeze.lower)
+        val shelfTabs = spare >= ShelfTabsGap + ShelfTabs
         return DualPaneBudget(
             frameTop = frameTop.at(restSqueeze.upper),
             barGap = barGap.at(restSqueeze.upper),
@@ -653,7 +659,11 @@ private fun dualPaneBudget(
                 0.dp
             },
             shelf = if (shelfRoom > 0.dp) {
-                DualPaneShelf(gap = ShelfGap, height = ShelfStrip)
+                DualPaneShelf(
+                    gap = ShelfGap,
+                    height = if (shelfTabs) ShelfStrip + ShelfTabsGap + ShelfTabs else ShelfStrip,
+                    tabs = shelfTabs,
+                )
             } else {
                 null
             },
@@ -850,9 +860,11 @@ private val WideFocusTitleGap = 24.dp
 private val WideColumnGapToken = 24.dp
 private val WideRightColumnMinToken = 320.dp
 
-/** The About / Notes shelf: its one-row spine (a 48dp touch row) and its gap under the controls. */
+/** The About / Notes shelf: the flat spine (a 48dp touch row), its gap under the controls, the tabs under it. */
 val ShelfStrip = 48.dp
 val ShelfGap = 12.dp
+val ShelfTabs = 52.dp
+val ShelfTabsGap = 8.dp
 
 /** Dense two columns: the least the controls take (a 320dp phone's column less its insets). */
 internal val DenseTransportMin = NowPlayingChrome.DENSE_TRANSPORT_MIN.dp

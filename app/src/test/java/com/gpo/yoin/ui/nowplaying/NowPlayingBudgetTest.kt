@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.nowplaying
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -370,7 +371,9 @@ class NowPlayingBudgetTest {
         // The shelf never costs the cover (owner 2026-12-03); the title's second line may go.
         assertDp(plain.rest.cover, budget.rest.cover)
         assertTrue(budget.titleForm != DualPaneTitleForm.TopBar)
-        assertTrue("shelf ${shelf.height}", shelf.height >= ShelfStrip - 0.5.dp)
+        // Short of room: the flat spine alone.
+        assertFalse(shelf.tabs)
+        assertDp(ShelfStrip, shelf.height)
         // The resting stack fits the window with the shelf in it.
         val stack = budget.frameTop + 48.dp + budget.barGap + budget.rest.cover + budget.rest.coverToTransport +
             dual().transport + shelf.gap + shelf.height + budget.rest.transportToTitle + budget.rest.title +
@@ -379,10 +382,12 @@ class NowPlayingBudgetTest {
     }
 
     @Test
-    fun should_keepTheShelfOneRow_when_theStackLeavesRoom() {
-        // A tall window keeps the 312 cover with plenty of room under the controls: still one row.
+    fun should_addTheTabsUnderTheSpine_when_theStackLeavesRoom() {
+        // A tall window keeps the 312 cover with plenty of room under the controls: the tabs show too.
         val budget = resolveDualPaneBudget(1080.dp, 1000.dp, 48.dp, dual(), shelf = true)
-        assertDp(ShelfStrip, nn(budget.shelf).height)
+        val shelf = nn(budget.shelf)
+        assertTrue(shelf.tabs)
+        assertDp(ShelfStrip + ShelfTabsGap + ShelfTabs, shelf.height)
         assertDp(312.dp, budget.rest.cover)
     }
 
