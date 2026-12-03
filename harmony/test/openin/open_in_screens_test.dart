@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/openin/music_link.dart';
+import 'package:yoin/ui/component/meta_line.dart';
 import 'package:yoin/data/openin/music_link_metadata.dart';
 import 'package:yoin/data/openin/open_in_settings.dart';
 import 'package:yoin/library/library_search_view.dart';
@@ -288,7 +289,17 @@ void main() {
       await c.read(openInSettingsProvider.notifier).setClipboardEnabled(false);
       await tester.pumpWidget(app(Material(child: MusicLinksEntryRow(onOpen: () {})), c: c));
       await settle(tester, 2);
-      expect(find.text('Clipboard detection off'), findsOneWidget);
+      List<String> summary() => [
+        for (final g in tester.widget<MetaLine>(find.byType(MetaLine)).groups)
+          switch (g) {
+            MetaPlain(:final text) || MetaMuted(:final text) => text,
+            _ => '?',
+          },
+      ];
+      expect(summary(), ['Clipboard detection off', 'All 9 apps']);
+      await c.read(openInSettingsProvider.notifier).setServiceEnabled(MusicLinkService.deezer, false);
+      await settle(tester, 2);
+      expect(summary(), ['Clipboard detection off', '8 of 9 apps']);
     });
   });
 

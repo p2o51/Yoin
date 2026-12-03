@@ -132,7 +132,7 @@ enum HomeBubbleTip {
     homeScreenWidgets => zh ? '服务卡片' : 'Service widgets', // Carbon 2026-11-16 (Android: home_tip_widgets_title)
     libraryRefresh => zh ? '刷新资料库' : 'Refresh Library', // home_tip_library_refresh_title
     memoryLedger => zh ? '全部 Memories' : 'All Memories', // home_tip_memory_ledger_title
-    aiServices => zh ? 'AI 功能' : 'AI features', // home_tip_ai_services_title
+    aiServices => zh ? '在线 AI' : 'Online AI', // home_tip_ai_services_title
     settingsRegrouped => zh ? '设置已重新整理' : 'Settings, reorganized', // home_tip_settings_regrouped_title
     continueOn =>
       zh ? '跨设备接着听' : 'Continue on another device', // Carbon 2026-11-17 (Android: home_tip_continue_on_title)
@@ -293,9 +293,9 @@ enum HomeBubbleTip {
     // home_tip_ai_services
     aiServices =>
       zh
-          ? '在设置 > AI 功能中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试'
-          : 'Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings > AI features, switch between Good and '
-                'Best, or tap Try a song to test it out',
+          ? '在设置 > 智慧辅助 > 在线 AI 中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试'
+          : 'Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings > Smart assist > Online AI, switch between '
+                'Good and Best, or tap Try a song to test it out',
     // home_tip_settings_regrouped
     settingsRegrouped =>
       zh
