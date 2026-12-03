@@ -4,13 +4,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/library/library_cells.dart';
+import 'package:yoin/library/library_collection_view.dart';
 import 'package:yoin/library/library_grid_anchor.dart';
 import 'package:yoin/library/library_screen.dart';
 import 'package:yoin/library/library_search.dart';
 import 'package:yoin/library/library_search_view.dart';
 import 'package:yoin/library/library_sort.dart';
 import 'package:yoin/library/library_view_model.dart';
-import 'package:yoin/library/library_views.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/shell/shell_state.dart';
 import 'package:yoin/shell/yoin_section.dart';
@@ -86,7 +86,8 @@ Future<void> _showAlbums(WidgetTester tester, ProviderContainer c, {LibrarySort?
   await _settle(tester);
 }
 
-Finder _albumsView() => find.byKey(libraryScrollStorageKey(LibraryTab.albums));
+/// The collection's one scroll view (Albums is a filter over it).
+Finder _albumsView() => find.byKey(libraryCollectionKey);
 
 ScrollableState _albumsScrollable(WidgetTester tester) =>
     tester.state<ScrollableState>(find.descendant(of: _albumsView(), matching: find.byType(Scrollable)).first);
@@ -309,7 +310,7 @@ void main() {
       // Away on All while the window turns, then back to Albums.
       c.read(libraryViewModelProvider.notifier).selectTab(LibraryTab.albums); // the chip again clears it
       await _settle(tester);
-      expect(_albumsView(), findsNothing);
+      expect((c.read(libraryViewModelProvider) as LibraryContent).selected, LibraryTab.all);
       _window(tester, 800, 1280);
       await _settle(tester);
       c.read(libraryViewModelProvider.notifier).selectTab(LibraryTab.albums);
