@@ -1619,7 +1619,13 @@ struct LibraryFilterRow: View {
             onClear: filter == nil ? nil : { withAnimation(Yoin.spatial) { filter = nil } },
             scheme: scheme,
             style: style,
-            overContent: overContent
+            overContent: overContent,
+            demoKey: { chip in
+                switch chip {
+                case .kind(let kind): "libraryChip.\(kind.rawValue)"
+                case .byYou: "libraryChip.byYou"
+                }
+            }
         )
     }
 }
@@ -1677,6 +1683,8 @@ struct SegmentChipRow<ID: Hashable>: View {
     var style: SegmentChipStyle
     /// Content has scrolled under the row (scrollLitTrack lights the track).
     var overContent = true
+    /// A chip's name for the tip page's demo touch (nothing outside a demo phone); the ✕ is "chipClear".
+    var demoKey: ((ID) -> String)? = nil
 
     @State private var fadeLeading = false
     @State private var fadeTrailing = false
@@ -1752,6 +1760,7 @@ struct SegmentChipRow<ID: Hashable>: View {
         }
         .buttonStyle(PressScale())
         .modifier(GlassIf(on: style.isGlass, scheme: scheme))
+        .demoTarget("chipClear")
         .accessibilityLabel("Clear filter")
     }
 
@@ -1762,6 +1771,7 @@ struct SegmentChipRow<ID: Hashable>: View {
                     if i > 0 { divider }
                     ForEach(group, id: \.self) { id in
                         chip(id, accent: i == groups.count - 1)
+                            .demoTarget(demoKey?(id) ?? "")
                             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: {
                                 guard !(frames[id]?.nearlyMatches($0) ?? false) else { return }
                                 frames[id] = $0

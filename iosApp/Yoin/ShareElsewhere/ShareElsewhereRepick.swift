@@ -1,17 +1,36 @@
 import SwiftUI
 
-/// A tile's Search: re-pick that service's link (Android `RepickContent`). The field holds the words the service was
-/// searched with (the title and artist to begin with); a search runs on that service alone; a tap on a result puts it
-/// on the tile, whose Share then sends it.
+/// A tile's Search: re-pick that service's link. The field holds the words the service was searched with (the title
+/// and artist to begin with); a search runs on that service alone; a tap on a result puts it on the tile, whose Share
+/// then sends it.
 struct ShareRepickSheet: View {
     var service: OpenInLink.Service
     var session: ShareElsewhereSession
     var scheme: CoverScheme
     var onPicked: () -> Void
+
+    var body: some View {
+        ShareRepickContent(service: service, state: session.state, scheme: scheme,
+                           onSearch: { session.searchService(service, query: $0) },
+                           onPick: { candidate in
+                               session.pick(service, candidate)
+                               onPicked()
+                           },
+                           onRetry: { session.retry(service) })
+    }
+}
+
+/// The re-pick sheet's content on a panel's [state] (Android `RepickContent`), its search, pick and retry told: the
+/// session's in the app, the tip page's demo phone's own there.
+struct ShareRepickContent: View {
+    var service: OpenInLink.Service
+    var state: ShareElsewhereState
+    var scheme: CoverScheme
+    var onSearch: (String) -> Void
+    var onPick: (ShareCandidate) -> Void
+    var onRetry: () -> Void
     @State private var query: String?
     @State private var tapped = 0
-
-    private var state: ShareElsewhereState { session.state }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -58,7 +77,7 @@ struct ShareRepickSheet: View {
     }
 
     private func search() {
-        session.searchService(service, query: query ?? state.queryFor(service))
+        onSearch(query ?? state.queryFor(service))
     }
 
     @ViewBuilder
@@ -72,8 +91,7 @@ struct ShareRepickSheet: View {
                                 shape: SheetSurface.segment(i, candidates.count),
                                 selected: c.url == state.shown(service)?.url) {
                             tapped += 1
-                            session.pick(service, c)
-                            onPicked()
+                            onPick(c)
                         }
                         .demoTarget("repickRow\(i)")
                     }
@@ -88,7 +106,7 @@ struct ShareRepickSheet: View {
                     .yoinRole(Tokens.type.bodyMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Button { session.retry(service) } label: {
+                Button { onRetry() } label: {
                     Text("shareElsewhere.retry", comment: "Android share_elsewhere_retry")
                         .yoinRole(Tokens.type.labelLarge, weight: .medium)
                         .foregroundStyle(scheme.primary)

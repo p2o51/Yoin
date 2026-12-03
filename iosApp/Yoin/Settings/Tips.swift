@@ -64,6 +64,18 @@ enum Tips {
 
     /// Every tip, in the order the bubble goes through them.
     static let catalog: [Tip] = [
+        // The Library redo and Magic sharing (Android #448, copy finalized in bd3287c0b): each acts its steps out
+        // with a caption per step (MagicSharingDemo.steps, LibraryCollectionDemo.steps).
+        Tip(id: "MagicSharing", icon: "share", updated: "2026-12-03",
+            title: "Magic sharing",
+            text: "Hold Share to send a link for your friend's music app — and open links they send you right in Yoin",
+            titleZhHans: "魔法分享",
+            textZhHans: "长按「分享」，发给朋友他们常用应用的链接；朋友发来的链接也能直接回 Yoin 打开"),
+        Tip(id: "LibraryCollection", icon: "library", updated: "2026-12-03",
+            title: "One Library",
+            text: "Playlists, artists, and albums live in one grid — filter with chips or switch to a list from the sort row",
+            titleZhHans: "资料库合为一处",
+            textZhHans: "播放列表、艺术家和专辑排在同一个网格里，点标签筛选，在排序栏右侧随时切回列表"),
         Tip(id: "SearchByLink", icon: "search", updated: "2026-11-29",
             title: "Search by link",
             text: "Paste a music link into search and press enter to turn it into the song and artist",

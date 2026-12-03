@@ -63,6 +63,8 @@ struct DemoSongSheet<Player: View>: View {
     /// The Download row's state (nil: no such row) and its tap.
     var offline: OfflineDownloads.Status? = nil
     var onOffline: () -> Void = {}
+    /// Share held (Share elsewhere's panel); nil: Share has no hold.
+    var onShareHold: (() -> Void)? = nil
     var onDismiss: () -> Void
     @ViewBuilder var player: () -> Player
 
@@ -80,7 +82,8 @@ struct DemoSongSheet<Player: View>: View {
 
     private var quick: [TrackMenuQuick] {
         DemoSongSheetRows.quick(nowPlaying: nowPlaying, favorite: favorite, done: done,
-                                onQueue: { flash($0) }, onFavorite: { withAnimation(Yoin.spatialFast) { favorite.toggle() } })
+                                onQueue: { flash($0) }, onFavorite: { withAnimation(Yoin.spatialFast) { favorite.toggle() } },
+                                onShareHold: onShareHold)
     }
 
     var body: some View {
@@ -111,9 +114,9 @@ struct DemoSongSheet<Player: View>: View {
 
 extension DemoSongSheet where Player == EmptyView {
     init(track: PlaylistEntry, scheme: CoverScheme, nowPlaying: Bool = false, offline: OfflineDownloads.Status? = nil,
-         onOffline: @escaping () -> Void = {}, onDismiss: @escaping () -> Void) {
+         onOffline: @escaping () -> Void = {}, onShareHold: (() -> Void)? = nil, onDismiss: @escaping () -> Void) {
         self.init(track: track, scheme: scheme, nowPlaying: nowPlaying, offline: offline, onOffline: onOffline,
-                  onDismiss: onDismiss) { EmptyView() }
+                  onShareHold: onShareHold, onDismiss: onDismiss) { EmptyView() }
     }
 }
 
@@ -126,11 +129,11 @@ enum DemoSongSheetRows {
 
     @MainActor
     static func quick(nowPlaying: Bool, favorite: Bool, done: Set<String> = [], onQueue: @escaping (String) -> Void = { _ in },
-                      onFavorite: @escaping () -> Void = {}) -> [TrackMenuQuick] {
+                      onFavorite: @escaping () -> Void = {}, onShareHold: (() -> Void)? = nil) -> [TrackMenuQuick] {
         let heart = TrackMenuQuick(id: "favorite",
                                    label: favorite ? String(localized: "Favorited") : String(localized: "Favorite"),
                                    icon: favorite ? "favorite_filled" : "favorite", checked: favorite, action: onFavorite)
-        let share = TrackMenuQuick(id: "share", label: String(localized: "Share"), icon: "share")
+        let share = TrackMenuQuick(id: "share", label: String(localized: "Share"), icon: "share", onHold: onShareHold)
         if nowPlaying {
             return [heart,
                     TrackMenuQuick(id: "playlist", label: String(localized: "Add to playlist"), icon: "playlist", closes: true),
