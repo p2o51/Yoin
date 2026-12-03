@@ -36,6 +36,15 @@ class ComponentStrings {
   String get share => zh ? '分享' : 'Share'; // track_menu_share
   String get viewInScrapbook => zh ? '在剪贴簿里查看' : 'View in Scrapbook'; // track_menu_view_in_scrapbook
 
+  /// track_menu_record_notes (plurals): the song sheet's record row.
+  String recordNotes(int n) => zh ? '$n 条笔记' : (n == 1 ? '$n note' : '$n notes');
+
+  /// track_menu_record_about (plurals).
+  String recordAbout(int n) => zh ? '$n 条关于' : '$n About';
+
+  /// track_menu_record_both: notes, then About. A comma, never a "·".
+  String recordBoth(String notes, String about) => zh ? '$notes，$about' : '$notes, $about';
+
   /// detail_menu_queued (plurals).
   String queued(int n) => zh ? '已将 $n 首加入队列' : (n == 1 ? 'Added $n song to the queue' : 'Added $n songs to the queue');
 

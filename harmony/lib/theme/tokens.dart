@@ -1591,6 +1591,20 @@ abstract final class SheetTokens {
   static const double trackMenuRowPaddingH = 20;
   static const double trackMenuIconGap = 16;
 
+  /// TrackMenuRecordHeight: the record row's bar across, and its note button (Now Playing's 48, smaller).
+  static const double trackMenuRecordHeight = 40;
+
+  /// The record row's bar → note button (TrackMenuRecordRow's spacedBy).
+  static const double trackMenuRecordGap = 8;
+
+  /// TrackMenuRecordScoreEndPadding: the score's room from the bar's end, inside the 20 end cap's straight part.
+  static const double trackMenuRecordScoreEndPadding = 16;
+
+  /// A lying bar's start words (ColumnBarLabelLayer atStart): in from the start, and stopping this far before the
+  /// end, where the number sits (StartLabelEndReserve).
+  static const double trackMenuRecordStartPadding = 16;
+  static const double trackMenuRecordStartEndReserve = 64;
+
   /// Settings-style segmented group: outer corner, inner corner.
   static const double segmentOuterCorner = 20;
   static const double segmentInnerCorner = 4;

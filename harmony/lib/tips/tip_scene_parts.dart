@@ -35,6 +35,7 @@ import '../theme/tokens.dart';
 import '../ui/component/component_strings.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/component/song_list_item.dart';
+import '../ui/component/track_menu_record_row.dart';
 import '../ui/component/track_menu_sheet.dart';
 import 'demo_data.dart';
 import 'demo_phone.dart';
@@ -234,6 +235,21 @@ class DemoSheet extends StatelessWidget {
   }
 }
 
+/// The sheet's record row for the demo song (owner 2026-12-03): three notes, one About, 8.6 on the bar, and the note
+/// button to its Scrapbook. A tap on the bar moves it in the demo only; nothing is written.
+const TrackMenuRecord demoSongSheetRecord = TrackMenuRecord(
+  songId: 'tip-song-sheet',
+  notes: 3,
+  about: 1,
+  rating: 8.6,
+  onRatingCommit: _demoNoWrite,
+  onOpenScrapbook: _demoNoOpen,
+);
+
+void _demoNoWrite(double _) {}
+
+void _demoNoOpen() {}
+
 /// The song sheet in the phone: the real body ([TrackMenuContent]) with the
 /// rows a Subsonic song has. Its taps stay in the phone.
 class DemoSongSheet extends StatelessWidget {
@@ -247,6 +263,7 @@ class DemoSongSheet extends StatelessWidget {
     this.onDownload,
     this.onRemoveFromPlaylist,
     this.footer,
+    this.record = demoSongSheetRecord,
   });
 
   final bool open;
@@ -264,6 +281,9 @@ class DemoSongSheet extends StatelessWidget {
   /// own, Remove from playlist (demo target `remove`); called as the sheet goes down.
   final VoidCallback? onRemoveFromPlaylist;
   final Widget? footer;
+
+  /// The record row above the buttons; null leaves it out.
+  final TrackMenuRecord? record;
 
   @override
   Widget build(BuildContext context) {
@@ -327,7 +347,6 @@ class DemoSongSheet extends StatelessWidget {
       [if (!nowPlaying) TrackMenuRow(strings.addToPlaylist, YoinSymbols.playlist, none), ?downloadRow],
       [
         if (nowPlaying || removeRow != null) TrackMenuRow(strings.goToAlbum, YoinSymbols.album, none),
-        TrackMenuRow(strings.viewInScrapbook, YoinSymbols.note, none),
         TrackMenuRow(strings.goToArtist, YoinSymbols.artist, none),
       ],
       [?removeRow],
@@ -337,6 +356,7 @@ class DemoSongSheet extends StatelessWidget {
       onDismiss: onDismiss,
       child: TrackMenuContent(
         track: track,
+        record: record,
         quick: quick,
         groups: groups,
         onQuick: (action) {
