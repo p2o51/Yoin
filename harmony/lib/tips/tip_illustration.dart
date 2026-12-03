@@ -12,6 +12,7 @@ import 'package:flutter/scheduler.dart';
 import '../home/home_bubble_tips.dart';
 import '../theme/tokens.dart';
 import 'demo_phone.dart';
+import 'tip_scene_library_collection.dart';
 import 'tip_scenes_detail.dart';
 import 'tip_scenes_home.dart';
 import 'tip_scenes_library.dart';
@@ -47,6 +48,7 @@ class TipIllustration extends StatelessWidget {
 /// The demo phone for [tip].
 Widget tipDemo(HomeBubbleTip tip, bool playing) => switch (tip) {
   HomeBubbleTip.magicSharing => MagicSharingDemo(playing: playing),
+  HomeBubbleTip.libraryCollection => LibraryCollectionDemo(playing: playing),
   HomeBubbleTip.albumLinks => AlbumLinksDemo(playing: playing),
   HomeBubbleTip.shareCards => ShareCardsDemo(playing: playing),
   HomeBubbleTip.longPressNote => LongPressNoteDemo(playing: playing),

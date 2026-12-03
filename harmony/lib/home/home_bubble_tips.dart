@@ -25,6 +25,8 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 enum HomeBubbleTip {
   // 2026-12-03: Magic sharing (#438), Android's final copy.
   magicSharing(YoinSymbols.share, (2026, 12, 3)),
+  // The Library redo (Android #436 / #448).
+  libraryCollection(YoinSymbols.library, (2026, 12, 3)),
   albumLinks(YoinSymbols.link, (2026, 11, 29)),
   shareCards(YoinSymbols.share, (2026, 11, 29)),
   longPressNote(YoinSymbols.editNote, (2026, 11, 29)),
@@ -108,6 +110,7 @@ enum HomeBubbleTip {
 
   String title({required bool zh}) => switch (this) {
     magicSharing => zh ? '魔法分享' : 'Magic sharing', // home_tip_magic_sharing_title
+    libraryCollection => zh ? '资料库合为一处' : 'One Library', // home_tip_library_collection_title
     albumLinks => zh ? '链接同名专辑' : 'Link duplicate albums', // home_tip_album_links_title
     shareCards => zh ? '把歌词、关于和笔记做成图片' : 'Share as cards',
     longPressNote => zh ? '长按笔记编辑' : 'Edit a song note',
@@ -167,6 +170,11 @@ enum HomeBubbleTip {
       zh
           ? '长按「分享」，发给朋友他们常用应用的链接；朋友发来的链接也能直接回 Yoin 打开'
           : "Hold Share to send a link for your friend's music app — and open links they send you right in Yoin",
+    // home_tip_library_collection
+    libraryCollection =>
+      zh
+          ? '播放列表、艺术家和专辑排在同一个网格里，点标签筛选，在排序栏右侧随时切回列表'
+          : 'Playlists, artists, and albums live in one grid — filter with chips or switch to a list from the sort row',
     // home_tip_album_links
     albumLinks =>
       zh

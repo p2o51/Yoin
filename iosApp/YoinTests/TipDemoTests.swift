@@ -168,7 +168,7 @@ final class TipDemoTests: XCTestCase {
 
     func test_should_onlyShowDemos_when_theTipExists() {
         XCTAssertEqual(TipIllustration.scenes, [
-            "SearchByLink", "OpenInYoin", "AlbumLinks", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
+            "MagicSharing", "LibraryCollection", "SearchByLink", "OpenInYoin", "AlbumLinks", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
             "LibraryKindFilter", "NoteMentions", "MentionedIn", "MemorySearch",
             "SpotifyElsewhere", "MemoryLedger", "LyricHighlight", "AccountQuickSwitch", "FocusCover", "Downloads",
             "EditHome", "CoverMenu", "SongMenu", "PlayModes", "KeepScreenOn", "MiniPlayerMenu", "NoteMoments",
