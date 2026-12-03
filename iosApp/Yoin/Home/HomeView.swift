@@ -1284,7 +1284,9 @@ private struct HeroCard: View {
     private var heroMeta: [(String, String?)] {
         var g: [(String, String?)] = []
         if album.year > 0 { g.append(("\(album.year)", nil)) }
-        g.append(("\(album.trackCount)", String(localized: "songs")))
+        // A played album that only came with its play record has no track count yet: say nothing rather
+        // than "0 songs" (Android homeHeroFootnote skips a count of 0 the same way).
+        if album.trackCount > 0 { g.append(("\(album.trackCount)", String(localized: "songs"))) }
         let mins = album.id.provider == "mock" ? 48 : album.totalSec / 60
         if mins > 0 { g.append(("\(mins)", String(localized: "min"))) }
         return g
