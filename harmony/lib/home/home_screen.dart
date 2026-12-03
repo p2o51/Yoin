@@ -23,6 +23,7 @@ import '../shell/shell_back_order.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/component/doodle/empty_doodles.dart';
 import '../ui/component/expressive/loading_indicator.dart';
 import '../ui/component/seam/chrome_seam.dart' show SeamBackground;
 import '../ui/component/seam/seam_field.dart' show SeamFieldViewport;
@@ -1915,7 +1916,8 @@ class _LoadingIndicatorState extends State<_LoadingIndicator> with TickerProvide
   );
 }
 
-/// Error: the message (error colour), then Retry and Settings.
+/// Error: the cut cable over the message (onSurfaceVariant: not alarm red,
+/// owner 2026-12-02) where there is room for it, then Retry and Settings.
 class _ErrorPage extends ConsumerWidget {
   const _ErrorPage({required this.error});
   final Object error;
@@ -1923,20 +1925,17 @@ class _ErrorPage extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = HomeStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
     // The failure's own line (connectivity, Apple Music, the server's words), else Home's.
     final message = userMessageText(context, error, strings.errorLoadFailed);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: HomeFeedMetrics.cappedMargin),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
+      child: EmptyDoodleColumn(
+        doodle: EmptyDoodle.offline,
+        reserve: DoodleTokens.homeErrorReserve,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.error),
-            ),
+            EmptyStateLine(message),
             const SizedBox(height: HomeErrorMetrics.gap),
             Row(
               mainAxisSize: MainAxisSize.min,

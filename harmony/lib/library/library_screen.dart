@@ -11,6 +11,7 @@ import '../shell/desktop_shortcuts.dart';
 import '../shell/shell_state.dart';
 import '../shell/yoin_section.dart';
 import '../theme/tokens.dart';
+import '../ui/component/doodle/empty_doodles.dart';
 import '../ui/component/seam/chrome_seam.dart';
 import '../ui/component/error_diagnostics.dart';
 import '../ui/component/spring_cross_fade.dart';
@@ -328,8 +329,9 @@ class _ConnectPrompt extends StatelessWidget {
   }
 }
 
-/// The page error: message (bodyLarge, error) + Retry / Settings, then
-/// Copy details (LibraryScreen.kt Error).
+/// The page error: the cut cable over the message (bodyLarge,
+/// onSurfaceVariant: not alarm red, owner 2026-12-02) + Retry / Settings,
+/// then Copy details (LibraryScreen.kt Error).
 class _ErrorPrompt extends ConsumerWidget {
   const _ErrorPrompt({required this.error, required this.diagnostics, required this.onSettings});
 
@@ -340,21 +342,18 @@ class _ErrorPrompt extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = LibraryStrings.of(context);
-    final colors = Theme.of(context).colorScheme;
     final message = error is AccountNeedsReconnectError
         ? strings.accountReconnectNeeded
         : userMessageText(context, error, strings.errorLoadLibrary);
-    return Center(
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 24),
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
+      child: EmptyDoodleColumn(
+        doodle: EmptyDoodle.offline,
+        reserve: DoodleTokens.libraryErrorReserve,
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Text(
-              message,
-              textAlign: TextAlign.center,
-              style: Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.error),
-            ),
+            EmptyStateLine(message),
             const SizedBox(height: 8),
             Row(
               mainAxisSize: MainAxisSize.min,
