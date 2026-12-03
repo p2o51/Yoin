@@ -2607,6 +2607,10 @@ abstract final class OpenInCardTokens {
   static const double badge = 40;
   static const double badgeMark = 22;
 
+  /// A friends' app row's place in the order (FriendAppRow): its circle and the empty one's stroke.
+  static const double friendRank = 26;
+  static const double friendRankStroke = 1.5;
+
   /// The Paste card's slot the system Paste button stands in (its own width
   /// is the system's: icon and "Paste"), as tall as the Split Button.
   static const double pasteSlotWidth = 104;
@@ -2945,4 +2949,158 @@ abstract final class NoteBacklinkTokens {
 
   /// The highlighter over a mention that points here, over light paper: the tertiary container at this alpha.
   static const double markerAlpha = 0.55;
+}
+
+/// Share elsewhere's panel and re-pick sheet (Android ui/shareelsewhere/ShareElsewhereTiles.kt,
+/// ShareElsewhereParts.kt, ShareElsewhereRepick.kt, ShareElsewhereSheetTop.kt) and the friends' apps parts
+/// (FriendsApps.kt).
+abstract final class ShareElsewhereTokens {
+  /// The sheet's height, of the window's.
+  static const double sheetHeightFraction = 0.9;
+
+  /// The handle the panel draws inside its content (M3's size), with its air.
+  static const double handleWidth = 32;
+  static const double handleHeight = 4;
+  static const double handleRadius = 2;
+  static const double handleAir = 14;
+
+  /// The panel's title, the reference and the tiles' inset.
+  static const double titleInset = 24;
+  static const double titleBottom = 8;
+  static const double inset = 16;
+  static const double tilesTop = 12;
+  static const double tilesBottom = 24;
+
+  /// The reference: its cover, the gap after it, its corners and padding; the query field's.
+  static const double sourceCover = 48;
+  static const double sourceCoverGap = 14;
+  static const double sourceRadius = 20;
+  static const double sourcePadH = 8;
+  static const double sourcePadV = 6;
+  static const double fieldRadius = 10;
+  static const double fieldPadH = 10;
+  static const double fieldPadV = 8;
+
+  /// A tile: its inset, the gap between tiles, its corners and narrowest width.
+  static const double tileInset = 16;
+  static const double tileGap = 10;
+  static const double tileRadius = 24;
+  static const double tileMinWidth = 168;
+
+  /// The tile's badge, its buttons (touch target included), their icon and gap.
+  static const double badge = 40;
+  static const double button = 44;
+  static const double buttonIcon = 19;
+  static const double buttonGap = 6;
+
+  /// The match: its cover, the gap after it; the name's air above; the room above the match; "N more".
+  static const double cover = 40;
+  static const double coverGap = 10;
+  static const double nameTop = 8;
+  static const double matchTop = 12;
+  static const double moreTop = 8;
+  static const double moreHeight = 18;
+  static const double metaGap = 6;
+
+  /// The wash of the brand colour on a tile with a match, and the badge's.
+  static const double tileWash = 0.10;
+  static const double bannerWash = 0.10;
+
+  /// song.link's banner: its glyph, the gaps beside its words.
+  static const double bannerGlyph = 20;
+  static const double bannerGap = 12;
+  static const double bannerBottom = 4;
+
+  /// "Search in the app": the group's label air, a row's padding, its badge and gap, its launch glyph.
+  static const double webTop = 8;
+  static const double webLabelBottom = 8;
+  static const double webRowPadH = 14;
+  static const double webRowPadV = 10;
+  static const double webBadge = 26;
+  static const double webGap = 12;
+  static const double webLaunch = 18;
+  static const double segmentGap = 2;
+  static const double segmentOuter = 20;
+  static const double segmentInner = 4;
+
+  /// Nothing found: its air and the gap between its lines.
+  static const double nothingPadV = 28;
+  static const double nothingGap = 12;
+
+  /// The skeleton's blocks, its breath (ms) and alphas.
+  static const double skeletonLine1 = 84;
+  static const double skeletonLine1Height = 12;
+  static const double skeletonLine2 = 48;
+  static const double skeletonLine2Height = 10;
+  static const int skeletonBreathMs = 900;
+  static const double skeletonLow = 0.45;
+  static const double skeletonHigh = 0.9;
+
+  /// The entry stagger: one step (ms), the most steps, the rise.
+  static const int staggerStepMs = 45;
+  static const int staggerMaxSteps = 8;
+  static const double staggerRise = 18;
+
+  /// The "same recording" badge's padding.
+  static const double badgePadH = 8;
+  static const double badgePadV = 2;
+
+  /// The re-pick sheet: its title's badge, the field's height and button, a row's cover, its list's tallest.
+  static const double repickBadge = 28;
+  static const double repickField = 52;
+  static const double repickFieldButton = 40;
+  static const double repickCover = 44;
+  static const double repickListMax = 560;
+  static const double repickRowPadH = 12;
+  static const double repickRowPadV = 10;
+
+  /// "Link copied" in the panel (HarmonyOS shows no copy confirmation of its own): how long it stays.
+  static const int copiedMs = 1800;
+
+  /// The friends' apps chips: their badge, gaps and padding; the illustrations' parts.
+  static const double chipBadge = 30;
+  static const double chipGap = 8;
+  static const double chipPadStart = 6;
+  static const double chipPadEnd = 14;
+  static const double chipPadV = 6;
+  static const double chipCheck = 16;
+  static const double wayRadius = 24;
+  static const double wayPad = 16;
+  static const double wayGap = 10;
+  static const double wayIcon = 28;
+  static const double wayGlyph = 16;
+  static const double illustrationRadius = 20;
+  static const double illustrationPad = 14;
+  static const double holdRing = 64;
+  static const double holdButton = 44;
+  static const double illustrationTileBadge = 22;
+  static const double illustrationTileRadius = 12;
+  static const int holdRingMs = 1400;
+
+  /// The new-feature page: its widest, its doodle's widest, its padding.
+  static const double promptMaxWidth = 560;
+  static const double promptDoodleMax = 220;
+  static const double promptPad = 24;
+  static const double promptGap = 16;
+  static const double promptButton = 48;
+}
+
+/// A tip demo's step captions under the phone (Android ui/tips/TipDemoSteps.kt): the gap to the dots, the dots
+/// (the current one a short pill), the gap to the line, the line's widest.
+abstract final class TipStepTokens {
+  static const double phoneGap = 14;
+  static const double dot = 6;
+  static const double dotOn = 18;
+  static const double dotGap = 6;
+  static const double lineGap = 8;
+  static const double lineMaxWidth = 300;
+  static const double linePadH = 16;
+}
+
+/// The Magic sharing tip's phone (Android TipMagicSharingScene.kt): the air above a full-height sheet, where the
+/// settings page's scroll leaves the friends' apps group (its top, of the page's height), and how long it takes.
+abstract final class MagicSharingTipTokens {
+  static const double sheetTop = 24;
+  static const double friendsGroupAlignment = 0.2;
+  static const int settingsScrollMs = 900;
 }

@@ -114,8 +114,9 @@ void main() {
   // The app's fonts (the repo's Google Sans Flex at least): the script finds the chips where the page lays them out.
   setUpAll(_loadFonts);
 
-  test('One Library comes first with its day, its copy and every step\'s caption (Android #448)', () {
-    expect(HomeBubbleTip.values.first, HomeBubbleTip.libraryCollection);
+  test('One Library comes right after Magic sharing with its day, its copy and every step\'s caption (Android #448)', () {
+    // Android order: Magic sharing, then One Library.
+    expect(HomeBubbleTip.values.take(2), [HomeBubbleTip.magicSharing, HomeBubbleTip.libraryCollection]);
     expect(HomeBubbleTip.libraryCollection.updated, DateTime(2026, 12, 3));
     expect(HomeBubbleTip.available('ohos'), contains(HomeBubbleTip.libraryCollection));
     // home_tip_library_collection(_title), bd3287c0b.
