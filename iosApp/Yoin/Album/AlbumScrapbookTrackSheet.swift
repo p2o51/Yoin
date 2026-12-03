@@ -289,8 +289,8 @@ struct ScrapTrackSheet: View {
     /// one of the listener's own entries.
     private func askEntry(_ ask: SongAboutStore.Entry) -> some View {
         let own = ask.kind == SongAboutStore.Kind.own
-        let container = own ? scheme.primaryContainer : scheme.tertiaryContainer
-        let content = own ? scheme.onPrimaryContainer : scheme.onTertiaryContainer
+        let container = own ? scheme.primaryContainer : scheme.about.container
+        let content = own ? scheme.onPrimaryContainer : scheme.about.content
         let question = ask.promptText ?? ask.entryKey
         // An own entry's heading is its "question"; Gemini's title on an asked one.
         let wasTitle = ask.titleText
@@ -360,13 +360,13 @@ struct ScrapTrackSheet: View {
     /// A question asked from the sheet that Gemini has not answered yet.
     private func pendingAsk(_ question: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(question).font(.gsf(13.5)).foregroundStyle(scheme.onTertiaryContainer.opacity(0.75))
-            ThinkingDots(color: scheme.onTertiaryContainer).padding(.top, 12).padding(.bottom, 4)
-            byline(own: false, color: scheme.onTertiaryContainer).padding(.top, 8)
+            Text(question).font(.gsf(13.5)).foregroundStyle(scheme.about.content.opacity(0.75))
+            ThinkingDots(color: scheme.about.content).padding(.top, 12).padding(.bottom, 4)
+            byline(own: false, color: scheme.about.content).padding(.top, 8)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(scheme.about.container, in: .rect(cornerRadius: 20, style: .continuous))
     }
 
     private func byline(own: Bool, color: Color) -> some View {
@@ -501,8 +501,8 @@ private struct ScrapNewEntry: View {
                        heading: true, singleLine: true)
                 .focused($focus, equals: .title)
             if showsPrompts {
-                QuickPromptsRow(prompts: prompts, container: scheme.tertiaryContainer,
-                                content: scheme.onTertiaryContainer, inset: Self.inset, fadeEdges: true) { prompt in
+                QuickPromptsRow(prompts: prompts, container: scheme.about.container,
+                                content: scheme.about.content, inset: Self.inset, fadeEdges: true) { prompt in
                     title = prompt
                     focus = .title
                 }
@@ -519,8 +519,8 @@ private struct ScrapNewEntry: View {
                     onAsk(title.trimmingCharacters(in: .whitespacesAndNewlines))
                     reset()
                 } label: {
-                    label(AiProviderName.ask(AiProviderName.current), icon: "sparkle", fill: scheme.tertiaryContainer,
-                          content: scheme.onTertiaryContainer)
+                    label(AiProviderName.ask(AiProviderName.current), icon: "sparkle", fill: scheme.about.container,
+                          content: scheme.about.content)
                 }
                 .buttonStyle(PressScale())
                 .disabled(!hasTitle)

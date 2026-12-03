@@ -2561,7 +2561,7 @@
         }
       }
     },
-    "Download again": {
+    "Retry download": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
