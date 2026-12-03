@@ -29,25 +29,29 @@ dependencies {
     implementation(libs.kotlinx.coroutines.core)
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:${libs.versions.kotlinxCoroutines.get()}")
     implementation("net.java.dev.jna:jna:5.19.1")
+
+    testImplementation(libs.kotlin.test)
+    testImplementation(libs.junit)
 }
 
-// The Swift bridge, built with SwiftPM and shipped in the app's resources (macOS only).
-val musicKitBridgeDir = rootProject.layout.projectDirectory.dir("mac/MusicKitBridge")
-val buildMusicKitBridge by tasks.registering(Exec::class) {
+// The Swift player (mac/YoinMacPlayer: MusicKit, AVQueuePlayer, Now Playing, media keys, Apple Music
+// tokens), built with SwiftPM and shipped in the app's resources (macOS only).
+val macPlayerDir = rootProject.layout.projectDirectory.dir("mac/YoinMacPlayer")
+val buildMacPlayer by tasks.registering(Exec::class) {
     onlyIf { System.getProperty("os.name").startsWith("Mac") }
-    workingDir(musicKitBridgeDir)
-    commandLine("swift", "build", "-c", "release", "--product", "YoinMusicKitBridge")
-    inputs.dir(musicKitBridgeDir.dir("Sources"))
-    inputs.file(musicKitBridgeDir.file("Package.swift"))
-    outputs.file(musicKitBridgeDir.file(".build/release/libYoinMusicKitBridge.dylib"))
+    workingDir(macPlayerDir)
+    commandLine("swift", "build", "-c", "release", "--product", "YoinMacPlayer")
+    inputs.dir(macPlayerDir.dir("Sources"))
+    inputs.file(macPlayerDir.file("Package.swift"))
+    outputs.file(macPlayerDir.file(".build/release/libYoinMacPlayer.dylib"))
 }
-val musicKitResources = layout.buildDirectory.dir("musickit-resources")
-val copyMusicKitBridge by tasks.registering(Copy::class) {
-    dependsOn(buildMusicKitBridge)
-    from(musicKitBridgeDir.file(".build/release/libYoinMusicKitBridge.dylib"))
-    into(musicKitResources.map { it.dir("macos-arm64") })
+val macPlayerResources = layout.buildDirectory.dir("mac-player-resources")
+val copyMacPlayer by tasks.registering(Copy::class) {
+    dependsOn(buildMacPlayer)
+    from(macPlayerDir.file(".build/release/libYoinMacPlayer.dylib"))
+    into(macPlayerResources.map { it.dir("macos-arm64") })
 }
-tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyMusicKitBridge) }
+tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyMacPlayer) }
 
 compose.desktop {
     application {
@@ -60,7 +64,7 @@ compose.desktop {
             providers.gradleProperty(key).orNull?.let { jvmArgs += "-D$key=$it" }
         }
         nativeDistributions {
-            appResourcesRootDir.set(musicKitResources)
+            appResourcesRootDir.set(macPlayerResources)
             // jlink keeps only listed modules: java.net.http for the Worker token fetch.
             modules("java.net.http")
             targetFormats(TargetFormat.Dmg)

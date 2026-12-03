@@ -1,6 +1,6 @@
 import AppKit
 import Foundation
-import YoinMusicKitBridge
+import YoinMacPlayer
 
 // mk-probe [--token-file PATH] [--song ID] [--no-request]
 // Runs the bridge's calls from a background thread while AppKit runs the main thread, like the JVM.

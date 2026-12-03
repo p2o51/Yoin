@@ -1,46 +1,15 @@
 import Foundation
 import MusicKit
 
+// The spike's MusicKit calls (yoin_mk_*), kept for the shell's debug panel (AppleMusicBridge.kt) and
+// mk-probe. The player proper is in MusicKitEngine.swift / AVEngine.swift / Exports.swift.
+//
 // C ABI for the JVM (JNA). Every call blocks its (non-main) caller thread until MusicKit answers or
 // the timeout passes; MusicKit work runs on the main actor, which AppKit's run loop (AWT's thread 0
 // in a Compose desktop app) services. Results are status codes; yoin_mk_last_message() explains.
 //
 // Codes: 0 ok, 1 timed out, 2 MusicKit error (see message), 3 not authorized, 4 song not found.
 // Authorization status: 0 notDetermined, 1 denied, 2 restricted, 3 authorized, -1 unknown.
-
-private let messageLock = NSLock()
-private var messagePtr: UnsafeMutablePointer<CChar>? = strdup("")
-
-private func say(_ s: String) {
-    messageLock.lock(); defer { messageLock.unlock() }
-    free(messagePtr)
-    messagePtr = strdup(s)
-    FileHandle.standardError.write(("[YoinMusicKitBridge] " + s + "\n").data(using: .utf8)!)
-}
-
-@_cdecl("yoin_mk_last_message")
-public func yoin_mk_last_message() -> UnsafePointer<CChar>? {
-    messageLock.lock(); defer { messageLock.unlock() }
-    return UnsafePointer(messagePtr)
-}
-
-private final class Box<T>: @unchecked Sendable { var value: T?; }
-
-/// Runs `op` on the main actor and waits up to `timeout` seconds on the calling thread.
-private func blocking<T>(_ timeout: Int32, _ op: @escaping @MainActor () async throws -> T) -> Result<T, Error>? {
-    if Thread.isMainThread {
-        say("called on the main thread; call from a background thread")
-        return nil
-    }
-    let done = DispatchSemaphore(value: 0)
-    let box = Box<Result<T, Error>>()
-    Task { @MainActor in
-        do { box.value = .success(try await op()) } catch { box.value = .failure(error) }
-        done.signal()
-    }
-    if done.wait(timeout: .now() + .seconds(Int(timeout))) == .timedOut { return nil }
-    return box.value
-}
 
 private func code(_ s: MusicAuthorization.Status) -> Int32 {
     switch s {
@@ -50,10 +19,6 @@ private func code(_ s: MusicAuthorization.Status) -> Int32 {
     case .authorized: return 3
     @unknown default: return -1
     }
-}
-
-private func describe(_ error: Error) -> String {
-    "\(type(of: error)): \(error) | \(String(describing: (error as NSError).userInfo))"
 }
 
 @_cdecl("yoin_mk_bundle_info")
