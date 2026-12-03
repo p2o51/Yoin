@@ -42,22 +42,20 @@ struct MemoriesPagePose: ViewModifier {
         let q = max(presentation.fraction, 0)
         let radius = reduced ? 0 : MemoriesPresentation.cornerRadius(fraction: q, threshold: presentation.cornerThreshold,
                                                                     height: presentation.containerHeight)
-        Group {
-            if radius > 0.1 {
-                content.clipShape(MemoriesPageShape(bottomRadius: radius, bleed: bleed))
-            } else {
-                content
-            }
-        }
-        .offset(y: reduced ? 0 : -q * presentation.containerHeight)
-        .opacity(reduced ? Double(1 - min(max(q, 0), 1)) : 1)
-        .allowsHitTesting(q < 1 - MemoriesPresentation.visibleEpsilon)
+        // Keep one unconditional `.clipShape` so crossing `radius == 0` never flips SwiftUI's
+        // structural view identity (an `if radius > 0.1` branch destroyed `MemoriesView` and its
+        // active upward dismiss `DragGesture` on the very first pixel of a swipe up).
+        content
+            .clipShape(MemoriesPageShape(bottomRadius: radius, bleed: bleed))
+            .offset(y: reduced ? 0 : -q * presentation.containerHeight)
+            .opacity(reduced ? Double(1 - min(max(q, 0), 1)) : 1)
+            .allowsHitTesting(q < 1 - MemoriesPresentation.visibleEpsilon)
     }
 }
 
 /// Home's frame grown by what the page runs past it, its bottom corners at
 /// [bottomRadius] (square when 0).
-private struct MemoriesPageShape: Shape {
+struct MemoriesPageShape: Shape {
     var bottomRadius: CGFloat
     var bleed: EdgeInsets
 
@@ -65,6 +63,7 @@ private struct MemoriesPageShape: Shape {
         let full = CGRect(x: rect.minX - bleed.leading, y: rect.minY - bleed.top,
                           width: rect.width + bleed.leading + bleed.trailing,
                           height: rect.height + bleed.top + bleed.bottom)
+        if bottomRadius <= 0.01 { return Path(full) }
         return UnevenRoundedRectangle(bottomLeadingRadius: bottomRadius, bottomTrailingRadius: bottomRadius,
                                       style: .continuous).path(in: full)
     }
