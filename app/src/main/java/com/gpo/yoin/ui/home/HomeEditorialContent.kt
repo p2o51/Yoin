@@ -2293,7 +2293,8 @@ private val HomeGreetingEndGap = 8.dp
 /**
  * Home's header in the desktop shell (owner 2026-12-03): no "Home" title and
  * no greeting (the title row has a small one beside the account), just the
- * Memories entry and a compact Edit Home key. In edit mode the "Edit Home"
+ * Memories entry — its latest covers as a fanned hand of cards
+ * ([HomeMemoryDeck]) beside the pill — and a compact Edit Home key. In edit mode the "Edit Home"
  * title and the list ⇄ full switch come in where they do on a phone.
  */
 @Composable
@@ -2320,6 +2321,17 @@ private fun HomeDesktopHeader(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+            HomeMemoryDeck(
+                pill = memoryPill,
+                onOpenMemoryFocus = onOpenMemoryFocus,
+                onNavigateToMemories = onNavigateToMemories,
+                modifier = Modifier
+                    .homeEditExclusion(editTargets, MemoriesEntryTarget) { iconsEnabled }
+                    .homeEditHeaderIcon(editProgress)
+                    .padding(end = 12.dp)
+                    .then(iconSemantics),
+            )
             HomeMemoryEntry(
                 pill = memoryPill,
                 hintProgress = memoriesHintProgress,
@@ -2332,6 +2344,7 @@ private fun HomeDesktopHeader(
                     .homeEditHeaderIcon(editProgress)
                     .then(iconSemantics),
             )
+            }
             // "Edit Home" only while editing.
             HomeEditHeaderTitle(
                 progress = editProgress,
