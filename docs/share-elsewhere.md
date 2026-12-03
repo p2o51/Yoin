@@ -126,4 +126,9 @@ Renders: `ShareElsewhereRenders*` (`YOIN_RENDER_OUT=… ./gradlew :app:testDebug
 
 ## Platform gaps
 
-iOS, macOS and HarmonyOS: not started (logged in [platforms.md](platforms.md)).
+iOS / iPadOS / macOS: the panel is not started; its groundwork is in (2026-12-03): the Simple Icons logos as SVG template
+images (`iosApp/Yoin/Assets.xcassets/ServiceLogos/`, `OpenIn/ServiceLogo.swift`: same brand colours and ink pull, monograms
+for Amazon Music / Qobuz / QQ Music; CC0 notice in Settings › About › Open source licenses), `ShareElsewhere/FriendsAppsStore.swift`
+(`FriendsAppsStore`, `ShareElsewhereServices.order`, `orderByFriends`, `shouldAskFriendsApps`; UserDefaults
+`openIn.friendsMusicApps` / `openIn.friendsAppsPromptSeen`, device only) and the per-service switches (`OpenInSettings`).
+HarmonyOS: not started (logged in [platforms.md](platforms.md)).

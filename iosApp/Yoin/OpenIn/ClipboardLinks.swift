@@ -5,6 +5,11 @@ import UIKit
 /// Settings › Features and appearance › Music links › Detect music links in clipboard (on by default, as on
 /// Android), and what the clipboard check remembers between returns: the pasteboard's change count when it
 /// last looked. Never the clip itself. On this device only, not part of cloud sync.
+///
+/// Also each app whose links Yoin reads (Android `OpenInSettingsStore.disabledServices`, the Magic links
+/// switches, owner 2026-12-02: all on by default): the services turned off, by their shared
+/// `YoinMusicLinkService` name, so a service added later starts on. A link from a service that is off is left
+/// alone by the clipboard card and by "Open in Yoin". The page with the switches comes with Smart assist.
 @MainActor
 @Observable
 final class OpenInSettings {
@@ -12,13 +17,35 @@ final class OpenInSettings {
 
     nonisolated static let enabledKey = "openIn.clipboardEnabled"
     nonisolated static let lastSeenKey = "openIn.clipboardLastSeenChange"
+    /// Android `disabled_link_services`.
+    nonisolated static let disabledServicesKey = "openIn.disabledLinkServices"
 
     @ObservationIgnored private let defaults: UserDefaults
     private(set) var clipboardDetectionEnabled: Bool
+    /// The `YoinMusicLinkService` names whose links are left alone; empty by default (every service on).
+    private(set) var disabledServices: Set<String>
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         clipboardDetectionEnabled = defaults.object(forKey: Self.enabledKey) as? Bool ?? true
+        disabledServices = Set(defaults.stringArray(forKey: Self.disabledServicesKey) ?? [])
+    }
+
+    func isServiceEnabled(_ service: OpenInLink.Service) -> Bool {
+        !disabledServices.contains(service.storageName)
+    }
+
+    func setServiceEnabled(_ service: OpenInLink.Service, _ on: Bool) {
+        var next = disabledServices
+        if on { next.remove(service.storageName) } else { next.insert(service.storageName) }
+        guard next != disabledServices else { return }
+        defaults.set(next.sorted(), forKey: Self.disabledServicesKey)
+        disabledServices = next
+    }
+
+    /// The services whose links Yoin reads, in the shared order.
+    var enabledServices: [OpenInLink.Service] {
+        OpenInLink.Service.allCases.filter(isServiceEnabled)
     }
 
     func setClipboardDetectionEnabled(_ on: Bool) {
@@ -47,10 +74,11 @@ final class OpenInSettings {
 /// control pastes without the banner). Then a Spotify or Apple Music link opens the card proper.
 enum ClipboardLinkGate {
     /// Whether to look at the pasteboard at all: the setting on, an account to open or search in, no
-    /// first-run landing over the shell, and a clip not looked at before (its change count).
+    /// first-run landing over the shell, a clip not looked at before (its change count), and at least one
+    /// service whose links Yoin reads (with every one switched off there is nothing to paste for).
     static func shouldDetect(enabled: Bool, hasAccounts: Bool, landingOpen: Bool,
-                             changeCount: Int, lastSeen: Int?) -> Bool {
-        enabled && hasAccounts && !landingOpen && changeCount != lastSeen
+                             changeCount: Int, lastSeen: Int?, anyServiceOn: Bool = true) -> Bool {
+        enabled && anyServiceOn && hasAccounts && !landingOpen && changeCount != lastSeen
     }
 }
 
@@ -109,7 +137,8 @@ final class ClipboardLinkWatcher {
         let count = probe.changeCount
         guard ClipboardLinkGate.shouldDetect(enabled: settings.clipboardDetectionEnabled, hasAccounts: hasAccounts,
                                              landingOpen: landingOpen, changeCount: count,
-                                             lastSeen: settings.lastSeenChangeCount) else { return false }
+                                             lastSeen: settings.lastSeenChangeCount,
+                                             anyServiceOn: !settings.enabledServices.isEmpty) else { return false }
         checking = true
         defer { checking = false }
         settings.lastSeenChangeCount = count
