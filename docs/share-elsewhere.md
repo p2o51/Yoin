@@ -126,12 +126,5 @@ Renders: `ShareElsewhereRenders*` (`YOIN_RENDER_OUT=… ./gradlew :app:testDebug
 
 ## Platform gaps
 
-iOS / iPadOS / macOS: the panel is not started; its groundwork is in (2026-12-03): the Simple Icons logos as SVG template
-images (`iosApp/Yoin/Assets.xcassets/ServiceLogos/`, `OpenIn/ServiceLogo.swift`: same brand colours and ink pull, monograms
-for Amazon Music / Qobuz / QQ Music; CC0 notice in Settings › About › Open source licenses), `ShareElsewhere/FriendsAppsStore.swift`
-(`FriendsAppsStore`, `ShareElsewhereServices.order`, `orderByFriends`, `shouldAskFriendsApps`; UserDefaults
-`openIn.friendsMusicApps` / `openIn.friendsAppsPromptSeen`, device only) and the per-service switches (`OpenInSettings`).
-The friends' apps question is in on iOS (parity i3, 2026-12-03): the landing's Friends step right before Ready and the
-one-time 新功能 page after the update (`ShareElsewhere/FriendsAppsPromptPage.swift`, `FriendsAppsViews.swift`), with the
-same rules (`FriendsAppsPrompt`, `shouldAskFriendsApps`).
+iOS / iPadOS / macOS (2026-12-03, parity of #438): `iosApp/Yoin/ShareElsewhere/` ports the data layer (`ShareElsewhereModels`, `ShareElsewhereMatcher` over the shared `TrackMatcher`, `NetworkShareElsewhereSearcher`, `OdesliHttpClient`, `ShareElsewhereSession`) and the panel (`ShareElsewherePanel`, `ShareElsewhereRepick`, presented by `ShareElsewhereCenter` as a sheet of its own over the root). The matcher, version marks, search words, tile order and song.link's offline page replay this app's golden vectors (`shared/src/commonTest/resources/golden/share-elsewhere.json`, written by `ShareElsewhereGoldenTest`; iOS `ShareElsewhereTests`). Differences: a SwiftUI menu row can't be held, so the album / artist entry is iPad's detail column only, where Share is a round button beside the Play split (as Android's CenteredBar promotes it; iPhone keeps Share in ▾ like Android's compact bar); a hold on a tile is the system context menu; the song's ISRC is read as the panel opens (iOS tracks don't carry it); "Link copied" shows in the panel (iOS has no system confirmation). Groundwork from 2026-12-03: the Simple Icons logos (`Assets.xcassets/ServiceLogos/`, `OpenIn/ServiceLogo.swift`), `FriendsAppsStore` and the per-service switches (`OpenInSettings`). The friends' apps question is in too (parity i3, 2026-12-03): the landing's Friends step right before Ready and the one-time 新功能 page after the update (`ShareElsewhere/FriendsAppsPromptPage.swift`, `FriendsAppsViews.swift`), with the same rules (`FriendsAppsPrompt`, `shouldAskFriendsApps`).
 HarmonyOS: not started (logged in [platforms.md](platforms.md)).

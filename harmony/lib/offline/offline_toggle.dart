@@ -26,7 +26,8 @@ final class OfflineToggle {
   OfflineNone() => (strings.download, YoinSymbols.download),
   OfflineDownloading(:final done, :final total) => (strings.downloading(done, total), YoinSymbols.close),
   OfflineDownloaded() => (strings.removeDownload, YoinSymbols.downloadDone),
-  OfflineFailed() => (strings.retry, YoinSymbols.download),
+  // Retry's symbol (Android YoinRetrySymbol, owner 2026-12-03), not the download glyph.
+  OfflineFailed() => (strings.retry, YoinSymbols.replay),
 };
 
 /// What a tap on the row does with [status]: download (or retry) [tracks] as
