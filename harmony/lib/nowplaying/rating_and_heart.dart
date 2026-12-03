@@ -620,13 +620,39 @@ class _RatingBarPainter extends CustomPainter {
       old.textScaler != textScaler;
 }
 
+/// The clear button's faces (Android RatingClearFaces): the heart's own fill at rest, a neutral
+/// `surfaceContainerHighest` with an `onSurfaceVariant` trash can while the bar is only held, and
+/// `error` / `onError` once the finger is over it (owner's 12-01 notes).
+@immutable
+final class RatingClearFaces {
+  const RatingClearFaces({
+    required this.heart,
+    required this.armed,
+    required this.armedIcon,
+    required this.over,
+    required this.overIcon,
+  });
+
+  factory RatingClearFaces.of(ColorScheme colors, {required bool hasHeart, required bool starred}) => RatingClearFaces(
+    heart: hasHeart
+        ? (starred ? colors.tertiary : colors.tertiaryContainer)
+        : colors.surfaceContainerHighest.withValues(alpha: 0),
+    armed: colors.surfaceContainerHighest,
+    armedIcon: colors.onSurfaceVariant,
+    over: colors.error,
+    overIcon: colors.onError,
+  );
+
+  final Color heart, armed, armedIcon, over, overIcon;
+}
+
 /// The heart's place under the rating bar, with its clear-button morph (Android RatingClearSlot.kt).
 ///
 /// While [target] is armed (a finger holds or drags the rating bar), [child] withdraws into a 44 dp
-/// button that morphs from a circle into a rounded square in `errorContainer`, a delete icon growing
-/// in it. With the finger over it ([RatingClearTarget.over]) it swells by 14 %, fills with `error`
-/// and morphs into a 9-sided cookie — lifting there clears. Reduced motion crossfades without morph
-/// or swell.
+/// button that morphs from a circle into a rounded square in `surfaceContainerHighest`, a delete icon
+/// growing in it. With the finger over it ([RatingClearTarget.over]) it swells by 14 %, fills with
+/// `error` and morphs into a 9-sided cookie — lifting there clears. Reduced motion crossfades without
+/// morph or swell ([RatingClearFaces]).
 class RatingClearSlot extends StatefulWidget {
   const RatingClearSlot({
     super.key,
@@ -641,7 +667,7 @@ class RatingClearSlot extends StatefulWidget {
   final Widget child;
 
   /// False when the song has no favorite button: the slot stays invisible at rest and fades in from
-  /// transparent `errorContainer` when armed.
+  /// a transparent armed face when armed.
   final bool hasHeart;
 
   @override
@@ -709,9 +735,7 @@ class _RatingClearSlotState extends State<RatingClearSlot> with TickerProviderSt
     final colors = Theme.of(context).colorScheme;
     final strings = NowPlayingStrings.of(context);
     final reduced = MediaQuery.disableAnimationsOf(context);
-    final heartFill = widget.hasHeart
-        ? (widget.starred ? colors.tertiary : colors.tertiaryContainer)
-        : colors.errorContainer.withValues(alpha: 0);
+    final faces = RatingClearFaces.of(colors, hasHeart: widget.hasHeart, starred: widget.starred);
 
     return SizedBox.square(
       dimension: _heartTouchTarget,
@@ -749,8 +773,8 @@ class _RatingClearSlotState extends State<RatingClearSlot> with TickerProviderSt
                                 over: oClamped,
                                 morphs: !reduced,
                                 color: _lerpOklab(
-                                  _lerpOklab(heartFill, colors.errorContainer, aClamped),
-                                  colors.error,
+                                  _lerpOklab(faces.heart, faces.armed, aClamped),
+                                  faces.over,
                                   oClamped,
                                 ),
                               ),
@@ -768,7 +792,7 @@ class _RatingClearSlotState extends State<RatingClearSlot> with TickerProviderSt
                   child: Transform.scale(scale: heartScale, child: child),
                 ),
               ),
-              // Delete icon growing in over the button; turns onError when finger is over it.
+              // Delete icon growing in over the button; turns onError when the finger is over it.
               if (showing)
                 Semantics(
                   label: target.armed ? strings.ratingClearDrop : null,
@@ -784,13 +808,13 @@ class _RatingClearSlotState extends State<RatingClearSlot> with TickerProviderSt
                             alignment: Alignment.center,
                             children: [
                               ExcludeSemantics(
-                                child: Icon(YoinSymbols.delete, size: _heartGlyph, color: colors.onErrorContainer),
+                                child: Icon(YoinSymbols.delete, size: _heartGlyph, color: faces.armedIcon),
                               ),
                               if (oClamped > 0.001)
                                 ExcludeSemantics(
                                   child: Opacity(
                                     opacity: oClamped,
-                                    child: Icon(YoinSymbols.delete, size: _heartGlyph, color: colors.onError),
+                                    child: Icon(YoinSymbols.delete, size: _heartGlyph, color: faces.overIcon),
                                   ),
                                 ),
                             ],

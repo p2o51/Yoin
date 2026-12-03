@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin_symbols/yoin_symbols.dart';
 import 'package:yoin/data/albumabout/album_about_models.dart';
 import 'package:yoin/data/albumlink/album_links.dart';
 import 'package:yoin/data/memory/album_memory_candidate.dart';
@@ -136,7 +137,7 @@ void main() {
       expect(merged.plays?.lastPlayedAt, 900);
       expect(merged.albumNotes.map((n) => n.id), ['an2', 'an1']); // oldest first
       expect(merged.albumAbout.blurb, 'Linked blurb');
-      expect(merged.linkedNames, ['Lover (Deluxe)']);
+      expect(merged.linkedCopies, [ScrapLinkedCopy(id: _sp('a2'), name: 'Lover (Deluxe)')]);
     });
 
     test('hasListenerRecords ignores AI-only About but detects user records', () {
@@ -170,12 +171,13 @@ void main() {
 
       final linkedPieces = buildAlbumScrapbook(
         album,
-        const AlbumScrapbookData(linkedNames: ['Lover (Deluxe)']),
+        AlbumScrapbookData(linkedCopies: [ScrapLinkedCopy(id: _sp('a2'), name: 'Lover (Deluxe)')]),
         nowMs: 1000,
       );
       expect(linkedPieces[0], isA<ScrapOpening>());
       expect(linkedPieces[1], isA<ScrapLinked>());
       expect((linkedPieces[1] as ScrapLinked).names, ['Lover (Deluxe)']);
+      expect((linkedPieces[1] as ScrapLinked).copies.single.id, _sp('a2'));
     });
   });
 
@@ -310,13 +312,65 @@ void main() {
           localizationsDelegates: GlobalMaterialLocalizations.delegates,
           home: Scaffold(
             body: ScrapLinkedLine(
-              piece: const ScrapLinked(names: ['Lover', 'Lover (Live)']),
+              piece: ScrapLinked(
+                copies: [
+                  ScrapLinkedCopy(id: _sp('a2'), name: 'Lover'),
+                  ScrapLinkedCopy(id: _sp('a3'), name: 'Lover (Live)'),
+                ],
+              ),
               colors: colors,
             ),
           ),
         ),
       );
       expect(find.text('也显示另一个版本「Lover、Lover (Live)」里的记录'), findsOneWidget);
+      // Without an opener the line is only words: no chevron, no tap.
+      expect(find.byIcon(YoinSymbols.chevronRight), findsNothing);
+      expect(find.byType(InkWell), findsNothing);
+    });
+
+    Future<void> pumpLine(WidgetTester tester, List<ScrapLinkedCopy> copies, ValueChanged<MediaId> onOpen) =>
+        tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Center(
+                child: ScrapLinkedLine(
+                  piece: ScrapLinked(copies: copies),
+                  colors: ScrapbookColors.of(ColorScheme.fromSeed(seedColor: Colors.teal)),
+                  onOpen: onOpen,
+                ),
+              ),
+            ),
+          ),
+        );
+
+    testWidgets('should_openTheCopy_when_oneLinkedCopyIsTapped', (tester) async {
+      final opened = <MediaId>[];
+      await pumpLine(tester, [ScrapLinkedCopy(id: _sp('a2'), name: 'Lover (Deluxe)')], opened.add);
+      expect(find.byIcon(YoinSymbols.chevronRight), findsOneWidget);
+
+      await tester.tap(find.textContaining('Lover (Deluxe)'));
+      await tester.pumpAndSettle();
+      expect(opened, [_sp('a2')]);
+    });
+
+    testWidgets('should_offerAMenu_when_severalLinkedCopiesAreTapped', (tester) async {
+      final opened = <MediaId>[];
+      await pumpLine(tester, [
+        ScrapLinkedCopy(id: _sp('a2'), name: 'Lover'),
+        ScrapLinkedCopy(id: _sp('a3'), name: 'Lover (Live)'),
+      ], opened.add);
+
+      await tester.tap(find.textContaining('Lover (Live)'));
+      await tester.pumpAndSettle();
+      // Nothing opens yet: the menu names both copies.
+      expect(opened, isEmpty);
+      expect(find.text('Lover'), findsOneWidget);
+      expect(find.text('Lover (Live)'), findsOneWidget);
+
+      await tester.tap(find.text('Lover (Live)'));
+      await tester.pumpAndSettle();
+      expect(opened, [_sp('a3')]);
     });
   });
 }

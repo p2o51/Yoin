@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/gestures.dart' show PointerScaleEvent, PointerSignalEvent, kTouchSlop;
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
@@ -491,7 +492,9 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
             physics: _drag.list.pinching ? const NeverScrollableScrollPhysics() : null,
             // While a block is lifted or dragged every section stays laid out: the drag reads every row's
             // place, and the edge scroll brings rows in that are already measured.
-            cacheExtent: _drag.liftSection == null && !_drag.isCarrying ? null : HomeEditMetrics.dragCacheExtent,
+            scrollCacheExtent: _drag.liftSection == null && !_drag.isCarrying
+                ? null
+                : const ScrollCacheExtent.pixels(HomeEditMetrics.dragCacheExtent),
             slivers: [
               SliverPadding(
                 padding: EdgeInsetsDirectional.only(start: frame.start, end: frame.end),
