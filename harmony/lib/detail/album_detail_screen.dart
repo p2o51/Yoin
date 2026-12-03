@@ -10,6 +10,7 @@ import '../data/model/model.dart';
 import '../data/release/release_marks.dart';
 import '../data/offline/offline_model.dart';
 import '../data/source/music_source.dart';
+import '../desktop/desktop_layout.dart';
 import '../library/add_to_playlist_flow.dart';
 import '../library/playlist_writes.dart';
 import '../offline/offline_toggle.dart';
@@ -19,6 +20,7 @@ import '../ui/component/meta_line.dart';
 import '../ui/component/user_message.dart';
 import '../ui/component/yoin_dropdown_menu.dart';
 import '../ui/navigation/pane/detail_pane.dart';
+import 'album_desktop_page.dart';
 import 'album_detail_view_model.dart';
 import 'album_hero_marks.dart';
 import 'album_link_widgets.dart';
@@ -89,6 +91,24 @@ class _AlbumDetailScreenState extends ConsumerState<AlbumDetailScreen> {
     final album = state is AlbumDetailContent ? state.album : null;
     final cover = album?.coverArt;
     final coverUrl = cover == null ? null : source?.resolveCoverUrl(cover);
+    // The desktop shell has its own album layout (AlbumDesktopPage): the list has the page, the
+    // scrapbook opens beside it on a song's click; the room's tint is its ground.
+    if (state is AlbumDetailContent && DesktopShellScope.of(context)) {
+      return Scaffold(
+        backgroundColor: Colors.transparent,
+        body: DetailPalette(
+          coverUrl: coverUrl,
+          child: _AlbumChrome(
+            state: state,
+            child: AlbumDesktopPage(
+              state: state,
+              coverUrl: coverUrl,
+              artistLinkTap: _artistLinkTap(context, state.artistLinks, state.album.artist),
+            ),
+          ),
+        ),
+      );
+    }
     return Scaffold(
       backgroundColor: Theme.of(context).colorScheme.surface,
       body: DetailPalette(

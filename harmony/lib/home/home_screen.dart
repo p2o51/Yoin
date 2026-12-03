@@ -8,6 +8,8 @@ import 'package:flutter/scheduler.dart' show SchedulerBinding, SchedulerPhase;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../desktop/desktop_home_header.dart';
+import '../desktop/desktop_layout.dart';
 import '../memories/ledger/memory_ledger_home_card.dart';
 import '../memories/ledger/memory_ledger_view_model.dart';
 import '../data/home/home_drag_core.dart';
@@ -449,6 +451,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
       if (previous != null) _rows.onLayoutChange(previous, next);
     });
     final colors = Theme.of(context).colorScheme;
+    final desktop = DesktopShellScope.of(context);
     final density = _density ?? HomeFeedDensity.of(YoinWindowInfo.of(context));
     final padding = MediaQuery.viewPaddingOf(context);
     final content = state is HomeContent ? state : _lastContent;
@@ -497,15 +500,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
               SliverPadding(
                 padding: EdgeInsetsDirectional.only(start: frame.start, end: frame.end),
                 sliver: SliverToBoxAdapter(
-                  child: HomeHeader(
-                    key: _headerKey,
-                    accountTitle: content?.accountTitle,
-                    compactHeight: frame.landscape,
-                    onEditHome: ref.read(homeEditProvider.notifier).enter,
-                    editProgress: _edit.animation,
-                    // Edit mode's one-hand switch to the compact list, where the account control was.
-                    editAction: HomeEditViewToggle(engine: _drag, enabled: editing && !_drag.list.on),
-                  ),
+                  // The desktop shell: no title and no greeting (the title row has them), the Memories
+                  // hand and a compact Edit Home (HomeDesktopHeader).
+                  child: desktop
+                      ? HomeDesktopHeader(
+                          key: _headerKey,
+                          hasAccount: content?.hasAccount ?? false,
+                          onEditHome: ref.read(homeEditProvider.notifier).enter,
+                          editProgress: _edit.animation,
+                          editAction: HomeEditViewToggle(engine: _drag, enabled: editing && !_drag.list.on),
+                        )
+                      : HomeHeader(
+                          key: _headerKey,
+                          accountTitle: content?.accountTitle,
+                          compactHeight: frame.landscape,
+                          onEditHome: ref.read(homeEditProvider.notifier).enter,
+                          editProgress: _edit.animation,
+                          // Edit mode's one-hand switch to the compact list, where the account control was.
+                          editAction: HomeEditViewToggle(engine: _drag, enabled: editing && !_drag.list.on),
+                        ),
                 ),
               ),
               if (content != null)
@@ -529,7 +542,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
                         key: _trayKey,
                         child: e > 0.001
                             ? Opacity(opacity: e.clamp(0.0, 1.0), child: const HomeEditTray())
-                            : (layout.visibleV1Sections.isEmpty ? const HomeEmptyLayoutCard() : const HomeEditFooter()),
+                            : layout.visibleV1Sections.isEmpty
+                            ? const HomeEmptyLayoutCard()
+                            // The desktop shell has Edit Home in Home's header (and the account card).
+                            : (desktop ? const SizedBox.shrink() : const HomeEditFooter()),
                       ),
                     ),
                   ),
