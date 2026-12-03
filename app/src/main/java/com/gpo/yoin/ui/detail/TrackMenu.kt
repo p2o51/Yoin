@@ -1,5 +1,18 @@
 package com.gpo.yoin.ui.detail
 
+import android.content.res.Resources
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.platform.testTag
+import com.gpo.yoin.data.local.SongAboutEntry
+import com.gpo.yoin.ui.component.RatingSlider
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.onStart
 import androidx.compose.ui.platform.LocalContext
 import com.gpo.yoin.ui.component.alsoOnLongPress
 import com.gpo.yoin.ui.component.handPointer
@@ -151,10 +164,12 @@ internal class TrackMenuQuickAction(
 
 /**
  * A song's long-press sheet, rising from the bottom (owner 2026-10-17: a
- * bottom sheet, not a dropdown): the song (cover, title, artist), then a top
+ * bottom sheet, not a dropdown): the song (cover, title, artist), then its
+ * record row (notes and About counts in its rating bar, and the note button to
+ * its Scrapbook; owner 2026-12-03, [TrackMenuRecordRow]), then a top
  * row of one-tap actions on the song — Play next / Add to queue / Favorite /
- * Share (owner 2026-11-03) — then Add to playlist, then Go to album / View in
- * Scrapbook / Go to artist / Open in …, then Remove from playlist on a
+ * Share (owner 2026-11-03) — then Add to playlist, then Go to album /
+ * Go to artist / Open in …, then Remove from playlist on a
  * playlist page whose playlist the account can edit ([onRemoveFromPlaylist]),
  * then [playerSection] when the host has player settings (Now Playing's Keep
  * screen on). The queue actions are the detail ▾ rows for one song
@@ -270,6 +285,45 @@ internal fun TrackMenuSheet(
         }
     }
 
+    // The row above the buttons (owner 2026-12-03): the song's notes, its About entries and its score, live. It
+    // starts at nothing so the row is there as the sheet rises; the counts and the fill arrive on their springs.
+    val record by remember(track) {
+        track?.takeIf { it.id.rawId.isNotBlank() }?.let { song -> trackMenuRecordCounts(host.container, song) } ?: flowOf(null)
+    }.collectAsState(initial = track?.takeIf { it.id.rawId.isNotBlank() }?.let { TrackMenuRecordCounts() })
+    // The song's cards on its album's second page: in place on the album page, or the album opened at page 2
+    // from anywhere else. Was the "View in Scrapbook" row; now the note button at the record row's end.
+    val viewInScrapbook = host.onViewInScrapbook
+    val goToAlbum = host.onGoToAlbum
+    val openScrapbook: (() -> Unit)? = when {
+        viewInScrapbook != null -> fun() { viewInScrapbook(songId) }
+        goToAlbum != null && albumId != null -> {
+            val id = albumId.toString()
+            fun() {
+                ScrapbookFocusRequest.request(songId)
+                goToAlbum(id)
+            }
+        }
+        else -> null
+    }
+    val recordRow = record?.let { counts ->
+        val song = track ?: return@let null
+        TrackMenuRecord(
+            songId = songId,
+            notes = counts.notes,
+            about = counts.about,
+            rating = counts.rating,
+            onRatingCommit = { value -> repository.setRating(song.id, value) },
+            onRatingClear = { repository.clearRating(song.id) },
+            onOpenScrapbook = openScrapbook?.let { open ->
+                {
+                    haptics.performContextClick()
+                    open()
+                    close()
+                }
+            },
+        )
+    }
+
     val playNextLabel = stringResource(R.string.detail_menu_play_next)
     val addToQueueLabel = stringResource(R.string.detail_menu_add_to_queue)
     val addToPlaylistLabel = stringResource(R.string.detail_menu_add_to_playlist)
@@ -343,22 +397,6 @@ internal fun TrackMenuSheet(
                 TrackMenuRow(stringResource(R.string.track_menu_go_to_album), YoinSymbols.Album) { go(id.toString()) }
             }
         },
-        // The song's cards on its album's second page: in place on the album page, or the album
-        // opened at page 2 from anywhere else.
-        when {
-            host.onViewInScrapbook != null -> TrackMenuRow(
-                stringResource(R.string.track_menu_view_in_scrapbook),
-                YoinSymbols.Note,
-            ) { host.onViewInScrapbook(songId) }
-            host.onGoToAlbum != null && albumId != null -> {
-                val id = albumId.toString()
-                TrackMenuRow(stringResource(R.string.track_menu_view_in_scrapbook), YoinSymbols.Note) {
-                    ScrapbookFocusRequest.request(songId)
-                    host.onGoToAlbum(id)
-                }
-            }
-            else -> null
-        },
         *goToArtistRows(
             track?.let { song -> if (song.artistId == null) song.copy(artistId = links?.artistId) else song },
             host.onGoToArtist,
@@ -385,6 +423,7 @@ internal fun TrackMenuSheet(
         TrackMenuSheetBody(
             track = track,
             coverUrl = coverUrl,
+            record = recordRow,
             quickActions = quickActions,
             onQuickActionClick = { action ->
                 if (action.keepsOpen) {
@@ -427,6 +466,7 @@ internal fun TrackMenuSheetBody(
     onQuickActionClick: (TrackMenuQuickAction) -> Unit = {},
     // Tips' demo phone names a row for its touch dot; the app passes none.
     rowModifier: (TrackMenuRow) -> Modifier = { Modifier },
+    record: TrackMenuRecord? = null,
 ) {
     Column(
         modifier = modifier
@@ -438,6 +478,7 @@ internal fun TrackMenuSheetBody(
         verticalArrangement = Arrangement.spacedBy(TrackMenuGroupGap),
     ) {
         TrackMenuHeader(track = track, coverUrl = coverUrl)
+        record?.let { TrackMenuRecordRow(it) }
         if (quickActions.isNotEmpty()) {
             TrackMenuQuickRow(actions = quickActions, onClick = onQuickActionClick)
         }
@@ -575,6 +616,134 @@ private fun TrackMenuQuickRow(actions: List<TrackMenuQuickAction>, onClick: (Tra
     }
 }
 
+/** What the record row reads, live: non-blank notes, About entries (questions and the listener's own), the score. */
+internal data class TrackMenuRecordCounts(val notes: Int = 0, val about: Int = 0, val rating: Float? = null)
+
+/**
+ * [song]'s notes on the active account, its About entries (questions asked and the listener's own entries; the
+ * AI's credits and paragraph are not counted) and its score: its own, else a linked album's copy's (as Now Playing
+ * reads it).
+ */
+private fun trackMenuRecordCounts(container: AppContainer, song: Track): Flow<TrackMenuRecordCounts> {
+    val repository = container.repository
+    val notes = repository.observeNotes(song.id).map { rows -> rows.count { it.content.isNotBlank() } }
+    val about = repository.observeAbout(song.title.orEmpty(), song.artist.orEmpty(), song.album.orEmpty())
+        .map { rows -> rows.count { it.kind != SongAboutEntry.KIND_CANONICAL && it.answerText.isNotBlank() } }
+    val rating = combine(
+        repository.getRating(song.id).map { it?.rating },
+        container.linkedSongRatings.observe(song).onStart { emit(null) },
+    ) { own, linked -> own ?: linked }
+    return combine(notes, about, rating) { n, a, r -> TrackMenuRecordCounts(n, a, r) }
+        .catch { emit(TrackMenuRecordCounts()) }
+}
+
+/**
+ * The record row's content: the song ([songId]), its counts and score, what a committed score writes, and the
+ * way to its Scrapbook (null: there is none, and no button).
+ */
+@Immutable
+internal class TrackMenuRecord(
+    val songId: String,
+    val notes: Int,
+    val about: Int,
+    val rating: Float?,
+    val onRatingCommit: (Float) -> Unit,
+    val onRatingClear: (() -> Unit)? = null,
+    val onOpenScrapbook: (() -> Unit)? = null,
+)
+
+/**
+ * "4 notes, 2 About" ("4 条笔记，2 条关于"): a part that is 0 is left out, and with both 0 there are no words.
+ */
+internal fun trackMenuRecordLine(notes: Int, about: Int, resources: Resources): String? {
+    val parts = listOfNotNull(
+        notes.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.track_menu_record_notes, it, it) },
+        about.takeIf { it > 0 }?.let { resources.getQuantityString(R.plurals.track_menu_record_about, it, it) },
+    )
+    return when (parts.size) {
+        0 -> null
+        1 -> parts.single()
+        else -> resources.getString(R.string.track_menu_record_both, parts[0], parts[1])
+    }
+}
+
+/**
+ * The row above the sheet's buttons (owner 2026-12-03, c.png; replaces the "View in Scrapbook" row): Now Playing's
+ * rating bar lying down and thinner, the counts inside its start and the score inside its end, both split along the
+ * fill's edge as Now Playing's number is (onSurfaceVariant over the track, onPrimary over the fill), so they read on
+ * a cover's colours too; unrated, an empty track and no number. It rates as Now Playing's does, draft then commit:
+ * a tap or a sideways drag past touch slop (the album rate sheet's [RatingSlider] `claimOnDown = false`, so a
+ * vertical swipe still scrolls or drags the sheet), written once as the finger lifts. At its end, the note button
+ * to the song's Scrapbook.
+ */
+@Composable
+internal fun TrackMenuRecordRow(record: TrackMenuRecord, modifier: Modifier = Modifier) {
+    val resources = LocalContext.current.resources
+    val configuration = androidx.compose.ui.platform.LocalConfiguration.current
+    val line = remember(record.notes, record.about, configuration) { trackMenuRecordLine(record.notes, record.about, resources) }
+    var draft by remember(record.songId) { mutableStateOf<Float?>(null) }
+    var cleared by remember(record.songId) { mutableStateOf(false) }
+    var held by remember(record.songId) { mutableStateOf(false) }
+    val latestCommit by rememberUpdatedState(record.onRatingCommit)
+    // The stored score moved (the commit landed, or a write elsewhere): it is what the bar shows again.
+    LaunchedEffect(record.songId, record.rating) {
+        if (!held) {
+            draft = null
+            cleared = false
+        }
+    }
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        RatingSlider(
+            rating = when {
+                draft != null -> draft
+                cleared -> null
+                else -> record.rating
+            },
+            onRatingChange = { value ->
+                draft = value
+                cleared = false
+            },
+            orientation = Orientation.Horizontal,
+            onInteractionChange = { active ->
+                held = active
+                if (!active) draft?.let { latestCommit(it) }
+            },
+            claimOnDown = false,
+            gestureKey = record.songId,
+            onClear = record.onRatingClear?.let { clear ->
+                {
+                    draft = null
+                    cleared = true
+                    clear()
+                }
+            },
+            thickness = TrackMenuRecordHeight,
+            labelStyle = MaterialTheme.typography.titleMedium,
+            startLabel = line,
+            modifier = Modifier.weight(1f).testTag(TrackMenuRecordBarTag),
+        )
+        record.onOpenScrapbook?.let { open ->
+            FilledTonalIconButton(
+                onClick = open,
+                colors = IconButtonDefaults.filledTonalIconButtonColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                ),
+                modifier = Modifier.size(TrackMenuRecordHeight).handPointer(),
+            ) {
+                Icon(YoinSymbols.Note, contentDescription = stringResource(R.string.track_menu_view_in_scrapbook))
+            }
+        }
+    }
+}
+
+/** The record row's rating bar, for tests. */
+internal const val TrackMenuRecordBarTag = "trackMenuRecordBar"
+
 /**
  * "Go to artist", or one "Go to <name>" per credited artist with a page of
  * their own when the service names several (OpenSubsonic `artists`).
@@ -681,3 +850,6 @@ private val TrackMenuRowHeight = 56.dp
 private val TrackMenuRowGap = 2.dp
 private val TrackMenuGroupGap = 12.dp
 private val TrackMenuQuickHeight = 76.dp
+
+/** The record row's bar across, and its note button: Now Playing's bar (48dp), smaller. */
+private val TrackMenuRecordHeight = 40.dp

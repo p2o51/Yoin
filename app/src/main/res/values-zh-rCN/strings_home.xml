@@ -193,7 +193,7 @@
     <string name="home_tip_continue_on_title">在平板上接着听</string>
     <string name="home_tip_continue_on">手机播歌时，点平板任务栏里的 Yoin，选「在这里继续」接着播</string>
     <string name="home_tip_labs_title">实验功能</string>
-    <string name="home_tip_labs">实验功能、Gemini Nano 模型下载与诊断，现在都在 设置 &gt; AI 功能</string>
+    <string name="home_tip_labs">实验功能、Gemini Nano 模型下载与诊断，现在都在 设置 &gt; 智慧辅助</string>
     <string name="home_tip_lyric_highlight_title">歌词卡片</string>
     <string name="home_tip_lyric_highlight">支持 Gemini Nano 的机型上，轻点首页歌词卡片即可播放，左右滑动翻看；歌词里分享或保存的句子也会加入</string>
     <string name="home_tip_memory_ledger_title">全部 Memories</string>
@@ -274,6 +274,6 @@
     <string name="home_spotify_elsewhere_cd">Spotify 正在播放：%1$s，%2$s。切换到 Spotify</string>
     <string name="home_tip_spotify_elsewhere_title">切换到 Spotify</string>
     <string name="home_tip_spotify_elsewhere">在其他账号下，已登录的 Spotify 有歌正在播放或暂停时，点首页顶部的胶囊即可切换过去</string>
-    <string name="home_tip_ai_services_title">AI 功能</string>
-    <string name="home_tip_ai_services">在设置 &gt; AI 功能中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试</string>
+    <string name="home_tip_ai_services_title">在线 AI</string>
+    <string name="home_tip_ai_services">在设置 &gt; 智慧辅助 &gt; 在线 AI 中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试</string>
 </resources>

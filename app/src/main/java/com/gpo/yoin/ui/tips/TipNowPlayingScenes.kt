@@ -85,6 +85,7 @@ import com.gpo.yoin.ui.component.LyricsDisplay
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuQuickAction
+import com.gpo.yoin.ui.detail.TrackMenuRecord
 import com.gpo.yoin.ui.detail.TrackMenuRow
 import com.gpo.yoin.ui.detail.TrackMenuSheetBody
 import com.gpo.yoin.ui.detail.TrackMenuToggleRow
@@ -922,6 +923,7 @@ internal fun BoxScope.DemoSongSheet(
     scrollState: ScrollState = rememberScrollState(),
     rowModifier: (TrackMenuRow) -> Modifier = { Modifier },
     onRowClick: (TrackMenuRow) -> Unit = {},
+    record: TrackMenuRecord? = DemoSongSheetRecord,
 ) {
     AnimatedVisibility(
         visible = open,
@@ -965,6 +967,7 @@ internal fun BoxScope.DemoSongSheet(
                     playerSection = playerSection,
                     scrollState = scrollState,
                     rowModifier = rowModifier,
+                    record = record,
                 )
             }
         }
@@ -1002,19 +1005,30 @@ internal fun demoSongSheetQuickActions(nowPlaying: Boolean): List<TrackMenuQuick
     }
 }
 
+/**
+ * The sheet's record row for the demo song (owner 2026-12-03): three notes, one About, 8.6 on the bar, and the note
+ * button to its Scrapbook. A tap on the bar moves it in the demo only; nothing is written.
+ */
+internal val DemoSongSheetRecord = TrackMenuRecord(
+    songId = "tip-song-sheet",
+    notes = 3,
+    about = 1,
+    rating = 8.6f,
+    onRatingCommit = {},
+    onOpenScrapbook = {},
+)
+
 /** The sheet's list rows for a song, as TrackMenuSheet lists them (Go to album only away from the album). */
 @Composable
 internal fun demoSongSheetRows(withGoToAlbum: Boolean, nowPlaying: Boolean = false): List<List<TrackMenuRow>> {
     val addToPlaylist = stringResource(R.string.detail_menu_add_to_playlist)
     val goToAlbum = stringResource(R.string.track_menu_go_to_album)
-    val scrapbook = stringResource(R.string.track_menu_view_in_scrapbook)
     val goToArtist = stringResource(R.string.track_menu_go_to_artist)
     return remember(withGoToAlbum, nowPlaying, goToAlbum) {
         listOf(
             if (nowPlaying) emptyList() else listOf(TrackMenuRow(addToPlaylist, YoinSymbols.Playlist) {}),
             listOfNotNull(
                 if (withGoToAlbum) TrackMenuRow(goToAlbum, YoinSymbols.Album) {} else null,
-                TrackMenuRow(scrapbook, YoinSymbols.Note) {},
                 TrackMenuRow(goToArtist, YoinSymbols.Artist) {},
             ),
         )

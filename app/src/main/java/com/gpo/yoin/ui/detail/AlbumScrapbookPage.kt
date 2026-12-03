@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.component.searchHighlighterInk
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
@@ -276,6 +277,8 @@ internal data class ScrapbookColors(
     val noteMark: Color,
     val ask: Color,
     val onAsk: Color,
+    /** The highlighter on the mentions a clipping holds ([searchHighlighterInk]; half strength over light paper). */
+    val marker: Color,
     val askMark: Color,
     val onAskMark: Color,
     val tag: Color,
@@ -320,6 +323,10 @@ internal fun rememberScrapbookColors(scheme: androidx.compose.material3.ColorSch
         noteMark = animated(listenerPaperRoles(scheme).mark, "scrapNoteMark"),
         ask = animated(scheme.tertiaryContainer, "scrapAsk"),
         onAsk = animated(scheme.onTertiaryContainer, "scrapOnAsk"),
+        marker = animated(
+            if (dark) searchHighlighterInk(scheme) else scheme.tertiaryContainer.copy(alpha = 0.55f),
+            "scrapMarker",
+        ),
         askMark = animated(scheme.tertiary, "scrapAskMark"),
         onAskMark = animated(scheme.onTertiary, "scrapOnAskMark"),
         // A track's About facts are generated: tertiary, with the Ask card they sit under.
