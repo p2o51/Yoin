@@ -398,8 +398,8 @@ private fun BacklinkClipping(link: NoteBacklink, albumSeed: String, colors: Scra
             Icon(YoinSymbols.ChevronRight, contentDescription = null, tint = colors.muted, modifier = Modifier.size(20.dp))
         }
         Text(
-            // The marker: the tertiary container at half strength, as a highlighter over paper.
-            text = highlightMentions(link.snippet, link.marks, colors.ask.copy(alpha = 0.55f)),
+            // The marker: the tertiary container at half strength over light paper, its dark tone over dark.
+            text = highlightMentions(link.snippet, link.marks, colors.marker),
             style = userTextStyle(),
             color = colors.onReceipt,
             maxLines = 3,

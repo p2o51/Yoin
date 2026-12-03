@@ -2,6 +2,7 @@
 
 package com.gpo.yoin.ui.library
 
+import com.gpo.yoin.ui.component.searchHighlighterInk
 import com.gpo.yoin.ui.component.albumDisplayName
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import androidx.compose.ui.draw.clip
@@ -815,7 +816,8 @@ private fun OtherAccountBadge(modifier: Modifier = Modifier) {
 
 /**
  * [text] with [marks] inked like a marker pen: a band over the lower part of each line the hit covers,
- * a little slanted and ragged, in the theme's tertiary container, under the glyphs.
+ * a little slanted and ragged, under the glyphs, in [searchHighlighterInk] (the tertiary container; a dark tone of it in
+ * the dark theme).
  */
 @Composable
 internal fun MarkedText(
@@ -827,7 +829,7 @@ internal fun MarkedText(
     modifier: Modifier = Modifier,
 ) {
     var layout by remember { mutableStateOf<TextLayoutResult?>(null) }
-    val ink = MaterialTheme.colorScheme.tertiaryContainer
+    val ink = searchHighlighterInk(MaterialTheme.colorScheme)
     Text(
         text = text,
         style = style,
