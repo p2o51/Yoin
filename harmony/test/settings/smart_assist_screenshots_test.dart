@@ -1,6 +1,6 @@
 // Screenshots of Settings › Smart assist (parity of Android #438's SmartAssistPage): the Settings list with its
 // row, the page with its doodle header (with and without a key), its Lyrics / About and Ask / Home and Memories
-// pages and Online AI, on a phone held portrait (412 × 915) and in the list-detail of a wide window (1280 × 800),
+// pages, Magic links & sharing and Online AI, on a phone held portrait (412 × 915) and in the list-detail of a wide window (1280 × 800),
 // light and dark, English and Chinese, with the app's fonts (Google Sans Flex, HarmonyOS Sans SC, Yoin
 // Symbols); the doodle drawn in and resting. Off by default:
 //
@@ -20,6 +20,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/ai/ai_client.dart';
 import 'package:yoin/data/ai/ai_settings.dart';
+import 'package:yoin/openin/music_links_screen.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/platform/window/display_corners.dart';
 import 'package:yoin/settings/ai_settings_screen.dart';
@@ -158,8 +159,10 @@ void main() {
       testWidgets('about $tag', (t) => phone(t, 'assist-about', const AssistAboutScreen()), skip: _dir.isEmpty);
       testWidgets('home $tag', (t) => phone(t, 'assist-home', const AssistHomeScreen()), skip: _dir.isEmpty);
       testWidgets('online ai $tag', (t) => phone(t, 'online-ai', const AiSettingsScreen()), skip: _dir.isEmpty);
+      testWidgets('magic links $tag', (t) => phone(t, 'magic-links', const MusicLinksScreen()), skip: _dir.isEmpty);
       testWidgets('wide smart assist $tag', (t) => wide(t, 'smart-assist', const SmartAssistPane()), skip: _dir.isEmpty);
       testWidgets('wide about $tag', (t) => wide(t, 'assist-about', const AssistAboutPane()), skip: _dir.isEmpty);
+      testWidgets('wide magic links $tag', (t) => wide(t, 'magic-links', const MusicLinksPane()), skip: _dir.isEmpty);
     }
   }
 }
