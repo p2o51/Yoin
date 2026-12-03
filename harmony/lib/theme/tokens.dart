@@ -838,9 +838,11 @@ abstract final class HomeTokens {
   static const double jbiColumnGap = 12;
   static const double jbiRowGap = 16;
 
-  /// Recently Added: track-tile cover, album-card cover, and the gap inside the track grid.
+  /// Recently Added: track-tile cover, album-card cover (every phone shelf's card: Recently Added's albums,
+  /// Recently Played, Your Playlists, Made For You, Other accounts; 108 since Android #434, in step with Jump
+  /// Back In's three columns), and the gap inside the track grid.
   static const double recentlyAddedTrackCover = 52;
-  static const double recentlyAddedAlbumCover = 82;
+  static const double recentlyAddedAlbumCover = 108;
   static const double recentlyAddedTileGap = 8;
 
   /// Rediscover card (RediscoverSection.kt): height, backdrop, padding, shelf gap.
@@ -2880,6 +2882,6 @@ abstract final class NoteBacklinkTokens {
   static const double tiltShare = 0.6;
   static const int snippetLines = 3;
 
-  /// The highlighter over a mention that points here: the ask colour at this alpha.
+  /// The highlighter over a mention that points here, over light paper: the tertiary container at this alpha.
   static const double markerAlpha = 0.55;
 }
