@@ -114,14 +114,14 @@ internal class AlbumScrapbookCoordinator(
     fun observeUiState(
         uiState: StateFlow<AlbumDetailUiState>,
         linkHint: Flow<AlbumLinkHint?>,
-        linkedNames: StateFlow<List<String>>,
+        linkedCopies: StateFlow<List<ScrapPiece.LinkedCopy>>,
     ): StateFlow<AlbumScrapbookUiState> = combine(
         uiState.filterIsInstance<AlbumDetailUiState.Content>(),
         scrapbookDataState.filterNotNull(),
         (MediaId.parseOrNull(albumId)?.let(memoryTitles) ?: flowOf(null)).onStart { emit(null) },
         scrapGemini.map { it.albumAbout }.distinctUntilChanged(),
-        combine(linkHint.onStart { emit(null) }, linkedNames) { hint, names -> hint to names },
-    ) { content, data, title, aboutPending, (hint, names) ->
+        combine(linkHint.onStart { emit(null) }, linkedCopies) { hint, copies -> hint to copies },
+    ) { content, data, title, aboutPending, (hint, copies) ->
         buildAlbumScrapbook(
             content,
             data,
@@ -129,7 +129,7 @@ internal class AlbumScrapbookCoordinator(
             title = title,
             aboutPending = aboutPending,
             linkHint = hint,
-            linkedNames = names.takeIf { data.linked.isNotEmpty() }.orEmpty(),
+            linkedCopies = copies.takeIf { data.linked.isNotEmpty() }.orEmpty(),
         )
     }
         .distinctUntilChanged()
@@ -145,7 +145,7 @@ internal class AlbumScrapbookCoordinator(
         songs: List<Track>,
         linkedIds: Flow<List<MediaId>>,
         resolveLinked: suspend (Album, MediaId) -> AlbumScrapbookLinked,
-        onLinkedNames: (List<String>) -> Unit,
+        onLinkedCopies: (List<ScrapPiece.LinkedCopy>) -> Unit,
         onData: (AlbumScrapbookData) -> Unit,
     ) {
         val query = AlbumScrapbookQuery(
@@ -163,7 +163,15 @@ internal class AlbumScrapbookCoordinator(
         observeJob = scope.launch {
             linkedIds
                 .mapLatest { ids -> ids.map { id -> resolveLinked(album, id) } }
-                .onEach { linked -> onLinkedNames(linked.mapNotNull { it.albumName.takeIf(String::isNotBlank) }) }
+                .onEach { linked ->
+                    onLinkedCopies(
+                        linked.mapNotNull { copy ->
+                            copy.albumName.takeIf(String::isNotBlank)?.let { name ->
+                                ScrapPiece.LinkedCopy(id = copy.albumId, name = name)
+                            }
+                        },
+                    )
+                }
                 .flatMapLatest { linked -> scrapbookSource.observe(query.copy(linked = linked)) }
                 .retryWhen { cause, attempt ->
                     if (scrapbookDataState.value == null) scrapbookDataState.value = AlbumScrapbookData.Empty

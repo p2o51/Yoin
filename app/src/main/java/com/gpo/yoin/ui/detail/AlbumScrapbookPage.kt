@@ -299,6 +299,7 @@ internal fun rememberScrapbookColors(scheme: androidx.compose.material3.ColorSch
     @Composable
     fun animated(target: Color, label: String): Color = animateColorAsState(target, spec, label = label).value
     val dark = scheme.surface.luminance() < 0.5f
+    val aboutRoles = albumAboutRoles(scheme)
     return ScrapbookColors(
         ink = animated(scheme.primary, "scrapInk"),
         onInk = animated(scheme.onPrimary, "scrapOnInk"),
@@ -318,18 +319,18 @@ internal fun rememberScrapbookColors(scheme: androidx.compose.material3.ColorSch
         note = animated(listenerPaperRoles(scheme).container, "scrapNote"),
         onNote = animated(listenerPaperRoles(scheme).content, "scrapOnNote"),
         noteMark = animated(listenerPaperRoles(scheme).mark, "scrapNoteMark"),
-        ask = animated(scheme.tertiaryContainer, "scrapAsk"),
-        onAsk = animated(scheme.onTertiaryContainer, "scrapOnAsk"),
-        askMark = animated(scheme.tertiary, "scrapAskMark"),
+        ask = animated(aboutRoles.container, "scrapAsk"),
+        onAsk = animated(aboutRoles.content, "scrapOnAsk"),
+        askMark = animated(aboutRoles.mark, "scrapAskMark"),
         onAskMark = animated(scheme.onTertiary, "scrapOnAskMark"),
         // A track's About facts are generated: tertiary, with the Ask card they sit under.
-        tag = animated(scheme.tertiaryContainer, "scrapTag"),
-        onTag = animated(scheme.onTertiaryContainer, "scrapOnTag"),
+        tag = animated(aboutRoles.container, "scrapTag"),
+        onTag = animated(aboutRoles.content, "scrapOnTag"),
         receipt = animated(scheme.surfaceContainer, "scrapReceipt"),
         onReceipt = animated(scheme.onSurface, "scrapOnReceipt"),
-        about = animated(albumAboutRoles(scheme).container, "scrapAbout"),
-        onAbout = animated(albumAboutRoles(scheme).content, "scrapOnAbout"),
-        aboutMark = animated(albumAboutRoles(scheme).mark, "scrapAboutMark"),
+        about = animated(aboutRoles.container, "scrapAbout"),
+        onAbout = animated(aboutRoles.content, "scrapOnAbout"),
+        aboutMark = animated(aboutRoles.mark, "scrapAboutMark"),
         outline = animated(scheme.outline, "scrapOutline"),
         muted = animated(scheme.onSurfaceVariant, "scrapMuted"),
         dots = animated(scheme.outlineVariant.copy(alpha = if (dark) 0.35f else 0.45f), "scrapDots"),
@@ -1981,7 +1982,7 @@ private fun AboutCard(
             .clickable(role = Role.Button, onClickLabel = readAll, onClick = onClick)
             .padding(horizontal = 16.dp, vertical = 12.dp),
     ) {
-        AlbumSectionLabel(text = stringResource(R.string.detail_scrap_about))
+        AlbumSectionLabel(text = stringResource(R.string.detail_scrap_about), color = colors.onAsk)
         Text(
             text = markdownBoldAnnotatedString(line),
             style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp, lineHeight = 1.55.em),

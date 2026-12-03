@@ -80,10 +80,14 @@ internal class AlbumLinkCoordinator(
     /** Candidate albums with records that the hint and picker evaluate; null until read. */
     private val linkOptions = MutableStateFlow<List<AlbumLinkOption>?>(null)
 
-    private val _linkedNames = MutableStateFlow<List<String>>(emptyList())
+    private val _linkedCopies = MutableStateFlow<List<ScrapPiece.LinkedCopy>>(emptyList())
 
-    /** Linked copies' display names, shown in the scrapbook's "also showing" line. */
-    val linkedNames: StateFlow<List<String>> = _linkedNames.asStateFlow()
+    /** Linked copies (id + display name), shown in the scrapbook's "also showing" line. */
+    val linkedCopies: StateFlow<List<ScrapPiece.LinkedCopy>> = _linkedCopies.asStateFlow()
+
+    /** Linked copies' display names. */
+    val linkedNames: StateFlow<List<String>> = _linkedCopies.map { copies -> copies.map(ScrapPiece.LinkedCopy::name) }
+        .stateIn(scope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _linkPicker = MutableStateFlow<AlbumLinkPickerQuery?>(null)
 
@@ -183,8 +187,8 @@ internal class AlbumLinkCoordinator(
         }
     }
 
-    fun updateLinkedNames(names: List<String>) {
-        _linkedNames.value = names
+    fun updateLinkedCopies(copies: List<ScrapPiece.LinkedCopy>) {
+        _linkedCopies.value = copies
     }
 
     /** Resolves a linked copy's tracks and maps them onto [album]'s tracks for scrapbook queries. */

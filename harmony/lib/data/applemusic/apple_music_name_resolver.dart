@@ -412,9 +412,8 @@ final class AppleMusicNameResolver {
     final out = <String, (AppleMusicNames, OriginalNameTarget)>{};
     for (final p in plans) {
       final artistParts = [
-        for (final artistId in p.artistIds)
-          if (resolvedArtists.names[artistId]?.title case final t? when t.isNotEmpty) t,
-      ];
+        for (final artistId in p.artistIds) ?resolvedArtists.names[artistId]?.title,
+      ].where((t) => t.isNotEmpty).toList();
       final artistName = artistParts.isEmpty ? null : artistParts.join(' & ');
       OriginalNameTarget? resolvedTarget;
       for (final artistId in p.artistIds) {

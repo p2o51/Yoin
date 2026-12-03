@@ -405,10 +405,10 @@ private fun CpWide(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt)
     val context = LocalContext.current
     val bitmaps = art.bitmaps
     val hasShelf = ui.recents.isNotEmpty()
-    val heroH = if (hasShelf) (size.height.value * 0.62f) else size.height.value
-    val cover = (heroH - 30f).coerceIn(56f, 96f).dp
-    val shelfCover = ((size.height.value - heroH) - 26f).coerceIn(36f, 56f).dp
-    val shelfCount = ((size.width.value - 32f + 12f) / (shelfCover.value + 12f)).toInt().coerceIn(1, ContinuePlayingData.RECENT_LIMIT)
+    val heroH = if (hasShelf) (size.height.value * 0.58f) else size.height.value
+    val cover = (heroH - 24f).coerceIn(52f, 72f).dp
+    val shelfCover = ((size.height.value - heroH) - 18f).coerceIn(38f, 52f).dp
+    val shelfCount = ((size.width.value - 28f + 10f) / (shelfCover.value + 10f)).toInt().coerceIn(1, ContinuePlayingData.RECENT_LIMIT)
     Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetClip()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(heroH.dp)
@@ -419,16 +419,16 @@ private fun CpWide(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt)
         ) {
             WidgetCover(art.lead, cover, "lead", bitmaps, ui.title, ui.entity)
             Spacer(modifier = GlanceModifier.width(12.dp))
-            CpText(ui, titleSize = 16f, titleLines = 2, subLines = 1, modifier = GlanceModifier.defaultWeight())
+            CpText(ui, titleSize = 15.5f, titleLines = 2, subLines = 1, modifier = GlanceModifier.defaultWeight())
             Spacer(modifier = GlanceModifier.width(8.dp))
-            CpKeys(ui, key = 64.dp, next = 44.dp)
+            CpKeys(ui, key = 48.dp, next = 38.dp, showNext = size.width >= 290.dp)
         }
         if (hasShelf) {
             Spacer(modifier = GlanceModifier.height(2.dp))
             Row(
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight()
                     .widgetSegment(GlanceTheme.colors.secondaryContainer, 8.dp, R.drawable.widget_segment_bottom)
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ui.recents.take(shelfCount).forEachIndexed { i, item ->
@@ -450,7 +450,10 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
     val heroH = if (hasShelf) (size.height.value * 0.53f).coerceAtMost(240f) else size.height.value
     val cover = min(heroH - 32f, (size.width.value - 32f) * 0.52f).coerceIn(72f, 180f).dp
     val count = 4
-    val shelfCover = ((size.width.value - 32f - (count - 1) * 10f) / count).coerceIn(48f, 84f).dp
+    val shelfH = size.height.value - heroH - 2f
+    // Bottom segment chrome: vertical padding (24dp) + header (18dp) + gaps (13dp) + 1-line title (20dp) = 75dp.
+    val maxShelfCoverH = (shelfH - 75f).coerceAtLeast(44f)
+    val shelfCover = min((size.width.value - 32f - (count - 1) * 10f) / count, maxShelfCoverH).coerceIn(44f, 84f).dp
     Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetClip()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(heroH.dp)

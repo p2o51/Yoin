@@ -1271,6 +1271,20 @@ private struct MetaLine: View {
 
 // MARK: - Activities cards
 
+/// Pure helper for `HeroCard`'s metadata row (`[year] [N songs] [M min]`), unit-tested.
+enum HomeHeroMeta {
+    static func groups(for album: Album) -> [(String, String?)] {
+        var g: [(String, String?)] = []
+        if album.year > 0 { g.append(("\(album.year)", nil)) }
+        // A played album constructed from play history has no track count yet: skip 0 rather than
+        // showing "0 songs" (matches Android's homeHeroFootnote).
+        if album.trackCount > 0 { g.append(("\(album.trackCount)", String(localized: "songs"))) }
+        let mins = album.id.provider == "mock" ? 48 : album.totalSec / 60
+        if mins > 0 { g.append(("\(mins)", String(localized: "min"))) }
+        return g
+    }
+}
+
 private struct HeroCard: View {
     @Environment(AppModel.self) private var model
     @Environment(\.homeEdit) private var edit
@@ -1278,22 +1292,16 @@ private struct HeroCard: View {
     @Environment(\.zoomNamespace) private var zoomNS
     var entry: ActivityEntry
     var tile: String = "act-hero"
-    private var album: Album { entry.album }
+    private var album: Album { entry.entity == .album ? model.resolved(entry.album) : entry.album }
     private var timeAgo: String { entry.eyebrow }
 
     /// [year] [N songs] [M min]; the mock keeps its hand-set 48 min.
-    private var heroMeta: [(String, String?)] {
-        var g: [(String, String?)] = []
-        if album.year > 0 { g.append(("\(album.year)", nil)) }
-        g.append(("\(album.trackCount)", String(localized: "songs")))
-        let mins = album.id.provider == "mock" ? 48 : album.totalSec / 60
-        if mins > 0 { g.append(("\(mins)", String(localized: "min"))) }
-        return g
-    }
+    private var heroMeta: [(String, String?)] { HomeHeroMeta.groups(for: album) }
 
     var body: some View {
         let s = scheme!
         let muted = s.onSurfaceVariant
+        let meta = heroMeta
         SecondaryEntityButton(
             target: .album(album),
             onOpen: { model.open(album, tile: tile) },
@@ -1307,7 +1315,9 @@ private struct HeroCard: View {
                     Text(timeAgo).homeType(Tokens.type.labelSmall).foregroundStyle(muted)
                     Text(album.title).homeType(Tokens.type.titleLarge, .semibold).foregroundStyle(s.onSurface)
                     Text(entry.kindLine).homeType(Tokens.type.bodySmall).foregroundStyle(muted)
-                    MetaLine(groups: heroMeta, color: muted)
+                    if !meta.isEmpty {
+                        MetaLine(groups: meta, color: muted)
+                    }
                 }
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -1316,6 +1326,13 @@ private struct HeroCard: View {
             .homeGlassCard(album.palette, scheme: s, shape: RoundedRectangle(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
         }
         .buttonStyle(PressScale())
+        // Hydrate an album that only came from play history so year, song count and minutes fill in
+        // once loaded (Android HomeViewModel hero album hydration).
+        .task(id: entry.album.id) {
+            guard model.store.isReal, entry.entity == .album,
+                  album.trackCount == 0, !album.id.rawId.hasPrefix("song:") else { return }
+            await model.store.loadAlbum(album.id.rawId)
+        }
     }
 }
 
