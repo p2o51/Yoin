@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inbox prototype (debug only, claude/inbox-explore). Draft copy by Claude: the owner / Argon word the real one. -->
+<resources>
+    <string name="inbox_tab">Inbox</string>
+    <string name="inbox_counter">%1$d / %2$d</string>
+    <string name="inbox_counter_cd">%1$d of %2$d in Inbox; the oldest rolls off when it is full</string>
+    <string name="inbox_count">%1$d to listen</string>
+    <string name="inbox_empty">Songs you want to hear later wait here.</string>
+    <string name="inbox_add_fab">Add</string>
+    <string name="inbox_add_to_library">Add to Library</string>
+    <string name="inbox_added_to_library">Added to Library</string>
+    <string name="inbox_rolls_off_next">rolls off next</string>
+    <string name="inbox_match_not_found">Not found · tap to search again</string>
+    <string name="inbox_match_searching">Searching…</string>
+    <string name="inbox_match_add">Add</string>
+    <string name="inbox_match_in_library">In Library</string>
+    <string name="inbox_matches_header">Where it is</string>
+
+    <string name="inbox_source_recognized">Recognized</string>
+    <string name="inbox_source_scanned">Scanned</string>
+    <string name="inbox_source_searched">Searched</string>
+    <string name="inbox_source_shared">Shared from %1$s</string>
+    <string name="inbox_source_link">%1$s link</string>
+    <string name="inbox_source_tile">Quick Settings</string>
+
+    <string name="inbox_time_minutes">%1$d min ago</string>
+    <string name="inbox_time_hours">%1$d h ago</string>
+    <string name="inbox_time_yesterday">Yesterday</string>
+    <string name="inbox_time_days">%1$d days ago</string>
+    <string name="inbox_time_weeks">%1$d wk ago</string>
+
+    <string name="inbox_sheet_title">Add to Inbox</string>
+    <string name="inbox_sheet_search_hint">Song, album or artist</string>
+    <string name="inbox_sheet_scan">Scan a barcode</string>
+    <string name="inbox_sheet_scan_hint">On a CD or LP</string>
+    <string name="inbox_sheet_recognize">Recognize</string>
+    <string name="inbox_sheet_recognize_hint">What\'s playing?</string>
+    <string name="inbox_sheet_listening">Listening…</string>
+    <string name="inbox_sheet_listening_hint">Hold your phone near the music</string>
+    <string name="inbox_sheet_cancel">Cancel</string>
+    <string name="inbox_sheet_add">Add to Inbox</string>
+    <string name="inbox_sheet_again">Listen again</string>
+    <string name="inbox_sheet_found_it">Got it</string>
+    <string name="inbox_sheet_barcode_hint">Point at the barcode on the back</string>
+    <string name="inbox_sheet_barcode_found">Found by barcode</string>
+    <string name="inbox_sheet_added">In Inbox</string>
+
+    <string name="inbox_card_add">Add to Inbox</string>
+    <string name="inbox_card_added">In your Inbox</string>
+    <string name="inbox_card_undo">Undo</string>
+
+    <string name="inbox_echo_eyebrow">%1$d years ago today · you found</string>
+    <string name="inbox_echo_footer">Inbox · %1$d · recognized at a café</string>
+    <string name="inbox_echo_line">It waited 3 days in your Inbox, then went into your Library.</string>
+    <string name="inbox_echo_play">Play</string>
+    <string name="inbox_echo_title">Echoes</string>
+    <string name="inbox_echo_date">Dec 3</string>
+
+    <string name="inbox_kind_album">Album</string>
+    <string name="inbox_proto_library">Library</string>
+    <string name="inbox_proto_search_library">Search library</string>
+    <string name="inbox_board_clipboard_hit">Magic link in clipboard · on your service</string>
+    <string name="inbox_board_clipboard_found">Magic link in clipboard · another service</string>
+    <string name="inbox_board_share">Shared into Yoin from the share sheet</string>
+    <string name="inbox_board_added">After tapping the Inbox button</string>
+</resources>

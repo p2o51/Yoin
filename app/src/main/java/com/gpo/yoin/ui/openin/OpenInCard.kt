@@ -152,6 +152,11 @@ internal fun OpenInCardBody(
     onAcceptProfile: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /**
+     * A second action before the Split Button (the Inbox prototype's "Add to Inbox", debug only for now:
+     * docs/design.md has no Inbox yet). Null draws the card as it ships.
+     */
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     val haptics = rememberYoinHaptics()
     val page = MaterialTheme.colorScheme
@@ -245,6 +250,7 @@ internal fun OpenInCardBody(
                             )
                         }
                     }
+                    secondaryAction?.invoke()
                     OpenInSplitButton(
                         hit = hit,
                         searchLabel = searchLabel,

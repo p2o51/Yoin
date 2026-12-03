@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 收件箱原型（仅 debug，claude/inbox-explore）。Claude 的拟稿，正式文案由 owner / Argon 定。 -->
+<resources>
+    <string name="inbox_tab">收件箱</string>
+    <string name="inbox_counter">%1$d / %2$d</string>
+    <string name="inbox_counter_cd">收件箱里有 %1$d 首，最多 %2$d 首，满了最早的会滚出</string>
+    <string name="inbox_count">%1$d 首待听</string>
+    <string name="inbox_empty">想晚点听的歌，先放在这里。</string>
+    <string name="inbox_add_fab">添加</string>
+    <string name="inbox_add_to_library">加入资料库</string>
+    <string name="inbox_added_to_library">已加入资料库</string>
+    <string name="inbox_rolls_off_next">下一个滚出</string>
+    <string name="inbox_match_not_found">没找到 · 点按重新搜索</string>
+    <string name="inbox_match_searching">正在搜索…</string>
+    <string name="inbox_match_add">加入</string>
+    <string name="inbox_match_in_library">已在资料库</string>
+    <string name="inbox_matches_header">在哪儿能听</string>
+
+    <string name="inbox_source_recognized">听歌识曲</string>
+    <string name="inbox_source_scanned">扫码</string>
+    <string name="inbox_source_searched">搜索</string>
+    <string name="inbox_source_shared">分享自 %1$s</string>
+    <string name="inbox_source_link">%1$s 链接</string>
+    <string name="inbox_source_tile">快捷设置</string>
+
+    <string name="inbox_time_minutes">%1$d 分钟前</string>
+    <string name="inbox_time_hours">%1$d 小时前</string>
+    <string name="inbox_time_yesterday">昨天</string>
+    <string name="inbox_time_days">%1$d 天前</string>
+    <string name="inbox_time_weeks">%1$d 周前</string>
+
+    <string name="inbox_sheet_title">放进收件箱</string>
+    <string name="inbox_sheet_search_hint">歌名、专辑或艺人</string>
+    <string name="inbox_sheet_scan">扫专辑条码</string>
+    <string name="inbox_sheet_scan_hint">CD、黑胶背面</string>
+    <string name="inbox_sheet_recognize">听歌识曲</string>
+    <string name="inbox_sheet_recognize_hint">在放什么？</string>
+    <string name="inbox_sheet_listening">正在听…</string>
+    <string name="inbox_sheet_listening_hint">把手机靠近音乐</string>
+    <string name="inbox_sheet_cancel">取消</string>
+    <string name="inbox_sheet_add">放进收件箱</string>
+    <string name="inbox_sheet_again">再听一次</string>
+    <string name="inbox_sheet_found_it">听出来了</string>
+    <string name="inbox_sheet_barcode_hint">对准背面的条码</string>
+    <string name="inbox_sheet_barcode_found">按条码找到</string>
+    <string name="inbox_sheet_added">已在收件箱</string>
+
+    <string name="inbox_card_add">放进收件箱</string>
+    <string name="inbox_card_added">已放进收件箱</string>
+    <string name="inbox_card_undo">撤销</string>
+
+    <string name="inbox_echo_eyebrow">%1$d 年前的今天 · 你发现了</string>
+    <string name="inbox_echo_footer">收件箱 · %1$d 年 · 在咖啡馆听歌识曲</string>
+    <string name="inbox_echo_line">它在收件箱里待了 3 天，后来进了你的资料库。</string>
+    <string name="inbox_echo_play">播放</string>
+    <string name="inbox_echo_title">回响</string>
+    <string name="inbox_echo_date">12 月 3 日</string>
+
+    <string name="inbox_kind_album">专辑</string>
+    <string name="inbox_proto_library">资料库</string>
+    <string name="inbox_proto_search_library">搜索资料库</string>
+    <string name="inbox_board_clipboard_hit">剪贴板里的音乐链接 · 在你的服务上</string>
+    <string name="inbox_board_clipboard_found">剪贴板里的音乐链接 · 别的服务</string>
+    <string name="inbox_board_share">从系统分享面板分享到 Yoin</string>
+    <string name="inbox_board_added">点了收件箱按钮以后</string>
+</resources>

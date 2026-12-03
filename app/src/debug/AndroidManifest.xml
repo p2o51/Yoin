@@ -78,6 +78,11 @@
             android:name=".debug.SettingsPreviewActivity"
             android:exported="true"
             android:theme="@style/Theme.Yoin" />
+        <!-- Inbox prototype (claude/inbox-explore): exploration only, fake in-memory store; extra "screen" = list, empty, sheet and so on (see debug/README.md). -->
+        <activity
+            android:name=".debug.inbox.InboxPrototypeActivity"
+            android:exported="true"
+            android:theme="@style/Theme.Yoin" />
         <activity
             android:name=".debug.MemoriesEmptyPreviewActivity"
             android:exported="true"
