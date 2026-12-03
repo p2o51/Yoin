@@ -122,4 +122,10 @@
         <item quantity="one">%d more song on your phone</item>
         <item quantity="other">%d more songs on your phone</item>
     </plurals>
+
+    <!-- The Yoin chip on the watch face while Yoin plays on the phone (docs/wear.md, PhoneChip): its notification
+         channel's name, and the line under the song (after the artist) / the launcher's Recents status. -->
+    <string name="wear_chip_channel">Playing on your phone</string>
+    <string name="wear_chip_playing">On your phone</string>
+    <string name="wear_chip_paused">Paused on your phone</string>
 </resources>

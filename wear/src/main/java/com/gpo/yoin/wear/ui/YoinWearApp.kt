@@ -1,5 +1,6 @@
 package com.gpo.yoin.wear.ui
 
+import android.Manifest
 import android.app.RemoteInput
 import android.view.inputmethod.EditorInfo
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -10,7 +11,9 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -26,6 +29,7 @@ import androidx.wear.input.wearableExtender
 import com.gpo.yoin.shared.wear.WearPlace
 import com.gpo.yoin.shared.wear.WearRatingSteps
 import com.gpo.yoin.wear.R
+import com.gpo.yoin.wear.ongoing.PhoneChip
 import com.gpo.yoin.wear.ui.home.HomeActions
 import com.gpo.yoin.wear.ui.home.HomePages
 import com.gpo.yoin.wear.ui.home.HomeScreen
@@ -37,6 +41,7 @@ import com.gpo.yoin.wear.ui.place.PlaceScreen
 import com.gpo.yoin.wear.ui.rating.RatingScreen
 import com.gpo.yoin.wear.ui.theme.ScaledToLargeRound
 import com.gpo.yoin.wear.ui.theme.YoinWearTheme
+import kotlinx.coroutines.launch
 
 private const val HOME = "home"
 private const val RATING = "rating"
@@ -54,13 +59,23 @@ private const val NOTE_KEY = "yoin_note"
  * comes back to the Library page where it was.
  */
 @Composable
-fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
+fun YoinWearApp(viewModel: WearViewModel = viewModel(), openPlayer: Int = 0) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val volume by viewModel.volume.collectAsStateWithLifecycle()
     val navController = rememberSwipeDismissableNavController()
     val pagerState = rememberPagerState(initialPage = HomePages.PLAYER) { HomePages.COUNT }
     val libraryState = rememberTransformingLazyColumnState()
     var landOnPlayer by remember { mutableStateOf(false) }
+    // The Yoin chip on the watch face (or, Wear OS 7.1+, the system's media chip) opened the app: the player.
+    LaunchedEffect(openPlayer) {
+        if (openPlayer > 0) {
+            navController.popBackStack(HOME, inclusive = false)
+            landOnPlayer = true
+        }
+    }
+    PhoneChipPermission(
+        phonePlaying = state.connected && state.playingOn == WearPlace.PHONE && state.nowPlaying?.state?.playing == true,
+    )
     // Dictation for a quick note: the system's voice input (keyboard as its fallback). The note is anchored
     // where the song was when the user started speaking.
     val notePosition = remember { mutableStateOf<Long?>(null) }
@@ -203,6 +218,28 @@ fun YoinWearApp(viewModel: WearViewModel = viewModel()) {
                     }
                 }
             }
+        }
+    }
+}
+
+/**
+ * The Yoin chip ([PhoneChip]) needs POST_NOTIFICATIONS (API 33+). Asked once, the first time the app is open
+ * while the phone plays — the moment the chip means something; denied, there is no chip and nothing else
+ * changes. Whenever the phone starts playing with the app open, the chip is brought up to date.
+ */
+@Composable
+private fun PhoneChipPermission(phonePlaying: Boolean) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        if (granted) scope.launch { PhoneChip.refresh(context) }
+    }
+    LaunchedEffect(phonePlaying) {
+        if (!phonePlaying) return@LaunchedEffect
+        if (PhoneChip.needsPermission(context)) {
+            if (PhoneChip.firstAsk(context)) ask.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            PhoneChip.refresh(context)
         }
     }
 }

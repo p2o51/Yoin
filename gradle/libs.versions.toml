@@ -91,6 +91,8 @@ wearToolingPreview = "1.0.0"
 wearInput = "1.2.0"
 wearTiles = "1.6.2"
 wearProtolayout = "1.4.2"
+# The watch's own chip on the watch face while Yoin plays on the phone (docs/wear.md, "表盘上的 Yoin 入口").
+wearOngoing = "1.1.1"
 playServicesWearable = "20.0.1"
 # The tile's ListenableFuture from a coroutine (SuspendToFutureAdapter); the version Tiles 1.6 depends on.
 concurrentFutures = "1.3.0"
@@ -202,6 +204,7 @@ wear-tooling-preview = { group = "androidx.wear", name = "wear-tooling-preview",
 wear-tiles = { group = "androidx.wear.tiles", name = "tiles", version.ref = "wearTiles" }
 wear-protolayout = { group = "androidx.wear.protolayout", name = "protolayout", version.ref = "wearProtolayout" }
 wear-protolayout-material3 = { group = "androidx.wear.protolayout", name = "protolayout-material3", version.ref = "wearProtolayout" }
+wear-ongoing = { group = "androidx.wear", name = "wear-ongoing", version.ref = "wearOngoing" }
 androidx-concurrent-futures-ktx = { group = "androidx.concurrent", name = "concurrent-futures-ktx", version.ref = "concurrentFutures" }
 play-services-wearable = { group = "com.google.android.gms", name = "play-services-wearable", version.ref = "playServicesWearable" }
 

@@ -106,4 +106,9 @@
     <plurals name="wear_tracks_more">
         <item quantity="other">手机上还有 %d 首</item>
     </plurals>
+
+    <!-- 手机上的 Yoin 在放时表盘上的 Yoin 入口（docs/wear.md，PhoneChip）：通知渠道名，歌手后面那一行 / 最近使用里的状态。 -->
+    <string name="wear_chip_channel">手机上正在播放</string>
+    <string name="wear_chip_playing">在手机上播放</string>
+    <string name="wear_chip_paused">手机上已暂停</string>
 </resources>

@@ -77,6 +77,48 @@ WearListenerService ◀── MessageClient 请求 /yoin/command ── PhoneLin
 10. **耗电**：放一小时，看手表和手机的耗电（手表只在前台每秒走一次进度，手机只在变化时发）。
 11. **卡片**：加「继续播放」卡片，换歌后多久更新。
 
+## 表盘上的 Yoin 入口（2026-12-03）
+
+owner 在 Pixel Watch 5 上报：手机放 Yoin 时，点手表上的媒体播放入口（表盘底部那颗 / 系统的媒体胶囊）打开的是**系统的媒体控制**（Google 的 Media Controls），不是 Yoin。目标：像 Spotify 手表 App 一样，点进来就是 Yoin 自己的播放页。
+
+### 官方文档怎么说（查于 2026-12-03）
+
+- **Wear OS 7.1 之前做不到**。[Wear OS 7.1](https://developer.android.com/training/wearables/versions/7-1)（API 37.2，2026-12-02 发布）原文：「Previously, phone media sessions bridged to a paired watch were accessible only to system apps. Starting in Wear OS 7.1, the system makes bridged phone media sessions available directly to your media app, as long as it's installed on the watch.」也就是说 7.1 以前，手机的媒体会话桥接到手表后只有系统应用（Media Controls）能拿到，系统的媒体胶囊只会开它。没有 manifest 声明或别的办法能改。
+- **Wear OS 7.1 起有正式做法**：同一个包名 + 同一个签名（Yoin 已经是），手表 App 声明一个 `com.google.wear.services.media.action.REMOTE_MEDIA_ACTIVITY` + `DEFAULT` 的导出 Activity。原文：「When a matching bridged session is active, system surfaces such as ongoing activities launch this activity instead of the default system media controls.」我们把它加在 `WearActivity` 上，打开直接到播放页。手表 App 也能用 `MediaSessionManager.getActiveSessionsForPackage()` 查到自己包名下的桥接会话（`PLAYBACK_TYPE_REMOTE`；API 37 起查自己的包不需要 `MEDIA_CONTENT_CONTROL`）。
+- **7.1 以前的推荐做法：自己发 Ongoing Activity**。[Ongoing Activity](https://developer.android.com/training/wearables/notifications/ongoing-activity)：ongoing 通知 + `OngoingActivity`（静态图标、`touchIntent`、`Status`），表盘上出现可点的图标、启动器「最近」里有一行。同一页也说「If media content is playing on a handheld device and not on a Wear OS device, don't post a media notification on the Wear OS device.」——所以我们发的是普通 ongoing 通知（`CATEGORY_TRANSPORT`），**不是** MediaStyle 媒体通知，也不建 MediaSession。媒体类的说明是「Ends immediately after the user pauses the session」。
+- **自动打开（auto-launch）**：官方开发文档里没有找到「自动打开媒体控制」这个设置的说明，也没有 App 能关掉它的 API；7.1 的原文只说「system surfaces such as ongoing activities」会改开我们的 Activity，没有明说自动打开也会。第三方报道（Wareable 的 Wear OS 7 汇总）说 Wear OS 7 可以按 App 开关自动打开；Spotify 社区版主给的绕法也是「turn off auto launch media controls」。设置的具体位置请在真表上确认（手表「设置」里的媒体 / 应用相关项，或 Media Controls 自己的设置）。
+
+### 做了什么
+
+| 情况 | 手表上 | 代码 |
+|---|---|---|
+| Wear OS 7.1+，手机 Yoin 的会话桥接到了手表 | 系统自己的媒体胶囊（以及别的系统入口）打开 `WearActivity`，落在播放页；我们**不再**发自己的入口，免得两个 | `AndroidManifest.xml`（`REMOTE_MEDIA_ACTIVITY`）、`PhoneChip.systemOpensYoin` |
+| 7.1 以前（或 7.1 上没有 Yoin 的桥接会话，例如 Yoin 在手机上代放 Spotify 时会话是 Spotify 的） | 手机上 Yoin 在放 → 手表发一个 Yoin 的 Ongoing Activity：表盘上的 Yoin 图标（`ic_stat_yoin`，手机通知小图标的拷贝），「最近」里是歌名；点它打开 `WearActivity` 的播放页（`ACTION_OPEN_PLAYER`，已在其他页时退回首页再翻到播放页） | `wear/…/ongoing/PhoneChip.kt` |
+| 手机暂停 | 入口改成「手机上已暂停」，留 2 分钟（还能点进去继续放），然后系统自动撤掉（`setTimeoutAfter`） | `PhoneChipRules.PAUSE_GRACE_MS` |
+| 手机停了 / 没有歌 / 数据项删了 | 立刻撤掉 | `PhoneChipRules.decide` |
+| 手机断开（`yoin_phone_app` 能力不可达） | 立刻撤掉；连回来时读一次手表上存的正在播放，还在放就再发 | `WearDataListenerService.onCapabilityChanged` |
+| 手机悄悄没了（进程被杀、没来得及发暂停） | 每次发都带超时：这首剩下的时间 + 2 分钟（不知道时长的 30 分钟），手机每次换歌 / 拖动 / 暂停都会重发、重新计时 | `PhoneChipRules.playingTimeoutMs` |
+| 手表自己在放（P2） | 手表 Media3 的媒体通知就是入口（系统据此生成 Ongoing Activity），手机那个撤掉、不再发 | `WatchPlayerService.playingNow` |
+
+- **谁来驱动**：`WearDataListenerService`（manifest 声明，App 没开也会被唤醒）收到 `/yoin/now-playing` 变化就调 `PhoneChip.onPhoneNowPlaying`；不需要前台服务。7.1+ 上手机刚开始放时，数据项可能比会话桥接先到，所以先等最多 2 秒看系统有没有桥接到 Yoin 的会话，再决定发不发。
+- **规则是纯函数**（`PhoneChipRules`），单元测试 `PhoneChipRulesTest`。通知渠道 `phone_playing`（低重要性、静音、只在本机）。
+
+### 通知权限
+
+入口是一条通知，API 33+ 要 `POST_NOTIFICATIONS`（manifest 里本来就有，之前只给 Media3 的媒体通知用，那个不需要用户授权）。**第一次在手机放着歌的时候打开手表 Yoin**，弹一次系统的授权框（只问这一次，记在 `phone_chip` 偏好里）；同意后马上发入口；拒绝就没有入口，别的都不变（以后可以在手表的应用设置里打开通知）。7.1+ 上系统已经会打开 Yoin 时不问。App 开着、手机开始放时也会顺手刷新一次入口。
+
+### 请在 Pixel Watch 上测（表盘入口）
+
+先看手表系统版本（设置 → 系统 → 关于）：Wear OS 7.1（API 37.2）走系统那一路，更早走我们自己的入口。
+
+1. **7.1 以前**：手机放 Yoin、手表 Yoin 关着 → 表盘底部出现 Yoin 图标吗？和系统媒体控制的图标是两个都在，还是表盘只显示其中一个（`CATEGORY_TRANSPORT` 的优先级）？点 Yoin 图标 → 是否直接到 Yoin 播放页；在曲目列表 / 资料库页时点，是否回到播放页。
+2. 启动器「最近」里 Yoin 那一行显示歌名吗；Yoin 图标在表盘上是否清楚（`ic_stat_yoin` 是 24 dp 的实心剪影）。
+3. 手机暂停 → 显示「手机上已暂停」，约 2 分钟后消失；暂停后 2 分钟内点进去能继续放。手机停止 / 关蓝牙 → 立刻消失；蓝牙连回来、手机还在放 → 再出现。
+4. 手表上直接放（P2）时只有一个入口（手表自己的媒体入口），不出现「手机上」那个。
+5. **授权**：清除手表 Yoin 数据后，手机放歌时打开手表 Yoin → 弹一次通知授权；拒绝后不再弹、也没有入口。
+6. **7.1**：系统媒体胶囊是否直接打开 Yoin 播放页（不是 Media Controls）；有没有多出一个我们的入口；自动打开（如果开着）打开的是谁。
+7. 系统的「自动打开媒体控制」：找到它在哪里、能不能按 App 关，补到上面。
+
 ## P2：在手表上直接播放 Navidrome / Subsonic（2026-11-30）
 
 ### 能做什么、不能做什么
@@ -220,5 +262,5 @@ owner 在 Notion 勾的下一步：「先补资料库里点进专辑 / 歌单看
 - 屏幕渲染：`./gradlew :wear:testDebugUnitTest --tests '*WearScreenshotTest*' -PyoinWearShotsDir=<目录>`（Robolectric，454×454 和 192 dp 小表，中英文）。
 - P2 的新状态：`--tests '*WearP2ScreenshotTest*'`（写到 `<目录>/p2/`：在哪里播放、在手表上放、连接耳机、没有网络、继续播放 / 资料库的开关、歌曲页；深色 / 浅色封面 × 454 px / 192 dp × 中英文。Wear 没有浅色主题，「浅色」是亮封面和它的种子色）。
 - 曲目列表：`--tests '*WearBrowseScreenshotTest*'`（写到 `<目录>/browse/`：专辑 / 歌单 / 滚到歌曲 / 「手机上还有」/ 读取中 / 没有歌 / 等手机 / 失败 / 在手表上开始中 / 在手机上放的胶囊；454 px / 192 dp × 中英文）。
-- 规则测试：`:shared:testAndroidHostTest`（`WearProtocolTest`、`WearTrackListTest`、`WearStreamRulesTest`：Subsonic 文档里的令牌向量、stamp 和线上 JSON 的金标准、撤销、默认位置、播放计数）、`:app:testDebugUnitTest --tests 'com.gpo.yoin.wear.*'`（`WearSnapshotsTest`、`WearInboxTest`、`WearLoginGrantsTest`、`WearTrackListsTest`）、`:wear:testDebugUnitTest`（`CrownStepsTest`、`RatingScreenTest`、`TrackListScreenTest`、`TrackListCacheTest`、`WatchLoginsTest`、`StreamCatalogTest`——MockWebServer 上的令牌请求、`yoin-stream://` 解析）。
+- 规则测试：`:shared:testAndroidHostTest`（`WearProtocolTest`、`WearTrackListTest`、`WearStreamRulesTest`：Subsonic 文档里的令牌向量、stamp 和线上 JSON 的金标准、撤销、默认位置、播放计数）、`:app:testDebugUnitTest --tests 'com.gpo.yoin.wear.*'`（`WearSnapshotsTest`、`WearInboxTest`、`WearLoginGrantsTest`、`WearTrackListsTest`）、`:wear:testDebugUnitTest`（`PhoneChipRulesTest`（表盘入口什么时候发 / 撤、超时）、`CrownStepsTest`、`RatingScreenTest`、`TrackListScreenTest`、`TrackListCacheTest`、`WatchLoginsTest`、`StreamCatalogTest`——MockWebServer 上的令牌请求、`yoin-stream://` 解析）。
 - 文案（`wear/src/main/res/values*/strings.xml`）是 Claude 暂拟，待 Rebecca / Argon 定稿。
