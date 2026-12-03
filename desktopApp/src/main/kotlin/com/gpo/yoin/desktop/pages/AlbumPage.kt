@@ -437,13 +437,13 @@ private fun Scrapbook(
                         playing = t.track.id == playingId,
                         tilt = ScrapbookTilt.tilt(seed, t.track.id, ScrapbookTilt.TICKET), colors = colors,
                         onClick = { app.play(c.tracks, c.tracks.indexOf(t)) },
-                        modifier = Modifier.fillMaxWidth(0.62f).widthIn(min = 200.dp, max = 300.dp),
+                        modifier = Modifier.widthIn(min = 200.dp, max = 320.dp).fillMaxWidth(),
                     )
                     if (notes.isNotEmpty()) {
                         NotesClipping(
                             notes.map { n -> n.atMs?.let { formatTrackDuration(it) } to n.text },
                             ScrapbookTilt.tilt(seed, t.track.id + "/notes", ScrapbookTilt.CARD), colors,
-                            modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).fillMaxWidth(0.8f).widthIn(max = 360.dp),
+                            modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
                             onLine = { li ->
                                 val n = notes[li]
                                 if (playingId != t.track.id) app.play(c.tracks, c.tracks.indexOf(t))

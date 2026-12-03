@@ -123,8 +123,7 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)
                 .graphicsLayer { alpha = chrome; translationY = (1f - chrome) * 24.dp.toPx() }
-                .clip(MaterialTheme.shapes.extraLarge)
-                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f)),
+                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f), MaterialTheme.shapes.extraLarge),
         ) {
             if (chrome > 0.01f) BottomBar(app, m)
         }

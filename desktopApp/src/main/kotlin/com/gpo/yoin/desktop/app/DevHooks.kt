@@ -23,6 +23,11 @@ object DevHooks {
         val marks = System.getProperty("yoin.dev.demoMarks")
         if (theme == null && play == null && route == null && marks == null) return
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
+        // A scene starts from the default window: rail collapsed, panel closed.
+        if (route != null) {
+            if (app.panelOpen) app.togglePanel()
+            if (app.railExpanded) app.toggleRail()
+        }
         if (marks != null && app.store.data.value.notes.isEmpty()) seedMarks(app)
         CoroutineScope(Dispatchers.Swing).launch {
             // Wait for the library.

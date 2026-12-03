@@ -25,6 +25,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.ui.draw.shadow
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -84,7 +87,9 @@ import com.gpo.yoin.desktop.res.bar_previous
 import com.gpo.yoin.desktop.res.bar_queue
 import com.gpo.yoin.desktop.res.nothing_playing
 import com.gpo.yoin.symbols.YoinSymbols
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
 
 /** The playback position now, ticking while playing (the player samples it; the UI extrapolates). */
@@ -184,44 +189,43 @@ fun HoldHeart(liked: Boolean, score: Float?, onToggle: () -> Unit, onRate: (Floa
     )
     val scale by animateFloatAsState(if (holding) 1.12f else 1f, YoinMotion.fastSpatialSpring())
     Box {
-        Tip(stringResource(Res.string.bar_like), stringResource(Res.string.bar_hold_to_rate), above = true) {
+        // No hover tooltip here: its popup would cancel the press-and-hold. The bar draws above the heart
+        // in the same layer (the bottom bar doesn't clip), so nothing new opens mid-gesture either.
+        run {
             Box(
                 Modifier.size(size).graphicsLayer { scaleX = scale; scaleY = scale }.clip(CircleShape).background(heartBg)
                     .pointerHoverIcon(PointerIcon.Hand)
                     .pointerInput(Unit) {
                         val barPx = with(density) { barH.toPx() }
                         val gapPx = with(density) { gap.toPx() }
-                        awaitEachGesture {
-                            val down = awaitFirstDown()
-                            down.consume()
-                            val start = down.uptimeMillis
-                            var held = false
-                            while (true) {
-                                val e = withTimeoutOrNullCompat(if (held) Long.MAX_VALUE else 260L - (currentEventTime() - start)) { awaitPointerEvent() }
-                                if (e == null) {
-                                    held = true
-                                    holding = true
-                                    continue
-                                }
-                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
-                                c.consume()
-                                if (held) {
-                                    // Local y → the bar standing [gap] above the heart.
-                                    val yInBar = c.position.y + gapPx + barPx
-                                    draft = ratingAt(yInBar, barPx)
-                                } else if (c.uptimeMillis - start >= 260) {
+                        val gestures = this
+                        coroutineScope {
+                            gestures.awaitEachGesture {
+                                val down = awaitFirstDown()
+                                down.consume()
+                                var held = false
+                                // A beat without lifting turns the press into a hold: the bar rises.
+                                val timer = launch {
+                                    delay(HoldToRateMs)
                                     held = true
                                     holding = true
                                 }
-                                if (!c.pressed) break
+                                try {
+                                    while (true) {
+                                        val e = awaitPointerEvent()
+                                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                                        c.consume()
+                                        // Local y → the bar standing [gap] above the heart.
+                                        if (held) draft = ratingAt(c.position.y + gapPx + barPx, barPx)
+                                        if (!c.pressed) break
+                                    }
+                                } finally {
+                                    timer.cancel()
+                                }
+                                if (held) draft?.let(onRate) else onToggle()
+                                holding = false
+                                draft = null
                             }
-                            if (held) {
-                                draft?.let(onRate)
-                            } else {
-                                onToggle()
-                            }
-                            holding = false
-                            draft = null
                         }
                     },
                 contentAlignment = Alignment.Center,
@@ -233,25 +237,26 @@ fun HoldHeart(liked: Boolean, score: Float?, onToggle: () -> Unit, onRate: (Floa
                 )
             }
         }
-        if (holding) {
-            val barHPx = with(density) { (barH + gap).roundToPx() }
-            val xPx = with(density) { ((size - 48.dp) / 2).roundToPx() }
-            Popup(offset = IntOffset(xPx, -barHPx)) {
-                Surface(shape = YoinShapeTokens.Full, shadowElevation = 6.dp, color = Color.Transparent) {
-                    RatingColumnBar(draft ?: score, Modifier.height(barH))
-                }
+        val shown by animateFloatAsState(if (holding) 1f else 0f, YoinMotion.fastSpatialSpring())
+        if (shown > 0.01f) {
+            Box(
+                // requiredSize centres the bar on the heart; lift it so its foot stands [gap] above the heart.
+                Modifier.align(Alignment.Center).offset(y = -(barH / 2 + size / 2 + gap)).requiredSize(48.dp, barH)
+                    .graphicsLayer {
+                        alpha = shown.coerceIn(0f, 1f)
+                        scaleY = 0.6f + 0.4f * shown
+                        transformOrigin = androidx.compose.ui.graphics.TransformOrigin(0.5f, 1f)
+                    }
+                    .shadow(6.dp, YoinShapeTokens.Full),
+            ) {
+                RatingColumnBar(draft ?: score, Modifier.height(barH))
             }
         }
     }
 }
 
-private suspend fun <T> androidx.compose.ui.input.pointer.AwaitPointerEventScope.withTimeoutOrNullCompat(
-    ms: Long,
-    block: suspend androidx.compose.ui.input.pointer.AwaitPointerEventScope.() -> T,
-): T? = if (ms == Long.MAX_VALUE) block() else withTimeoutOrNull(ms.coerceAtLeast(1)) { block() }
-
-private fun androidx.compose.ui.input.pointer.AwaitPointerEventScope.currentEventTime(): Long =
-    currentEvent.changes.firstOrNull()?.uptimeMillis ?: 0L
+/** How long the heart is held before the rating bar rises. */
+const val HoldToRateMs = 260L
 
 /**
  * Yoin Now Playing's transport, folded into the bar (SPEC item 4, the owner's sketch): the PAUSE pill and
