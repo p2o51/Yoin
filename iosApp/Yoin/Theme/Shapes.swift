@@ -146,7 +146,7 @@ struct EntityBackdrop: View {
     var size: CGFloat
     var stroke: Color = .black
 
-    static func corner(_ size: CGFloat) -> CGFloat { 3 + size * 0.045 }
+    nonisolated static func corner(_ size: CGFloat) -> CGFloat { 3 + size * 0.045 }
 
     var body: some View {
         let r = entity == .artist ? size / 2 : Self.corner(size)

@@ -174,12 +174,12 @@ enum Tips {
             text: "Tap All Memories on Home, tap a square on the grid to see just that time, and scroll down as the squares fly into a pixel bar at the top; switch between Timeline, Cards, and a sortable List below on the right, with Timeline and Cards in 2–3 columns on large screens",
             titleZhHans: "全部 Memories",
             textZhHans: "点首页的「全部 Memories」，在日历格点一格只看那段时间，往下滚格子会飞到顶栏拼成像素条；下方右侧可切换时间线、卡片或可排序的列表，大屏上时间线和卡片排成 2–3 列"),
-        // Online AI features (Settings > AI features).
+        // Online AI (Settings › Smart assist › Online AI; Android's line since Smart assist, 2026-12-02).
         Tip(id: "AiServices", icon: "sparkle", updated: "2026-11-18",
             title: "Online AI",
-            text: "Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings › AI features, switch between Good and Best, or tap Try a song to test it out",
+            text: "Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings › Smart assist › Online AI, switch between Good and Best, or tap Try a song to test it out",
             titleZhHans: "在线 AI",
-            textZhHans: "在设置 › AI 功能中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试"),
+            textZhHans: "在设置 › 智慧辅助 › 在线 AI 中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试"),
         // Cloud sync (Settings > Cloud sync, Google Drive).
         Tip(id: "CloudSync", icon: "cloud", updated: "2026-11-18",
             title: "Cloud sync",
@@ -219,12 +219,13 @@ enum Tips {
             text: "In Now Playing > Devices, switch Spotify to a speaker and keep controlling it in Yoin; tap refresh to update, and recently used speakers stay in the list",
             titleZhHans: "Spotify 音箱",
             textZhHans: "正在播放 > 设备里将 Spotify 切到音箱上，继续在 Yoin 里控制；点刷新可更新，最近用过的音箱会留在列表里"),
-        // Experimental features (Settings IA v4: merged into Settings › AI features).
+        // Experimental features (Settings IA v4; since 2026-12-02 spread over Settings › Smart assist's pages, the path
+        // as Android's line has it).
         Tip(id: "Labs", icon: "sparkle", updated: "2026-11-24",
             title: "Experimental features",
-            text: "Experimental features are now in Settings › AI features, including Apple Intelligence and Lyric Cards",
+            text: "Experimental features are now in Settings › Smart assist, including Apple Intelligence and Lyric Cards",
             titleZhHans: "实验功能",
-            textZhHans: "实验功能现在收进了 设置 › AI 功能，包括 Apple 智能与歌词卡片"),
+            textZhHans: "实验功能现在收进了 设置 › 智慧辅助，包括 Apple 智能与歌词卡片"),
         // Volume leveling (Android #139); Argon's iOS wording (the Subsonic account's page).
         Tip(id: "VolumeLeveling", icon: "equalizer", updated: "2026-11-10",
             title: "Volume leveling",
