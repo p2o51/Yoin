@@ -233,6 +233,7 @@ import com.gpo.yoin.ui.theme.withTabularFigures
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 
 /**
@@ -2683,18 +2684,32 @@ private fun TwoColumnPlayingContent(
 
     val pagerState = rememberPagerState(initialPage = detailPage.ordinal, pageCount = { 3 })
     val pagerScope = rememberCoroutineScope()
-    // ONE driver per direction (see SyncDetailPageWithPager).
-    SyncDetailPageWithPager(
-        pagerState = pagerState,
-        detailPage = detailPage,
-        onDetailPageChange = onDetailPageChange,
-        onAboutOpened = onAboutOpened,
-    )
+    // The About / Notes spine (the wide form, where the window has room): the lyrics keep the right
+    // column and About and Notes open in a box on the left, so the page pager is not on screen.
+    // Set by the form that lays it out (pageSync below).
+    var spineShown by remember { mutableStateOf(false) }
+    // ONE driver per direction (see SyncDetailPageWithPager); with the spine the model's page drives
+    // the box directly. Called by each form, which knows whether it shows the spine.
+    val pageSync: @Composable (Boolean) -> Unit = { spine ->
+        if (spine) {
+            SpineDetailPageEffects(detailPage = detailPage, onAboutOpened = onAboutOpened)
+        } else {
+            SyncDetailPageWithPager(
+                pagerState = pagerState,
+                detailPage = detailPage,
+                onDetailPageChange = onDetailPageChange,
+                onAboutOpened = onAboutOpened,
+            )
+        }
+        SideEffect { spineShown = spine }
+    }
     // The page's action row mirrors the detail pager one-way via a SECOND PagerState — a PagerState
     // only supports one attached pager, so reusing pagerState would freeze the main pager's drag.
+    // With the spine it follows the model's page: the box's About or Notes, else the lyrics.
     val accessoryPagerState = rememberPagerState(initialPage = detailPage.ordinal, pageCount = { 3 })
     LaunchedEffect(pagerState, accessoryPagerState) {
-        snapshotFlow { pagerState.currentPage + pagerState.currentPageOffsetFraction }
+        snapshotFlow { if (spineShown) null else pagerState.currentPage + pagerState.currentPageOffsetFraction }
+            .filterNotNull()
             .collect { position ->
                 val page = position.roundToInt().coerceIn(0, NowPlayingDetailPage.entries.lastIndex)
                 accessoryPagerState.scrollToPage(
@@ -2702,6 +2717,9 @@ private fun TwoColumnPlayingContent(
                     pageOffsetFraction = (position - page).coerceIn(-0.5f, 0.5f),
                 )
             }
+    }
+    LaunchedEffect(spineShown, detailPage) {
+        if (spineShown) accessoryPagerState.settleToPage(detailPage.ordinal)
     }
     LaunchedEffect(pagerState.settledPage) {
         if (pagerState.settledPage == NowPlayingDetailPage.Note.ordinal) lyricsAutoScroll = true
@@ -2726,7 +2744,7 @@ private fun TwoColumnPlayingContent(
     LyricsSelectionHost(
         state = state,
         selection = lyricsSelection,
-        lyricsPageOnScreen = pagerState.targetPage == NowPlayingDetailPage.Lyrics.ordinal,
+        lyricsPageOnScreen = spineShown || pagerState.targetPage == NowPlayingDetailPage.Lyrics.ordinal,
         onMessage = onLyricsMessage,
     )
     val lyricToolsAlpha by rememberLyricToolsAlpha(lyricToolsIdle, label = "twoColumnLyricToolsAlpha")
@@ -2954,6 +2972,37 @@ private fun TwoColumnPlayingContent(
             }
         }
     }
+    // One page — Lyrics, About or Notes — wherever the form shows it: in the pager, beside the spine,
+    // or in the spine's box.
+    val detailPageContent: @Composable (NowPlayingDetailPage, Modifier) -> Unit = { page, pageModifier ->
+        ExpandedDetailPage(
+            page = page,
+            state = state,
+            positionMs = positionMs,
+            aboutUiState = aboutUiState,
+            notes = notesState,
+            noteSortMode = noteSortMode,
+            onNoteSortModeChange = onNoteSortModeChange,
+            lyricsAutoScroll = lyricsAutoScroll,
+            lyricsRecenterTick = lyricsRecenterTick,
+            lyricsSelection = lyricsSelection,
+            onLyricsUserScroll = { lyricsAutoScroll = false },
+            onSeekToMs = { targetMs ->
+                lyricsAutoScroll = true
+                lyricsRecenterTick += 1
+                onSeekToMs(targetMs)
+            },
+            onRetryCanonical = onRetryFetchSongInfo,
+            onDeleteNote = onDeleteNote,
+            noteDraft = noteDraft,
+            noteWriting = noteBar.open,
+            lyricsFocus = focusNow,
+            // The action row is a slot of its own under the page, so the About list only
+            // keeps a little air past its last paragraph (its foot clears the Ask bar).
+            aboutBottomPadding = PageEndAir,
+            modifier = pageModifier,
+        )
+    }
     // The page: Lyrics / About / Note, always on screen.
     val pager: @Composable (Modifier) -> Unit = { pagerModifier ->
         Box(
@@ -2977,37 +3026,36 @@ private fun TwoColumnPlayingContent(
                 userScrollEnabled = !lyricsSelection.active && !inFocus,
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                ExpandedDetailPage(
-                    page = NowPlayingDetailPage.entries[page],
-                    state = state,
-                    positionMs = positionMs,
-                    aboutUiState = aboutUiState,
-                    notes = notesState,
-                    noteSortMode = noteSortMode,
-                    onNoteSortModeChange = onNoteSortModeChange,
-                    lyricsAutoScroll = lyricsAutoScroll,
-                    lyricsRecenterTick = lyricsRecenterTick,
-                    lyricsSelection = lyricsSelection,
-                    onLyricsUserScroll = { lyricsAutoScroll = false },
-                    onSeekToMs = { targetMs ->
-                        lyricsAutoScroll = true
-                        lyricsRecenterTick += 1
-                        onSeekToMs(targetMs)
-                    },
-                    onRetryCanonical = onRetryFetchSongInfo,
-                    onDeleteNote = onDeleteNote,
-                    noteDraft = noteDraft,
-                    noteWriting = noteBar.open,
-                    lyricsFocus = focusNow,
-                    // The action row is a slot of its own under the page, so the About list only
-                    // keeps a little air past its last paragraph (its foot clears the Ask bar).
-                    aboutBottomPadding = PageEndAir,
-                    // Inset by what the edgeFade masks, so the fade lands in the gap.
-                    modifier = Modifier
+                // Inset by what the edgeFade masks, so the fade lands in the gap.
+                detailPageContent(
+                    NowPlayingDetailPage.entries[page],
+                    Modifier
                         .fillMaxSize()
                         .padding(horizontal = pageInset),
                 )
             }
+        }
+    }
+    // The spine's right column: the lyrics alone, always on screen.
+    val lyricsPage: @Composable (Modifier) -> Unit = { lyricsModifier ->
+        Box(
+            modifier = lyricsModifier
+                .reportLyricsSurface(
+                    primary = true,
+                    landingFromTop = LyricsPageLandingFromTop,
+                    clipLight = true,
+                )
+                .edgeFade(
+                    start = if (lyricsSelection.active) 0.dp else pageInset,
+                    end = if (lyricsSelection.active) 0.dp else pageInset,
+                ),
+        ) {
+            detailPageContent(
+                NowPlayingDetailPage.Lyrics,
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = pageInset),
+            )
         }
     }
     // The page's action row: the lyric keys (ending with Select), Ask with Share, the write bar
@@ -3091,7 +3139,11 @@ private fun TwoColumnPlayingContent(
                                     filledAtRest = true,
                                     // Dense: the keyboard leaves little height — Save at the line's end.
                                     inline = dense,
-                                    focusGate = pagerState.settledPage == NowPlayingDetailPage.Note.ordinal,
+                                    focusGate = if (spineShown) {
+                                        detailPage == NowPlayingDetailPage.Note
+                                    } else {
+                                        pagerState.settledPage == NowPlayingDetailPage.Note.ordinal
+                                    },
                                     modifier = lead.padding(top = NoteWriteBarDefaults.TopGap),
                                 )
                             }
@@ -3133,6 +3185,8 @@ private fun TwoColumnPlayingContent(
             .lyricToolsTouchTracker(lyricToolsIdle)
             .lyricToolsTouchTracker(focusIdle),
     ) {
+        // Only the wide form has room for the spine; it syncs its pages where it decides.
+        if (form != TwoColumnForm.Wide) pageSync(false)
         when (form) {
             TwoColumnForm.Wide -> {
                 val layoutDirection = LocalLayoutDirection.current
@@ -3158,8 +3212,19 @@ private fun TwoColumnPlayingContent(
                         metrics = dualMetrics,
                         wide = wide,
                         lyrics = hasLyrics,
+                        spine = true,
                     )
                 }
+                val spine = budget.spine
+                pageSync(spine != null)
+                // The box opens with the model's About / Note page and closes in focus; the cover gives
+                // up what the box takes on the same spring, so nothing under them moves.
+                val spineOpenState = animateFloatAsState(
+                    targetValue = if (spine != null && detailPage.opensSpine && !inFocus) 1f else 0f,
+                    animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
+                    label = "twoColumnSpineOpen",
+                )
+                val spineOpen = spineOpenState.value
                 val centred = if (hasLyrics) 0f else focus
                 val centredNow by rememberUpdatedState(centred)
                 val restPose = budget.rest
@@ -3236,11 +3301,39 @@ private fun TwoColumnPlayingContent(
                             horizontalAlignment = Alignment.Start,
                         ) {
                             Spacer(modifier = Modifier.height(focusLift))
+                            val coverAtRest = if (spine != null) {
+                                lerpDp(restPose.cover, spine.openCover, spineOpen)
+                            } else {
+                                restPose.cover
+                            }
                             coverWithRating(
-                                lerpDp(restPose.cover, focusPose.cover, focus),
+                                lerpDp(coverAtRest, focusPose.cover, focus),
                                 lerpDp(restPose.ratingSide, focusPose.ratingSide, focus),
                                 restPose.slot - restPose.cover - DualPaneRatingColumn,
                             )
+                            if (spine != null) {
+                                // About and Notes between the cover and the controls; it steps away in focus.
+                                val spineShare = 1f - focus
+                                Spacer(modifier = Modifier.height(spine.gap * spineShare))
+                                AboutNoteSpine(
+                                    page = detailPage,
+                                    noteCount = notesState.size,
+                                    open = { spineOpenState.value },
+                                    onSelect = onDetailPageChange,
+                                    modifier = Modifier
+                                        .width(slotWidth)
+                                        .height(lerpDp(spine.strip, spine.openBox, spineOpen) * spineShare)
+                                        .graphicsLayer { alpha = 1f - focusNow() }
+                                        .retreatInput(focusNow),
+                                ) { tab ->
+                                    detailPageContent(
+                                        tab,
+                                        Modifier
+                                            .fillMaxSize()
+                                            .padding(horizontal = SpinePageInset),
+                                    )
+                                }
+                            }
                             Spacer(
                                 modifier = Modifier.height(
                                     lerpDp(restPose.coverToTransport, focusPose.coverToTransport, focus),
@@ -3276,11 +3369,17 @@ private fun TwoColumnPlayingContent(
                                     band = WideAccessoryHeight + navBottom,
                                 ),
                         ) {
-                            tabs(Modifier.padding(start = pageInset).focusRetreat(focusNow))
-                            Spacer(modifier = Modifier.height(12.dp))
+                            if (spine == null) {
+                                tabs(Modifier.padding(start = pageInset).focusRetreat(focusNow))
+                                Spacer(modifier = Modifier.height(12.dp))
+                            }
                             // A wide window's broad column sets the lyrics a type step up.
                             CompositionLocalProvider(LocalLyricsLargeType provides wide) {
-                                pager(Modifier.weight(1f).fillMaxWidth())
+                                if (spine == null) {
+                                    pager(Modifier.weight(1f).fillMaxWidth())
+                                } else {
+                                    lyricsPage(Modifier.weight(1f).fillMaxWidth())
+                                }
                             }
                             Spacer(modifier = Modifier.height(12.dp))
                             pageActions(
@@ -5136,7 +5235,7 @@ internal val OneLineLyricRowHeight = 44.dp
 private val ExpandedTopBarHeight = 56.dp
 
 /** The text tabs not chosen: quiet, but never the chosen one's weight. */
-private const val UnselectedTextTabAlpha = 0.55f
+internal const val UnselectedTextTabAlpha = 0.55f
 
 /** The top bar's touch height; in focus its slot shrinks below it and clips. */
 private val TopBarTouchHeight = 48.dp

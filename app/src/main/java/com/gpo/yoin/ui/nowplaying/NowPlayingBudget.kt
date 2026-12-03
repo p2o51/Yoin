@@ -514,6 +514,21 @@ data class DualPaneBudget(
      * stays at the foot).
      */
     val focusLift: Dp = 0.dp,
+    /** The About / Notes spine between the cover and the controls; null where the window has no room for it. */
+    val spine: DualPaneSpine? = null,
+)
+
+/**
+ * The About / Notes spine of the DualPane left stack (owner 2026-12-03): closed, a [strip] under the
+ * cover, [gap] clear of it; open, the cover shrinks to [openCover] and the box takes what it gave up,
+ * [openBox] tall, so nothing under it moves. The lyrics keep the right column to themselves.
+ */
+@Immutable
+data class DualPaneSpine(
+    val strip: Dp,
+    val gap: Dp,
+    val openCover: Dp,
+    val openBox: Dp,
 )
 
 /**
@@ -526,6 +541,11 @@ data class DualPaneBudget(
  * [barHeight] the top bar; [rowWidth] the width both columns share. A [wide]
  * window (layout v4, ≥ 1104) lifts the 312 cover cap with its height and, like
  * a song with no [lyrics], centres the left stack in focus.
+ *
+ * [spine] asks for the About / Notes spine under the cover ([DualPaneSpine]). It is a step of the
+ * ladder after the title's second line: the window keeps it only where the title stays out of the
+ * top bar and the open box gets at least [SpineOpenBoxMin]; elsewhere the budget is the one without
+ * it, and About and Notes stay tabs beside the lyrics.
  */
 fun resolveDualPaneBudget(
     rowWidth: Dp,
@@ -534,15 +554,37 @@ fun resolveDualPaneBudget(
     metrics: DualPaneMetrics,
     wide: Boolean = false,
     lyrics: Boolean = true,
+    spine: Boolean = false,
+): DualPaneBudget {
+    if (spine) {
+        val withSpine = dualPaneBudget(rowWidth, contentHeight, barHeight, metrics, wide, lyrics, spine = true)
+        val box = withSpine.spine
+        if (withSpine.titleForm != DualPaneTitleForm.TopBar && box != null && box.openBox >= SpineOpenBoxMin) {
+            return withSpine
+        }
+    }
+    return dualPaneBudget(rowWidth, contentHeight, barHeight, metrics, wide, lyrics, spine = false)
+}
+
+private fun dualPaneBudget(
+    rowWidth: Dp,
+    contentHeight: Dp,
+    barHeight: Dp,
+    metrics: DualPaneMetrics,
+    wide: Boolean,
+    lyrics: Boolean,
+    spine: Boolean,
 ): DualPaneBudget {
     val frameTop = NpGap(WideFrameNominal, WideFrameMin)
     val barGap = NpGap(WideBarGapNominal, WideBarGapMin)
     val frameBottom = NpGap(WideFrameNominal, WideFrameMin)
     val coverToTransport = NpGap(WideCoverToTransportNominal, WideCoverToTransportMin)
     val transportToTitle = NpGap(WideTransportToTitleNominal, WideTransportToTitleMin)
+    val spineGap = NpGap(SpineGapNominal, SpineGapMin)
     val lower = listOf(transportToTitle, frameBottom)
-    val upper = listOf(frameTop, barGap, coverToTransport)
-    val fixedContent = barHeight + metrics.transport + metrics.navBottom
+    val upper = listOfNotNull(frameTop, barGap, coverToTransport, spineGap.takeIf { spine })
+    val spineStrip = if (spine) SpineStrip else 0.dp
+    val fixedContent = barHeight + metrics.transport + metrics.navBottom + spineStrip
     val gapsNominal = (lower + upper).fold(0.dp) { acc, g -> acc + g.nominal }
     val gapsSlack = slackOf(lower) + slackOf(upper)
     // The right column keeps its minimum beside the cover and its rating.
@@ -595,6 +637,7 @@ fun resolveDualPaneBudget(
             title = restPose.title,
         )
         val focusGroup = focusCover + WideCoverToTransportMin + metrics.transport + WideFocusTitleGap + restPose.title
+        val openCover = (restCover * SpineOpenCoverShare).coerceIn(minOf(DualPaneCoverFloor, restCover), restCover)
         return DualPaneBudget(
             frameTop = frameTop.at(restSqueeze.upper),
             barGap = barGap.at(restSqueeze.upper),
@@ -606,6 +649,16 @@ fun resolveDualPaneBudget(
                 ((focusColumn - focusGroup) / 2f).coerceAtLeast(0.dp)
             } else {
                 0.dp
+            },
+            spine = if (spine) {
+                DualPaneSpine(
+                    strip = SpineStrip,
+                    gap = spineGap.at(restSqueeze.upper),
+                    openCover = openCover,
+                    openBox = SpineStrip + restCover - openCover,
+                )
+            } else {
+                null
             },
         )
     }
@@ -793,6 +846,17 @@ private val FocusCoverMax = 520.dp
 private val WideFocusTitleGap = 24.dp
 private val WideColumnGapToken = 24.dp
 private val WideRightColumnMinToken = 320.dp
+
+/** The closed spine: one 48dp touch row. */
+val SpineStrip = 48.dp
+private val SpineGapNominal = 12.dp
+private val SpineGapMin = 8.dp
+
+/** The open spine's cover: this share of the resting one, never under the DualPane floor. */
+private const val SpineOpenCoverShare = 0.4f
+
+/** The least the open box may be (its tabs and a few lines of About or Notes); a shorter window keeps the tabs. */
+val SpineOpenBoxMin = 200.dp
 
 /** Dense two columns: the least the controls take (a 320dp phone's column less its insets). */
 internal val DenseTransportMin = NowPlayingChrome.DENSE_TRANSPORT_MIN.dp

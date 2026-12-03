@@ -4,6 +4,9 @@ import androidx.compose.foundation.pager.PagerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalFocusManager
@@ -50,6 +53,25 @@ internal fun SyncDetailPageWithPager(
             if (page != latestDetailPage) latestOnDetailPageChange(page)
             if (page == NowPlayingDetailPage.About) latestOnAboutOpened()
         }
+    }
+}
+
+/**
+ * The model's [detailPage] side effects where no pager shows it (the two-column spine opens About
+ * and Notes in a box): About opening asks for its facts, and leaving Note lets go of the keyboard.
+ */
+@Composable
+internal fun SpineDetailPageEffects(
+    detailPage: NowPlayingDetailPage,
+    onAboutOpened: () -> Unit,
+) {
+    val latestOnAboutOpened by rememberUpdatedState(onAboutOpened)
+    val focusManager = LocalFocusManager.current
+    var previous by remember { mutableStateOf<NowPlayingDetailPage?>(null) }
+    LaunchedEffect(detailPage) {
+        if (leftNotePage(previous, detailPage)) focusManager.clearFocus()
+        previous = detailPage
+        if (detailPage == NowPlayingDetailPage.About) latestOnAboutOpened()
     }
 }
 

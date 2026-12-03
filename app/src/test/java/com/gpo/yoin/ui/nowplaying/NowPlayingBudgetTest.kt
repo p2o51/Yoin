@@ -361,6 +361,54 @@ class NowPlayingBudgetTest {
         assertEquals(DualPaneStackWidth, budget.rest.slot)
     }
 
+    @Test
+    fun should_openTheSpineInTheCoversRoom_when_tabletLandscape() {
+        // 1280 × 800 on its side less the 24dp status bar; 1280 − 48 frame.
+        val budget = resolveDualPaneBudget(
+            rowWidth = 1232.dp,
+            contentHeight = 776.dp,
+            barHeight = 48.dp,
+            metrics = dual(),
+            wide = true,
+            spine = true,
+        )
+        val spine = nn(budget.spine)
+        assertEquals(DualPaneTitleForm.TwoLines, budget.titleForm)
+        assertDp(SpineStrip, spine.strip)
+        // Open, the box takes exactly what the cover gives up: nothing under it moves.
+        assertDp(budget.rest.cover + spine.strip, spine.openCover + spine.openBox)
+        assertTrue("open box ${spine.openBox}", spine.openBox >= SpineOpenBoxMin)
+        assertTrue("open cover ${spine.openCover}", spine.openCover >= 140.dp - 0.5.dp)
+        // The resting stack still fits the window: bar, gaps, cover, strip, controls, title.
+        val stack = budget.frameTop + 48.dp + budget.barGap + budget.rest.cover + spine.gap + spine.strip +
+            budget.rest.coverToTransport + dual().transport + budget.rest.transportToTitle + budget.rest.title +
+            budget.frameBottom + dual().navBottom
+        assertTrue("stack $stack", stack <= 776.dp + 0.5.dp)
+        // The strip steps away in focus: the focus cover is never smaller than without the spine.
+        val plain = resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true)
+        assertTrue(budget.focus.cover >= plain.focus.cover - 0.5.dp)
+        assertTrue(budget.focus.cover >= budget.rest.cover)
+    }
+
+    @Test
+    fun should_keepTheTabs_when_theWindowIsTooShortForTheSpine() {
+        // A 1024 × 640 desktop window: the open box would be under its least, so About and Notes stay tabs.
+        val budget = resolveDualPaneBudget(
+            rowWidth = 976.dp,
+            contentHeight = 616.dp,
+            barHeight = 48.dp,
+            metrics = dual(),
+            spine = true,
+        )
+        assertEquals(null, budget.spine)
+        assertEquals(resolveDualPaneBudget(976.dp, 616.dp, 48.dp, dual()), budget)
+    }
+
+    @Test
+    fun should_neverAddTheSpine_when_notAskedFor() {
+        assertEquals(null, resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true).spine)
+    }
+
     // ── Dense two columns (phone landscape, PR 3) ────────────────────────
 
     // A 28dp title row + 4 + the 36dp progress row + 4 + 48dp keys; at ease the keys fold away.

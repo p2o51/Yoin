@@ -29,6 +29,9 @@
     <string name="np_text_tab_lyrics">Lyrics</string>
     <string name="np_text_tab_about">About</string>
     <string name="np_text_tab_note">Note</string>
+    <!-- Two-column player: the About / Notes box between the cover and the controls. -->
+    <string name="np_spine_box_cd_open">Open About and Notes</string>
+    <string name="np_spine_box_cd_close">Close About and Notes</string>
 
     <string name="np_empty_nothing_playing">Nothing playing</string>
     <string name="np_cd_launching_collapse">Collapse</string>

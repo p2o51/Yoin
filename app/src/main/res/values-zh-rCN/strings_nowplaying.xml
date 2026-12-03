@@ -21,6 +21,8 @@
     <string name="np_text_tab_lyrics">歌词</string>
     <string name="np_text_tab_about">关于</string>
     <string name="np_text_tab_note">笔记</string>
+    <string name="np_spine_box_cd_open">展开关于和笔记</string>
+    <string name="np_spine_box_cd_close">收起关于和笔记</string>
 
     <string name="np_empty_nothing_playing">未在播放</string>
     <string name="np_cd_launching_collapse">收起</string>
