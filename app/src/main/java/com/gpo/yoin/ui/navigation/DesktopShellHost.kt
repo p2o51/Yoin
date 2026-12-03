@@ -52,6 +52,7 @@ import com.gpo.yoin.ui.desktop.DesktopFocus
 import com.gpo.yoin.ui.desktop.DesktopNowPlaying
 import com.gpo.yoin.ui.desktop.DesktopNowPlayingPages
 import com.gpo.yoin.ui.desktop.DesktopNowPlayingPanel
+import com.gpo.yoin.ui.desktop.DesktopPagePlayActions
 import com.gpo.yoin.ui.desktop.DesktopPlayerBar
 import com.gpo.yoin.ui.desktop.DesktopRail
 import com.gpo.yoin.ui.desktop.DesktopRailItem
@@ -239,7 +240,7 @@ internal fun DesktopShellHost(
                             if (target is DetailPaneRoute) panePage() else sectionPage(target as YoinSection)
                         }
                         if (paneTop != null && paneBarActions != null) {
-                            PagePlayActions(
+                            DesktopPagePlayActions(
                                 actions = paneBarActions,
                                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 14.dp, end = 20.dp),
                             )
@@ -345,47 +346,6 @@ internal fun DesktopShellHost(
             onSelect = nowPlayingViewModel::selectDevice,
             onDismiss = { showDevices = false },
         )
-    }
-}
-
-/** A detail page's Play ▾ and Shuffle (the touch shell's bar carries them), at the stage's top end. */
-@Composable
-private fun PagePlayActions(actions: BarPlaySplitActions, modifier: Modifier = Modifier) {
-    var menuOpen by remember { mutableStateOf(false) }
-    Row(
-        modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Button(
-            onClick = actions.onPlay,
-            modifier = Modifier.handPointer(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = actions.playContainer,
-                contentColor = actions.playContent,
-            ),
-            contentPadding = PaddingValues(start = 16.dp, end = 20.dp),
-        ) {
-            Icon(YoinSymbols.PlayFilled, contentDescription = null, modifier = Modifier.size(20.dp))
-            Text(
-                text = stringResource(R.string.shortcut_play),
-                modifier = Modifier.padding(start = 6.dp),
-            )
-        }
-        Box {
-            FilledTonalIconButton(
-                onClick = { menuOpen = true },
-                modifier = Modifier.handPointer(),
-            ) {
-                Icon(YoinSymbols.ChevronDown, contentDescription = null)
-            }
-            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                actions.menuItems(this) { menuOpen = false }
-            }
-        }
-        FilledTonalIconButton(onClick = actions.onShuffle, modifier = Modifier.handPointer()) {
-            Icon(YoinSymbols.Shuffle, contentDescription = stringResource(R.string.cmp_bar_label_shuffle))
-        }
     }
 }
 
