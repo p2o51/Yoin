@@ -246,23 +246,22 @@
     <!-- Copy by Gemini 4 Argon (.argon/notes-mention-tip), line revised in review 2026-11-23. -->
     <string name="home_tip_note_mentions_title">Mention in notes</string>
     <string name="home_tip_note_mentions">Type @ in a note or review to mention a song, album, or artist</string>
-    <!-- DRAFT: copy pending review -->
-    <!-- Library redo (PR #436) and Magic sharing (PR #438) tips: placeholder lines until Rebecca's copy lands. The _step_ lines caption each step of the demo phone (two short lines at most). -->
+    <!-- Copy: Rebecca, 2026-12-03. -->
     <string name="home_tip_library_collection_title">One Library</string>
-    <string name="home_tip_library_collection">Library is one collection: tap a chip to filter it, and switch between grid and list at the end of the sort row</string>
-    <string name="tip_library_collection_step_1">Playlists, artists and albums, all in one grid</string>
-    <string name="tip_library_collection_step_2">Tap a chip to show just one kind</string>
-    <string name="tip_library_collection_step_3">Albums narrow further by release type</string>
-    <string name="tip_library_collection_step_4">The switch at the end of the sort row turns it into a list</string>
-    <string name="tip_library_collection_step_5">Tap ✕ to see everything; your layout stays</string>
+    <string name="home_tip_library_collection">Playlists, artists, and albums live in one grid — filter with chips or switch to a list from the sort row</string>
+    <string name="tip_library_collection_step_1">Playlists, artists, and albums in one grid</string>
+    <string name="tip_library_collection_step_2">Tap a chip to filter by kind</string>
+    <string name="tip_library_collection_step_3">Narrow albums further by release type</string>
+    <string name="tip_library_collection_step_4">Use the sort row toggle to switch to a list</string>
+    <string name="tip_library_collection_step_5">Tap ✕ to show all — your layout stays</string>
     <string name="home_tip_magic_sharing_title">Magic sharing</string>
-    <string name="home_tip_magic_sharing">Hold Share to send a link for your friend\'s music app; links friends send you open in Yoin</string>
+    <string name="home_tip_magic_sharing">Hold Share to send a link for your friend\'s music app — and open links they send you right in Yoin</string>
     <string name="tip_magic_sharing_step_1">Hold Share in a song\'s menu</string>
-    <string name="tip_magic_sharing_step_2">One link for every app on top, a tile per app below</string>
-    <string name="tip_magic_sharing_step_3">A tile\'s Share sends that app\'s own link</string>
-    <string name="tip_magic_sharing_step_4">Search picks a different match on that app</string>
-    <string name="tip_magic_sharing_step_5">Pick your friends\' apps in Smart assist › Magic links &amp; sharing to put them first</string>
-    <string name="tip_magic_sharing_step_6">Copy a friend\'s link and open it right in Yoin</string>
+    <string name="tip_magic_sharing_step_2">One universal link on top, one tile per app below</string>
+    <string name="tip_magic_sharing_step_3">Tap Share on a tile to send that app\'s link</string>
+    <string name="tip_magic_sharing_step_4">Tap Search to pick another match on that app</string>
+    <string name="tip_magic_sharing_step_5">Pin friends\' apps in Smart assist › Magic links &amp; sharing</string>
+    <string name="tip_magic_sharing_step_6">Copy a friend\'s link to open it right in Yoin</string>
     <!-- Copy: Rebecca, 2026-11-29. -->
     <string name="home_tip_search_by_link_title">Search by link</string>
     <string name="home_tip_search_by_link">Paste a music link into search and press enter to turn it into the song and artist</string>
