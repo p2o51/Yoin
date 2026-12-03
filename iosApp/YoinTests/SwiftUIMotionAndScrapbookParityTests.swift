@@ -92,10 +92,18 @@ final class SwiftUIMotionAndScrapbookParityTests: XCTestCase {
         XCTAssertEqual(flat.boundingRect, expectedFull)
         XCTAssertEqual(flat.cgPath.boundingBoxOfPath, expectedFull)
 
-        let rounded = MemoriesPageShape(bottomRadius: 28, bleed: bleed).path(in: rect)
+        let rounded = MemoriesPageShape(bottomRadius: 28, bleed: bleed, minHeight: 800).path(in: rect)
         XCTAssertEqual(rounded.boundingRect.width, expectedFull.width, accuracy: 0.5)
-        XCTAssertEqual(rounded.boundingRect.height, expectedFull.height, accuracy: 0.5)
+        XCTAssertEqual(rounded.boundingRect.height, 800, accuracy: 0.5)
         XCTAssertNotEqual(flat, rounded)
+    }
+
+    func test_memoriesView_cardHeightIgnoresBottomSafeAreaExpansionDuringUpwardDrag() {
+        // Simulates iPhone Air (`containerHeight = 912`, `safeTop = 68`, `geoHeight = 748`)
+        // while `MemoriesPagePose` offsets upward through the bottom safe-area band.
+        XCTAssertEqual(MemoriesView.cardHeight(geoHeight: 748, containerHeight: 912, safeTop: 68), 844)
+        // Compact/split window where `geoHeight` is already larger than `containerHeight - safeTop`.
+        XCTAssertEqual(MemoriesView.cardHeight(geoHeight: 600, containerHeight: 620, safeTop: 40), 600)
     }
 
     func test_memoriesPresentation_settleSpringDoesNotOvershootOpenClamp() {

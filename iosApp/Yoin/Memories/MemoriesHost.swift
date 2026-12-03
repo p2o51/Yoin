@@ -46,7 +46,7 @@ struct MemoriesPagePose: ViewModifier {
         // structural view identity (an `if radius > 0.1` branch destroyed `MemoriesView` and its
         // active upward dismiss `DragGesture` on the very first pixel of a swipe up).
         content
-            .clipShape(MemoriesPageShape(bottomRadius: radius, bleed: bleed))
+            .clipShape(MemoriesPageShape(bottomRadius: radius, bleed: bleed, minHeight: presentation.containerHeight))
             .offset(y: reduced ? 0 : -q * presentation.containerHeight)
             .opacity(reduced ? Double(1 - min(max(q, 0), 1)) : 1)
             .allowsHitTesting(q < 1 - MemoriesPresentation.visibleEpsilon)
@@ -58,11 +58,12 @@ struct MemoriesPagePose: ViewModifier {
 struct MemoriesPageShape: Shape {
     var bottomRadius: CGFloat
     var bleed: EdgeInsets
+    var minHeight: CGFloat = 0
 
     func path(in rect: CGRect) -> Path {
         let full = CGRect(x: rect.minX - bleed.leading, y: rect.minY - bleed.top,
                           width: rect.width + bleed.leading + bleed.trailing,
-                          height: rect.height + bleed.top + bleed.bottom)
+                          height: max(rect.height + bleed.top + bleed.bottom, minHeight))
         if bottomRadius <= 0.01 { return Path(full) }
         return UnevenRoundedRectangle(bottomLeadingRadius: bottomRadius, bottomTrailingRadius: bottomRadius,
                                       style: .continuous).path(in: full)
