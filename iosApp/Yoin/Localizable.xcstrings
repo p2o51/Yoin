@@ -5536,6 +5536,26 @@
         }
       }
     },
+    "Show as grid": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以网格显示"
+          }
+        }
+      }
+    },
+    "Show as list": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以列表显示"
+          }
+        }
+      }
+    },
     "Reshuffle": {
       "localizations": {
         "zh-Hans": {
@@ -16527,17 +16547,6 @@
         }
       }
     },
-    "Music links": {
-      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音乐链接"
-          }
-        }
-      }
-    },
     "Clipboard detection on": {
       "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
       "localizations": {
@@ -17347,6 +17356,501 @@
           "stringUnit": {
             "state": "translated",
             "value": "第 %1$lld 页，共 %2$lld 页"
+          }
+        }
+      }
+    },
+    "Smart assist": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). settings_assist_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧辅助"
+          }
+        }
+      }
+    },
+    "Translation, About, Magic links and more": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). The Settings row's summary until an AI service is set up (settings_assist_summary_empty).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌词翻译、关于、魔法链接等"
+          }
+        }
+      }
+    },
+    "A little help while you listen": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). Under the header's doodle (settings_assist_caption).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听歌时，帮你一点小忙"
+          }
+        }
+      }
+    },
+    "While you listen": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). settings_assist_group_listening",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听歌时"
+          }
+        }
+      }
+    },
+    "Models and services": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). settings_assist_group_models",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型与服务"
+          }
+        }
+      }
+    },
+    "About and Ask": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于与提问"
+          }
+        }
+      }
+    },
+    "Home and Memories": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_home_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首页与 Memories"
+          }
+        }
+      }
+    },
+    "On-device models": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_on_device_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机模型"
+          }
+        }
+      }
+    },
+    "Online AI": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_ai_service_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在线 AI"
+          }
+        }
+      }
+    },
+    "Translation by %@": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). %@ = the AI service (assist_translation_by).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 翻译"
+          }
+        }
+      }
+    },
+    "Sing ready": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_sing_ready",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唱歌已就绪"
+          }
+        }
+      }
+    },
+    "Sing not downloaded": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_sing_not_ready",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唱歌模型未下载"
+          }
+        }
+      }
+    },
+    "%@ on": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). %@ = a feature's name: Suggested questions, Home greeting, Lyric Cards (assist_feature_on).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已开启"
+          }
+        }
+      }
+    },
+    "%@ off": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_feature_off",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已关闭"
+          }
+        }
+      }
+    },
+    "Needs Apple Intelligence": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). iOS: Apple Intelligence where Android says Gemini Nano (assist_needs_nano).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Apple 智能"
+          }
+        }
+      }
+    },
+    "No API key": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_ai_no_key",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未填写密钥"
+          }
+        }
+      }
+    },
+    "Ready": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). On-device models row (assist_nano_ready).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就绪"
+          }
+        }
+      }
+    },
+    "Downloading": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_nano_downloading",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载中"
+          }
+        }
+      }
+    },
+    "Not supported": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_nano_unsupported",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持"
+          }
+        }
+      }
+    },
+    "Checking": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_nano_checking",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查中"
+          }
+        }
+      }
+    },
+    "Lyrics translation": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_translation_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌词翻译"
+          }
+        }
+      }
+    },
+    "Tap Translate on the lyrics page. %1$@ translates into %2$@": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). %1$@ = the AI service, %2$@ = the answer language (assist_lyrics_translation_body).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在歌词页轻点「翻译」，由 %1$@ 译成%2$@"
+          }
+        }
+      }
+    },
+    "Finding lyrics": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_find_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找歌词"
+          }
+        }
+      }
+    },
+    "When a title doesn't match, %@ looks up its original release name": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_find_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌名对不上时，由 %@ 查出原版发行名匹配歌词"
+          }
+        }
+      }
+    },
+    "Song and album About": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_info_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌曲与专辑「关于」"
+          }
+        }
+      }
+    },
+    "%@ writes song and album background": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_info_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 %@ 整理歌曲与专辑背景"
+          }
+        }
+      }
+    },
+    "Ask about the song you're playing": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_ask_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随时询问正在播放的这首歌"
+          }
+        }
+      }
+    },
+    "Memories titles": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_memories_title (no-break space and word joiner as on Android).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memories 标⁠题"
+          }
+        }
+      }
+    },
+    "%@ writes titles and lines for your album Memories": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_memories_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 %@ 为专辑 Memories 拟标题与文案"
+          }
+        }
+      }
+    },
+    "%@ (%@)": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). Online AI row: the service with its tier, \"Gemini (Good)\" (assist_service_with_tier).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        }
+      }
+    },
+    "English": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英语"
+          }
+        }
+      }
+    },
+    "Simplified Chinese": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文"
+          }
+        }
+      }
+    },
+    "Traditional Chinese": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁体中文"
+          }
+        }
+      }
+    },
+    "Japanese": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日语"
+          }
+        }
+      }
+    },
+    "Korean": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "韩语"
+          }
+        }
+      }
+    },
+    "Spanish": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "西班牙语"
+          }
+        }
+      }
+    },
+    "French": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "法语"
+          }
+        }
+      }
+    },
+    "German": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "德语"
+          }
+        }
+      }
+    },
+    "Magic links & sharing": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). settings_music_links_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "魔法链接与魔法分享"
+          }
+        }
+      }
+    },
+    "Supported apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). assist_link_services_label",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持的应用"
+          }
+        }
+      }
+    },
+    "Links from apps you turn off won't be detected from the clipboard or Open in Yoin.": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). assist_link_services_note",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后，不再识别该应用的剪贴板链接，也不会出现在「在 Yoin 中打开」里。"
+          }
+        }
+      }
+    },
+    "All %lld apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). Smart assist row: how many apps are on (assist_link_services_all).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部 %lld 个应用"
+          }
+        }
+      }
+    },
+    "%lld of %lld apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). assist_link_services_some",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld 个应用"
+          }
+        }
+      }
+    },
+    "Your friends' music apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). friends_apps_settings_label",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朋友常用的音乐 App"
+          }
+        }
+      }
+    },
+    "When you hold Share, these apps come first, in the order you picked them.": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). friends_apps_settings_note",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按「分享」时，这些 App 按你选的顺序排在最前面。"
           }
         }
       }

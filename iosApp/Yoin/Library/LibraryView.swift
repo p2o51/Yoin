@@ -1,15 +1,12 @@
 import SwiftUI
 import YoinShared
 
-/// Library root, ported from Android ui/library/LibraryScreen.kt (Compact):
-/// search pill + avatar header (no title on Compact), filter chips with the
-/// ✕ that appears while one is on, the sort row as the list's first row, and
-/// the All grid (3 columns on a phone, more on a wider pane; 16 sides,
-/// 12 / 16 gaps) mixing artists (circles) with albums and playlists (bare
-/// covers, as on iOS Home). Playlists is a row list with New playlist;
-/// Songs a 68 pt row list (the newest albums' songs, page by page, on
-/// Subsonic); Favorites starred artists, albums and songs. Numbers are cited
-/// in iosApp/docs/fidelity/library.md.
+/// Library root, ported from Android ui/library/LibraryScreen.kt and LibraryCollection.kt (#436): search
+/// pill + avatar header (no title on Compact), filter chips with the ✕ that appears while one is on, then
+/// one collection every view shares (LibraryCollection.swift): the head row (the sort, the grid / list
+/// switch), and the view's cells in a grid (3 columns on a phone, more on a wider pane; 16 sides, 12 / 16
+/// gaps) or in rows. Songs reads the newest albums' songs page by page on Subsonic; Favorites groups starred
+/// artists, albums and songs. Numbers are cited in iosApp/docs/fidelity/library.md.
 ///
 /// iOS adaptations: the pill opens the shared Search screen; covers follow
 /// the iOS bare-cover rule; the header floats in glass over the grid, the
@@ -87,13 +84,12 @@ struct LibraryView: View {
     /// Android libraryGridCells: Fixed(3) on a phone's width; past it the
     /// cells stay phone-sized and the count follows the width (min 96, a
     /// landscape phone's short window 100).
-    private var columns: Int {
+    private func columns(_ itemCount: Int) -> Int {
         let base = LibraryGrid.columns(width: width, regularWidth: hSize == .regular, compactHeight: vSize == .compact)
-        // A short shelf past the phone's width grows its cells (Android LibrarySparseCells, owner 2026-11-12):
-        // All, Albums and Artists; never the phone's fixed three or a short landscape window.
-        guard vSize != .compact, hSize == .regular || width >= 600,
-              filter == nil || filter == .albums || filter == .artists, gridViewport > 0 else { return base }
-        return LibraryGrid.sparseColumns(itemCount: ordered.items.count, baseColumns: base, width: width - 32,
+        // A short view past the phone's width grows its cells (Android LibrarySparseCells, owner 2026-11-12);
+        // never the phone's fixed three or a short landscape window.
+        guard vSize != .compact, hSize == .regular || width >= 600, gridViewport > 0 else { return base }
+        return LibraryGrid.sparseColumns(itemCount: itemCount, baseColumns: base, width: width - 32,
                                          height: gridViewport, leading: LibraryGrid.sparseSortRow)
     }
     /// The grid's visible height: the scroll view less its top bar (header, chips) and bottom inset, and the
@@ -101,7 +97,9 @@ struct LibraryView: View {
     @State private var gridViewport: CGFloat = 0
     /// The song rows (by occurrence key) whose "Apple Music doesn't stream" reason is open.
     @State private var notStreamedReasons: Set<String> = []
-    private var cell: CGFloat { LibraryGrid.cell(width: width, columns: columns) }
+    /// The leading lines' height (the head row, Albums' kind tabs, Random mix) over the items.
+    @State private var leadingHeight: CGFloat = 0
+    private var cell: CGFloat { LibraryGrid.cell(width: width, columns: columns(ordered.items.count)) }
 
     /// Android librarySortOptions: only orders the data can back (see `LibrarySortOptions`).
     private var sortOptions: [LibrarySortOrder] {
@@ -118,27 +116,18 @@ struct LibraryView: View {
     /// main thread (build 8: 89% CPU, then a watchdog kill).
     private var ordered: LibraryOrderMemo.Value {
         let sort = sort
-        let filter = filter, kind = albumKind
-        return order.value(for: .init(filter: filter, sort: sort, byYou: memory.byYou, real: model.store.isReal,
-                                      albumKind: filter == .albums ? kind : .all)) {
-            var base = filtered
-            if filter == .playlists, memory.byYou, byYouAvailable {
-                base = base.filter { $0.ownedByMe == true }
-            }
-            // Albums: the kinds the shelf holds (the filter shows for two or more), then the picked one.
-            var kinds: [ReleaseMarks.Filter] = []
-            if filter == .albums {
-                kinds = ReleaseMarks.offeredFilters(base.map { $0.album?.releaseType })
-                if kinds.contains(kind), kind != .all { base = base.filter { kind.accepts($0.album?.releaseType) } }
-            }
+        let filter = filter
+        return order.value(for: .init(filter: filter, sort: sort, byYou: false, real: model.store.isReal)) {
+            let base = filtered
+            // Albums: the kinds the shelf holds (the kind tabs show for two or more); the collection narrows
+            // the shelf to the one picked (By You likewise narrows Playlists there).
+            let kinds = filter == .albums ? ReleaseMarks.offeredFilters(base.map { $0.album?.releaseType }) : []
             let sorter = sorter
             let items = sorter.sorted(base, by: sort)
             return .init(items: items, sections: LibraryScrollIndex.sections(items, sort: sort, sorter: sorter),
                          kindFilters: kinds)
         }
     }
-
-    private var items: [LibraryItem] { ordered.items }
 
     /// Android PlaylistsByYou: offered only when the playlists are mixed
     /// (some the user's, some someone else's), so it never empties the list.
@@ -155,7 +144,18 @@ struct LibraryView: View {
             case .songs, .favorites: return []
             }
         }
-        let all = model.library.libraryItems()
+        var all = model.library.libraryItems()
+        #if DEBUG
+        // `-libraryKindsDemo YES`: the mock's albums as albums, EPs and singles in turn (Albums' kind tabs, QA).
+        if UserDefaults.standard.bool(forKey: "libraryKindsDemo") {
+            let kinds: [ReleaseKind] = [.album, .ep, .single]
+            var n = 0
+            for i in all.indices where all[i].kind == .album {
+                all[i].album?.kind = kinds[n % kinds.count]
+                n += 1
+            }
+        }
+        #endif
         switch filter {
         case .none: return all
         case .albums: return all.filter { $0.kind == .album }
@@ -167,22 +167,27 @@ struct LibraryView: View {
 
     var body: some View {
         let ordered = ordered
-        let shown = ordered.items
+        let collection = collection(ordered)
+        let laid = LibraryCollection.groups(collection.cells)
         ScrollView {
+            // One collection for every view (Android LibraryCollection): the chips filter it, so a switch
+            // moves the cells two views share instead of swapping pages. Grid contentPadding top 8.
             VStack(alignment: .leading, spacing: 0) {
-                if filter == .songs {
-                    songsTab
-                } else if filter == .favorites {
-                    // Android FavoritesTabContent: 8 top padding, then the
-                    // starred artists, albums and songs under section headers.
-                    favoritesList.padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
-                } else if filter == .playlists {
-                    playlistsTab(shown)
-                } else {
-                    // Grid contentPadding top 8 (LibraryScreen.kt AllTabContent).
-                    gridTab(shown)
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(laid.leading) { wideCell($0, ordered: ordered) }
+                }
+                .padding(.horizontal, 16)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { leadingHeight = $0 }
+                collectionGrid(laid.groups)
+                    .id(LibraryCollection.layoutMorph && !reduceMotion ? "collection" : layout.rawValue)
+                    .transition(.opacity)
+                ForEach(laid.trailing) { wideCell($0, ordered: ordered) }
+                // All with one list failed: the others stay, its Retry under them.
+                if model.store.isReal && collection.itemCount > 0 && filter != .songs && filter != .favorites {
+                    loadState(empty: false)
                 }
             }
+            .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
         }
         .offeredWidth { width = $0 }
         .contentMargins(.bottom, 24, for: .scrollContent)
@@ -243,13 +248,13 @@ struct LibraryView: View {
             scrollState.wake()
         }
         .overlay {
-            // Grid views only (All, Artists, Albums), past three screens.
-            if filter == nil || filter == .artists || filter == .albums {
+            // All, Artists, Albums and Playlists (a handle only), past three screens; not Songs nor Favorites.
+            if LibraryCollection.hasFastScroller(tab) {
                 LibraryScrollerOverlay(
                     scrollState: scrollState,
-                    sections: ordered.sections,
-                    itemCount: shown.count,
-                    columns: columns,
+                    sections: collection.sections,
+                    itemCount: collection.itemCount,
+                    columns: activeColumns(collection.itemCount),
                     scheme: scheme,
                     wideHeader: wideHeader
                 ) { y in
@@ -272,13 +277,24 @@ struct LibraryView: View {
             if LaunchConfig.screen == "library-scroller" {
                 Task { @MainActor in
                     try? await Task.sleep(for: .milliseconds(400))
-                    position.scrollTo(y: scrollState.metrics.offset(for: 0.45, items.count, columns: columns))
+                    position.scrollTo(y: scrollState.metrics.offset(for: 0.45, collection.itemCount,
+                                                                    columns: activeColumns(collection.itemCount)))
                 }
             } else if let y = memory.offsets[tab], y > 0 {
                 // Back where this view was left (Android keeps each tab's state).
                 position.scrollTo(y: y)
             }
         }
+        #if DEBUG
+        // `-libraryLayoutDemo toggle`: the grid ↔ list switch every 2.5 s (motion QA, screen recordings).
+        .task {
+            guard UserDefaults.standard.string(forKey: "libraryLayoutDemo") == "toggle" else { return }
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2500))
+                switchLayout(to: layout == .grid ? .list : .grid)
+            }
+        }
+        #endif
         .onDisappear { scrollState.cancelSleep() }
         .onChange(of: model.store.generation) { _, _ in memory.offsets = [:] }
         // The sorts are the account's own, kept across launches.
@@ -373,47 +389,341 @@ struct LibraryView: View {
         position.scrollTo(y: memory.offsets[LibraryMemory.Tab(kind)] ?? 0)
     }
 
-    // MARK: All / Artists / Albums grid
+    // MARK: Collection
 
-    @ViewBuilder
-    private func gridTab(_ shown: [LibraryItem]) -> some View {
-        if let demo = emptyDemo {
-            demo
-        } else if shown.isEmpty && model.store.isReal {
-            // Android: no sort row over an empty view; its loading, failure
-            // or empty panel instead.
-            loadState(empty: true)
-        } else if shown.isEmpty {
-            emptyPanel
-        } else {
-            grid(shown).padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
-            // All with one list failed: the others stay, its Retry under them.
-            if model.store.isReal { loadState(empty: false) }
+    /// What the view lists, as Android's LibraryUiState.Content holds it: the view's own list (nil while it
+    /// hasn't come), By You, Songs' sample and foot, and the scroller's sections.
+    private func collectionState(_ ordered: LibraryOrderMemo.Value) -> LibraryCollectionState {
+        var s = LibraryCollectionState(tab: tab)
+        let demoEmpty = emptyDemo != nil
+        let items = demoEmpty ? [] : loadedOrNil(ordered.items)
+        switch tab {
+        case .all: s.allItems = items
+        case .playlists:
+            s.playlists = items
+            s.playlistsByYou = memory.byYou && byYouAvailable
+        case .artists: s.artists = items
+        case .albums: s.albums = items
+        case .songs:
+            s.songs = demoEmpty ? [] : loadedOrNil(songEntries)
+            s.canReshuffleSongs = model.store.songsAreRandomMix
+            s.songsMore = model.store.isReal ? model.store.songsMore : .none
+        case .favorites:
+            let starred = LibraryFavorites(artists: favoriteArtists, albums: favoriteAlbums, songs: favoriteEntries)
+            let empty = starred.artists.isEmpty && starred.albums.isEmpty && starred.songs.isEmpty
+            s.favorites = demoEmpty ? LibraryFavorites(artists: [], albums: [], songs: [])
+                : empty && !viewSettled ? nil : starred
+        }
+        if LibraryCollection.hasScrollSections(tab) { s.scrollSections[tab] = ordered.sections }
+        return s
+    }
+
+    /// A list that came back empty, or nil while the view's lists are still on their way (a failed read
+    /// counts as come: its Retry stands in the empty state).
+    private func loadedOrNil<T>(_ list: [T]) -> [T]? {
+        list.isEmpty && !viewSettled ? nil : list
+    }
+
+    /// Every list the view reads has answered (or one failed); the mock's always have.
+    private var viewSettled: Bool {
+        guard model.store.isReal else { return true }
+        let phases = phaseKeys.map { model.store.phase($0) }
+        return phases.contains(.failed) || phases.allSatisfy { $0 == .loaded }
+    }
+
+    private func collection(_ ordered: LibraryOrderMemo.Value) -> LibraryCollectionModel {
+        LibraryCollection.model(collectionState(ordered), kindFilters: ordered.kindFilters, kindFilter: albumKind)
+    }
+
+    /// The layout the whole collection is in (one for every view, kept on this device).
+    private var layout: LibraryLayout { memory.layout }
+    private var listMode: Bool { layout == .list }
+    /// The morph's progress: 0 the grid, 1 the list; it runs on the switch's spring.
+    private var progress: CGFloat { listMode ? 1 : 0 }
+
+    /// List rows side by side past a phone's width (Android libraryListCells: compact = the phone's
+    /// window, not a short landscape one).
+    private var listColumns: Int {
+        let compact = vSize != .compact && hSize != .regular && width < 600
+        return LibraryCollection.listColumns(width: width, compact: compact)
+    }
+
+    private var rowWidth: CGFloat { LibraryGrid.cell(width: width, columns: listColumns) }
+
+    /// The grid's columns for [itemCount] cells, or the list's.
+    private func activeColumns(_ itemCount: Int) -> Int { listMode ? listColumns : columns(itemCount) }
+
+    /// Grid ↔ list. The first cell shown stays at the top (Android: the lazy grid keeps its first item); at
+    /// the top nothing scrolls, so the switch is seen whole. With Reduce Motion, or the morph off, the two
+    /// layouts cross-fade.
+    private func switchLayout(to next: LibraryLayout) {
+        guard next != layout else { return }
+        let m = scrollState.metrics
+        var target: CGFloat?
+        if m.offset > 1 {
+            let count = max(1, collection(ordered).itemCount)
+            let from = (columns: activeColumns(count), line: lineHeight(listMode))
+            let to = (columns: next == .list ? listColumns : columns(count), line: lineHeight(next == .list))
+            let first = max(0, Int((m.offset - leadingHeight) / from.line)) * from.columns
+            target = leadingHeight + CGFloat(first / max(1, to.columns)) * to.line
+        }
+        let morph = LibraryCollection.layoutMorph && !reduceMotion
+        withAnimation(morph ? Yoin.spatial : Yoin.effects) {
+            memory.layout = next
+            if let target { position.scrollTo(y: target) }
         }
     }
 
-    private func grid(_ shown: [LibraryItem]) -> some View {
+    /// One line of the grid or the list, gap included (a grid card: cover, 5, title 20, subtitle 16).
+    private func lineHeight(_ list: Bool) -> CGFloat {
+        list ? LibraryMorph.listThumb + LibraryCollection.listRowGap
+            : cell + LibraryMorph.gridTextGap + 36 + Tokens.library.GRID_GUTTER_V.cg
+    }
+
+    /// The items, in the grid's columns or the list's, Favorites' groups under their titles. One grid for
+    /// every view: a cell the next view lists too glides to its new place, the rest fade.
+    private func collectionGrid(_ groups: [LibraryCollection.Groups.Group]) -> some View {
+        let count = groups.reduce(0) { $0 + $1.cells.count }
+        let n = activeColumns(count)
+        let side = LibraryGrid.cell(width: width, columns: columns(count))
         let gutter = Tokens.library.GRID_GUTTER_H.cg
-        return LazyVGrid(columns: Array(repeating: GridItem(.fixed(cell), spacing: gutter, alignment: .top), count: columns),
-                         alignment: .leading, spacing: Tokens.library.GRID_GUTTER_V.cg) {
-            Section {
-                ForEach(shown) { item in
-                    gridCell(item, side: cell)
-                        .transition(.opacity.animation(Yoin.effects))
-                }
-            } header: {
-                VStack(alignment: .leading, spacing: 0) {
-                    sortRow
-                    if filter == .albums { kindFilterRow(order: ordered) }
+        let item = GridItem(.fixed(listMode ? rowWidth : side), spacing: gutter, alignment: .top)
+        return LazyVGrid(columns: Array(repeating: item, count: n), alignment: .leading,
+                         spacing: listMode ? LibraryCollection.listRowGap : Tokens.library.GRID_GUTTER_V.cg) {
+            ForEach(groups) { group in
+                Section {
+                    ForEach(group.cells) { c in
+                        itemCell(c, side: side)
+                            .transition(.opacity.animation(Yoin.effects))
+                    }
+                } header: {
+                    if let title = group.title { sectionHeader(title.title) }
                 }
             }
         }
         .padding(.horizontal, 16)
         // Android animateItem: arrivals, removals and a new order move on the
         // spatial spring and fade on the effects one.
-        .animation(Yoin.spatial, value: shown.map(\.id))
+        .animation(Yoin.spatial, value: groups.map { $0.cells.map(\.key) })
     }
 
+    @ViewBuilder
+    private func wideCell(_ c: LibraryCell, ordered: LibraryOrderMemo.Value) -> some View {
+        switch c {
+        case .head: headRow
+        case .kindFilter: kindFilterRow(order: ordered)
+        case .randomMix: randomMixHeader.transition(.opacity)
+        case .status(let loading): statusCell(loading: loading).transition(.opacity.animation(Yoin.effects))
+        case .foot: songsFoot
+        case .section(let s): sectionHeader(s.title)
+        case .artist, .album, .playlist, .song: EmptyView()
+        }
+    }
+
+    /// The view's list hasn't come yet, or came empty (a failed read: its Retry; a lost sign-in: Reconnect).
+    @ViewBuilder
+    private func statusCell(loading: Bool) -> some View {
+        if let demo = emptyDemo {
+            demo
+        } else if model.store.isReal {
+            loadState(empty: true)
+        } else {
+            emptyPanel
+        }
+    }
+
+    /// The head of the collection, Spotify's "↕ Recents ……… ⊞" (Android LibraryCollectionHead): the view's
+    /// order on the left where it offers two or more, the grid / list switch at the right end on every view.
+    /// One row for every filter, so a switch leaves it in place.
+    private var headRow: some View {
+        HStack(spacing: 0) {
+            if sortOptions.count > 1 {
+                sortRow.transition(.opacity.animation(Yoin.effects))
+            }
+            Spacer(minLength: 0)
+            layoutToggle
+        }
+        .frame(minHeight: 48)
+    }
+
+    /// Grid ↔ list at the head's end (Android LibraryLayoutToggle). The mark is the layout a tap switches to:
+    /// rows while the grid shows, cards while the list does.
+    private var layoutToggle: some View {
+        let next: LibraryLayout = layout == .grid ? .list : .grid
+        return Button { switchLayout(to: next) } label: {
+            ZStack {
+                YoinIcon(next == .list ? "view_list" : "view_cards", size: 20)
+                    .id(next)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            }
+            .foregroundStyle(scheme.onSurfaceVariant)
+            .frame(width: 48, height: 48)
+            .contentShape(.circle)
+            .animation(Yoin.effects, value: next)
+        }
+        .buttonStyle(.plain).pointerHighlight()
+        // The mark's own edge sits on the page's: the button's padding reaches into the margin.
+        .offset(x: 14)
+        .sensoryFeedback(.selection, trigger: layout)
+        .accessibilityLabel(next == .list ? String(localized: "Show as list") : String(localized: "Show as grid"))
+    }
+
+    @ViewBuilder
+    private func itemCell(_ c: LibraryCell, side: CGFloat) -> some View {
+        switch c {
+        case .artist(let item), .album(let item), .playlist(let item):
+            entityCell(item, side: side)
+        case .song(let e, let index, let favorite, _):
+            songCell(e, index: index, favorite: favorite, key: c.key, side: side)
+        default:
+            EmptyView()
+        }
+    }
+
+    /// An artist (round, Android ArtistCell), an album or a playlist: a card in the grid, a row in the list.
+    private func entityCell(_ item: LibraryItem, side: CGFloat) -> some View {
+        let inAll = tab == .all
+        let entity: EntityBackdrop.Entity = switch item.kind {
+        case .artist: .artist
+        case .album: .album
+        case .playlist: .playlist
+        }
+        return SecondaryEntityButton(target: secondaryTarget(for: item), onOpen: { open(item) },
+                                     onPrimaryTap: { open(item) }) {
+            LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth,
+                             centered: item.kind == .artist) {
+                LibraryCover(entity: entity, palette: item.palette, seed: item.id.rawId.count, stroke: scheme.primary)
+                    .zoomSource(item.id, zoomNS, tile: "library")
+            } title: {
+                if let album = item.album, item.kind == .album {
+                    AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
+                                      plainTag: true) { name in cellTitle(name) }
+                } else {
+                    cellTitle(item.title)
+                }
+            } gridSubtitle: {
+                if let text = gridSubtitle(item) { cellSubtitle(text) }
+            } listSubtitle: {
+                if item.kind == .playlist && !inAll {
+                    PlaylistMetaLine(item: item, scheme: scheme)
+                } else if let text = listSubtitle(item, inAll: inAll) {
+                    cellSubtitle(text)
+                }
+            } trailing: {
+                // The kind at the row's end; All's line already names it.
+                if let album = item.album, !inAll, ReleaseMarks.showsKindTag(album.releaseType) {
+                    ReleaseLabel(text: album.kind.label, scheme: scheme)
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(PressScale())
+        .modifier(GridCellDrag(item: item, ink: scheme.primary))
+    }
+
+    /// A song (Android SongCell): the one playing says so (its title in the accent, the equalizer before
+    /// it); one Apple won't stream is dimmed, and a tap says why in place of its line.
+    private func songCell(_ e: PlaylistEntry, index: Int, favorite: Bool, key: String, side: CGFloat) -> some View {
+        let current = model.playback.track.id == e.track.id
+        let reasonShown = notStreamedReasons.contains(key)
+        let explain = { withAnimation(Yoin.spatial) { NotStreamedRow.toggle(key, in: &notStreamedReasons) } }
+        let reason = String(localized: "Apple Music doesn't stream this song in your region yet.")
+        let artist = e.track.artist ?? e.album.artist
+        return LibraryMorphCell(progress: progress, list: listMode, gridSide: side, rowWidth: rowWidth) {
+            LibraryCover(entity: .song, palette: e.album.palette, seed: e.album.seed, stroke: scheme.primary)
+                // Android SongListItem: the "?" on the cover's bottom-left corner.
+                .overlay(alignment: .bottomLeading) {
+                    if e.track.notStreamed { NotStreamedBadge(scheme: scheme, action: explain) }
+                }
+        } title: {
+            songTitle(e.track, current: current)
+        } gridSubtitle: {
+            cellSubtitle(reasonShown ? reason : artist)
+        } listSubtitle: {
+            if reasonShown {
+                cellSubtitle(reason)
+            } else {
+                // The song's own artist, else the album's (a compilation's rows).
+                LibraryMetaLine(parts: [(artist, false), (e.album.title, true)], scheme: scheme)
+            }
+        } trailing: {
+            Text(formatTime(e.track.durationSec))
+                .monospacedDigit()
+                .yoinRole(Tokens.type.labelLarge)
+                .foregroundStyle(scheme.onSurfaceVariant)
+        }
+        .opacity(e.track.notStreamed ? NotStreamedRow.alpha : 1)
+        .contentShape(.rect)
+        .trackRow(for: e) {
+            // A song Apple won't stream doesn't play: its tap says why (Android SongListItem).
+            switch NotStreamedRow.tap(e.track) {
+            case .play: model.play(favorite ? favoriteEntries : songEntries, startAt: index)
+            case .explain: explain()
+            }
+        }
+    }
+
+    private func songTitle(_ track: Track, current: Bool) -> some View {
+        let hasNote = track.id.provider != "mock"
+            && !NotesStore.shared.notes(provider: track.id.provider, trackId: track.id.rawId).isEmpty
+        return HStack(spacing: 0) {
+            if current {
+                YoinIcon("equalizer", size: 16).foregroundStyle(scheme.primary).padding(.trailing, 6)
+                    .transition(.opacity)
+            }
+            // The "E" right after the title when the service marks the song explicit (Android PR #343).
+            ExplicitTitle(text: track.title, explicit: track.isExplicit,
+                          fontSize: Tokens.type.titleSmall.size.cg, color: scheme.onSurfaceVariant) {
+                Text(track.title)
+                    .lineLimit(1)
+                    .yoinRole(Tokens.type.titleSmall)
+                    .foregroundStyle(current ? scheme.primary : scheme.onSurface)
+            }
+            // The song has notes (12, primary at 72 %, 6 after the title).
+            if hasNote {
+                YoinIcon("note", size: 12)
+                    .foregroundStyle(scheme.primary.opacity(0.72))
+                    .padding(.leading, 6)
+                    .accessibilityLabel("Has note")
+            }
+        }
+        .animation(Yoin.effects, value: current)
+    }
+
+    private func cellTitle(_ text: String) -> some View {
+        Text(text).lineLimit(1).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+    }
+
+    private func cellSubtitle(_ text: String) -> some View {
+        Text(text).lineLimit(1).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
+    }
+
+    /// Under a card (Android): an artist's album count, an album's artist (its kind too where the cover
+    /// has no band to wear it: a single, an EP), a playlist's owner.
+    private func gridSubtitle(_ item: LibraryItem) -> String? {
+        switch item.kind {
+        case .artist: albumCount(item)
+        case .album:
+            item.album.map { ReleaseMarks.showsKindTag($0.releaseType) ? $0.kindLine : $0.artist }
+        case .playlist: item.owner?.trimmingCharacters(in: .whitespaces).nilIfEmpty ?? String(localized: "Playlist")
+        }
+    }
+
+    /// Beside a row (Android): in All, where the kinds mix, "Kind • creator"; elsewhere what the view is of.
+    private func listSubtitle(_ item: LibraryItem, inAll: Bool) -> String? {
+        switch item.kind {
+        case .artist: inAll ? String(localized: "Artist") : albumCount(item)
+        case .album: item.album.map { inAll ? $0.kindLine : $0.artist }
+        case .playlist: KindLine.make(String(localized: "Playlist"), item.owner ?? "")
+        }
+    }
+
+    /// "N albums", where the source counts them (Spotify doesn't); the mock counts its own.
+    private func albumCount(_ item: LibraryItem) -> String? {
+        guard let n = item.count ?? (item.id.provider == "mock"
+            ? model.library.albums().filter { $0.artist == item.title }.count : nil) else { return nil }
+        return n == 1 ? String(localized: "1 album") : String(localized: "\(n) albums")
+    }
     /// Albums' kind filter under the sort row (Android PR #343, the artist page's chips): only when the shelf
     /// holds two or more kinds; a kind no longer on the shelf falls back to All.
     @ViewBuilder
@@ -465,23 +775,7 @@ struct LibraryView: View {
         }
         .buttonStyle(.plain).pointerHighlight()
         .offset(x: -Tokens.library.SORT_ROW_PRESS_BLEED.cg)
-        .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityLabel("Sort")
-    }
-
-    @ViewBuilder
-    private func gridCell(_ item: LibraryItem, side: CGFloat) -> some View {
-        SecondaryEntityButton(
-            target: secondaryTarget(for: item),
-            onOpen: { open(item) },
-            onPrimaryTap: { open(item) }
-        ) {
-            LibraryGridCellFace(item: item, side: side, scheme: scheme) { backdrop in
-                backdrop.zoomSource(item.id, zoomNS, tile: "library")
-            }
-        }
-        .buttonStyle(PressScale())
-        .modifier(GridCellDrag(item: item, ink: scheme.primary))
     }
 
     private func secondaryTarget(for item: LibraryItem) -> SecondaryMenuTarget {
@@ -516,38 +810,6 @@ struct LibraryView: View {
         }
     }
 
-    // MARK: Playlists
-
-    /// Android PlaylistsTabContent: the sort row, then PlaylistListItem rows
-    /// (16 × 10, 48 Thumb, 12, titleSmall over owner and "N tracks"); the
-    /// New playlist button where the source can write playlists.
-    @ViewBuilder
-    private func playlistsTab(_ shown: [LibraryItem]) -> some View {
-        if let demo = emptyDemo {
-            demo
-        } else if shown.isEmpty && model.store.isReal {
-            loadState(empty: true)
-        } else if shown.isEmpty {
-            emptyPanel
-        } else {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                sortRow.padding(.horizontal, 16)
-                ForEach(shown) { p in
-                    PlaylistRow(item: p, scheme: scheme) { open(p) }
-                        // Dragged onto the queue; songs, albums and playlists dropped here go into it.
-                        .yoinDraggable { YoinDrag.playlist(p, model: model) }
-                        .yoinDropTarget(in: RoundedRectangle(cornerRadius: Tokens.shape.LIST_ROW.cg, style: .continuous),
-                                        ink: scheme.primary, accepts: YoinDrag.accepts(p, model: model)) {
-                            YoinDrag.add($0, to: p, model: model)
-                        }
-                        .transition(.opacity.animation(Yoin.effects))
-                }
-            }
-            .padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
-            .animation(Yoin.spatial, value: shown.map(\.id))
-            if model.store.isReal { loadState(empty: false) }
-        }
-    }
 
     /// Android PlaylistsTabContent's FAB: Subsonic and Spotify write playlists
     /// here (PlaylistActions.create); Apple Music's are made in its own app.
@@ -576,17 +838,6 @@ struct LibraryView: View {
 
     // MARK: Songs
 
-    /// Android SongsTabContent: the Random mix header only where Songs is a
-    /// random sample (the mock library); Subsonic's songs come from the
-    /// newest albums a page at a time, read on near the end, with the
-    /// loading / retry foot; Apple Music lists its library songs.
-    @ViewBuilder
-    private var songsTab: some View {
-        if model.store.songsAreRandomMix { randomMixHeader }
-        songList.padding(.top, Tokens.library.GRID_TOP_PADDING.cg)
-        if model.store.isReal { songsFoot }
-    }
-
     /// Android RandomMixHeader: labelLarge onSurfaceVariant, a 20 shuffle in
     /// a 48 button; 16 start, 8 end.
     private var randomMixHeader: some View {
@@ -606,8 +857,8 @@ struct LibraryView: View {
             .buttonStyle(.plain).pointerHighlight()
             .accessibilityLabel("Reshuffle")
         }
-        .padding(.leading, 16)
-        .padding(.trailing, 8)
+        // The page's 16 start is the collection's; the button's padding reaches 8 into the end margin.
+        .padding(.trailing, -8)
     }
 
     /// Android LibrarySongsFoot: a loading indicator while more can follow,
@@ -672,103 +923,15 @@ struct LibraryView: View {
 
     private var favoriteAlbums: [Album] { model.store.isReal ? model.store.favoriteAlbums : [] }
 
-    /// Android FavoritesTabContent: Artists (ArtistListItem), Albums
-    /// (AlbumListItem), Songs, each under a SectionHeader (labelLarge
-    /// onSurfaceVariant, 16 sides, 18 top, 6 bottom); nothing starred in any
-    /// of them = the String(localized: "No favorites yet") panel.
-    @ViewBuilder
-    private var favoritesList: some View {
-        let loaded = !model.store.isReal || model.store.phase("favorites") == .loaded
-        let artists = favoriteArtists, albums = favoriteAlbums, songs = favoriteEntries
-        if artists.isEmpty && albums.isEmpty && songs.isEmpty && loaded {
-            EmptyPanel(text: String(localized: "No favorites yet"), scheme: scheme)
-        } else {
-            LazyVStack(alignment: .leading, spacing: 0) {
-                if !artists.isEmpty {
-                    sectionHeader(String(localized: "Artists"))
-                    ForEach(artists) { a in
-                        LibraryListRow(title: a.title, subtitle: subtitle(a), scheme: scheme) {
-                            EntityBackdrop(entity: .artist, palette: a.palette, seed: a.id.rawId.count,
-                                           size: Tokens.library.ROW_THUMB.cg)
-                        } action: { open(a) }
-                        .transition(.opacity.animation(Yoin.effects))
-                    }
-                }
-                if !albums.isEmpty {
-                    sectionHeader(String(localized: "Albums"))
-                    ForEach(albums) { a in
-                        LibraryListRow(title: a.title, subtitle: a.artist, scheme: scheme, explicit: a.isExplicit) {
-                            CoverArt(palette: a.palette, cornerRadius: 0, seed: a.seed)
-                                .frame(width: Tokens.library.ROW_THUMB.cg, height: Tokens.library.ROW_THUMB.cg)
-                                .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
-                        } action: { model.open(a) }
-                        .yoinDraggable { YoinDrag.album(a, model: model) }
-                        .transition(.opacity.animation(Yoin.effects))
-                    }
-                }
-                if !songs.isEmpty { sectionHeader(String(localized: "Songs")) }
-            }
-            .animation(Yoin.spatial, value: artists.map(\.id))
-            .animation(Yoin.spatial, value: albums.map(\.id))
-            songList
-        }
-    }
-
     private func sectionHeader(_ title: String) -> some View {
         Text(title)
             .yoinRole(Tokens.type.labelLarge)
             .foregroundStyle(scheme.onSurfaceVariant)
-            .padding(.horizontal, 16)
+            // The grid's own margin is the page's: no second 16.
+            .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, 18)
             .padding(.bottom, 6)
             .accessibilityAddTraits(.isHeader)
-    }
-
-    @ViewBuilder
-    private var songList: some View {
-        let entries = songEntries
-        if entries.isEmpty && model.store.isReal {
-            let key = filter == .favorites ? "favorites" : "songs"
-            if model.store.phase(key) == .failed {
-                RetryRow(scheme: scheme, message: model.store.failures[key], details: model.store.failureReports[key],
-                         doodle: true) {
-                    Task { await reload(force: true) }
-                }
-            } else if model.store.phase(key) != .loaded {
-                RowSkeleton(scheme: scheme)
-            } else if filter == .songs {
-                EmptyPanel(text: String(localized: "No songs found"), scheme: scheme)
-            }
-        } else if entries.isEmpty && model.activeNeedsReconnect {
-            ReconnectPanel(scheme: scheme)
-        }
-        // Keyed by song and occurrence (a song listed twice is two rows), so
-        // arrivals, removals (a heart taken off) and pages move, not cut.
-        let keyed = LibraryGrid.occurrenceKeys(entries.map { "\($0.track.id)" })
-        LazyVStack(spacing: 0) {
-            ForEach(Array(zip(keyed, entries.indices)), id: \.0) { key, i in
-                let e = entries[i]
-                let explain = { withAnimation(Yoin.spatial) { NotStreamedRow.toggle(key, in: &notStreamedReasons) } }
-                LibrarySongRow(album: e.album, track: e.track, current: model.playback.track.id == e.track.id,
-                               scheme: scheme, reasonShown: notStreamedReasons.contains(key), explain: explain)
-                    .trackRow(for: e) {
-                        // A song Apple won't stream doesn't play: its tap says why (Android SongListItem).
-                        switch NotStreamedRow.tap(e.track) {
-                        case .play: model.play(entries, startAt: i)
-                        case .explain: explain()
-                        }
-                    }
-                    .transition(.opacity.animation(Yoin.effects))
-            }
-        }
-        .animation(Yoin.spatial, value: keyed)
-        #if DEBUG
-        .onChange(of: keyed.count, initial: true) {
-            if UserDefaults.standard.string(forKey: "notStreamedDemo") == "open", keyed.indices.contains(2) {
-                notStreamedReasons.insert(keyed[2])
-            }
-        }
-        #endif
     }
 
     // MARK: Server load states
@@ -954,38 +1117,6 @@ struct LibraryKindChip: View {
     }
 }
 
-/// Android ArtistListItem / AlbumListItem: 16 × 10, a 48 artwork, 12,
-/// titleSmall over bodySmall onSurfaceVariant.
-struct LibraryListRow<Art: View>: View {
-    var title: String
-    var subtitle: String
-    var scheme: CoverScheme
-    /// The release is marked explicit: the "E" follows the title (Android PR #343; iOS option B).
-    var explicit = false
-    @ViewBuilder var art: Art
-    var action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Tokens.library.ROW_GAP.cg) {
-                art
-                VStack(alignment: .leading, spacing: 0) {
-                    ExplicitTitle(text: title, explicit: explicit, fontSize: Tokens.type.titleSmall.size.cg,
-                                  color: scheme.onSurfaceVariant) {
-                        Text(title).lineLimit(1).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
-                    }
-                    Text(subtitle).lineLimit(1).yoinRole(Tokens.type.bodySmall).foregroundStyle(scheme.onSurfaceVariant)
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, Tokens.library.ROW_PADDING_H.cg)
-            .padding(.vertical, Tokens.library.ROW_PADDING_V.cg)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain).pointerHighlight()
-    }
-}
-
 /// Library's grid cell as a drag source and a drop target: an album or a playlist drags out (onto the
 /// queue or a playlist); a writable playlist takes songs, albums and playlists dropped on it, lit behind
 /// the tile (never on its cover). Artists do neither.
@@ -1016,40 +1147,13 @@ private struct GridCellDrag: ViewModifier {
     }
 }
 
-/// Android PlaylistListItem: 16 × 10 padding, 48 Thumb (4), 12, titleSmall
-/// over PlaylistMeta (owner, then "N tracks" as a stat).
-struct PlaylistRow: View {
+/// Android PlaylistMeta: the owner plain; the count a Stat (number Medium tabular, unit Regular at 60 %);
+/// "Playlist" when the source says neither.
+struct PlaylistMetaLine: View {
     var item: LibraryItem
     var scheme: CoverScheme
-    var horizontalPadding: CGFloat = Tokens.library.ROW_PADDING_H.cg
-    var action: () -> Void
 
     var body: some View {
-        SecondaryEntityButton(target: .playlist(item), onOpen: action, onPrimaryTap: action) {
-            HStack(spacing: Tokens.library.ROW_GAP.cg) {
-                CoverArt(palette: item.palette, cornerRadius: 0, seed: 3)
-                    .frame(width: Tokens.library.ROW_THUMB.cg, height: Tokens.library.ROW_THUMB.cg)
-                    .clipShape(.rect(cornerRadius: Tokens.shape.THUMB.cg, style: .continuous))
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(item.title)
-                        .lineLimit(1)
-                        .yoinRole(Tokens.type.titleSmall)
-                        .foregroundStyle(scheme.onSurface)
-                    meta
-                }
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, horizontalPadding)
-            .padding(.vertical, Tokens.library.ROW_PADDING_V.cg)
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain).pointerHighlight()
-    }
-
-    /// MetaLine: the owner plain; the count a Stat (number Medium tabular,
-    /// unit Regular at 60 %); "Playlist" when the source says neither.
-    @ViewBuilder
-    private var meta: some View {
         let owner = item.owner?.trimmingCharacters(in: .whitespaces).nilIfEmpty
         let n = item.count ?? item.subtitle.split(separator: " ").compactMap { Int($0) }.first
         if owner == nil && n == nil {
@@ -1350,6 +1454,10 @@ final class LibraryMemory {
         didSet { if sorts != oldValue { Self.save(sorts, scope: scope, defaults: defaults) } }
     }
     var byYou = false
+    /// The collection's grid or list, the same for every view and account, kept on this device.
+    var layout: LibraryLayout = LibraryLayoutStore.layout() {
+        didSet { if layout != oldValue { LibraryLayoutStore.setLayout(layout, defaults: defaults) } }
+    }
     /// The account the sorts belong to (`LibraryStore.homeScope`); a switch reads that account's.
     var scope = "" {
         didSet { if scope != oldValue { sorts = Self.load(scope: scope, defaults: defaults) } }

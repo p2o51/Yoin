@@ -17,7 +17,7 @@ enum AiTrySongs {
     }
 }
 
-/// Full AI v2 configuration page rendered inside Settings › Features › AI features
+/// Full AI v2 configuration page rendered inside Settings › Smart assist › Online AI
 /// (Android `AiSettingsPage` + `AiSubPages`, Pixel Settings segment language).
 struct AiSettingsView: View {
     var app: CoverScheme
@@ -476,9 +476,9 @@ struct AiSettingsView: View {
                     settings.saveLanguage(language)
                 } label: {
                     if language == settings.targetLanguage {
-                        Label { Text(language) } icon: { Image("yoin.check") }
+                        Label { Text(SmartAssistCopy.answerLanguageName(language)) } icon: { Image("yoin.check") }
                     } else {
-                        Text(language)
+                        Text(SmartAssistCopy.answerLanguageName(language))
                     }
                 }
             }
@@ -490,7 +490,7 @@ struct AiSettingsView: View {
                     .yoinRole(Tokens.type.bodyLarge)
                     .foregroundStyle(app.onSurface)
                 Spacer()
-                Text(settings.targetLanguage)
+                Text(SmartAssistCopy.answerLanguageName(settings.targetLanguage))
                     .yoinRole(Tokens.type.bodyLarge)
                     .foregroundStyle(app.onSurfaceVariant)
                     .lineLimit(1)

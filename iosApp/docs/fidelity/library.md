@@ -12,6 +12,19 @@ Pass of 2026-11-04. Checked on the iPhone Air simulator, light and dark, with `-
 - Covers follow the iOS bare-cover rule (`EntityBackdrop`: continuous corner 3 + 0.045 × size, 0.5 stroke, tinted shadow). Android uses `YoinArtworkShapes.Cover` (4).
 - **New (owner, 2026-11-04):** the chip that is on carries the accent in the glass: `.regular.tint(secondary.opacity(0.85)).interactive()` with `onSecondary` text. Library uses the **secondary** role. This replaces the accent text on a grey `SelectionPill`. Android fills it with `secondaryContainer` / `onSecondaryContainer`.
 
+## Collection (Android #436, 2026-12-03)
+
+The tab pages are gone: every view is one `LazyVGrid` over `LibraryCollection.model` (Android `LibraryCollectionModel.kt`), its cells keyed `artist:` / `album:` / `playlist:` / `song:` so a chip switch glides the shared cells and fades the rest.
+
+| Element | Android value (file) | iOS |
+|---|---|---|
+| Head row | Sort (where two or more orders) left, grid / list switch right, 48 button around a 20 mark, offset 14 into the margin (LibrarySortRow.kt `LibraryCollectionHead`, `LibraryLayoutToggle`) | Same; `view_list` / `view_cards` symbols, "Show as list" / "Show as grid" |
+| Grid | Every view, columns as before (Fixed 3 on a phone, sparse cells past it on every view) | Same; covers keep the bare-cover rule (`LibraryCover`, artists round) |
+| List | 56 artwork, 12 to the text, 8 before the end marks, 12 between rows; one column on a phone, rows ≥ 320 side by side past it (LibraryMorphCell.kt, LibraryCollection.kt) | Same (`LibraryMorph`, `LibraryCollection.listColumns`) |
+| Morph | Cover lerps cell ↔ 56, text slides; title out over the first 30 % and back over the last, grid subtitle gone by 25 %, list subtitle and end marks back over the last 25 %; spatial spring; reduced motion = cross-fade | `LibraryMorphLayout` (animatable `Layout`) + `LibraryMorphFade`, the same curves; Reduce Motion or `LibraryCollection.layoutMorph = false` = cross-fade |
+| Lines in the collection | Albums' kind tabs, Random mix, Favorites' section titles, loading / empty, Songs' foot | Same |
+| Fast scroller | All, Artists, Albums, Playlists (handle only) | Same |
+
 ## Header and chips
 
 | Element | Android value (file:line) | iOS before | iOS after |
