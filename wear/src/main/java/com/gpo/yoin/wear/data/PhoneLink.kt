@@ -41,7 +41,7 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /** What the phone published, read from the watch's copy of the data items. */
 sealed interface PhoneItem {
@@ -201,8 +201,13 @@ class PhoneLink(context: Context) {
             val node = phoneNode() ?: return@withContext null
             val payload = WearJson.encodeToString(WearCommand.serializer(), command).encodeToByteArray()
             val timeout = if (command is WearCommand.Start) START_TIMEOUT_MS else COMMAND_TIMEOUT_MS
-            val answer = withTimeout(timeout) {
+            // withTimeoutOrNull, not withTimeout: its TimeoutCancellationException is a CancellationException and
+            // would be rethrown below as if the caller were cancelled, leaving the caller waiting forever.
+            val answer = withTimeoutOrNull(timeout) {
                 messageClient.sendRequest(node.id, WearPaths.COMMAND, payload).await()
+            } ?: run {
+                Log.i(TAG, "Command $command: the phone didn't answer in time")
+                return@withContext null
             }
             WearJson.decodeFromString(WearCommandResult.serializer(), answer.decodeToString())
         } catch (cancellation: CancellationException) {
@@ -221,8 +226,11 @@ class PhoneLink(context: Context) {
         try {
             val node = phoneNode() ?: return@withContext null
             val payload = WearJson.encodeToString(WearLoginRequest.serializer(), WearLoginRequest(profileId))
-            val answer = withTimeout(COMMAND_TIMEOUT_MS) {
+            val answer = withTimeoutOrNull(COMMAND_TIMEOUT_MS) {
                 messageClient.sendRequest(node.id, WearPaths.LOGIN, payload.encodeToByteArray()).await()
+            } ?: run {
+                Log.i(TAG, "Sign-in request: the phone didn't answer in time")
+                return@withContext null
             }
             WearJson.decodeFromString(WearLoginGrant.serializer(), answer.decodeToString())
         } catch (cancellation: CancellationException) {
@@ -241,8 +249,11 @@ class PhoneLink(context: Context) {
         try {
             val node = phoneNode() ?: return@withContext null
             val payload = WearJson.encodeToString(WearTracksRequest.serializer(), request).encodeToByteArray()
-            val answer = withTimeout(TRACKS_TIMEOUT_MS) {
+            val answer = withTimeoutOrNull(TRACKS_TIMEOUT_MS) {
                 messageClient.sendRequest(node.id, WearPaths.TRACKS, payload).await()
+            } ?: run {
+                Log.i(TAG, "Track list request: the phone didn't answer in time")
+                return@withContext null
             }
             WearJson.decodeFromString(WearTracksAnswer.serializer(), answer.decodeToString())
         } catch (cancellation: CancellationException) {
