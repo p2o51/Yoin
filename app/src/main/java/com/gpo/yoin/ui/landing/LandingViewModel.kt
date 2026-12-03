@@ -1,5 +1,9 @@
 package com.gpo.yoin.ui.landing
 
+import com.gpo.yoin.data.shareelsewhere.FriendsAppsStore
+import com.gpo.yoin.data.shareelsewhere.InMemoryFriendsAppsStore
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
+
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -42,6 +46,7 @@ internal class LandingViewModel(
     initialEdge: SeamTopStyle,
     private val selectEdge: (SeamTopStyle) -> Unit,
     private val store: LandingStore,
+    private val friendsStore: FriendsAppsStore = InMemoryFriendsAppsStore(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(
@@ -54,6 +59,7 @@ internal class LandingViewModel(
             hasAccount = false,
             layout = HomeLayout.Default,
             edge = initialEdge,
+            friends = friendsStore.friendsApps.value,
         ),
     )
     val state: StateFlow<LandingUiState> = _state.asStateFlow()
@@ -85,7 +91,20 @@ internal class LandingViewModel(
     }
 
     fun next() {
+        // Leaving the friends' apps question: what was picked is kept (nothing: the panel keeps its own order),
+        // and the question is never put again on its own.
+        if (_state.value.step == LandingStep.Friends) saveFriends()
         _state.update { s -> if (s.index < s.steps.lastIndex) s.copy(index = s.index + 1) else s }
+    }
+
+    fun toggleFriend(service: YoinMusicLinkService) {
+        _state.update { s -> s.copy(friends = if (service in s.friends) s.friends - service else s.friends + service) }
+    }
+
+    private fun saveFriends() {
+        val picked = _state.value.friends
+        if (picked.isNotEmpty() || friendsStore.friendsApps.value.isNotEmpty()) friendsStore.setFriendsApps(picked)
+        friendsStore.markPromptSeen()
     }
 
     fun back() {
@@ -156,6 +175,7 @@ internal class LandingViewModel(
                 }
             }
             store.markDone()
+            friendsStore.markPromptSeen()
             onReady()
         }
     }
@@ -190,6 +210,7 @@ internal class LandingViewModel(
                 initialEdge = SeamTopPreference.style,
                 selectEdge = { style -> SeamTopPreference.select(appContext, style) },
                 store = this.store,
+                friendsStore = container.friendsAppsStore,
             ) as T
         }
     }

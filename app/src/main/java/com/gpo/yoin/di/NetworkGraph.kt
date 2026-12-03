@@ -10,6 +10,11 @@ import com.gpo.yoin.data.remote.YoinNetworkCore
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiClient
 import com.gpo.yoin.data.remote.applemusic.AppleMusicDeveloperTokenProvider
 import com.gpo.yoin.data.remote.applemusic.YoinTokenService
+import com.gpo.yoin.data.shareelsewhere.AggregateLinkClient
+import com.gpo.yoin.data.shareelsewhere.NetworkShareElsewhereSearcher
+import com.gpo.yoin.data.shareelsewhere.OdesliHttpClient
+import com.gpo.yoin.data.shareelsewhere.ShareElsewhereSearcher
+import com.gpo.yoin.data.shareelsewhere.shareRegionStorefront
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.perf.YoinPerfHttp
 import java.io.File
@@ -82,12 +87,33 @@ internal class NetworkGraph(
         )
     }
 
-    val musicLinkLookup: MusicLinkLookup by lazy {
+    // Yoin's developer token only, never a Music User Token: Apple Music's public catalogue, read with no account.
+    private val publicAppleMusicCatalog: AppleMusicApiClient by lazy {
         val tokens = AppleMusicDeveloperTokenProvider(YoinTokenService.URL.toHttpUrl())
+        AppleMusicApiClient(tokens::token, { null })
+    }
+
+    // No cookies, no provider interceptors: the link reader and Share elsewhere's public searches share it.
+    private val publicLinkTransport: OkHttpClient by lazy { OkHttpClient() }
+
+    val musicLinkLookup: MusicLinkLookup by lazy {
         MusicLinkResolver(
-            transport = OkHttpClient(),
-            appleMusicCatalog = AppleMusicApiClient(tokens::token, { null }),
+            transport = publicLinkTransport,
+            appleMusicCatalog = publicAppleMusicCatalog,
             activeSpotify = activeSource,
         )
     }
+
+    /** Share elsewhere's searches (docs/share-elsewhere.md); Apple Music in the device's region. */
+    val shareElsewhereSearcher: ShareElsewhereSearcher by lazy {
+        NetworkShareElsewhereSearcher(
+            transport = publicLinkTransport,
+            appleMusic = publicAppleMusicCatalog,
+            lookup = musicLinkLookup,
+            activeSource = activeSource,
+            storefront = ::shareRegionStorefront,
+        )
+    }
+
+    val aggregateLinkClient: AggregateLinkClient by lazy { OdesliHttpClient(publicLinkTransport) }
 }

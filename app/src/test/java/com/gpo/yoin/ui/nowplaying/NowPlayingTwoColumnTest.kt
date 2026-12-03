@@ -36,6 +36,7 @@ import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.experience.resolveYoinWindowInfo
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.time.Duration
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -80,12 +81,13 @@ class NowPlayingTwoColumnTest {
 
     @Config(qualifiers = "w915dp-h412dp-land")
     @Test
-    fun should_foldTheKeysAwayAndGrowTheCover_when_focusIsLeftAtEase() {
+    fun should_fadeTheControlsInPlace_when_focusIsLeftAtEase() {
         setPlayer(915, 412, NowPlayingPresentation.Landscape, stage = NowPlayingStageMode.Compact)
         val rest = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
         setPlayer(915, 412, NowPlayingPresentation.Landscape, stage = NowPlayingStageMode.Immersive, settle = false)
         rule.mainClock.advanceTimeBy(1_000L)
         val focus = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
+        val titleInFocus = rule.onAllNodesWithText("Goodnight, Tokyo").fetchSemanticsNodes().map { it.boundsDp() }
         // In focus, before the count runs out, the keys are all still there.
         assertTransportOnScreen()
         // FocusIdleMs without a touch (the count reads SystemClock, which Robolectric holds still).
@@ -93,11 +95,11 @@ class NowPlayingTwoColumnTest {
         rule.mainClock.advanceTimeBy(5_000L)
         val ease = rule.onNodeWithTag(TwoColumnCoverTag).getBoundsInRoot()
         assertTrue("focus ${focus.height} < rest ${rest.height}", focus.height >= rest.height - 0.5.dp)
-        assertTrue("at ease ${ease.height} not over focus ${focus.height}", ease.height > focus.height + 8.dp)
-        // The progress bar and the title stay; the cover never runs into them.
+        // Layout v4: the controls fade where they are; the cover and the title stay put.
+        assertTrue("at ease ${ease.height} moved from focus ${focus.height}", abs((ease.height - focus.height).value) <= 0.5f)
         val title = rule.onAllNodesWithText("Goodnight, Tokyo").fetchSemanticsNodes().map { it.boundsDp() }
         assertTrue("no title", title.isNotEmpty())
-        assertTrue("cover ${ease.bottom} over the title ${title.minOf { it.top }}", ease.bottom <= title.minOf { it.top } + 0.5.dp)
+        assertTrue("title moved", abs((title.minOf { it.top } - titleInFocus.minOf { it.top }).value) <= 0.5f)
     }
 
     @Config(qualifiers = "w740dp-h360dp-land")

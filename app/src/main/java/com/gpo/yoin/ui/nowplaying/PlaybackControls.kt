@@ -64,11 +64,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.layout.boundsInRoot
-import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -144,19 +142,17 @@ internal fun PlaybackControls(
     // row (PLAY and NEXT make room) and the progress bar takes the second row
     // alone, growing to the full width as PREVIOUS leaves it.
     prevToTopRow: Float = 0f,
-    // Focus at ease, 0..1: the buttons and the time labels step away; the
-    // progress bar stays (owner 2026-11-05 「按键没了也应该显示进度条」).
+    // Focus at ease, 0..1: both rows and the progress bar fade together, in
+    // place (layout v4); nothing around them moves.
     atEase: Float = 0f,
     // The two-column forms (DualPane, landscape, tabletop): the times on the
     // wave's two sides. The single column: under it.
     labelsBesideWave: Boolean = false,
     // The dense two-column form (with [prevToTopRow] = 1): the progress row
-    // ABOVE the row of keys, right under the title, so at ease the keys fold
-    // away below it and the progress bar stays beside the title.
+    // ABOVE the row of keys, right under the title.
     progressFirst: Boolean = false,
 ) {
     val away = atEase.coerceIn(0f, 1f)
-    val awayModifier = Modifier.graphicsLayer { alpha = 1f - away }
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
         val haptics = rememberYoinHaptics()
         // Publish the PLAY/PAUSE press to the reactive background so it can gather
@@ -222,7 +218,7 @@ internal fun PlaybackControls(
         // first gives up its side padding, then every control steps 56 → 48.
         // The play-mode button is measured before the transport group, so it is
         // never the one that gets cut.
-        BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        BoxWithConstraints(modifier = modifier.fillMaxWidth().graphicsLayer { alpha = 1f - away }) {
             val fit = rememberPlaybackControlsFit(
                 maxWidth = maxWidth,
                 controlSize = controlSize,
@@ -396,7 +392,7 @@ internal fun PlaybackControls(
             Box(modifier = Modifier.fillMaxWidth()) {
                 val keysRow: @Composable () -> Unit = {
                     Row(
-                        modifier = Modifier.fillMaxWidth().then(awayModifier),
+                        modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -459,28 +455,21 @@ internal fun PlaybackControls(
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 // PREVIOUS's slot (button + gap) narrows to nothing as the
-                                // button rises into the top row (drawn over both rows, below)
-                                // or steps away at ease: the bar then runs the whole width,
-                                // the cover's edges in focus (owner 2026-11-05).
-                                Spacer(
-                                    modifier = Modifier.width(
-                                        (controlSize + 8.dp) * (1f - prevToTopRow) * (1f - away),
-                                    ),
-                                )
+                                // button rises into the top row (drawn over both rows, below):
+                                // the bar then runs the whole width.
+                                Spacer(modifier = Modifier.width((controlSize + 8.dp) * (1f - prevToTopRow)))
 
                                 if (labelsInline) {
                                     PlaybackTimeLabel(
                                         text = formatTrackDurationMs(positionMs),
                                         modifier = Modifier
-                                            .stepAwayWidth(away, fromEnd = false)
-                                            .then(awayModifier)
                                             // minWidth (not fixed width): fontScale>1 grows
                                             // instead of clipping; tabular figures keep the
                                             // fontScale-1 footprint identical.
                                             .defaultMinSize(minWidth = 44.dp)
                                             .offset(y = 6.dp),
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp * (1f - away)))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                 }
                                 WaveProgressBar(
                                     progress = progress,
@@ -500,12 +489,10 @@ internal fun PlaybackControls(
                                         .trackGlowBounds(waveGlow.bounds),
                                 )
                                 if (labelsInline) {
-                                    Spacer(modifier = Modifier.width(8.dp * (1f - away)))
+                                    Spacer(modifier = Modifier.width(8.dp))
                                     PlaybackTimeLabel(
                                         text = "-${formatTrackDurationMs((durationMs - positionMs).coerceAtLeast(0L))}",
                                         modifier = Modifier
-                                            .stepAwayWidth(away, fromEnd = true)
-                                            .then(awayModifier)
                                             .defaultMinSize(minWidth = 52.dp)
                                             .offset(y = 6.dp),
                                         textAlign = androidx.compose.ui.text.style.TextAlign.End,
@@ -516,7 +503,6 @@ internal fun PlaybackControls(
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .then(awayModifier)
                                         .padding(start = (controlSize + 8.dp) * (1f - prevToTopRow)),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
@@ -555,34 +541,11 @@ internal fun PlaybackControls(
                         val progressTop = if (progressFirst) 0f else controlSize.toPx() + gap
                         val restTop = progressTop + (progressHeight - controlSize.toPx()) / 2f
                         IntOffset(0, (restTop + (keysTop - restTop) * prevToTopRow).roundToInt())
-                    }.then(awayModifier),
+                    },
                 ) {
                     prevButton()
                 }
             }
-        }
-    }
-}
-
-/**
- * At ease, an inline time label gives its width back to the progress bar as
- * it fades ([away] 0 = all of it .. 1 = none), clipped and sliding out at its
- * own edge, so the bar grows to the row's ends.
- */
-private fun Modifier.stepAwayWidth(away: Float, fromEnd: Boolean): Modifier = if (away <= 0f) {
-    this
-} else {
-    // Clip across only: the label draws 6dp below its box (offset), which a
-    // full clip would cut while it steps away and pop back once settled.
-    drawWithContent {
-        clipRect(left = 0f, top = -size.height, right = size.width, bottom = size.height * 2f) {
-            this@drawWithContent.drawContent()
-        }
-    }.layout { measurable, constraints ->
-        val placeable = measurable.measure(constraints.copy(minWidth = 0))
-        val width = (placeable.width * (1f - away)).roundToInt().coerceAtLeast(0)
-        layout(width, placeable.height) {
-            placeable.placeRelative(if (fromEnd) 0 else width - placeable.width, 0)
         }
     }
 }
@@ -1011,9 +974,6 @@ internal fun playbackControlsHeight(controlSize: Dp, labelsBeside: Boolean, labe
 
 /** The progress bar's own row in short focus (prevToTopRow = 1). */
 internal val ShortFocusProgressRowHeight = 36.dp
-
-/** The transport's first row (+ the gap to the progress row): what steps away at ease. */
-internal fun transportTopRowHeight(controlSize: Dp): Dp = controlSize + TransportRowGap
 
 /** The controls' height in short focus: one transport row, then the progress bar's row. */
 internal fun shortFocusControlsHeight(controlSize: Dp): Dp = controlSize + TransportRowGap + ShortFocusProgressRowHeight

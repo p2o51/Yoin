@@ -223,7 +223,7 @@ class LibraryViewModelTest {
             providerId = MediaId.PROVIDER_APPLE_MUSIC,
             capabilities = setOf(Capability.LIBRARY_SONGS),
         )
-        coEvery { repository.getLibrarySongs(size = 500) } returns emptyList()
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } returns emptyList()
         val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
 
@@ -235,7 +235,7 @@ class LibraryViewModelTest {
         viewModel.reshuffleSongs()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 1) { repository.getLibrarySongs(size = 100, offset = 0) }
         coVerify(exactly = 0) { repository.getRandomSongs(any()) }
         assertEquals(emptyList<Track>(), (viewModel.uiState.value as LibraryUiState.Content).songs)
     }
@@ -386,7 +386,7 @@ class LibraryViewModelTest {
         every { repository.currentProfileIdFlow } returns profileIds
         val oldSongs = CompletableDeferred<List<Track>>()
         val newSong = appleMusicTrack().copy(title = "Second account song")
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers {
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers {
             if (profileIds.value == "first") oldSongs.await() else listOf(newSong)
         }
         val viewModel = libraryViewModel(repository)
@@ -419,7 +419,7 @@ class LibraryViewModelTest {
         val revision = MutableStateFlow(0L)
         every { repository.libraryRevision } returns revision
         var savedSongs = emptyList<Track>()
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers { savedSongs }
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers { savedSongs }
         coEvery { repository.searchCurrentLibrary("song") } coAnswers { SearchResults(tracks = savedSongs) }
         val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
@@ -437,7 +437,7 @@ class LibraryViewModelTest {
         assertEquals(LibrarySearchScope.CurrentLibrary, state.searchScope)
         assertEquals(savedSongs, state.songs)
         assertEquals(savedSongs, state.searchResults?.tracks)
-        coVerify(exactly = 2) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 2) { repository.getLibrarySongs(size = 100, offset = 0) }
         coVerify(exactly = 2) { repository.searchCurrentLibrary("song") }
     }
 
@@ -566,7 +566,7 @@ class LibraryViewModelTest {
             values[id] ?: 0L
         }.distinctUntilChanged()
         var secondAccountSongs = emptyList<Track>()
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers {
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers {
             if (profileIds.value == "second") secondAccountSongs else emptyList()
         }
         val viewModel = libraryViewModel(repository)
@@ -584,7 +584,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(addedSong), (viewModel.uiState.value as LibraryUiState.Content).songs)
-        coVerify(exactly = 3) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 3) { repository.getLibrarySongs(size = 100, offset = 0) }
     }
 
     @Test
@@ -705,7 +705,7 @@ class LibraryViewModelTest {
         val repository = repositoryFor(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
         fun song(id: String, title: String, artist: String = "Someone") =
             appleMusicTrack().copy(id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, id), title = title, artist = artist)
-        coEvery { repository.getLibrarySongs(size = 500) } returns listOf(
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } returns listOf(
             song("1", "A Bar Song"),
             song("2", "Ay No Puedo"),
             song("3", "A Ticket to the Moon"),

@@ -44,6 +44,12 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.DoodleInk
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxHeight
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.doodleInkMasks
+import com.gpo.yoin.ui.component.doodle.marks
 import com.gpo.yoin.symbols.R as SymbolsR
 import kotlin.math.min
 import kotlinx.coroutines.withTimeoutOrNull
@@ -492,10 +498,14 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
     }
 }
 
-/** Nothing to show yet: the container and one label; tap opens the app. */
+/**
+ * Nothing to show yet: the container and one label, with [doodle] over it when the widget is tall enough (the
+ * in-app empty state's doodle, finished); tap opens the app.
+ */
 @Composable
-internal fun WidgetEmpty(text: Int) {
+internal fun WidgetEmpty(text: Int, doodle: EmptyDoodle? = null) {
     val context = LocalContext.current
+    val size = LocalSize.current
     Box(
         modifier = GlanceModifier.fillMaxSize()
             .appWidgetBackground()
@@ -503,9 +513,49 @@ internal fun WidgetEmpty(text: Int) {
             .clickable(actionStartActivity(WidgetIntents.openApp(context))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(context.getString(text), style = widgetText(GlanceTheme.colors.onSurfaceVariant, 14.sp, FontWeight.Medium))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (doodle != null && size.height >= WidgetDoodleMinHeight) {
+                WidgetDoodle(doodle, width = minOf(size.width * 0.62f, WidgetDoodleMaxWidth))
+                Spacer(modifier = GlanceModifier.height(10.dp))
+            }
+            Text(context.getString(text), style = widgetText(GlanceTheme.colors.onSurfaceVariant, 14.sp, FontWeight.Medium))
+        }
     }
 }
+
+/** [doodle], finished, as one tinted image per ink so it follows the launcher's day / night colours. */
+@Composable
+private fun WidgetDoodle(doodle: EmptyDoodle, width: Dp) {
+    val context = LocalContext.current
+    val height = width * (DoodleViewBoxHeight / DoodleViewBoxWidth)
+    val masks = doodleInkMasks(doodle.marks(), WidgetBitmaps(context).px(width.value))
+    Box(modifier = GlanceModifier.size(width, height)) {
+        masks.forEach { (ink, mask) ->
+            Image(
+                provider = ImageProvider(mask),
+                contentDescription = null,
+                modifier = GlanceModifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(ink.widgetColor()),
+            )
+        }
+    }
+}
+
+/** The widget's role for a doodle ink (Glance has no outlineVariant, and no mix for the paper). */
+@Composable
+private fun DoodleInk.widgetColor() = when (this) {
+    DoodleInk.Primary -> GlanceTheme.colors.primary
+    DoodleInk.Secondary -> GlanceTheme.colors.secondary
+    DoodleInk.Tertiary -> GlanceTheme.colors.tertiary
+    DoodleInk.Paper -> GlanceTheme.colors.surfaceVariant
+    DoodleInk.Outline -> GlanceTheme.colors.outline
+}
+
+private val WidgetDoodleMaxWidth = 128.dp
+
+/** Below this the label alone (the 2×2 and up hold the doodle). */
+private val WidgetDoodleMinHeight = 160.dp
 
 /** The picker's stand-in before anything was played (Android 15+ generated preview). */
 internal object ContinuePlayingSample {

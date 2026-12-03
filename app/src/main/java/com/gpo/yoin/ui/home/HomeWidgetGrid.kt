@@ -49,6 +49,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -1041,6 +1042,9 @@ internal fun WidgetBackdropArtwork(
     // False: the backdrop keeps its shape while pressed (Library's grid: one static clip per cover,
     // no per-frame morph).
     pressMorph: Boolean = true,
+    // The band's badges' opacity, read at draw time: Library's grid ↔ list morph fades them out as the
+    // cover shrinks to a list thumbnail (too small for them; the row's end carries them instead).
+    bandAlpha: (() -> Float)? = null,
 ) {
     // Artists render as a clean full circle — the app-wide portrait convention
     // (Library grid/list, Artist detail) — NOT the album/song/playlist
@@ -1119,7 +1123,9 @@ internal fun WidgetBackdropArtwork(
             bandColor = backdropColors.baseColor,
             stickerRoom = kind == WidgetShapeKind.Album && memoryMark != null,
             kind = kindTag,
-            modifier = Modifier.matchParentSize(),
+            modifier = Modifier
+                .matchParentSize()
+                .then(if (bandAlpha != null) Modifier.graphicsLayer { alpha = bandAlpha() } else Modifier),
         )
         if (kind == WidgetShapeKind.Album) {
             // On the cover's own footprint (pressed with it), its disc half

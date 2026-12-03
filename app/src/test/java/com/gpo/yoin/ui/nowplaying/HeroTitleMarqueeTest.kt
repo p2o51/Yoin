@@ -144,8 +144,6 @@ class HeroTitleMarqueeTest {
                         height = 56.dp,
                         alpha = 1f,
                         oneLine = true,
-                        stackable = true,
-                        stacking = 0f,
                     )
                 }
             }
@@ -204,8 +202,6 @@ class HeroTitleMarqueeTest {
                         height = 56.dp,
                         alpha = 1f,
                         oneLine = true,
-                        stackable = true,
-                        stacking = 0f,
                     )
                 }
             }

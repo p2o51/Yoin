@@ -35,6 +35,7 @@ import '../theme/playback_theme.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
 import '../ui/component/ai_service_scope.dart';
+import '../ui/component/doodle/doodle.dart';
 import '../ui/component/artwork_swap.dart';
 import '../ui/component/explicit_badge.dart';
 import '../ui/component/expressive/expressive_shapes.dart';
@@ -78,6 +79,7 @@ import 'now_playing_chrome.dart';
 import 'now_playing_presentation.dart';
 import 'now_playing_spine.dart';
 import 'now_playing_view_model.dart';
+import 'note_empty_doodle.dart';
 import 'nowplaying_strings.dart';
 import 'overlay_controller.dart';
 import 'play_mode_cycle.dart';
@@ -1012,12 +1014,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
                 NowPlayingPostureSwap(
                   tabletop: widget.controller.frame.presentation == NowPlayingPresentation.tabletop,
                   child: switch (state) {
-                    NowPlayingIdle() => Center(
-                      child: Text(
-                        strings.emptyNothingPlaying,
-                        style: Theme.of(context).textTheme.titleMedium!.copyWith(color: colors.onSurfaceVariant),
-                      ),
-                    ),
+                    // Nothing playing. The shell no longer opens the player onto this (the pill goes to
+                    // Library instead, owner 2026-12-02); it can still show if playback is cleared while
+                    // the player is open: the Note page's wave landing as a note, over the line.
+                    NowPlayingIdle() => _IdleContent(label: strings.emptyNothingPlaying),
                     NowPlayingContent() when widget.controller.frame.presentation == NowPlayingPresentation.tabletop =>
                       _HingePane(
                         state: state,
@@ -3337,4 +3337,38 @@ Future<void> _clearRatingWithUndo(BuildContext context, WidgetRef ref, NowPlayin
     long: true,
     onAction: () => unawaited(vm.restoreRating(cleared.trackId, cleared.previous)),
   );
+}
+
+/// Nothing playing (IdleContent): the Note page's stroke doodle over the line,
+/// where the player has room for it.
+class _IdleContent extends StatelessWidget {
+  const _IdleContent({required this.label});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final size = doodleSize(
+          constraints.maxWidth - 2 * DoodleTokens.linePaddingH,
+          constraints.maxHeight,
+          reserve: DoodleTokens.oneLineReserve,
+        );
+        return Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (size != null) ...[
+                SizedBox.fromSize(size: size, child: const NoteEmptyDoodle(doodle: NoteDoodle.stroke)),
+                const SizedBox(height: DoodleTokens.gap),
+              ],
+              Text(label, style: theme.textTheme.titleMedium!.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ],
+          ),
+        );
+      },
+    );
+  }
 }

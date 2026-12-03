@@ -6,6 +6,7 @@ import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.ArtistDetail
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
+import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.source.spotify.SpotifyRateLimitException
@@ -210,8 +211,26 @@ internal class DetailCacheCoordinator(
     suspend fun getCachedAlbumFor(profileId: String, id: MediaId): Album? =
         runSuspendCatching { detailCacheStore?.readAlbum(profileId, id.toString())?.value() }.getOrNull()
 
+    /** Library's Songs as last kept for [profileId]'s [provider] account, or null (none, or unreadable). */
+    suspend fun readLibrarySongs(profileId: String, provider: String): List<Track>? =
+        runSuspendCatching { detailCacheStore?.readLibrarySongs(profileId, provider)?.value() }.getOrNull()
+
     /**
-     * Forgets all album, artist, and playlist detail caches for [profileId] across memory and disk.
+     * Keeps [songs] as [profileId]'s Library Songs on [repositoryScope], off the caller's path; skipped
+     * when another account is active by the time the write runs.
+     */
+    fun keepLibrarySongs(profileId: String, provider: String, songs: List<Track>) {
+        val store = detailCacheStore ?: return
+        repositoryScope.launch {
+            runSuspendCatching {
+                store.writeLibrarySongs(profileId, provider, songs) { activeProfileId.value == profileId }
+            }
+        }
+    }
+
+    /**
+     * Forgets all album, artist, and playlist detail caches (and the kept Library Songs) for
+     * [profileId] across memory and disk.
      */
     suspend fun forgetDetails(profileId: String) {
         if (profileId == activeProfileId.value) {

@@ -93,7 +93,13 @@ void main() {
       await tester.pumpWidget(ProviderScope(overrides: overrides(), child: const MaterialApp(home: TipsScreen())));
       await tester.runAsync(settle);
       await tester.pumpAndSettle();
+      // The list outgrows any window: look below the last tip, then come back up to the one to read.
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(find.byKey(ValueKey(HomeBubbleTip.available().last)), 400, scrollable: list);
+      await tester.pumpAndSettle();
       expect(find.text('Mark all as unread'), findsNothing);
+      await tester.scrollUntilVisible(find.text('Behind the name'), -400, scrollable: list);
+      await tester.pumpAndSettle();
 
       // A tap opens the tip on its own page; Read there marks it.
       await tester.tap(find.text('Behind the name'));
@@ -105,6 +111,7 @@ void main() {
       Navigator.of(tester.element(find.byType(TipScreen))).pop();
       await frames(tester, const Duration(seconds: 1));
       expect(find.byWidgetPredicate((w) => w is Icon && w.semanticLabel == 'Read'), findsOneWidget);
+      await tester.scrollUntilVisible(find.text('Mark all as unread'), 400, scrollable: list);
       expect(find.text('Mark all as unread'), findsOneWidget);
     });
   });

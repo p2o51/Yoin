@@ -157,6 +157,13 @@
             android:theme="@style/Theme.Yoin.DetailTranslucent"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <!-- Share elsewhere (long-press Share): a sheet in a see-through window over the page. -->
+        <activity
+            android:name=".ui.shareelsewhere.ShareElsewhereActivity"
+            android:theme="@style/Theme.Yoin.ShareSheet"
+            android:exported="false"
+            android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation"
+            android:windowSoftInputMode="adjustResize" />
         <!-- 别人怎么说 (NeoDB listeners on an album). Plain Activity: native cross-Activity back. -->
         <activity
             android:name=".ui.detail.NeoDbVoicesActivity"

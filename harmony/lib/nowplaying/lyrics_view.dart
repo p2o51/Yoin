@@ -8,6 +8,7 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
+import '../ui/component/doodle/empty_doodles.dart';
 import 'haptics.dart';
 import 'lyric_halftone.dart';
 import 'lyric_tools.dart';
@@ -207,10 +208,17 @@ class LyricsView extends StatelessWidget {
           ),
         ),
       ),
-      LyricsReady(:final sheet) when sheet.isEmpty => Align(
-        alignment: full ? Alignment.center : AlignmentDirectional.topStart,
-        child: Padding(
-          padding: EdgeInsets.symmetric(horizontal: full ? 0 : side),
+      // No lyrics: the blank sheet and its pencil over the line, where the page has room for it
+      // (LyricsFullscreenPane / LyricsDisplay, PR #440). The lyrics page's is smaller, beside the cover.
+      LyricsReady(:final sheet) when sheet.isEmpty => Padding(
+        padding: EdgeInsets.symmetric(horizontal: full ? 0 : side),
+        child: EmptyDoodleColumn(
+          doodle: EmptyDoodle.lyricsMissing,
+          reserve: full ? DoodleTokens.oneLineReserve : DoodleTokens.lyricsReserve,
+          widest: full ? DoodleTokens.maxWidth : DoodleTokens.lyricsWidth,
+          spacing: full ? DoodleTokens.gap : DoodleTokens.lyricsGap,
+          alignment: full ? Alignment.center : AlignmentDirectional.topStart,
+          crossAxisAlignment: full ? CrossAxisAlignment.center : CrossAxisAlignment.start,
           child: ConstrainedBox(
             constraints: const BoxConstraints(minHeight: 48),
             child: Align(
