@@ -379,12 +379,10 @@ class NowPlayingBudgetTest {
     }
 
     @Test
-    fun should_growTheShelfIntoTiles_when_theStackLeavesRoom() {
-        // A tall window keeps the 312 cover with plenty of room under the controls.
+    fun should_keepTheShelfOneRow_when_theStackLeavesRoom() {
+        // A tall window keeps the 312 cover with plenty of room under the controls: still one row.
         val budget = resolveDualPaneBudget(1080.dp, 1000.dp, 48.dp, dual(), shelf = true)
-        val shelf = nn(budget.shelf)
-        assertTrue(shelf.tiles)
-        assertDp(ShelfTilesMax, shelf.height)
+        assertDp(ShelfStrip, nn(budget.shelf).height)
         assertDp(312.dp, budget.rest.cover)
     }
 

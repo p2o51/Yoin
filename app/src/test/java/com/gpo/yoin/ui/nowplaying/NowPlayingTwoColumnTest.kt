@@ -166,7 +166,8 @@ class NowPlayingTwoColumnTest {
         transport.forEach { key -> assertTrue("shelf ${shelf.top} over key ${key.bottom}", shelf.top >= key.bottom - 0.5.dp) }
         val title = rule.onAllNodesWithText("Goodnight, Tokyo").fetchSemanticsNodes().map { it.boundsDp() }
         assertTrue("shelf ${shelf.bottom} into the title", title.all { it.top >= shelf.bottom - 0.5.dp })
-        assertTrue("shelf ${shelf.height}", shelf.height >= ShelfStrip - 0.5.dp)
+        // One row, like a book's spine.
+        assertTrue("shelf ${shelf.height}", abs((shelf.height - ShelfStrip).value) <= 0.5f)
         assertTrue("shelf off the window", shelf.bottom <= root.bottom + 0.5.dp)
         assertTrue("shelf reaches the lyrics", shelf.right <= cover.right + DualPaneRatingSide + 0.5.dp)
     }
