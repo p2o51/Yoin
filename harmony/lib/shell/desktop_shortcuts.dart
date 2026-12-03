@@ -27,6 +27,11 @@
 /// | Esc | back (the system back's path: the Navigator's maybePop); in a text field it leaves the field first (the Library search closes) |
 /// | ← / → | seek −5 s / +5 s while Now Playing is open |
 /// | Shift+F10, Menu key | the focused item's menu (its right click) |
+///
+/// In the desktop shell (docs/design.md「桌面外壳」, Android's desktop chords) Now Playing is the right
+/// panel and Focus is full-window: Ctrl+Shift+P opens / closes the panel, Ctrl+L (and Ctrl+F) toggles
+/// Focus, Ctrl+N writes a note at this second (the panel's Note page), Ctrl+B opens the library rail into
+/// a list, ← / → seek while the panel or Focus is up, and Esc leaves Focus, then closes the panel.
 library;
 
 import 'package:flutter/material.dart';
@@ -35,6 +40,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart' show activeSourceProvider;
 import '../data/source/music_source.dart' show Capability;
+import '../desktop/desktop_shell_host.dart' show DesktopShellControls;
 import '../home/home_edit.dart';
 import '../library/library_search_view.dart' show librarySearchRouteName;
 import '../memories/memories_reveal_scope.dart';
@@ -107,6 +113,16 @@ class GoToIntent extends Intent {
   final GoDestination destination;
 }
 
+/// Ctrl+N: the desktop shell's Note key (write a note at this second).
+class WriteNoteIntent extends Intent {
+  const WriteNoteIntent();
+}
+
+/// Ctrl+B: the desktop shell's library rail, covers ⇄ a list with names.
+class ToggleRailIntent extends Intent {
+  const ToggleRailIntent();
+}
+
 class SeekByIntent extends Intent {
   const SeekByIntent(this.deltaMs);
   final int deltaMs;
@@ -130,6 +146,8 @@ const Map<ShortcutActivator, Intent> yoinShortcuts = {
   SingleActivator(LogicalKeyboardKey.digit3, control: true, includeRepeats: false):
       GoToIntent(GoDestination.allMemories),
   SingleActivator(LogicalKeyboardKey.bracketLeft, control: true, includeRepeats: false): GoBackIntent(),
+  SingleActivator(LogicalKeyboardKey.keyN, control: true, includeRepeats: false): WriteNoteIntent(),
+  SingleActivator(LogicalKeyboardKey.keyB, control: true, includeRepeats: false): ToggleRailIntent(),
   SingleActivator(LogicalKeyboardKey.escape, includeRepeats: false): YoinBackIntent(),
   SingleActivator(LogicalKeyboardKey.arrowLeft): SeekByIntent(-DesktopInputTokens.seekStepMs),
   SingleActivator(LogicalKeyboardKey.arrowRight): SeekByIntent(DesktopInputTokens.seekStepMs),
@@ -171,9 +189,13 @@ class YoinShortcuts extends ConsumerStatefulWidget {
     required this.openNowPlaying,
     required this.navigator,
     required this.child,
+    this.desktop,
   });
 
   final NowPlayingOverlayController controller;
+
+  /// The desktop shell's panel, Focus and rail while the window shows it (null: the touch shell).
+  final DesktopShellControls? desktop;
 
   /// Opens Now Playing the way the pill does (waits for a rebuilding queue).
   final VoidCallback openNowPlaying;
@@ -300,10 +322,31 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
     });
   }
 
-  /// The pages under a full-window player are hidden: leave it (the side panel stays).
+  /// The pages under a full-window player are hidden: leave it (the side panel stays). In the desktop
+  /// shell, Focus is the full-window one.
   void _clearNowPlayingForPage() {
+    widget.desktop?.focusOpen = false;
     if (_np.expanded && !_np.panelOpen) _np.close();
   }
+
+  DesktopShellControls? get _desktop => widget.desktop;
+
+  /// Ctrl+Shift+P: the player in or out — the desktop shell's panel, or the overlay.
+  void _toggleNowPlaying() {
+    final desktop = _desktop;
+    if (desktop != null && desktop.panelOpen) {
+      desktop.panelOpen = false;
+    } else if (desktop != null && _hasTrack) {
+      desktop.openPanel();
+    } else if (_np.expanded) {
+      _np.close();
+    } else {
+      _openNowPlaying();
+    }
+  }
+
+  /// The desktop shell's panel or Focus is up (where ← / → seek).
+  bool get _desktopPlayerShown => _desktop != null && (_desktop!.panelOpen || _desktop!.focusOpen);
 
   void _seekBy(int delta) {
     final head = ref.read(playheadProvider);
@@ -341,6 +384,8 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
       }
       return;
     }
+    // The desktop shell: Focus first, then the panel.
+    if (_desktop?.back() ?? false) return;
     widget.navigator.currentState?.maybePop();
   }
 
@@ -364,25 +409,30 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
       ),
       ToggleNowPlayingIntent: _KeyAction<ToggleNowPlayingIntent>(
         // With nothing playing it goes to Library (_openNowPlaying), as the pill does.
-        (_) => _np.expanded ? _np.close() : _openNowPlaying(),
+        (_) => _toggleNowPlaying(),
       ),
       ToggleFullWindowIntent: _KeyAction<ToggleFullWindowIntent>(
-        (_) => _withNowPlaying(_np.toggleFullscreen),
-        when: () => _np.expanded || _hasTrack,
+        (_) => _desktop != null ? _desktop!.toggleFocus() : _withNowPlaying(_np.toggleFullscreen),
+        when: () => _desktop != null ? (_desktop!.focusOpen || _hasTrack) : (_np.expanded || _hasTrack),
       ),
       // Tolerant: focus exists only where the cover can grow; the
       // controller ignores the call elsewhere.
       ToggleFocusIntent: _KeyAction<ToggleFocusIntent>(
-        (_) => _withNowPlaying(_np.toggleFocus),
-        when: () => _np.expanded || _hasTrack,
+        (_) => _desktop != null ? _desktop!.toggleFocus() : _withNowPlaying(_np.toggleFocus),
+        when: () => _desktop != null ? (_desktop!.focusOpen || _hasTrack) : (_np.expanded || _hasTrack),
       ),
+      WriteNoteIntent: _KeyAction<WriteNoteIntent>((_) => _desktop?.writeNote(), when: () => _desktop != null && _hasTrack),
+      ToggleRailIntent: _KeyAction<ToggleRailIntent>((_) => _desktop?.toggleRail(), when: () => _desktop != null),
       OpenSearchIntent: _KeyAction<OpenSearchIntent>((_) => _openSearch()),
       OpenSettingsIntent: _KeyAction<OpenSettingsIntent>((_) => _openSettings()),
       YoinBackIntent: _KeyAction<YoinBackIntent>((_) => _back(), whileTyping: true),
       GoBackIntent: _KeyAction<GoBackIntent>((_) => widget.navigator.currentState?.maybePop(), when: () => _canGoBack),
       // Memories never opens over edit mode (as Home's own way in).
       GoToIntent: _GoToAction(_goTo, editing: () => _homeEditing),
-      SeekByIntent: _KeyAction<SeekByIntent>((i) => _seekBy(i.deltaMs), when: () => _np.expanded && _hasTrack),
+      SeekByIntent: _KeyAction<SeekByIntent>(
+        (i) => _seekBy(i.deltaMs),
+        when: () => (_np.expanded || _desktopPlayerShown) && _hasTrack,
+      ),
       // Tab never leaves the Flutter view: at the end of the order it wraps
       // instead of handing the key to ArkUI, whose own focus box then drew a
       // grey band over the window (device QA n_12/n_13).

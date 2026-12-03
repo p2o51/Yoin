@@ -144,7 +144,7 @@ class DetailPaneController extends ChangeNotifier {
   /// The window left Wide with the column open: its pages become ordinary
   /// pushed pages on [app], top last (Android: Wide → narrow turns the
   /// column's pages into pushed Activities).
-  void handOver(NavigatorState app) {
+  void handOver(NavigatorState app, {RouteSettings? settings}) {
     if (!holdsColumn) return;
     final pages = _closing ? const <WidgetBuilder>[] : List.of(_stack);
     _stack.clear();
@@ -153,7 +153,7 @@ class DetailPaneController extends ChangeNotifier {
     open.snapTo(0);
     notifyListeners();
     for (final page in pages) {
-      app.push(YoinPushRoute<void>(builder: page));
+      app.push(YoinPushRoute<void>(builder: page, settings: settings));
     }
   }
 
@@ -275,10 +275,13 @@ class _DetailPaneScope extends InheritedWidget {
 /// column's one spring; the gutter carries the M3 drag handle (1:1, clamp
 /// only). Each side reads its own width as the window.
 class DetailPaneHost extends StatelessWidget {
-  const DetailPaneHost({super.key, required this.controller, required this.shell});
+  const DetailPaneHost({super.key, required this.controller, required this.shell, this.desktopShell = false});
 
   final DetailPaneController controller;
   final Widget shell;
+
+  /// Inside the desktop shell: no column (pages open in the stage).
+  final bool desktopShell;
 
   @override
   Widget build(BuildContext context) {
@@ -289,7 +292,8 @@ class DetailPaneHost extends StatelessWidget {
     // Whether the column exists at all belongs to the window: the side
     // panel narrowing the content never turns the column off.
     final host = NowPlayingHostWindowScope.of(context);
-    controller.enabled = host.layoutMode == LayoutMode.wide && !host.isCompactHeight;
+    // The desktop shell's stage is the page itself: detail pages are pushed into it, never a column.
+    controller.enabled = !desktopShell && host.layoutMode == LayoutMode.wide && !host.isCompactHeight;
     final colors = Theme.of(context).colorScheme;
     // Persistent shell: same widget, same place, so it keeps its state.
     final shellSide = _DetailPaneScope(controller: controller, inColumn: false, child: shell);

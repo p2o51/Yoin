@@ -15,6 +15,7 @@ import 'data/cache/cover_color_cache.dart';
 import 'data/backup/playlist_backup_providers.dart';
 import 'data/sync/cloud_sync_providers.dart';
 import 'data/profile/profile.dart';
+import 'desktop/desktop_history.dart';
 import 'data/subsonic/subsonic_music_source.dart';
 import 'home/home_bubble_tips.dart';
 import 'landing/landing_host.dart';
@@ -145,6 +146,8 @@ class YoinApp extends ConsumerWidget {
       supportedLocales: const [Locale('en'), Locale('zh')],
       localizationsDelegates: GlobalMaterialLocalizations.delegates,
       navigatorKey: appNavigatorKey,
+      // The desktop shell's title row follows the pages (Back / Forward, the rail's open cover).
+      navigatorObservers: [DesktopHistory.instance],
       // Inside the theme (the builder's own context is above it), so the
       // status-bar icons follow light / dark.
       builder: (context, child) => Builder(

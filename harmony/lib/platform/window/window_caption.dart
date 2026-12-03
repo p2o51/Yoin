@@ -152,6 +152,9 @@ class YoinWindowCaption extends StatefulWidget {
 class _YoinWindowCaptionState extends State<YoinWindowCaption> {
   WindowCaption _caption = WindowCaption.none;
 
+  /// The app draws its own title row into the caption (the desktop shell): no drag strip over it.
+  final ValueNotifier<bool> _appOwnsStrip = ValueNotifier(false);
+
   @override
   void initState() {
     super.initState();
@@ -168,13 +171,20 @@ class _YoinWindowCaptionState extends State<YoinWindowCaption> {
   @override
   void dispose() {
     widget.host.listen(null);
+    // _appOwnsStrip is not disposed: the shell below lets go of it after its own last frame.
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
     final caption = _caption;
-    if (!caption.active || caption.height <= 0) return widget.child;
+    final scoped = WindowCaptionScope(
+      caption: caption,
+      host: widget.host,
+      appOwnsStrip: _appOwnsStrip,
+      child: widget.child,
+    );
+    if (!caption.active || caption.height <= 0) return scoped;
     final media = MediaQuery.of(context);
     double top(double v) => v > caption.height ? v : caption.height;
     return Stack(
@@ -185,21 +195,62 @@ class _YoinWindowCaptionState extends State<YoinWindowCaption> {
             padding: media.padding.copyWith(top: top(media.padding.top)),
             viewPadding: media.viewPadding.copyWith(top: top(media.viewPadding.top)),
           ),
-          child: widget.child,
+          child: scoped,
         ),
-        // The drag handle: the strip left of the system buttons.
-        Positioned(
-          left: 0,
-          top: 0,
-          right: caption.buttonsRight + caption.buttonsWidth + 8,
-          height: caption.height,
-          child: GestureDetector(
-            behavior: HitTestBehavior.opaque,
-            onPanStart: (_) => unawaited(widget.host.startMoving()),
-            onDoubleTap: () => unawaited(widget.host.toggleMaximize()),
-          ),
+        // The drag handle: the strip left of the system buttons (unless the app's own title row is there).
+        ValueListenableBuilder<bool>(
+          valueListenable: _appOwnsStrip,
+          builder: (context, owned, _) => owned
+              ? const SizedBox.shrink()
+              : Positioned(
+                  left: 0,
+                  top: 0,
+                  right: caption.buttonsRight + caption.buttonsWidth + 8,
+                  height: caption.height,
+                  child: WindowCaptionDragArea(host: widget.host),
+                ),
         ),
       ],
     );
   }
+}
+
+/// The window's drag handle: drag to move the window, double-tap to maximize or restore. The caption
+/// strip has one; the desktop shell's title row lays one under its keys.
+class WindowCaptionDragArea extends StatelessWidget {
+  const WindowCaptionDragArea({super.key, required this.host, this.child});
+
+  final WindowCaptionHost host;
+  final Widget? child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+    behavior: HitTestBehavior.opaque,
+    onPanStart: (_) => unawaited(host.startMoving()),
+    onDoubleTap: () => unawaited(host.toggleMaximize()),
+    child: child,
+  );
+}
+
+/// The window's caption as the app sees it (below [YoinWindowCaption]): its strip and buttons, the host
+/// that moves the window, and [appOwnsStrip] — set while the app draws its own title row into the strip
+/// (the desktop shell), which then carries the drag handle itself.
+class WindowCaptionScope extends InheritedWidget {
+  const WindowCaptionScope({
+    super.key,
+    required this.caption,
+    required this.host,
+    required this.appOwnsStrip,
+    required super.child,
+  });
+
+  final WindowCaption caption;
+  final WindowCaptionHost host;
+  final ValueNotifier<bool> appOwnsStrip;
+
+  static WindowCaptionScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<WindowCaptionScope>();
+
+  @override
+  bool updateShouldNotify(WindowCaptionScope oldWidget) => oldWidget.caption != caption || oldWidget.host != host;
 }

@@ -8,6 +8,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/model/model.dart';
+import '../desktop/desktop_layout.dart';
+import '../desktop/desktop_shell_host.dart';
 import '../home/home_edit.dart';
 import '../home/home_section.dart';
 import '../memories/memories_reveal_scope.dart';
@@ -24,6 +26,7 @@ import '../playback/local_ratings.dart';
 import '../playback/playback_controller.dart';
 import '../playback/playback_strings.dart';
 import '../playback/system_requests.dart';
+import '../platform/window/window_caption.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/edge_split.dart';
@@ -93,6 +96,17 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
   late final MemoriesRevealHandle _memoriesReveal = ref.read(memoriesRevealHandleProvider);
   AppLifecycleListener? _lifecycle;
 
+  /// The desktop shell (docs/design.md「桌面外壳」): a desktop-class window of 960 × 600 or more, or any
+  /// window that big with Settings › Appearance › Desktop layout On. Its panel, Focus and rail state live
+  /// here, with the window, so the shortcuts reach them.
+  final DesktopShellControls _desktop = DesktopShellControls();
+  bool _desktopActive = false;
+  bool _builtOnce = false;
+
+  /// The app's pages keep their state (routes, scroll) when the window crosses into or out of the
+  /// desktop shell: the Navigator is reparented, never rebuilt.
+  final GlobalKey _pagesKey = GlobalKey(debugLabel: 'appPages');
+
   @override
   void initState() {
     super.initState();
@@ -134,6 +148,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
     _controller.removeListener(_syncBack);
     DetailPaneController.columnOpen.removeListener(_syncPanelFloor);
     _back.dispose();
+    _desktop.dispose();
     _barAway.dispose();
     _seamBar.dispose();
     _controller.dispose();
@@ -232,24 +247,58 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
   void _open() {
     if (ref.read(playerSnapshotProvider).hasTrack) {
       _pendingOpenUntil = null;
-      _controller.openPlayer();
+      _openPlayer();
     } else {
       _pendingOpenUntil = DateTime.now().add(nowPlayingOpenRequestTtl);
     }
+  }
+
+  /// Now Playing, as this window shows it: the overlay, or the desktop shell's right panel.
+  void _openPlayer() {
+    if (_desktopActive) {
+      _desktop.openPanel();
+    } else {
+      _controller.openPlayer();
+    }
+  }
+
+  /// The window crossed into or out of the desktop shell. Into it, an open player becomes the panel (the
+  /// overlay has no place there); out of it, the panel and Focus close (the touch shell's player opens
+  /// from its pill).
+  void _setDesktop(bool active) {
+    if (active == _desktopActive) return;
+    _desktopActive = active;
+    if (active) {
+      if (_controller.expanded) {
+        _controller.close();
+        _desktop.openPanel();
+      }
+    } else {
+      _desktop
+        ..focusOpen = false
+        ..panelOpen = false;
+    }
+    _entry.markNeedsBuild();
   }
 
   void _onHasTrack(bool has) {
     if (!has) {
       // Queue emptied while open (explicit clear): close (spec item 18).
       _controller.close();
+      _desktop
+        ..focusOpen = false
+        ..panelOpen = false;
       return;
     }
     final until = _pendingOpenUntil;
     _pendingOpenUntil = null;
-    if (until != null && DateTime.now().isBefore(until)) _controller.openPlayer();
+    if (until != null && DateTime.now().isBefore(until)) _openPlayer();
   }
 
-  Widget _buildLayers(BuildContext context) => NowPlayingOverlayScope(
+  Widget _buildLayers(BuildContext context) {
+    final pages = KeyedSubtree(key: _pagesKey, child: widget.child);
+    if (_desktopActive) return _buildDesktop(pages);
+    return NowPlayingOverlayScope(
     controller: _controller,
     // The keyboard (PC windows): one shortcut layer over every page and Now Playing.
     child: YoinShortcuts(
@@ -259,7 +308,7 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
       child: Stack(
         fit: StackFit.expand,
         children: [
-          BesideNowPlayingPanel(controller: _controller, child: widget.child),
+          BesideNowPlayingPanel(controller: _controller, child: pages),
           // The bar belongs to the window, but sits centred in the content
           // beside the side panel (it folds to the two destinations there).
           BesideNowPlayingPanel(
@@ -291,9 +340,50 @@ class _AppChromeState extends ConsumerState<AppChrome> with TickerProviderStateM
       ),
     ),
   );
+  }
+
+  /// The desktop shell's layers: the shell around the pages, and the snackbar above its bar.
+  Widget _buildDesktop(Widget pages) => NowPlayingOverlayScope(
+    controller: _controller,
+    child: YoinShortcuts(
+      controller: _controller,
+      openNowPlaying: _open,
+      navigator: appNavigatorKey,
+      desktop: _desktop,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DesktopShellHost(controls: _desktop, navigator: pages),
+          PlaybackSnackbarHost(
+            barAway: _barAway.animation,
+            barAwayValue: () => 0,
+            bottomReserve: desktopShellBarReserve,
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
+    final window = YoinWindowInfo.of(context);
+    final caption = WindowCaptionScope.maybeOf(context)?.caption;
+    final desktop = useDesktopShell(
+      mode: ref.watch(desktopLayoutModeProvider),
+      desktopWindow: isDesktopWindow(captionActive: caption?.active ?? false),
+      width: window.width,
+      height: window.height,
+    );
+    if (!_builtOnce) {
+      // The first frame is already the right shell (nothing to hand over yet).
+      _builtOnce = true;
+      _desktopActive = desktop;
+    } else if (desktop != _desktopActive) {
+      // Not mid-build: the player and the panel hand over after this frame.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _setDesktop(desktop);
+      });
+    }
     _controller.window = YoinWindowInfo.of(context);
     _scrollHide.reduced = MediaQuery.disableAnimationsOf(context);
     final form = YoinWindowInfo.of(context).chromeForm;
@@ -717,9 +807,14 @@ class PlaybackSnackbarHost extends ConsumerStatefulWidget {
     required this.barAway,
     required this.barAwayValue,
     this.playerUpValue = _none,
+    this.bottomReserve,
   });
 
   static double _none() => 0;
+
+  /// The reserve above the navigation inset where the window's chrome is not a touch bar (the desktop
+  /// shell's playback bar); null: the touch bar's ([snackbarBottomReserve]).
+  final double? bottomReserve;
 
   /// Ticks while the bar moves; [barAwayValue] reads 0 (bar shown) .. 1 (a bar-less page).
   final Listenable barAway;
@@ -826,7 +921,7 @@ class _PlaybackSnackbarHostState extends ConsumerState<PlaybackSnackbarHost> {
     if (_shown.isEmpty) return const Positioned(left: 0, bottom: 0, child: SizedBox.shrink());
     final navBottom = MediaQuery.paddingOf(context).bottom;
     final window = YoinWindowInfo.of(context);
-    final reserve = snackbarBottomReserve(window);
+    final reserve = widget.bottomReserve ?? snackbarBottomReserve(window);
     // Beside the edge capsules the snackbar keeps out of their band (and a cutout on the other edge).
     final side = window.chromeForm == ShellChromeForm.edgeSplit ? shellChromeInsetsOf(context) : EdgeInsets.zero;
     return AnimatedBuilder(
