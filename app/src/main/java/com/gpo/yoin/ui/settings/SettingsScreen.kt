@@ -1811,7 +1811,7 @@ private fun AppearanceItem(
     )
 }
 
-/** The Appearance page (v4): inline Scroll edge live preview cards above, Screen corners row below. */
+/** The Appearance page (v4): inline Scroll edge live preview cards, Desktop layout, then the Screen corners row. */
 @Composable
 internal fun AppearancePageContent() {
     val context = LocalContext.current
@@ -1820,6 +1820,7 @@ internal fun AppearancePageContent() {
             SettingsGroupLabel(title = stringResource(R.string.settings_motion_scroll_edge))
             ScrollEdgeCardsSection()
         }
+        DesktopLayoutSection()
         SettingsSegments {
             item(key = SettingsFeature.ScreenCorners) {
                 ScreenCornersItem(

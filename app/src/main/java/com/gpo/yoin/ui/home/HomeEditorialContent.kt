@@ -97,6 +97,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.graphicsLayer
+import com.gpo.yoin.ui.desktop.LocalDesktopShell
+import com.gpo.yoin.ui.home.edit.HomeEditHeaderTitle
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
@@ -2124,6 +2126,23 @@ private fun HomeContentHeader(
     // composed (the row keeps its 48dp) and stop taking input and focus.
     val iconsEnabled = rememberHomeEditIconsEnabled(editProgress)
     val iconSemantics = if (iconsEnabled) Modifier else Modifier.clearAndSetSemantics {}
+    if (LocalDesktopShell.current) {
+        HomeDesktopHeader(
+            editProgress = editProgress,
+            editTargets = editTargets,
+            onEnterEdit = onEnterEdit,
+            iconsEnabled = iconsEnabled,
+            editEngine = editEngine,
+            memoryPill = memoryPill,
+            memoriesHintProgress = memoriesHintProgress,
+            memoryPillReveal = memoryPillReveal,
+            extractBackdropColors = extractBackdropColors,
+            onOpenMemoryFocus = onOpenMemoryFocus,
+            onNavigateToMemories = onNavigateToMemories,
+            modifier = modifier,
+        )
+        return
+    }
     Row(
         modifier = modifier
             // The page the Memories arrow centres on.
@@ -2270,6 +2289,87 @@ private fun HomeContentHeader(
 
 /** Between the greeting's last letter and the account button. */
 private val HomeGreetingEndGap = 8.dp
+
+/**
+ * Home's header in the desktop shell (owner 2026-12-03): no "Home" title and
+ * no greeting (the title row has a small one beside the account), just the
+ * Memories entry and a compact Edit Home key. In edit mode the "Edit Home"
+ * title and the list ⇄ full switch come in where they do on a phone.
+ */
+@Composable
+private fun HomeDesktopHeader(
+    editProgress: () -> Float,
+    editTargets: HomeEditTargets,
+    onEnterEdit: () -> Unit,
+    iconsEnabled: Boolean,
+    editEngine: HomeDragEngine?,
+    memoryPill: HomeMemoryPill?,
+    memoriesHintProgress: () -> Float,
+    memoryPillReveal: () -> Float,
+    extractBackdropColors: Boolean,
+    onOpenMemoryFocus: (sessionId: Long) -> Unit,
+    onNavigateToMemories: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val haptics = rememberYoinHaptics()
+    val iconSemantics = if (iconsEnabled) Modifier else Modifier.clearAndSetSemantics {}
+    Row(
+        modifier = modifier
+            .padding(top = 12.dp)
+            .heightIn(min = 48.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            HomeMemoryEntry(
+                pill = memoryPill,
+                hintProgress = memoriesHintProgress,
+                revealProgress = memoryPillReveal,
+                extractBackdropColors = extractBackdropColors,
+                onOpenMemoryFocus = onOpenMemoryFocus,
+                onNavigateToMemories = onNavigateToMemories,
+                modifier = Modifier
+                    .homeEditExclusion(editTargets, MemoriesEntryTarget) { iconsEnabled }
+                    .homeEditHeaderIcon(editProgress)
+                    .then(iconSemantics),
+            )
+            // "Edit Home" only while editing.
+            HomeEditHeaderTitle(
+                progress = editProgress,
+                style = MaterialTheme.typography.headlineSmall,
+                onEnterEdit = onEnterEdit,
+                modifier = Modifier.graphicsLayer { alpha = editProgress().coerceIn(0f, 1f) },
+            )
+        }
+        val editIconsShown = rememberHomeEditOnlyIconsShown(editProgress)
+        val editIconsEnabled = rememberHomeEditOnlyIconsEnabled(editProgress)
+        Box(contentAlignment = Alignment.Center) {
+            TextButton(
+                onClick = {
+                    haptics.performContextClick()
+                    onEnterEdit()
+                },
+                enabled = iconsEnabled,
+                modifier = Modifier
+                    .homeEditExclusion(editTargets, SettingsTarget) { iconsEnabled }
+                    .homeEditHeaderIcon(editProgress)
+                    .handPointer(enabled = iconsEnabled)
+                    .then(iconSemantics),
+            ) {
+                Icon(imageVector = YoinSymbols.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(stringResource(R.string.home_edit_action_header))
+            }
+            if (editEngine != null && editIconsShown) {
+                HomeEditViewToggle(
+                    engine = editEngine,
+                    targets = editTargets,
+                    enabled = editIconsEnabled,
+                    modifier = Modifier.homeEditOnlyHeaderIcon(editProgress),
+                )
+            }
+        }
+    }
+}
 
 // The header's controls, as edit-mode exclusions: presses on them stay theirs.
 private const val SettingsTarget = "gear"
