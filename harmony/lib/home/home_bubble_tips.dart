@@ -66,7 +66,7 @@ enum HomeBubbleTip {
   editHome(YoinSymbols.dragHandle, (2026, 11, 23)),
   pullForMemories(YoinSymbols.memory, (2026, 11, 17)),
   coverMenu(YoinSymbols.album, (2026, 11, 16)),
-  songMenu(YoinSymbols.queue, (2026, 11, 16)),
+  songMenu(YoinSymbols.queue, (2026, 12, 3)),
   playModes(YoinSymbols.shuffle, (2026, 10, 21)),
   noteMoments(YoinSymbols.editNote, (2026, 10, 17)),
   librarySearch(YoinSymbols.search, (2026, 11, 16)),

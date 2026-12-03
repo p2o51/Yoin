@@ -362,7 +362,7 @@ private struct SearchTileFrame<Art: View>: View {
                 HStack(spacing: 4) {
                     if let inlineMark { SearchInlineMark(mark: inlineMark, ink: scheme.tertiary) }
                     MarkedText(text: title, query: query, role: Tokens.type.titleSmall, color: scheme.onSurface,
-                               ink: scheme.tertiaryContainer, onInk: scheme.onTertiaryContainer, lines: 1)
+                               ink: scheme.searchHighlighterInk, lines: 1)
                 }
                 if (subtitle?.nonBlank != nil) || otherAccount {
                     HStack(spacing: 4) {
@@ -371,7 +371,7 @@ private struct SearchTileFrame<Art: View>: View {
                         }
                         if let subtitle, subtitle.nonBlank != nil {
                             MarkedText(text: subtitle, query: query, role: Tokens.type.bodySmall,
-                                       color: scheme.onSurfaceVariant, ink: scheme.tertiaryContainer, onInk: scheme.onTertiaryContainer, lines: 1)
+                                       color: scheme.onSurfaceVariant, ink: scheme.searchHighlighterInk, lines: 1)
                         }
                     }
                 }
@@ -402,7 +402,7 @@ private struct SearchNoteSide: View {
                     .foregroundStyle(scheme.tertiary)
             }
             MarkedText(fragment: note.fragment, role: Tokens.type.bodyMedium, color: scheme.onSurface,
-                       ink: scheme.tertiaryContainer, onInk: scheme.onTertiaryContainer, lines: lines)
+                       ink: scheme.searchHighlighterInk, lines: lines)
         }
     }
 
@@ -439,7 +439,7 @@ private struct SearchMemorySide: View {
                 .foregroundStyle(scheme.onSurfaceVariant)
                 .lineLimit(1)
             MarkedText(fragment: hit.fragment, role: Tokens.type.bodyMedium, color: scheme.onSurface,
-                       ink: scheme.tertiaryContainer, onInk: scheme.onTertiaryContainer, lines: lines)
+                       ink: scheme.searchHighlighterInk, lines: lines)
         }
     }
 }
@@ -515,7 +515,7 @@ private struct SearchBestMatchCard: View {
                             .yoinRole(Tokens.type.labelMedium)
                             .foregroundStyle(scheme.onSurfaceVariant)
                         MarkedText(text: shown.title, query: query, role: Tokens.type.headlineSmall,
-                                   color: scheme.onSurface, ink: scheme.tertiaryContainer, onInk: scheme.onTertiaryContainer, lines: 2)
+                                   color: scheme.onSurface, ink: scheme.searchHighlighterInk, lines: 2)
                         if shown.subtitle.nonBlank != nil {
                             Text(shown.subtitle)
                                 .yoinRole(Tokens.type.bodyMedium)
@@ -603,8 +603,9 @@ private struct SearchInlineMark: View {
 struct MarkerHitAttribute: TextAttribute {}
 
 /// [text] with the query's hit inked like a marker pen (Android MarkedText): a band over the lower part of each
-/// line the hit covers, a little slanted and ragged, in the theme's tertiary container, under the glyphs. Ranges
-/// are UTF-16 [start, end), -1 / -1 for none.
+/// line the hit covers, a little slanted and ragged, under the glyphs, which keep the text's own colour. The ink is
+/// `CoverScheme.searchHighlighterInk` (the tertiary container; a dark tone of it in the dark theme). Ranges are UTF-16
+/// [start, end), -1 / -1 for none.
 struct MarkedText: View {
     var text: String
     var start: Int
@@ -612,24 +613,22 @@ struct MarkedText: View {
     var role: YoinTokens.TypographyStyle
     var color: Color
     var ink: Color
-    /// The hit's glyphs on the ink (on a dark scheme the ink is light: the text's own colour would vanish).
-    var onInk: Color
     var lines: Int
 
-    init(text: String, query: String, role: YoinTokens.TypographyStyle, color: Color, ink: Color, onInk: Color,
+    init(text: String, query: String, role: YoinTokens.TypographyStyle, color: Color, ink: Color,
          lines: Int) {
         let m = YoinMemorySearch.companion.match(query: query, text: text)
-        self.init(text: text, start: Int(m.start), end: Int(m.end), role: role, color: color, ink: ink, onInk: onInk,
+        self.init(text: text, start: Int(m.start), end: Int(m.end), role: role, color: color, ink: ink,
                   lines: lines)
     }
 
-    init(fragment: YoinSearchFragment, role: YoinTokens.TypographyStyle, color: Color, ink: Color, onInk: Color,
+    init(fragment: YoinSearchFragment, role: YoinTokens.TypographyStyle, color: Color, ink: Color,
          lines: Int) {
         self.init(text: fragment.text, start: Int(fragment.highlightStart), end: Int(fragment.highlightEnd), role: role,
-                  color: color, ink: ink, onInk: onInk, lines: lines)
+                  color: color, ink: ink, lines: lines)
     }
 
-    init(text: String, start: Int, end: Int, role: YoinTokens.TypographyStyle, color: Color, ink: Color, onInk: Color,
+    init(text: String, start: Int, end: Int, role: YoinTokens.TypographyStyle, color: Color, ink: Color,
          lines: Int) {
         self.text = text
         self.start = start
@@ -637,7 +636,6 @@ struct MarkedText: View {
         self.role = role
         self.color = color
         self.ink = ink
-        self.onInk = onInk
         self.lines = lines
     }
 
@@ -652,7 +650,7 @@ struct MarkedText: View {
     var body: some View {
         Group {
             if let (before, hit, after) = Self.split(text, start: start, end: end) {
-                Text("\(Text(verbatim: before))\(Text(verbatim: hit).foregroundStyle(onInk).customAttribute(MarkerHitAttribute()))\(Text(verbatim: after))")
+                Text("\(Text(verbatim: before))\(Text(verbatim: hit).customAttribute(MarkerHitAttribute()))\(Text(verbatim: after))")
                     .textRenderer(MarkerRenderer(ink: ink))
             } else {
                 Text(verbatim: text)
