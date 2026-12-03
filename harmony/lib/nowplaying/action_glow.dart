@@ -3,6 +3,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/painting.dart';
 
+import '../data/model/model.dart' show MediaId;
 import '../playback/now_playing_state.dart' show RepeatMode;
 import '../playback/play_mode.dart';
 import 'focus_field.dart' show argbToHsl;
@@ -184,6 +185,10 @@ ActionGlowKind? playModeGlowKind(PlayMode from, PlayMode to) {
   }
   return null;
 }
+
+/// Whether saving a note lights Now Playing's background (Android `shouldGlowNoteSave`): not when the song
+/// moved on while the listener was still writing and the note lands on the previous one.
+bool shouldGlowNoteSave(MediaId? target, MediaId? current) => target == null || target == current;
 
 /// Which light a rating commit gets: a cleared rating (null or 0) drains.
 ActionGlowKind ratingGlowKind(double? value) =>

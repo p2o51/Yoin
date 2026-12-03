@@ -311,7 +311,7 @@ class OtherProfileCard extends StatelessWidget {
 
   final OtherProfileItem item;
 
-  /// The cover's side (and the card's width): 82, or the grid's U − 44 in two columns.
+  /// The cover's side (and the card's width): 108, or the grid's U − 44 in two columns.
   final double size;
 
   @override
@@ -336,10 +336,7 @@ class OtherProfileCard extends StatelessWidget {
                 size: size,
               ),
               const SizedBox(height: HomeShelfMetrics.albumCardCaptionGap),
-              SeamText(
-                item.title,
-                style: text.bodySmall!.copyWith(fontWeight: FontWeight.w500, color: colors.onSurface),
-              ),
+              ShelfCardTitle(item.title),
               Row(
                 spacing: OtherProfileTokens.shelfMarkGap,
                 children: [
