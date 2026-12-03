@@ -1280,6 +1280,23 @@ abstract final class LibraryTokens {
   /// LibrarySortRow: the press area bleeds this far past the label (padded, then pulled back).
   static const double sortRowPressBleed = 8;
 
+  /// The grid / list switch (LibraryLayoutToggle): its 20 mark in a 48 button whose padding reaches
+  /// this far into the page margin, so the mark's edge sits on the page's.
+  static const double layoutToggleIcon = 20;
+  static const double layoutTogglePressBleed = 14;
+
+  /// The collection as rows (LibraryCollection.kt, LibraryMorphCell.kt): the row's artwork (and height),
+  /// artwork → text, text → the end marks, the gap between rows, and past Compact the narrowest row
+  /// (rows sit side by side).
+  static const double listThumb = 56;
+  static const double listTextGap = 12;
+  static const double listTrailingGap = 8;
+  static const double listRowGap = 12;
+  static const double listMinWidth = 320;
+
+  /// A view's loading / empty line in the collection: never shorter than this.
+  static const double statusMinHeight = 160;
+
   /// SongListItem: padding (h / v), the Thumb cover, cover → text.
   static const double rowPaddingH = 16;
 

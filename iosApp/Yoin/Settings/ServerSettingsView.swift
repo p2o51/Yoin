@@ -19,9 +19,11 @@ struct ServerSettingsView: View {
     @State private var setup: ServiceSetupRequest?
     /// Settings › Sync and storage › NeoDB, open (also straight from the scrapbook's "Sign in to sync").
     @State private var neodbOpen = false
-    /// Settings › Features and appearance › Music links, opened by another screen (SettingsDestination).
+    /// Settings › Smart assist › Magic links & sharing, opened by another screen (SettingsDestination).
     @State private var musicLinksOpen = false
     #if DEBUG
+    /// `-settingsOpenPage <page>` (QA screenshots): a Smart assist page, pushed (SmartAssistQA).
+    @State private var qaPage: SmartAssistQA.Page?
     /// `-portabilityDemo <step>` (with `-screen settings`): Cloud sync, which opens the backup / transfer page.
     @State private var portabilityDemo = UserDefaults.standard.string(forKey: "portabilityDemo") != nil
     #endif
@@ -65,9 +67,10 @@ struct ServerSettingsView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationDestination(item: $setup) { ServiceSetupView(request: $0) }
         .navigationDestination(isPresented: $neodbOpen) { NeoDBSettingsPage() }
-        .navigationDestination(isPresented: $musicLinksOpen) { MusicLinksSettingsPage() }
+        .navigationDestination(isPresented: $musicLinksOpen) { MagicLinksSettingsPage() }
         #if DEBUG
         .navigationDestination(isPresented: $portabilityDemo) { CloudSyncView() }
+        .navigationDestination(item: $qaPage) { $0.view }
         #endif
         .onAppear {
             apple.refreshAuthorization()
@@ -82,6 +85,11 @@ struct ServerSettingsView: View {
             try? await Task.sleep(for: .milliseconds(900))
             setup = ServiceSetupRequest(profileId: open == "active" ? model.profiles.activeId
                                         : open == "apple" ? ProfileStore.appleMusicId : nil)
+        }
+        .task {
+            guard list == nil, let page = SmartAssistQA.requested else { return }
+            try? await Task.sleep(for: .milliseconds(900))
+            qaPage = page
         }
         // `-openWelcomeGuide YES` (QA): About › Welcome guide, a beat after the page opens.
         .task {
@@ -134,7 +142,7 @@ struct ServerSettingsView: View {
                     items[i].view
                         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
                         .settingsSegment(i, items.count, row: row, app: app,
-                                         picked: items[i].pane != nil && items[i].pane == list?.picked)
+                                         picked: items[i].pane != nil && items[i].pane == list?.picked?.listRow)
                 }
             }
         }
@@ -171,28 +179,26 @@ struct ServerSettingsView: View {
 
     // MARK: Features and appearance
 
-    /// Settings IA v4: 3 groups × 7 rows — Features and appearance (AI features + Appearance + Music links),
-    /// Sync and storage (Sync and backups + Storage), Help and about (Help and feedback + About Yoin).
+    /// Settings IA v4: Features and appearance (Smart assist + Appearance; Magic links & sharing moved into Smart
+    /// assist on 2026-12-02), Sync and storage (Sync and backups + Storage), Help and about (Help and feedback +
+    /// About Yoin).
     private var featuresGroup: some View {
         group(String(localized: "Features and appearance")) {
-            [pageRow(String(localized: "AI features"), summary: geminiSummary, pane: .aiFeatures) {
-                AIFeaturesPage()
+            [pageRow(String(localized: "Smart assist"), summary: assistSummary, pane: .smartAssist) {
+                SmartAssistPage()
              },
              pageRow(String(localized: "Appearance"), summary: appearanceSummary, pane: .appearance) {
                 AppearanceSettingsPage()
-             },
-             // Android MusicLinksItem (2026-11-24): the third row, its summary the clipboard toggle's state.
-             pageRow(String(localized: "Music links"), summary: OpenInSettings.shared.summary, pane: .musicLinks) {
-                MusicLinksSettingsPage()
              }]
         }
     }
 
-    private var geminiSummary: String {
+    /// Android SmartAssistItem: only the service (Rebecca: Smart assist › Online AI names the tier); without a key,
+    /// what is inside (Magic links works without one).
+    private var assistSummary: String {
         let g = GeminiSettings.shared
-        return g.hasKey
-            ? GeminiSettingsSection.configuredSummary(g)
-            : AiProviderName.settingsSummary(AiProviderName.name(g.effectiveAiSettings.provider))
+        return g.hasKey ? SmartAssistCopy.providerName(g.prefs.provider)
+                        : String(localized: "Translation, About, Magic links and more")
     }
 
     private var appearanceSummary: String {
