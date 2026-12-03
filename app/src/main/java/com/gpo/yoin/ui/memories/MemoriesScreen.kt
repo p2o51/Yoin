@@ -49,6 +49,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.ExpressivePageBackground
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
@@ -430,21 +432,23 @@ fun rememberMemoriesHomeBehind(reveal: RevealState): Modifier {
 private const val HomeBehindScale = 0.94f
 private const val HomeBehindAlpha = 0.5f
 
+/** Nothing kept yet: the blank polaroid, waiting, over the line. */
 @Composable
-private fun MemoriesEmptyState() {
-    Column(
+internal fun MemoriesEmptyState() {
+    EmptyDoodleColumn(
+        doodle = EmptyDoodle.Memories,
+        reserve = 64.dp,
         modifier = Modifier
             .fillMaxSize()
             .padding(WindowInsets.systemBars.asPaddingValues())
             .yoinPageContentWidth(YoinPageWidths.Card)
             .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = stringResource(R.string.mem_empty_title),
-            style = MaterialTheme.typography.headlineSmall,
-            color = MaterialTheme.colorScheme.onSurface,
+            // The empty and error pages' one line: bodyLarge, onSurfaceVariant, under the doodle.
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }
@@ -454,19 +458,20 @@ private fun MemoriesErrorState(
     message: String,
     onRetry: () -> Unit,
 ) {
-    Column(
+    // The cut cable over a quiet line, as every page that couldn't load (owner 2026-12-02).
+    EmptyDoodleColumn(
+        doodle = EmptyDoodle.Offline,
+        reserve = 120.dp,
         modifier = Modifier
             .fillMaxSize()
             .padding(WindowInsets.systemBars.asPaddingValues())
             .yoinPageContentWidth(YoinPageWidths.Card)
             .padding(horizontal = 24.dp),
-        verticalArrangement = Arrangement.Center,
-        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
             text = message,
             style = MaterialTheme.typography.bodyLarge,
-            color = MaterialTheme.colorScheme.error,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
         )
         Spacer(modifier = Modifier.height(12.dp))

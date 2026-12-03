@@ -15,8 +15,10 @@ protocol MusicLinkLookup: AnyObject {
 /// - Spotify: the Spotify account in use's Web API when there is one; otherwise the public open.spotify.com HTML `<meta>`.
 /// - QQ Music / NetEase Cloud Music: public JSON endpoints with `Referer`, falling back to public HTML `<meta>`.
 /// - TIDAL / Qobuz / Amazon Music / LINE MUSIC: public HTML `<meta>` fetched with crawler UA (`Twitterbot/1.0`).
-/// - Short links (`spotify.link`, `link.tidal.com`, `c6.y.qq.com`, `163cn.tv`): redirects followed by hand (≤ 5),
-///   then a landing page's first recognized music link.
+/// - Deezer: its public API (`api.deezer.com/{track,album,artist,playlist}/<id>`, no key, `Referer`), the page's
+///   `og:title` as a fallback.
+/// - Short links (`spotify.link`, `link.tidal.com`, `c6.y.qq.com`, `163cn.tv`, `link.deezer.com/s/`): redirects
+///   followed by hand (≤ 5), then a landing page's first recognized music link.
 ///
 /// Every read is short (6 s) and a failure comes back as nil: the card keeps its plain line.
 @MainActor
@@ -104,6 +106,11 @@ final class MusicLinkResolver: MusicLinkLookup {
             found = await Self.limited { [requestFetch] in
                 try await Self.neteaseMusic(link, fetch: requestFetch)
             }
+        case .deezer:
+            found = await Self.limited { [requestFetch] in
+                if let api = try await Self.deezer(link, fetch: requestFetch) { return api }
+                return try await Self.publicHtmlPage(link, useCrawlerUA: true, fetch: requestFetch)
+            }
         }
         return found.flatMap { $0.isEmpty ? nil : $0 }
     }
@@ -137,6 +144,8 @@ final class MusicLinkResolver: MusicLinkLookup {
         .tidal: ["link.tidal.com", "tidal.com", "listen.tidal.com", "embed.tidal.com"],
         .qqMusic: ["c6.y.qq.com", "y.qq.com", "i.y.qq.com"],
         .netEaseMusic: ["163cn.tv", "music.163.com", "y.music.163.com", "st.music.163.com"],
+        // `www.` is dropped before the look-up.
+        .deezer: ["link.deezer.com", "deezer.page.link", "deezer.com"],
     ]
 
     private nonisolated static func isAllowedShortLinkUrl(_ url: URL, service: OpenInLink.Service) -> Bool {
@@ -362,6 +371,58 @@ final class MusicLinkResolver: MusicLinkLookup {
                 )
             }
             return try await publicHtmlPage(link, useCrawlerUA: false, fetch: fetch)
+        case .shortLink:
+            return nil
+        }
+    }
+
+    /// Deezer's public API (`api.deezer.com/{track|album|artist|playlist}/<id>`): no key, no account.
+    private static func deezer(_ link: OpenInLink, fetch: RequestFetch) async throws -> MusicLinkMetadata? {
+        let type: String
+        switch link.kind {
+        case .track: type = "track"
+        case .album: type = "album"
+        case .artist: type = "artist"
+        case .playlist: type = "playlist"
+        case .shortLink: return nil
+        }
+        guard let obj = try await fetchJsonObject(urlString: "https://api.deezer.com/\(type)/\(link.id)",
+                                                  referer: "https://www.deezer.com/", fetch: fetch) else { return nil }
+        return deezerMetadata(link.kind, obj)
+    }
+
+    /// A Deezer API object as the card's lines (Android `MusicLinkResolver.deezerMetadata`): a track's title,
+    /// artist, album, ISRC, length and cover; an album's or a playlist's title and artist (or curator); an
+    /// artist's name and photo. An `error` object (an unknown id, Deezer's quota) reads as nothing.
+    nonisolated static func deezerMetadata(_ kind: OpenInLink.Kind, _ obj: [String: Any]) -> MusicLinkMetadata? {
+        if obj["error"] != nil { return nil }
+        func text(_ o: [String: Any]?, _ key: String) -> String? { (o?[key] as? String).nonBlank }
+        let artist = text(obj["artist"] as? [String: Any], "name")
+        let album = obj["album"] as? [String: Any]
+        switch kind {
+        case .track:
+            guard let title = text(obj, "title") else { return nil }
+            return MusicLinkMetadata(
+                kind: kind,
+                title: title,
+                artist: artist,
+                album: text(album, "title"),
+                isrc: text(obj, "isrc")?.uppercased(),
+                durationSec: (obj["duration"] as? Int).flatMap { $0 > 0 ? $0 : nil },
+                artworkUrl: (text(album, "cover_big") ?? text(album, "cover_medium")).httpsURL
+            )
+        case .album:
+            guard let title = text(obj, "title") else { return nil }
+            return MusicLinkMetadata(kind: kind, title: title, artist: artist,
+                                     artworkUrl: (text(obj, "cover_big") ?? text(obj, "cover_medium")).httpsURL)
+        case .artist:
+            guard let name = text(obj, "name") else { return nil }
+            return MusicLinkMetadata(kind: kind, title: name, artist: nil,
+                                     artworkUrl: (text(obj, "picture_big") ?? text(obj, "picture_medium")).httpsURL)
+        case .playlist:
+            guard let title = text(obj, "title") else { return nil }
+            return MusicLinkMetadata(kind: kind, title: title, artist: text(obj["creator"] as? [String: Any], "name"),
+                                     artworkUrl: (text(obj, "picture_big") ?? text(obj, "picture_medium")).httpsURL)
         case .shortLink:
             return nil
         }

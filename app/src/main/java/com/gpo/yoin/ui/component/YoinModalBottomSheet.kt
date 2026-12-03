@@ -45,6 +45,8 @@ fun YoinModalBottomSheet(
     sheetState: SheetState = rememberModalBottomSheetState(),
     containerColor: Color = BottomSheetDefaults.ContainerColor,
     contentWindowInsets: @Composable () -> WindowInsets = { BottomSheetDefaults.modalWindowInsets },
+    // M3's handle; null when the content draws its own (one that has to clear the status bar at full height).
+    dragHandle: (@Composable () -> Unit)? = { BottomSheetDefaults.DragHandle() },
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val back = rememberSheetBackBridge()
@@ -75,6 +77,7 @@ fun YoinModalBottomSheet(
             containerColor = containerColor,
             contentWindowInsets = contentWindowInsets,
             properties = properties,
+            dragHandle = dragHandle,
         ) {
             SheetWindowBackInput(back)
             content()

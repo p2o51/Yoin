@@ -71,6 +71,7 @@ import com.gpo.yoin.ui.library.PlaylistDeletions
 import com.gpo.yoin.ui.memories.AlbumMemoryTitleResolver
 import com.gpo.yoin.ui.memories.MemoriesDeckCoordinator
 import com.gpo.yoin.ui.nowplaying.LyricHintStore
+import com.gpo.yoin.ui.nowplaying.NowPlayingPanelPreference
 import com.gpo.yoin.ui.nowplaying.SpotifyDeviceMemory
 import com.gpo.yoin.ui.theme.PlaybackThemeState
 import kotlinx.coroutines.CoroutineScope
@@ -190,6 +191,7 @@ class AppContainer(private val context: Context) {
     val homeGreetingStore: HomeGreetingStore get() = storageGraph.homeGreetingStore
     val lyricHintStore: LyricHintStore get() = storageGraph.lyricHintStore
     val spotifyDeviceMemory: SpotifyDeviceMemory get() = storageGraph.spotifyDeviceMemory
+    val nowPlayingPanelPreference: NowPlayingPanelPreference get() = storageGraph.nowPlayingPanelPreference
     val homeEditHintStore: HomeEditHintStore get() = storageGraph.homeEditHintStore
     val jbiHiddenStore: JbiHiddenStore get() = storageGraph.jbiHiddenStore
     internal val neoDbTokenStore: NeoDbTokenStore get() = storageGraph.neoDbTokenStore
@@ -235,6 +237,19 @@ class AppContainer(private val context: Context) {
     val trackAlbumLinkEnricher: TrackAlbumLinkEnricher get() = featureGraph.trackAlbumLinkEnricher
     val openInCoordinator: OpenInCoordinator get() = featureGraph.openInCoordinator
     val clipboardLinkWatcher: ClipboardLinkWatcher get() = featureGraph.clipboardLinkWatcher
+    val shareElsewhereSearcher: com.gpo.yoin.data.shareelsewhere.ShareElsewhereSearcher
+        get() = networkGraph.shareElsewhereSearcher
+    val aggregateLinkClient: com.gpo.yoin.data.shareelsewhere.AggregateLinkClient
+        get() = networkGraph.aggregateLinkClient
+    // The Magic links switches (Settings › Smart assist): a service that is off is neither searched nor shown.
+    val linkServiceSwitches: com.gpo.yoin.data.shareelsewhere.LinkServiceSwitches by lazy {
+        com.gpo.yoin.data.shareelsewhere.LinkServiceSwitches {
+            com.gpo.yoin.shared.openin.YoinMusicLinkService.entries.filterTo(LinkedHashSet(), openInSettingsStore::isServiceEnabled)
+        }
+    }
+    val friendsAppsStore: com.gpo.yoin.data.shareelsewhere.FriendsAppsStore by lazy {
+        com.gpo.yoin.data.shareelsewhere.SharedPrefsFriendsAppsStore(context)
+    }
     val playlistBackupService: PlaylistBackupService get() = featureGraph.playlistBackupService
     val memoriesPortability: MemoriesPortability get() = featureGraph.memoriesPortability
     val lyricHighlightProcessor: LyricHighlightProcessor get() = featureGraph.lyricHighlightProcessor

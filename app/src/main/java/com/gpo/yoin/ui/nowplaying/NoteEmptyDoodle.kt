@@ -1,39 +1,19 @@
 package com.gpo.yoin.ui.nowplaying
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FiniteAnimationSpec
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.material3.ColorScheme
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathMeasure
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.rotate
-import androidx.compose.ui.graphics.drawscope.scale
-import androidx.compose.ui.graphics.drawscope.withTransform
-import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.platform.LocalInspectionMode
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import com.gpo.yoin.ui.theme.YoinMotion
-import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.component.doodle.Doodle
+import com.gpo.yoin.ui.component.doodle.DoodleInk
+import com.gpo.yoin.ui.component.doodle.DoodleMark
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxHeight
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
 import com.gpo.yoin.ui.theme.YoinTheme
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
 /**
  * The Note page's empty state (2026-10-08 owner: a doodle instead of a
@@ -48,118 +28,14 @@ import kotlinx.coroutines.launch
  * spring. Once drawn it rests — the caret blinks a few times, then stays — so
  * an idle empty page asks for no frames. Colours are the theme's roles, so the
  * doodle follows dynamic colour and the playing palette like the rest of NP.
+ * Drawn by the shared doodle hand ([Doodle]), as the empty states' doodles are.
  */
 internal enum class NoteDoodle { Stroke, Paper, Mark }
 
 @Composable
 internal fun NoteEmptyDoodle(doodle: NoteDoodle, modifier: Modifier = Modifier) {
-    val scheme = MaterialTheme.colorScheme
     val marks = remember(doodle) { doodleMarks(doodle) }
-    // Previews and screenshot tests show the finished drawing.
-    val drawnAtStart = if (LocalInspectionMode.current) 1f else 0f
-    val progress = remember(doodle) { marks.map { Animatable(drawnAtStart) } }
-    val longStroke = YoinMotion.slowEffectsSpec<Float>()
-    val shortStroke = YoinMotion.defaultEffectsSpec<Float>()
-    val pop = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
-    val blink = remember(doodle) { Animatable(1f) }
-
-    LaunchedEffect(doodle) {
-        coroutineScope {
-            marks.forEachIndexed { index, mark ->
-                launch {
-                    delay(mark.delayMs)
-                    val spec: FiniteAnimationSpec<Float> = when {
-                        mark is DoodleMark.Fill -> pop
-                        mark is DoodleMark.Line && mark.long -> longStroke
-                        else -> shortStroke
-                    }
-                    progress[index].animateTo(1f, spec)
-                }
-            }
-        }
-        if (doodle == NoteDoodle.Paper) {
-            repeat(CaretBlinks) {
-                delay(CaretBlinkMs)
-                blink.snapTo(0f)
-                delay(CaretBlinkMs)
-                blink.snapTo(1f)
-            }
-        }
-    }
-
-    Canvas(modifier = modifier) {
-        val unit = size.width / ViewBoxWidth
-        scale(unit, unit, pivot = Offset.Zero) {
-            marks.forEachIndexed { index, mark ->
-                val p = progress[index].value
-                if (p <= 0f) return@forEachIndexed
-                when (mark) {
-                    is DoodleMark.Line -> drawLine(mark, p, mark.ink.color(scheme))
-                    is DoodleMark.Fill -> drawFill(mark, p, mark.ink.color(scheme))
-                    is DoodleMark.Caret -> drawPath(
-                        path = mark.path,
-                        color = mark.ink.color(scheme).copy(alpha = p * blink.value),
-                        style = Stroke(width = mark.width, cap = StrokeCap.Round),
-                    )
-                }
-            }
-        }
-    }
-}
-
-private fun DrawScope.drawLine(mark: DoodleMark.Line, progress: Float, color: Color) {
-    val measure = PathMeasure().apply { setPath(mark.path, false) }
-    val drawn = Path()
-    measure.getSegment(0f, measure.length * progress.coerceIn(0f, 1f), drawn, true)
-    drawPath(
-        path = drawn,
-        color = color,
-        style = Stroke(width = mark.width, cap = StrokeCap.Round, join = StrokeJoin.Round),
-    )
-}
-
-private fun DrawScope.drawFill(mark: DoodleMark.Fill, progress: Float, color: Color) {
-    val bounds = mark.path.getBounds()
-    withTransform({
-        scale(progress, progress, pivot = bounds.center)
-        rotate(mark.rotationDegrees, pivot = bounds.center)
-    }) {
-        drawPath(path = mark.path, color = color.copy(alpha = progress.coerceIn(0f, 1f)))
-    }
-}
-
-private enum class DoodleInk {
-    Primary, Secondary, Tertiary, Paper, Outline;
-
-    fun color(scheme: ColorScheme): Color = when (this) {
-        Primary -> scheme.primary
-        Secondary -> scheme.secondary
-        Tertiary -> scheme.tertiary
-        // A tint of paper, not a block of accent: tertiaryContainer is loud on
-        // some playing palettes, so it is mixed into the page's own surface.
-        Paper -> lerp(scheme.surfaceContainerHigh, scheme.tertiaryContainer, PaperTint)
-        Outline -> scheme.outlineVariant
-    }
-}
-
-private sealed interface DoodleMark {
-    val delayMs: Long
-    val ink: DoodleInk
-    val path: Path
-
-    class Line(d: String, override val ink: DoodleInk, val width: Float, override val delayMs: Long, val long: Boolean = false) :
-        DoodleMark {
-        override val path: Path = PathParser().parsePathString(d).toPath()
-    }
-
-    class Fill(d: String, override val ink: DoodleInk, override val delayMs: Long, val rotationDegrees: Float = 0f) :
-        DoodleMark {
-        override val path: Path = PathParser().parsePathString(d).toPath()
-    }
-
-    class Caret(d: String, override val ink: DoodleInk, val width: Float, override val delayMs: Long) : DoodleMark {
-        override val path: Path = PathParser().parsePathString(d).toPath()
-    }
+    Doodle(marks = marks, modifier = modifier, key = doodle)
 }
 
 // All coordinates are in a 260 × 170 box (the approved web prototype's viewBox).
@@ -207,13 +83,8 @@ private fun doodleMarks(doodle: NoteDoodle): List<DoodleMark> = when (doodle) {
 }
 
 /** The drawings' coordinate box; callers size the canvas at this aspect ratio. */
-internal const val NoteDoodleViewBoxWidth = 260f
-internal const val NoteDoodleViewBoxHeight = 170f
-private const val ViewBoxWidth = NoteDoodleViewBoxWidth
-
-private const val CaretBlinks = 3
-private const val PaperTint = 0.45f
-private const val CaretBlinkMs = 500L
+internal const val NoteDoodleViewBoxWidth = DoodleViewBoxWidth
+internal const val NoteDoodleViewBoxHeight = DoodleViewBoxHeight
 
 @Preview(name = "Note doodle · stroke", showBackground = true)
 @Composable

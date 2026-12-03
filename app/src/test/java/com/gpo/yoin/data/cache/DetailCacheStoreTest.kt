@@ -1,7 +1,9 @@
 package com.gpo.yoin.data.cache
 
 import com.gpo.yoin.data.model.Album
+import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.model.Track
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
@@ -223,6 +225,38 @@ class DetailCacheStoreTest {
 
         assertEquals(setOf(id(1)), dao.entityIds)
     }
+
+    @Test
+    fun should_readLibrarySongsBackPerAccount_when_keptAndForgottenWithTheProfile() = runTest {
+        val dao = FakeDetailCacheDao()
+        val store = store(dao)
+        val songs = listOf(song("2", "Beta"), song("1", "Alpha"))
+
+        store.writeLibrarySongs(PROFILE, MediaId.PROVIDER_APPLE_MUSIC, songs)
+
+        // In the order written (Library's), each song whole.
+        assertEquals(songs, store.readLibrarySongs(PROFILE, MediaId.PROVIDER_APPLE_MUSIC)?.value())
+        assertNull(store.readLibrarySongs(OTHER_PROFILE, MediaId.PROVIDER_APPLE_MUSIC))
+        // A name-region change forgets the account's rows, the kept songs with them.
+        store.removeProfile(PROFILE)
+        assertNull(store.readLibrarySongs(PROFILE, MediaId.PROVIDER_APPLE_MUSIC))
+    }
+
+    private fun song(id: String, title: String) = Track(
+        id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, id),
+        title = title,
+        artist = "Artist",
+        artistId = null,
+        album = "Album",
+        albumId = null,
+        coverArt = CoverRef.Url("https://example.com/$id/600x600bb.jpg"),
+        durationSec = 200,
+        trackNumber = 1,
+        year = 2024,
+        genre = null,
+        userRating = null,
+        extras = mapOf("appleMusicCatalogId" to id),
+    )
 
     /** One album row's stored JSON length (every test album encodes to the same length). */
     private suspend fun TestScope.rowLength(): Long {

@@ -646,7 +646,7 @@ private fun YoinShell(
             )
             if (!panelFitsBesideColumns) {
                 experienceSessionStore.setNowPlayingExpanded(false)
-            } else if (npFrame.presentation == NowPlayingPresentation.DualPane) {
+            } else if (npFrame.presentation != NowPlayingPresentation.Panel) {
                 nowPlayingViewModel.setMediumFullscreen(false)
             }
         }
@@ -746,7 +746,18 @@ private fun YoinShell(
         experienceSessionStore.setHomeSurface(HomeSurface.Feed)
         // LaunchedEffect(homeSurface) handles the close animation.
     }
-    val openNowPlayingFromShell: () -> Unit = {
+    val openNowPlayingFromShell: () -> Unit = open@{
+        val playback = playbackManager.playbackState.value
+        if (playback.currentTrack == null && playback.pendingTrack == null) {
+            // Nothing to play: no empty "Nothing playing" page (owner 2026-12-02). The pill and the
+            // shortcut go to Library, where something can be picked.
+            dismissMemoriesIfActive()
+            homeEdit.snapExit()
+            libraryViewModel.showLibraryHome()
+            experienceSessionStore.setSelectedSection(YoinSection.LIBRARY)
+            experienceSessionStore.setHomeSurface(HomeSurface.Feed)
+            return@open
+        }
         dismissMemoriesIfActive()
         if (homeEdit.isEditing && !nowPlayingCoversHome(npFrame.presentation)) {
             // The side panel leaves Home in view: animate out

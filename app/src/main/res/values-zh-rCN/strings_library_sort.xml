@@ -14,4 +14,9 @@
     <string name="library_recents_this_week">本周</string>
     <string name="library_recents_this_month">本月</string>
     <string name="library_recents_not_opened">未打开过</string>
+
+    <string name="library_layout_show_list">以列表显示</string>
+    <string name="library_layout_show_grid">以网格显示</string>
+    <string name="library_kind_artist">艺术家</string>
+    <string name="library_kind_album">专辑</string>
 </resources>
