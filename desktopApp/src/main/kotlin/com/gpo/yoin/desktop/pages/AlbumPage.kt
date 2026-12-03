@@ -389,7 +389,7 @@ private fun Scrapbook(
                     }
                     Column(Modifier.padding(start = 28.dp).weight(1f)) {
                         Text(stringResource(Res.string.scrap_title), style = MaterialTheme.typography.labelLarge, color = colors.muted)
-                        Text(c.head.title, style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(c.head.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

@@ -65,12 +65,13 @@ final class MusicKitEngine {
             }
             guard !songs.isEmpty else { return }
             let k = indices.firstIndex(where: { $0 >= start }) ?? 0
-            queuedSongs = songs
-            queuedIndices = indices
-            step = "queue"
-            player.queue = ApplicationMusicPlayer.Queue(for: songs, startingAt: songs[k])
+            if ProcessInfo.processInfo.environment["YOIN_MK_DEBUG"] != nil {
+                for (j, s) in songs.enumerated() {
+                    say("mk queue[\(j)] req=\(ids[indices[j]]) got=\(s.id.rawValue) playable=\(s.playParameters != nil) \(j == k ? "<start" : "")")
+                }
+            }
             step = "prepareToPlay"
-            try await player.prepareToPlay()
+            try await prepareQueue(songs, indices, startAt: k)
             guard gen == generation else { return }
             if positionMs > 0 { player.playbackTime = Double(positionMs) / 1000 }
             if autoplay {
@@ -83,6 +84,40 @@ final class MusicKitEngine {
         } catch {
             guard gen == generation, !(error is CancellationError) else { return }
             emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(start)", "\(step): \(describe(error))"])
+        }
+    }
+
+    /// Loads [songs] into MusicKit starting at [k] and prepares it. `Queue(for:startingAt:)` refuses some
+    /// catalog songs ("Prepare queue failed with unexpected start item", MPMusicPlayerControllerErrorDomain 6:
+    /// seen with every song of a library EP whose catalog ids resolve and are playable): MusicKit matches the
+    /// start item against the entries it built and doesn't find it. Then the whole list is queued without a
+    /// start item and the current entry is moved to it; if MusicKit dropped entries, the queue starts at the
+    /// start item (the songs before it left out; going back to one reloads from there, see skip(to:)).
+    private func prepareQueue(_ songs: [Song], _ indices: [Int], startAt k: Int) async throws {
+        queuedSongs = songs
+        queuedIndices = indices
+        player.queue = ApplicationMusicPlayer.Queue(for: songs, startingAt: songs[k])
+        do {
+            // YOIN_MK_NO_START_ITEM=1 takes the fallback below every time (to test it).
+            if ProcessInfo.processInfo.environment["YOIN_MK_NO_START_ITEM"] != nil { throw MusicKitStartItemTest() }
+            try await player.prepareToPlay()
+        } catch {
+            if error is CancellationError { throw error }
+            say("mk: prepare with a start item failed (\(describe(error))); queueing all, then moving to the start item")
+            player.queue = ApplicationMusicPlayer.Queue(for: songs)
+            try await player.prepareToPlay()
+            if k > 0 {
+                let entries = player.queue.entries
+                if entries.count == songs.count {
+                    player.queue.currentEntry = entries[entries.index(entries.startIndex, offsetBy: k)]
+                } else {
+                    // MusicKit dropped entries: fall back to starting the queue at the start item.
+                    queuedSongs = Array(songs[k...])
+                    queuedIndices = Array(indices[k...])
+                    player.queue = ApplicationMusicPlayer.Queue(for: queuedSongs)
+                    try await player.prepareToPlay()
+                }
+            }
         }
     }
 
@@ -151,7 +186,19 @@ final class MusicKitEngine {
     }
 
     func skip(to index: Int) {
-        guard active, let k = queuedIndices.firstIndex(of: index) else { return }
+        guard active else { return }
+        guard let k = queuedIndices.firstIndex(of: index) else {
+            // Left out of MusicKit's queue (see prepareQueue): load the segment again from there.
+            guard index >= 0, index < ids.count else { return }
+            let gen = generation
+            userPaused = false
+            endedEmitted = false
+            loadTask?.cancel()
+            loadTask = Task { @MainActor [weak self] in
+                await self?.load(start: index, positionMs: 0, autoplay: true, gen: gen)
+            }
+            return
+        }
         userPaused = false
         endedEmitted = false
         startingUntil = Date().addingTimeInterval(3)
@@ -171,8 +218,8 @@ final class MusicKitEngine {
         startingUntil = Date().addingTimeInterval(3)
         Task { @MainActor in
             do {
-                player.queue = ApplicationMusicPlayer.Queue(for: queuedSongs, startingAt: song)
-                try await player.prepareToPlay()
+                let k = queuedSongs.firstIndex(where: { $0.id == song.id }) ?? 0
+                try await prepareQueue(queuedSongs, queuedIndices, startAt: k)
                 guard gen == generation else { return }
                 try await player.play()
             } catch { report(error, "skip") }
@@ -228,3 +275,5 @@ final class MusicKitEngine {
         ])
     }
 }
+
+private struct MusicKitStartItemTest: Error {}

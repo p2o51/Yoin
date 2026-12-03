@@ -5,6 +5,19 @@ V1 "Tinted rooms" plus the owner's changes): one integrated top row, the library
 the optional Lyrics / About / Note panel, the bottom bar, and whole-window Focus. Playback is the
 Swift player (`docs/mac-player.md`); this page is the UI and its data.
 
+## First run (the zipped Yoin.app)
+
+1. Unzip and move `Yoin.app` to Applications (or run it from anywhere).
+2. It is signed with the Developer ID (`com.gpo.yoin.mac`, team M75T74PTC4) but **not notarized**: the
+   first time, right-click (or Control-click) `Yoin.app` → **Open** → **Open**. After that it opens normally.
+3. Apple Music: Settings → **Add Apple Music**. macOS may ask once for access to Apple Music / media;
+   allow it. The library, recently played and catalog search then load over the Apple Music API with
+   MusicKit's tokens, and songs play through MusicKit (volume = the system volume).
+4. Navidrome / Subsonic: Settings (⌘,) → **Add Navidrome / Subsonic** → server URL, user, password. Only
+   the Subsonic token pair is kept, in the login Keychain (item "com.gpo.yoin.desktop").
+5. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, hearts, plays,
+   settings). ? shows the keyboard shortcuts.
+
 ## Run
 
 ```bash
@@ -67,8 +80,22 @@ into a shared UI module. Icons are Yoin Symbols compiled from the sibling `../yo
 - Lyrics: the server's own first, then `:shared` `LyricsRegistry`.
 - Memories (Home deck) are computed from recent plays, scores and notes (`data/HomeFeed.kt`).
 
+## Apple Music queue: "Prepare queue failed with unexpected start item"
+
+`ApplicationMusicPlayer.Queue(for:startingAt:)` + `prepareToPlay()` fails with
+MPMusicPlayerControllerErrorDomain 6 for some albums and playlists (every song of BREAK EVEN - EP,
+Detour, MAMIHLAPINATAPAI, J-Pop Now on this Mac, macOS 27.2) although every catalog id resolves, is
+unique and has play parameters; the same queue without a start item prepares fine, and the same album
+sometimes succeeds on a later try. MusicKit doesn't match the start item against the entries it built.
+`MusicKitEngine.prepareQueue` now falls back to queueing all songs without a start item and moving
+`queue.currentEntry` to it (or, if MusicKit dropped entries, starting the queue at the start item and
+reloading when the user goes back past it). `YOIN_MK_NO_START_ITEM=1` forces the fallback,
+`YOIN_MK_DEBUG=1` logs the queue. Album / playlist tracks that aren't songs (music videos) are no
+longer rows (`AppleMusicMapper.song`).
+
 ## Not done yet
 
 Scores and hearts stay on this Mac (not sent to Subsonic / Apple Music); no sync with Android;
-album-page scrapbook lacks Ask / About cards and to-dos; Spotify; queue editing (play next re-hands
-the queue to the player); localisation beyond en / zh.
+album-page scrapbook lacks Ask / About cards and to-dos; Spotify; queue editing ("play next" re-hands
+the queue to the player at the same second — a native insert needs MusicKit `queue.insert` and an
+AVQueuePlayer insert behind a new C call); localisation beyond en / zh; notarization.

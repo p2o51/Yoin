@@ -114,7 +114,7 @@ fun ContextMenuPopup(spec: MenuSpec, onDismiss: () -> Unit) {
                     Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                         CoverImage(h.coverUrl, Modifier.size(40.dp), if (h.round) CircleShape else YoinArtworkShapes.Thumb, requestSize = 80.dp)
                         Column(Modifier.padding(start = 10.dp)) {
-                            Text(h.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(h.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             h.subtitle?.let { Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
                         }
                     }
@@ -141,7 +141,7 @@ private fun MenuRow(a: MenuAction, onClick: () -> Unit) {
     ) {
         Icon(a.icon, null, Modifier.size(20.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
         Spacer(Modifier.width(12.dp))
-        Text(a.label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+        Text(a.label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
         a.keys?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
     }
     Spacer(Modifier.height(0.dp))

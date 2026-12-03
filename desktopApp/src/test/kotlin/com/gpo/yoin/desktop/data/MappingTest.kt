@@ -88,6 +88,21 @@ class MappingTest {
     }
 
     @Test
+    fun appleMusicTracksKeepSongsOnlyAndPlayByCatalogIdElseLibraryId() {
+        val album = Json.parseToJsonElement(
+            """{"data":[
+              {"id":"i.1","type":"library-songs","attributes":{"name":"Super in Love","artistName":"ILLIT","playParams":{"id":"i.1","kind":"song","isLibrary":true,"catalogId":"6823102258"}}},
+              {"id":"i.2","type":"library-songs","attributes":{"name":"Uploaded","artistName":"Me","playParams":{"id":"i.2","kind":"song","isLibrary":true}}},
+              {"id":"i.3","type":"library-music-videos","attributes":{"name":"MV","artistName":"ILLIT","playParams":{"id":"i.3","kind":"musicVideo","catalogId":"123"}}},
+              {"id":"i.4","type":"library-songs","attributes":{"name":"Odd","artistName":"X","playParams":{"id":"i.4","kind":"musicVideo"}}}
+            ]}""",
+        )
+        val tracks = AppleMusicMapper.data(album).mapNotNull { AppleMusicMapper.song(it, "l.album") }
+        assertEquals(listOf("6823102258", "i.2"), tracks.map { it.track.id })
+        assertEquals("l.album", tracks.first().albumId)
+    }
+
+    @Test
     fun appleMusicResourcesMapByType() {
         fun item(type: String) = AppleMusicMapper.item(
             Json.parseToJsonElement("""{"id":"x","type":"$type","attributes":{"name":"N","artistName":"A"}}""").jsonObject,

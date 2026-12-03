@@ -110,7 +110,7 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
             AnimatedVisibility(m.railExpanded, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
                 Column(Modifier.padding(start = 16.dp, end = 8.dp, top = 12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(stringResource(Res.string.rail_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
+                        Text(stringResource(Res.string.rail_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.weight(1f))
                         RoundKey(YoinSymbols.ChevronLeft, stringResource(Res.string.rail_collapse), app::toggleRail, keys = "$CMD B", size = 36.dp)
                     }
                     Row(Modifier.padding(top = 8.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

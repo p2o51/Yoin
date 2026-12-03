@@ -157,7 +157,7 @@ fun HomePage(app: YoinApp) {
 @Composable
 private fun Welcome(app: YoinApp) {
     Column(Modifier.fillMaxSize().padding(48.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(stringResource(Res.string.welcome_title), style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+        Text(stringResource(Res.string.welcome_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
         Text(
             stringResource(Res.string.welcome_body), style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(top = 8.dp, bottom = 24.dp),
@@ -301,11 +301,11 @@ private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
         BackdropArtwork(it.coverUrl, it.kind, size = 92.dp)
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text(it.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             it.subtitle?.let { s -> Text(s, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis) }
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                it.year?.let { y -> Text("$y", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
-                it.songCount?.let { n -> Text(stringResource(Res.string.n_songs, n), style = MaterialTheme.typography.labelMedium) }
+                it.year?.let { y -> Text("$y", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
+                it.songCount?.let { n -> Text(stringResource(Res.string.n_songs, n), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium) }
             }
         }
     }
@@ -321,7 +321,7 @@ private fun ActivityWide(app: YoinApp, a: Activity, modifier: Modifier) {
         BackdropArtwork(it.coverUrl, it.kind, size = 84.dp)
         Column(Modifier.padding(start = 14.dp)) {
             timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-            Text(it.title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(
                 if (it.kind == ItemKind.ALBUM) it.subtitle.orEmpty() else kindLabel(it.kind),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1,
@@ -337,12 +337,12 @@ private fun ActivitySmall(app: YoinApp, a: Activity, modifier: Modifier) {
         Row(verticalAlignment = Alignment.Top) {
             BackdropArtwork(it.coverUrl, it.kind, size = 48.dp)
             Column(Modifier.padding(start = 8.dp)) {
-                Text(kindLabel(it.kind), style = MaterialTheme.typography.labelSmall)
+                Text(kindLabel(it.kind), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall)
                 timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
         }
         Spacer(Modifier.weight(1f))
-        Text(it.title, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -353,10 +353,10 @@ private fun ActivityStrip(app: YoinApp, a: Activity, modifier: Modifier) {
         modifier.clip(RoundedCornerShape(50)).background(tintedCard(it.coverUrl)).itemGestures(app, it).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(it.title, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
+        Text(it.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false))
         it.subtitle?.let { s -> Text(" $s", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1) }
         Spacer(Modifier.weight(1f))
-        timeAgo(a.atMs)?.let { t -> Text(t, style = MaterialTheme.typography.labelSmall) }
+        timeAgo(a.atMs)?.let { t -> Text(t, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall) }
     }
 }
 
@@ -376,7 +376,7 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
                     Row(Modifier.width(wd).itemGestures(app, c.item)) {
                         Column(Modifier.width(cell.dp)) {
                             BackdropArtwork(c.item.coverUrl, c.item.kind, size = px.dp, mark = if (c.score != null) MemoryMark.SOLID else null)
-                            Text(c.item.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                            Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                             Text(c.item.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         if (span == 2) {
@@ -391,7 +391,8 @@ private fun JumpBackIn(app: YoinApp, cells: List<JumpCell>, width: Float) {
                                 }
                                 Text(
                                     c.note ?: listOfNotNull(c.item.year?.toString(), c.item.playCount?.let { stringResource(Res.string.n_plays, it) }).joinToString(" · "),
-                                    style = MaterialTheme.typography.bodyMedium, maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
+                                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 4, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 4.dp),
                                 )
                             }
                         }
@@ -436,7 +437,7 @@ private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) 
                         Row(Modifier.width(190.dp).clip(RoundedCornerShape(10.dp)).itemGestures(app, a), verticalAlignment = Alignment.CenterVertically) {
                             CoverImage(a.coverUrl, Modifier.size(52.dp), YoinArtworkShapes.Thumb, requestSize = 104.dp)
                             Column(Modifier.padding(start = 10.dp)) {
-                                Text(a.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(a.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                         }
@@ -455,7 +456,7 @@ fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier,
         items(items, key = { it.key }) { a ->
             Column(Modifier.width(size + 8.dp).itemGestures(app, a)) {
                 BackdropArtwork(a.coverUrl, a.kind, size = size)
-                Text(a.title, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Text(
                     if (a.kind == ItemKind.PLAYLIST) a.songCount?.let { stringResource(Res.string.n_songs, it) }.orEmpty() else a.subtitle.orEmpty(),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
@@ -477,8 +478,8 @@ private fun Rediscover(app: YoinApp, cards: List<RediscoverCard>, width: Float) 
                 BackdropArtwork(c.item.coverUrl, c.item.kind, size = 84.dp)
                 Column(Modifier.padding(start = 14.dp)) {
                     Text(stringResource(Res.string.time_months_away, c.monthsAway), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(c.item.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    c.item.playCount?.let { Text(stringResource(Res.string.n_plays, it), style = MaterialTheme.typography.labelSmall) }
+                    Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    c.item.playCount?.let { Text(stringResource(Res.string.n_plays, it), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall) }
                 }
             }
         }
@@ -544,10 +545,10 @@ private fun MemoriesDeck(app: YoinApp, cards: List<MemoryCard>, width: Float) {
             }
         }
         Column(Modifier.padding(start = 40.dp).weight(1f)) {
-            Text(current.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = googleSansFlexRounded()), maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(current.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold, fontFamily = googleSansFlexRounded()), maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(current.subtitle, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             current.note?.let {
-                Text("“$it”", style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
+                Text("“$it”", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(top = 10.dp), maxLines = 4, overflow = TextOverflow.Ellipsis)
             }
             Text(
                 current.score?.let { stringResource(Res.string.memories_rated, ratingLabel(it) ?: "") } ?: stringResource(Res.string.memories_played, timeAgo(current.playedAt) ?: ""),
@@ -567,7 +568,7 @@ private fun MemoryFace(c: MemoryCard, cover: String?) {
             CoverImage(cover, Modifier.fillMaxWidth().height(148.dp), RoundedCornerShape(10.dp), requestSize = 300.dp)
             if (c.score != null) ScoreCookie(c.score, Modifier.align(Alignment.BottomEnd).padding(6.dp), size = 36.dp)
         }
-        Text(c.title, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text(c.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
         Text(c.note ?: c.subtitle, style = MaterialTheme.typography.bodySmall.copy(fontSize = 12.sp), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }

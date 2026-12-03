@@ -42,6 +42,22 @@ object DevHooks {
             repeat(50) { if (app.library.value == null) delay(100) }
             if (marks != null && app.store.data.value.plays.isEmpty()) seedPlays(app)
             play?.split(":")?.let { p ->
+                if (p.getOrNull(0) == "item") {
+                    // item:<title substring>: the first album / playlist whose title has it, played from the start.
+                    val lib = app.library.value
+                    val q = p.getOrElse(1) { "" }
+                    val all = runCatching {
+                        lib?.recentlyPlayed(10).orEmpty() + lib?.albums(0, 100).orEmpty() + lib?.playlists().orEmpty()
+                    }.getOrDefault(emptyList())
+                    val hit = all.firstOrNull { it.title.contains(q, ignoreCase = true) }
+                    val at = p.getOrNull(2)?.toIntOrNull()
+                    if (hit != null && at != null && lib != null) {
+                        val c = runCatching { if (hit.kind == com.gpo.yoin.desktop.data.ItemKind.PLAYLIST) lib.playlist(hit.id) else lib.album(hit.id) }.getOrNull()
+                        c?.let { app.play(it.tracks, at) }
+                    } else if (hit != null) {
+                        app.playItem(hit)
+                    }
+                }
                 if (p.getOrNull(0) == "album") {
                     val c = runCatching { app.library.value?.album(p[1]) }.getOrNull()
                     if (c != null) {

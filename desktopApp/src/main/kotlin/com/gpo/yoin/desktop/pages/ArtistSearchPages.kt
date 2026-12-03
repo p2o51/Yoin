@@ -106,7 +106,7 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                     CoverImage(a.artist.coverUrl, Modifier.size(120.dp), CircleShape, requestSize = 240.dp, fallbackIcon = YoinSymbols.Artist)
                     Column(Modifier.padding(start = 20.dp).weight(1f)) {
                         Text(stringResource(Res.string.kind_artist), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                        Text(a.artist.title, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+                        Text(a.artist.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
                         Text(stringResource(Res.string.n_albums, a.albums.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     PlayButton(stringResource(Res.string.album_play)) {
@@ -131,7 +131,7 @@ fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modif
         items.forEach { a ->
             Column(Modifier.width((size + 8).dp).itemGestures(app, a)) {
                 BackdropArtwork(a.coverUrl, a.kind, size = size.dp)
-                Text(a.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
                 Text(
                     when (a.kind) {
                         ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
@@ -159,7 +159,7 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
             ) {
                 CoverImage(t.track.coverUrl, Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(highlight(t.track.title, query), style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(highlight(t.track.title, query), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 t.track.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -258,7 +258,7 @@ fun SearchPage(app: YoinApp, m: ShellLayout.Metrics) {
                                 ) {
                                     BackdropArtwork(b.coverUrl, b.kind, size = 108.dp)
                                     Column(Modifier.padding(start = 16.dp)) {
-                                        Text(b.title, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                        Text(b.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                                         Text(
                                             listOfNotNull(stringResource(if (b.kind == ItemKind.ARTIST) Res.string.kind_artist else Res.string.kind_album), b.subtitle, b.year?.toString()).joinToString(" · "),
                                             style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

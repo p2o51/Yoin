@@ -99,7 +99,7 @@ fun SettingsPage(app: YoinApp) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
-            Text(stringResource(Res.string.settings), style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(start = 12.dp))
+            Text(stringResource(Res.string.settings), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(start = 12.dp))
         }
         Column(Modifier.padding(start = 56.dp, top = 20.dp).widthIn(max = 720.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SectionTitle(stringResource(Res.string.settings_accounts))
@@ -114,7 +114,7 @@ fun SettingsPage(app: YoinApp) {
                 ) {
                     Avatar(a, Modifier.size(40.dp))
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
-                        Text(a.label, style = MaterialTheme.typography.titleMedium)
+                        Text(a.label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
                         Text(a.serverUrl ?: "MusicKit", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (active) {
@@ -199,7 +199,7 @@ fun SignInPage(app: YoinApp) {
             RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         }
         Column(Modifier.align(Alignment.Center).width(400.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text(stringResource(Res.string.signin_title), style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
+            Text(stringResource(Res.string.signin_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
             val fieldMod = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) app.typing = true }
             OutlinedTextField(server, { server = it }, label = { Text(stringResource(Res.string.signin_server)) }, placeholder = { Text("https://music.example.com") }, singleLine = true, modifier = fieldMod)
             OutlinedTextField(user, { user = it }, label = { Text(stringResource(Res.string.signin_user)) }, singleLine = true, modifier = fieldMod)

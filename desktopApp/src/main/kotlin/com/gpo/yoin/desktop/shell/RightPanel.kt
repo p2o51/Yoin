@@ -278,7 +278,7 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
                 Modifier.padding(vertical = 6.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHighest)
                     .padding(horizontal = 10.dp, vertical = 6.dp),
             ) {
-                Text(formatTrackDuration(at), style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
+                Text(formatTrackDuration(at), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold))
             }
             Box(Modifier.weight(1f).padding(horizontal = 10.dp), contentAlignment = Alignment.CenterStart) {
                 if (text.isEmpty()) {

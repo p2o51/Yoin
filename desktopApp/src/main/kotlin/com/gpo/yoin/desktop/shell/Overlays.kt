@@ -139,7 +139,7 @@ private fun ShortcutsSheet(app: YoinApp) {
     )
     SheetCard(860) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(stringResource(Res.string.shortcuts), style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
+            Text(stringResource(Res.string.shortcuts), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             RoundKey(YoinSymbols.Close, stringResource(Res.string.done), { app.overlay = null }, keys = "Esc")
         }
         Row(Modifier.padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(24.dp)) {
@@ -148,7 +148,7 @@ private fun ShortcutsSheet(app: YoinApp) {
                     Text(stringResource(title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary)
                     rows.forEach { (k, l) ->
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(stringResource(l), style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                            Text(stringResource(l), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
                             Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) { k.split(" ").forEach { Kbd(it) } }
                         }
                     }
@@ -178,12 +178,12 @@ private fun EditHomeSheet(app: YoinApp) {
         s.copy(homeBlocks = l)
     }
     SheetCard(440) {
-        Text(stringResource(Res.string.edit_home), style = MaterialTheme.typography.headlineSmall)
+        Text(stringResource(Res.string.edit_home), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall)
         Text(stringResource(Res.string.edit_home_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
         blocks.forEachIndexed { i, pref ->
             Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                 Icon(YoinSymbols.DragHandle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(label(pref.block)), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
+                Text(stringResource(label(pref.block)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
                 RoundKey(YoinSymbols.ChevronUp, "Up", { move(i, -1) }, enabled = i > 0, size = 32.dp, iconSize = 18.dp)
                 RoundKey(YoinSymbols.ChevronDown, "Down", { move(i, 1) }, enabled = i < blocks.lastIndex, size = 32.dp, iconSize = 18.dp)
                 Switch(pref.visible, { v ->
@@ -202,7 +202,7 @@ private fun QueueCard(app: YoinApp) {
     val s by app.playback.collectAsState()
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp, modifier = Modifier.width(360.dp)) {
         Column(Modifier.padding(vertical = 14.dp)) {
-            Text(stringResource(Res.string.queue_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
+            Text(stringResource(Res.string.queue_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
             if (s.queue.isEmpty()) {
                 Text(stringResource(Res.string.queue_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(18.dp))
             }
@@ -218,7 +218,7 @@ private fun QueueCard(app: YoinApp) {
                     ) {
                         CoverImage(t.coverUrl, Modifier.size(40.dp), YoinArtworkShapes.Thumb, requestSize = 80.dp)
                         Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text(t.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(t.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(t.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                         t.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -233,7 +233,7 @@ private fun QueueCard(app: YoinApp) {
 private fun DevicesCard() {
     Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp, modifier = Modifier.width(320.dp)) {
         Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text(stringResource(Res.string.devices_title), style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+            Text(stringResource(Res.string.devices_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.secondaryContainer).padding(12.dp),
                 verticalAlignment = Alignment.CenterVertically,

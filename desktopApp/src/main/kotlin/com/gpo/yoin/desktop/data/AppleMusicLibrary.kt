@@ -65,6 +65,11 @@ object AppleMusicMapper {
 
     fun song(resource: JsonObject, albumId: String? = null): TrackItem? {
         val id = resource.str("id") ?: return null
+        // An album's or playlist's tracks can include music videos; ApplicationMusicPlayer's song queue
+        // can't take them, so they are not rows here.
+        if (resource.str("type")?.endsWith("songs") == false) return null
+        val at0 = resource.obj("attributes")
+        if (at0?.obj("playParams")?.str("kind")?.let { it != "song" } == true) return null
         val at = resource.obj("attributes") ?: return null
         // Library songs play by their catalog id when MusicKit knows it.
         val playId = at.obj("playParams")?.str("catalogId") ?: at.obj("playParams")?.str("id") ?: id
