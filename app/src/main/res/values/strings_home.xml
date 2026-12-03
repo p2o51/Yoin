@@ -246,6 +246,22 @@
     <!-- Copy by Gemini 4 Argon (.argon/notes-mention-tip), line revised in review 2026-11-23. -->
     <string name="home_tip_note_mentions_title">Mention in notes</string>
     <string name="home_tip_note_mentions">Type @ in a note or review to mention a song, album, or artist</string>
+    <!-- Copy: Rebecca, 2026-12-03. -->
+    <string name="home_tip_library_collection_title">One Library</string>
+    <string name="home_tip_library_collection">Playlists, artists, and albums live in one grid — filter with chips or switch to a list from the sort row</string>
+    <string name="tip_library_collection_step_1">Playlists, artists, and albums in one grid</string>
+    <string name="tip_library_collection_step_2">Tap a chip to filter by kind</string>
+    <string name="tip_library_collection_step_3">Narrow albums further by release type</string>
+    <string name="tip_library_collection_step_4">Use the sort row toggle to switch to a list</string>
+    <string name="tip_library_collection_step_5">Tap ✕ to show all — your layout stays</string>
+    <string name="home_tip_magic_sharing_title">Magic sharing</string>
+    <string name="home_tip_magic_sharing">Hold Share to send a link for your friend\'s music app — and open links they send you right in Yoin</string>
+    <string name="tip_magic_sharing_step_1">Hold Share in a song\'s menu</string>
+    <string name="tip_magic_sharing_step_2">One universal link on top, one tile per app below</string>
+    <string name="tip_magic_sharing_step_3">Tap Share on a tile to send that app\'s link</string>
+    <string name="tip_magic_sharing_step_4">Tap Search to pick another match on that app</string>
+    <string name="tip_magic_sharing_step_5">Pin friends\' apps in Smart assist › Magic links &amp; sharing</string>
+    <string name="tip_magic_sharing_step_6">Copy a friend\'s link to open it right in Yoin</string>
     <!-- Copy: Rebecca, 2026-11-29. -->
     <string name="home_tip_search_by_link_title">Search by link</string>
     <string name="home_tip_search_by_link">Paste a music link into search and press enter to turn it into the song and artist</string>

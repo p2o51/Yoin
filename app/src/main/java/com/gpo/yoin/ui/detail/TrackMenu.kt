@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.LocalContext
 import com.gpo.yoin.ui.component.alsoOnLongPress
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
+import com.gpo.yoin.ui.tips.demoTarget
 import com.gpo.yoin.ui.component.audioFormatTags
 import com.gpo.yoin.ui.component.AudioFormatTagRow
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -586,6 +587,7 @@ private fun TrackMenuQuickRow(actions: List<TrackMenuQuickAction>, onClick: (Tra
                             .animateWidth(interaction)
                             .heightIn(min = TrackMenuQuickHeight)
                             .handPointer()
+                            .demoTarget("trackMenuQuick$index")
                             .alsoOnLongPress(action.longClickLabel ?: action.label, action.onLongClick),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {

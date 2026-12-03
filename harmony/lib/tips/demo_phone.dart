@@ -18,9 +18,13 @@ library;
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/physics.dart';
+import 'package:flutter/rendering.dart';
 
+import '../nowplaying/haptics.dart';
+import '../platform/haptics/haptics_host.dart';
 import '../theme/motion.dart';
 import '../theme/tokens.dart';
 import '../ui/adaptive/yoin_window_info.dart';
@@ -59,13 +63,13 @@ class DemoTargets {
   /// As [fraction], for the first element under the screen that [test]
   /// picks (a real component's own key, or a line of text by its words):
   /// the scene needs no hook inside a shared component.
-  Offset? fractionWhere(bool Function(Element element) test, {double fx = 0.5, double fy = 0.5}) {
+  Offset? fractionWhere(bool Function(Element element) test, {double fx = 0.5, double fy = 0.5, bool last = false}) {
     final screenElement = _root.currentContext;
     final screen = screenElement?.findRenderObject();
     if (screenElement is! Element || screen is! RenderBox || !screen.attached || !screen.hasSize) return null;
     RenderBox? found;
     void visit(Element element) {
-      if (found != null) return;
+      if (found != null && !last) return;
       if (test(element)) {
         final box = element.findRenderObject();
         if (box is RenderBox && box.attached && box.hasSize) {
@@ -174,6 +178,7 @@ class DemoFinger {
 
   void _stop() {
     _stopped = true;
+    _cancelTouch();
     _timer?.cancel();
     final waiting = _waiting;
     _waiting = null;
@@ -281,9 +286,87 @@ class DemoFinger {
     return found;
   }
 
-  /// Goes to the line of text reading [words].
-  Future<void> moveToText(String words, {double fx = 0.5, double fy = 0.5}) {
-    final p = _found(_targets.fractionWhere((e) => demoText(e, words), fx: fx, fy: fy), '"$words"');
+  /// The scroll view inside the first widget [test] picks (a sheet's own list), if it is there.
+  ScrollPosition? scrollUnder(bool Function(Widget widget) test) {
+    ScrollableState? found;
+    void inside(Element element) {
+      if (found != null) return;
+      if (element is StatefulElement && element.state is ScrollableState) {
+        found = element.state as ScrollableState;
+        return;
+      }
+      element.visitChildElements(inside);
+    }
+
+    var matched = false;
+    void visit(Element element) {
+      if (matched) return;
+      if (test(element.widget)) {
+        matched = true;
+        element.visitChildElements(inside);
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    final root = _targets._root.currentContext;
+    if (root is Element) root.visitChildElements(visit);
+    final position = found?.position;
+    return position != null && position.hasContentDimensions ? position : null;
+  }
+
+  /// Drags from where the dot is up to ([fx], [fy]) over [ms], scrolling [position] by as much as the thumb
+  /// travels (to its end at most): a scroll the page's list takes as the user's.
+  Future<void> scrollBy(ScrollPosition? position, double fx, double fy, int ms) async {
+    final from = position?.pixels ?? 0;
+    final screen = _targets._root.currentContext?.findRenderObject();
+    final h = screen is RenderBox && screen.hasSize ? screen.size.height : 0.0;
+    final travel = (y.value - fy) * h;
+    await drag(fx, fy, ms, onProgress: (t) {
+      final p = position;
+      if (p == null || !p.hasContentDimensions) return;
+      p.jumpTo((from + travel * t).clamp(p.minScrollExtent, p.maxScrollExtent));
+    });
+  }
+
+  /// The first [W] on the screen (a real component the demo reads), if it is there.
+  W? widgetOf<W extends Widget>() {
+    W? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget is W) {
+        found = element.widget as W;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    final root = _targets._root.currentContext;
+    if (root is Element) root.visitChildElements(visit);
+    return found;
+  }
+
+  /// The widget keyed [key] on the screen (a real component's own key), if it is there.
+  W? widgetKeyed<W extends Widget>(Key key) {
+    W? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget.key == key && element.widget is W) {
+        found = element.widget as W;
+        return;
+      }
+      element.visitChildElements(visit);
+    }
+
+    final root = _targets._root.currentContext;
+    if (root is Element) root.visitChildElements(visit);
+    return found;
+  }
+
+  /// Goes to the line of text reading [words] ([last]: the last such line, where a page keeps a second copy
+  /// out of sight before it).
+  Future<void> moveToText(String words, {double fx = 0.5, double fy = 0.5, bool last = false}) {
+    final p = _found(_targets.fractionWhere((e) => demoText(e, words), fx: fx, fy: fy, last: last), '"$words"');
     return moveToPoint(p.dx, p.dy);
   }
 
@@ -369,6 +452,94 @@ class DemoFinger {
     await Future.wait([_tween(alpha2, 0, TipTokens.liftMs), _spring(press, 0)]);
   }
 
+  /// The real touch the dot is making (a [tapPage] or a [holdPage]), or null.
+  int? _touch;
+  Offset _touchAt = Offset.zero;
+  HapticsHost? _haptics;
+  static int _nextPointer = 0x7D00;
+
+
+  /// Where the dot is, in the window's coordinates.
+  Offset? _globalPoint() {
+    final screen = _targets._root.currentContext?.findRenderObject();
+    if (screen is! RenderBox || !screen.attached || !screen.hasSize) return null;
+    return screen.localToGlobal(Offset(screen.size.width * x.value, screen.size.height * y.value));
+  }
+
+  int get _viewId {
+    final context = _targets._root.currentContext;
+    return context == null ? 0 : View.maybeOf(context)?.viewId ?? 0;
+  }
+
+  void _send(PointerEvent event) => demoSend(event);
+
+  /// A real touch goes down where the dot is: the page under it sees a finger, as it would the user's. The
+  /// phone keeps quiet meanwhile (no haptics from a demo).
+  void _touchDown() {
+    _cancelTouch();
+    final at = _globalPoint();
+    if (at == null) return;
+    _haptics = YoinHaptics.host;
+    YoinHaptics.host = const NoHapticsHost();
+    final pointer = _touch = _nextPointer++;
+    _touchAt = at;
+    _send(PointerDownEvent(pointer: pointer, position: at, viewId: _viewId));
+  }
+
+  void _touchUp() {
+    final pointer = _touch;
+    if (pointer == null) return;
+    _touch = null;
+    _send(PointerUpEvent(pointer: pointer, position: _touchAt, viewId: _viewId));
+    _quiet();
+  }
+
+  void _cancelTouch() {
+    final pointer = _touch;
+    if (pointer == null) return;
+    _touch = null;
+    _send(PointerCancelEvent(pointer: pointer, position: _touchAt, viewId: _viewId));
+    _quiet();
+  }
+
+  void _quiet() {
+    final haptics = _haptics;
+    if (haptics == null) return;
+    // After the frame: what the touch set off this frame (a menu opening) stays silent too.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (identical(_haptics, haptics) && _touch == null) {
+        YoinHaptics.host = haptics;
+        _haptics = null;
+      }
+    });
+  }
+
+  /// A real tap where the dot is: the page's own control answers (a link opens its page, a chip filters),
+  /// then [after] if given. Use on the app's real pages; [tap] acts a scene's own state out.
+  Future<void> tapPage([VoidCallback? after]) async {
+    await _tween(press, 1, TipTokens.fingerTapMs);
+    _touchDown();
+    _touchUp();
+    after?.call();
+    ripple.value = 0;
+    await Future.wait([_tween(ripple, 1, TipTokens.rippleMs), _spring(press, 0)]);
+  }
+
+  /// A real long press where the dot is (the ring fills over the long-press timeout): the page's own
+  /// long-press answers.
+  Future<void> holdPage() async {
+    await _tween(press, 1, TipTokens.fingerHoldPressMs);
+    _touchDown();
+    ring.value = 0;
+    try {
+      await _tween(ring, 1, TipTokens.holdMs, curve: Curves.linear);
+    } finally {
+      _touchUp();
+    }
+    ring.value = 0;
+    await _spring(press, 0);
+  }
+
   /// Comes up after a [drag] with `release: false`.
   Future<void> release() => _spring(press, 0);
 
@@ -384,6 +555,52 @@ class DemoFinger {
     ring.value = 0;
     ripple.value = 1;
   }
+}
+
+/// How deep the demo is in feeding its own touches to a page (a demo phone's listener leaves those alone).
+int _demoSending = 0;
+
+/// Feeds [event] to the window as a touch, marked as the demo's own (never the user's taking the phone).
+void demoSend(PointerEvent event) {
+  _demoSending++;
+  try {
+    GestureBinding.instance.handlePointerEvent(event);
+  } finally {
+    _demoSending--;
+  }
+}
+
+/// A quiet tap (no dot, no haptics) on the first line of text reading [words] under [root]: a demo setting its
+/// page up before it shows (Now Playing turned to its Note page). False when there is no such line.
+bool demoTapText(Element root, String words) {
+  RenderBox? found;
+  void visit(Element element) {
+    if (found != null) return;
+    if (demoText(element, words)) {
+      final box = element.findRenderObject();
+      if (box is RenderBox && box.attached && box.hasSize) {
+        found = box;
+        return;
+      }
+    }
+    element.visitChildElements(visit);
+  }
+
+  root.visitChildElements(visit);
+  final box = found;
+  if (box == null) return false;
+  final at = box.localToGlobal(box.size.center(Offset.zero));
+  final viewId = View.maybeOf(root)?.viewId ?? 0;
+  final haptics = YoinHaptics.host;
+  YoinHaptics.host = const NoHapticsHost();
+  final pointer = DemoFinger._nextPointer++;
+  try {
+    demoSend(PointerDownEvent(pointer: pointer, position: at, viewId: viewId));
+    demoSend(PointerUpEvent(pointer: pointer, position: at, viewId: viewId));
+  } finally {
+    YoinHaptics.host = haptics;
+  }
+  return true;
 }
 
 /// A script: plays the gesture once, putting the scene back at rest first.
@@ -480,6 +697,13 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
   }
 
   @override
+  void deactivate() {
+    // A touch the demo still holds lets go while the page under it is whole (its gestures end on a live tree).
+    _finger._cancelTouch();
+    super.deactivate();
+  }
+
+  @override
   void dispose() {
     _takeover?.cancel();
     _run++;
@@ -511,6 +735,8 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
   }
 
   void _onUserDown(PointerDownEvent _) {
+    // The demo's own touch on a real page is not the user's.
+    if (_demoSending > 0) return;
     if (!_userHas) {
       _userHas = true;
       _sync();
@@ -583,7 +809,11 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
                 child: ColoredBox(
                   color: colors.surface,
                   child: ClipRect(
-                    child: FittedBox(fit: BoxFit.fill, alignment: Alignment.topLeft, child: screen),
+                    child: FittedBox(
+                      fit: BoxFit.fill,
+                      alignment: Alignment.topLeft,
+                      child: _BringIntoViewBoundary(child: screen),
+                    ),
                   ),
                 ),
               ),
@@ -605,6 +835,47 @@ class _DemoPhoneState extends State<DemoPhone> with TickerProviderStateMixin {
         ),
       ),
     );
+  }
+}
+
+/// The phone's screen answers its own "bring into view" asks (Android TipDemoPhone KeepBringIntoViewInside):
+/// a part of a demo that shows itself (a card scrolled into the phone, a focused field kept on screen) scrolls
+/// what it sits in on the phone, and the ask stops at the phone's edge. Past it, it reached the tip page and
+/// the tips' pager, which scrolled to bring the part in: the page slid up, the pager off its tip.
+///
+/// Two asks travel out of a subtree: [RenderObject.showOnScreen] climbs the render parents (stopped here),
+/// and [Scrollable.ensureVisible] asks every enclosing scroll view in turn, each finding the viewport to
+/// reveal in through [RenderAbstractViewport.maybeOf] — for a view outside the phone, this boundary, which
+/// answers that the part is already where that view is.
+class _BringIntoViewBoundary extends SingleChildRenderObjectWidget {
+  const _BringIntoViewBoundary({required super.child});
+
+  @override
+  RenderObject createRenderObject(BuildContext context) => _RenderBringIntoViewBoundary(context as Element);
+
+  @override
+  void updateRenderObject(BuildContext context, _RenderBringIntoViewBoundary renderObject) =>
+      renderObject.element = context as Element;
+}
+
+class _RenderBringIntoViewBoundary extends RenderProxyBox implements RenderAbstractViewport {
+  _RenderBringIntoViewBoundary(this.element);
+
+  /// Where the boundary sits, to find the scroll view outside it that asks.
+  Element element;
+
+  @override
+  RevealedOffset getOffsetToReveal(RenderObject target, double alignment, {Rect? rect, Axis? axis}) {
+    // The scroll view outside the phone asking: it stays where it is.
+    final outside = element.mounted ? Scrollable.maybeOf(element, axis: axis) : null;
+    final position = outside?.position;
+    final here = position != null && position.hasPixels ? position.pixels : 0.0;
+    return RevealedOffset(offset: here, rect: rect ?? target.paintBounds);
+  }
+
+  @override
+  void showOnScreen({RenderObject? descendant, Rect? rect, Duration duration = Duration.zero, Curve curve = Curves.ease}) {
+    // The phone's own scroll views have done their part on the way up; nothing outside moves for it.
   }
 }
 

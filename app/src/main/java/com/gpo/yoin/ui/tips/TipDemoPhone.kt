@@ -31,6 +31,9 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.relocation.BringIntoViewModifierNode
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
@@ -398,7 +401,7 @@ private fun DemoScreen(
                 }
             }
         },
-        modifier = Modifier.fillMaxSize().clipToBounds(),
+        modifier = Modifier.fillMaxSize().clipToBounds().then(KeepBringIntoViewInside),
     ) { measurables, constraints ->
         val w = screenWidth.roundToPx()
         val h = (w.toFloat() * constraints.maxHeight / constraints.maxWidth).roundToInt()
@@ -412,6 +415,24 @@ private fun DemoScreen(
             }
         }
     }
+}
+
+/**
+ * The phone's screen answers its own "bring into view" asks: a part of a demo that reveals itself (Library's
+ * selected tab chip, a note menu kept above the keyboard) scrolls what it sits in on the phone, and the ask
+ * stops at the phone's edge. Past it, it reached the tips' pager, which scrolled to the page asking: a demo
+ * composed beside the one on screen pulled the pager onto itself (Album About opened on the kind filter).
+ */
+private val KeepBringIntoViewInside: Modifier = BringIntoViewBoundaryElement
+
+private data object BringIntoViewBoundaryElement : ModifierNodeElement<BringIntoViewBoundaryNode>() {
+    override fun create() = BringIntoViewBoundaryNode()
+
+    override fun update(node: BringIntoViewBoundaryNode) = Unit
+}
+
+private class BringIntoViewBoundaryNode : Modifier.Node(), BringIntoViewModifierNode {
+    override suspend fun bringIntoView(childCoordinates: LayoutCoordinates, boundsProvider: () -> Rect?) = Unit
 }
 
 private val PhoneWidth = 168.dp

@@ -146,7 +146,9 @@ void main() {
     container.read(homeEditProvider.notifier).enter();
     await frames(tester, 30);
     expect(shown(container).partnerOf(HomeSection.madeForYou), isNull);
-    await scrollFeed(tester, 200);
+    // Made for You's middle well clear of the bottom edge band (96dp since 2026-11-27): a lift inside the band
+    // would start the feed's auto-scroll and carry All Memories' row away from under the finger.
+    await scrollFeed(tester, 300);
     final from = tester.getCenter(plate(HomeSection.madeForYou));
     final memory = tester.getRect(plate(HomeSection.memoryGrid));
     final gesture = await tester.startGesture(from);

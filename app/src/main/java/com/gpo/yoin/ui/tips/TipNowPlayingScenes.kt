@@ -18,6 +18,7 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import com.gpo.yoin.ui.experience.topBarsPadding
+import androidx.compose.ui.platform.LocalDensity
 import com.gpo.yoin.ui.nowplaying.DotLayers
 import com.gpo.yoin.ui.nowplaying.EdgeBandState
 import com.gpo.yoin.ui.nowplaying.StageColumnPose
@@ -32,7 +33,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -77,12 +77,10 @@ import com.gpo.yoin.R
 import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 import com.gpo.yoin.player.PlayMode
-import com.gpo.yoin.player.sing.VocalLevel
 import com.gpo.yoin.shared.share.ShareTone
 import com.gpo.yoin.symbols.rememberFavoriteSymbolPainter
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.LyricsDisplay
-import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.detail.TrackMenuGroup
 import com.gpo.yoin.ui.detail.TrackMenuQuickAction
 import com.gpo.yoin.ui.detail.TrackMenuRecord
@@ -110,16 +108,9 @@ import com.gpo.yoin.ui.nowplaying.ShareLayoutStore
 import com.gpo.yoin.ui.nowplaying.ShareSheetBody
 import com.gpo.yoin.ui.nowplaying.ShareSong
 import com.gpo.yoin.ui.nowplaying.ShareTab
-import com.gpo.yoin.ui.nowplaying.SingVocalSlider
 import com.gpo.yoin.ui.nowplaying.resolveLayout
-import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.FilledTonalIconToggleButton
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
 import com.gpo.yoin.ui.component.RatingClearArmDelayMs
 import com.gpo.yoin.ui.component.RatingClearTarget
@@ -399,7 +390,7 @@ internal fun NoteMomentsDemo(playing: Boolean) {
 
 /** The edge band's dot layers, as Now Playing's background keeps them. */
 /** The format tags a lossless Subsonic song shows beside the artist. */
-private val DemoFormatTags = listOf("FLAC", "24/96")
+internal val DemoFormatTags = listOf("FLAC", "24/96")
 
 private const val DemoEdgeBandLayers = 12
 
@@ -430,7 +421,7 @@ private fun DemoNowPlayingTrack(): Track = demoTrack(0, DemoAlbums[0], demoCover
 
 /** The demo's playhead: moves while [playing], a quarter second at a time like the player's. */
 @Composable
-private fun rememberDemoPlayhead(playing: Boolean): State<Long> {
+internal fun rememberDemoPlayhead(playing: Boolean): State<Long> {
     val position = remember { mutableLongStateOf(DemoStartMs) }
     LaunchedEffect(playing) {
         if (!playing) return@LaunchedEffect
@@ -504,11 +495,11 @@ private fun DemoNowPlaying(
 }
 
 /** The demo cover as the playback theme reads it: its two schemes and its focus field. */
-private class DemoCoverRoom(val light: ColorScheme, val dark: ColorScheme, val field: CoverField)
+internal class DemoCoverRoom(val light: ColorScheme, val dark: ColorScheme, val field: CoverField)
 
 /** [cover] read the way PlaybackThemeState reads a playing cover (one Palette pass, seed + swatches + field). */
 @Composable
-private fun rememberDemoCoverRoom(@DrawableRes cover: Int): DemoCoverRoom? {
+internal fun rememberDemoCoverRoom(@DrawableRes cover: Int): DemoCoverRoom? {
     val context = LocalContext.current
     return produceState<DemoCoverRoom?>(null, cover) {
         value = withContext(Dispatchers.Default) {
@@ -1036,7 +1027,7 @@ internal fun demoSongSheetRows(withGoToAlbum: Boolean, nowPlaying: Boolean = fal
 }
 
 @Composable
-private fun demoLyrics(): List<LyricLine> = remember {
+internal fun demoLyrics(): List<LyricLine> = remember {
     listOf(
         LyricLine(startMs = 0, text = "Streetlights hum a slower song"),
         LyricLine(startMs = 52_000, text = "I keep the window open wide"),
@@ -1062,8 +1053,8 @@ private const val BarStartX = 0.255f
 private const val BarEndX = 0.93f
 private const val BarY = 0.79f
 
-private const val DemoDurationMs = 214_000L
-private const val DemoStartMs = 58_000L
+internal const val DemoDurationMs = 214_000L
+internal const val DemoStartMs = 58_000L
 private const val PlayheadTickMs = 250L
 
 /**
@@ -1101,26 +1092,36 @@ internal fun ShareCardsDemo(playing: Boolean) {
     var tab by remember { mutableStateOf(ShareTab.Lyrics) }
     var layout by remember { mutableStateOf(ShareLayout.LyricsPoster) }
     var tone by remember { mutableStateOf(ShareTone.Soft) }
+    val density = LocalDensity.current
+    val shareTabRowPx = with(density) { ShareTabRowFromTop.toPx() }
+    val shareLayoutRowPx = with(density) { ShareLayoutRowFromTop.toPx() }
+    val shareToneRowPx = with(density) { ShareToneRowFromFoot.toPx() }
 
     DemoPhone(playing = playing, script = {
         tab = ShareTab.Lyrics
         layout = ShareLayout.LyricsPoster
         tone = ShareTone.Soft
-        delay(900)
-        moveTo("shareSheet", fx = 0.5f, fy = 0.1f)
+        delay(1_000)
+        // Another layout: the same lines as the classic card.
+        moveTo("shareSheet", fx = ShareLayoutClassicFx, fy = 0f, dy = shareLayoutRowPx)
+        delay(250)
+        tap { layout = ShareLayout.LyricsClassic }
+        delay(1_400)
+        // Another colour: the deep pair.
+        moveTo("shareSheet", fx = ShareToneDeepFx, fy = 1f, dy = -shareToneRowPx)
+        delay(250)
+        tap { tone = ShareTone.Deep }
+        delay(1_400)
+        // About: the song's credits as a receipt.
+        moveTo("shareSheet", fx = ShareTabAboutFx, fy = 0f, dy = shareTabRowPx)
+        delay(250)
         tap {
             tab = ShareTab.About
             layout = content.resolveLayout(ShareTab.About, null) ?: ShareLayout.AboutReceipt
             tone = ShareTone.Paper
         }
-        delay(1_200)
-        moveTo("shareSheet", fx = 0.78f, fy = 0.1f)
-        tap {
-            tab = ShareTab.Note
-            layout = content.resolveLayout(ShareTab.Note, null) ?: ShareLayout.NoteBig
-            tone = ShareTone.Soft
-        }
-        delay(1_600)
+        lift()
+        delay(2_400)
     }) {
         DemoNowPlaying(playing = playing, positionMs = { DemoStartMs })
         Surface(
@@ -1130,7 +1131,8 @@ internal fun ShareCardsDemo(playing: Boolean) {
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(top = SheetTopGap + 18.dp)
+                .topBarsPadding()
+                .padding(top = 8.dp)
                 .demoTarget("shareSheet"),
         ) {
             Box(modifier = Modifier.padding(top = 14.dp)) {
@@ -1166,154 +1168,10 @@ internal fun ShareCardsDemo(playing: Boolean) {
     }
 }
 
-/**
- * Long-press note: hold a note in Now Playing's Notes tab to edit it, align its timestamp to the
- * current second, or share it as a card.
- */
-@Composable
-internal fun LongPressNoteDemo(playing: Boolean) {
-    var noteTime by remember { mutableStateOf("00:42") } // i18n-allow: demo timestamp
-    var menuOpen by remember { mutableStateOf(false) }
-
-    DemoPhone(playing = playing, script = {
-        noteTime = "00:42" // i18n-allow: demo timestamp
-        menuOpen = false
-        delay(800)
-        moveTo("npNoteCard")
-        hold { menuOpen = true }
-        lift()
-        delay(900)
-        moveTo("npNoteAlign")
-        tap {
-            noteTime = "00:58" // i18n-allow: demo timestamp
-            menuOpen = false
-        }
-        delay(2_000)
-    }) {
-        DemoNowPlaying(playing = playing, positionMs = { DemoStartMs })
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer,
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            tonalElevation = 4.dp,
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth(),
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                Surface(
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .demoTarget("npNoteCard")
-                        .demoLongPress { menuOpen = true }
-                        .handPointer(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(text = noteTime, style = MaterialTheme.typography.labelMedium)
-                        Text(
-                            text = "The guitar drops out right before the chorus", // i18n-allow: demo note
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
-                    }
-                }
-                AnimatedVisibility(visible = menuOpen) {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Surface(
-                            onClick = {
-                                noteTime = "00:58" // i18n-allow: demo timestamp
-                                menuOpen = false
-                            },
-                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .demoTarget("npNoteAlign")
-                                .handPointer(),
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
-                            ) {
-                                Icon(imageVector = YoinSymbols.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Text(text = stringResource(R.string.np_note_realign), style = MaterialTheme.typography.labelLarge)
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-        }
-    }
-}
-
-/** Sing mode: tap the microphone button in full-screen lyrics and lower vocals with the vocal slider. */
-@Composable
-internal fun SingModeDemo(playing: Boolean) {
-    var singActive by remember { mutableStateOf(false) }
-    var vocalPos by remember { mutableFloatStateOf(0.85f) }
-    val position by rememberDemoPlayhead(playing)
-
-    DemoPhone(playing = playing, script = {
-        singActive = false
-        vocalPos = 0.85f
-        delay(800)
-        moveTo("singMicBtn")
-        tap {
-            singActive = true
-            vocalPos = 0.25f
-        }
-        delay(2_200)
-    }) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-                .statusBarsPadding()
-                .padding(horizontal = 24.dp, vertical = 20.dp),
-        ) {
-            LyricsDisplay(
-                lyrics = demoLyrics(),
-                positionMs = { position },
-                visibleLines = 7,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(bottom = 84.dp),
-            )
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .align(Alignment.BottomStart)
-                    .padding(bottom = 16.dp),
-            ) {
-                FilledTonalIconToggleButton(
-                    checked = singActive,
-                    onCheckedChange = { singActive = it },
-                    modifier = Modifier
-                        .size(48.dp)
-                        .demoTarget("singMicBtn")
-                        .handPointer(),
-                ) {
-                    Icon(imageVector = YoinSymbols.Mic, contentDescription = null)
-                }
-                AnimatedVisibility(visible = singActive) {
-                    SingVocalSlider(
-                        level = VocalLevel(vocalPos),
-                        onLevelChange = { vocalPos = it },
-                        orientation = Orientation.Horizontal,
-                        modifier = Modifier.width(156.dp),
-                    )
-                }
-            }
-        }
-    }
-}
+/** The share sheet's rows on the demo phone: its tabs and layouts under its top, its colours over its foot. */
+private val ShareTabRowFromTop = 30.dp
+private val ShareLayoutRowFromTop = 110.dp
+private val ShareToneRowFromFoot = 30.dp
+private const val ShareTabAboutFx = 0.3f
+private const val ShareLayoutClassicFx = 0.2f
+private const val ShareToneDeepFx = 0.2f

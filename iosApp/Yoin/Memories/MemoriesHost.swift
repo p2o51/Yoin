@@ -42,10 +42,16 @@ struct MemoriesPagePose: ViewModifier {
         let q = max(presentation.fraction, 0)
         let radius = reduced ? 0 : MemoriesPresentation.cornerRadius(fraction: q, threshold: presentation.cornerThreshold,
                                                                     height: presentation.containerHeight)
-        content
-            .clipShape(MemoriesPageShape(bottomRadius: radius, bleed: bleed))
-            .offset(y: reduced ? 0 : -q * presentation.containerHeight)
-            .opacity(reduced ? Double(1 - min(max(q, 0), 1)) : 1)
+        Group {
+            if radius > 0.1 {
+                content.clipShape(MemoriesPageShape(bottomRadius: radius, bleed: bleed))
+            } else {
+                content
+            }
+        }
+        .offset(y: reduced ? 0 : -q * presentation.containerHeight)
+        .opacity(reduced ? Double(1 - min(max(q, 0), 1)) : 1)
+        .allowsHitTesting(q < 1 - MemoriesPresentation.visibleEpsilon)
     }
 }
 
@@ -99,6 +105,7 @@ struct ScrollPullObserver: UIViewRepresentable {
         private var engaged = false
         private var engageAt: CGFloat = 0
         private var lastTranslation: CGFloat = 0
+        private var savedBounces: Bool?
 
         override init(frame: CGRect) {
             super.init(frame: frame)
@@ -119,6 +126,13 @@ struct ScrollPullObserver: UIViewRepresentable {
 
         private func atTop(_ sv: UIScrollView) -> Bool { sv.contentOffset.y <= -sv.adjustedContentInset.top + 0.5 }
 
+        private func restoreBounces(_ sv: UIScrollView) {
+            if let saved = savedBounces {
+                sv.bounces = saved
+                savedBounces = nil
+            }
+        }
+
         @objc private func pan(_ g: UIPanGestureRecognizer) {
             guard let sv = scrollView, let presentation else { return }
             // In the window's space, not the scroll view's: Home itself moves and shrinks with q
@@ -129,10 +143,17 @@ struct ScrollPullObserver: UIViewRepresentable {
             case .began:
                 engaged = false
                 lastTranslation = ty
+                if enabled, atTop(sv) {
+                    presentation.prewarm()
+                }
             case .changed:
                 if !engaged, enabled, atTop(sv), ty > lastTranslation {
                     engaged = true
                     engageAt = lastTranslation
+                    if savedBounces == nil {
+                        savedBounces = sv.bounces
+                        sv.bounces = false
+                    }
                     onEngage()
                 }
                 lastTranslation = ty
@@ -143,11 +164,13 @@ struct ScrollPullObserver: UIViewRepresentable {
                     presentation.pull(0)
                     presentation.pullEnded(velocity: 0)
                     engaged = false
+                    restoreBounces(sv)
                     return
                 }
                 sv.contentOffset.y = -sv.adjustedContentInset.top
                 presentation.pull(max(pull, 0))
             case .ended, .cancelled, .failed:
+                restoreBounces(sv)
                 guard engaged else { return }
                 engaged = false
                 sv.contentOffset.y = -sv.adjustedContentInset.top

@@ -49,6 +49,9 @@ internal enum class HomeBubbleTip(
     private val minSdk: Int = 0,
     @StringRes val oneColumnText: Int? = null,
 ) {
+    // 2026-12-03: the Library redo (#436) and Magic sharing (#438); their copy is a draft pending review.
+    MagicSharing(R.string.home_tip_magic_sharing_title, R.string.home_tip_magic_sharing, day(2026, 12, 3), { YoinSymbols.Share }),
+    LibraryCollection(R.string.home_tip_library_collection_title, R.string.home_tip_library_collection, day(2026, 12, 3), { YoinSymbols.Library }),
     SearchByLink(R.string.home_tip_search_by_link_title, R.string.home_tip_search_by_link, day(2026, 11, 29), { YoinSymbols.Search }),
     OpenInYoin(R.string.home_tip_open_in_yoin_title, R.string.home_tip_open_in_yoin, day(2026, 11, 29), { YoinSymbols.Link }),
     AlbumLinks(R.string.home_tip_album_links_title, R.string.home_tip_album_links, day(2026, 11, 29), { YoinSymbols.Link }),

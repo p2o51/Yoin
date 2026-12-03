@@ -1,4 +1,5 @@
 import SwiftUI
+import YoinShared
 
 /*
  * The demo phone's library (Android ui/tips/TipDemoData.kt): made-up albums with made-up covers (the three
@@ -110,6 +111,58 @@ enum TipDemo {
         return album
     }()
 
+    /// Album [index] as its own page has it (Android demoAlbumPageContent): [tracks] songs, the second a favorite.
+    static func pageAlbum(_ index: Int, tracks: Int = 6) -> Album {
+        var album = albums[index]
+        album.tracks = (0..<tracks).map { i in
+            Track(id: MediaId(provider: provider, rawId: "tip-al\(index)-t\(i)"), number: i + 1,
+                  title: trackTitles[(index * 3 + i) % trackTitles.count], durationSec: 186 + i * 23, rating: nil,
+                  starred: i == 1)
+        }
+        return album
+    }
+
+    /// [album]'s artist page (Android demoArtistPageContent): every demo album of theirs, newest first, nothing
+    /// played yet (no Most Played).
+    static func artistPage(of album: Album) -> ArtistPage {
+        let releases = albums.filter { $0.artist == album.artist }.enumerated().map { order, a in
+            var a = a
+            a.year = 2024 - order
+            a.songCount = 9 + order
+            return a
+        }
+        return ArtistPage(id: MediaId(provider: provider, rawId: "tip-artist-\(album.artist)"), name: album.artist,
+                          starred: false, palette: album.palette, releases: releases, mostPlayed: [])
+    }
+
+    /// Link to…'s list for Harbour Lights (Android demoLinkPickerState): its deluxe edition first (a likely match),
+    /// then two other albums the listener left records on.
+    static var linkPickerRows: [AlbumLinkRules.PickerRow] {
+        func row(_ id: String, _ album: Album, name: String, year: Int, notes: Int, ratings: Int, plays: Int,
+                 likely: Bool) -> AlbumLinkRules.PickerRow {
+            let counts = AlbumLinkCounts(notes: notes, ratings: ratings, plays: plays)
+            let candidate = YoinAlbumLinks.shared.candidate(
+                ref: AlbumRef(provider: provider, albumId: id),
+                album: AlbumLinkRules.copy(name: name, artist: album.artist), trackTitles: [],
+                records: Int32(counts.records))
+            return AlbumLinkRules.PickerRow(
+                option: AlbumLinkOption(id: id, name: name, artist: album.artist, palette: album.palette, year: year,
+                                        counts: counts, candidate: candidate),
+                likely: likely)
+        }
+        return [
+            row("tip-al0-deluxe", albums[0], name: "\(albums[0].title) (Deluxe Edition)", year: 2025, notes: 3,
+                ratings: 1, plays: 12, likely: true),
+            row("tip-al4", albums[4], name: albums[4].title, year: 2023, notes: 2, ratings: 4, plays: 30, likely: false),
+            row("tip-al2", albums[2], name: albums[2].title, year: 2022, notes: 1, ratings: 2, plays: 8, likely: false),
+        ]
+    }
+
+    /// The linked copy's records, as Harbour Lights' page shows them once linked (Android AlbumLinksDemo).
+    static let linkedScore = 8.6
+    static let linkedReview = "Bought the vinyl at the harbour market."
+    static let artistReview = "Late summer, windows down."
+
     // MARK: Library
 
     /// Library's grid on the phone (Android demoLibraryAlbums + DemoLibraryArtists): every album, an artist
@@ -122,6 +175,19 @@ enum TipDemo {
                                  title: album.artist, subtitle: "", palette: album.palette)
         return [item, artist]
     }
+
+    /// Library › Albums for the kind filter (Android demoLibraryAlbums withReleaseKinds): every album and again in
+    /// reverse, their kinds in turn Album, EP, Single, Compilation, Album, EP.
+    static let kindShelf: [LibraryItem] = {
+        let kinds: [ReleaseKind] = [.album, .ep, .single, .compilation, .album, .ep]
+        return (albums + albums.reversed()).enumerated().map { i, a in
+            var album = a
+            album.id = MediaId(provider: provider, rawId: "tip-shelf-\(i)")
+            album.kind = kinds[i % kinds.count]
+            return LibraryItem(id: album.id, kind: .album, title: album.title, subtitle: album.artist,
+                               palette: album.palette, album: album)
+        }
+    }()
 
     /// Made-up accounts, one per service, each its own avatar shape (their index).
     static let accounts: [Profile] = [

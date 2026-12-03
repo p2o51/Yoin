@@ -8,6 +8,7 @@ import com.gpo.yoin.data.album.AlbumScrapbookFact
 import com.gpo.yoin.data.album.AlbumScrapbookNote
 import com.gpo.yoin.data.local.AlbumAboutEntry
 import com.gpo.yoin.data.local.SongAboutEntry
+import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.albumabout.AlbumAboutAsk
 import com.gpo.yoin.shared.albumabout.AlbumCreditItem
 import com.gpo.yoin.shared.detail.ScrapbookTilt
@@ -155,11 +156,17 @@ sealed interface ScrapPiece {
         override val fullLine: Boolean get() = true
     }
 
+    /** A linked edition referenced by the scrapbook's "also showing" line. */
+    @Immutable
+    data class LinkedCopy(val id: MediaId?, val name: String)
+
     /**
      * The album is linked: one quiet line under the opening naming the other copies whose records the page also
-     * shows, so a score or note written elsewhere doesn't read as lost or duplicated.
+     * shows, so a score or note written elsewhere doesn't read as lost or duplicated. Tapping navigates to the
+     * linked edition (or lets the listener pick when multiple copies are linked).
      */
-    data class Linked(val names: List<String>) : ScrapPiece {
+    data class Linked(val copies: List<LinkedCopy>) : ScrapPiece {
+        val names: List<String> get() = copies.map(LinkedCopy::name)
         override val key: String get() = "linked"
         override val fullLine: Boolean get() = true
     }
@@ -354,9 +361,10 @@ internal fun buildAlbumScrapbook(
     title: ScrapTitle? = null,
     // The AI is writing the album's About for the first time: its card holds the place with Gemini's dots.
     aboutPending: Boolean = false,
-    // Album links: the copy the hint offers (this album holds nothing yet), and the linked copies' names.
+    // Album links: the copy the hint offers (this album holds nothing yet), and the linked copies.
     linkHint: AlbumLinkHint? = null,
     linkedNames: List<String> = emptyList(),
+    linkedCopies: List<ScrapPiece.LinkedCopy> = emptyList(),
 ): AlbumScrapbook {
     val seed = content.albumId
     fun tilt(key: String, set: FloatArray): Float = ScrapbookTilt.tilt(seed, key, set)
@@ -421,7 +429,8 @@ internal fun buildAlbumScrapbook(
         ),
     )
     linkHint?.let { pieces += ScrapPiece.LinkHint(it, tilt = tilt("linkhint", ScrapbookRules.PaperTilts) / 2f) }
-    if (linkedNames.isNotEmpty()) pieces += ScrapPiece.Linked(linkedNames)
+    val resolvedLinked = linkedCopies.ifEmpty { linkedNames.map { ScrapPiece.LinkedCopy(id = null, name = it) } }
+    if (resolvedLinked.isNotEmpty()) pieces += ScrapPiece.Linked(resolvedLinked)
     // The service's own notes (Apple Music) before the AI's paragraph.
     val serviceNotes = content.editorialNotes?.trim()?.takeIf(String::isNotEmpty)
     val blurb = serviceNotes ?: data.albumAbout.blurb

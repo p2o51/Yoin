@@ -51,8 +51,8 @@ struct AlbumDetailView: View {
         self.demo = demo
         let opensOnTrack = demo == nil && playlist == nil
             && AlbumTrackFocusRequest.shared.waits(for: album.id)
-        let initialP: CGFloat = demo != nil ? 1
-            : (["album-list", "playlist-list"].contains(LaunchConfig.screen) || opensOnTrack ? 1
+        let initialP: CGFloat = demo.map { $0.hero ? 0 : 1 }
+            ?? (["album-list", "playlist-list"].contains(LaunchConfig.screen) || opensOnTrack ? 1
             : LaunchConfig.screen == "album-mid" ? 0.42 : 0)
         // Opened to show a memory (a note's mention, Library search, View in Scrapbook, Now Playing's Manage): a
         // scrapbook request waits for this album, so the page opens on the scrapbook itself. Sliding there from
@@ -274,7 +274,7 @@ struct AlbumDetailView: View {
                                          w: w, side: side,
                                          headerContent: headerContent,
                                          sleevesOpen: $sleevesOpen)
-                    } else if demo == nil {
+                    } else if demo?.hero ?? true {
                         AlbumButterflyView(motion: motion,
                                            primary: s.primary,
                                            secondary: s.secondary,
@@ -286,15 +286,15 @@ struct AlbumDetailView: View {
                     // Shared axis Y (51, 2026-11-07): the dense titles rise out
                     // and are gone before the list rises in after them, one
                     // short travel each, never a cross-fade in place.
-                    if demo == nil {
+                    if demo?.hero ?? true {
                         hero(album: currentAlbum, playlist: currentPlaylist, bun: currentBun,
-                             review: currentReview, lastPlay: isMock ? ("Yesterday", "16:04") : currentPlays?.lastPlay,
+                             review: currentReview, lastPlay: lastPlay,
                              w: w, side: side, band: band)
                             .modifier(AlbumHeroPullModifier(motion: motion, coverFlies: canFlyCover))
                     }
                     trackList(album: currentAlbum, playlist: currentPlaylist, plays: currentPlays,
                               bun: currentBun, review: currentReview,
-                              lastPlay: isMock ? ("Yesterday", "16:04") : currentPlays?.lastPlay,
+                              lastPlay: lastPlay,
                               w: w, topBar: currentTopBar, bandFade: currentBandFade)
                         .modifier(AlbumTrackListPullModifier(motion: motion))
                     AlbumTopBarEffectOverlay(
@@ -419,9 +419,11 @@ struct AlbumDetailView: View {
                     motion.pageBase = hold.from
                     motion.page = hold.to
                     deferredReady = true
+                } else {
+                    // Never appear frozen mid-page if a previous transition or disappear stopped the spring.
+                    motion.settleIfStranded(springRunning: pageSpring.isRunning)
                 }
-                AlbumPopGate.set(offFirstPage, by: gateID)
-                AlbumPopGate.edgeDrag = { state, dx, vx in
+                AlbumPopGate.claim(offFirstPage, by: gateID) { state, dx, vx in
                     switch state {
                     case .began, .changed: pagerDragged(dx, width: pageWidth)
                     case .ended: pagerReleased(vx, cancelled: false, width: pageWidth)
@@ -430,8 +432,20 @@ struct AlbumDetailView: View {
                 }
             }
             .onDisappear {
-                pageSpring.stop()
-                pullSpring.stop()
+                // Land any in-flight spring cleanly at its target instead of leaving the pager/pull
+                // frozen halfway between pages when a transition or sheet interrupts it.
+                pageSpring.finish()
+                pullSpring.finish()
+                if Self.pageHold == nil {
+                    motion.cancelDragAndSettle()
+                    motion.settleIfStranded(springRunning: false)
+                }
+                if dragBase != nil {
+                    dragBase = nil
+                    pullArmed = nil
+                    pullLanding = false
+                    motion.p = motion.p > 0.5 ? 1 : 0
+                }
                 AlbumPopGate.release(by: gateID)
             }
             .onChange(of: offFirstPage) { _, off in if demo == nil { AlbumPopGate.set(off, by: gateID) } }
@@ -531,7 +545,8 @@ struct AlbumDetailView: View {
     private func followScrapFocus() {
         let focus = ScrapbookFocusRequest.shared
         let forSong = focus.pending.map { r in album.tracks.contains { $0.id == r.songId } } ?? false
-        guard playlist == nil, forSong || focus.wantsAlbum(routeAlbum.id), motion.pageTarget < 1 else { return }
+        let alreadyHeadingThere = motion.pageTarget >= 1 && (motion.page >= 0.999 || pageSpring.isRunning)
+        guard playlist == nil, forSong || focus.wantsAlbum(routeAlbum.id), !alreadyHeadingThere else { return }
         if !deferredReady { deferredReady = true }
         settlePage(to: 1, velocity: 0)
     }
@@ -586,7 +601,8 @@ struct AlbumDetailView: View {
 
     /// Last Play's day and time: the mock's hand-set one, else the newest play here.
     private var lastPlay: (day: String, time: String)? {
-        isMock ? ("Yesterday", "16:04") : plays?.lastPlay
+        if let demo { return demo.lastPlay }
+        return isMock ? ("Yesterday", "16:04") : plays?.lastPlay
     }
 
     private var loadPhase: LibraryStore.Phase {
@@ -693,7 +709,8 @@ struct AlbumDetailView: View {
                             // The artist name is a link (Android #380): straight to the page for one artist, a
                             // chooser for several ("JAY-Z & Kanye West"), the songs' agreed artist when the album
                             // names no id (AlbumArtistLinks); plain text when no page is known.
-                            AlbumHeaderArtistLink(album: album, color: plain, enabled: demo == nil)
+                            AlbumHeaderArtistLink(album: album, color: plain, enabled: demo == nil,
+                                                  onOpen: demo?.onArtist)
                             // The real kind (EP / Single / Compilation; Album when the service doesn't say),
                             // Android PR #343.
                             Text(ReleaseMarks.headerKind(album.releaseType).label)
@@ -885,7 +902,11 @@ struct AlbumDetailView: View {
     }
 
     /// The Bun from the local stores (album rating > local track average > N/A), as page 2 reads it.
-    private var bun: AlbumBun { AlbumBun.of(album, linked: linkedCopies) }
+    private var bun: AlbumBun {
+        // The demo phone's: the score it is given, the songs' own.
+        if let demo { return AlbumBun(albumRating: demo.score, trackScores: album.tracks.map(\.rating)) }
+        return AlbumBun.of(album, linked: linkedCopies)
+    }
 
     /// AlbumRatedCoverage: "2/4 rated" in labelSmall tabular, onSurfaceVariant.
     private func ratedCoverage(bun: AlbumBun, trackCount: Int) -> some View {
@@ -902,7 +923,10 @@ struct AlbumDetailView: View {
     @ViewBuilder
     private func comment(_ comment: (text: String, at: String?)?) -> some View {
         if let comment {
-            Button { rating = true } label: {
+            Button {
+                guard !NoteMentions.shared.recentlyOpened() else { return }
+                rating = true
+            } label: {
                 VStack(alignment: .leading, spacing: 4) {
                     NoteMarkupText(text: comment.text, size: Tokens.type.bodyMedium.size.cg,
                                    mentionColor: app.primary, glyphColor: app.primary)
@@ -987,6 +1011,7 @@ struct AlbumDetailView: View {
     /// The listener's review and when it was written (AlbumMemoryStore, as
     /// page 2 reads it: written here or restored by sync); the mock's stand-in.
     private var review: (text: String, at: String?)? {
+        if let demo { return demo.review.map { ($0.text, $0.at) } }
         if isMock {
             return album.rating != nil ? ("A record for the walk home, warm even on the cold tracks", "Yesterday") : nil
         }
@@ -2331,7 +2356,17 @@ struct AlbumPageDemo {
     /// The track (by its number) drawn with the note mark; nil: none.
     var notedTrack: Int? = nil
     /// A row was held (its index).
-    var onLongPress: (Int) -> Void
+    var onLongPress: (Int) -> Void = { _ in }
+    /// The page opens on its hero (the cover, the emblem and review, Last Play, the titles) and stays there,
+    /// instead of its track list pulled up.
+    var hero = false
+    /// What the hero shows: the album's own score (nil: the songs' average, or none), the review and when it was
+    /// written, and the last play (nil: none shown).
+    var score: Double? = nil
+    var review: (text: String, at: String?)? = nil
+    var lastPlay: (day: String, time: String)? = nil
+    /// The artist name under the title was tapped (nil: it reads as a link and goes nowhere).
+    var onArtist: (() -> Void)? = nil
 }
 
 extension UINavigationController: @retroactive UIGestureRecognizerDelegate {

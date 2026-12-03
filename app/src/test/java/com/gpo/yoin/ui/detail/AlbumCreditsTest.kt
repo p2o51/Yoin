@@ -136,6 +136,10 @@ class AlbumCreditsTest {
             assertTrue("paper mark $hue $dark", contrast(paper.mark, paper.container) >= 4.5)
             assertTrue("paper text $hue $dark", contrast(paper.content, paper.container) >= 4.5)
             assertTrue("about text $hue $dark", contrast(about.content, about.container) >= 4.5)
+            if (dark) {
+                assertTrue("dark about container should stay subdued ($hue)", about.container.luminance() < 0.25f)
+                assertTrue("dark about mark contrast ($hue)", contrast(about.mark, about.container) >= 4.5)
+            }
         }
     }
 

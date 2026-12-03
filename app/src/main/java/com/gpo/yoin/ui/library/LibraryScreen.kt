@@ -183,6 +183,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.runtime.rememberUpdatedState
 import kotlinx.coroutines.flow.first
 
+
 private val FloatingBottomGroupContentPaddingBase = 108.dp
 
 @Composable

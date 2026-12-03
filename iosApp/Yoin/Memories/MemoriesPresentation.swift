@@ -18,6 +18,10 @@ final class MemoriesPresentation {
     /// Any of it is on screen (or about to be). Stored, so a frame of q
     /// invalidates only its readers, and this flips twice per motion.
     private(set) var mounted = false
+    /// Pre-mounted off-screen at `fraction = 1` on touch-down at the top of Home so the
+    /// first pixel of a downward pull doesn't pay the initial `MemoriesView` mount cost.
+    private(set) var warming = false
+    @ObservationIgnored private var warmTask: Task<Void, Never>?
     /// A drag holds q (Home's pull or Memories' own drag).
     private(set) var dragging = false
     /// Where the spring is going (0 open, 1 closed).
@@ -45,8 +49,27 @@ final class MemoriesPresentation {
     @ObservationIgnored private var dragFrom: CGFloat = 1
 
     private func updateMounted() {
-        let m = fraction < 1 - Self.visibleEpsilon || target == 0
-        if m != mounted { mounted = m }
+        let m = fraction < 1 - Self.visibleEpsilon || target == 0 || warming
+        if m != mounted {
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { mounted = m }
+        }
+    }
+
+    /// Mounts `MemoriesView` off-screen (`fraction = 1`) when a touch begins at the top of Home,
+    /// then drops it after a brief beat if no pull follows.
+    func prewarm() {
+        guard !mounted else { return }
+        warming = true
+        updateMounted()
+        warmTask?.cancel()
+        warmTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard let self, !Task.isCancelled, warming, !dragging, target == 1 else { return }
+            warming = false
+            updateMounted()
+        }
     }
     /// At rest, open.
     var isOpen: Bool { target == 0 }
@@ -102,6 +125,10 @@ final class MemoriesPresentation {
 
     /// The finger pulled [pull] pt down from where the pull engaged (0 = at rest, negative = back up).
     func pull(_ pull: CGFloat) {
+        if warming {
+            warmTask?.cancel()
+            warming = false
+        }
         if !dragging {
             spring.stop()
             dragging = true
@@ -156,6 +183,8 @@ final class MemoriesPresentation {
 
     /// Open (from the arrow, the bubble, a memory card), stopped on [focus] when given.
     func open(focus albumId: String? = nil) {
+        warmTask?.cancel()
+        warming = false
         focusAlbumId = albumId
         openCount += 1
         dragging = false
@@ -165,6 +194,8 @@ final class MemoriesPresentation {
 
     /// Retreat to Home (the ⌃ Home pill, the bar's Home, escape).
     func close() {
+        warmTask?.cancel()
+        warming = false
         dragging = false
         cornerThreshold = Self.dismissCommit
         run(to: 1, velocity: nil)
@@ -177,6 +208,8 @@ final class MemoriesPresentation {
 
     /// Gone at once, unseen (Home leaves the screen with the section switch).
     func snapClosed() {
+        warmTask?.cancel()
+        warming = false
         spring.stop()
         dragging = false
         target = 1
@@ -193,12 +226,12 @@ final class MemoriesPresentation {
         }
     }
 
-    /// Android predictiveBackSettleSpring: DampingRatioLowBouncy (0.75) at
-    /// StiffnessMediumLow (400) × 1.3. Slowed by `-animationSpeed` for review.
+    /// Critically damped settle against the clamped open/closed endpoints (`max(fraction, 0)`) so
+    /// the pull-down never slams into the screen edge or micro-bounces back up.
     static var settleSpring: Spring {
         let speed = LaunchConfig.animationSpeed
         let k = 520 * speed * speed
-        return Spring(mass: 1, stiffness: k, damping: 0.75 * 2 * k.squareRoot())
+        return Spring(mass: 1, stiffness: k, damping: 0.96 * 2 * k.squareRoot())
     }
 }
 
@@ -233,12 +266,12 @@ final class SpringRunner: NSObject {
         self.apply = apply
         self.completion = completion
         currentVelocity = velocity
-        guard abs(delta) > 0.0005 || abs(velocity) > 0.01 else {
+        guard abs(delta) > 0.001 || abs(velocity) > 0.01 else {
             apply(to)
             finish(true)
             return
         }
-        duration = spring.settlingDuration(target: delta, initialVelocity: velocity, epsilon: 0.0005)
+        duration = spring.settlingDuration(target: delta, initialVelocity: velocity, epsilon: 0.002)
         started = false
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)

@@ -16,6 +16,7 @@ import 'tip_scenes_detail.dart';
 import 'tip_scenes_home.dart';
 import 'tip_scenes_library.dart';
 import 'tip_scenes_now_playing.dart';
+import 'tip_scenes_pages.dart';
 import 'tip_scenes_settings.dart';
 
 class TipIllustration extends StatelessWidget {
@@ -44,6 +45,7 @@ class TipIllustration extends StatelessWidget {
 
 /// The demo phone for [tip].
 Widget tipDemo(HomeBubbleTip tip, bool playing) => switch (tip) {
+  HomeBubbleTip.albumLinks => AlbumLinksDemo(playing: playing),
   HomeBubbleTip.shareCards => ShareCardsDemo(playing: playing),
   HomeBubbleTip.longPressNote => LongPressNoteDemo(playing: playing),
   HomeBubbleTip.albumArtistLink => AlbumArtistLinkDemo(playing: playing),

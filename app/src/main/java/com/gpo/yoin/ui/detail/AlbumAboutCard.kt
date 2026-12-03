@@ -31,6 +31,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
@@ -59,6 +61,7 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.theme.YoinContainerShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import hct.Hct
 
 /*
  * The album About on the scrapbook paper (owner + Carbon 2026-11-25): the credits line under the title and
@@ -79,8 +82,32 @@ internal data class AlbumAboutRoles(val container: Color, val content: Color, va
 internal fun listenerPaperRoles(scheme: ColorScheme): AlbumAboutRoles =
     AlbumAboutRoles(container = scheme.primaryContainer, content = scheme.onPrimaryContainer, mark = scheme.onPrimaryContainer)
 
-internal fun albumAboutRoles(scheme: ColorScheme): AlbumAboutRoles =
-    AlbumAboutRoles(container = scheme.tertiaryContainer, content = scheme.onTertiaryContainer, mark = scheme.tertiary)
+internal fun albumAboutRoles(scheme: ColorScheme): AlbumAboutRoles {
+    val isDark = scheme.surface.luminance() < 0.5f
+    if (isDark) {
+        val hct = Hct.fromInt(scheme.tertiaryContainer.toArgb())
+        if (hct.tone > DARK_ABOUT_MAX_CONTAINER_TONE) {
+            return AlbumAboutRoles(
+                container = Color(Hct.from(hct.hue, hct.chroma.coerceAtMost(DARK_ABOUT_MAX_CHROMA), DARK_ABOUT_CONTAINER_TONE).toInt()),
+                content = Color(Hct.from(hct.hue, hct.chroma.coerceAtMost(DARK_ABOUT_INK_MAX_CHROMA), DARK_ABOUT_INK_TONE).toInt()),
+                mark = Color(Hct.from(hct.hue, hct.chroma.coerceAtMost(DARK_ABOUT_MARK_MAX_CHROMA), DARK_ABOUT_MARK_TONE).toInt()),
+            )
+        }
+    }
+    return AlbumAboutRoles(
+        container = scheme.tertiaryContainer,
+        content = scheme.onTertiaryContainer,
+        mark = scheme.tertiary,
+    )
+}
+
+private const val DARK_ABOUT_MAX_CONTAINER_TONE = 45.0
+private const val DARK_ABOUT_CONTAINER_TONE = 26.0
+private const val DARK_ABOUT_MAX_CHROMA = 30.0
+private const val DARK_ABOUT_INK_TONE = 90.0
+private const val DARK_ABOUT_INK_MAX_CHROMA = 20.0
+private const val DARK_ABOUT_MARK_TONE = 82.0
+private const val DARK_ABOUT_MARK_MAX_CHROMA = 32.0
 
 /*
  * On the card itself every mark (sparkle, label, Read all, dots) is in the card's own ink, onTertiaryContainer:
