@@ -1,8 +1,12 @@
 
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
+import '../data/openin/music_link.dart';
+import '../data/shareelsewhere/friends_apps_store.dart';
 import '../home/home_section.dart';
 import '../settings/settings_view_model.dart';
 import '../ui/component/seam/seam_style.dart';
@@ -91,7 +95,7 @@ class LandingViewModel extends Notifier<LandingUiState> {
   @override
   LandingUiState build() {
     ref.listen(settingsViewModelProvider, (_, next) => _onAccounts(next));
-    var initial = LandingUiState.initial(session.mode);
+    var initial = LandingUiState.initial(session.mode).copyWith(friends: ref.read(friendsAppsProvider).apps);
     final current = ref.read(settingsViewModelProvider);
     if (current is SettingsContent) {
       _absorb(current);
@@ -137,7 +141,30 @@ class LandingViewModel extends Notifier<LandingUiState> {
   }
 
   void next() {
+    // Leaving the friends' apps question: what was picked is kept (nothing: the panel keeps its own order),
+    // and the question is never put again on its own.
+    if (state.step == LandingStep.friends) _saveFriends();
     if (state.index < state.steps.length - 1) state = state.copyWith(index: state.index + 1);
+  }
+
+  void toggleFriend(MusicLinkService service) {
+    final friends = state.friends;
+    state = state.copyWith(
+      friends: friends.contains(service) ? [...friends.where((f) => f != service)] : [...friends, service],
+    );
+  }
+
+  void _saveFriends() {
+    final store = ref.read(friendsAppsProvider.notifier);
+    final picked = state.friends;
+    unawaited(() async {
+      try {
+        if (picked.isNotEmpty || ref.read(friendsAppsProvider).apps.isNotEmpty) await store.setFriendsApps(picked);
+        await store.markPromptSeen();
+      } catch (_) {
+        // Not saved: the panel keeps its own order.
+      }
+    }());
   }
 
   void back() {
@@ -210,6 +237,7 @@ class LandingViewModel extends Notifier<LandingUiState> {
     }
     try {
       await ref.read(landingStoreProvider).markDone();
+      await ref.read(friendsAppsProvider.notifier).markPromptSeen();
     } catch (_) {
       // Not saved: the landing may show again next launch, nothing else breaks.
     }

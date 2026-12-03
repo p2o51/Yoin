@@ -10,6 +10,7 @@ import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../ui/component/yoin_loading_indicator.dart';
 import '../ui/navigation/yoin_push_route.dart';
+import 'license_cc0.dart';
 import 'license_ofl.dart';
 import 'license_packages.dart';
 import 'settings_metrics.dart';
@@ -36,7 +37,10 @@ final class OssComponent {
   final String text;
 }
 
-/// The font first (Android lists it first too), then every package the
+/// Simple Icons' entry (the service logos), as iOS names it.
+const simpleIconsName = 'Simple Icons (service logos)';
+
+/// The font first (Android lists it first too), the service logos, then every package the
 /// registry knows that ships in the app, by name — the build's dev-only
 /// tooling ([notShipped], default [notShippedDartPackages]) is left out.
 /// Packages with several license texts keep them together, one after the other.
@@ -56,6 +60,8 @@ Future<List<OssComponent>> loadOssComponents({
   final names = texts.keys.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
   return [
     OssComponent(name: 'Google Sans Flex', summary: _firstLine(googleSansFlexLicense), text: googleSansFlexLicense.trim()),
+    // The service logos (Share elsewhere, Magic links & sharing): CC0, the marks stay their owners' trademarks.
+    OssComponent(name: simpleIconsName, summary: 'Simple Icons Collaborators', text: simpleIconsLicense.trim()),
     for (final name in names)
       OssComponent(name: name, summary: _firstLine(texts[name]!.first), text: texts[name]!.join('\n\n\n')),
   ];

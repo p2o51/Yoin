@@ -23,6 +23,8 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 /// the [text]. [updated] is the day the tip last changed what it shows: a
 /// tip read before that comes back unread.
 enum HomeBubbleTip {
+  // 2026-12-03: Magic sharing (#438), Android's final copy.
+  magicSharing(YoinSymbols.share, (2026, 12, 3)),
   albumLinks(YoinSymbols.link, (2026, 11, 29)),
   shareCards(YoinSymbols.share, (2026, 11, 29)),
   longPressNote(YoinSymbols.editNote, (2026, 11, 29)),
@@ -105,6 +107,7 @@ enum HomeBubbleTip {
   }
 
   String title({required bool zh}) => switch (this) {
+    magicSharing => zh ? '魔法分享' : 'Magic sharing', // home_tip_magic_sharing_title
     albumLinks => zh ? '链接同名专辑' : 'Link duplicate albums', // home_tip_album_links_title
     shareCards => zh ? '把歌词、关于和笔记做成图片' : 'Share as cards',
     longPressNote => zh ? '长按笔记编辑' : 'Edit a song note',
@@ -159,6 +162,11 @@ enum HomeBubbleTip {
   /// What the bubble's reader and the tip's page say. [largeScreen] false (a device that can never lay Home out
   /// in two columns: a phone) leaves out what only large screens do (Rearrange Home's drop beside a section).
   String text({required bool zh, bool largeScreen = true}) => switch (this) {
+    // home_tip_magic_sharing
+    magicSharing =>
+      zh
+          ? '长按「分享」，发给朋友他们常用应用的链接；朋友发来的链接也能直接回 Yoin 打开'
+          : "Hold Share to send a link for your friend's music app — and open links they send you right in Yoin",
     // home_tip_album_links
     albumLinks =>
       zh

@@ -598,6 +598,8 @@ class _YoinBottomBarState extends State<YoinBottomBar> with TickerProviderStateM
                                     YoinHaptics.click();
                                     extra.onTap();
                                   },
+                                  onLongPress: extra.onLongPress,
+                                  longPressLabel: extra.longPressLabel,
                                 ),
                                 const SizedBox(width: BarTokens.itemGap),
                               ],
@@ -1061,26 +1063,39 @@ class _PlaySplitState extends State<_PlaySplit> with TickerProviderStateMixin {
 /// BarExtraButton: FilledTonalIconButton, surfaceContainerHighest /
 /// onSurfaceVariant, 22 dp glyph, the bar's button height square).
 class _BarExtraButton extends StatelessWidget {
-  const _BarExtraButton({required this.icon, required this.label, required this.size, required this.onTap});
+  const _BarExtraButton({
+    required this.icon,
+    required this.label,
+    required this.size,
+    required this.onTap,
+    this.onLongPress,
+    this.longPressLabel,
+  });
 
   final IconData icon;
   final String label;
   final double size;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final String? longPressLabel;
 
   @override
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return SizedBox.square(
       dimension: size,
-      child: ExpressiveSurfaceButton(
-        shapes: const InteractionShapes.fixed(CornerRadii.full),
-        height: size,
-        color: colors.surfaceContainerHighest,
-        contentColor: colors.onSurfaceVariant,
-        semanticLabel: label,
-        onTap: onTap,
-        child: Icon(icon, size: _extraIconSize, color: colors.onSurfaceVariant),
+      child: Semantics(
+        onLongPressHint: longPressLabel,
+        child: ExpressiveSurfaceButton(
+          shapes: const InteractionShapes.fixed(CornerRadii.full),
+          height: size,
+          color: colors.surfaceContainerHighest,
+          contentColor: colors.onSurfaceVariant,
+          semanticLabel: label,
+          onTap: onTap,
+          onLongPress: onLongPress,
+          child: Icon(icon, size: _extraIconSize, color: colors.onSurfaceVariant),
+        ),
       ),
     );
   }
@@ -1098,11 +1113,13 @@ const double _buttonIconSpacing = 8;
 /// A round button beside the Play split in the centred detail pose.
 @immutable
 final class _BarExtra {
-  const _BarExtra({required this.icon, required this.label, required this.onTap});
+  const _BarExtra({required this.icon, required this.label, required this.onTap, this.onLongPress, this.longPressLabel});
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final String? longPressLabel;
 }
 
 /// Shuffle, then the page's promotable rows (YoinButtonGroup promotedExtras).
@@ -1112,6 +1129,13 @@ List<_BarExtra> _promotedExtras(DetailPlayActions? actions, String shuffleLabel)
     if (actions.onShuffle case final shuffle?)
       _BarExtra(icon: YoinSymbols.shuffle, label: shuffleLabel, onTap: shuffle),
     for (final item in actions.menuItems)
-      if (item.promotable) _BarExtra(icon: item.icon, label: item.label, onTap: item.onTap),
+      if (item.promotable)
+        _BarExtra(
+          icon: item.icon,
+          label: item.label,
+          onTap: item.onTap,
+          onLongPress: item.onLongPress,
+          longPressLabel: item.longPressLabel,
+        ),
   ];
 }

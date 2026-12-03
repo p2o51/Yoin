@@ -40,6 +40,8 @@ import 'release_kind_labels.dart';
 import 'pull_up_reveal.dart';
 import 'reshape_scaffold.dart';
 import 'scrapbook_focus.dart';
+import '../shareelsewhere/share_elsewhere_sheet.dart';
+import '../shareelsewhere/share_elsewhere_strings.dart';
 
 /// The Album page (PushPage; Android AlbumDetailScreen, Compact): page wash
 /// from the cover, header, hero cover + flowing titles that pull up into
@@ -493,6 +495,33 @@ List<DetailMenuAction> albumMenuItems(BuildContext context, WidgetRef ref, Album
       icon: YoinSymbols.share,
       label: strings.share,
       promotable: true,
+      // Hold: the album on the other music services (docs/share-elsewhere.md; the round button only, as on Android).
+      onLongPress: album.name.trim().isEmpty
+          ? null
+          : () {
+              if (!context.mounted) return;
+              final navigator = Navigator.of(context);
+              final source = container.read(activeSourceProvider).value;
+              final cover = switch (album.coverArt) {
+                final art? when source != null && source.provider == album.id.provider =>
+                  source.resolveCoverUrl(art, size: 300),
+                _ => null,
+              };
+              unawaited(() async {
+                final subject = await ShareElsewhere.albumSubject(
+                  container,
+                  id: album.id,
+                  name: album.name,
+                  artist: album.artist,
+                  year: album.year,
+                  trackCount: album.songCount ?? (state.tracks.isEmpty ? null : state.tracks.length),
+                  coverUrl: cover,
+                  webLink: link,
+                );
+                await ShareElsewhere.open(navigator, container, subject);
+              }());
+            },
+      longPressLabel: ShareElsewhereStrings.of(context).entry,
       onTap: () => DetailShare.share(
         container,
         kind: WebLinkKind.album,
