@@ -1779,20 +1779,22 @@ private struct SignalCard: View {
             } else {
                 SecondaryEntityButton(
                     target: .album(album),
-                    onOpen: { model.open(album) },
+                    onOpen: {
+                        if signal.kind == .ratedAlbum { ScrapbookFocusRequest.shared.requestAlbum(album.id) }
+                        model.open(album)
+                    },
                     onSecondaryIntercept: {
                         if edit?.isEditing == true { hideOpen = true; return true }
                         return false
                     },
                     onPrimaryTap: {
                         jbiCardTap(edit, open: $hideOpen) {
-                            // A memory 1×2 opens Memories stopped on its album (Android onOpenMemoryFocus);
-                            // a noted track plays its song.
+                            // A memory 1×2 opens the album straight on its Scrapbook (Android HomeWidgetTarget.MemoryFocus,
+                            // HomeEditorialContent.kt:556); a noted track plays its song.
                             if signal.kind == .ratedAlbum {
-                                model.memories.open(focus: album.id.rawId)
-                            } else {
-                                model.open(album)
+                                ScrapbookFocusRequest.shared.requestAlbum(album.id)
                             }
+                            model.open(album)
                         }
                     }
                 ) {

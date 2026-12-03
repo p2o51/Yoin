@@ -725,6 +725,8 @@ struct AllMemoriesView: View {
             ?? Album(id: MediaId(provider: album.account.provider, rawId: album.albumId), title: album.name,
                      artist: album.artist, year: 0, palette: state.covers[album.key] ?? MemoryGridView.fallback(album.key),
                      tracks: [])
+        // Parity with Android YoinNavHost.openSearchLedgerAlbum: opening an album from Memories lands straight on Scrapbook.
+        ScrapbookFocusRequest.shared.requestAlbum(a.id)
         model.open(a)
     }
 

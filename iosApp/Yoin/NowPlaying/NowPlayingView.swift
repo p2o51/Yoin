@@ -103,6 +103,9 @@ struct NowPlayingView: View, Equatable {
     /// Latest pre-keyboard geometry kept off the render path so morph frames don't invalidate `body`.
     @State private var restGeometry = GeometryBox()
     @State private var keyboardHeight: CGFloat = 0
+    /// Stays true until `keyboardDidHideNotification` fires so `frozenGeometry` is never released
+    /// while the keyboard is still animating down (which caused the docked cover to bounce big→small).
+    @State private var keyboardVisible = false
     @State private var spotifyDevicesOpen = false
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// iPad round 2: where Queue and Devices pop over from (nil: their sheets). Two columns: the top bar's icons;
@@ -195,6 +198,8 @@ struct NowPlayingView: View, Equatable {
     private var asking: Bool { about.askState == .focused }
     /// The keyboard is up for the composer or the Ask bar: the page keeps its geometry.
     private var keyboardOwned: Bool { composing || asking }
+    /// Keep `frozenGeometry` pinned while the keyboard is up or still animating down.
+    private var holdGeometry: Bool { keyboardOwned || keyboardVisible || frozenGeometry != nil }
 
     private var palette: CoverPalette { playback.album.palette }
     private var scheme: CoverScheme { CoverScheme(album: playback.album, dark: colorScheme == .dark) }
@@ -294,6 +299,8 @@ struct NowPlayingView: View, Equatable {
                         composing = false
                         editingNoteId = nil
                         keyboardHeight = 0
+                        keyboardVisible = false
+                        frozenGeometry = nil
                         leaveLyricsSelect(follow: true)
                         about.resetAsk()
                     }
@@ -467,29 +474,68 @@ struct NowPlayingView: View, Equatable {
     /// tools' alpha rides the same transaction.
     private static var lyricToolsSpring: Animation { Yoin.stageSettle }
 
+    /// The page with keyboard frame/hide observers split out to keep `withSheets` fast to type-check.
+    private var pageWithKeyboard: some View {
+        page
+            .offset(y: max(0, dragY))
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
+                handleKeyboardFrameChange(n)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                handleKeyboardWillHide()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
+                handleKeyboardDidHide()
+            }
+    }
+
+    private func handleKeyboardFrameChange(_ n: Notification) {
+        guard npMorph?.mounted != false else {
+            if keyboardHeight != 0 { keyboardHeight = 0 }
+            if keyboardVisible { keyboardVisible = false }
+            if frozenGeometry != nil { frozenGeometry = nil }
+            return
+        }
+        guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
+              let screen = (n.object as? UIScreen) ?? UIApplication.shared.connectedScenes
+                .compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
+        let h = max(0, screen.bounds.maxY - end.minY)
+        if h > 0.5 {
+            if keyboardOwned {
+                if frozenGeometry == nil { frozenGeometry = restGeometry.value }
+                if !keyboardVisible { keyboardVisible = true }
+            }
+        } else {
+            // Also release when keyboard frame returns to 0 (e.g. iPad hardware keyboard where
+            // `keyboardDidHideNotification` may never fire).
+            if keyboardVisible { keyboardVisible = false }
+            if !keyboardOwned && frozenGeometry != nil { clearFrozenGeometry() }
+        }
+        withAnimation(Yoin.spatial) { keyboardHeight = h }
+    }
+
+    private func handleKeyboardWillHide() {
+        guard npMorph?.mounted != false else {
+            if keyboardHeight != 0 { keyboardHeight = 0 }
+            if keyboardVisible { keyboardVisible = false }
+            if frozenGeometry != nil { frozenGeometry = nil }
+            return
+        }
+        withAnimation(Yoin.spatial) { keyboardHeight = 0 }
+    }
+
+    private func handleKeyboardDidHide() {
+        if keyboardVisible { keyboardVisible = false }
+        if !keyboardOwned && frozenGeometry != nil {
+            clearFrozenGeometry()
+        }
+    }
+
     /// The page, its keyboard tracking, its sheets and their song resets.
     private var withSheets: some View {
         // The page doesn't move for the keyboard; the composer sits on it
         // (see `page`).
-        page
-            .offset(y: max(0, dragY))
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
-                guard npMorph?.mounted != false else {
-                    if keyboardHeight != 0 { keyboardHeight = 0 }
-                    return
-                }
-                guard let end = n.userInfo?[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect,
-                      let screen = (n.object as? UIScreen) ?? UIApplication.shared.connectedScenes
-                        .compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
-                withAnimation(Yoin.spatial) { keyboardHeight = max(0, screen.bounds.maxY - end.minY) }
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                guard npMorph?.mounted != false else {
-                    if keyboardHeight != 0 { keyboardHeight = 0 }
-                    return
-                }
-                withAnimation(Yoin.spatial) { keyboardHeight = 0 }
-            }
+        pageWithKeyboard
         // iPad Full only; on the phone the morph owns the drag.
         .gesture(dismissDrag, isEnabled: !panel && npMorph == nil)
         // Gemini preset: dim the page under the Queue sheet so its controls
@@ -746,15 +792,15 @@ struct NowPlayingView: View, Equatable {
                     .npFade(open, contentFade)
             }
             GeometryReader { geo in
-                // With the keyboard up the shell hands this page a shorter
-                // frame (and drops its top inset); the page keeps the
-                // geometry it had before the keyboard, pinned to the screen.
+                // With the keyboard up (or still sliding down after composer dismiss) the shell hands
+                // this page a shorter frame (and drops its top inset); keep the pre-keyboard geometry
+                // pinned until the keyboard has finished hiding so the docked cover never bounces.
                 // Avoid reading `.frame(in: .global)` while the keyboard is down so
                 // 120 Hz open/close morph transforms don't re-evaluate `GeometryReader`.
-                let liveMinY: CGFloat = keyboardOwned ? geo.frame(in: .global).minY : 0
+                let liveMinY: CGFloat = holdGeometry ? geo.frame(in: .global).minY : 0
                 let live = PageGeometry(size: geo.size, top: geo.safeAreaInsets.top,
                                         bottom: geo.safeAreaInsets.bottom, minY: liveMinY)
-                let g = keyboardOwned ? (frozenGeometry ?? restGeometry.value ?? live) : live
+                let g = holdGeometry ? (frozenGeometry ?? restGeometry.value ?? live) : live
                 // iPad Full: the window's size picks the frame (Android
                 // NowPlayingPresentation) — two columns when Wide, else the
                 // enlarged phone column. The side panel is the phone column.
@@ -798,18 +844,18 @@ struct NowPlayingView: View, Equatable {
                         .padding(.leading, column?.x ?? 0)
                         .padding(.trailing, column.map { g.size.width - $0.x - $0.width } ?? 0)
                     }
-                    .offset(y: keyboardOwned ? g.minY - liveMinY : 0)
+                    .offset(y: holdGeometry ? g.minY - liveMinY : 0)
             }
             .background {
                 Color.clear.onGeometryChange(for: PageGeometry.self) { proxy in
                     PageGeometry(size: proxy.size, top: proxy.safeAreaInsets.top,
                                  bottom: proxy.safeAreaInsets.bottom, minY: proxy.frame(in: .global).minY)
                 } action: { now in
-                    if !keyboardOwned { restGeometry.value = now }
+                    handleRestGeometry(now)
                 }
             }
             .onChange(of: keyboardOwned) { _, owned in
-                frozenGeometry = owned ? restGeometry.value : nil
+                handleKeyboardOwnedChange(owned)
             }
             .onChange(of: stage == .focus) { _, focused in
                 if focused {
@@ -818,6 +864,35 @@ struct NowPlayingView: View, Equatable {
                 }
             }
         }
+    }
+
+    private func handleRestGeometry(_ now: PageGeometry) {
+        // Window resize or rotation (e.g. iPad Split View / Stage Manager) always updates geometry.
+        if let frozen = frozenGeometry, abs(now.size.width - frozen.size.width) > 1 {
+            if keyboardVisible && keyboardHeight <= 0.5 { keyboardVisible = false }
+            clearFrozenGeometry()
+            restGeometry.value = now
+            return
+        }
+        guard !keyboardOwned && !keyboardVisible else { return }
+        if let frozen = frozenGeometry, abs(now.size.height - frozen.size.height) <= 1 {
+            clearFrozenGeometry()
+        }
+        if frozenGeometry == nil { restGeometry.value = now }
+    }
+
+    private func handleKeyboardOwnedChange(_ owned: Bool) {
+        if owned {
+            if frozenGeometry == nil { frozenGeometry = restGeometry.value }
+        } else if !keyboardVisible && frozenGeometry != nil {
+            clearFrozenGeometry()
+        }
+    }
+
+    private func clearFrozenGeometry() {
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { frozenGeometry = nil }
     }
 
     struct PageGeometry: Equatable {

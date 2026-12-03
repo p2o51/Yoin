@@ -73,7 +73,12 @@ struct HomeEchoesSection: View {
                     guard let i = Int(id.dropFirst(2)), i < fallback.count else { return }
                     let entry = fallback[i]
                     homeTap(edit) {
-                        if let song = entry.song { model.play([song]) } else { model.open(entry.album) }
+                        if let song = entry.song {
+                            model.play([song])
+                        } else {
+                            ScrapbookFocusRequest.shared.requestAlbum(entry.album.id)
+                            model.open(entry.album)
+                        }
                     }
                 }
             }
