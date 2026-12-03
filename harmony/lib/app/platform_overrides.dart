@@ -24,6 +24,7 @@ import '../platform/window/display_corners.dart';
 import '../platform/window/window_controls.dart';
 import '../platform/yoin_platform.dart';
 import '../playback/output/output_providers.dart';
+import '../platform/openin/open_in_host.dart';
 import '../playback/output/playback_router.dart';
 import '../settings/stream_quality.dart';
 import 'providers.dart';
@@ -57,6 +58,7 @@ List<Override> platformOverrides(YoinPlatform platform) {
     displayCornersProvider.overrideWithValue(platform.displayCorners),
     motionSensorsProvider.overrideWithValue(platform.motionSensors),
     continueOnHostProvider.overrideWithValue(platform.continueOnHost),
+    openInHostProvider.overrideWithValue(platform.openInHost),
     displayPostureHostProvider.overrideWithValue(platform.displayPosture),
     audioHostProvider.overrideWithValue(platform.audio),
     volumeKeyHostProvider.overrideWithValue(platform.volumeKeys),

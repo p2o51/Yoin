@@ -175,6 +175,15 @@ final class AiTryPane extends SettingsPane {
   int get hashCode => 9;
 }
 
+/// Settings › Features and appearance › Magic links & sharing (MusicLinksPage.kt).
+final class MusicLinksPane extends SettingsPane {
+  const MusicLinksPane();
+  @override
+  bool operator ==(Object other) => other is MusicLinksPane;
+  @override
+  int get hashCode => 20;
+}
+
 /// Settings › Appearance › Scroll edge (ScrollEdgePage.kt).
 final class ScrollEdgePane extends SettingsPane {
   const ScrollEdgePane();

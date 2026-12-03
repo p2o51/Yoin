@@ -2527,6 +2527,67 @@ abstract final class ContinueOnCardTokens {
   static const double enterScale = 0.92;
 }
 
+/// The Open in Yoin card (Android ui/openin/OpenInCard.kt): the clipboard /
+/// share prompt over the shell, on Continue On's inverse surface.
+abstract final class OpenInCardTokens {
+  /// Around it in the window, and its widest.
+  static const double outer = 16;
+  static const double maxWidth = 420;
+
+  /// YoinShapeTokens.ExtraLarge.
+  static const double corner = 28;
+  static const double paddingStart = 14;
+  static const double paddingTop = 12;
+  static const double paddingEnd = 12;
+  static const double paddingBottom = 12;
+
+  /// Between the lines row and the button row; between items in a row.
+  static const double rowGap = 10;
+  static const double itemGap = 12;
+
+  /// A hit's cover; a found link's link glyph on its circle.
+  static const double cover = 56;
+  static const double foundMark = 40;
+  static const double foundGlyph = 20;
+
+  /// The account line under the lines: the service's glyph and the gap after it.
+  static const double accountGlyph = 16;
+  static const double accountGap = 6;
+
+  /// The Split Button.
+  static const double splitHeight = 40;
+  static const double splitLeadingPadding = 14;
+  static const double splitTrailingPadding = 10;
+  static const double splitChevron = 18;
+
+  /// Lines: between the service, title and artist.
+  static const double lineGap = 2;
+
+  /// It rises from half its height and this scale.
+  static const double enterScale = 0.92;
+
+  /// It leaves after this unless its menu is open (AUTO_DISMISS_MS); doubled
+  /// while a screen reader is on (calculateRecommendedTimeoutMillis's spirit).
+  static const int autoDismissMs = 12000;
+
+  /// Settings › Magic links & sharing: a service's badge and the mark on it (Android LinkServiceBadge).
+  static const double badge = 40;
+  static const double badgeMark = 22;
+
+  /// The Paste card's slot the system Paste button stands in (its own width
+  /// is the system's: icon and "Paste"), as tall as the Split Button.
+  static const double pasteSlotWidth = 104;
+
+  /// Search's "Couldn't read details from this link" note (UnresolvedLinkSearchNote).
+  static const double noteCorner = 16;
+  static const double noteMarginH = 16;
+  static const double noteMarginV = 4;
+  static const double notePaddingStart = 16;
+  static const double notePaddingEnd = 8;
+  static const double notePaddingV = 6;
+  static const double noteGap = 8;
+}
+
 /// NeoDB: the "别人怎么说" page (Android NeoDbVoicesScreen.kt), the rate
 /// sheet's NeoDB line (AlbumDetailComponents AlbumNeoDbLine) and the Memories
 /// diary's (MemoryDiary DiaryNeoDbLine).
