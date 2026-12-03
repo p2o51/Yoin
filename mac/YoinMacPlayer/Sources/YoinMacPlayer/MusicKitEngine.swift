@@ -19,6 +19,9 @@ final class MusicKitEngine {
     private var queuedIndices: [Int] = []
     private var loadTask: Task<Void, Never>?
     private var userPaused = false
+    /// MusicKit reports `paused` for a moment after play() returns; until this time (or until it
+    /// reports `playing`) a non-playing status counts as still starting.
+    private var startingUntil = Date.distantPast
     private var endedEmitted = false
     private var wasPlaying = false
     private var lastIndex = -1
@@ -72,6 +75,7 @@ final class MusicKitEngine {
             if positionMs > 0 { player.playbackTime = Double(positionMs) / 1000 }
             if autoplay {
                 step = "play"
+                startingUntil = Date().addingTimeInterval(3)
                 try await player.play()
             }
             ticker.start()
@@ -125,6 +129,7 @@ final class MusicKitEngine {
             restart(at: last)
             return
         }
+        startingUntil = Date().addingTimeInterval(3)
         Task { @MainActor in
             do { try await player.play() } catch { report(error, "play") }
             tick(force: true)
@@ -133,6 +138,7 @@ final class MusicKitEngine {
 
     func pause() {
         userPaused = true
+        startingUntil = .distantPast
         player.pause()
         tick(force: true)
     }
@@ -148,6 +154,7 @@ final class MusicKitEngine {
         guard active, let k = queuedIndices.firstIndex(of: index) else { return }
         userPaused = false
         endedEmitted = false
+        startingUntil = Date().addingTimeInterval(3)
         let cur = currentIndex()
         if let ck = queuedIndices.firstIndex(of: cur), k == ck + 1 {
             Task { @MainActor in
@@ -161,6 +168,7 @@ final class MusicKitEngine {
 
     private func restart(at song: Song) {
         let gen = generation
+        startingUntil = Date().addingTimeInterval(3)
         Task { @MainActor in
             do {
                 player.queue = ApplicationMusicPlayer.Queue(for: queuedSongs, startingAt: song)
@@ -186,7 +194,9 @@ final class MusicKitEngine {
     private func tick(force: Bool) {
         guard active, !queuedSongs.isEmpty else { return }
         let status = player.state.playbackStatus
-        let playing = status == .playing || status == .seekingForward || status == .seekingBackward
+        var playing = status == .playing || status == .seekingForward || status == .seekingBackward
+        if status == .playing { startingUntil = .distantPast }
+        if !playing, !userPaused, Date() < startingUntil { playing = true }
         let index = currentIndex()
         let pos = player.playbackTime
         let dur = currentDuration()

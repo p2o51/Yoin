@@ -31,8 +31,8 @@ object AppleMusicTokens : AppleMusicTokenSource {
         YoinMac.lib?.let { authorization(it.yoin_mk_authorization_status()) } ?: AppleMusicAuthorization.UNAVAILABLE
 
     /** Shows the system's Apple Music consent prompt the first time; later calls return at once. */
-    suspend fun requestAuthorization(): AppleMusicAuthorization = withContext(Dispatchers.IO) {
-        YoinMac.lib?.let { authorization(it.yoin_mk_request_authorization(120)) } ?: AppleMusicAuthorization.UNAVAILABLE
+    suspend fun requestAuthorization(timeoutSeconds: Int = 120): AppleMusicAuthorization = withContext(Dispatchers.IO) {
+        YoinMac.lib?.let { authorization(it.yoin_mk_request_authorization(timeoutSeconds)) } ?: AppleMusicAuthorization.UNAVAILABLE
     }
 
     override suspend fun developerToken(): String? = withContext(Dispatchers.IO) {

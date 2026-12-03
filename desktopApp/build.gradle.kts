@@ -1,16 +1,15 @@
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
 
 /*
- * :desktopApp — feasibility spike for a macOS Yoin built with Compose
- * Multiplatform desktop (JVM). It opens the desktop shell skeleton (left rail,
- * main area, bottom player bar) on Material 3 and links :shared's jvm() target.
- * See docs/mac-compose-spike.md. Not shipped; Android is unaffected.
+ * :desktopApp — Yoin for macOS on Compose Multiplatform desktop (JVM): the desktop
+ * shell on Material 3, :shared's jvm() target, and the Swift player
+ * (mac/YoinMacPlayer) over JNA. See docs/mac-player.md and docs/mac-compose-spike.md.
+ * Not shipped yet; Android is unaffected.
  *
- *   ./gradlew :desktopApp:run                    # window
- *   ./gradlew :desktopApp:createDistributable    # build/compose/binaries/main/app/Yoin.app
- *
- * The Apple Music bridge (mac/MusicKitBridge, Swift) is optional: point
- * -Pyoin.musickitBridge=<path to libYoinMusicKitBridge.dylib> at a built copy.
+ *   ./gradlew :desktopApp:run                    # window (builds + loads the Swift player)
+ *   ./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=<JDK 17+ with jpackage>
+ *                                                # build/compose/binaries/main/app/Yoin.app,
+ *                                                # signed as com.gpo.yoin.mac (Apple Music needs it)
  */
 plugins {
     alias(libs.plugins.kotlin.jvm)
@@ -53,25 +52,43 @@ val copyMacPlayer by tasks.registering(Copy::class) {
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyMacPlayer) }
 
+// createDistributable, then re-sign the .app with the local Apple Development identity (mac/sign-app.sh):
+// MusicKit only mints the developer token for a team-signed com.gpo.yoin.mac.
+val signMacApp by tasks.registering(Exec::class) {
+    group = "distribution"
+    description = "Signs Yoin.app with the local Apple Development identity (mac/sign-app.sh)."
+    onlyIf { System.getProperty("os.name").startsWith("Mac") }
+    dependsOn("createDistributable")
+    commandLine(
+        "bash", rootProject.file("mac/sign-app.sh").absolutePath,
+        layout.buildDirectory.dir("compose/binaries/main/app/Yoin.app").get().asFile.absolutePath,
+    )
+}
+
 compose.desktop {
     application {
         mainClass = "com.gpo.yoin.desktop.MainKt"
         // Packaging needs jpackage, which Android Studio's JBR lacks: -Pyoin.jpackageJdk=<JDK home>
         // (e.g. ~/.gradle/jdks/temurin-25/Contents/Home). `run` works on any JDK 21+.
         providers.gradleProperty("yoin.jpackageJdk").orNull?.let { javaHome = it }
-        // Spike switches, passed through as system properties (see AppleMusicBridge.kt).
-        listOf("yoin.musickitBridge", "yoin.musickitToken", "yoin.musickitSelfTest", "yoin.testSongId").forEach { key ->
+        // Debug switches, passed through as system properties (see YoinMacLib.kt, PlayerSelfTest.kt).
+        listOf(
+            "yoin.macPlayerLib", "yoin.musickitBridge", "yoin.musickitToken", "yoin.musickitSelfTest",
+            "yoin.testSongId", "yoin.playerSelfTest", "yoin.playerSelfTestUrls",
+        ).forEach { key ->
             providers.gradleProperty(key).orNull?.let { jvmArgs += "-D$key=$it" }
         }
         nativeDistributions {
             appResourcesRootDir.set(macPlayerResources)
-            // jlink keeps only listed modules: java.net.http for the Worker token fetch.
+            // jlink keeps only listed modules: java.net.http for the Worker token fetch / REST.
             modules("java.net.http")
             targetFormats(TargetFormat.Dmg)
             packageName = "Yoin"
             packageVersion = "1.0.0"
             macOS {
-                bundleID = "com.gpo.yoin.desktop.spike"
+                // The App ID registered with MusicKit (shared with the SwiftUI YoinMac): with a team
+                // signature (signMacApp) MusicKit mints the developer token itself.
+                bundleID = "com.gpo.yoin.mac"
                 minimumSystemVersion = "14.0"
                 infoPlist {
                     // MusicKit's authorization prompt text (same words as iosApp/project.yml).

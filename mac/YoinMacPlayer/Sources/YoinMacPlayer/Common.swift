@@ -85,6 +85,7 @@ func emit(_ kind: EventKind, _ fields: [String]) {
     let payload = fields
         .map { $0.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ") }
         .joined(separator: "\t")
+    if kind == .error || kind == .ended || kind == .remote { say("event \(kind): \(payload.replacingOccurrences(of: "\t", with: " | "))") }
     callbackLock.lock(); let cb = eventCallback; callbackLock.unlock()
     guard let cb else { return }
     payload.withCString { cb(kind.rawValue, $0) }

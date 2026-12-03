@@ -1,5 +1,8 @@
 # macOS on Compose Multiplatform: feasibility spike (2026-12-04)
 
+> Since the spike: `mac/MusicKitBridge` became `mac/YoinMacPlayer` (the real player, bundle id
+> `com.gpo.yoin.mac`); see `docs/mac-player.md`.
+
 Branch `claude/mac-compose-spike`. Question: can the Mac app share the Android desktop shell's
 Compose UI (owner's three-codebase plan: Compose for Android + desktop incl. Mac, Swift for
 iPhone/iPad, Flutter for HarmonyOS/Windows), and can it still play Apple Music?

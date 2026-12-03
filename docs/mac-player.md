@@ -1,0 +1,106 @@
+# Mac player (Compose desktop + Swift)
+
+The macOS app's playback: a Swift library (`mac/YoinMacPlayer` → `libYoinMacPlayer.dylib`) behind
+a C ABI, loaded over JNA by `:desktopApp`, wrapped by `MacDesktopPlayer`, which implements the
+`DesktopPlayer` contract that the UI uses (`desktopApp/.../player/DesktopPlayer.kt`).
+Background: `docs/mac-compose-spike.md`.
+
+## Layers
+
+| Layer | Where | What |
+|---|---|---|
+| Swift engines | `mac/YoinMacPlayer/Sources/YoinMacPlayer/` | `MusicKitEngine` (ApplicationMusicPlayer), `AVEngine` (AVQueuePlayer), `NowPlaying` (MPNowPlayingInfoCenter + MPRemoteCommandCenter), `Exports.swift` (C ABI), `Common.swift` (events), `MusicKitSpike.swift` (the spike's blocking `yoin_mk_*` calls) |
+| JNA | `desktop/mac/YoinMacLib.kt` | `YoinMacLib` interface; `YoinMac.lib` loads the dylib once |
+| Seam | `desktop/player/MacPlayerNative.kt` | `MacPlayerNative` (fakeable), `MacPlayerEvent`, `JnaMacPlayerNative` |
+| Player | `desktop/player/MacDesktopPlayer.kt` | routing, mixed queues, state, Now Playing, media keys |
+| Fakes | `desktop/player/FakeDesktopPlayer.kt` | silent player for previews/tests (`FakeDesktopPlayer.preview()`) |
+| Factory | `desktop/player/DesktopPlayers.kt` | `createDesktopPlayer()`: Mac player if the dylib loads, else the fake |
+| Tokens | `desktop/musickit/AppleMusicTokens.kt` | authorization, developer token, Music-User-Token (`AppleMusicTokenSource` to fake) |
+
+## Routing and queues
+
+- `APPLE_MUSIC` → MusicKit, by `DesktopTrack.id` (catalog ids are digits; library ids `i.…` go through
+  `MusicLibraryRequest`). `SUBSONIC` → AVQueuePlayer on `streamUrl` (FLAC/ALAC/AAC/MP3/WAV).
+  `SPOTIFY_CONNECT` → not built: the track shows `error` and does not play (TODO in `engineFor`).
+- The JVM owns the queue. Each engine gets the contiguous run of tracks around the current one that
+  it can play (≤ 50 behind, 150 ahead), so it handles in-segment transitions itself: AVQueuePlayer
+  keeps two items preloaded (gapless-ish, no encoder-padding trim); MusicKit gets one queue.
+  At a segment's end the engine sends `ended` and the next segment loads on its engine.
+- `next`/`previous` inside a segment use the engine's skip; across segments they reload. `previous`
+  restarts the track after 3 s. Every native queue has a generation number; stale events are dropped.
+- State: the engines report every 0.5 s while playing (and on changes); `DesktopPlaybackState`
+  carries `positionMs` + `positionSampledAtMs` for the UI to extrapolate.
+- Volume: `setVolume` sets AVQueuePlayer's volume. ApplicationMusicPlayer has no volume API on macOS;
+  Apple Music follows the system output volume.
+- MusicKit has no "queue finished" signal; the engine infers it (playback stopped by itself within
+  2 s of the last entry's end). MusicKit also reports `paused` for ~1 s after `play()`; the engine
+  treats that as still starting for up to 3 s.
+
+## System integration
+
+`MacDesktopPlayer` sets Now Playing (title, artist, album, artwork URL — Apple Music `{w}x{h}`
+templates are filled with 600 — duration, elapsed, rate, `playbackState`) on track changes,
+play/pause, duration changes and seeks; the system extrapolates in between. Remote commands
+(play, pause, toggle, next, previous, change position) come back as events and run the same
+`DesktopPlayer` methods.
+
+## Apple Music tokens
+
+`AppleMusicTokens.developerToken()` / `userToken()` (suspend, IO) return what MusicKit uses, for the
+Apple Music REST API (`Authorization: Bearer …`, `Music-User-Token: …`). Never log them.
+The developer token comes from `DefaultMusicTokenProvider`, which needs the app signed by team
+M75T74PTC4 **as `com.gpo.yoin.mac`**. Unsigned runs (`gradle run`) use `-Pyoin.musickitToken=worker`
+(Yoin's Worker JWT). Both need Apple Music authorization (`requestAuthorization()`, prompt once).
+
+## Build, package, sign
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :desktopApp:test                                   # JVM routing/state tests (fake native layer)
+./gradlew :desktopApp:run -Pyoin.musickitToken=worker        # builds the dylib (swift build -c release) and runs
+./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=$HOME/.gradle/jdks/temurin-25/Contents/Home
+# → desktopApp/build/compose/binaries/main/app/Yoin.app, dylib in Contents/app/resources,
+#   signed by mac/sign-app.sh with the first "Apple Development" identity (by SHA-1; the keychain
+#   holds two with the same name), no profile, no entitlements, no hardened runtime.
+YOIN_SIGN_IDENTITY=<SHA-1> mac/sign-app.sh [Yoin.app]         # another local identity, e.g. Developer ID
+```
+
+**Apple Music consent and the signing identity.** macOS remembers the Apple Music consent per code
+requirement. The spike last ran a Developer-ID-signed build, so on this Mac the consent currently
+belongs to that signature: a Developer-ID-signed Yoin.app is authorized at once, while an
+Apple-Development-signed one gets `notDetermined` and shows the system prompt (someone has to click
+Allow once; after that the Developer ID build will ask again). Without consent, both tokens fail
+with `permissionDenied`.
+
+## End-to-end self test
+
+Hidden switch, inside the running app (AppKit must be running for MusicKit / Now Playing):
+
+```bash
+# test files must come from a server that answers Range requests (AVFoundation needs them)
+open -n -W --env YOIN_PLAYERSELFTEST=1 \
+  --env YOIN_PLAYERSELFTESTURLS=http://127.0.0.1:8765/a.flac,http://127.0.0.1:8765/b.mp3 \
+  --stderr /tmp/yoin-selftest.err desktopApp/build/compose/binaries/main/app/Yoin.app
+```
+
+It authorizes, checks both tokens (lengths only) against the REST API (storefront + catalog song),
+plays catalog song 1679278167 for ~6 s, pauses/resumes, seeks to its last 4 s so MusicKit hands over
+to AVQueuePlayer, goes previous/next across engines, lets the FLAC → MP3 queue finish, logs state and
+the MPNowPlayingInfoCenter contents each second, then releases the player and quits. AV volume is
+0.1; lower the system volume first for Apple Music.
+
+Verified on 2026-12-04 (macOS 27.2, this MacBook, Developer-ID-signed build; and `gradle run` with
+the Worker token): all of the above, including the MusicKit → AVQueuePlayer switch at the song's end,
+AVQueuePlayer's FLAC → MP3 move, end-of-queue, and Now Playing with artwork.
+
+## Not done / gaps
+
+- Spotify Connect playback (stub reports an error).
+- Media keys / Control Center buttons: handlers are registered and mapped (unit-tested on the JVM
+  side), but not pressed for real; whether ApplicationMusicPlayer also registers its own remote
+  handlers on macOS is unverified. What Control Center actually displays was not captured
+  (the readback is from our own MPNowPlayingInfoCenter).
+- Apple Music volume is the system volume; no ReplayGain; no sample-accurate gapless for streams.
+- Errors on a stream item mark the state but don't skip on by themselves.
+- The `.app` is not hardened/notarized (fine for a local dev build; a shipped build needs the
+  Developer ID + hardened runtime path from the spike, plus notarization).
