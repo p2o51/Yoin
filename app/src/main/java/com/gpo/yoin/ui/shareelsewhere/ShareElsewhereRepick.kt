@@ -54,6 +54,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
 import com.gpo.yoin.ui.settings.settingsSegmentShape
+import com.gpo.yoin.ui.tips.demoTarget
 
 /**
  * A card's 搜索: re-pick that service's link. The search field holds the words the service was searched with (the
@@ -127,6 +128,8 @@ internal fun RepickContent(
                         shape = settingsSegmentShape(i, result.candidates.size),
                         selected = candidate.url == shown?.url,
                         onClick = { onPick(candidate) },
+                        // The Tips demo's touch finds a result by its place.
+                        modifier = Modifier.demoTarget("repickRow$i"),
                     )
                 }
             }
@@ -199,12 +202,13 @@ internal fun PickRow(
     shape: androidx.compose.ui.graphics.Shape,
     selected: Boolean,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     Surface(
         onClick = onClick,
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
         shape = shape,
-        modifier = Modifier.fillMaxWidth().handPointer(),
+        modifier = modifier.fillMaxWidth().handPointer(),
     ) {
         Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
             CandidateArt(candidate, 44.dp)

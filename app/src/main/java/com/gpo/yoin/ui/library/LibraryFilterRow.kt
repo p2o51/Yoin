@@ -59,6 +59,7 @@ import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -149,7 +150,7 @@ internal fun LibraryFilterRow(
                     haptics.performTick()
                     onTabSelected(LibraryTab.All)
                 },
-                modifier = Modifier.padding(start = horizontalPadding)
+                modifier = Modifier.padding(start = horizontalPadding).demoTarget("libraryClearChip")
             )
         }
         ExpressiveSegmentRow(
@@ -188,7 +189,7 @@ internal fun LibraryFilterRow(
                                 Modifier.onSizeChanged { chipWidth = it.width }.then(reveal)
                             } else {
                                 reveal
-                            }
+                            }.demoTarget("libraryChip-${tab.name}")
                         )
                         if (tab == LibraryTab.Playlists) {
                             LibraryByYouChip(

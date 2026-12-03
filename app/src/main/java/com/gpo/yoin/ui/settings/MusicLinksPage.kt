@@ -42,6 +42,7 @@ import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 
 /*
  * Settings › Smart assist › Magic links & sharing (Carbon + Rebecca, owner-approved 2026-11-24; under Smart assist since
@@ -298,10 +299,12 @@ private fun FriendAppRow(service: YoinMusicLinkService, rank: Int, onToggle: () 
             onToggle()
         },
         // A pick among several (a checkbox, its place in the order as its state), not an on/off switch.
-        modifier = Modifier.semantics {
-            selected = picked
-            stateDescription = if (picked) (rank + 1).toString() else ""
-        },
+        modifier = Modifier
+            .semantics {
+                selected = picked
+                stateDescription = if (picked) (rank + 1).toString() else ""
+            }
+            .demoTarget("friendApp-${service.name}"),
         trailing = {
             Box(
                 modifier = Modifier

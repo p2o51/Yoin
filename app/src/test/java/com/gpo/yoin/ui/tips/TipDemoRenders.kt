@@ -41,7 +41,8 @@ import org.robolectric.annotation.GraphicsMode
  * tip is laid out as the tip page lays it out (the prose column, 24dp in from the window's sides), its demo
  * played on the test clock, and a frame taken at each of its moments; the frames go side by side into one
  * strip, `<YOIN_RENDER_OUT>/tip-<tip>-<window>-<theme>.png`. A phone window (360dp) and a tablet held
- * upright (800dp, where the phone grows) cover the demo's two sizes. YOIN_TIPS (comma-separated tip names)
+ * upright (800dp, where the phone grows) cover the demo's two sizes; the phone again in Chinese (`phone-zh`) for the
+ * stepped demos' captions. YOIN_TIPS (comma-separated tip names)
  * picks a few; every tip in [Moments] otherwise.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*TipDemoRenders'`
@@ -63,6 +64,12 @@ class TipDemoRenders {
 
     @Config(qualifiers = "en-w800dp-h1280dp-night-xhdpi")
     @Test fun tabletDark() = render("tablet", "dark")
+
+    @Config(qualifiers = "zh-rCN-w360dp-h800dp-night-xhdpi")
+    @Test fun phoneZhDark() = render("phone-zh", "dark")
+
+    @Config(qualifiers = "zh-rCN-w360dp-h800dp-notnight-xhdpi")
+    @Test fun phoneZhLight() = render("phone-zh", "light")
 
     private fun render(window: String, theme: String) {
         val dir = out
@@ -144,6 +151,9 @@ class TipDemoRenders {
     private companion object {
         /** Each demo's moments (ms after it comes up): at rest, the gesture, the answer, back at rest. */
         val Moments: Map<HomeBubbleTip, List<Long>> = mapOf(
+            // The stepped demos: a frame on each step (and each of its answers).
+            HomeBubbleTip.LibraryCollection to listOf(1_500L, 4_200L, 6_800L, 9_500L, 12_800L, 15_800L, 18_800L),
+            HomeBubbleTip.MagicSharing to listOf(2_000L, 3_000L, 4_000L, 6_000L, 7_000L, 10_000L, 12_500L, 18_500L, 21_500L, 23_200L, 25_500L),
             HomeBubbleTip.SearchByLink to listOf(800L, 2_000L, 3_800L, 4_500L, 5_300L, 7_000L),
             HomeBubbleTip.OpenInYoin to listOf(800L, 2_300L, 3_200L, 3_800L, 5_000L, 7_000L),
             HomeBubbleTip.AlbumLinks to listOf(800L, 2_600L, 3_700L, 4_800L, 5_750L, 7_800L),

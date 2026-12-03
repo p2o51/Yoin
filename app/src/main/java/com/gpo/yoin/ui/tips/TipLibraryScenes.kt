@@ -713,7 +713,7 @@ private fun BoxScope.DemoLibrarySearch(visible: Boolean, onClose: () -> Unit) {
 
 /** The album page with its track list up: the header on the album's band, the rows, the detail bar. */
 @Composable
-private fun BoxScope.DemoAlbumPage(album: DemoAlbum, cover: String, onLongPressRow: (Int) -> Unit) {
+internal fun BoxScope.DemoAlbumPage(album: DemoAlbum, cover: String, onLongPressRow: (Int) -> Unit) {
     val accent = DemoAlbumAccent
     val songs = remember(album) {
         List(7) { i ->
@@ -1226,6 +1226,49 @@ private fun linkSearchDemoPage(keyword: String, covers: List<String>): SearchPag
  */
 @Composable
 internal fun OpenInYoinDemo(playing: Boolean) {
+    var card by remember { mutableStateOf(false) }
+    var opened by remember { mutableStateOf(false) }
+    DemoPhone(playing = playing, script = {
+        card = false
+        opened = false
+        delay(900)
+        // The link was just copied: the card comes up.
+        card = true
+        delay(1_300)
+        moveTo("openInCard", fx = OpenButtonFx, fy = OpenButtonFy)
+        delay(300)
+        tap {
+            card = false
+            opened = true
+        }
+        lift()
+        delay(3_200)
+    }) {
+        DemoOpenInScene(
+            card = card,
+            opened = opened,
+            onOpen = {
+                card = false
+                opened = true
+            },
+            onDismiss = { card = false },
+            onBack = { opened = false },
+        )
+    }
+}
+
+/**
+ * A music link just copied, over Library: the Open in Yoin card while [card] (the album's cover, title and
+ * artist, the account it opens on), and the album's own page once [opened]. Open in Yoin's tap calls [onOpen].
+ */
+@Composable
+internal fun BoxScope.DemoOpenInScene(
+    card: Boolean,
+    opened: Boolean,
+    onOpen: () -> Unit,
+    onDismiss: () -> Unit,
+    onBack: () -> Unit,
+) {
     val covers = demoCoverUrls()
     val album = DemoAlbums[0]
     val link = remember {
@@ -1256,56 +1299,34 @@ internal fun OpenInYoinDemo(playing: Boolean) {
         )
     }
     val page = remember(covers) { demoAlbumPageContent(0, covers[0], review = "") }
-    var card by remember { mutableStateOf(false) }
-    var opened by remember { mutableStateOf(false) }
-    DemoPhone(playing = playing, script = {
-        card = false
-        opened = false
-        delay(900)
-        // The link was just copied: the card comes up.
-        card = true
-        delay(1_300)
-        moveTo("openInCard", fx = OpenButtonFx, fy = OpenButtonFy)
-        delay(300)
-        tap {
-            card = false
-            opened = true
-        }
-        lift()
-        delay(3_200)
-    }) {
-        DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
-        OpenInCard(
-            prompt = prompt.takeIf { card },
-            onAccept = {
-                card = false
-                opened = true
-            },
-            onDismiss = { card = false },
-            currentProvider = MediaId.PROVIDER_SPOTIFY,
-            modifier = Modifier
-                .padding(LocalShellChromeInsets.current)
-                .demoTarget("openInCard"),
-        )
-        AnimatedVisibility(
-            visible = opened,
-            enter = YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 3 } + YoinMotion.fadeIn(YoinMotionRole.Standard),
-            exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
-            modifier = Modifier.matchParentSize(),
-        ) {
-            Box(modifier = Modifier.fillMaxSize()) {
-                DemoDetailHost {
-                    AlbumDetailScreen(
-                        uiState = page,
-                        onBackClick = { opened = false },
-                        onSongClick = {},
-                        onToggleStar = {},
-                        onRetry = {},
-                        modifier = Modifier.fillMaxSize(),
-                    )
-                }
-                DemoDetailBar(cover = covers[0])
+    DemoLibraryPage(gridState = rememberLazyGridState(), onSearch = {})
+    OpenInCard(
+        prompt = prompt.takeIf { card },
+        onAccept = onOpen,
+        onDismiss = onDismiss,
+        currentProvider = MediaId.PROVIDER_SPOTIFY,
+        modifier = Modifier
+            .padding(LocalShellChromeInsets.current)
+            .demoTarget("openInCard"),
+    )
+    AnimatedVisibility(
+        visible = opened,
+        enter = YoinMotion.slideInHorizontally(YoinMotionRole.Expressive) { it / 3 } + YoinMotion.fadeIn(YoinMotionRole.Standard),
+        exit = YoinMotion.fadeOut(YoinMotionRole.Standard),
+        modifier = Modifier.matchParentSize(),
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            DemoDetailHost {
+                AlbumDetailScreen(
+                    uiState = page,
+                    onBackClick = onBack,
+                    onSongClick = {},
+                    onToggleStar = {},
+                    onRetry = {},
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
+            DemoDetailBar(cover = covers[0])
         }
     }
 }
@@ -1313,8 +1334,8 @@ internal fun OpenInYoinDemo(playing: Boolean) {
 private const val DemoOpenInLink = "https://open.spotify.com/album/4yP0hdKOZPNshxUOjY0cZj"
 
 /** Open in Yoin on the card (the split button's wide half), as fractions of the card's box. */
-private const val OpenButtonFx = 0.63f
-private const val OpenButtonFy = 0.9f
+internal const val OpenButtonFx = 0.63f
+internal const val OpenButtonFy = 0.9f
 
 /**
  * Filter by release type: Library › Albums carries the kinds its albums are (All, Albums, Singles & EPs,
