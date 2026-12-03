@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../app/providers.dart';
 import '../data/activity/activity.dart';
 import '../platform/storage/stores.dart';
+import 'library_collection.dart' show LibraryLayout;
 import 'library_sort.dart';
 
 /// The sort each view uses, per profile (Android LibrarySortStore): key
@@ -50,6 +51,62 @@ final class LibrarySortStore {
     }
   }
 }
+
+/// The collection's layout (Android LibraryLayoutStore): one for every filter and every account, a way
+/// of looking rather than something about the library, kept on this device under
+/// `library.layout.v1` → enum name. A value a later build dropped reads as the grid.
+final class LibraryLayoutStore {
+  LibraryLayoutStore(this._store);
+
+  final KeyValueStore _store;
+
+  static const _key = 'library.layout.v1';
+
+  Future<LibraryLayout> read() async {
+    try {
+      final raw = await _store.read(_key);
+      return LibraryLayout.values.where((l) => l.name == raw).firstOrNull ?? LibraryLayout.grid;
+    } catch (_) {
+      return LibraryLayout.grid;
+    }
+  }
+
+  Future<void> write(LibraryLayout layout) async {
+    try {
+      await _store.write(_key, layout.name);
+    } catch (_) {
+      // Best effort: the choice still applies for this session.
+    }
+  }
+}
+
+/// The collection's layout: the grid until the stored choice is read, then that; [choose] keeps a new one.
+class LibraryLayoutNotifier extends Notifier<LibraryLayout> {
+  /// The user picked a layout this session: the change is theirs, and animates. The stored one arriving
+  /// is not (it lands before the collection is first seen, or snaps).
+  bool chosen = false;
+
+  @override
+  LibraryLayout build() {
+    chosen = false;
+    ref.watch(libraryLayoutStoreProvider).read().then((stored) {
+      if (!chosen && ref.mounted) state = stored;
+    });
+    return LibraryLayout.grid;
+  }
+
+  void choose(LibraryLayout layout) {
+    chosen = true;
+    if (state == layout) return;
+    state = layout;
+    ref.read(libraryLayoutStoreProvider).write(layout);
+  }
+}
+
+final libraryLayoutStoreProvider = Provider<LibraryLayoutStore>(
+  (ref) => LibraryLayoutStore(ref.watch(keyValueStoreProvider)),
+);
+final libraryLayoutProvider = NotifierProvider<LibraryLayoutNotifier, LibraryLayout>(LibraryLayoutNotifier.new);
 
 /// Library opens (Android LibraryOpenStore): `<Kind>/<rawId>` → epoch ms,
 /// newest 300 per profile + provider, kept on device only. Album and artist
