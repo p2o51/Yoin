@@ -3450,6 +3450,7 @@ internal fun RecentlyAddedAlbumCard(
         )
         Spacer(modifier = Modifier.height(6.dp))
         val nameStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium)
+        val marqueeRunning = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
         // The version tag and the "E" sit on the cover's backdrop band; the name is clean.
         AlbumVersionTitle(
             name = nameWithoutKindSuffix(
@@ -3460,12 +3461,11 @@ internal fun RecentlyAddedAlbumCard(
             titleStyle = nameStyle,
             modifier = Modifier.seamFade(),
         ) { text, titleModifier ->
-            Text(
+            MarqueeText(
                 text = text,
                 style = nameStyle,
                 color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+                running = marqueeRunning,
                 modifier = titleModifier,
             )
         }
@@ -3583,12 +3583,12 @@ private fun MadeForYouCard(
             modifier = Modifier.size(homeShelfCoverSize()),
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
+        val marqueeRunning = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+        MarqueeText(
             text = playlist.title,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = marqueeRunning,
             modifier = Modifier.seamFade(),
         )
         Text(
@@ -3664,12 +3664,12 @@ private fun OtherProfileCard(
             modifier = Modifier.size(homeShelfCoverSize()),
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
+        val marqueeRunning = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+        MarqueeText(
             text = item.title,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = marqueeRunning,
             modifier = Modifier.seamFade(),
         )
         // The account's mark (its avatar shape + service) before its name, so
@@ -3764,12 +3764,12 @@ private fun YourPlaylistCard(
             modifier = Modifier.size(homeShelfCoverSize()),
         )
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
+        val marqueeRunning = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+        MarqueeText(
             text = playlist.name,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = marqueeRunning,
             modifier = Modifier.seamFade(),
         )
         playlist.songCount?.takeIf { it > 0 }?.let { count ->

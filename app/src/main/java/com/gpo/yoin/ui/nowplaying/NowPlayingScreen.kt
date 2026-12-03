@@ -236,6 +236,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
+ * Whether saving a note should light up Now Playing's aurora background. When the track advanced while the
+ * listener was still writing and the note lands on the previous song, skip the current song's lyric glow.
+ */
+internal fun shouldGlowNoteSave(targetSongId: String?, currentSongId: String?): Boolean =
+    targetSongId == null || targetSongId == currentSongId
+
+/**
  * Full-screen Now Playing overlay.
  *
  * All state is hoisted — this composable is purely presentational.
@@ -431,6 +438,7 @@ fun NowPlayingScreen(
     // Action lights (ActionGlow.kt) for the actions decided up here; the
     // controls (heart, rating, play mode, wave bar) fire their own.
     val latestOnSaveNote by rememberUpdatedState(onSaveNote)
+    val latestCurrentSongId by rememberUpdatedState(playingState?.songId)
     val latestOnSelectDevice by rememberUpdatedState(onSelectDevice)
     val latestOnApplySearchResult by rememberUpdatedState(onApplyLyricsSearchResult)
     val latestOnApplyLyrics by rememberUpdatedState(onApplyLyrics)
@@ -448,10 +456,12 @@ fun NowPlayingScreen(
                 latestRequestNoteDelete(request.editingNoteId)
                 return@save
             }
-            val signal = transportSignal
-            val from = signal.anchorOf(GlowAnchor.Write)
-                ?: signal.lyricsAreaRoot?.let { Rect(Offset(it.center.x, it.bottom), 1f) }
-            signal.glow(ActionGlowKind.NoteSave, from, targetY = signal.currentLineRootY ?: Float.NaN)
+            if (shouldGlowNoteSave(request.target?.songId, latestCurrentSongId)) {
+                val signal = transportSignal
+                val from = signal.anchorOf(GlowAnchor.Write)
+                    ?: signal.lyricsAreaRoot?.let { Rect(Offset(it.center.x, it.bottom), 1f) }
+                signal.glow(ActionGlowKind.NoteSave, from, targetY = signal.currentLineRootY ?: Float.NaN)
+            }
             latestOnSaveNote(request)
         }
     }

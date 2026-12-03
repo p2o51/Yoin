@@ -396,7 +396,7 @@ void main() {
       await pumpDemo(tester, HomeBubbleTip.appleMusicSongNames);
       bool shows(String text) => find.textContaining(text, skipOffstage: false).evaluate().isNotEmpty;
       final japan = AppleMusicStorefrontOption.jp.displayName(zh: false);
-      expect(shows('Song names'), isTrue);
+      expect(shows('Song and artist names'), isTrue);
       expect(shows(japan), isFalse);
       expect(await playUntil(tester, () => shows(japan)), isTrue);
       expect(tester.takeException(), isNull);

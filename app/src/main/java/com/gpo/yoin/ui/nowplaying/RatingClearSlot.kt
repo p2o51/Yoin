@@ -100,7 +100,7 @@ internal fun RatingClearSlot(
     val colors = MaterialTheme.colorScheme
     val faces = RatingClearFaces(
         heart = if (starred) colors.tertiary else colors.tertiaryContainer,
-        armed = colors.errorContainer,
+        armed = colors.surfaceContainerHighest,
         over = colors.error,
     )
     val shape = remember(armed, over, reduced) { RatingClearShape(armed, over, morphs = !reduced) }
@@ -161,7 +161,7 @@ internal fun RatingClearSlot(
                 Icon(
                     imageVector = YoinSymbols.Delete,
                     contentDescription = null,
-                    tint = colors.onErrorContainer,
+                    tint = colors.onSurfaceVariant,
                     modifier = Modifier.size(24.dp).clearAndSetSemantics {},
                 )
                 Icon(
