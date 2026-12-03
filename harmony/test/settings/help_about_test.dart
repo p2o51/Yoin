@@ -102,6 +102,8 @@ void main() {
       await tester.pumpAndSettle();
 
       // A tap opens the tip on its own page; Read there marks it.
+      await tester.ensureVisible(find.text('Behind the name'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Behind the name'));
       await frames(tester, const Duration(seconds: 1));
       expect(find.byType(TipScreen), findsOneWidget);

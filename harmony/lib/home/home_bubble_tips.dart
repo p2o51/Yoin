@@ -23,6 +23,7 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 /// the [text]. [updated] is the day the tip last changed what it shows: a
 /// tip read before that comes back unread.
 enum HomeBubbleTip {
+  albumLinks(YoinSymbols.link, (2026, 11, 29)),
   shareCards(YoinSymbols.share, (2026, 11, 29)),
   longPressNote(YoinSymbols.editNote, (2026, 11, 29)),
   albumArtistLink(YoinSymbols.person, (2026, 11, 29)),
@@ -104,6 +105,7 @@ enum HomeBubbleTip {
   }
 
   String title({required bool zh}) => switch (this) {
+    albumLinks => zh ? '链接同名专辑' : 'Link duplicate albums', // home_tip_album_links_title
     shareCards => zh ? '把歌词、关于和笔记做成图片' : 'Share as cards',
     longPressNote => zh ? '长按笔记编辑' : 'Edit a song note',
     albumArtistLink => zh ? '轻点艺人名直达主页' : 'Jump to an artist',
@@ -157,6 +159,11 @@ enum HomeBubbleTip {
   /// What the bubble's reader and the tip's page say. [largeScreen] false (a device that can never lay Home out
   /// in two columns: a phone) leaves out what only large screens do (Rearrange Home's drop beside a section).
   String text({required bool zh, bool largeScreen = true}) => switch (this) {
+    // home_tip_album_links
+    albumLinks =>
+      zh
+          ? '在专辑菜单里点「链接到…」，把不同版本的同一张专辑连起来共享笔记与评分'
+          : 'Use Link to… in the album menu to share notes and ratings across releases of the same album',
     shareCards =>
       zh
           ? '从歌词、关于或笔记发起分享，可切换多种版式与配色导出图片'

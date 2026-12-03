@@ -347,6 +347,7 @@ struct NoteComposer: View {
                 }
                 .buttonStyle(.plain).pointerHighlight()
                 .accessibilityLabel("Moment")
+                .demoTarget("composerStamp")
                 NoteMarkupEditor(model: editor, text: $text,
                                  prompt: Text("Write a note").foregroundStyle(scheme.onSurfaceVariant.opacity(0.8)),
                                  size: 16, textColor: scheme.onSurface, mentionColor: scheme.primary,
@@ -395,6 +396,7 @@ struct NoteComposer: View {
                 .buttonStyle(PressScale())
                 .disabled(!canSave)
                 .animation(Yoin.effects, value: canSave)
+                .demoTarget("composerSave")
             }
             .padding(.leading, 4)
         }

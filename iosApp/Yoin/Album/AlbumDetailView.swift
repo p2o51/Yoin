@@ -51,8 +51,8 @@ struct AlbumDetailView: View {
         self.demo = demo
         let opensOnTrack = demo == nil && playlist == nil
             && AlbumTrackFocusRequest.shared.waits(for: album.id)
-        let initialP: CGFloat = demo != nil ? 1
-            : (["album-list", "playlist-list"].contains(LaunchConfig.screen) || opensOnTrack ? 1
+        let initialP: CGFloat = demo.map { $0.hero ? 0 : 1 }
+            ?? (["album-list", "playlist-list"].contains(LaunchConfig.screen) || opensOnTrack ? 1
             : LaunchConfig.screen == "album-mid" ? 0.42 : 0)
         // Opened to show a memory (a note's mention, Library search, View in Scrapbook, Now Playing's Manage): a
         // scrapbook request waits for this album, so the page opens on the scrapbook itself. Sliding there from
@@ -274,7 +274,7 @@ struct AlbumDetailView: View {
                                          w: w, side: side,
                                          headerContent: headerContent,
                                          sleevesOpen: $sleevesOpen)
-                    } else if demo == nil {
+                    } else if demo?.hero ?? true {
                         AlbumButterflyView(motion: motion,
                                            primary: s.primary,
                                            secondary: s.secondary,
@@ -286,15 +286,15 @@ struct AlbumDetailView: View {
                     // Shared axis Y (51, 2026-11-07): the dense titles rise out
                     // and are gone before the list rises in after them, one
                     // short travel each, never a cross-fade in place.
-                    if demo == nil {
+                    if demo?.hero ?? true {
                         hero(album: currentAlbum, playlist: currentPlaylist, bun: currentBun,
-                             review: currentReview, lastPlay: isMock ? ("Yesterday", "16:04") : currentPlays?.lastPlay,
+                             review: currentReview, lastPlay: lastPlay,
                              w: w, side: side, band: band)
                             .modifier(AlbumHeroPullModifier(motion: motion, coverFlies: canFlyCover))
                     }
                     trackList(album: currentAlbum, playlist: currentPlaylist, plays: currentPlays,
                               bun: currentBun, review: currentReview,
-                              lastPlay: isMock ? ("Yesterday", "16:04") : currentPlays?.lastPlay,
+                              lastPlay: lastPlay,
                               w: w, topBar: currentTopBar, bandFade: currentBandFade)
                         .modifier(AlbumTrackListPullModifier(motion: motion))
                     AlbumTopBarEffectOverlay(
@@ -601,7 +601,8 @@ struct AlbumDetailView: View {
 
     /// Last Play's day and time: the mock's hand-set one, else the newest play here.
     private var lastPlay: (day: String, time: String)? {
-        isMock ? ("Yesterday", "16:04") : plays?.lastPlay
+        if let demo { return demo.lastPlay }
+        return isMock ? ("Yesterday", "16:04") : plays?.lastPlay
     }
 
     private var loadPhase: LibraryStore.Phase {
@@ -708,7 +709,8 @@ struct AlbumDetailView: View {
                             // The artist name is a link (Android #380): straight to the page for one artist, a
                             // chooser for several ("JAY-Z & Kanye West"), the songs' agreed artist when the album
                             // names no id (AlbumArtistLinks); plain text when no page is known.
-                            AlbumHeaderArtistLink(album: album, color: plain, enabled: demo == nil)
+                            AlbumHeaderArtistLink(album: album, color: plain, enabled: demo == nil,
+                                                  onOpen: demo?.onArtist)
                             // The real kind (EP / Single / Compilation; Album when the service doesn't say),
                             // Android PR #343.
                             Text(ReleaseMarks.headerKind(album.releaseType).label)
@@ -900,7 +902,11 @@ struct AlbumDetailView: View {
     }
 
     /// The Bun from the local stores (album rating > local track average > N/A), as page 2 reads it.
-    private var bun: AlbumBun { AlbumBun.of(album, linked: linkedCopies) }
+    private var bun: AlbumBun {
+        // The demo phone's: the score it is given, the songs' own.
+        if let demo { return AlbumBun(albumRating: demo.score, trackScores: album.tracks.map(\.rating)) }
+        return AlbumBun.of(album, linked: linkedCopies)
+    }
 
     /// AlbumRatedCoverage: "2/4 rated" in labelSmall tabular, onSurfaceVariant.
     private func ratedCoverage(bun: AlbumBun, trackCount: Int) -> some View {
@@ -1005,6 +1011,7 @@ struct AlbumDetailView: View {
     /// The listener's review and when it was written (AlbumMemoryStore, as
     /// page 2 reads it: written here or restored by sync); the mock's stand-in.
     private var review: (text: String, at: String?)? {
+        if let demo { return demo.review.map { ($0.text, $0.at) } }
         if isMock {
             return album.rating != nil ? ("A record for the walk home, warm even on the cold tracks", "Yesterday") : nil
         }
@@ -2349,7 +2356,17 @@ struct AlbumPageDemo {
     /// The track (by its number) drawn with the note mark; nil: none.
     var notedTrack: Int? = nil
     /// A row was held (its index).
-    var onLongPress: (Int) -> Void
+    var onLongPress: (Int) -> Void = { _ in }
+    /// The page opens on its hero (the cover, the emblem and review, Last Play, the titles) and stays there,
+    /// instead of its track list pulled up.
+    var hero = false
+    /// What the hero shows: the album's own score (nil: the songs' average, or none), the review and when it was
+    /// written, and the last play (nil: none shown).
+    var score: Double? = nil
+    var review: (text: String, at: String?)? = nil
+    var lastPlay: (day: String, time: String)? = nil
+    /// The artist name under the title was tapped (nil: it reads as a link and goes nowhere).
+    var onArtist: (() -> Void)? = nil
 }
 
 extension UINavigationController: @retroactive UIGestureRecognizerDelegate {

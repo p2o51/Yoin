@@ -228,6 +228,26 @@ struct NowPlayingView: View, Equatable {
                         stage = on ? .focus : .compact
                     }
                 }
+                // The script opens a page full screen (the lyrics, the Note page) and puts it back.
+                .onChange(of: demo.page, initial: true) { _, page in
+                    guard let page else { return }
+                    tab = page.rawValue
+                    stage = .expanded
+                }
+                .onChange(of: demo.editing) { _, id in
+                    if let note = demo.notes.first(where: { $0.id == id }) {
+                        startEditing(note)
+                    } else if composing {
+                        endEditing()
+                    }
+                }
+                .onChange(of: demo.realignTaps) { _, _ in
+                    withAnimation(Yoin.spatialFast) { draftAnchorMs = playheadMs }
+                }
+                .onChange(of: demo.saveTaps) { _, _ in
+                    saveNote()
+                    demo.editing = nil
+                }
         } else {
             appBody
         }
@@ -1043,6 +1063,8 @@ struct NowPlayingView: View, Equatable {
                 // their slot folds; the title sinks, the lyrics grow.
                 : page == .lyrics && engineTrack != nil
                     ? (lyricToolsIdle ? NowPlayingExpanded.bareAccessory : NowPlayingExpanded.lyricTools)
+                // The demo phone's lyrics keep their keys (no idle there).
+                : page == .lyrics && demo != nil ? NowPlayingExpanded.lyricTools
                 : NowPlayingExpanded.bareAccessory)
             : pose.pills
         let slack = expanded ? 0 : pose.slack
@@ -1709,6 +1731,9 @@ struct NowPlayingView: View, Equatable {
                     .opacity(lyricToolsIdle ? 0 : 1)
                     .lyricKeysInteractive(LyricToolsIdleRules.keysInteractive(hidden: lyricToolsHidden))
                     .transition(.opacity.combined(with: .offset(y: 12)))
+            } else if expanded && page == .lyrics, let demo {
+                demoLyricTools(demo, maxWidth: rowWidth)
+                    .transition(.opacity.combined(with: .offset(y: 12)))
             }
             if expanded && page == .about {
                 AskGeminiBar(state: about.askState, scheme: scheme, onFocus: startAsking,
@@ -1851,6 +1876,40 @@ struct NowPlayingView: View, Equatable {
             }
         }
         .animation(Yoin.effects, value: lyricsSelecting)
+    }
+
+    /// The lyrics page's bottom row on the tip page's demo phone: the same keys as `lyricTools`, Sing first, over the
+    /// demo's own Sing (nothing is sung, searched or translated; the other keys only look).
+    private func demoLyricTools(_ demo: NowPlayingDemo, keySize: CGFloat = 52, maxWidth: CGFloat?) -> some View {
+        let shown = NPChrome.lyricsVisibleKeys(maxWidth: maxWidth, iconSize: keySize, singSupported: true)
+        let fit = NPChrome.lyricsKeyFit(maxWidth: maxWidth, iconSize: keySize, keyCount: shown.count,
+                                        singSupported: true, singExpanded: demo.singPhase == .active)
+        return GlassEffectContainer(spacing: 0) {
+            HStack(spacing: fit.gap) {
+                SingLyricsCapsuleKey(
+                    phase: demo.singPhase, level: demo.singLevel, scheme: scheme, keySize: keySize,
+                    maxExpandedWidth: maxWidth == nil ? nil : fit.capsuleMax, haptics: false,
+                    onToggle: {
+                        withAnimation(Yoin.spatial) {
+                            demo.singPhase = demo.singPhase == .active ? .off : .active
+                            if demo.singPhase == .active { demo.singLevel = SingGainCurve.defaultSlider }
+                        }
+                    },
+                    onLevelChange: { demo.singLevel = $0 },
+                    onExit: { withAnimation(Yoin.spatial) { demo.singPhase = .off } })
+                    .demoTarget("singKey")
+                LyricKeyRow(keys: shown.map { key -> LyricKey in
+                    switch key {
+                    case .search: LyricKey(icon: "search", label: String(localized: "Search lyrics")) {}
+                    case .translate: LyricKey(icon: "translate", label: String(localized: "Translate lyrics")) {}
+                    case .recenter: LyricKey(icon: "recenter", label: String(localized: "Return to current line"),
+                                             enabled: false) {}
+                    case .select: LyricKey(icon: "check", label: String(localized: "Select lyrics")) {}
+                    }
+                }, scheme: scheme, size: keySize, keyWidth: fit.keyWidth, spacing: fit.gap)
+            }
+        }
+        .animation(Yoin.spatial, value: demo.singPhase)
     }
 
     /// Android LyricsFullscreenPane on the expanded page.
@@ -2444,7 +2503,7 @@ struct NowPlayingView: View, Equatable {
     /// straight to it; the list shows the draft while writing.
     private var notePage: some View {
         let key = currentNoteKey
-        let notes = NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
+        let notes = demo?.notes ?? NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
         return NowPlayingNotePage(
             notes: NotesStore.sorted(notes, noteSort), sort: $noteSort, scheme: scheme,
             draftAnchorMs: draftAnchorMs, writing: composing,
@@ -3433,12 +3492,23 @@ struct NowPlayingView: View, Equatable {
             stage = .expanded
             composing = true
         }
-        composerFocused = true
+        // The demo phone never takes the keyboard.
+        if demo == nil { composerFocused = true }
     }
 
     /// Save on an edit: the words (and the moment, when the stamp was
     /// tapped to align it to now) go back to the note.
     private func saveEdit(_ id: String) {
+        // The demo phone's note changes on the phone alone.
+        if let demo {
+            if let i = demo.notes.firstIndex(where: { $0.id == id }) {
+                withAnimation(Yoin.spatial) {
+                    demo.notes[i].content = draft
+                    demo.notes[i].positionMs = draftAnchorMs
+                }
+            }
+            return endEditing()
+        }
         // Deleted meanwhile: nothing to write back to.
         guard let before = NotesStore.shared.notes.first(where: { $0.id == id }) else { return endEditing() }
         // Emptied: the note is deleted, Undo standing in its line (Android: an emptied edit deletes).
@@ -3458,7 +3528,7 @@ struct NowPlayingView: View, Equatable {
 
     /// The note being edited while its words and moment are still as saved (Android `isUntouchedEdit`).
     private var untouchedEditId: String? {
-        guard let id = editingNoteId, let note = NotesStore.shared.notes.first(where: { $0.id == id }),
+        guard let id = editingNoteId, let note = (demo?.notes ?? NotesStore.shared.notes).first(where: { $0.id == id }),
               note.content == draft, note.positionMs == draftAnchorMs else { return nil }
         return id
     }

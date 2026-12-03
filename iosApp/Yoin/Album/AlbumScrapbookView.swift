@@ -43,6 +43,9 @@ struct AlbumScrapbookView: View {
     var onEditReview: (() -> Void)? = nil
     /// The cover's resting rect in `space` and its tilt (the flight's target).
     var onCoverPlaced: (CGRect, Double) -> Void = { _, _ in }
+    /// The tip page's demo phone: this made-up album's records and About (nothing read from or written to the
+    /// account, no AI asked), and the About card's tap told instead of opening the sheet.
+    var demo: ScrapbookDemo? = nil
 
     /// The coordinate space the cover reports in; the host names it.
     static let space = "albumScrapbook"
@@ -102,17 +105,19 @@ struct AlbumScrapbookView: View {
     private struct Note { var time: String; var text: String; var positionMs: Int64? = nil; var id: String? = nil }
 
     /// The mock library: hand-set records (screenshots); a server album: the listener's own.
-    private var isMock: Bool { album.id.provider == "mock" }
+    private var isMock: Bool { album.id.provider == "mock" || demo != nil }
     private var provider: String { album.id.provider }
     private var memories: AlbumMemoryStore { .shared }
 
     /// Android scrapTitle: the listener's title, else the AI's; nil = none yet.
     private var memoryTitle: String? {
-        isMock ? String(localized: "Paper moons and late buses")
+        if demo != nil { return nil }
+        return isMock ? String(localized: "Paper moons and late buses")
             : linked.isEmpty ? memories.memoryTitle(provider: provider, albumId: album.id.rawId)
             : AlbumLinkMerge.memoryTitle(album, linked: linked, memories: memories)
     }
     private var review: String? {
+        if let demo { return demo.review }
         if isMock {
             return "Warm even on the cold tracks. The middle stretch from 余韻 to Kites in July is the reason I keep coming back; it sounds like the walk home after the last train."
         }
@@ -120,12 +125,14 @@ struct AlbumScrapbookView: View {
     }
     /// When the review was written (Android reviewAt: "Today", "Oct 5"…).
     private var reviewAt: String? {
+        if demo != nil { return nil }
         if isMock { return "Yesterday" }
         guard let at = AlbumLinkMerge.review(album, linked: linked, memories: memories)?.at else { return nil }
         return HomeHistory.relativeDay(at, now: Int64(Date().timeIntervalSince1970 * 1000))
     }
     /// The album's notes (Android album_notes, synced as `album_note`), oldest first; the mock's hand-set one.
     private var albumNotes: [AlbumNote] {
+        if demo != nil { return [] }
         if isMock {
             return [AlbumNote(id: "mock-albumnote", provider: provider, albumId: album.id.rawId,
                               content: String(localized: "Bought on a rainy Tuesday in Shimokitazawa."),
@@ -141,6 +148,7 @@ struct AlbumScrapbookView: View {
     private var stickiesEditable: Bool { !isMock }
 
     private func notes(_ t: Track) -> [Note]? {
+        if let demo { return demo.notes[t.number].map { [Note(time: $0.time, text: $0.text)] } }
         if isMock {
             switch t.number {
             case 3: return [Note(time: "1:14", text: String(localized: "The echo stays after the song is gone")),
@@ -184,13 +192,15 @@ struct AlbumScrapbookView: View {
     }
     /// The mock album has no About of its own (only `-albumAboutDemo` files one).
     private var aboutShown: Bool {
+        if demo != nil { return true }
         #if DEBUG
         if AlbumAboutDemo.mode != nil { return true }
         #endif
         return !isMock
     }
     private var aboutContent: AlbumAboutContent {
-        aboutShown ? AlbumLinkMerge.aboutContent(album, linked: linked) : YoinAlbumAbout.shared.content(rows: [])
+        if let demo { return demo.about }
+        return aboutShown ? AlbumLinkMerge.aboutContent(album, linked: linked) : YoinAlbumAbout.shared.content(rows: [])
     }
     /// The credits line's items: the service's label and dates first, then the AI's credits.
     private func creditItems(_ content: AlbumAboutContent) -> [AlbumCreditItem] {
@@ -264,7 +274,8 @@ struct AlbumScrapbookView: View {
             let text: String? = if case .paragraph(let t, _, _) = piece { t } else { nil }
             let asks: [AlbumAboutAsk] = if case .paragraph(_, _, let a) = piece { a } else { [] }
             AlbumAboutParagraphCard(text: text, fromService: piece.fromService, hasQuestions: !asks.isEmpty,
-                                    albumName: album.title, scheme: s) { if text != nil { aboutSheetOpen = true } }
+                                    albumName: album.title, scheme: s) { if text != nil { openAbout() } }
+                .demoTarget("aboutCard")
                 .frame(maxWidth: AlbumAboutLayout.cardMaxWidth, alignment: .leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .modifier(layer(tiltValue, depth: 0.35))
@@ -273,12 +284,12 @@ struct AlbumScrapbookView: View {
             // No paragraph, but questions about the album: the newest as the Ask index card songs get.
             if case .questions(let asks) = piece, let ask = asks.first {
                 askIndexCard(question: ask.question, title: ask.title, answer: ask.answer, more: asks.count - 1,
-                             tiltValue: tiltValue, subject: album.title) { aboutSheetOpen = true }
+                             tiltValue: tiltValue, subject: album.title) { openAbout() }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.opacity)
             }
         case .empty:
-            AlbumAboutEmptyMark(scheme: s) { aboutSheetOpen = true }
+            AlbumAboutEmptyMark(scheme: s) { openAbout() }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .transition(.opacity)
         }
@@ -297,7 +308,15 @@ struct AlbumScrapbookView: View {
     }
     private func starred(_ t: Track) -> Bool { isMock ? [2, 3].contains(t.number) : t.starred }
     /// The Bun's inputs from the local stores (AlbumBun: what page 1 reads too).
-    private var bun: AlbumBun { AlbumBun.of(album, memories: memories, linked: linked) }
+    private var bun: AlbumBun {
+        if demo != nil { return AlbumBun(albumRating: album.rating, trackScores: album.tracks.map(\.rating)) }
+        return AlbumBun.of(album, memories: memories, linked: linked)
+    }
+
+    /// The About card's tap: its sheet (the demo phone's own, there).
+    private func openAbout() {
+        if let demo { demo.onOpenAbout() } else { aboutSheetOpen = true }
+    }
     /// The track's score: this device's (or a synced) rating; Android never shows the server's here.
     private func score(_ t: Track, in scores: [Double?]) -> Double? {
         guard let i = album.tracks.firstIndex(where: { $0.id == t.id }), scores.indices.contains(i) else { return nil }
@@ -1879,4 +1898,13 @@ private struct DotPaperHole: View {
             .fill(style: FillStyle(eoFill: true))
         }
     }
+}
+
+/// What the tip page's demo phone hands the scrapbook (`AlbumScrapbookView(demo:)`): the review, a note per track
+/// number, the album's About, and where the About card's tap goes.
+struct ScrapbookDemo {
+    var review: String?
+    var notes: [Int: (time: String, text: String)] = [:]
+    var about: AlbumAboutContent
+    var onOpenAbout: () -> Void
 }

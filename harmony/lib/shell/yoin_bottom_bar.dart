@@ -38,6 +38,21 @@ import 'yoin_section.dart';
 /// The pill's narrowest layout (cover + gaps + a sliver of text).
 const double _pillMinLayout = 96;
 
+/// Where a bar below this opens its ▾ menu: the Tips demo phone's own navigator, so a press on the real bar
+/// there opens the menu on the phone. Without one, the app's navigator.
+class BarMenuNavigator extends InheritedWidget {
+  const BarMenuNavigator({super.key, required this.navigator, required super.child});
+
+  final GlobalKey<NavigatorState> navigator;
+
+  /// The navigator context the ▾ menu opens on, or null for the app's.
+  static BuildContext? of(BuildContext context) =>
+      context.getInheritedWidgetOfExactType<BarMenuNavigator>()?.navigator.currentContext;
+
+  @override
+  bool updateShouldNotify(BarMenuNavigator oldWidget) => oldWidget.navigator != navigator;
+}
+
 class YoinBottomBar extends StatefulWidget {
   const YoinBottomBar({
     super.key,
@@ -942,7 +957,7 @@ class _PlaySplitState extends State<_PlaySplit> with TickerProviderStateMixin {
   /// the app Navigator (the bar sits above it), so system back closes the
   /// menu instead of popping the detail page under it.
   Future<void> _openMenu(VoidCallback? onShuffle) async {
-    final navigatorContext = appNavigatorKey.currentContext;
+    final navigatorContext = BarMenuNavigator.of(context) ?? appNavigatorKey.currentContext;
     final glyphContext = _anchorContext;
     if (_menuOpen || navigatorContext == null || glyphContext == null || !glyphContext.mounted) return;
     final strings = NowPlayingStrings.of(context);

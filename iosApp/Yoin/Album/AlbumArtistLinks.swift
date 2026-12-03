@@ -84,11 +84,17 @@ struct AlbumHeaderArtistLink: View {
     var color: Color
     /// False on a demo page: the name reads as a link but goes nowhere.
     var enabled = true
+    /// The tip page's demo phone: the name opens the phone's own artist page instead.
+    var onOpen: (() -> Void)? = nil
 
     var body: some View {
         let links = AlbumArtistLinks.links(album)
         let name = Text(album.artist).yoinRole(Tokens.type.bodyMedium).foregroundStyle(color)
-        if links.count > 1 {
+        if let onOpen {
+            Button(action: onOpen) { name }
+                .buttonStyle(AlbumArtistLinkStyle())
+                .demoTarget("artistName")
+        } else if links.count > 1 {
             Menu {
                 ForEach(links, id: \.id) { link in
                     Button { if enabled { model.openArtist(link.name, id: link.id) } } label: {

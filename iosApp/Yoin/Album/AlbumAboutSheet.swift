@@ -60,6 +60,8 @@ struct AlbumAboutSheetBody: View {
     var onAsk: (String) -> Void
     /// False draws the whole content without the scroll view (renders: ImageRenderer draws no scroll content).
     var scrolls = true
+    /// The tip page's demo phone: a tap on the ask field asks this, with no keyboard.
+    var demoQuestion: String? = nil
 
     private static let gutter: CGFloat = 24
     private static let receiptLabelWidth: CGFloat = 88
@@ -111,6 +113,12 @@ struct AlbumAboutSheetBody: View {
             ForEach(Array(content.asks.enumerated()), id: \.offset) { _, ask in askCard(ask) }
             AlbumAskField(scheme: scheme, hint: AiProviderName.copy(String(localized: "Ask %@"), providerName),
                           onAsk: onAsk)
+                .overlay {
+                    if let demoQuestion {
+                        Color.clear.contentShape(.rect).onTapGesture { onAsk(demoQuestion) }
+                    }
+                }
+                .demoTarget("askField")
                 .padding(.top, 18)
         }
         .padding(.horizontal, Self.gutter)
