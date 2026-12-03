@@ -46,6 +46,7 @@ import '../settings/settings_screen.dart';
 import '../theme/tokens.dart';
 import '../ui/component/desktop_input.dart';
 import 'chrome_back.dart';
+import 'shell_library.dart';
 import 'shell_state.dart';
 import 'yoin_section.dart';
 
@@ -260,10 +261,8 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
         sections.select(YoinSection.home);
         _closeMemories();
       case GoDestination.library:
-        _backToShell();
-        ref.read(homeEditProvider.notifier).exit();
-        sections.select(YoinSection.library);
-        _closeMemories();
+        _clearNowPlayingForPage();
+        openLibraryFromShell(ref, navigator: widget.navigator);
       case GoDestination.allMemories:
         _backToShell();
         sections.select(YoinSection.home);
@@ -272,11 +271,16 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
   }
 
   /// Opens Now Playing as the shell's own way in does (Android
-  /// openNowPlayingFromShell): over the shell, Memories closes and Home
+  /// openNowPlayingFromShell; with nothing playing, Library instead): over the shell, Memories closes and Home
   /// leaves edit mode first (the bar's pill isn't there in either), so
   /// closing the player lands on the feed. Over a pushed page they wait
   /// under it.
   void _openNowPlaying() {
+    if (!_hasTrack) {
+      // Nothing to play: Library, where something can be picked, as the pill does (owner 2026-12-02).
+      openLibraryFromShell(ref, navigator: widget.navigator);
+      return;
+    }
     if (!(widget.navigator.currentState?.canPop() ?? false)) {
       _closeMemories();
       ref.read(homeEditProvider.notifier).exit();
@@ -359,8 +363,8 @@ class _YoinShortcutsState extends ConsumerState<YoinShortcuts> {
         when: () => _hasTrack && _canLike,
       ),
       ToggleNowPlayingIntent: _KeyAction<ToggleNowPlayingIntent>(
+        // With nothing playing it goes to Library (_openNowPlaying), as the pill does.
         (_) => _np.expanded ? _np.close() : _openNowPlaying(),
-        when: () => _np.expanded || _hasTrack,
       ),
       ToggleFullWindowIntent: _KeyAction<ToggleFullWindowIntent>(
         (_) => _withNowPlaying(_np.toggleFullscreen),
