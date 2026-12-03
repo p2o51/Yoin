@@ -63,6 +63,7 @@ import com.gpo.yoin.shared.echoes.EchoesHomeMode
 import com.gpo.yoin.shared.release.CoverBandItem
 import com.gpo.yoin.shared.release.YoinReleaseMarks
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.MarqueeText
 import com.gpo.yoin.ui.component.ScoreEmblem
 import com.gpo.yoin.ui.component.bandLabelInk
 import com.gpo.yoin.ui.component.releaseLabelStyle
@@ -79,6 +80,8 @@ import com.gpo.yoin.ui.component.seamFade
 import com.gpo.yoin.ui.component.toScoreEmblemScore
 import com.gpo.yoin.ui.echoes.EchoCard
 import com.gpo.yoin.ui.echoes.HomeEchoes
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.shared.home.homeGridCoverDp
 import com.gpo.yoin.ui.home.edit.LocalHomeEditCardScope
 import com.gpo.yoin.ui.home.edit.homeEditCard
@@ -374,20 +377,23 @@ private fun EchoesPager(
             EchoCardForm.SideBySide -> width - EchoCardTokens.SidePadding * 2 - EchoCardTokens.SideTile - EchoCardTokens.Gap
             EchoCardForm.Compact -> width
         }
-        val lines = remember(cards, quoteWidth, style, density) {
-            if (form == EchoCardForm.Compact) {
-                EchoCardTokens.CompactQuoteLines
-            } else {
-                val px = with(density) { quoteWidth.roundToPx() }.coerceAtLeast(1)
-                cards.maxOf { card ->
-                    val words = card.words ?: return@maxOf 1
-                    measurer.measure(
-                        text = quoteText(words),
-                        style = style,
-                        maxLines = EchoCardTokens.QuoteMaxLines,
-                        constraints = Constraints(maxWidth = px),
-                    ).lineCount
-                }.coerceIn(1, EchoCardTokens.QuoteMaxLines)
+        val hasAnyWords = remember(cards) { cards.any { !it.words.isNullOrBlank() } }
+        val lines = remember(cards, quoteWidth, style, density, hasAnyWords) {
+            when {
+                !hasAnyWords -> 0
+                form == EchoCardForm.Compact -> EchoCardTokens.CompactQuoteLines
+                else -> {
+                    val px = with(density) { quoteWidth.roundToPx() }.coerceAtLeast(1)
+                    cards.maxOf { card ->
+                        val words = card.words ?: return@maxOf 1
+                        measurer.measure(
+                            text = quoteText(words),
+                            style = style,
+                            maxLines = EchoCardTokens.QuoteMaxLines,
+                            constraints = Constraints(maxWidth = px),
+                        ).lineCount
+                    }.coerceIn(1, EchoCardTokens.QuoteMaxLines)
+                }
             }
         }
         // A full-width row's pager bleeds to the screen's edges like the other shelves; a half column's stays in it.
@@ -471,7 +477,6 @@ private fun EchoBigCard(
             }
         }
     }
-    val words = card.words.orEmpty()
     Surface(
         modifier = modifier
             .elasticPress(interaction)
@@ -487,6 +492,8 @@ private fun EchoBigCard(
             enabled = homeEditInteractive(),
             onClick = onClick,
         )
+        val words = card.words?.takeIf { it.isNotBlank() }
+        val showQuote = quoteLines > 0 && words != null
         when (form) {
             EchoCardForm.Stacked -> Column(
                 modifier = clickable.padding(EchoCardTokens.StackedPadding),
@@ -496,8 +503,10 @@ private fun EchoBigCard(
                     Spacer(Modifier.width(EchoCardTokens.Gap))
                     EchoCardHeading(card, colors, big = true, modifier = Modifier.weight(1f))
                 }
-                Spacer(Modifier.height(16.dp))
-                EchoQuote(words, quoteStyle(form), quoteLines, colors.content)
+                if (showQuote) {
+                    Spacer(Modifier.height(16.dp))
+                    EchoQuote(words, quoteStyle(form), quoteLines, colors.content)
+                }
                 Spacer(Modifier.height(16.dp))
                 EchoCardFooter(card, colors, openable, compact = false, onClick = onClick)
             }
@@ -509,8 +518,10 @@ private fun EchoBigCard(
                 Spacer(Modifier.width(EchoCardTokens.Gap))
                 Column(Modifier.weight(1f)) {
                     EchoCardHeading(card, colors, big = true)
-                    Spacer(Modifier.height(12.dp))
-                    EchoQuote(words, quoteStyle(form), quoteLines, colors.content)
+                    if (showQuote) {
+                        Spacer(Modifier.height(12.dp))
+                        EchoQuote(words, quoteStyle(form), quoteLines, colors.content)
+                    }
                     Spacer(Modifier.height(16.dp))
                     EchoCardFooter(card, colors, openable, compact = false, onClick = onClick)
                 }
@@ -523,7 +534,9 @@ private fun EchoBigCard(
                 Spacer(Modifier.width(EchoCardTokens.Gap))
                 Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.SpaceBetween) {
                     EchoCardHeading(card, colors, big = false)
-                    EchoQuote(words, quoteStyle(form), EchoCardTokens.CompactQuoteLines, colors.content, exact = false)
+                    if (showQuote) {
+                        EchoQuote(words, quoteStyle(form), EchoCardTokens.CompactQuoteLines, colors.content, exact = false)
+                    }
                     EchoCardFooter(card, colors, openable, compact = true, onClick = onClick)
                 }
             }
@@ -793,12 +806,12 @@ private fun EchoTile(
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
-        Text(
+        val marqueeRunning = homeEditInteractive() && LocalMotionProfile.current != MotionProfile.AdaptiveReduced
+        MarqueeText(
             text = tile.title,
             style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = MaterialTheme.colorScheme.onSurface,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
+            running = marqueeRunning,
             modifier = Modifier.seamFade(),
         )
         Text(

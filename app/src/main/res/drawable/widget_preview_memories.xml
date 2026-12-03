@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Memories' picker image before Android 12 (previewImage): the 2×2's cover bottom-left, the emblem top-right. -->
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android" android:width="160dp" android:height="160dp">
-    <item android:width="110dp" android:height="110dp" android:gravity="bottom|start"
+<!-- Memories' picker image before Android 12 (previewImage): the rounded 2×2 card with cover bottom-left and
+     emblem top-right. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android" android:width="180dp" android:height="180dp">
+    <item android:drawable="@drawable/widget_preview_memory_card" />
+    <item android:width="104dp" android:height="104dp" android:left="14dp" android:bottom="14dp" android:gravity="bottom|start"
         android:drawable="@drawable/widget_preview_memory_cover" />
-    <item android:width="80dp" android:height="80dp" android:gravity="top|end"
+    <item android:width="76dp" android:height="76dp" android:top="14dp" android:right="14dp" android:gravity="top|end"
         android:drawable="@drawable/widget_preview_memory_emblem" />
 </layer-list>
