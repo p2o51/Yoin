@@ -25,6 +25,12 @@ enum class ShellShortcut {
     Home,
     Library,
     AllMemories,
+
+    /** The desktop shell's full-window Focus. */
+    Focus,
+
+    /** The desktop shell's Note key: write a note at this second. */
+    WriteNote,
 }
 
 /** A key with exactly these modifiers held. */
@@ -55,6 +61,8 @@ val ShellShortcut.chord: ShortcutChord
         ShellShortcut.Home -> ShortcutChord(KeyEvent.KEYCODE_1, ctrl = true)
         ShellShortcut.Library -> ShortcutChord(KeyEvent.KEYCODE_2, ctrl = true)
         ShellShortcut.AllMemories -> ShortcutChord(KeyEvent.KEYCODE_3, ctrl = true)
+        ShellShortcut.Focus -> ShortcutChord(KeyEvent.KEYCODE_L, ctrl = true)
+        ShellShortcut.WriteNote -> ShortcutChord(KeyEvent.KEYCODE_N, ctrl = true)
     }
 
 /**
@@ -167,6 +175,8 @@ fun ShellShortcut.isAvailable(
     ShellShortcut.Next,
     ShellShortcut.Previous,
     ShellShortcut.Shuffle,
+    ShellShortcut.Focus,
+    ShellShortcut.WriteNote,
     -> hasTrack
     ShellShortcut.Like -> hasTrack && canLike
     ShellShortcut.NowPlaying -> hasTrack || nowPlayingOpen

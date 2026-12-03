@@ -1,0 +1,340 @@
+@file:Suppress("ktlint:standard:function-naming") // Composables are PascalCase
+
+package com.gpo.yoin.ui.desktop
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.captionBar
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.min
+import com.gpo.yoin.R
+import com.gpo.yoin.data.local.SongNote
+import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
+import com.gpo.yoin.ui.component.NoteDraftState
+import com.gpo.yoin.ui.component.NoteSaveRequest
+import com.gpo.yoin.ui.component.NoteSortMode
+import com.gpo.yoin.ui.component.NoteWriteBar
+import com.gpo.yoin.ui.component.NoteWriteBarDefaults
+import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.rememberNoteWriteBarState
+import com.gpo.yoin.ui.nowplaying.AboutFullscreenPane
+import com.gpo.yoin.ui.nowplaying.AboutUiState
+import com.gpo.yoin.ui.nowplaying.LocalCoverDarkScheme
+import com.gpo.yoin.ui.nowplaying.LocalCoverField
+import com.gpo.yoin.ui.nowplaying.LyricsFullscreenPane
+import com.gpo.yoin.ui.nowplaying.NoteFullscreenPane
+import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
+import com.gpo.yoin.ui.nowplaying.NowPlayingUiState
+import com.gpo.yoin.ui.nowplaying.StageTabs
+import com.gpo.yoin.ui.nowplaying.darkRoomOf
+import com.gpo.yoin.ui.nowplaying.lightRoomOf
+import com.gpo.yoin.ui.nowplaying.noteTarget
+import com.gpo.yoin.ui.nowplaying.nowPlayingAuroraBackground
+import com.gpo.yoin.ui.theme.YoinArtworkShapes
+import kotlinx.coroutines.delay
+
+/** What the Now Playing panel and Focus read about the song, and what they do with it. */
+internal class DesktopNowPlayingPages(
+    val state: NowPlayingUiState.Playing,
+    val positionMs: () -> Long,
+    val aboutUiState: AboutUiState,
+    val notes: List<SongNote>,
+    val noteDraft: NoteDraftState,
+    val onSeekToMs: (Long) -> Unit,
+    val onAboutOpened: () -> Unit,
+    val onRetryAbout: () -> Unit,
+    val onSaveNote: (NoteSaveRequest) -> Unit,
+    val onDeleteNote: (String) -> Unit,
+)
+
+/**
+ * The desktop shell's right panel (owner 2026-12-03): Now Playing's three
+ * pages and nothing else. The cover, score, heart, transport and the write
+ * row are the bar's; here are Lyrics, About and Note, each the expanded
+ * page Now Playing itself shows. The Note page keeps its write bar at the
+ * foot; the bar's Note key opens this page with the bar writing
+ * ([writeRequest] ticks once per press).
+ */
+@Composable
+internal fun DesktopNowPlayingPanel(
+    pages: DesktopNowPlayingPages?,
+    page: NowPlayingDetailPage,
+    onPageChange: (NowPlayingDetailPage) -> Unit,
+    onClose: () -> Unit,
+    modifier: Modifier = Modifier,
+    writeRequest: Int = 0,
+) {
+    Column(modifier = modifier.fillMaxSize().padding(start = 20.dp, end = 8.dp, top = 8.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth().height(48.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            StageTabs(
+                selected = page,
+                detailProgress = 0f,
+                height = 48.dp,
+                onSelect = onPageChange,
+                textOnly = true,
+                modifier = Modifier.weight(1f),
+            )
+            IconButton(onClick = onClose, modifier = Modifier.handPointer()) {
+                Icon(
+                    imageVector = YoinSymbols.Close,
+                    contentDescription = stringResource(R.string.np_cd_wide_close),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(end = 12.dp)) {
+            if (pages == null) return@Box
+            LaunchedEffect(page, pages.state.songId) {
+                if (page == NowPlayingDetailPage.About) pages.onAboutOpened()
+            }
+            when (page) {
+                NowPlayingDetailPage.Lyrics -> FollowingLyrics(pages = pages, modifier = Modifier.fillMaxSize())
+                NowPlayingDetailPage.About -> AboutFullscreenPane(
+                    aboutUiState = pages.aboutUiState,
+                    onRetryCanonical = pages.onRetryAbout,
+                    credits = pages.state.lyricCredits,
+                    facts = pages.state.spineFacts,
+                    contentBottomPadding = 24.dp,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                NowPlayingDetailPage.Note -> NotePage(pages = pages, writeRequest = writeRequest)
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotePage(pages: DesktopNowPlayingPages, writeRequest: Int) {
+    var sortMode by rememberSaveable { mutableStateOf(NoteSortMode.Timeline) }
+    val noteBar = rememberNoteWriteBarState(pages.noteDraft)
+    LaunchedEffect(writeRequest) { if (writeRequest > 0) noteBar.requestWriting() }
+    Column(modifier = Modifier.fillMaxSize()) {
+        NoteFullscreenPane(
+            notes = pages.notes,
+            sortMode = sortMode,
+            onSortModeChange = { sortMode = it },
+            positionMs = pages.positionMs,
+            onSeekToMs = pages.onSeekToMs,
+            draftState = pages.noteDraft,
+            current = pages.state.noteTarget(),
+            writing = noteBar.open,
+            onDelete = pages.onDeleteNote,
+            onSave = pages.onSaveNote,
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+        )
+        NoteWriteBar(
+            state = noteBar,
+            current = pages.state.noteTarget(),
+            positionMs = pages.positionMs,
+            onSave = pages.onSaveNote,
+            filledAtRest = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = NoteWriteBarDefaults.TopGap, bottom = 16.dp)
+                .height(noteBar.height(LocalDensity.current)),
+        )
+    }
+}
+
+/** Lyrics that follow the playhead, and pick it up again a few seconds after the reader scrolled away. */
+@Composable
+private fun FollowingLyrics(pages: DesktopNowPlayingPages, modifier: Modifier = Modifier) {
+    var following by remember(pages.state.songId) { mutableStateOf(true) }
+    var recenter by remember { mutableIntStateOf(0) }
+    var scrolledAt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(scrolledAt) {
+        if (scrolledAt == 0) return@LaunchedEffect
+        delay(LyricsRefollowMs)
+        following = true
+        recenter++
+    }
+    LyricsFullscreenPane(
+        lyrics = pages.state.lyrics,
+        positionMs = pages.positionMs,
+        loading = pages.state.lyricsLoading,
+        showTranslation = pages.state.showLyricsTranslation,
+        autoScrollEnabled = following,
+        recenterRequestKey = recenter,
+        onUserScroll = {
+            following = false
+            scrolledAt++
+        },
+        onSeekToMs = pages.onSeekToMs,
+        trackKey = pages.state.songId,
+        queueIndex = pages.state.currentQueueIndex,
+        upNext = pages.state.upNextLyrics,
+        durationMs = pages.state.durationMs,
+        modifier = modifier,
+    )
+}
+
+/**
+ * Full-window Focus (prototype V1, owner 2026-12-03): Now Playing's room
+ * (the focus field and its dots), the cover with the artist and title, and
+ * the lyrics beside it; without lyrics the cover stands alone, larger. The
+ * playback bar stays over the room and fades away while the pointer rests
+ * ([DesktopShellScaffold]).
+ */
+@Composable
+internal fun DesktopFocus(
+    pages: DesktopNowPlayingPages?,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val roomScheme = LocalCoverDarkScheme.current ?: scheme
+    val swatches = LocalCoverField.current?.swatches
+    val darkRoom = remember(roomScheme, swatches) {
+        darkRoomOf(
+            roomScheme.primary.toArgb(),
+            roomScheme.secondary.toArgb(),
+            roomScheme.tertiary.toArgb(),
+            swatches ?: IntArray(0),
+        )
+    }
+    val lightRoom = remember(roomScheme, swatches) {
+        lightRoomOf(
+            roomScheme.primary.toArgb(),
+            roomScheme.secondary.toArgb(),
+            roomScheme.tertiary.toArgb(),
+            swatches ?: IntArray(0),
+        )
+    }
+    val state = pages?.state
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .nowPlayingAuroraBackground(
+                background = scheme.background,
+                darkTop = scheme.surfaceContainer,
+                accentColors = listOf(scheme.primary, scheme.secondary, scheme.tertiary),
+                neighbourTop = scheme.secondaryContainer,
+                neighbourBottom = scheme.tertiaryContainer,
+                auroraActive = false,
+                pulseTrigger = null,
+                isPlaying = state?.isPlaying == true,
+                pressActive = false,
+                gatherFocalRoot = null,
+                burstFocalRoot = null,
+                coverField = LocalCoverField.current,
+                focusProgress = { 1f },
+                darkRoom = darkRoom,
+                lightRoom = lightRoom,
+                songProgress = {
+                    val duration = state?.durationMs ?: 0L
+                    if (duration > 0L && pages != null) {
+                        (pages.positionMs().toFloat() / duration).coerceIn(0f, 1f)
+                    } else {
+                        0f
+                    }
+                },
+                lyricColor = scheme.primary,
+            ),
+    ) {
+        val captionControls = rememberCaptionControlInsets()
+        val hasLyrics = state != null && (state.lyrics.isNotEmpty() || state.lyricsLoading)
+        val bottomRoom = DesktopShellMetrics.BarHeight + DesktopShellMetrics.Gap * 3
+        val coverSide = if (hasLyrics) {
+            min(maxWidth * 0.36f, maxHeight - bottomRoom - 180.dp)
+        } else {
+            min(maxWidth * 0.5f, maxHeight - bottomRoom - 160.dp)
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = 56.dp, end = 40.dp, top = 72.dp, bottom = bottomRoom),
+            horizontalArrangement = if (hasLyrics) Arrangement.spacedBy(64.dp) else Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(horizontalAlignment = if (hasLyrics) Alignment.Start else Alignment.CenterHorizontally) {
+                ExpressiveMediaArtwork(
+                    model = state?.coverArtUrl,
+                    contentDescription = state?.albumName,
+                    modifier = Modifier.size(coverSide.coerceAtLeast(120.dp)),
+                    shape = YoinArtworkShapes.Hero,
+                    fallbackIcon = YoinSymbols.Album,
+                    shadowElevation = 12.dp,
+                    requestSizePx = 1200,
+                )
+                Spacer(Modifier.height(20.dp))
+                if (state != null) {
+                    Text(
+                        text = state.artist,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(coverSide.coerceAtLeast(120.dp)),
+                    )
+                    Text(
+                        text = state.songTitle,
+                        style = MaterialTheme.typography.headlineMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.width(coverSide.coerceAtLeast(120.dp)),
+                    )
+                }
+            }
+            if (hasLyrics && pages != null) {
+                FollowingLyrics(
+                    pages = pages,
+                    modifier = Modifier.weight(1f).fillMaxHeight(),
+                )
+            }
+        }
+        IconButton(
+            onClick = onExit,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .windowInsetsPadding(WindowInsets.captionBar.only(WindowInsetsSides.Top))
+                .padding(captionControls)
+                .padding(top = 12.dp, end = 16.dp)
+                .handPointer(),
+        ) {
+            Icon(
+                imageVector = YoinSymbols.FullscreenExit,
+                contentDescription = stringResource(R.string.desktop_exit_focus),
+            )
+        }
+    }
+}
+
+/** After the reader scrolls the lyrics, they follow the playhead again this much later. */
+private const val LyricsRefollowMs = 4_000L

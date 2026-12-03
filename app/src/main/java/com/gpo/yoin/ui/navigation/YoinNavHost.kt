@@ -134,6 +134,9 @@ import com.gpo.yoin.ui.detail.prefetchArtistDetail
 import com.gpo.yoin.ui.detail.prefetchPlaylistDetail
 import com.gpo.yoin.ui.detail.TrackMenuHost
 import com.gpo.yoin.ui.detail.TrackMenuSheet
+import com.gpo.yoin.ui.desktop.DesktopShellBarReserve
+import com.gpo.yoin.ui.desktop.rememberDesktopShellActive
+import com.gpo.yoin.ui.nowplaying.NowPlayingDetailPage
 import com.gpo.yoin.ui.experience.DetailBackPhase
 import com.gpo.yoin.ui.experience.EdgeSplitSide
 import com.gpo.yoin.ui.experience.HomeSurface
@@ -450,6 +453,12 @@ private fun YoinShell(
         playbackManager.playbackState.map { it.connectionErrorMessage }.distinctUntilChanged()
     }.collectAsState(initial = playbackSeed.connectionErrorMessage)
     val windowInfo = LocalYoinWindowInfo.current
+    // A desktop window of 960 × 600 or more (Settings › Appearance › Desktop
+    // layout): the desktop shell around the same pages (DesktopShellHost).
+    val desktopShell = rememberDesktopShellActive()
+    val desktopControls = remember { DesktopShellControls() }
+    // Pages left with the title row's Back, for its Forward.
+    val desktopForward = remember { mutableStateListOf<DetailPaneRoute>() }
     // One Button Group, three forms (断点交接 §1): portrait bar, edge-split
     // capsules for short windows, centred capped bar from Medium up. The old
     // Medium+ left rail is gone — tall windows no longer ration height.
@@ -636,8 +645,10 @@ private fun YoinShell(
         backRecency.noteShellSurface(ShellBackOwner.DetailPane, open = true)
         // The page the user asked for must be visible. A full-window player
         // would cover the column: step it back to the side panel — or, where
-        // the panel cannot sit beside two columns, close it.
-        if (showNowPlaying) {
+        // the panel cannot sit beside two columns, close it. The desktop
+        // shell's panel never covers the stage; its Focus steps aside.
+        desktopControls.focusOpen = false
+        if (showNowPlaying && !desktopShell) {
             val panelFitsBesideColumns = canOpenNowPlayingPanel(
                 layoutMode = windowInfo.layoutMode,
                 heightAtLeastMedium = windowInfo.isHeightAtLeastMedium,
@@ -661,6 +672,7 @@ private fun YoinShell(
     // mode animates out first (P settles at 0), then the column moves.
     val currentOpenPane by rememberUpdatedState(openPane)
     val openPaneFromShell: (DetailPaneRoute) -> Unit = { route ->
+        desktopForward.clear()
         if (homeEdit.isEditing) {
             shellScope.launch {
                 homeEdit.commitAndExitAndAwait()
@@ -778,7 +790,7 @@ private fun YoinShell(
     }
     // A Now Playing that covers the window: the Go keys, Search, and Open in Yoin close it first.
     val closeCoveringNowPlaying: () -> Unit = {
-        if (showNowPlaying && !npPanel.panelOpen) {
+        if (showNowPlaying && !npPanel.panelOpen && !desktopShell) {
             nowPlayingViewModel.setStageMode(NowPlayingStageMode.Compact)
             experienceSessionStore.setNowPlayingExpanded(false)
         }
@@ -827,6 +839,13 @@ private fun YoinShell(
     // reads the keys, and the shell answers them here with what its own taps
     // do. Back goes through the dispatcher, so whoever the resolver gave back
     // to answers it, exactly as a system back would.
+    // The bar's Note key (and Ctrl+N): the panel on its Note page, writing at this second.
+    val desktopWriteNote: () -> Unit = {
+        desktopControls.focusOpen = false
+        nowPlayingViewModel.setDetailPage(NowPlayingDetailPage.Note)
+        if (!showNowPlaying) openNowPlayingFromShell()
+        desktopControls.writeRequest++
+    }
     val shellShortcutSink = ShellShortcutSink { shortcut ->
         val track = playbackManager.playbackState.value.currentTrack
         val available = shortcut.isAvailable(
@@ -867,6 +886,15 @@ private fun YoinShell(
                 closeCoveringNowPlaying()
                 homeEdit.snapExit()
                 showLibraryHome()
+            }
+            // The desktop shell's own keys; the touch shell leaves them to the window.
+            ShellShortcut.Focus -> {
+                if (!desktopShell) return@ShellShortcutSink false
+                desktopControls.focusOpen = !desktopControls.focusOpen
+            }
+            ShellShortcut.WriteNote -> {
+                if (!desktopShell) return@ShellShortcutSink false
+                desktopWriteNote()
             }
             ShellShortcut.AllMemories -> {
                 // Memories never opens over edit mode (as Home's own way in).
@@ -1351,83 +1379,26 @@ private fun YoinShell(
         }
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxSize()
-            // The pages' own neutral wash, not a flat background: the shell
-            // shows through beside the Now Playing panel's rounded corners,
-            // and a flat fill there read as a dark notch (Discord, 10-18).
-            .background(rememberNeutralPageWash()),
-    ) {
-        // The columns region: everything beside the Now Playing panel. The
-        // shell column takes what the detail column (gutter + page) leaves,
-        // on the column's open/close spring; each column reads its OWN width.
-        // Column tiers come from the region at rest (window − a settled
-        // panel); the live widths are the layout's (measure phase only).
-        val windowWidth = rememberWindowWidthDp()
-        // The columns re-tier when the panel starts opening, but only after it
-        // has finished closing (the columns are then at rest at their new
-        // width): a page swapping to its wide layout mid-slide doubled the
-        // album cover and jumped (2026-11-12). Derived: flips twice, not per frame.
-        val holdsNpPanel by remember(npPanel) {
-            derivedStateOf { npPanel.panelOpen || npPanel.isMoving }
-        }
-        val restingRegionWidth = (windowWidth - if (holdsNpPanel) npPanel.panelWidth else 0.dp)
-            .coerceAtLeast(0.dp)
-        val columnWindowInfos = rememberColumnWindowInfos(restingRegionWidth, paneState, paneSplit)
-        // Post-release settles have no touch boost: vote High while the
-        // column or the panel beside it moves (ARR panels pace them at 60Hz).
-        val columnsMoving by remember(paneState, npPanel) {
-            derivedStateOf { paneState.openFraction.isRunning || npPanel.isMoving }
-        }
-        // The shell column's width is moving (springs, a gesture carrying the
-        // panel, or the handle): feeds whose height follows width place their
-        // items 1:1 meanwhile. One State for the shell's lifetime — the panel
-        // inset is re-created when it opens or closes, and a new object in
-        // this static local would invalidate the whole shell subtree.
-        val currentNpPanel by rememberUpdatedState(npPanel)
-        val paneWidthInMotion = remember(paneState, paneSplit) {
-            derivedStateOf {
-                paneState.openFraction.isRunning || currentNpPanel.isMoving ||
-                    currentNpPanel.isCarried || paneSplit.dragging
+    // The desktop title row's Back and Forward: a page in the stage goes back
+    // through the column's stack (and can come forward again); with none,
+    // Back returns to Home.
+    val desktopBack: () -> Unit = {
+        when {
+            paneHasEntries -> {
+                (paneStack.lastOrNull() as? DetailPaneRoute)?.let(desktopForward::add)
+                popPaneEntry()
             }
+            selectedSection != YoinSection.HOME -> showHomeFeed()
         }
-        DetailColumnsLayout(
-            paneState = paneState,
-            split = paneSplit,
-            modifier = Modifier
-                .fillMaxSize()
-                .voteHighFrameRate(columnsMoving)
-                // The detail column's page fills the panel's corners with its
-                // edge; the shell pages alone keep the wash below (their
-                // full-bleed rows run under the panel and would streak).
-                .pageBesideNowPlayingPanel(npPanel, fillCorners = { paneState.isVisible }),
-            shell = {
-        CompositionLocalProvider(
-            LocalYoinWindowInfo provides columnWindowInfos.shell.value,
-            LocalPaneWidthInMotion provides paneWidthInMotion,
-        ) {
-            AnimatedContent<YoinSection>(
-                targetState = selectedSection,
-                transitionSpec = {
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-                },
-                // AOSP "entering target": while a detail page's predictive back
-                // collapses its card above this (now-visible) window, the shell
-                // CONTENT sits 96dp left, scales in sync and follows the finger,
-                // then settles on commit. The bar below stays put — it is the
-                // static twin under the detail window's bar.
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        rememberDetailBackEnteringModifier(
-                            experienceSessionStore,
-                            experienceSession.detailChromeActive,
-                        ),
-                    ),
-                label = "shellSection",
-            ) { section: YoinSection ->
+    }
+    val desktopForwardStep: () -> Unit = {
+        desktopForward.removeLastOrNull()?.let { route ->
+            if (paneOpen) pushPane(route) else openPane(route)
+        }
+    }
+    // Home or Library, as both shells show them: the touch shell's section
+    // switch and the desktop shell's stage.
+    val shellSectionPage: @Composable (YoinSection) -> Unit = { section ->
                 when (section) {
                     YoinSection.HOME -> {
                         // The page wash runs full-bleed, under the edge-split
@@ -1649,6 +1620,184 @@ private fun YoinShell(
                         )
                     }
                 }
+    }
+    // The detail column's stack: beside the shell content in the touch shell,
+    // filling the stage in the desktop shell.
+    val shellPanePage: @Composable () -> Unit = {
+                                DetailPaneHost(
+                                    backStack = paneStack,
+                                    app = app,
+                                    isPlaying = isPlaying,
+                                    currentTrackId = currentTrack?.id?.toString(),
+                                    registry = paneRegistry,
+                                    onPopEntry = { popPaneEntry() },
+                                    onPush = { route ->
+                                        desktopForward.clear()
+                                        pushPane(route)
+                                    },
+                                    onAddToPlaylist = nowPlayingViewModel::requestAddTracksToPlaylist,
+                                    onMessage = { message ->
+                                        shellScope.launch {
+                                            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
+                                        }
+                                    },
+                                    modifier = Modifier.fillMaxSize(),
+                                )
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            // The pages' own neutral wash, not a flat background: the shell
+            // shows through beside the Now Playing panel's rounded corners,
+            // and a flat fill there read as a dark notch (Discord, 10-18).
+            .background(rememberNeutralPageWash()),
+    ) {
+        if (desktopShell) {
+            DesktopShellHost(
+                app = app,
+                nowPlayingViewModel = nowPlayingViewModel,
+                homeViewModel = homeViewModel,
+                accountSwitcher = accountSwitcher,
+                controls = desktopControls,
+                selectedSection = selectedSection,
+                paneTop = (paneStack.lastOrNull() as? DetailPaneRoute)?.takeIf { paneOpen },
+                panelOpen = showNowPlaying,
+                panelOwnsBack = shellBackOwner == ShellBackOwner.NowPlaying,
+                homeEditing = homeEditing,
+                barEditPose = barEditPose,
+                paneBarActions = paneStack.lastOrNull()?.let { paneRegistry[it] },
+                canGoBack = paneHasEntries || selectedSection != YoinSection.HOME,
+                canGoForward = desktopForward.isNotEmpty(),
+                sectionPage = shellSectionPage,
+                panePage = {
+                    // The column's pages end with the column, as in the touch shell.
+                    val hostActivity = LocalActivity.current
+                    DisposableEffect(Unit) {
+                        onDispose {
+                            if (hostActivity?.isChangingConfigurations != true && paneStack.isEmpty()) {
+                                paneViewModels.endColumn()
+                            }
+                        }
+                    }
+                    if (paneStack.isNotEmpty()) {
+                        CompositionLocalProvider(
+                            LocalNavigationEventDispatcherOwner provides paneBackOwner,
+                            LocalViewModelStoreOwner provides paneViewModels,
+                        ) {
+                            ExpressivePageBackground(modifier = Modifier.fillMaxSize()) { shellPanePage() }
+                        }
+                    }
+                },
+                onPanelOpenChange = { open ->
+                    if (open) openNowPlayingFromShell() else experienceSessionStore.setNowPlayingExpanded(false)
+                },
+                onBack = desktopBack,
+                onForward = desktopForwardStep,
+                onHome = {
+                    desktopControls.focusOpen = false
+                    if (paneHasEntries) closePane()
+                    showHomeFeed()
+                },
+                onLibrary = {
+                    desktopControls.focusOpen = false
+                    if (paneHasEntries) closePane()
+                    homeEdit.snapExit()
+                    showLibraryHome()
+                },
+                onSearch = {
+                    desktopControls.focusOpen = false
+                    if (paneHasEntries) closePane()
+                    homeEdit.snapExit()
+                    openLibrarySearch()
+                },
+                onSettings = { navigateToSettingsFromShell(null) },
+                onEditHome = {
+                    if (paneHasEntries) closePane()
+                    experienceSessionStore.setSelectedSection(YoinSection.HOME)
+                    homeEdit.enter(null, lifted = false)
+                },
+                onOpenRoute = { route ->
+                    when (route) {
+                        is DetailPaneRoute.Album -> navigateToAlbumFromShell(route.albumId, null)
+                        is DetailPaneRoute.Artist -> navigateToArtistFromShell(route.artistId, null)
+                        is DetailPaneRoute.Playlist -> navigateToPlaylistFromShell(route.playlistId, null)
+                    }
+                },
+                onOpenNowPlaying = openNowPlayingFromShell,
+                onWriteNote = desktopWriteNote,
+            )
+        } else {
+        // The columns region: everything beside the Now Playing panel. The
+        // shell column takes what the detail column (gutter + page) leaves,
+        // on the column's open/close spring; each column reads its OWN width.
+        // Column tiers come from the region at rest (window − a settled
+        // panel); the live widths are the layout's (measure phase only).
+        val windowWidth = rememberWindowWidthDp()
+        // The columns re-tier when the panel starts opening, but only after it
+        // has finished closing (the columns are then at rest at their new
+        // width): a page swapping to its wide layout mid-slide doubled the
+        // album cover and jumped (2026-11-12). Derived: flips twice, not per frame.
+        val holdsNpPanel by remember(npPanel) {
+            derivedStateOf { npPanel.panelOpen || npPanel.isMoving }
+        }
+        val restingRegionWidth = (windowWidth - if (holdsNpPanel) npPanel.panelWidth else 0.dp)
+            .coerceAtLeast(0.dp)
+        val columnWindowInfos = rememberColumnWindowInfos(restingRegionWidth, paneState, paneSplit)
+        // Post-release settles have no touch boost: vote High while the
+        // column or the panel beside it moves (ARR panels pace them at 60Hz).
+        val columnsMoving by remember(paneState, npPanel) {
+            derivedStateOf { paneState.openFraction.isRunning || npPanel.isMoving }
+        }
+        // The shell column's width is moving (springs, a gesture carrying the
+        // panel, or the handle): feeds whose height follows width place their
+        // items 1:1 meanwhile. One State for the shell's lifetime — the panel
+        // inset is re-created when it opens or closes, and a new object in
+        // this static local would invalidate the whole shell subtree.
+        val currentNpPanel by rememberUpdatedState(npPanel)
+        val paneWidthInMotion = remember(paneState, paneSplit) {
+            derivedStateOf {
+                paneState.openFraction.isRunning || currentNpPanel.isMoving ||
+                    currentNpPanel.isCarried || paneSplit.dragging
+            }
+        }
+        DetailColumnsLayout(
+            paneState = paneState,
+            split = paneSplit,
+            modifier = Modifier
+                .fillMaxSize()
+                .voteHighFrameRate(columnsMoving)
+                // The detail column's page fills the panel's corners with its
+                // edge; the shell pages alone keep the wash below (their
+                // full-bleed rows run under the panel and would streak).
+                .pageBesideNowPlayingPanel(npPanel, fillCorners = { paneState.isVisible }),
+            shell = {
+        CompositionLocalProvider(
+            LocalYoinWindowInfo provides columnWindowInfos.shell.value,
+            LocalPaneWidthInMotion provides paneWidthInMotion,
+        ) {
+            AnimatedContent<YoinSection>(
+                targetState = selectedSection,
+                transitionSpec = {
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                        YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                },
+                // AOSP "entering target": while a detail page's predictive back
+                // collapses its card above this (now-visible) window, the shell
+                // CONTENT sits 96dp left, scales in sync and follows the finger,
+                // then settles on commit. The bar below stays put — it is the
+                // static twin under the detail window's bar.
+                modifier = Modifier
+                    .fillMaxSize()
+                    .then(
+                        rememberDetailBackEnteringModifier(
+                            experienceSessionStore,
+                            experienceSession.detailChromeActive,
+                        ),
+                    ),
+                label = "shellSection",
+            ) { section: YoinSection ->
+                shellSectionPage(section)
             }
         }
             },
@@ -1695,22 +1844,7 @@ private fun YoinShell(
                                 LocalViewModelStoreOwner provides paneViewModels,
                                 LocalSharedPageBackground provides true,
                             ) {
-                                DetailPaneHost(
-                                    backStack = paneStack,
-                                    app = app,
-                                    isPlaying = isPlaying,
-                                    currentTrackId = currentTrack?.id?.toString(),
-                                    registry = paneRegistry,
-                                    onPopEntry = { popPaneEntry() },
-                                    onPush = pushPane,
-                                    onAddToPlaylist = nowPlayingViewModel::requestAddTracksToPlaylist,
-                                    onMessage = { message ->
-                                        shellScope.launch {
-                                            snackbarHostState.showSnackbar(message, duration = SnackbarDuration.Short)
-                                        }
-                                    },
-                                    modifier = Modifier.fillMaxSize(),
-                                )
+                                shellPanePage()
                             }
                             }
                         }
@@ -1720,6 +1854,7 @@ private fun YoinShell(
             }
             },
         )
+        }
         // The column's last page closes it — on the column's gated child
         // dispatcher, beside its NavDisplay (which pops stacked pages).
         CompositionLocalProvider(LocalNavigationEventDispatcherOwner provides paneBackOwner) {
@@ -1737,7 +1872,8 @@ private fun YoinShell(
         }
 
         // ── Now Playing overlay (scrim + slide-up + back layering) ───────
-        NowPlayingOverlayHost(
+        // The desktop shell shows Now Playing as its right panel instead.
+        if (!desktopShell) NowPlayingOverlayHost(
             viewModel = nowPlayingViewModel,
             container = app.container,
             expanded = showNowPlaying,
@@ -1847,7 +1983,8 @@ private fun YoinShell(
         // theme stand-in, never the last column's page.
         val paneBarActions = livePaneBarActions
             ?: lastPaneBarActions[0].takeIf { paneHasEntries && paneState.pageReady }
-        Crossfade(
+        // The desktop shell has its own playback bar.
+        if (!desktopShell) Crossfade(
             targetState = chromeForm,
             animationSpec = YoinMotion.effectsSpring(),
             label = "shellChromeForm",
@@ -2009,7 +2146,13 @@ private fun YoinShell(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                .besideNowPlayingPanel(npPanel),
+                .then(
+                    if (desktopShell) {
+                        Modifier.padding(bottom = DesktopSnackbarLift)
+                    } else {
+                        Modifier.besideNowPlayingPanel(npPanel)
+                    },
+                ),
             contentAlignment = Alignment.BottomCenter,
         ) {
             val windowCovered = LocalWindowCovered.current.value
@@ -2175,6 +2318,9 @@ internal fun canLaunchDetailFromShell(
     !launchPending
 
 private const val DETAIL_LAUNCH_PAUSE_GRACE_MS = 500L
+
+/** Snackbars in the desktop shell stand above its playback bar. */
+private val DesktopSnackbarLift = DesktopShellBarReserve
 
 /** Tap-time prefetch for a page opened into the shell's detail column (ui/detail/DetailPrefetch.kt). */
 private fun YoinRepository.prefetchPaneDetail(route: DetailPaneRoute) = when (route) {

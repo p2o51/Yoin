@@ -151,6 +151,8 @@ internal fun PlaybackControls(
     // The dense two-column form (with [prevToTopRow] = 1): the progress row
     // ABOVE the row of keys, right under the title.
     progressFirst: Boolean = false,
+    // The desktop shell's playback bar: the keys and the wave alone (owner 2026-12-03).
+    showPlayMode: Boolean = true,
 ) {
     val away = atEase.coerceIn(0f, 1f)
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
@@ -404,7 +406,7 @@ internal fun PlaybackControls(
                             Spacer(modifier = Modifier.width((controlSize + 8.dp) * prevToTopRow))
                             transportGroup()
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (showPlayMode) Row(verticalAlignment = Alignment.CenterVertically) {
                             if (playModeSplitState == null) {
                                 // Until the Play modes tip is read, a run round the whole cycle
                                 // splits the button once to show it, and that reads the tip.

@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="desktop_layout_title">桌面布局</string>
+    <string name="desktop_layout_summary">资料库栏、播放条和「正在播放」侧栏，用于 960 × 600 及以上的窗口。「自动」只在桌面窗口里使用；「开启」全屏时也使用。</string>
+    <string name="desktop_layout_auto">自动</string>
+    <string name="desktop_layout_on">开启</string>
+    <string name="desktop_layout_off">关闭</string>
+    <string name="desktop_forward">前进</string>
+    <string name="desktop_search_placeholder">搜索歌曲、专辑、笔记</string>
+    <string name="desktop_focus">聚焦</string>
+    <string name="desktop_exit_focus">退出聚焦</string>
+    <string name="desktop_hold_to_rate">按住评分</string>
+    <string name="desktop_close_scrapbook">关闭剪贴簿</string>
+    <string name="desktop_album_hint">单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多</string>
+</resources>

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The desktop shell (docs/design.md, "Desktop shell"): Chromebook, Android desktop windows, Settings › Appearance › Desktop layout. -->
+    <string name="desktop_layout_title">Desktop layout</string>
+    <string name="desktop_layout_summary">A library rail, a playback bar and a Now Playing panel, for windows of 960 × 600 or larger. Auto uses it in desktop windows; On also uses it full screen.</string>
+    <string name="desktop_layout_auto">Auto</string>
+    <string name="desktop_layout_on">On</string>
+    <string name="desktop_layout_off">Off</string>
+    <string name="desktop_forward">Forward</string>
+    <string name="desktop_search_placeholder">Search songs, albums, notes</string>
+    <string name="desktop_focus">Focus</string>
+    <string name="desktop_exit_focus">Exit Focus</string>
+    <string name="desktop_hold_to_rate">Press and hold to rate</string>
+    <string name="desktop_close_scrapbook">Close scrapbook</string>
+    <string name="desktop_album_hint">Click a song for its scrapbook · double-click to play · right-click for more</string>
+</resources>

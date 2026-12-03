@@ -3902,7 +3902,7 @@ internal fun selectHomeHeroActivity(
  *      `/v1/albums/...` 返回 400
  * 只剥本 provider 的前缀：Apple Music 资料库 rawId 自带冒号（`library:l.xxx`）。
  */
-private fun activityEntityRawId(activity: ActivityEvent, raw: String): String =
+internal fun activityEntityRawId(activity: ActivityEvent, raw: String): String =
     MediaId.storedRawId(activity.provider, raw)
 
 private fun homeActivityDedupKey(activity: ActivityEvent): String {
@@ -3994,7 +3994,7 @@ private fun ActivityEvent.asSong(): Track = Track(
  * sense on Subsonic; Spotify provider rows without a storage key have no
  * useful id to hand to `buildCoverArtUrl`.
  */
-private fun buildActivityCoverArtUrl(
+internal fun buildActivityCoverArtUrl(
     activity: ActivityEvent,
     buildCoverArtUrl: (String) -> String,
 ): String? {
