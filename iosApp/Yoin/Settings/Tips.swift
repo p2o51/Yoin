@@ -282,10 +282,11 @@ enum Tips {
             text: "Long-press the cover in Now Playing for Song options and quick actions",
             titleZhHans: "歌曲菜单",
             textZhHans: "正在播放里长按封面，打开歌曲菜单与快捷操作"),
-        // Android moved it to 11-07 when Library's song rows got the sheet (c1c717d25, 803294971); iOS's Library
-        // and search rows already open it on a long-press (LibraryView, SearchView `.trackRow`), and its pages
-        // leave search first (TrackMenuSheet.leaveOverlays). Android's line as given.
-        Tip(id: "SongMenu", icon: "queue", updated: "2026-11-07",
+        // Android moved it to 11-07 when Library's song rows got the sheet (c1c717d25, 803294971), and to 12-03
+        // when the sheet got its notes & rating row (#450, shown on the demo sheet). iOS's Library and search rows
+        // already open it on a long-press (LibraryView, SearchView `.trackRow`), and its pages leave search first
+        // (TrackMenuSheet.leaveOverlays). Android's line as given.
+        Tip(id: "SongMenu", icon: "queue", updated: "2026-12-03",
             title: "Song quick actions",
             text: "Long-press a song in an album, playlist, or Library to play next, queue, favorite, or share",
             titleZhHans: "长按歌曲操作",
