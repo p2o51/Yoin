@@ -346,14 +346,13 @@ struct NowPlayingMorph: View {
             let radius = max(0, lerp(fromPanel ? np.panelRadius : pill.height / 2, fullRadius, clamp01(q)))
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
-            let restingFull = !np.inFlight && !np.dragging && q >= 0.999
             let scale = max(0.01, rect.width / max(screen.width, 1))
 
             ZStack(alignment: .topLeading) {
                 // One hardware-clipped card container (`CALayer.cornerRadius` + `masksToBounds`)
                 // replaces two full-screen dynamic `.mask` offscreen render passes every 8.3ms frame.
                 ZStack(alignment: .topLeading) {
-                    surface(shape: shape, rect: rect, screen: screen, q: q, inFlight: !restingFull)
+                    surface(shape: shape, rect: rect, screen: screen, q: q)
 
                     // The pill's own content (artist) rides the shape's bottom edge
                     // and fades as the page takes over; kept mounted without its wash
@@ -403,7 +402,7 @@ struct NowPlayingMorph: View {
 
     /// One glass shape the whole way: the pill's tint at 0, the page's
     /// (glass over the neighbouring albums' colors) at 1.
-    private func surface(shape: RoundedRectangle, rect: CGRect, screen: CGRect, q: CGFloat, inFlight: Bool) -> some View {
+    private func surface(shape: RoundedRectangle, rect: CGRect, screen: CGRect, q: CGFloat) -> some View {
         ZStack {
             // Laid out at fixed `screen.size` and scaled down during the morph so
             // NowPlayingAmbient never re-layouts on every 8.3ms frame.
@@ -416,7 +415,7 @@ struct NowPlayingMorph: View {
                 // World: the folded pill already carries it (pillAmbient).
                 .opacity(max(lab.extra("pillAmbient"), smooth(0.04, 0.55, q)))
             Color.clear
-                .morphGlass(q: q, inFlight: inFlight, scheme: scheme, brand: brand, in: shape)
+                .morphGlass(q: q, scheme: scheme, brand: brand, in: shape)
         }
         .frame(width: rect.width, height: rect.height)
         .allowsHitTesting(false)
@@ -565,12 +564,10 @@ private func smooth(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
 
 extension View {
     /// The morph's glass: the mini player's Glass Lab style at 0, the page
-    /// background's at 1. While `inFlight` (resizing 60-120 times per second),
-    /// renders a lightweight tinted fill instead of reallocating a full-screen
-    /// Liquid Glass refraction pass every frame, then settles onto the configured
-    /// glass surface at rest without a mid-flight `.regular` → `.clear` pop.
+    /// background's at 1, one consistent glass surface throughout (no mid-flight
+    /// `.regular` → `.clear` swap and no solid↔glass texture pop on landing).
     @ViewBuilder
-    fileprivate func morphGlass(q: CGFloat, inFlight: Bool, scheme: CoverScheme, brand: CoverScheme,
+    fileprivate func morphGlass(q: CGFloat, scheme: CoverScheme, brand: CoverScheme,
                                 in shape: RoundedRectangle) -> some View {
         let lab = GlassLab.shared
         let a = lab.style("miniPlayer"), b = lab.style("npBackground")
@@ -579,12 +576,10 @@ extension View {
         let oa = a.tintOn ? a.tintOpacity : 0, ob = b.tintOn ? b.tintOpacity : 0
         let t = Double(clamp01(q))
         let tint = ca.mix(with: cb, by: t).opacity(oa + (ob - oa) * t)
-        if lab.solidSurfaces || inFlight {
-            // Solid or in-flight: smooth tinted wash over NowPlayingAmbient without per-frame
-            // Metal backdrop glass reallocation; converges seamlessly to `ob` at q = 1.
-            let startAlpha = lab.solidSurfaces ? 1.0 : max(0.82, oa)
-            let flightAlpha = startAlpha + (ob - startAlpha) * t
-            background(shape.fill(ca.mix(with: cb, by: t).opacity(flightAlpha)))
+        if lab.solidSurfaces {
+            // Solid: the folded pill is opaque; unfolded, the room's tint
+            // lets the (already blurred) cover ambient through, unfrosted.
+            background(shape.fill(ca.mix(with: cb, by: t).opacity(1 + (ob - 1) * t)))
         } else {
             switch b.variant {
             case .regular, .clear:

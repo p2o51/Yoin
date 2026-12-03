@@ -501,8 +501,15 @@ struct NowPlayingView: View, Equatable {
                 .compactMap({ ($0 as? UIWindowScene)?.screen }).first else { return }
         let h = max(0, screen.bounds.maxY - end.minY)
         if h > 0.5 {
-            if frozenGeometry == nil { frozenGeometry = restGeometry.value }
-            if !keyboardVisible { keyboardVisible = true }
+            if keyboardOwned {
+                if frozenGeometry == nil { frozenGeometry = restGeometry.value }
+                if !keyboardVisible { keyboardVisible = true }
+            }
+        } else {
+            // Also release when keyboard frame returns to 0 (e.g. iPad hardware keyboard where
+            // `keyboardDidHideNotification` may never fire).
+            if keyboardVisible { keyboardVisible = false }
+            if !keyboardOwned && frozenGeometry != nil { clearFrozenGeometry() }
         }
         withAnimation(Yoin.spatial) { keyboardHeight = h }
     }
@@ -860,6 +867,13 @@ struct NowPlayingView: View, Equatable {
     }
 
     private func handleRestGeometry(_ now: PageGeometry) {
+        // Window resize or rotation (e.g. iPad Split View / Stage Manager) always updates geometry.
+        if let frozen = frozenGeometry, abs(now.size.width - frozen.size.width) > 1 {
+            if keyboardVisible && keyboardHeight <= 0.5 { keyboardVisible = false }
+            clearFrozenGeometry()
+            restGeometry.value = now
+            return
+        }
         guard !keyboardOwned && !keyboardVisible else { return }
         if let frozen = frozenGeometry, abs(now.size.height - frozen.size.height) <= 1 {
             clearFrozenGeometry()
