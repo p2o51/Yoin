@@ -829,6 +829,8 @@ struct TrackMenuBody<Player: View>: View {
         return ConnectedRow(spacing: 2, pressed: row.firstIndex { $0.id == pressedQuick }) {
             ForEach(Array(row.enumerated()), id: \.element.id) { i, q in
                 quickButton(q, index: i, count: row.count)
+                    // For the tip page's demo touch (nothing outside a demo phone).
+                    .demoTarget("trackMenuQuick.\(q.id)")
             }
         }
         .frame(height: Self.quickHeight)
@@ -849,13 +851,17 @@ struct TrackMenuBody<Player: View>: View {
             .contentShape(shape)
             .animation(Yoin.spatialFast, value: pressed)
             .animation(Yoin.spatialFast, value: q.checked)
-        if let text = q.share, let hold = q.onHold {
+        if let hold = q.onHold {
             // Tap shares as before; held past the long-press time the hold runs and the tap that ends it is dropped
-            // (Android alsoOnLongPress).
+            // (Android alsoOnLongPress). Without a text to share (the tip page's demo sheet) the tap is the button's.
             Button {
                 if heldQuick == q.id { heldQuick = nil; return }
-                onShare()
-                SystemShare.present(text)
+                if let text = q.share {
+                    onShare()
+                    SystemShare.present(text)
+                } else {
+                    onQuick(q)
+                }
             } label: { label }
                 .buttonStyle(style)
                 .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
