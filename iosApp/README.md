@@ -28,4 +28,5 @@ song then plays a silent file, so play-from-a-note's-second runs on the real eng
 - Fonts: Google Sans Flex 400–700 copied from the Android `res/font`.
 - Seek bar: `NowPlaying/WavyProgress.swift` (M3 Expressive wavy indicator port).
 - Open in Yoin (share extension `YoinShare`, clipboard music links): `../docs/open-in-yoin.md#ios`; QA shots `-screen home -openInDemo hit|found|paste|results|settings`.
+- Settings › Smart assist (DEBUG): `-screen settings -settingsOpenPage assist|lyrics|about|home|ondevice|online|links` pushes that page on the phone, `-settingsPick assist|musicLinks` picks it in the two-pane iPad Settings; `-settingsScrollBottom YES` opens a Settings page at its end, `-doodleStill YES` shows the header drawn.
 - Notes: `docs/ipad.md`, `docs/symbols-ios.md`, `docs/wave-progress.md`.

@@ -81,8 +81,13 @@ struct OpenInLink: Hashable, Sendable {
     static var defaultStorefront: String { YoinMusicLink.companion.DEFAULT_STOREFRONT }
 
     /// The service's name as the card says it ("Spotify link in clipboard").
-    var serviceName: String {
-        switch service {
+    var serviceName: String { service.displayName }
+}
+
+extension OpenInLink.Service {
+    /// The service's name as Yoin writes it (the card, Smart assist › Magic links & sharing).
+    var displayName: String {
+        switch self {
         case .spotify: Profile.Service.spotify.name
         case .appleMusic: Profile.Service.appleMusic.name
         case .tidal: "TIDAL"
