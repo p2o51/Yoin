@@ -559,14 +559,18 @@ class _LyricsToolsDemoState extends State<LyricsToolsDemo> with DemoSceneState {
                       for (final (i, source) in const ['qq', 'netease', 'lrclib'].indexed)
                         DemoTarget(
                           'lyricResult$i',
-                          child: ListTile(
-                            onTap: () => put(() => _searching = false),
-                            title: Text(track.title ?? ''),
-                            // The artist, then the source quieter beside it: no dot between.
-                            subtitle: MetaLine(
-                              groups: [MetaPlain(track.artist ?? ''), MetaMuted(strings.lyricsProviderLabel(source))],
-                              style: Theme.of(context).textTheme.bodyMedium,
-                              color: colors.onSurfaceVariant,
+                          // On the sheet's own surface: a clear Material for the tile's ink to paint on.
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: ListTile(
+                              onTap: () => put(() => _searching = false),
+                              title: Text(track.title ?? ''),
+                              // The artist, then the source quieter beside it: no dot between.
+                              subtitle: MetaLine(
+                                groups: [MetaPlain(track.artist ?? ''), MetaMuted(strings.lyricsProviderLabel(source))],
+                                style: Theme.of(context).textTheme.bodyMedium,
+                                color: colors.onSurfaceVariant,
+                              ),
                             ),
                           ),
                         ),

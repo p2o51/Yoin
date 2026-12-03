@@ -1,6 +1,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../data/ai/ai_service.dart' show AboutFields;
+import '../data/albumabout/yoin_album_about.dart';
 import '../data/ai/ai_service_name.dart';
 import '../data/ai/ai_settings.dart';
 
@@ -39,15 +40,62 @@ class SettingsStrings {
   String get accountScopeApple => _zh ? '歌曲与艺人名' : 'Song and artist names'; // settings_account_scope_apple
   String get accountPillManage => _zh ? '设置 ›' : 'Settings ›'; // settings_account_pill_manage
 
-  // Settings › AI features (strings_settings settings_gemini_*, strings_ai ai_*).
-  String get aiTitle => _zh ? 'AI 功能' : 'AI features'; // settings_gemini_title
-  String get aiTitlePage => _zh ? 'AI 功能' : 'AI features'; // settings_gemini_title_page
-  /// settings_gemini_summary_empty, with Ask naming the service in use (ai_ask_provider) where Android's says Gemini.
-  String aiSummaryEmpty(AiProvider p) => aiServiceCopy(
-    _zh ? '歌曲信息、问 %1\$s、歌词翻译与 Memories\u00A0标\u2060题' : r'Song info, Ask %1$s, translation and Memory titles',
+  // Settings › Smart assist (strings_assist assist_*, settings_assist_*): what was AI features.
+  String get assistTitle => _zh ? '智慧辅助' : 'Smart assist'; // settings_assist_title
+  String get assistCaption => _zh ? '听歌时，帮你一点小忙' : 'A little help while you listen'; // settings_assist_caption
+  String get assistGroupListening => _zh ? '听歌时' : 'While you listen'; // settings_assist_group_listening
+  String get assistGroupModels => _zh ? '模型与服务' : 'Models and services'; // settings_assist_group_models
+  String get assistLyricsTitle => _zh ? '歌词' : 'Lyrics'; // assist_lyrics_title
+  String get assistAboutTitle => _zh ? '关于与提问' : 'About and Ask'; // assist_about_title
+  String get assistHomeTitle => _zh ? '首页与 Memories' : 'Home and Memories'; // assist_home_title
+  String get assistOnlineAiTitle => _zh ? '在线 AI' : 'Online AI'; // assist_ai_service_title
+  String get assistAiNoKey => _zh ? '未填写密钥' : 'No API key'; // assist_ai_no_key
+
+  /// assist_translation_by: the service by its row name (Custom as such, ai_provider_custom).
+  String assistTranslationBy(AiProvider p) =>
+      YoinAlbumAbout.tightenCjkSpaces(_zh ? '${aiProvider(p)} 翻译' : 'Translation by ${aiProvider(p)}');
+
+  /// assist_service_with_tier: "Gemini (Good)".
+  String assistServiceWithTier(String service, String tier) => _zh ? '$service（$tier）' : '$service ($tier)';
+
+  /// ai_ask_provider, the service as copy names it (a Custom endpoint as "AI").
+  String assistAsk(AiProvider p) => aiServiceCopy(_zh ? r'问 %1$s' : r'Ask %1$s', p, zh: _zh);
+
+  // Smart assist's pages. %1$s: the service as copy names it.
+  String get assistLyricsTranslationTitle => _zh ? '歌词翻译' : 'Lyrics translation'; // assist_lyrics_translation_title
+  String assistLyricsTranslationBody(AiProvider p, String language) => aiServiceCopy(
+    _zh
+        ? '在歌词页轻点「翻译」，由 %1\$s 译成${answerLanguageName(language)}'
+        : 'Tap Translate on the lyrics page. %1\$s translates into ${answerLanguageName(language)}',
     p,
     zh: _zh,
-  );
+  ); // assist_lyrics_translation_body
+  String get assistAboutInfoTitle => _zh ? '歌曲与专辑「关于」' : 'Song and album About'; // assist_about_info_title
+  String assistAboutInfoBody(AiProvider p) =>
+      aiServiceCopy(_zh ? r'由 %1$s 整理歌曲与专辑背景' : r'%1$s writes song and album background', p, zh: _zh); // assist_about_info_body
+  String get assistAboutAskBody =>
+      _zh ? '随时询问正在播放的这首歌' : "Ask about the song you're playing"; // assist_about_ask_body
+  String get assistMemoriesTitle => _zh ? 'Memories\u00A0标\u2060题' : 'Memories titles'; // assist_memories_title
+  String assistMemoriesBody(AiProvider p) => aiServiceCopy(
+    _zh ? r'由 %1$s 为专辑 Memories 拟标题与文案' : r'%1$s writes titles and lines for your album Memories',
+    p,
+    zh: _zh,
+  ); // assist_memories_body
+
+  /// An answer language (AiLanguages.supported, kept in English) in the app's language (assist_language_*).
+  String answerLanguageName(String language) => switch (language) {
+    'English' => _zh ? '英语' : 'English',
+    'Simplified Chinese' => _zh ? '简体中文' : 'Simplified Chinese',
+    'Traditional Chinese' => _zh ? '繁体中文' : 'Traditional Chinese',
+    'Japanese' => _zh ? '日语' : 'Japanese',
+    'Korean' => _zh ? '韩语' : 'Korean',
+    'Spanish' => _zh ? '西班牙语' : 'Spanish',
+    'French' => _zh ? '法语' : 'French',
+    'German' => _zh ? '德语' : 'German',
+    _ => language,
+  };
+
+  // Smart assist › Online AI (strings_ai ai_*).
   String get aiAnswerLanguage => _zh ? '回答语言' : 'Answer language'; // ai_answer_language
   String get aiTiersLabel => _zh ? '档位' : 'Tier'; // ai_tiers_label
   String get aiKeyLabel => _zh ? 'API 密钥' : 'API key'; // ai_key_label
