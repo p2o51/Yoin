@@ -125,13 +125,20 @@ fun NowPlayingPage(
     )
     CoverBackdrop(card.cover, modifier) {
         ProgressRing(np, nowMs, Modifier.graphicsLayer { alpha = 1f - volumeAlpha })
+        // The play key sits on the dial's centre: the title above and the keys below get bands of equal height.
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(top = 28.dp, start = 26.dp, end = 26.dp)
+                .padding(horizontal = 26.dp)
                 .graphicsLayer { alpha = pageAlpha },
             horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
+            Column(
+                modifier = Modifier.height(SideBand),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Bottom,
+            ) {
             val line = when {
                 notice != null || !connected -> StatusLine.Status
                 problem != null -> StatusLine.Problem
@@ -166,12 +173,15 @@ fun NowPlayingPage(
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
+            }
             Spacer(Modifier.height(6.dp))
             Transport(np, connected, actions)
             Spacer(Modifier.height(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                if (place.canChoose) PlaceKey(np, onWatch, actions.onChoosePlace) else OutputKey(np, actions.onShowVolume)
-                if (np.canFavorite) Heart(np.favorite, actions.onToggleFavorite)
+            Box(Modifier.height(SideBand), contentAlignment = Alignment.TopCenter) {
+                Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (place.canChoose) PlaceKey(np, onWatch, actions.onChoosePlace) else OutputKey(np, actions.onShowVolume)
+                    if (np.canFavorite) Heart(np.favorite, actions.onToggleFavorite)
+                }
             }
         }
         if (volume != null) VolumeOverlay(volume, np, onWatch, Modifier.graphicsLayer { alpha = volumeAlpha })
@@ -401,3 +411,6 @@ private fun VolumeOverlay(volume: VolumeLevel, np: WearNowPlaying, onWatch: Bool
         }
     }
 }
+
+/** The height of the title band above the transport and the keys band below it (equal, so the play key is centred). */
+private val SideBand = 52.dp
