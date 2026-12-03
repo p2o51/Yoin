@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -30,14 +31,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEvent
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isMetaPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.type
-import androidx.compose.ui.input.key.utf16CodePoint
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
@@ -61,7 +54,10 @@ val LocalMainWidth = compositionLocalOf { 800f }
  */
 @Composable
 fun YoinShell(app: YoinApp) {
-    BoxWithConstraints(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+    CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+    BoxWithConstraints(
+        Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer),
+    ) {
         val m = ShellLayout.compute(maxWidth.value, app.railExpanded, app.panelOpen)
         val railW by animateDpAsState(m.railWidth.dp, YoinMotion.spatialSpring())
         Column(Modifier.fillMaxSize()) {
@@ -125,37 +121,39 @@ fun YoinShell(app: YoinApp) {
         Overlays(app)
         app.menu?.let { ContextMenuPopup(it) { app.menu = null } }
     }
+    }
 }
 
 /**
  * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
  * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⌘, , Esc, ?. Space and the arrows type while a field has focus.
+ * Taken from AWT's key dispatch (Main.kt), so they work whatever Compose node has focus.
  */
-fun handleShortcut(app: YoinApp, e: KeyEvent): Boolean {
-    if (e.type != KeyEventType.KeyDown) return false
-    val cmd = e.isMetaPressed
-    val shift = e.isShiftPressed
+fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED) return false
+    val cmd = e.isMetaDown
+    val shift = e.isShiftDown
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
     if (cmd) {
-        return when (e.key) {
-            Key.F -> done { app.search(app.searchQuery); runCatching { app.searchFocus.requestFocus() } }
-            Key.B -> done { app.toggleRail() }
-            Key.P -> if (shift) done { app.togglePanel() } else false
-            Key.L -> done { app.focusMode = !app.focusMode }
-            Key.One -> done { app.nav.root(Route.Home) }
-            Key.Two -> done { app.nav.root(Route.Library) }
-            Key.LeftBracket -> done { app.nav.back() }
-            Key.RightBracket -> done { app.nav.forward() }
-            Key.DirectionLeft -> done { app.player.previous() }
-            Key.DirectionRight -> done { app.player.next() }
-            Key.N -> if (current != null) done { app.writeNoteNow() } else false
-            Key.D -> if (current != null) done { app.toggleLike(app.itemFor(current)) } else false
-            Key.Comma -> done { app.nav.go(Route.Settings) }
+        return when (e.keyCode) {
+            VK.VK_F -> done { app.search(app.searchQuery); runCatching { app.searchFocus.requestFocus() } }
+            VK.VK_B -> done { app.toggleRail() }
+            VK.VK_P -> if (shift) done { app.togglePanel() } else false
+            VK.VK_L -> done { app.focusMode = !app.focusMode }
+            VK.VK_1 -> done { app.nav.root(Route.Home) }
+            VK.VK_2 -> done { app.nav.root(Route.Library) }
+            VK.VK_OPEN_BRACKET -> done { app.nav.back() }
+            VK.VK_CLOSE_BRACKET -> done { app.nav.forward() }
+            VK.VK_LEFT -> if (app.typing) false else done { app.player.previous() }
+            VK.VK_RIGHT -> if (app.typing) false else done { app.player.next() }
+            VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
+            VK.VK_D -> if (current != null) done { app.toggleLike(app.itemFor(current)) } else false
+            VK.VK_COMMA -> done { app.nav.go(Route.Settings) }
             else -> false
         }
     }
-    if (e.key == Key.Escape) {
+    if (e.keyCode == VK.VK_ESCAPE) {
         return when {
             app.menu != null -> done { app.menu = null }
             app.overlay != null -> done { app.overlay = null }
@@ -167,10 +165,12 @@ fun handleShortcut(app: YoinApp, e: KeyEvent): Boolean {
     }
     if (app.typing) return false
     return when {
-        e.key == Key.Spacebar -> done { app.togglePlay() }
-        e.key == Key.DirectionLeft -> done { app.seekBy(-5_000) }
-        e.key == Key.DirectionRight -> done { app.seekBy(5_000) }
-        e.utf16CodePoint == '?'.code -> done { app.overlay = com.gpo.yoin.desktop.app.Overlay.Shortcuts }
+        e.keyCode == VK.VK_SPACE -> done { app.togglePlay() }
+        e.keyCode == VK.VK_LEFT -> done { app.seekBy(-5_000) }
+        e.keyCode == VK.VK_RIGHT -> done { app.seekBy(5_000) }
+        e.keyCode == VK.VK_SLASH && shift -> done { app.overlay = com.gpo.yoin.desktop.app.Overlay.Shortcuts }
         else -> false
     }
 }
+
+private typealias VK = java.awt.event.KeyEvent

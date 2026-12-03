@@ -90,6 +90,7 @@
     <string name="menu_view_scrapbook">View in scrapbook</string>
     <string name="menu_write_note">Write a note</string>
     <string name="mouse_double">Play a track from here</string>
+    <string name="mouse_hold_heart">Hold the heart, drag: rate</string>
     <string name="mouse_hover">Tooltips name the shortcut</string>
     <string name="mouse_move">Wake Focus controls</string>
     <string name="mouse_right">Track and record menu</string>

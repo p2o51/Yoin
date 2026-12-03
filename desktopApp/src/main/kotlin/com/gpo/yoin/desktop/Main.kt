@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop
 
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -40,7 +41,7 @@ fun main() {
         com.gpo.yoin.desktop.player.PlayerSelfTest.start()
     }
     // -Dyoin.fakePlayer=1: the silent player even where the Swift library loads (UI work, screenshots).
-    val player = if (System.getProperty("yoin.fakePlayer") != null) {
+    val player = if (com.gpo.yoin.desktop.app.DevHooks.setting("yoin.fakePlayer") != null) {
         FakeDesktopPlayer(scope = CoroutineScope(SupervisorJob() + Dispatchers.Default))
     } else {
         createDesktopPlayer() ?: FakeDesktopPlayer(scope = CoroutineScope(SupervisorJob() + Dispatchers.Default))
@@ -57,14 +58,13 @@ fun main() {
 }
 
 private fun shell(app: YoinApp) = application {
-    val w = System.getProperty("yoin.windowWidth")?.toIntOrNull() ?: 1440
-    val h = System.getProperty("yoin.windowHeight")?.toIntOrNull() ?: 900
+    val w = com.gpo.yoin.desktop.app.DevHooks.setting("yoin.windowWidth")?.toIntOrNull() ?: 1440
+    val h = com.gpo.yoin.desktop.app.DevHooks.setting("yoin.windowHeight")?.toIntOrNull() ?: 900
     val state = rememberWindowState(size = DpSize(w.dp, h.dp), position = WindowPosition.PlatformDefault)
     Window(
         onCloseRequest = { app.shutdown(); exitApplication() },
         state = state,
         title = "Yoin",
-        onPreviewKeyEvent = { handleShortcut(app, it) },
     ) {
         // Compose draws under the title bar; the top row is the title bar (TitleBar.kt).
         window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
@@ -72,6 +72,15 @@ private fun shell(app: YoinApp) = application {
         window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
         window.minimumSize = Dimension(ShellLayout.MIN_WINDOW_W.toInt(), ShellLayout.MIN_WINDOW_H.toInt())
         val bridge = remember { TitleBarBridge(window) }
+        // The shortcuts at AWT level: they work whatever Compose node (or none) holds focus.
+        DisposableEffect(Unit) {
+            val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+            val dispatcher = java.awt.KeyEventDispatcher { e ->
+                e.component?.let { javax.swing.SwingUtilities.getWindowAncestor(it) ?: it as? java.awt.Window } == window && handleShortcut(app, e)
+            }
+            kfm.addKeyEventDispatcher(dispatcher)
+            onDispose { kfm.removeKeyEventDispatcher(dispatcher) }
+        }
         val playing by app.playback.collectAsState()
         val store by app.store.data.collectAsState()
         val seed = rememberCoverSeed(playing.current?.coverUrl) ?: YoinVioletSeed

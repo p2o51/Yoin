@@ -106,7 +106,8 @@ compose.desktop {
         nativeDistributions {
             appResourcesRootDir.set(macPlayerResources)
             // jlink keeps only listed modules: java.net.http for the Worker token fetch / REST.
-            modules("java.net.http")
+            // jdk.crypto.ec: TLS to the Apple Music API and https servers; jdk.unsupported: kotlinx / skiko.
+            modules("java.instrument", "java.management", "java.net.http", "jdk.unsupported", "jdk.crypto.ec")
             targetFormats(TargetFormat.Dmg)
             packageName = "Yoin"
             packageVersion = "1.0.0"

@@ -16,11 +16,14 @@ import kotlinx.coroutines.swing.Swing
  * -Pyoin.dev.demoMarks=1 (a few scores, hearts and notes on the mock server's songs, into an empty store).
  */
 object DevHooks {
+    /** -Dkey, else the env var (yoin.dev.route → YOIN_DEV_ROUTE), so a packaged app takes them through `open --env`. */
+    fun setting(key: String): String? = System.getProperty(key) ?: System.getenv(key.replace(".", "_").uppercase())
+
     fun start(app: YoinApp) {
-        val theme = System.getProperty("yoin.dev.theme")
-        val play = System.getProperty("yoin.dev.play")
-        val route = System.getProperty("yoin.dev.route")
-        val marks = System.getProperty("yoin.dev.demoMarks")
+        val theme = setting("yoin.dev.theme")
+        val play = setting("yoin.dev.play")
+        val route = setting("yoin.dev.route")
+        val marks = setting("yoin.dev.demoMarks")
         if (theme == null && play == null && route == null && marks == null) return
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
@@ -30,6 +33,11 @@ object DevHooks {
         }
         if (marks != null && app.store.data.value.notes.isEmpty()) seedMarks(app)
         CoroutineScope(Dispatchers.Swing).launch {
+            if (route?.split(",")?.contains("addapple") == true &&
+                com.gpo.yoin.desktop.musickit.AppleMusicTokens.requestAuthorization() == com.gpo.yoin.desktop.musickit.AppleMusicAuthorization.AUTHORIZED
+            ) {
+                app.addAppleMusic()
+            }
             // Wait for the library.
             repeat(50) { if (app.library.value == null) delay(100) }
             if (marks != null && app.store.data.value.plays.isEmpty()) seedPlays(app)

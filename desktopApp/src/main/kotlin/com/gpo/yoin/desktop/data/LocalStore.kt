@@ -166,7 +166,7 @@ class LocalStore(private val file: Path?, scope: CoroutineScope = CoroutineScope
     companion object {
         /** ~/Library/Application Support/Yoin Desktop/store.json, or -Dyoin.desktop.dataDir for tests and screenshots. */
         fun defaultFile(): Path {
-            val dir = System.getProperty("yoin.desktop.dataDir")?.let { Paths.get(it) }
+            val dir = (System.getProperty("yoin.desktop.dataDir") ?: System.getenv("YOIN_DESKTOP_DATADIR"))?.let { Paths.get(it) }
                 ?: Paths.get(System.getProperty("user.home"), "Library", "Application Support", "Yoin Desktop")
             return dir.resolve("store.json")
         }

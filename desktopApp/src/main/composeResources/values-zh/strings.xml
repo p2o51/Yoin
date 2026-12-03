@@ -90,6 +90,7 @@
     <string name="menu_view_scrapbook">在剪贴簿中查看</string>
     <string name="menu_write_note">写笔记</string>
     <string name="mouse_double">从这里播放</string>
+    <string name="mouse_hold_heart">按住爱心上下拖：评分</string>
     <string name="mouse_hover">悬停提示快捷键</string>
     <string name="mouse_move">唤出专注模式的控件</string>
     <string name="mouse_right">歌曲和唱片菜单</string>

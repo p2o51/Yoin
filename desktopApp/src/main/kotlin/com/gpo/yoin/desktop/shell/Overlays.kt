@@ -56,6 +56,7 @@ import com.gpo.yoin.desktop.res.home_playlists
 import com.gpo.yoin.desktop.res.home_recently_added
 import com.gpo.yoin.desktop.res.home_rediscover
 import com.gpo.yoin.desktop.res.mouse_double
+import com.gpo.yoin.desktop.res.mouse_hold_heart
 import com.gpo.yoin.desktop.res.mouse_hover
 import com.gpo.yoin.desktop.res.mouse_move
 import com.gpo.yoin.desktop.res.mouse_right
@@ -133,7 +134,7 @@ private fun ShortcutsSheet(app: YoinApp) {
         ),
         Res.string.sc_mouse to listOf(
             "Double-click" to Res.string.mouse_double, "Right-click" to Res.string.mouse_right,
-            "Hover" to Res.string.mouse_hover, "Move" to Res.string.mouse_move,
+            "Hover" to Res.string.mouse_hover, "Move" to Res.string.mouse_move, "Hold ♥" to Res.string.mouse_hold_heart,
         ),
     )
     SheetCard(860) {
