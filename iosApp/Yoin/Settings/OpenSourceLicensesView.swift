@@ -7,12 +7,15 @@ enum OssLicense: String, CaseIterable {
     case ofl11 = "license_ofl_1_1"
     /// MPMessagePack's MIT license, as the Spotify iOS SDK ships it (its own Licenses folder).
     case mitMPMessagePack = "license_mit_mpmessagepack"
+    /// Simple Icons' dedication (the service logos).
+    case cc0 = "license_cc0_1_0"
 
     var displayName: String {
         switch self {
         case .apache2: String(localized: "Apache License 2.0")
         case .ofl11: String(localized: "SIL Open Font License 1.1")
         case .mitMPMessagePack: String(localized: "MIT License")
+        case .cc0: String(localized: "CC0 1.0 Universal")
         }
     }
 
@@ -35,7 +38,7 @@ struct OssComponent: Identifiable, Hashable {
 /// its dependencies. Keep in step with project.yml and shared/build.gradle.kts. MusicKit is Apple's,
 /// under Apple's terms, and not listed; the Spotify iOS SDK is Spotify's, under the Spotify Developer
 /// Terms, and not listed either, but the open source library inside it is; Yoin's symbols are its
-/// own drawings.
+/// own drawings. The service logos are Simple Icons' (CC0; the marks stay their owners' trademarks, NOTICE).
 let openSourceComponents: [OssComponent] = [
     OssComponent(name: "Google Sans Flex", copyright: "Copyright 2022 The Google Sans Flex Project Authors", license: .ofl11),
     OssComponent(name: "Material Color Utilities", copyright: "Copyright 2022 Google LLC", license: .apache2),
@@ -48,6 +51,7 @@ let openSourceComponents: [OssComponent] = [
                  copyright: "Copyright Google LLC", license: .apache2),
     OssComponent(name: "MPMessagePack (in the Spotify iOS SDK)", copyright: "Copyright (c) 2014 Gabriel Handford",
                  license: .mitMPMessagePack),
+    OssComponent(name: "Simple Icons (service logos)", copyright: "Simple Icons Collaborators", license: .cc0),
 ]
 
 /// Settings › About › Open source licenses (Android OpenSourceLicensesPage): the fonts and libraries
