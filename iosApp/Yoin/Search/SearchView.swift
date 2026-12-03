@@ -1062,7 +1062,7 @@ struct SearchView: View {
                 let entry: PlaylistEntry? = switch service {
                 case .spotify: try? await model.store.spotify?.track(trackId)
                 case .appleMusic: await model.store.apple?.catalogEntry(trackId)
-                case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic: nil
+                case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic, .deezer: nil
                 }
                 if !Task.isCancelled, query == submitted, let entry {
                     let albumId = entry.album.id.rawId

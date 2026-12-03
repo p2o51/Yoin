@@ -43,6 +43,7 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
+import '../ui/component/doodle/empty_doodles.dart';
 import '../ui/component/meta_line.dart';
 import 'copy/memory_copy.dart';
 import 'memories_layout.dart';
@@ -522,20 +523,25 @@ class _MemoriesSurfaceState extends ConsumerState<MemoriesSurface> with TickerPr
                       _routeDelta(d.delta.dy);
                     },
                     onVerticalDragEnd: (d) => _verticalEnd(d.velocity.pixelsPerSecond.dy),
-                    child: Center(
-                      child: Text(
-                        switch (state) {
-                          MemoriesError() => MemoriesStrings.of(context).errorLoad,
-                          MemoriesEmpty() => MemoriesStrings.of(context).emptyTitle,
-                          _ => '',
-                        },
-                        style: gsf(
-                          16,
-                          weight: 500,
-                          height: 1.4,
-                          letterSpacing: 0,
-                        ).copyWith(color: colors.onSurfaceVariant),
+                    // Nothing kept yet: the blank polaroid, waiting; couldn't load: the cut cable. Each
+                    // over the empty and error pages' one quiet line (MemoriesEmptyState / MemoriesErrorState).
+                    child: Padding(
+                      padding: MediaQuery.paddingOf(context).add(
+                        const EdgeInsets.symmetric(horizontal: DoodleTokens.linePaddingH),
                       ),
+                      child: switch (state) {
+                        MemoriesEmpty() => EmptyDoodleColumn(
+                          doodle: EmptyDoodle.memories,
+                          reserve: DoodleTokens.oneLineReserve,
+                          child: EmptyStateLine(MemoriesStrings.of(context).emptyTitle),
+                        ),
+                        MemoriesError() => EmptyDoodleColumn(
+                          doodle: EmptyDoodle.offline,
+                          reserve: DoodleTokens.memoriesErrorReserve,
+                          child: EmptyStateLine(MemoriesStrings.of(context).errorLoad),
+                        ),
+                        _ => const SizedBox.expand(),
+                      },
                     ),
                   ),
                 },

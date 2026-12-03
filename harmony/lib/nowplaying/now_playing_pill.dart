@@ -41,13 +41,17 @@ abstract final class PillMetrics {
 /// out to the left (90 ms) and the new one in from the right (Expressive
 /// default spatial); the wash stays put. Tap opens Now Playing.
 class NowPlayingPill extends ConsumerStatefulWidget {
-  const NowPlayingPill({super.key, this.onPressChanged, this.onLongPress});
+  const NowPlayingPill({super.key, this.onPressChanged, this.onLongPress, this.onNothingPlaying});
 
   /// Press echo for the bar (the pill squeezes its neighbours).
   final ValueChanged<bool>? onPressChanged;
 
   /// Long-press on a song: the song sheet for it (showTrackMenuSheet, nowPlaying: true).
   final ValueChanged<Track>? onLongPress;
+
+  /// A tap with no song (the pill still up to tell why playback stopped): where to go instead of an
+  /// empty player (the shell: Library, owner 2026-12-02).
+  final VoidCallback? onNothingPlaying;
 
   @override
   ConsumerState<NowPlayingPill> createState() => _NowPlayingPillState();
@@ -111,7 +115,14 @@ class _NowPlayingPillState extends ConsumerState<NowPlayingPill> with TickerProv
   }
 
   void _open() {
-    if (!ref.read(playerSnapshotProvider).hasTrack) return;
+    if (!ref.read(playerSnapshotProvider).hasTrack) {
+      // Nothing to play: no empty "Nothing playing" page (owner 2026-12-02).
+      final elsewhere = widget.onNothingPlaying;
+      if (elsewhere == null) return;
+      YoinHaptics.contextClick();
+      elsewhere();
+      return;
+    }
     YoinHaptics.contextClick();
     NowPlayingOverlayScope.read(context)?.openPlayer();
   }
@@ -289,10 +300,13 @@ class _NowPlayingPillState extends ConsumerState<NowPlayingPill> with TickerProv
 /// default spatial). Tap opens Now Playing; long-press on a song opens its
 /// sheet. Only the cover flies to the player (the text is sideways).
 class NowPlayingPillVertical extends ConsumerStatefulWidget {
-  const NowPlayingPillVertical({super.key, this.onLongPress, this.enabled = true});
+  const NowPlayingPillVertical({super.key, this.onLongPress, this.onNothingPlaying, this.enabled = true});
 
   /// Long-press on a song: the song sheet for it.
   final ValueChanged<Track>? onLongPress;
+
+  /// A tap with no song: where to go instead of an empty player ([NowPlayingPill.onNothingPlaying]).
+  final VoidCallback? onNothingPlaying;
 
   /// False while it steps out on the way into Home's edit pose: no press, tap or haptic.
   final bool enabled;
@@ -353,7 +367,14 @@ class _NowPlayingPillVerticalState extends ConsumerState<NowPlayingPillVertical>
   }
 
   void _open() {
-    if (!ref.read(playerSnapshotProvider).hasTrack) return;
+    if (!ref.read(playerSnapshotProvider).hasTrack) {
+      // Nothing to play: no empty "Nothing playing" page (owner 2026-12-02).
+      final elsewhere = widget.onNothingPlaying;
+      if (elsewhere == null) return;
+      YoinHaptics.contextClick();
+      elsewhere();
+      return;
+    }
     YoinHaptics.contextClick();
     NowPlayingOverlayScope.read(context)?.openPlayer();
   }
