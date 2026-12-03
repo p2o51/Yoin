@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.landing
 
 import com.gpo.yoin.data.home.HomeLayoutDocument
+import com.gpo.yoin.data.shareelsewhere.InMemoryFriendsAppsStore
+import com.gpo.yoin.data.shareelsewhere.shouldAskFriendsApps
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import com.gpo.yoin.testutil.MainDispatcherRule
 import com.gpo.yoin.ui.component.SeamTopStyle
 import com.gpo.yoin.ui.home.HomeLayout
@@ -36,6 +39,7 @@ class LandingViewModelTest {
     private val layouts = FakeLayouts()
     private val store = InMemoryLandingStore()
     private val edges = mutableListOf<SeamTopStyle>()
+    private val friendsStore = InMemoryFriendsAppsStore()
 
     private fun viewModel(mode: LandingMode = LandingMode.FirstRun) = LandingViewModel(
         mode = mode,
@@ -45,6 +49,7 @@ class LandingViewModelTest {
         initialEdge = SeamTopStyle.Tide,
         selectEdge = { edges += it },
         store = store,
+        friendsStore = friendsStore,
     )
 
     @Test
@@ -53,7 +58,8 @@ class LandingViewModelTest {
         assertEquals(
             listOf(
                 LandingStep.Hello, LandingStep.Pick, LandingStep.About,
-                LandingStep.Subsonic, LandingStep.AppleMusic, LandingStep.Edge, LandingStep.Corners, LandingStep.Ready,
+                LandingStep.Subsonic, LandingStep.AppleMusic, LandingStep.Edge, LandingStep.Corners, LandingStep.Friends,
+                LandingStep.Ready,
             ),
             steps,
         )
@@ -172,5 +178,41 @@ class LandingViewModelTest {
         val written = HomeLayout.fromDocument(layouts.stored.getValue("new"))
         assertEquals(HomeLayout.WideDefault.widePairs, written.widePairs)
         assertTrue(written.sections.none { it.half })
+    }
+
+    @Test
+    fun should_save_friends_apps_in_pick_order_when_leaving_the_friends_step() {
+        val vm = viewModel()
+        vm.goTo(LandingStep.Friends)
+        vm.toggleFriend(YoinMusicLinkService.QQMusic)
+        vm.toggleFriend(YoinMusicLinkService.AppleMusic)
+        vm.toggleFriend(YoinMusicLinkService.Tidal)
+        vm.toggleFriend(YoinMusicLinkService.Tidal)
+        vm.next()
+        assertEquals(LandingStep.Ready, vm.state.value.step)
+        assertEquals(listOf(YoinMusicLinkService.QQMusic, YoinMusicLinkService.AppleMusic), friendsStore.friendsApps.value)
+        // Answered in the landing: the new-feature page never asks again.
+        assertTrue(friendsStore.promptSeen)
+        assertFalse(shouldAskFriendsApps(landingDone = true, landingShowing = false, store = friendsStore))
+    }
+
+    @Test
+    fun should_mark_the_question_seen_when_the_friends_step_is_skipped() {
+        val vm = viewModel()
+        vm.goTo(LandingStep.Friends)
+        vm.next()
+        assertTrue(friendsStore.friendsApps.value.isEmpty())
+        assertTrue(friendsStore.promptSeen)
+        assertFalse(shouldAskFriendsApps(landingDone = true, landingShowing = false, store = friendsStore))
+    }
+
+    @Test
+    fun should_mark_the_question_seen_when_the_landing_finishes() = runTest {
+        val vm = viewModel()
+        var ready = false
+        vm.finish { ready = true }
+        main.dispatcher.scheduler.advanceUntilIdle()
+        assertTrue(ready)
+        assertTrue(friendsStore.promptSeen)
     }
 }

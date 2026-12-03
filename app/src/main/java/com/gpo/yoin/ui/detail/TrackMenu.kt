@@ -1,6 +1,9 @@
 package com.gpo.yoin.ui.detail
 
+import androidx.compose.ui.platform.LocalContext
+import com.gpo.yoin.ui.component.alsoOnLongPress
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.shareelsewhere.ShareElsewhere
 import com.gpo.yoin.ui.component.audioFormatTags
 import com.gpo.yoin.ui.component.AudioFormatTagRow
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -119,7 +122,14 @@ class TrackMenuHost(
 }
 
 /** One row of the sheet: a symbol and a label; [onClick] runs as the sheet goes down. */
-internal class TrackMenuRow(val label: String, val icon: ImageVector, val onClick: () -> Unit)
+internal class TrackMenuRow(
+    val label: String,
+    val icon: ImageVector,
+    /** A hold does something else (Share's Share elsewhere); TalkBack hears [longClickLabel]. */
+    val onLongClick: (() -> Unit)? = null,
+    val longClickLabel: String? = null,
+    val onClick: () -> Unit,
+)
 
 /**
  * One button of the sheet's top row: an action on the song itself that lands
@@ -133,6 +143,9 @@ internal class TrackMenuQuickAction(
     val icon: @Composable () -> Painter,
     val keepsOpen: Boolean,
     val checked: Boolean = false,
+    /** A hold does something else (Share's Share elsewhere, docs/share-elsewhere.md); TalkBack hears [longClickLabel]. */
+    val onLongClick: (() -> Unit)? = null,
+    val longClickLabel: String? = null,
     val onClick: () -> Unit,
 )
 
@@ -202,6 +215,16 @@ internal fun TrackMenuSheet(
     val share: (() -> Unit)? = track?.let { song ->
         { shareTrack(listOfNotNull(song.title, song.artist).joinToString(" — ")) }
     }
+    // Hold Share: the song's links on the other services (docs/share-elsewhere.md); the sheet goes down first.
+    val context = LocalContext.current
+    val shareElsewhere: (() -> Unit)? = track?.takeIf { !it.title.isNullOrBlank() }?.let { song ->
+        {
+            haptics.performLongPress()
+            ShareElsewhere.open(context, ShareElsewhere.trackSubject(context, host.container, song, coverUrl, link))
+            close()
+        }
+    }
+    val shareElsewhereLabel = stringResource(R.string.share_elsewhere_entry)
     // Download this song alone. A song kept as part of a downloaded album or
     // playlist has no row: that page's own Download says it, and removes it.
     val songCollection = remember(track) { songOfflineCollection(track) }
@@ -263,7 +286,14 @@ internal fun TrackMenuSheet(
         )
     }
     val shareAction = share?.let {
-        TrackMenuQuickAction(shareLabel, { rememberVectorPainter(YoinSymbols.Share) }, keepsOpen = false, onClick = it)
+        TrackMenuQuickAction(
+            shareLabel,
+            { rememberVectorPainter(YoinSymbols.Share) },
+            keepsOpen = false,
+            onClick = it,
+            onLongClick = shareElsewhere,
+            longClickLabel = shareElsewhereLabel,
+        )
     }
     val playlistAction = menu.onAddToPlaylist?.let {
         TrackMenuQuickAction(
@@ -296,16 +326,16 @@ internal fun TrackMenuSheet(
                 playlistAction -> YoinSymbols.Playlist
                 else -> if (action.label == playNextLabel) YoinSymbols.SkipNext else YoinSymbols.Queue
             }
-            TrackMenuRow(action.label, vector, action.onClick)
+            TrackMenuRow(action.label, vector, action.onLongClick, action.longClickLabel, action.onClick)
         }
     } else {
         emptyList()
     }
     val playlistRows = listOfNotNull(
         playlistAction?.takeIf { !nowPlaying && quickActions.isNotEmpty() }?.let {
-            TrackMenuRow(addToPlaylistLabel, YoinSymbols.Playlist, it.onClick)
+            TrackMenuRow(addToPlaylistLabel, YoinSymbols.Playlist, onClick = it.onClick)
         },
-        offline?.let { TrackMenuRow(it.label, it.icon, it.onClick) },
+        offline?.let { TrackMenuRow(it.label, it.icon, onClick = it.onClick) },
     )
     val goRows = listOfNotNull(
         host.onGoToAlbum?.let { go ->
@@ -333,12 +363,12 @@ internal fun TrackMenuSheet(
             track?.let { song -> if (song.artistId == null) song.copy(artistId = links?.artistId) else song },
             host.onGoToArtist,
         ).toTypedArray(),
-        menu.onOpenIn?.let { open -> menu.openInLabel?.let { TrackMenuRow(it, YoinSymbols.Launch, open) } },
+        menu.onOpenIn?.let { open -> menu.openInLabel?.let { TrackMenuRow(it, YoinSymbols.Launch, onClick = open) } },
     )
     // Last and on its own: the one row that takes something away.
     val editRows = listOfNotNull(
         onRemoveFromPlaylist?.let {
-            TrackMenuRow(stringResource(R.string.track_menu_remove_from_playlist), YoinSymbols.Delete, it)
+            TrackMenuRow(stringResource(R.string.track_menu_remove_from_playlist), YoinSymbols.Delete, onClick = it)
         },
     )
 
@@ -420,7 +450,7 @@ internal fun TrackMenuSheetBody(
                     icon = row.icon,
                     shape = shape,
                     onClick = { onRowClick(row) },
-                    modifier = rowModifier(row),
+                    modifier = rowModifier(row).alsoOnLongPress(row.longClickLabel ?: row.label, row.onLongClick),
                 )
             }
         }
@@ -514,7 +544,8 @@ private fun TrackMenuQuickRow(actions: List<TrackMenuQuickAction>, onClick: (Tra
                             .weight(1f)
                             .animateWidth(interaction)
                             .heightIn(min = TrackMenuQuickHeight)
-                            .handPointer(),
+                            .handPointer()
+                            .alsoOnLongPress(action.longClickLabel ?: action.label, action.onLongClick),
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Icon(

@@ -377,7 +377,9 @@ struct LibraryView: View {
 
     @ViewBuilder
     private func gridTab(_ shown: [LibraryItem]) -> some View {
-        if shown.isEmpty && model.store.isReal {
+        if let demo = emptyDemo {
+            demo
+        } else if shown.isEmpty && model.store.isReal {
             // Android: no sort row over an empty view; its loading, failure
             // or empty panel instead.
             loadState(empty: true)
@@ -521,7 +523,9 @@ struct LibraryView: View {
     /// New playlist button where the source can write playlists.
     @ViewBuilder
     private func playlistsTab(_ shown: [LibraryItem]) -> some View {
-        if shown.isEmpty && model.store.isReal {
+        if let demo = emptyDemo {
+            demo
+        } else if shown.isEmpty && model.store.isReal {
             loadState(empty: true)
         } else if shown.isEmpty {
             emptyPanel
@@ -726,7 +730,8 @@ struct LibraryView: View {
         if entries.isEmpty && model.store.isReal {
             let key = filter == .favorites ? "favorites" : "songs"
             if model.store.phase(key) == .failed {
-                RetryRow(scheme: scheme, message: model.store.failures[key], details: model.store.failureReports[key]) {
+                RetryRow(scheme: scheme, message: model.store.failures[key], details: model.store.failureReports[key],
+                         doodle: true) {
                     Task { await reload(force: true) }
                 }
             } else if model.store.phase(key) != .loaded {
@@ -808,7 +813,7 @@ struct LibraryView: View {
         if phases.contains(.failed) {
             let failed = phaseKeys.first { model.store.failures[$0] != nil }
             RetryRow(scheme: scheme, message: failed.flatMap { model.store.failures[$0] },
-                     details: failed.flatMap { model.store.failureReports[$0] }) {
+                     details: failed.flatMap { model.store.failureReports[$0] }, doodle: empty) {
                 Task { await reload(force: false) }
             }
                 .padding(.top, empty ? 0 : 12)
@@ -826,6 +831,16 @@ struct LibraryView: View {
         } else if empty {
             emptyPanel
         }
+    }
+
+    /// Debug `-emptyDemo library|error`: the view's empty state, or its failed load, over the mock (screenshots).
+    private var emptyDemo: AnyView? {
+        if EmptyDemo.on("library") { return AnyView(viewEmptyPanel) }
+        if EmptyDemo.on("error") {
+            return AnyView(RetryRow(scheme: scheme, message: String(localized: "Couldn't load your library"),
+                                    doodle: true) {})
+        }
+        return nil
     }
 
     /// Android EmptyState, per view (strings_library.xml). An account whose sign-in is gone has nothing to
@@ -899,24 +914,18 @@ struct ReconnectPanel: View {
     }
 }
 
-/// Android EmptyState: a Card (16) panel 16 in from each side,
-/// surfaceContainerHighest at 72 %, bodyLarge onSurfaceVariant, 20 × 18.
+/// Android EmptyState (#440): a view with nothing in it says so in one line centred under the empty crate
+/// (`EmptyDoodle.emptyLibrary`; a search's magnifier, `.noResults`), on the page itself: no panel behind it
+/// (owner 2026-12-02).
 struct EmptyPanel: View {
     var text: String
     var scheme: CoverScheme
+    var doodle: EmptyDoodle = .emptyLibrary
 
     var body: some View {
-        Text(text)
-            .yoinRole(Tokens.type.bodyLarge)
-            .foregroundStyle(scheme.onSurfaceVariant)
-            .padding(.horizontal, Tokens.library.EMPTY_STATE_PADDING_H.cg)
-            .padding(.vertical, Tokens.library.EMPTY_STATE_PADDING_V.cg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(scheme.surfaceContainerHighest.opacity(Tokens.library.EMPTY_STATE_ALPHA),
-                        in: .rect(cornerRadius: Tokens.shape.CARD.cg, style: .continuous))
-            .padding(.horizontal, 16)
+        EmptyStateLine(text: text, doodle: doodle, scheme: scheme)
+            .frame(maxWidth: .infinity)
             .padding(.top, 48)
-            .transition(.opacity.animation(Yoin.effects))
     }
 }
 

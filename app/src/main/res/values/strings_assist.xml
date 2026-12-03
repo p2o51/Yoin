@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Settings › Smart assist (智慧辅助; prototype 2026-12-02): replaces Settings › AI features and takes in Music links. -->
+<resources>
+    <string name="settings_assist_title">Smart assist</string>
+    <!-- Under the illustration at the top of the page. -->
+    <!-- The Settings row's summary until an AI service is set up. -->
+    <string name="settings_assist_summary_empty">Translation, About, Magic links and more</string>
+    <string name="settings_assist_caption">A little help while you listen</string>
+    <string name="settings_assist_group_listening">While you listen</string>
+    <string name="settings_assist_group_models">Models and services</string>
+
+    <!-- The page's rows. -->
+    <string name="assist_lyrics_title">Lyrics</string>
+    <string name="assist_about_title">About and Ask</string>
+    <string name="assist_home_title">Home and Memories</string>
+    <string name="assist_on_device_title">On-device models</string>
+    <string name="assist_ai_service_title">Online AI</string>
+
+    <!-- Row summaries. %1$s: the AI service (ai_provider_*), as in ai_ask_provider. -->
+    <string name="assist_translation_by">Translation by %1$s</string>
+    <string name="assist_sing_ready">Sing ready</string>
+    <string name="assist_sing_not_ready">Sing not downloaded</string>
+    <!-- %1$s: a feature's name (Suggested questions, Home greeting, Lyric Cards). -->
+    <string name="assist_feature_on">%1$s on</string>
+    <string name="assist_feature_off">%1$s off</string>
+    <string name="assist_needs_nano">Needs Gemini Nano</string>
+    <string name="assist_ai_no_key">No API key</string>
+    <string name="assist_nano_ready">Ready</string>
+    <string name="assist_nano_downloadable">Not downloaded</string>
+    <string name="assist_nano_downloading">Downloading</string>
+    <string name="assist_nano_unsupported">Not supported</string>
+    <string name="assist_nano_checking">Checking</string>
+
+    <!-- Lyrics page. %1$s: the AI service; %2$s: the answer language. -->
+    <string name="assist_lyrics_translation_title">Lyrics translation</string>
+    <string name="assist_lyrics_translation_body">Tap Translate on the lyrics page. %1$s translates into %2$s</string>
+    <string name="assist_lyrics_find_title">Finding lyrics</string>
+    <string name="assist_lyrics_find_body">When a title doesn\'t match, %1$s looks up its original release name</string>
+    <!-- About and Ask page. -->
+    <string name="assist_about_info_title">Song and album About</string>
+    <string name="assist_about_info_body">%1$s writes song and album background</string>
+    <string name="assist_about_ask_body">Ask about the song you\'re playing</string>
+    <!-- Home and Memories page. -->
+    <string name="assist_memories_title">Memories titles</string>
+    <string name="assist_memories_body">%1$s writes titles and lines for your album Memories</string>
+
+    <!-- The looping header (option B): one scene per assist, each with its caption. -->
+    <string name="assist_scene_link_caption">Open copied song links right in Yoin</string>
+    <string name="assist_scene_link_url" translatable="false">open.spotify.com/track/4uLU6h…</string>
+    <string name="assist_scene_lyrics_caption">A translation under every line</string>
+    <!-- Lyrics in another language than the app's, and their translation into the app's language. -->
+    <string name="assist_scene_lyric_1">夜明けの光を待ってる</string>
+    <string name="assist_scene_lyric_1_translation">Waiting for the light of dawn</string>
+    <string name="assist_scene_lyric_2">君の声がまだ聞こえる</string>
+    <string name="assist_scene_lyric_2_translation">I can still hear your voice</string>
+    <string name="assist_scene_about_caption">Ask about the song you\'re hearing</string>
+    <string name="assist_scene_about_question">What\'s this song about?</string>
+    <string name="assist_scene_about_answer">Written on a night ferry, it\'s about waiting for someone already on their way.</string>
+    <string name="assist_scene_home_caption">Home greets you by what you play</string>
+    <string name="assist_scene_home_greeting">Evening. Mira Sol again tonight?</string>
+    <string name="assist_scene_listen">Play</string>
+
+    <!-- Music links › the apps whose links Yoin reads, each with its switch (owner 2026-12-02: all on by default). -->
+    <string name="assist_link_services_label">Supported apps</string>
+    <string name="assist_link_services_note">Links from apps you turn off won\'t be detected from the clipboard or Open in Yoin.</string>
+    <!-- Smart assist › Music links row: how many apps are on. -->
+    <string name="assist_link_services_all">All %1$d apps</string>
+    <string name="assist_link_services_some">%1$d of %2$d apps</string>
+
+    <!-- Online AI row: the service with its tier, "Gemini (Good)". -->
+    <string name="assist_service_with_tier">%1$s (%2$s)</string>
+    <!-- The answer languages (GeminiConfig.SUPPORTED_TARGET_LANGUAGES) as copy shows them. -->
+    <string name="assist_language_english">English</string>
+    <string name="assist_language_zh_hans">Simplified Chinese</string>
+    <string name="assist_language_zh_hant">Traditional Chinese</string>
+    <string name="assist_language_japanese">Japanese</string>
+    <string name="assist_language_korean">Korean</string>
+    <string name="assist_language_spanish">Spanish</string>
+    <string name="assist_language_french">French</string>
+    <string name="assist_language_german">German</string>
+</resources>

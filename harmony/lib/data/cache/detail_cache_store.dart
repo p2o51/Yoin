@@ -59,6 +59,9 @@ final class DetailCacheStore {
   static const kindArtist = 'ARTIST';
   static const kindPlaylist = 'PLAYLIST';
 
+  /// Library's Songs as last read for one account, keyed by its provider (Android KIND_LIBRARY_SONGS).
+  static const kindLibrarySongs = 'LIBRARY_SONGS';
+
   /// ~24 MB on disk (JSON size).
   static const defaultMaxBytes = 24 * 1024 * 1024;
 
@@ -99,6 +102,20 @@ final class DetailCacheStore {
 
   Future<void> writePlaylist(String profileId, String id, Playlist value, {bool Function()? stillCurrent}) =>
       _write(profileId, kindPlaylist, id, stillCurrent, () => DetailCacheJson.playlist(value));
+
+  /// Library's Songs as last read for [profileId]'s [provider] account (Android readLibrarySongs), in the order
+  /// Library showed them: one row per account that ages out, trims and goes with the account's other rows
+  /// ([removeProfile]) like a detail row. A row from an older format is a miss.
+  Future<Cached<List<Track>>?> readLibrarySongs(String profileId, String provider) =>
+      _read(profileId, kindLibrarySongs, provider, DetailCacheJson.librarySongsFrom);
+
+  /// [stillCurrent] guards a background write; see [_write].
+  Future<void> writeLibrarySongs(
+    String profileId,
+    String provider,
+    List<Track> tracks, {
+    bool Function()? stillCurrent,
+  }) => _write(profileId, kindLibrarySongs, provider, stillCurrent, () => DetailCacheJson.librarySongs(tracks));
 
   /// Drops one cached copy (an edit changed it).
   Future<void> remove(String profileId, String kind, String id) => _locked(() async {

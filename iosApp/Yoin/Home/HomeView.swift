@@ -335,7 +335,8 @@ struct HomeView: View {
                     RetryRow(
                         scheme: scheme,
                         message: model.store.failures["home"],
-                        details: model.store.failureReports["home"]
+                        details: model.store.failureReports["home"],
+                        doodle: true
                     ) { Task { await model.store.loadHome(force: true) } }
                 } else {
                     HomeSkeleton(width: contentWidth, scheme: scheme)

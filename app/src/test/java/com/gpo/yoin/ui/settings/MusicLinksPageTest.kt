@@ -27,7 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** Settings › Features and appearance › Music links (docs/open-in-yoin.md). */
+/** Settings › Smart assist › Magic links (docs/open-in-yoin.md). */
 @RunWith(RobolectricTestRunner::class)
 class MusicLinksPageTest {
 
@@ -74,6 +74,38 @@ class MusicLinksPageTest {
             "跨服务打开与搜索",
             "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。",
         ).forEach { text -> rule.onNodeWithText(text).performScrollTo().assertIsDisplayed() }
+    }
+
+    @Test
+    fun should_listEveryAppOnByDefault_andTurnOneOff_when_itsRowIsTapped() {
+        val changes = mutableListOf<Pair<String, Boolean>>()
+        rule.setContent {
+            YoinTheme {
+                var off by remember { mutableStateOf(emptySet<String>()) }
+                Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
+                    MusicLinksPageBody(
+                        enabled = true,
+                        onEnabledChange = {},
+                        disabledServices = off,
+                        onServiceChange = { name, on ->
+                            changes += name to on
+                            off = if (on) off - name else off + name
+                        },
+                    )
+                }
+            }
+        }
+        listOf("Spotify", "Apple Music", "TIDAL", "Qobuz", "QQ Music", "NetEase Cloud Music", "Amazon Music", "LINE MUSIC")
+            .forEach { name ->
+                rule.onNode(hasText(name).and(isSwitch())).performScrollTo()
+                    .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.On))
+            }
+
+        rule.onNode(hasText("Apple Music").and(isSwitch())).performScrollTo().performClick()
+
+        rule.onNode(hasText("Apple Music").and(isSwitch()))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.ToggleableState, ToggleableState.Off))
+        rule.runOnIdle { assertEquals(listOf("AppleMusic" to false), changes) }
     }
 
     private fun isSwitch() = SemanticsMatcher.expectValue(SemanticsProperties.Role, Role.Switch)

@@ -13,10 +13,14 @@ import '../settings/backup/playlist_backup_strings.dart';
 import '../shell/detail_chrome.dart';
 import '../ui/component/add_to_playlist_sheet.dart';
 import '../ui/component/component_strings.dart';
+import '../ui/component/doodle/doodle.dart';
+import '../ui/component/doodle/empty_doodles.dart';
+import '../ui/adaptive/yoin_window_info.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/user_message.dart';
 import '../ui/component/yoin_dialog.dart';
 import '../theme/tokens.dart';
+import 'detail_layout.dart';
 import 'detail_page.dart';
 import 'detail_palette.dart';
 import 'detail_play.dart';
@@ -137,7 +141,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
             const ValueKey('playlist-empty'),
             Padding(
               padding: const EdgeInsetsDirectional.only(start: 8, top: 8),
-              child: Text(strings.playlistEmpty, style: emptyStyle),
+              // Medium and Wide: the blank cassette over the line (Compact's hero carries it).
+              child: _EmptyPlaylistLine(text: strings.playlistEmpty, style: emptyStyle, inList: true),
             ),
           ),
         for (final (i, e) in state.entries.indexed)
@@ -182,7 +187,8 @@ class _PlaylistDetailScreenState extends ConsumerState<PlaylistDetailScreen> {
         shortFooterFades: false,
       ),
       heroBelow: (links) => state.entries.isEmpty
-          ? Center(child: Text(strings.playlistEmpty, style: emptyStyle))
+          // Quiet empty state: the blank cassette over the line.
+          ? Center(child: _EmptyPlaylistLine(text: strings.playlistEmpty, style: emptyStyle))
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -395,3 +401,46 @@ List<DetailMenuAction> playlistMenuItems(BuildContext context, WidgetRef ref, Pl
 /// after the page has closed.
 PlaylistEditLines playlistEditLines(BuildContext context) =>
     PlaylistEditLines(ComponentStrings.of(context), ErrorStrings.of(context));
+
+/// An empty playlist's line, under the blank cassette ([EmptyDoodle.emptyPlaylist], a little smaller than a
+/// page's doodle: it sits under the hero). [inList]: the list's empty row, which draws it only in the Medium
+/// and Wide pages (Compact's and landscape's pull-up list leave it to the hero). The cassette drops out where
+/// there is no room for it.
+class _EmptyPlaylistLine extends StatelessWidget {
+  const _EmptyPlaylistLine({required this.text, required this.style, this.inList = false});
+
+  final String text;
+  final TextStyle? style;
+  final bool inList;
+
+  static const _size = Size(
+    DoodleTokens.playlistWidth,
+    DoodleTokens.playlistWidth * doodleViewBoxHeight / doodleViewBoxWidth,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final line = Text(text, style: style);
+    if (inList) {
+      final layout = resolveDetailLayout(YoinWindowInfo.of(context));
+      if (layout != DetailLayout.medium && layout != DetailLayout.wide) return line;
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final room = constraints.maxHeight >= _size.height + DoodleTokens.playlistGap + DoodleTokens.playlistReserve &&
+            constraints.maxWidth >= _size.width;
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: inList ? CrossAxisAlignment.start : CrossAxisAlignment.center,
+          children: [
+            if (room) ...[
+              SizedBox.fromSize(size: _size, child: const EmptyStateDoodle(doodle: EmptyDoodle.emptyPlaylist)),
+              const SizedBox(height: DoodleTokens.playlistGap),
+            ],
+            line,
+          ],
+        );
+      },
+    );
+  }
+}

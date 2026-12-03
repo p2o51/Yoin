@@ -123,7 +123,7 @@ fun OpenInCard(
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             shown?.let { card ->
-                CardBody(
+                OpenInCardBody(
                     prompt = card,
                     currentProvider = currentProvider,
                     menuOpen = menuOpen,
@@ -141,8 +141,9 @@ fun OpenInCard(
     }
 }
 
+/** The card itself, without the bottom slot and timeout (also drawn by Settings › Smart assist's header). */
 @Composable
-private fun CardBody(
+internal fun OpenInCardBody(
     prompt: OpenInPrompt,
     currentProvider: String?,
     menuOpen: Boolean,
@@ -533,6 +534,7 @@ internal fun serviceNameRes(service: YoinMusicLinkService): Int = when (service)
     YoinMusicLinkService.NetEaseMusic -> R.string.open_in_service_netease
     YoinMusicLinkService.AmazonMusic -> R.string.open_in_service_amazon
     YoinMusicLinkService.LineMusic -> R.string.open_in_service_line
+    YoinMusicLinkService.Deezer -> R.string.open_in_service_deezer
 }
 
 @Composable

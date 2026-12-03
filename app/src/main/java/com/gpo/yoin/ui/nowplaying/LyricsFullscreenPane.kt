@@ -69,6 +69,8 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.component.LyricsTrackTransition
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.ignoreParentHorizontalPadding
@@ -255,15 +257,14 @@ private fun LyricsFullscreenList(
     halftoneFocus: () -> Float = { 0f },
 ) {
     if (lyrics.isEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(end = endOverflow),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (loading) {
-                YoinLoadingIndicator(size = 36.dp)
-            } else {
+        val box = modifier
+            .fillMaxSize()
+            .padding(end = endOverflow)
+        if (loading) {
+            Box(modifier = box, contentAlignment = Alignment.Center) { YoinLoadingIndicator(size = 36.dp) }
+        } else {
+            // No lyrics: the blank sheet and its pencil over the line, where the page has room for it.
+            EmptyDoodleColumn(doodle = EmptyDoodle.LyricsMissing, reserve = 64.dp, modifier = box) {
                 Text(
                     text = stringResource(R.string.np_lyrics_none),
                     style = MaterialTheme.typography.titleMedium,

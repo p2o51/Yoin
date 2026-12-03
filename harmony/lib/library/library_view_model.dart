@@ -13,6 +13,7 @@ import '../platform/i18n/name_transliterator.dart';
 import '../settings/account_reconnect.dart';
 import '../ui/component/error_diagnostics.dart';
 import 'library_playlists_by_you.dart';
+import 'library_song_pages.dart';
 import 'library_sort.dart';
 import 'library_stores.dart';
 import 'newest_album_songs_pager.dart';
@@ -199,6 +200,16 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
   bool _artistsLoading = false;
 
   LibrarySongsPager? _pager;
+
+  /// Songs being read from a service that pages them ([ServiceLibrarySongsPager]); cancelled when Songs is left.
+  ServiceLibrarySongsPager? _songsRead;
+  Future<bool>? _songsLoading;
+
+  /// The songs on screen are the list kept from an earlier read; the service isn't read yet (Android songsAreKept).
+  bool _songsKept = false;
+
+  /// The songs on screen come from a read that finished (in full, or failed part-way and said so).
+  bool _songsSettled = false;
   Map<String, int> _lastSeen = const {};
   bool _shown = false;
   Timer? _recentsTimer;
@@ -213,7 +224,10 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
 
   @override
   LibraryUiState build() {
-    ref.onDispose(() => _recentsTimer?.cancel());
+    ref.onDispose(() {
+      _recentsTimer?.cancel();
+      _stopSongReads();
+    });
     // A playlist made, renamed or deleted anywhere: the listed playlists are re-read.
     ref.listen(playlistsRevisionProvider, (_, _) => _rereadPlaylists());
     // A playlist deleted on its page leaves Playlists and All at once, and comes back if the service refuses.
@@ -274,7 +288,10 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     _playlistsLoading = false;
     _favoritesLoading = false;
     _artistsLoading = false;
+    _stopSongReads();
     _pager = null;
+    _songsKept = false;
+    _songsSettled = false;
     _lastSeen = const {};
   }
 
@@ -361,7 +378,11 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     unawaited(ensureSelectedTabLoaded());
   }
 
-  void onHidden() => _shown = false;
+  /// Library left the screen: Songs' reads still out stop.
+  void onHidden() {
+    _shown = false;
+    _cancelSongs();
+  }
 
   /// Reads the selected view's payload if it is still null (Android
   /// ensureSelectedTabLoaded). All needs albums and playlists.
@@ -392,7 +413,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
       case LibraryTab.favorites:
         return content.favorites != null || await _loadFavorites();
       case LibraryTab.songs:
-        return content.songs != null || await _loadFirstSongs();
+        return (content.songs != null && _songsSettled) || await _loadSongs();
     }
   }
 
@@ -431,6 +452,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
     final target = tab == content.selected ? LibraryTab.all : tab;
     final previous = content.selected;
     state = content.copyWith(selected: target);
+    if (target != LibraryTab.songs) _cancelSongs();
     _releaseHeld();
     final gen = _generation;
     _lastLoadError = null;
@@ -571,28 +593,122 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
 
   /// The library's own songs where the service lists them (Apple Music), else
   /// the newest albums' songs (Subsonic's songsFromNewestAlbums).
-  LibrarySongsPager _newPager(MusicSource source) {
+  LibrarySongsPager _newPager(MusicSource source) =>
+      _servicePager(source) ?? NewestAlbumSongsPager(source.library, openAlbum: ref.read(detailCacheProvider).album);
+
+  ServiceLibrarySongsPager? _servicePager(MusicSource source) {
     final collection = source.libraryCollection;
-    if (source.capabilities.contains(Capability.librarySongs) && collection != null) {
-      final transliterator = ref.read(nameTransliteratorProvider);
-      return ServiceLibrarySongsPager(collection, latinNames: (names) => latinKeyMap(transliterator, names));
-    }
-    return NewestAlbumSongsPager(source.library, openAlbum: ref.read(detailCacheProvider).album);
+    if (!source.capabilities.contains(Capability.librarySongs) || collection == null) return null;
+    final transliterator = ref.read(nameTransliteratorProvider);
+    return ServiceLibrarySongsPager(collection, latinNames: (names) => latinKeyMap(transliterator, names));
+  }
+
+  /// One Songs load at a time: a second ask joins the one under way.
+  Future<bool> _loadSongs() {
+    final running = _songsLoading;
+    if (running != null) return running;
+    late final Future<bool> load;
+    load = _loadFirstSongs().whenComplete(() {
+      if (identical(_songsLoading, load)) _songsLoading = null;
+    });
+    return _songsLoading = load;
   }
 
   Future<bool> _loadFirstSongs() async {
     final source = _source;
     if (source == null) return true;
+    if (_servicePager(source) case final service?) return _loadServiceSongs(service);
     final pager = _pager ??= _newPager(source);
     final gen = _generation;
     try {
       final songs = await pager.next();
       if (!_alive(gen) || !identical(pager, _pager)) return true;
+      _songsSettled = true;
       state = _content!.copyWith(songs: songs, songsMore: pager.ended ? SongsMore.none : SongsMore.available);
       return true;
     } catch (e) {
       _lastLoadError = e;
       return false;
+    }
+  }
+
+  /// Songs for a service that pages them (Android loadSongPages): the list kept from the account's last
+  /// read shows at once, then the service is read again and replaces it whole. With nothing kept, each
+  /// page shows as it lands. A failed read leaves a kept list as it is, silently; one that failed
+  /// part-way keeps the pages read and says so (that list isn't kept); one with nothing to show fails
+  /// the selection.
+  Future<bool> _loadServiceSongs(ServiceLibrarySongsPager pager) async {
+    final gen = _generation;
+    _stopSongReads();
+    _songsRead = pager;
+    _pager = pager;
+    bool current() => _alive(gen) && identical(_songsRead, pager);
+    final kept = _keptSongs();
+    if (_content?.songs == null && kept != null) {
+      final songs = await kept.read();
+      if (!current()) return true;
+      if (songs != null && _content!.songs == null) {
+        _songsKept = true;
+        state = _content!.copyWith(songs: songs, songsMore: SongsMore.none);
+      }
+    }
+    final refreshesKept = _songsKept;
+    try {
+      final songs = await pager.read(
+        onPage: (soFar) {
+          // A page landing early doesn't cut a kept list down to that page.
+          if (!refreshesKept && current()) state = _content!.copyWith(songs: soFar, songsMore: SongsMore.none);
+        },
+      );
+      if (songs == null || !current()) return true;
+      _songsRead = null;
+      _songsKept = false;
+      _songsSettled = true;
+      state = _content!.copyWith(songs: songs, songsMore: SongsMore.none);
+      kept?.keep(songs, stillCurrent: () => _alive(gen));
+      return true;
+    } catch (e) {
+      if (!current()) return true;
+      _songsRead = null;
+      if (_content!.songs == null) {
+        _lastLoadError = e;
+        return false;
+      }
+      if (!refreshesKept) {
+        _songsSettled = true;
+        state = _content!.copyWith(notice: LibraryNotice(++_noticeSerial, LibraryTab.songs, error: e));
+      }
+      return true;
+    }
+  }
+
+  /// Where this account's Songs are kept between opens (null: no files on this build, or no account).
+  KeptLibrarySongs? _keptSongs() {
+    final profileId = _profileId;
+    final source = _source;
+    final store = ref.read(detailCacheStoreProvider);
+    if (profileId == null || source == null || store == null) return null;
+    return KeptLibrarySongs(store, profileId: profileId, provider: source.provider);
+  }
+
+  /// Stops Songs' service read, if one is out (its pages are dropped, nothing more is asked for).
+  void _stopSongReads() {
+    final read = _songsRead;
+    _songsRead = null;
+    _songsLoading = null;
+    if (read == null) return;
+    read.cancel();
+    if (identical(_pager, read)) _pager = null;
+  }
+
+  /// Songs left (another view, Library off screen): the reads still out stop, and pages already shown
+  /// from them go too, so the next visit starts whole; a kept list stays.
+  void _cancelSongs() {
+    final reading = _songsRead != null;
+    _stopSongReads();
+    final content = _content;
+    if (reading && content?.songs != null && !_songsSettled && !_songsKept) {
+      state = content!.copyWith(clearSongs: true, songsMore: SongsMore.none);
     }
   }
 
@@ -731,13 +847,7 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
           if (_alive(gen)) state = _content!.copyWith(favorites: starred);
         });
       case LibraryTab.songs:
-        await guard(LibraryTab.songs, () async {
-          final pager = _newPager(source);
-          final songs = await pager.next();
-          if (!_alive(gen)) return;
-          _pager = pager;
-          state = _content!.copyWith(songs: songs, songsMore: pager.ended ? SongsMore.none : SongsMore.available);
-        });
+        await guard(LibraryTab.songs, () => _refreshSongs(source, gen));
     }
     if (!_alive(gen)) return;
     await _resort(gen);
@@ -753,6 +863,34 @@ class LibraryViewModel extends Notifier<LibraryUiState> {
               error: errors[view == LibraryTab.all ? failed.first : view],
             ),
     );
+  }
+
+  /// Songs read again from the start; the rows on screen stay until the new list is in whole.
+  Future<void> _refreshSongs(MusicSource source, int gen) async {
+    final service = _servicePager(source);
+    if (service == null) {
+      final pager = _newPager(source);
+      final songs = await pager.next();
+      if (!_alive(gen)) return;
+      _pager = pager;
+      _songsSettled = true;
+      state = _content!.copyWith(songs: songs, songsMore: pager.ended ? SongsMore.none : SongsMore.available);
+      return;
+    }
+    _stopSongReads();
+    _songsRead = service;
+    final List<Track>? songs;
+    try {
+      songs = await service.read();
+    } finally {
+      if (identical(_songsRead, service) && !service.cancelled) _songsRead = null;
+    }
+    if (songs == null || !_alive(gen) || service.cancelled) return;
+    _pager = service;
+    _songsKept = false;
+    _songsSettled = true;
+    state = _content!.copyWith(songs: songs, songsMore: SongsMore.none);
+    _keptSongs()?.keep(songs, stillCurrent: () => _alive(gen));
   }
 
   /// The whole collection again from offset 0; albums gone from the server

@@ -362,12 +362,13 @@ struct NowPlayingAboutView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Android Error: the message in error, then Retry.
+    /// Android Error: the message, then Retry. A plain line, not alarm red (#440, owner 2026-12-02): the way out
+    /// is the button under it.
     private func failed(_ message: String, _ song: AboutSong) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(message)
                 .yoinRole(Tokens.type.bodyMedium)
-                .foregroundStyle(scheme.error)
+                .foregroundStyle(scheme.onSurfaceVariant)
                 .fixedSize(horizontal: false, vertical: true)
             textButton(String(localized: "Retry")) {
                 Task { await SongAboutLoader.shared.ensure(title: song.title, artist: song.artist, album: song.album, retry: true) }
