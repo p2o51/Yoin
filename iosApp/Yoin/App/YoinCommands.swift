@@ -158,10 +158,17 @@ extension AppModel {
         }
     }
 
-    /// ⌘⇧P: Now Playing opens (the iPad panel when there is room) or closes.
+    /// ⌘⇧P: Now Playing opens (the iPad panel when there is room) or closes. With nothing playing there is no
+    /// empty "Nothing playing" page to open: it goes to Library, where something can be picked (Android #440,
+    /// owner 2026-12-02; the pill itself folds away then).
     func toggleNowPlayingFromKeyboard() {
         if npExpanded { setNowPlaying(expanded: false); return }
         if isPad, npPanel { withAnimation(Yoin.spatial) { npPanel = false }; return }
+        if isIdle {
+            if memories.isOpen { memories.close() }
+            select(.library)
+            return
+        }
         if isPad { openNowPlayingOnPad() } else { setNowPlaying(expanded: true) }
     }
 
@@ -215,3 +222,4 @@ extension AppModel {
         noteBackSurface(.nowPlaying, open: open)
     }
 }
+

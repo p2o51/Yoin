@@ -27,6 +27,8 @@ struct NowPlayingNotePage: View {
     /// A note emptied in the write bar and saved: deleted here, with Undo in its place (then taken).
     var deleteRequest: SongNote? = nil
     var onDeleteRequestTaken: () -> Void = {}
+    /// The song the page is for: its empty state's doodle is picked per song (`NoteDoodle.forSong`).
+    var songKey = ""
 
     @State private var activeId: String?
     @State private var deleted: SongNote?
@@ -83,12 +85,19 @@ struct NowPlayingNotePage: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if notes.isEmpty && deleted == nil && !writing {
-                // Android NoteEmptyState (the label; the doodle stays on Android).
-                Text("No notes yet")
-                    .yoinRole(Tokens.type.titleSmall)
-                    .foregroundStyle(scheme.onSurfaceVariant)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .transition(.opacity)
+                // Android NoteEmptyState: a doodle (one of three, per song) over a plain label, no prompt
+                // (2026-10-08 owner). The doodle drops out when the page is too short for it (Android
+                // NoteDoodleMaxWidth 240, NoteEmptyMinHeight 64).
+                let doodle = NoteDoodle.forSong(songKey)
+                DoodleColumn(marks: doodle.marks, scheme: scheme, drawKey: "\(songKey)|\(doodle.rawValue)",
+                             reserve: 64, widest: 240, spacing: 8) {
+                    Text("No notes yet")
+                        .yoinRole(Tokens.type.titleSmall)
+                        .foregroundStyle(scheme.onSurfaceVariant)
+                }
+                .padding(.horizontal, 16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .transition(.opacity)
             } else {
                 header
                 list

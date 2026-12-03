@@ -35,8 +35,8 @@ import com.gpo.yoin.ui.home.HomeSection
 import com.gpo.yoin.ui.home.titleRes
 
 /*
- * Settings › Features and appearance › AI features › Experimental features (v4: merged single group at the
- * bottom of AI features; LabsPageContent stays addressable for standalone deep links and the Tips demo).
+ * Yoin Labs (Settings IA v4's Experimental features; since 2026-12-02 its parts live on the Smart assist pages,
+ * and LabsPageContent stays addressable for standalone deep links and the Tips demo).
  * Gemini Nano's state on this device, with a download button when it can be fetched, Gemini Nano diagnostics,
  * and each beta feature's switch in one segmented group.
  */
@@ -45,51 +45,6 @@ internal fun filterUnavailableReason(reason: String?, showRawDiagnostic: Boolean
 
 private fun visibleUnavailableReason(reason: String?): String? =
     filterUnavailableReason(reason, BuildConfig.DEBUG || BuildConfig.NANO_TEST)
-
-@Composable
-internal fun ExperimentalFeaturesSection(modifier: Modifier = Modifier) {
-    val context = LocalContext.current
-    val container = (context.applicationContext as YoinApplication).container
-    val processor = container.lyricHighlightProcessor
-    val singManager = container.singModelManager
-    val status by processor.status.collectAsState()
-    val downloading by processor.downloading.collectAsState()
-    val reason by processor.unavailableReason.collectAsState()
-    val optedIn by processor.optedIn.collectAsState()
-    val greetingsOn by processor.greetingsEnabled.collectAsState()
-    val aboutFollowUpsOn by processor.aboutFollowUpsEnabled.collectAsState()
-    val singBackend by SingAcceleratorReport.get(context).last.collectAsState()
-    val singModel by singManager.state.collectAsState()
-    LaunchedEffect(processor, singManager) {
-        processor.checkNow()
-        singManager.refresh()
-    }
-    ExperimentalFeaturesGroup(
-        state = LabsState(
-            nano = if (downloading) NanoStatus.DOWNLOADING else status,
-            reason = visibleUnavailableReason(reason),
-            lyricsOn = optedIn,
-            greetingsOn = greetingsOn,
-            aboutFollowUpsOn = aboutFollowUpsOn,
-            singBackend = singBackend,
-            singModel = singModel,
-        ),
-        onDownload = processor::downloadNow,
-        onCheckAgain = processor::checkNow,
-        onLyricsChange = processor::setOptedIn,
-        onGreetingsChange = processor::setGreetingsEnabled,
-        onAboutFollowUpsChange = processor::setAboutFollowUpsEnabled,
-        onDownloadSingModel = singManager::downloadNow,
-        onRemoveSingModel = singManager::removeModel,
-        onOpenTensorEasterEgg = {
-            context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.TensorEasterEgg))
-        },
-        onOpenDiagnostics = {
-            context.startActivity(SettingsFeatureActivity.intent(context, SettingsFeature.NanoDiagnostics))
-        },
-        modifier = modifier,
-    )
-}
 
 @Composable
 internal fun LabsPageContent(modifier: Modifier = Modifier) {
@@ -214,40 +169,7 @@ internal fun ExperimentalFeaturesGroup(
     val nanoHere = state.nano != null && state.nano != NanoStatus.UNAVAILABLE
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsGroup(title = stringResource(R.string.labs_features_section)) {
-            item {
-                SettingsItem(
-                    icon = YoinSymbols.Sparkle,
-                    title = stringResource(R.string.labs_nano_name),
-                    summary = stringResource(
-                        when (state.nano) {
-                            NanoStatus.AVAILABLE -> R.string.labs_nano_ready
-                            NanoStatus.DOWNLOADABLE -> R.string.labs_nano_downloadable
-                            NanoStatus.DOWNLOADING -> R.string.labs_nano_downloading
-                            NanoStatus.UNAVAILABLE -> R.string.labs_nano_unsupported
-                            null -> R.string.labs_nano_checking
-                        },
-                    ),
-                    // AICore's own words, small: what a bug report needs when a supported phone says no.
-                    summaryDetail = state.reason?.takeIf { state.nano == NanoStatus.UNAVAILABLE },
-                    trailing = {
-                        when (state.nano) {
-                            NanoStatus.DOWNLOADABLE -> FilledTonalButton(onClick = {
-                                haptics.performContextClick()
-                                onDownload()
-                            }, modifier = Modifier.handPointer()) { Text(stringResource(R.string.labs_nano_download)) }
-                            NanoStatus.DOWNLOADING, null -> CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 3.dp,
-                            )
-                            NanoStatus.UNAVAILABLE -> TextButton(onClick = {
-                                haptics.performContextClick()
-                                onCheckAgain()
-                            }, modifier = Modifier.handPointer()) { Text(stringResource(R.string.labs_nano_check_again)) }
-                            NanoStatus.AVAILABLE -> Unit
-                        }
-                    },
-                )
-            }
+            item { NanoStatusItem(nano = state.nano, reason = state.reason, onDownload = onDownload, onCheckAgain = onCheckAgain) }
             if (state.singModel != null) {
                 item {
                     LyraSingLabsRow(
@@ -380,4 +302,42 @@ internal fun ExperimentalFeaturesGroup(
             )
         }
     }
+}
+
+/** Gemini Nano on this device: its state, AICore's reason when it says no, and download / check again. */
+@Composable
+internal fun NanoStatusItem(nano: NanoStatus?, reason: String?, onDownload: () -> Unit, onCheckAgain: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    SettingsItem(
+        icon = YoinSymbols.Sparkle,
+        title = stringResource(R.string.labs_nano_name),
+        summary = stringResource(
+            when (nano) {
+                NanoStatus.AVAILABLE -> R.string.labs_nano_ready
+                NanoStatus.DOWNLOADABLE -> R.string.labs_nano_downloadable
+                NanoStatus.DOWNLOADING -> R.string.labs_nano_downloading
+                NanoStatus.UNAVAILABLE -> R.string.labs_nano_unsupported
+                null -> R.string.labs_nano_checking
+            },
+        ),
+        // AICore's own words, small: what a bug report needs when a supported phone says no.
+        summaryDetail = reason?.takeIf { nano == NanoStatus.UNAVAILABLE },
+        trailing = {
+            when (nano) {
+                NanoStatus.DOWNLOADABLE -> FilledTonalButton(onClick = {
+                    haptics.performContextClick()
+                    onDownload()
+                }, modifier = Modifier.handPointer()) { Text(stringResource(R.string.labs_nano_download)) }
+                NanoStatus.DOWNLOADING, null -> CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 3.dp,
+                )
+                NanoStatus.UNAVAILABLE -> TextButton(onClick = {
+                    haptics.performContextClick()
+                    onCheckAgain()
+                }, modifier = Modifier.handPointer()) { Text(stringResource(R.string.labs_nano_check_again)) }
+                NanoStatus.AVAILABLE -> Unit
+            }
+        },
+    )
 }

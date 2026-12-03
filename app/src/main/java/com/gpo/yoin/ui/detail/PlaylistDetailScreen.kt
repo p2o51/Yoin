@@ -97,10 +97,15 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxHeight
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyStateDoodle
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.BarExtraAction
@@ -1071,7 +1076,7 @@ private fun PlaylistWideOverview(
                 .weight(1f)
                 .widthIn(max = PlaylistWideListMaxWidth)
                 .fillMaxHeight()
-                .padding(top = 16.dp),
+                .padding(top = 16.dp),            emptyDoodle = true,
         )
     }
 }
@@ -1212,6 +1217,9 @@ private fun PlaylistPullUpOverview(
 // sleeves hang at most ~0.07 × the side below the cover, well inside it.
 private val PlaylistHeroBand = 56.dp
 
+/** The empty playlist's cassette: a little smaller than a page's doodle, it sits under the hero. */
+private val PlaylistDoodleSize = DpSize(160.dp, 160.dp * (DoodleViewBoxHeight / DoodleViewBoxWidth))
+
 private val PlaylistLandscapeCoverSide = 256.dp
 
 // The landscape cover's start margin and its gutter to the meta: the sleeves
@@ -1347,8 +1355,12 @@ private fun PlaylistHeroDetails(
                     .wrapContentHeight(align = Alignment.Top, unbounded = true),
             )
         } else {
-            // Quiet empty state. The always-armed bottom bar stays; Play just
-            // no-ops here.
+            // Quiet empty state: the blank cassette over the line. The
+            // always-armed bottom bar stays; Play just no-ops here.
+            if (!content.tracksUnavailable) {
+                EmptyStateDoodle(EmptyDoodle.EmptyPlaylist, Modifier.size(PlaylistDoodleSize))
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             Text(
                 text = stringResource(
                     if (content.tracksUnavailable) {
@@ -1377,6 +1389,8 @@ internal fun PlaylistTrackList(
     header: (@Composable () -> Unit)? = null,
     // Compact pulled-up state only: the trailing liner-notes item.
     footer: (@Composable () -> Unit)? = null,
+    // Medium and Wide: the empty line gets the blank cassette over it (Compact's hero carries it).
+    emptyDoodle: Boolean = false,
 ) {
     val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     LazyColumn(
@@ -1412,16 +1426,7 @@ internal fun PlaylistTrackList(
             }
         } else {
             item(key = "playlist-empty") {
-                Text(
-                    text = stringResource(
-                        if (content.tracksUnavailable) {
-                            R.string.detail_playlist_tracks_unavailable
-                        } else {
-                            R.string.detail_playlist_empty_list
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Column(
                     modifier = Modifier
                         .animateItem(
                             fadeInSpec = YoinMotion.effectsSpring(),
@@ -1429,7 +1434,23 @@ internal fun PlaylistTrackList(
                             fadeOutSpec = YoinMotion.effectsSpring(),
                         )
                         .padding(start = 8.dp, top = 8.dp),
-                )
+                ) {
+                    if (emptyDoodle && !content.tracksUnavailable) {
+                        EmptyStateDoodle(EmptyDoodle.EmptyPlaylist, Modifier.size(PlaylistDoodleSize))
+                        Spacer(modifier = Modifier.height(12.dp))
+                    }
+                    Text(
+                        text = stringResource(
+                            if (content.tracksUnavailable) {
+                                R.string.detail_playlist_tracks_unavailable
+                            } else {
+                                R.string.detail_playlist_empty_list
+                            },
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
         // Keyed by the entry (a playlist may hold the same song twice), so a
@@ -1659,6 +1680,7 @@ private fun PlaylistMediumOverview(
             .fillMaxSize()
             .yoinPageContentWidth()
             .padding(horizontal = 16.dp),
+        emptyDoodle = true,
         header = {
             Row(
                 modifier = Modifier

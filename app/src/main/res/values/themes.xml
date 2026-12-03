@@ -57,6 +57,19 @@
         <item name="postSplashScreenTheme">@style/Theme.Yoin</item>
     </style>
 
+    <!--
+      Share elsewhere's window (long-press Share): see-through, no window animation and no dim of its own; the
+      modal sheet draws its scrim and rises on its own spring.
+    -->
+    <style name="Theme.Yoin.ShareSheet" parent="Theme.Yoin">
+        <item name="android:windowIsTranslucent">true</item>
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:windowAnimationStyle">@null</item>
+        <item name="android:windowDisablePreview">true</item>
+        <item name="android:backgroundDimEnabled">false</item>
+        <item name="android:colorBackgroundCacheHint">@null</item>
+    </style>
+
     <!-- The widget play button's invisible host (WidgetPlayActivity): no window, no animation, no preview. -->
     <style name="Theme.Yoin.WidgetTrampoline" parent="@android:style/Theme.Translucent.NoTitleBar">
         <item name="android:windowAnimationStyle">@null</item>

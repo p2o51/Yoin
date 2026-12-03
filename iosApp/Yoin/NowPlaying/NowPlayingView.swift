@@ -2392,7 +2392,9 @@ struct NowPlayingView: View, Equatable {
         switch page {
         case .lyrics:
             lyricsHandoff(height: height) {
-                if let t = engineTrack, case .lines(let loaded) = data.lyricsState(t) {
+                if EmptyDemo.on("lyrics") {
+                    lyricsMissing(clear: height, full: true)
+                } else if let t = engineTrack, case .lines(let loaded) = data.lyricsState(t) {
                     expandedLyrics(t, loaded, wideType: wideType, height: height)
                         // New lyrics (a search / edit applied) open as a new list.
                         .id(ObjectIdentifier(loaded.lyrics))
@@ -2404,7 +2406,7 @@ struct NowPlayingView: View, Equatable {
                         .frame(height: height, alignment: .top)
                 } else {
                     lyrics(p, clear: height, under: 0, anchor: height * Tokens.np.LYRICS_ANCHOR_FRACTION.cg,
-                           fadeTop: true)
+                           fadeTop: true, full: true)
                 }
             }
         case .about:
@@ -2456,7 +2458,8 @@ struct NowPlayingView: View, Equatable {
             editingId: editingNoteId,
             onEdit: { startEditing($0) },
             deleteRequest: noteDeleteRequest,
-            onDeleteRequestTaken: { noteDeleteRequest = nil }
+            onDeleteRequestTaken: { noteDeleteRequest = nil },
+            songKey: "\(key.provider):\(key.rawId)"
         )
     }
 
@@ -2487,8 +2490,11 @@ struct NowPlayingView: View, Equatable {
 
     @ViewBuilder
     private func lyrics(_ p: PlaybackSnapshot, clear: CGFloat, under: CGFloat,
-                        anchor: CGFloat, fadeTop: Bool, wraps: Bool = true, solo: Bool = false) -> some View {
-        if let t = engineTrack {
+                        anchor: CGFloat, fadeTop: Bool, wraps: Bool = true, solo: Bool = false,
+                        full: Bool = false) -> some View {
+        if EmptyDemo.on("lyrics") {
+            lyricsMissing(clear: clear, full: full)
+        } else if let t = engineTrack {
             switch data.lyricsState(t) {
             case .loading:
                 // Android LyricsDisplay: the loading indicator at the window's start.
@@ -2499,8 +2505,7 @@ struct NowPlayingView: View, Equatable {
                     .frame(height: clear, alignment: .center)
                     .accessibilityLabel("Loading lyrics")
             case .none:
-                // Android LyricsDisplay: the empty label at the window's start.
-                windowLabel(String(localized: "No lyrics available"), clear: clear)
+                lyricsMissing(clear: clear, full: full)
             case .lines(let loaded) where loaded.synced && !wraps && !solo:
                 // The one-line row (Android OneLineLyricRow): the line replaced
                 // in place, never a list scrolled through a 32 pt slot.
@@ -2606,6 +2611,35 @@ struct NowPlayingView: View, Equatable {
     }
 
     /// A plain label at the window's start (bodyMedium, onSurfaceVariant).
+    /// No lyrics (Android LyricsDisplay / LyricsFullscreenPane, #440): the blank lyric sheet and its pencil over
+    /// the line, where the slot has room for it. The resting slot: a smaller sheet at the window's start over the
+    /// bodyMedium label; the Lyrics page: centred, titleMedium.
+    @ViewBuilder
+    private func lyricsMissing(clear: CGFloat, full: Bool) -> some View {
+        let text = String(localized: "No lyrics available")
+        if full {
+            EmptyDoodleColumn(doodle: .lyricsMissing, scheme: scheme, reserve: 64) {
+                Text(text)
+                    .yoinRole(Tokens.type.titleMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+                    .multilineTextAlignment(.center)
+            }
+            .padding(.horizontal, 24)
+            .frame(maxWidth: .infinity)
+            .frame(height: clear)
+        } else {
+            // Android LyricsDoodleWidth: a little smaller than a page's, the lyrics sit beside the cover.
+            EmptyDoodleColumn(doodle: .lyricsMissing, scheme: scheme, reserve: 48, widest: 180, spacing: 12,
+                              alignment: .leading) {
+                Text(text)
+                    .yoinRole(Tokens.type.bodyMedium)
+                    .foregroundStyle(scheme.onSurfaceVariant)
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
+            .frame(height: clear, alignment: .center)
+        }
+    }
+
     private func windowLabel(_ text: String, clear: CGFloat) -> some View {
         Text(text)
             .yoinRole(Tokens.type.bodyMedium)

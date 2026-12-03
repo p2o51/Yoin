@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
                         }
                     }
                     LandingHost(gate = landingGate)
+                    // 0.6.4's new question, once, for listeners who finished the landing before it asked.
+                    com.gpo.yoin.ui.shareelsewhere.FriendsAppsPromptHost(landingShowing = landingGate.showing)
                     ContinueOnCard(continueOn = (application as YoinApplication).container.continueOn)
                 }
             }

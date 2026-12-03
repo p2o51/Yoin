@@ -52,6 +52,7 @@ class YoinEdgeSplitGroup extends StatefulWidget {
     this.editPose,
     this.onLibraryLongPress,
     this.onPillLongPress,
+    this.onPillNothingPlaying,
     this.pill,
     this.segmentsOverride,
     this.sideOverride,
@@ -74,6 +75,9 @@ class YoinEdgeSplitGroup extends StatefulWidget {
 
   /// Long-press the pill on a song: its sheet.
   final ValueChanged<Track>? onPillLongPress;
+
+  /// Tap the pill with no song: Library instead of an empty player.
+  final VoidCallback? onPillNothingPlaying;
 
   /// The lower capsule's content in place of the live upright pill (tests, Tips demos).
   final Widget? pill;
@@ -275,6 +279,7 @@ class _YoinEdgeSplitGroupState extends State<YoinEdgeSplitGroup> with TickerProv
                                 widget.pill ??
                                 NowPlayingPillVertical(
                                   onLongPress: widget.onPillLongPress,
+                                  onNothingPlaying: widget.onPillNothingPlaying,
                                   // Stepping out but still composed on the way into edit: no press, tap or haptic.
                                   enabled: !(widget.editPose?.editing ?? false),
                                 ),

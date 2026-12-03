@@ -4,6 +4,7 @@ import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
@@ -79,6 +80,8 @@ class OpenInCoordinator(
     private val lookup: MusicLinkLookup,
     private val profiles: suspend () -> List<Profile>,
     private val activeProfileId: () -> String?,
+    /** Settings › Smart assist › Magic links: whether links from a service are read at all (all on by default). */
+    private val serviceEnabled: (YoinMusicLinkService) -> Boolean = { true },
 ) {
     private val _prompt = MutableStateFlow<OpenInPrompt?>(null)
     val prompt: StateFlow<OpenInPrompt?> = _prompt.asStateFlow()
@@ -99,9 +102,12 @@ class OpenInCoordinator(
 
     /**
      * Show the prompt for [link] (read off the clipboard). False when there is no account to open or search
-     * it in (before the first one is added): nothing is shown, and the caller doesn't count it as offered.
+     * it in (before the first one is added), or when its service is turned off: nothing is shown, and the
+     * caller doesn't count it as offered.
      */
-    suspend fun offerClipboard(link: YoinMusicLink): Boolean = showPrompt(link, fromShare = false)
+    suspend fun offerClipboard(link: YoinMusicLink): Boolean =
+        // A service turned off in Settings › Smart assist › Magic links: its links are left alone.
+        serviceEnabled(link.service) && showPrompt(link, fromShare = false)
 
     private suspend fun showPrompt(link: YoinMusicLink, fromShare: Boolean): Boolean {
         val accounts = profiles()
@@ -285,6 +291,11 @@ class OpenInCoordinator(
         if (trimmed.isEmpty()) return
         scope.launch {
             val found = YoinMusicLinkParser.findFirst(trimmed)
+            // A service turned off: its link is left alone, as a link that led nowhere (the rest is searched).
+            if (found != null && !serviceEnabled(found.service)) {
+                searchRequest(trimmed, found)?.let { requestChannel.send(it) }
+                return@launch
+            }
             if (found != null) {
                 val resolved = if (found.needsRedirectResolution) lookup.resolve(found) else found
                 if (resolved != null) {

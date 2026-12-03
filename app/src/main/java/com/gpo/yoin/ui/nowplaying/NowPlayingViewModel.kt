@@ -63,6 +63,7 @@ class NowPlayingViewModel(
     private val spotifyDeviceMemory: SpotifyDeviceMemory = SpotifyDeviceMemory.InMemory(),
     private val clock: () -> Long = System::currentTimeMillis,
     private val linkedSongRatings: LinkedSongRatings = LinkedSongRatings.None,
+    private val panelPreference: NowPlayingPanelPreference = NowPlayingPanelPreference.InMemory(),
 ) : ViewModel() {
 
     /** Share-as-image state retained across configuration changes (lyrics selection, open sheets). */
@@ -77,9 +78,20 @@ class NowPlayingViewModel(
     private val _detailPage = MutableStateFlow(NowPlayingDetailPage.Lyrics)
     val detailPage: StateFlow<NowPlayingDetailPage> = _detailPage.asStateFlow()
 
-    /** Medium/Wide window presentation mode: side panel (false) or full expanded surface (true). */
-    private val _mediumFullscreen = MutableStateFlow(false)
+    // Medium / Wide windows: side panel (false) or the Full state (true —
+    // the enlarged phone on Medium, the two columns on Wide), 断点交接 §3.4.
+    // Held here — not in the composition — so a detail Activity recreated by
+    // rotation keeps the user's choice (MainActivity never recreates; the
+    // model survives either way).
+    // Starts where an open lands (full window unless the user keeps the panel), so a cold first open
+    // never shows a panel frame before resetFullscreenForOpen() runs.
+    private val _mediumFullscreen = MutableStateFlow(!panelPreference.panelPreferred())
     val mediumFullscreen: StateFlow<Boolean> = _mediumFullscreen.asStateFlow()
+
+    // The user keeps the side panel (its corner toggle); off by default, so Now
+    // Playing opens full window (layout v4).
+    private val _panelPreferred = MutableStateFlow(panelPreference.panelPreferred())
+    val panelPreferred: StateFlow<Boolean> = _panelPreferred.asStateFlow()
 
     /**
      * Note draft held in Compose snapshot state (not a StateFlow) so IME composition reads it
@@ -456,6 +468,18 @@ class NowPlayingViewModel(
         _mediumFullscreen.value = fullscreen
     }
 
+    /** A fresh open: the panel only where the user keeps it. */
+    fun resetFullscreenForOpen() {
+        _mediumFullscreen.value = !_panelPreferred.value
+    }
+
+    /** The panel's corner toggle: switches Panel ⇄ Full and remembers the choice. */
+    fun togglePanel(toPanel: Boolean) {
+        _mediumFullscreen.value = !toPanel
+        _panelPreferred.value = toPanel
+        panelPreference.setPanelPreferred(toPanel)
+    }
+
     /** Claims today's single "tap to expand" lyric hint; persists immediately across windows. */
     fun claimLyricIdleHint(today: LocalDate = LocalDate.now()): Boolean {
         if (!lyricIdleHintAllowed(lyricHintStore.lastShownEpochDay(), today)) return false
@@ -492,6 +516,7 @@ class NowPlayingViewModel(
                 spatialAudio = container.spatialAudio.state,
                 spotifyDeviceMemory = container.spotifyDeviceMemory,
                 linkedSongRatings = container.linkedSongRatings,
+                panelPreference = container.nowPlayingPanelPreference,
             ) as T
     }
 }

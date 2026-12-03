@@ -278,7 +278,7 @@ class LibraryPullRefreshTest {
     fun should_readTheLibrarysSongsAgain_when_appleSongsIsPulled() = runTest {
         var songs = listOf(track(MediaId.PROVIDER_APPLE_MUSIC, "s1", "Alpha"))
         val repository = repositoryFor(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers { songs }
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers { songs }
         val viewModel = shownLibrary(repository)
         viewModel.selectTab(LibraryTab.Songs)
         advanceUntilIdle()
@@ -288,7 +288,7 @@ class LibraryPullRefreshTest {
         advanceUntilIdle()
 
         assertEquals(listOf("s1", "s2"), content(viewModel).songs.orEmpty().map { it.id.rawId })
-        coVerify(exactly = 2) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 2) { repository.getLibrarySongs(size = 100, offset = 0) }
     }
 
     @Test

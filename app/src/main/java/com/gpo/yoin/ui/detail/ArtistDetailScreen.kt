@@ -133,6 +133,8 @@ fun ArtistDetailScreen(
     menu: DetailMenu = DetailMenu(),
     onMostPlayedClick: (index: Int) -> Unit = {},
     onShare: () -> Unit = {},
+    // A hold on Share: the page's links on the other services (docs/share-elsewhere.md). Null: no hold.
+    onShareElsewhere: (() -> Unit)? = null,
     isPlaying: Boolean = false,
     onOpenNowPlaying: () -> Unit = {},
     nowPlayingOpen: Boolean = false,
@@ -337,6 +339,8 @@ fun ArtistDetailScreen(
                     BarExtraAction(
                         icon = YoinSymbols.Share,
                         label = stringResource(R.string.detail_artist_share),
+                        onLongClick = onShareElsewhere,
+                        longClickLabel = stringResource(R.string.share_elsewhere_entry),
                         onClick = onShare,
                     ),
                 ),
