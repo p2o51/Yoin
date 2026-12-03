@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.nowplaying
 
+import com.gpo.yoin.ui.component.YoinRetrySymbol
 import android.content.Context
 import android.content.res.Resources
 import android.os.Build
@@ -857,7 +858,11 @@ private fun ShareActions(
                 ) { status ->
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            imageVector = if (status == SaveStatus.Saved) YoinSymbols.DownloadDone else YoinSymbols.Download,
+                            imageVector = when (status) {
+                                SaveStatus.Saved -> YoinSymbols.DownloadDone
+                                SaveStatus.Failed -> YoinRetrySymbol
+                                else -> YoinSymbols.Download
+                            },
                             contentDescription = null,
                         )
                         Spacer(Modifier.width(8.dp))

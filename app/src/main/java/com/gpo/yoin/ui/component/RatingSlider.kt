@@ -55,6 +55,8 @@ import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -103,6 +105,12 @@ import kotlin.math.roundToInt
  * @param onClear takes the rating back to "not rated" (the drop zone, and the
  *   accessibility action "Clear rating" while the bar holds a score). Null:
  *   the bar offers no clear.
+ * @param thickness the bar across (Now Playing's [ColumnBarThickness]; the song sheet's compact bar is thinner).
+ * @param labelStyle the number's style.
+ * @param startLabel horizontal only: words at the track's start (the song sheet's "4 notes, 2 About"), split
+ *   along the fill's edge like the number, so they read over the track and over the fill alike.
+ * @param labelEndPadding horizontal only: the number's room from the bar's end, the number set flush to
+ *   it (the song sheet's compact bar keeps the whole score inside its end cap). Null: Now Playing's slot.
  */
 @Composable
 fun RatingSlider(
@@ -116,6 +124,10 @@ fun RatingSlider(
     unratedHint: String? = null,
     clearTarget: RatingClearTarget? = null,
     onClear: (() -> Unit)? = null,
+    thickness: Dp = ColumnBarThickness,
+    labelStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    startLabel: String? = null,
+    labelEndPadding: Dp? = null,
 ) {
     val isVertical = orientation == Orientation.Vertical
     val haptics = rememberYoinHaptics()
@@ -157,7 +169,7 @@ fun RatingSlider(
 
     Box(
         modifier = modifier
-            .columnBarTrack(isVertical, MaterialTheme.colorScheme.surfaceVariant)
+            .columnBarTrack(isVertical, MaterialTheme.colorScheme.surfaceVariant, thickness)
             .onSizeChanged {
                 trackDimensionPx = (if (isVertical) it.height else it.width).coerceAtLeast(1)
             }
@@ -342,19 +354,38 @@ fun RatingSlider(
         // edge (rounded end included). Crossing the color by the score alone
         // (80 → 100 %) left 8.6 on a short bar half covered by a fill the
         // number didn't follow.
+        if (startLabel != null && !isVertical) {
+            ColumnBarLabel(
+                fraction = fraction,
+                isVertical = false,
+                trackContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                fillContentColor = MaterialTheme.colorScheme.onPrimary,
+                atStart = true,
+            ) { color ->
+                Text(
+                    text = startLabel,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = color,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
         val shownLabel = label ?: lastLabel.value
         ColumnBarLabel(
             fraction = fraction,
             isVertical = isVertical,
             trackContentColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = labelAlpha),
             fillContentColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = labelAlpha),
+            endPadding = labelEndPadding ?: ColumnBarLabelEndPadding,
         ) { color ->
             Text(
                 text = shownLabel,
-                style = MaterialTheme.typography.titleLarge.withTabularFigures(),
+                style = labelStyle.withTabularFigures(),
                 color = color,
                 maxLines = 1,
                 softWrap = false,
+                textAlign = if (labelEndPadding != null) TextAlign.End else TextAlign.Unspecified,
                 modifier = Modifier.widthIn(min = 36.dp),
             )
         }
@@ -370,9 +401,9 @@ fun RatingSlider(
  */
 internal val ColumnBarThickness = 48.dp
 
-/** The bar's track: [ColumnBarThickness] across (it fills the slot along), a full capsule in [color]. */
-internal fun Modifier.columnBarTrack(isVertical: Boolean, color: Color): Modifier =
-    then(if (isVertical) Modifier.width(ColumnBarThickness) else Modifier.fillMaxWidth().height(ColumnBarThickness))
+/** The bar's track: [thickness] across (it fills the slot along), a full capsule in [color]. */
+internal fun Modifier.columnBarTrack(isVertical: Boolean, color: Color, thickness: Dp = ColumnBarThickness): Modifier =
+    then(if (isVertical) Modifier.width(thickness) else Modifier.fillMaxWidth().height(thickness))
         .clip(YoinShapeTokens.Full)
         .background(color)
 
@@ -396,7 +427,8 @@ internal fun BoxScope.ColumnBarFill(fraction: () -> Float, isVertical: Boolean, 
 /**
  * The bar's label slot (the rating's number, Sing's microphone): at the top of a standing bar, the end
  * of a lying one, drawn twice — [trackContentColor] over the track, [fillContentColor] where the fill
- * runs behind it, split along the fill's own edge.
+ * runs behind it, split along the fill's own edge. [atStart]: a lying bar's start instead (the song
+ * sheet's counts), leaving the end to the number.
  */
 @Composable
 internal fun BoxScope.ColumnBarLabel(
@@ -404,11 +436,15 @@ internal fun BoxScope.ColumnBarLabel(
     isVertical: Boolean,
     trackContentColor: Color,
     fillContentColor: Color,
+    atStart: Boolean = false,
+    endPadding: Dp = ColumnBarLabelEndPadding,
     content: @Composable (Color) -> Unit,
 ) {
-    ColumnBarLabelLayer(isVertical) { content(trackContentColor) }
+    ColumnBarLabelLayer(isVertical, atStart = atStart, endPadding = endPadding) { content(trackContentColor) }
     ColumnBarLabelLayer(
         isVertical = isVertical,
+        atStart = atStart,
+        endPadding = endPadding,
         // The same label again: one is enough for TalkBack.
         modifier = Modifier.clearAndSetSemantics {}.drawWithContent {
             // Read in draw: the fill's spring redraws the split, no recomposition.
@@ -424,14 +460,29 @@ internal fun BoxScope.ColumnBarLabel(
 private fun BoxScope.ColumnBarLabelLayer(
     isVertical: Boolean,
     modifier: Modifier = Modifier,
+    atStart: Boolean = false,
+    endPadding: Dp = ColumnBarLabelEndPadding,
     content: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.matchParentSize().then(modifier)) {
         Box(
-            contentAlignment = Alignment.Center,
+            contentAlignment = if (atStart) Alignment.CenterStart else Alignment.Center,
             modifier = Modifier
-                .align(if (isVertical) Alignment.TopCenter else Alignment.CenterEnd)
-                .then(if (isVertical) Modifier.padding(top = 8.dp) else Modifier.padding(end = 12.dp)),
+                .align(
+                    when {
+                        isVertical -> Alignment.TopCenter
+                        atStart -> Alignment.CenterStart
+                        else -> Alignment.CenterEnd
+                    },
+                )
+                .then(
+                    when {
+                        isVertical -> Modifier.padding(top = 8.dp)
+                        // Clear of the number at the end (its 36dp slot and padding).
+                        atStart -> Modifier.padding(start = 16.dp, end = StartLabelEndReserve)
+                        else -> Modifier.padding(end = endPadding)
+                    },
+                ),
         ) { content() }
     }
 }
@@ -452,6 +503,12 @@ private fun DrawScope.columnBarFillOutline(fraction: Float, isVertical: Boolean)
         is Outline.Generic -> Outline.Generic(Path().apply { addPath(outline.path, origin) })
     }
 }
+
+/** A lying bar's number from its end (Now Playing's). */
+private val ColumnBarLabelEndPadding = 12.dp
+
+/** A lying bar's start words stop this far before the end, where the number sits. */
+private val StartLabelEndReserve = 64.dp
 
 /** How far around the clear button a finger still counts as on it. */
 private val RatingClearSlop = 12.dp

@@ -265,6 +265,17 @@
     <string name="track_menu_favorite">Favorite</string>
     <string name="track_menu_favorited">Favorited</string>
     <string name="track_menu_view_in_scrapbook">View in Scrapbook</string>
+    <!-- The song sheet's row above its buttons (owner 2026-12-03): the song's notes and About entries, inside its rating bar. A part that is 0 is left out. -->
+    <plurals name="track_menu_record_notes">
+        <item quantity="one">%d note</item>
+        <item quantity="other">%d notes</item>
+    </plurals>
+    <plurals name="track_menu_record_about">
+        <item quantity="one">%d About</item>
+        <item quantity="other">%d About</item>
+    </plurals>
+    <!-- Both parts: notes, then About. A comma, never a "·" (write-copy rule). -->
+    <string name="track_menu_record_both">%1$s, %2$s</string>
     <string name="track_menu_remove_from_playlist">Remove from playlist</string>
     <!-- Playlist "Back up" (docs/playlist-transfer.md §7) -->
     <string name="detail_playlist_backup_menu">Cloud backup</string>
