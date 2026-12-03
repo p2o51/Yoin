@@ -376,10 +376,14 @@ struct MemoriesView: View {
     /// use (Android rememberMemoryAlbumOpen). The first time ever the notice asks before switching, on
     /// the button tapped ([anchor]), since a switch stops what is playing.
     private func open(_ card: MemoryCard, from anchor: String) {
-        guard let owner = card.owner else { return model.open(card.album) }
+        guard let owner = card.owner else {
+            ScrapbookFocusRequest.shared.requestAlbum(card.album.id)
+            return model.open(card.album)
+        }
         deck.switchGate.request(from: anchor, account: owner.name, subject: card.album.title, opensAlbum: true) {
             Task {
                 guard await model.switchAccount(to: owner.profileId, provider: card.album.id.provider) else { return }
+                ScrapbookFocusRequest.shared.requestAlbum(card.album.id)
                 model.open(card.album)
             }
         }

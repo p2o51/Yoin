@@ -203,18 +203,27 @@ final class NowPlayingPresentation {
         withTransaction(t) { mounted = value }
     }
 
-    /// Open keeps the Expressive bounce (clamped at the page). Close lands
-    /// critically damped at the same stiffness: same pace, no swing past
-    /// the pill (the geometry clamps at 0 as well, for a fast fling).
+    /// Both open and close land critically damped against their clamped endpoints (`min(progress, 1)`
+    /// on open, `0` on close) so the card never slams into the top of the screen, lingers `inFlight`,
+    /// or dips back down after arriving.
     private func springFor(_ open: Bool) -> Spring {
         if slow { return Spring(response: 3, dampingRatio: 1) }
         if GlassLab.shared.sharedMotion {
             let s = Tokens.motion.expressiveDefaultSpatial
             let k = Double(s.stiffness)
-            let ratio = open ? Double(s.damping) : max(1, Double(s.damping))
+            let ratio = max(open ? 0.96 : 1, Double(s.damping))
             return Spring(mass: 1, stiffness: k, damping: ratio * 2 * k.squareRoot())
         }
-        return Spring(response: 0.42, dampingRatio: open ? 0.78 : 1)
+        return Spring(response: open ? 0.36 : 0.34, dampingRatio: open ? 0.96 : 1)
+    }
+
+    /// True once both the pill and page frames for `anchor` are measured, so the flying copy can
+    /// seamlessly replace the page's own element without flashing blank on frame 1.
+    func hasFlight(_ anchor: NowPlayingMorphAnchor) -> Bool {
+        switch anchor {
+        case .cover: pillCoverFrame.width > 1 && pageCoverFrame.width > 1
+        case .title: pillTitleFrame.width > 1 && pageTitleFrame.width > 1
+        }
     }
 }
 
@@ -247,12 +256,12 @@ final class NowPlayingSpring: NSObject {
         self.apply = apply
         self.completion = completion
         currentVelocity = velocity
-        guard abs(delta) > 0.0005 || abs(velocity) > 0.01 else {
+        guard abs(delta) > 0.001 || abs(velocity) > 0.01 else {
             apply(to)
             completion()
             return
         }
-        duration = spring.settlingDuration(target: delta, initialVelocity: velocity, epsilon: 0.0005)
+        duration = spring.settlingDuration(target: delta, initialVelocity: velocity, epsilon: 0.002)
         // The clock starts at the first frame, not now: mounting the page
         // can take a frame or two, and the spring must not have run on
         // without being seen (the open would start half way).
@@ -337,36 +346,42 @@ struct NowPlayingMorph: View {
             let radius = max(0, lerp(fromPanel ? np.panelRadius : pill.height / 2, fullRadius, clamp01(q)))
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
 
+            let restingFull = !np.inFlight && !np.dragging && q >= 0.999
+            let scale = max(0.01, rect.width / max(screen.width, 1))
+
             ZStack(alignment: .topLeading) {
-                surface(shape: shape, rect: rect, screen: screen, q: q)
+                // One hardware-clipped card container (`CALayer.cornerRadius` + `masksToBounds`)
+                // replaces two full-screen dynamic `.mask` offscreen render passes every 8.3ms frame.
+                ZStack(alignment: .topLeading) {
+                    surface(shape: shape, rect: rect, screen: screen, q: q, inFlight: !restingFull)
 
-                // The pill's own content (artist) rides the shape's top edge
-                // and fades as the page takes over; kept mounted without its wash
-                // so crossing q = 0.22 on close never rebuilds subviews mid-spring.
-                if !fromPanel {
-                    PillContent(showCover: false, showTitle: false, showWash: false)
-                        .frame(width: pill.width, height: pill.height)
-                        .offset(x: rect.minX, y: rect.maxY - pill.height)
-                        .opacity(q < 0.22 ? 1 - smooth(0, 0.22, q) : 0)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
+                    // The pill's own content (artist) rides the shape's bottom edge
+                    // and fades as the page takes over; kept mounted without its wash
+                    // so crossing q = 0.22 on close never rebuilds subviews mid-spring.
+                    if !fromPanel {
+                        PillContent(showCover: false, showTitle: false, showWash: false)
+                            .frame(width: pill.width, height: pill.height)
+                            .offset(x: 0, y: rect.height - pill.height)
+                            .opacity(q < 0.22 ? 1 - smooth(0, 0.22, q) : 0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
+
+                    page(screen: screen, scale: scale, q: q, insets: insets)
+
+                    // From the panel the page itself is the panel's twin: nothing flies.
+                    // Kept mounted while not fromPanel so starting `close` (`inFlight = true`)
+                    // never constructs CoverArt + dual Text views on frame 1 of the close.
+                    if !fromPanel {
+                        flights(np: np, origin: origin, q: q, rect: rect, scale: scale)
+                            .opacity(np.inFlight ? 1 : 0)
+                            .allowsHitTesting(false)
+                            .accessibilityHidden(true)
+                    }
                 }
-
-                page(screen: screen, rect: rect, shape: shape, q: q, insets: insets)
-
-                // From the panel the page itself is the panel's twin: nothing flies.
-                // Kept mounted while not fromPanel so starting `close` (`inFlight = true`)
-                // never constructs CoverArt + mask + dual Text views on frame 1 of the close.
-                if !fromPanel {
-                    flights(np: np, origin: origin, q: q, rect: rect, scale: rect.width / screen.width)
-                        .mask(alignment: .topLeading) {
-                            shape.frame(width: rect.width, height: rect.height)
-                                .offset(x: rect.minX, y: rect.minY)
-                        }
-                        .opacity(np.inFlight ? 1 : 0)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
+                .frame(width: rect.width, height: rect.height, alignment: .topLeading)
+                .clipShape(shape)
+                .offset(x: rect.minX, y: rect.minY)
 
                 if np.closing {
                     // Over the page: nothing on the folding page is live.
@@ -386,9 +401,9 @@ struct NowPlayingMorph: View {
 
     // MARK: Layers
 
-    /// One glass shape the whole way: the pill's glass at 0, the page's
+    /// One glass shape the whole way: the pill's tint at 0, the page's
     /// (glass over the neighbouring albums' colors) at 1.
-    private func surface(shape: RoundedRectangle, rect: CGRect, screen: CGRect, q: CGFloat) -> some View {
+    private func surface(shape: RoundedRectangle, rect: CGRect, screen: CGRect, q: CGFloat, inFlight: Bool) -> some View {
         ZStack {
             // Laid out at fixed `screen.size` and scaled down during the morph so
             // NowPlayingAmbient never re-layouts on every 8.3ms frame.
@@ -398,22 +413,17 @@ struct NowPlayingMorph: View {
                 .scaleEffect(x: max(0.001, rect.width / max(screen.width, 1)),
                              y: max(0.001, rect.height / max(screen.height, 1)))
                 .frame(width: rect.width, height: rect.height)
-                .clipShape(shape)
                 // World: the folded pill already carries it (pillAmbient).
                 .opacity(max(lab.extra("pillAmbient"), smooth(0.04, 0.55, q)))
             Color.clear
-                .morphGlass(q: q, scheme: scheme, brand: brand, in: shape)
+                .morphGlass(q: q, inFlight: inFlight, scheme: scheme, brand: brand, in: shape)
         }
         .frame(width: rect.width, height: rect.height)
-        .offset(x: rect.minX, y: rect.minY)
         .allowsHitTesting(false)
     }
 
-    /// The page at full size, scaled to the shape's width from its top
-    /// leading corner and masked by it.
-    private func page(screen: CGRect, rect: CGRect, shape: RoundedRectangle, q: CGFloat,
-                      insets: EdgeInsets) -> some View {
-        let s = max(0.01, rect.width / screen.width)
+    /// The page at full size, scaled to the shape's width from its top leading corner.
+    private func page(screen: CGRect, scale s: CGFloat, q: CGFloat, insets: EdgeInsets) -> some View {
         // Rebuilt every frame of the morph: `.equatable()` lets SwiftUI skip the
         // page's body when only the geometry around it moved (it compared the
         // new value as changed each frame, ~370 page passes per open/close cycle).
@@ -424,7 +434,6 @@ struct NowPlayingMorph: View {
             .frame(width: screen.width, height: screen.height)
             .coordinateSpace(.named(nowPlayingPageSpace))
             .scaleEffect(s, anchor: .topLeading)
-            .offset(x: rect.minX, y: rect.minY)
             // Never quite 0: the page's first real render lands with the
             // mount, not as a hitch half way through the open.
             // Read off the rise (the shape's height). Objects transform (R5):
@@ -433,35 +442,30 @@ struct NowPlayingMorph: View {
             // to the pill's own content; fading from rise 0.75 down left an
             // empty frosted slab for a third of the fold.
             .opacity(max(0.002, smooth(0.04, 0.2, NowPlayingPresentation.rise(q))))
-            .mask(alignment: .topLeading) {
-                shape.frame(width: rect.width, height: rect.height)
-                    .offset(x: rect.minX, y: rect.minY)
-            }
     }
 
-    /// Cover and title: from the pill's frames into the page, where they
-    /// ride the scaled page from `attach` on (so they stay with the rating
-    /// bar, the transport and the artist line).
+    /// Cover and title: from the pill's frames into the page (expressed in card-local coordinates,
+    /// since the enclosing card container handles `rect.origin` and corner clipping).
     @ViewBuilder
     private func flights(np: NowPlayingPresentation, origin: CGPoint, q: CGFloat, rect: CGRect,
                          scale s: CGFloat) -> some View {
         let p = model.playback
         let w = smooth(0, Self.attach, q)
-        let inPage = { (r: CGRect) in
-            CGRect(x: rect.minX + r.minX * s, y: rect.minY + r.minY * s, width: r.width * s, height: r.height * s)
+        let inCard = { (r: CGRect) in
+            CGRect(x: r.minX * s, y: r.minY * s, width: r.width * s, height: r.height * s)
         }
-        let fromCover = np.pillCoverFrame.offsetBy(dx: -origin.x, dy: -origin.y)
-        if fromCover != .zero, np.pageCoverFrame != .zero {
-            let r = lerp(fromCover, inPage(np.pageCoverFrame), w)
+        let fromCover = np.pillCoverFrame.offsetBy(dx: -origin.x - rect.minX, dy: -origin.y - rect.minY)
+        if np.pillCoverFrame.width > 1, np.pageCoverFrame.width > 1 {
+            let r = lerp(fromCover, inCard(np.pageCoverFrame), w)
             CoverArt(palette: p.album.palette, cornerRadius: 0, seed: p.album.seed)
                 .frame(width: max(0, r.width), height: max(0, r.height))
                 .clipShape(.rect(cornerRadius: max(0, lerp(6, np.pageCoverRadius * s, w)),
                                  style: .continuous))
                 .offset(x: r.minX, y: r.minY)
         }
-        let fromTitle = np.pillTitleFrame.offsetBy(dx: -origin.x, dy: -origin.y)
+        let fromTitle = np.pillTitleFrame.offsetBy(dx: -origin.x - rect.minX, dy: -origin.y - rect.minY)
         let toTitle = np.pageTitleFrame
-        if fromTitle != .zero, toTitle != .zero {
+        if np.pillTitleFrame.width > 1, toTitle.width > 1 {
             // The hero title is 36 pt, the pill's 15 pt: one size path for
             // both, crossfading the pill's semibold into the hero's regular.
             // It holds the pill's place until the page under it is showing,
@@ -470,9 +474,9 @@ struct NowPlayingMorph: View {
             let fold: CGFloat = 15 / 36
             let wt = smooth(0.15, 0.55, q)
             let scale = lerp(fold, s, wt)
-            let target = inPage(toTitle)
+            let target = inCard(toTitle)
             let x = lerp(fromTitle.minX, target.minX, wt)
-            let y = lerp(fromTitle.midY, min(target.midY, rect.maxY - toTitle.height * s), wt)
+            let y = lerp(fromTitle.midY, min(target.midY, rect.height - toTitle.height * s), wt)
             Text(p.track.title)
                 .font(.gsf(15, .semibold))
                 .foregroundStyle(Yoin.ink)
@@ -561,9 +565,12 @@ private func smooth(_ a: CGFloat, _ b: CGFloat, _ x: CGFloat) -> CGFloat {
 
 extension View {
     /// The morph's glass: the mini player's Glass Lab style at 0, the page
-    /// background's at 1, one `glassEffect` throughout (only its tint moves).
+    /// background's at 1. While `inFlight` (resizing 60-120 times per second),
+    /// renders a lightweight tinted fill instead of reallocating a full-screen
+    /// Liquid Glass refraction pass every frame, then settles onto the configured
+    /// glass surface at rest without a mid-flight `.regular` → `.clear` pop.
     @ViewBuilder
-    fileprivate func morphGlass(q: CGFloat, scheme: CoverScheme, brand: CoverScheme,
+    fileprivate func morphGlass(q: CGFloat, inFlight: Bool, scheme: CoverScheme, brand: CoverScheme,
                                 in shape: RoundedRectangle) -> some View {
         let lab = GlassLab.shared
         let a = lab.style("miniPlayer"), b = lab.style("npBackground")
@@ -572,22 +579,24 @@ extension View {
         let oa = a.tintOn ? a.tintOpacity : 0, ob = b.tintOn ? b.tintOpacity : 0
         let t = Double(clamp01(q))
         let tint = ca.mix(with: cb, by: t).opacity(oa + (ob - oa) * t)
-        if lab.solidSurfaces {
-            // Solid: the folded pill is opaque; unfolded, the room's tint
-            // lets the (already blurred) cover ambient through, unfrosted.
-            background(shape.fill(ca.mix(with: cb, by: t).opacity(1 + (ob - 1) * t)))
+        if lab.solidSurfaces || inFlight {
+            // Solid or in-flight: smooth tinted wash over NowPlayingAmbient without per-frame
+            // Metal backdrop glass reallocation; converges seamlessly to `ob` at q = 1.
+            let startAlpha = lab.solidSurfaces ? 1.0 : max(0.82, oa)
+            let flightAlpha = startAlpha + (ob - startAlpha) * t
+            background(shape.fill(ca.mix(with: cb, by: t).opacity(flightAlpha)))
         } else {
-        switch b.variant {
-        case .regular, .clear:
-            yGlassEffect((b.variant == .clear && t > 0.5 ? Glass.clear : Glass.regular).tint(tint), in: shape)
-        case .none, .material:
-            background {
-                ZStack {
-                    if b.variant == .material { shape.fill(.regularMaterial) }
-                    shape.fill(tint)
+            switch b.variant {
+            case .regular, .clear:
+                yGlassEffect((b.variant == .clear ? Glass.clear : Glass.regular).tint(tint), in: shape)
+            case .none, .material:
+                background {
+                    ZStack {
+                        if b.variant == .material { shape.fill(.regularMaterial) }
+                        shape.fill(tint)
+                    }
                 }
             }
-        }
         }
     }
 }
@@ -623,7 +632,7 @@ private struct NowPlayingMorphAnchorModifier: ViewModifier {
     func body(content: Content) -> some View {
         if let np {
             content
-                .opacity(np.inFlight ? 0 : 1)
+                .opacity(np.inFlight && np.hasFlight(anchor) ? 0 : 1)
                 .onGeometryChange(for: [CGFloat].self) { g in
                     let r = g.frame(in: .named(nowPlayingPageSpace))
                     return [r.minX, r.minY, r.width, r.height, g.size.width]
