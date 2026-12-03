@@ -567,6 +567,7 @@ private fun LandingScene(
         }
         LandingStep.Edge -> ScrollEdgeScene(selected = state.edge, playing = edgePlaying, onSelect = vm::setEdge)
         LandingStep.Corners -> LandingSceneColumn { ScreenCornerControl() }
+        LandingStep.Friends -> FriendsScene(friends = state.friends, onToggle = vm::toggleFriend)
         LandingStep.Ready -> ReadyScene(accounts)
     }
 }
@@ -591,6 +592,12 @@ private fun primaryFor(
         LandingPrimary(R.string.landing_skip, LandingPrimary.Style.Tonal)
     }
     step == LandingStep.Ready -> LandingPrimary(R.string.landing_open_yoin, LandingPrimary.Style.Filled, arrow = true)
+    // Nothing picked is fine: skip, and the panel keeps its own order.
+    step == LandingStep.Friends -> if (state.friends.isNotEmpty()) {
+        LandingPrimary(R.string.landing_next, LandingPrimary.Style.Filled)
+    } else {
+        LandingPrimary(R.string.landing_skip, LandingPrimary.Style.Tonal)
+    }
     else -> LandingPrimary(R.string.landing_next, LandingPrimary.Style.Filled)
 }
 
@@ -605,6 +612,7 @@ private fun bubbleLines(step: LandingStep, noAccounts: Boolean): Pair<Int, Int?>
     LandingStep.Home -> R.string.landing_home_title to null
     LandingStep.Edge -> R.string.landing_edge_title to null
     LandingStep.Corners -> R.string.landing_corners_title to null
+    LandingStep.Friends -> R.string.friends_apps_question to R.string.friends_apps_landing_body
     LandingStep.Ready -> if (noAccounts) R.string.landing_ready_none_title to R.string.landing_ready_none_body else R.string.landing_ready_title to null
 }
 

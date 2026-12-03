@@ -6,6 +6,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -356,5 +357,22 @@ class OpenInCoordinatorTest {
                 awaitItem(),
             )
         }
+    }
+
+    @Test
+    fun should_leaveALinkAloneAndSearchTheRest_when_itsServiceIsTurnedOff() = runTest(UnconfinedTestDispatcher()) {
+        val openIn = OpenInCoordinator(
+            scope = backgroundScope,
+            lookup = FakeLookup(metadata = metadata),
+            profiles = { listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)) },
+            activeProfileId = { "sp" },
+            serviceEnabled = { it != YoinMusicLinkService.Spotify },
+        )
+
+        openIn.requests.test {
+            openIn.offerShared("Blinding Lights ${spotifyLink.url}")
+            assertEquals(OpenInRequest.SearchLibrary("Blinding Lights"), awaitItem())
+        }
+        assertNull(openIn.prompt.value)
     }
 }

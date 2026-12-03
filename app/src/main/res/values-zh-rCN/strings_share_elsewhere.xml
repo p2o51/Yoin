@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="share_elsewhere_title">用其他平台的链接分享</string>
+    <string name="share_elsewhere_entry">用其他平台的链接分享</string>
+    <string name="share_elsewhere_source_on">当前在 %1$s</string>
+    <string name="share_elsewhere_edit_search">修改搜索</string>
+    <string name="share_elsewhere_search_hint">歌名、专辑或歌手</string>
+    <string name="share_elsewhere_aggregate_title">通用链接</string>
+    <string name="share_elsewhere_aggregate_body">每位朋友都用自己的 App 打开</string>
+    <string name="share_elsewhere_aggregate_unit">个平台</string>
+    <string name="share_elsewhere_same_recording">同版</string>
+    <string name="share_elsewhere_via_aggregate">由 song.link 匹配</string>
+    <string name="share_elsewhere_failed">加载失败</string>
+    <string name="share_elsewhere_rate_limited">请求过多</string>
+    <string name="share_elsewhere_retry">重试</string>
+    <string name="share_elsewhere_search_on">在 %1$s 中搜索</string>
+    <string name="share_elsewhere_search_in_apps">去平台里搜</string>
+    <string name="share_elsewhere_no_results">未找到结果</string>
+    <string name="share_elsewhere_nothing_track">未找到匹配曲目</string>
+    <string name="share_elsewhere_nothing_album">未找到匹配专辑</string>
+    <string name="share_elsewhere_nothing_artist">未找到匹配艺人</string>
+    <string name="share_elsewhere_share_text">仅分享歌名与歌手</string>
+    <string name="share_elsewhere_copy_link">复制链接</string>
+    <string name="share_elsewhere_open_web">在浏览器打开</string>
+    <string name="share_elsewhere_copied">已复制链接</string>
+    <string name="share_elsewhere_share">分享</string>
+    <string name="share_elsewhere_share_on">分享 %1$s 链接</string>
+    <string name="share_elsewhere_hold_hint">长按结果可复制链接</string>
+    <string name="share_elsewhere_searching">正在搜索 %1$s</string>
+    <string name="share_elsewhere_other_versions">其他版本</string>
+    <plurals name="share_elsewhere_tracks">
+        <item quantity="other">%d 首</item>
+    </plurals>
+    <string name="share_elsewhere_edit_hint">点上方的歌曲可以换个词搜索</string>
+    <string name="share_elsewhere_other_version">不同版本</string>
+    <string name="share_elsewhere_view">查看</string>
+    <string name="share_elsewhere_search">搜索</string>
+    <string name="share_elsewhere_use">换成这个</string>
+    <string name="share_elsewhere_try_other_words">换个词搜索试试</string>
+    <string name="share_elsewhere_repick_title">在 %1$s 中重新选择</string>
+    <string name="share_elsewhere_aggregate_short">各用各的 App 打开</string>
+    <plurals name="share_elsewhere_more">
+        <item quantity="other">其余 %d 条</item>
+    </plurals>
+    <string name="share_elsewhere_netease_short">网易云音乐</string>
+    <string name="friends_apps_question">你朋友一般用什么软件听歌？</string>
+    <string name="friends_apps_landing_body">可以多选。</string>
+    <string name="friends_apps_new">新功能</string>
+    <string name="friends_apps_skip">跳过</string>
+    <string name="friends_apps_done">完成</string>
+    <string name="friends_apps_settings_label">朋友常用的音乐 App</string>
+    <string name="friends_apps_settings_note">长按「分享」时，这些 App 按你选的顺序排在最前面。</string>
+    <string name="magic_receive_label">收到链接</string>
+    <string name="magic_receive_body">朋友发来 Spotify、Apple Music、QQ 音乐、网易云、TIDAL 等链接：复制后打开 Yoin，或在分享菜单里选「在 Yoin 中打开」，直接在 Yoin 里听。</string>
+    <string name="magic_send_label">发出链接</string>
+    <string name="magic_send_body">长按「分享」，用朋友常用 App 的链接发出去。</string>
+</resources>

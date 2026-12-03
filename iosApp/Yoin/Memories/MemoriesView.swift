@@ -65,11 +65,17 @@ struct MemoriesView: View {
                 MemoriesAurora(palettes: cardPalettes, pager: pagerModel, dark: dark)
                     .background(scheme.background)
                     .ignoresSafeArea()
-                if cards.isEmpty {
-                    Text("No memories yet")
-                        .homeType(Tokens.type.headlineSmall)
-                        .foregroundStyle(scheme.onSurface)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                if cards.isEmpty || EmptyDemo.on("memories") {
+                    // Nothing kept yet (Android MemoriesEmptyState, #440): the blank polaroid, waiting, over the
+                    // empty and error pages' one line (bodyLarge, onSurfaceVariant).
+                    EmptyDoodleColumn(doodle: .memories, scheme: scheme, reserve: 64) {
+                        Text("No memories yet")
+                            .homeType(Tokens.type.bodyLarge)
+                            .foregroundStyle(scheme.onSurfaceVariant)
+                            .multilineTextAlignment(.center)
+                    }
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ForEach(visibleIndices, id: \.self) { i in
                         page(i, size: geo.size)

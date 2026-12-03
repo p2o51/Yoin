@@ -58,6 +58,9 @@ final class OpenInCoordinator {
     @ObservationIgnored var lookup: MusicLinkLookup = MusicLinkResolver()
     @ObservationIgnored var profiles: @MainActor () -> [Profile] = { [] }
     @ObservationIgnored var activeId: @MainActor () -> String? = { nil }
+    /// The Magic links switches (`OpenInSettings.isServiceEnabled`): whether links from a service are read at
+    /// all (all on by default). One that is off is left alone by the clipboard card and by the share.
+    @ObservationIgnored var serviceEnabled: @MainActor (OpenInLink.Service) -> Bool = { _ in true }
     /// The shell's hand: set once it is up. Requests made before (a share that starts Yoin cold, the
     /// landing) wait for it.
     @ObservationIgnored var perform: (@MainActor (OpenInRequest) -> Void)? {
@@ -86,9 +89,11 @@ final class OpenInCoordinator {
     }
 
     /// What the system Paste button gave. A supported link becomes the card proper; anything else says "No
-    /// music link found" for a moment, then the card goes.
+    /// music link found" for a moment, then the card goes. So does a link from a service that is switched off:
+    /// the user tapped Paste, so the card answers rather than vanishing (Android shows nothing, having read the
+    /// clipboard unasked).
     func pasted(_ text: String) {
-        guard let link = OpenInLink.findFirst(text) else {
+        guard let link = OpenInLink.findFirst(text), serviceEnabled(link.service) else {
             showNoLink()
             return
         }
@@ -310,6 +315,11 @@ final class OpenInCoordinator {
         Task { [weak self] in
             guard let self else { return }
             let found = OpenInLink.findFirst(trimmed)
+            // A service turned off: its link is left alone, as a link that led nowhere (the rest is searched).
+            if let found, !serviceEnabled(found.service) {
+                if let query = Self.searchQuery(trimmed, deadLink: found) { send(.searchLibrary(query)) }
+                return
+            }
             if let found {
                 let resolved = found.needsRedirectResolution ? await lookup.resolve(found) : found
                 if let resolved {

@@ -60,6 +60,7 @@ import androidx.glance.text.Text
 import androidx.glance.text.TextStyle
 import androidx.glance.unit.ColorProvider
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
 import com.gpo.yoin.symbols.R as SymbolsR
 import com.gpo.yoin.ui.component.ScoreEmblemColors
 import com.gpo.yoin.ui.component.ScoreEmblemKind
@@ -196,7 +197,7 @@ private const val MEMORY_RETRY_TIMEOUT_MS = 20_000L
 @Composable
 internal fun MemoryContent(shown: MemoryShown?) {
     if (shown == null) {
-        WidgetEmpty(R.string.widget_memory_empty)
+        WidgetEmpty(R.string.widget_memory_empty, doodle = EmptyDoodle.Memories)
         return
     }
     val size = LocalSize.current

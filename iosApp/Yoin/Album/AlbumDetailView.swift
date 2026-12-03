@@ -833,7 +833,8 @@ struct AlbumDetailView: View {
     @ViewBuilder
     private func pendingBody(side: CGFloat) -> some View {
         if loadFailed {
-            RetryRow(scheme: app, details: failureReport, action: retry)
+            // The cover stands above; the cut cable over Retry (Android DetailErrorState).
+            RetryRow(scheme: app, details: failureReport, doodle: true, action: retry)
         } else {
             let fill = app.surfaceContainerHigh
             VStack(alignment: .leading, spacing: 0) {
@@ -941,10 +942,16 @@ struct AlbumDetailView: View {
     @ViewBuilder
     private func flowingTitles(album: Album, playlist: PlaylistInfo?) -> some View {
         if playlistIsEmpty {
-            // Android's quiet empty state: the bottom bar stays armed, Play just does nothing.
-            emptyPlaylistLine
-                .multilineTextAlignment(.center)
-                .frame(maxWidth: .infinity)
+            // Android's quiet empty state: the blank cassette over the line (#440). The bottom bar stays armed,
+            // Play just does nothing.
+            VStack(spacing: 12) {
+                // Android PlaylistDoodleSize: a little smaller than a page's doodle, it sits under the hero.
+                EmptyStateDoodle(doodle: .emptyPlaylist, scheme: app)
+                    .frame(width: 160)
+                emptyPlaylistLine
+                    .multilineTextAlignment(.center)
+            }
+            .frame(maxWidth: .infinity)
         } else {
             FlowingTrackTitles(titles: album.tracks.map(\.title), primary: app.onSurface, variant: app.onSurfaceVariant,
                                onPick: motion.isPullLessHalf ? { i in
@@ -966,6 +973,7 @@ struct AlbumDetailView: View {
 
     /// A playlist that loaded with nothing in it (Android PlaylistDetailScreen empty states, parity B-U15).
     private var playlistIsEmpty: Bool {
+        if EmptyDemo.on("playlist"), playlist != nil { return true }
         guard let playlist, !isMock, !bodyPending else { return false }
         return playlist.entries.isEmpty
     }

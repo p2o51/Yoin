@@ -74,6 +74,15 @@ import kotlinx.coroutines.launch
  * band pans along it before the next. Never cut: the band's ends fade.
  */
 
+/**
+ * The spine's band in the [room] between the cover and the rating column: a wide gap fills with a block
+ * of text 12dp clear of each side (layout v4), a narrow one keeps the ribbon up to the rating's 12dp.
+ */
+internal fun spineBand(room: Dp): Dp = if (room >= SpineFillRoom) room - SpineAir * 2 else room - SpineAir
+
+private val SpineFillRoom = 84.dp
+private val SpineAir = 12.dp
+
 /** One fact on the spine: a small label and its value. A blank label is the fallback line. */
 @Immutable
 internal data class SpineItem(val label: String, val value: String)
@@ -272,7 +281,7 @@ internal fun NowPlayingSpine(
 ) {
     if (items.isEmpty()) return
     val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
-    val twoLineRoom = NowPlayingChrome.spineTwoLineRoom(thickness.value, lineHeight.value)
+    val bandLines = NowPlayingChrome.spineLines(thickness.value, lineHeight.value)
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     var index by remember(songKey) { mutableIntStateOf(0) }
     val current = index.mod(items.size)
@@ -339,7 +348,7 @@ internal fun NowPlayingSpine(
                 item = frame.item,
                 length = length,
                 pan = !reduced,
-                twoLineRoom = twoLineRoom,
+                bandLines = bandLines,
                 onPanMs = { if (frame.index == current) panMs = it },
             )
         }
@@ -366,10 +375,10 @@ internal fun spineFit(
 
 /**
  * One fact: the label quiet, the value in the line's ink. Inside the band's end fades; a longer fact wraps
- * onto a second line where the band holds two, else pans along its one line.
+ * onto as many lines as the band holds ([bandLines]), else pans along its one line.
  */
 @Composable
-private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, twoLineRoom: Boolean, onPanMs: (Long) -> Unit) {
+private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, bandLines: Int, onPanMs: (Long) -> Unit) {
     val density = LocalDensity.current
     val lengthPx = with(density) { (length - SpineFadeEdge * 2).toPx() }
     val ink = MaterialTheme.colorScheme.onSurfaceVariant
@@ -387,13 +396,14 @@ private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, twoLineRoom: Bo
     val style = MaterialTheme.typography.labelLarge
     val measurer = rememberTextMeasurer()
     val usablePx = lengthPx.coerceAtLeast(0f)
-    val fit = remember(text, style, usablePx, twoLineRoom, measurer) {
+    val twoLineRoom = bandLines >= 2
+    val fit = remember(text, style, usablePx, bandLines, measurer) {
         val oneLine = measurer.measure(text, style, softWrap = false, maxLines = 1)
         fun fitsTwo(candidate: AnnotatedString) = twoLineRoom && usablePx > 0f &&
             !measurer.measure(
                 candidate,
                 style,
-                maxLines = 2,
+                maxLines = bandLines,
                 constraints = Constraints(maxWidth = usablePx.toInt()),
             ).hasVisualOverflow
         spineFit(
@@ -415,7 +425,7 @@ private fun SpineLine(item: SpineItem, length: Dp, pan: Boolean, twoLineRoom: Bo
                 text = if (fit == SpineFit.LabelOverValue) labelOverValue else text,
                 style = style,
                 color = ink,
-                maxLines = 2,
+                maxLines = bandLines,
                 modifier = Modifier.testTag(SpineTextTag),
             )
         }

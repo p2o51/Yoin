@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Share elsewhere: long-press Share (docs/share-elsewhere.md). -->
+    <string name="share_elsewhere_title">Share from another app</string>
+    <string name="share_elsewhere_entry">Share from another app</string>
+    <string name="share_elsewhere_source_on">On %1$s</string>
+    <string name="share_elsewhere_edit_search">Edit search</string>
+    <string name="share_elsewhere_search_hint">Song, album or artist</string>
+    <string name="share_elsewhere_aggregate_title">One link for every app</string>
+    <string name="share_elsewhere_aggregate_body">Friends open it in their own app</string>
+    <string name="share_elsewhere_aggregate_unit">apps</string>
+    <string name="share_elsewhere_same_recording">Same recording</string>
+    <string name="share_elsewhere_via_aggregate">Paired by song.link</string>
+    <string name="share_elsewhere_failed">Couldn\'t load</string>
+    <string name="share_elsewhere_rate_limited">Busy, try again</string>
+    <string name="share_elsewhere_retry">Retry</string>
+    <string name="share_elsewhere_search_on">Search on %1$s</string>
+    <string name="share_elsewhere_search_in_apps">Search in the app</string>
+    <string name="share_elsewhere_no_results">No results</string>
+    <string name="share_elsewhere_nothing_track">No matching songs</string>
+    <string name="share_elsewhere_nothing_album">No matching albums</string>
+    <string name="share_elsewhere_nothing_artist">No matching artists</string>
+    <string name="share_elsewhere_share_text">Share title and artist only</string>
+    <string name="share_elsewhere_copy_link">Copy link</string>
+    <string name="share_elsewhere_open_web">Open in browser</string>
+    <string name="share_elsewhere_copied">Link copied</string>
+    <string name="share_elsewhere_share">Share</string>
+    <string name="share_elsewhere_share_on">Share %1$s link</string>
+    <string name="share_elsewhere_hold_hint">Hold a result to copy its link</string>
+    <string name="share_elsewhere_searching">Searching %1$s</string>
+    <string name="share_elsewhere_other_versions">Other versions</string>
+    <plurals name="share_elsewhere_tracks">
+        <item quantity="one">%d track</item>
+        <item quantity="other">%d tracks</item>
+    </plurals>
+    <string name="share_elsewhere_edit_hint">Tap the song above to search other words</string>
+    <string name="share_elsewhere_other_version">Other version</string>
+    <string name="share_elsewhere_aggregate_chip" translatable="false">song.link</string>
+    <string name="share_elsewhere_view">View</string>
+    <string name="share_elsewhere_search">Search</string>
+    <string name="share_elsewhere_use">Use</string>
+    <string name="share_elsewhere_try_other_words">Search with other words</string>
+    <string name="share_elsewhere_repick_title">Pick on %1$s</string>
+    <string name="share_elsewhere_aggregate_short">Opens in their own app</string>
+    <plurals name="share_elsewhere_more">
+        <item quantity="one">%d more</item>
+        <item quantity="other">%d more</item>
+    </plurals>
+    <string name="share_elsewhere_netease_short">NetEase Music</string>
+    <string name="friends_apps_question">What do your friends listen on?</string>
+    <string name="friends_apps_landing_body">Pick as many as you like.</string>
+    <string name="friends_apps_new">New</string>
+    <string name="friends_apps_skip">Skip</string>
+    <string name="friends_apps_done">Done</string>
+    <string name="friends_apps_settings_label">Your friends\' music apps</string>
+    <string name="friends_apps_settings_note">When you hold Share, these apps come first, in the order you picked them.</string>
+    <string name="magic_receive_label">Links you get</string>
+    <string name="magic_receive_body">Spotify, Apple Music, QQ Music, NetEase or TIDAL links from friends play in Yoin: copy one and open Yoin, or pick Open in Yoin in the share menu.</string>
+    <string name="magic_send_label">Links you send</string>
+    <string name="magic_send_body">Hold Share to send a link that opens in your friend\'s app.</string>
+</resources>

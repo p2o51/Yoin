@@ -178,6 +178,20 @@ abstract final class DetailCacheJson {
     );
   }
 
+  // ---------------------------------------------------------------- library songs
+
+  /// Library's Songs as kept for the next open (Android LibrarySongsDto), in Library's order.
+  static Map<String, Object?> librarySongs(List<Track> tracks) => {
+    'fv': DetailCacheFormat.current,
+    't': [for (final t in tracks) track(t)],
+  };
+
+  /// A kept Songs list; a miss (null) when an older format wrote it (Android: the row predates its format).
+  static List<Track>? librarySongsFrom(Object? json) {
+    if (json is! Map || DetailCacheFormat.of(json) < DetailCacheFormat.current) return null;
+    return _list(json['t'], trackFrom);
+  }
+
   // ---------------------------------------------------------------- track
 
   static Map<String, Object?> track(Track t) => {

@@ -45,6 +45,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.EmptyDoodleColumn
 import com.gpo.yoin.ui.experience.LocalWindowCovered
 import com.gpo.yoin.ui.nowplaying.HeldLineMotion
 import com.gpo.yoin.ui.nowplaying.LocalNowPlayingTransportSignal
@@ -217,16 +219,23 @@ private fun LyricsDisplayContent(
     val coveredShownNow by rememberUpdatedState(coveredShown)
     val loosenCovered: () -> Float = remember { { coveredShownNow() } }
     if (lyrics.isEmpty()) {
-        Box(
-            modifier = modifier
-                .fillMaxWidth()
-                .heightIn(min = 48.dp)
-                .padding(end = endOverflow),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (loading) {
-                YoinLoadingIndicator(size = 32.dp)
-            } else {
+        val box = modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .padding(end = endOverflow)
+        if (loading) {
+            Box(modifier = box, contentAlignment = Alignment.CenterStart) { YoinLoadingIndicator(size = 32.dp) }
+        } else {
+            // No lyrics: the blank sheet and its pencil over the line, where the page has room for it.
+            EmptyDoodleColumn(
+                doodle = EmptyDoodle.LyricsMissing,
+                reserve = 48.dp,
+                widest = LyricsDoodleWidth,
+                spacing = 12.dp,
+                modifier = box,
+                contentAlignment = Alignment.CenterStart,
+                horizontalAlignment = Alignment.Start,
+            ) {
                 Text(
                     text = stringResource(R.string.cmp_lyrics_empty),
                     style = MaterialTheme.typography.bodyMedium,
@@ -725,3 +734,6 @@ private data class LyricAnchorInputs(
 )
 
 private val NoLoosen: () -> Float = { 0f }
+
+/** The no-lyrics doodle: a little smaller than a page's, the lyrics page sits beside the cover. */
+private val LyricsDoodleWidth = 180.dp

@@ -394,7 +394,7 @@ final detailCacheStoreProvider = Provider<DetailCacheStore?>((ref) {
   final store = DetailCacheStore(
     files.filesDirectory,
     keeps: (profileId, kind, entityId) async {
-      if (kind == DetailCacheStore.kindArtist) return false;
+      if (kind == DetailCacheStore.kindArtist || kind == DetailCacheStore.kindLibrarySongs) return false;
       final id = MediaId.tryParse(entityId);
       if (id == null) return false;
       try {

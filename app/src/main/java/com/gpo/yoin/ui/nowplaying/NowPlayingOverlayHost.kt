@@ -138,6 +138,7 @@ fun NowPlayingOverlayHost(
     val aboutUiState by viewModel.aboutUiState.collectAsState()
     val askState by viewModel.askState.collectAsState()
     val stageMode by viewModel.stageMode.collectAsState()
+    val panelPreferred by viewModel.panelPreferred.collectAsState()
     val detailPage by viewModel.detailPage.collectAsState()
     val notesState by viewModel.notesState.collectAsState()
     val devicesState by viewModel.devicesState.collectAsState()
@@ -224,10 +225,13 @@ fun NowPlayingOverlayHost(
     // rises from the bottom.
     val panelFamily = frame.panelAvailable &&
         (panelMode || presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying)
+    // Focus reads the whole window (layout v4): entered from the side panel, the container opens to
+    // the window's own player and goes back to the panel when focus ends.
+    val focusFromPanel = panelMode && stageMode == NowPlayingStageMode.Immersive
 
     // Size switches while open: unfolding a phone lands in the Full state,
-    // Medium ⇄ Wide keeps the user's choice, any other arrival starts as the
-    // panel; a fresh open is always the panel. The flag lives in the
+    // Medium ⇄ Wide keeps the user's choice, any other arrival (and a fresh
+    // open) starts as the user keeps it, full window by default. The flag lives in the
     // ViewModel, so a recreated detail Activity keeps the user's choice.
     val windowInfo = LocalYoinWindowInfo.current
     val layoutMode = windowInfo.layoutMode
@@ -251,6 +255,7 @@ fun NowPlayingOverlayHost(
                     current = npSizeClass,
                     expanded = expanded,
                     wasFullscreen = viewModel.mediumFullscreen.value,
+                    panelPreferred = viewModel.panelPreferred.value,
                 ),
             )
         }
@@ -269,12 +274,13 @@ fun NowPlayingOverlayHost(
     val stageBackScope = rememberCoroutineScope()
     val stageProgress = rememberNowPlayingStageProgress(initialMode = stageMode)
     val dragResetSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
-    // A fresh open starts as the panel. (The Full flag is also reset once a
-    // closed player's exit has finished — see the content's DisposableEffect —
-    // so a re-open never resolves Full for its first frames.) A re-open
+    // A fresh open starts full window, or in the panel where the user keeps
+    // it (layout v4). (The flag is also reset once a closed player's exit has
+    // finished — see the content's DisposableEffect — so a re-open never
+    // resolves the other state for its first frames.) A re-open
     // during the exit takes the dismiss pose back on the drag-reset spring.
     LaunchedEffect(expanded) {
-        if (expanded && !wasExpanded) viewModel.setMediumFullscreen(false)
+        if (expanded && !wasExpanded) viewModel.resetFullscreenForOpen()
         wasExpanded = expanded
         if (expanded) {
             predictiveBackProgress = 0f
@@ -375,7 +381,7 @@ fun NowPlayingOverlayHost(
         )
     val fullscreenBackLevel = backLive && !stageBackLevel &&
         (presentation == NowPlayingPresentation.Enlarged || dualPaneNowPlaying) &&
-        frame.panelAvailable
+        frame.panelAvailable && panelPreferred
     val closeBackLevel = backLive && !stageBackLevel && !fullscreenBackLevel
 
     BackHandler(enabled = stageBackLevel) {
@@ -488,23 +494,23 @@ fun NowPlayingOverlayHost(
     // Panel (0) ⇄ Full (1) — enlarged phone or two columns: one container,
     // one spatial spring.
     val fullFraction by animateFloatAsState(
-        targetValue = if (panelMode) 0f else 1f,
+        targetValue = if (panelMode && !focusFromPanel) 0f else 1f,
         animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
         label = "nowPlayingPanelFull",
     )
-    // Panel ⇄ two columns (Wide): the body swaps at the container spring's
+    // Panel ⇄ two columns: the body swaps at the container spring's
     // midpoint, so the two-column player is never laid out at panel width
     // (a sliver of a cover column) and the phone column never stretches to
-    // the window. Medium's panel ⇄ enlarged phone keeps one body throughout.
+    // the window. Panel ⇄ enlarged phone keeps one body throughout.
     val containerPastMidpoint by remember { derivedStateOf { fullFraction > 0.5f } }
-    // Medium Full → panel: the enlarged phone shrinks WITH the container and
+    // Full → panel: the enlarged phone shrinks WITH the container and
     // hands over to the panel body at rest (its spec already lerps with
     // fullFraction); swapping at the start popped the cover 520 → 312dp.
     val containerLeavingFull by remember { derivedStateOf { fullFraction > 0f } }
     val bodyPresentation = when {
-        layoutMode == LayoutMode.Wide && panelFamily && (panelMode || dualPaneNowPlaying) ->
+        frame.fullPresentation == NowPlayingPresentation.DualPane && panelFamily && (panelMode || dualPaneNowPlaying) ->
             if (containerPastMidpoint) NowPlayingPresentation.DualPane else NowPlayingPresentation.Panel
-        layoutMode == LayoutMode.Medium && panelMode && containerLeavingFull ->
+        frame.fullPresentation == NowPlayingPresentation.Enlarged && panelMode && containerLeavingFull ->
             NowPlayingPresentation.Enlarged
         else -> presentation
     }
@@ -542,12 +548,12 @@ fun NowPlayingOverlayHost(
             presentation.pillMorph
         }
         // The player is gone (its exit finished): clear the dismiss pose and
-        // the Full flag, so the next open starts as the panel from frame one.
+        // the Full flag, so the next open starts as it should from frame one.
         DisposableEffect(Unit) {
             onDispose {
                 dismissDragPx = 0f
                 predictiveBackProgress = 0f
-                if (!expandedNow) viewModel.setMediumFullscreen(false)
+                if (!expandedNow) viewModel.resetFullscreenForOpen()
             }
         }
         // The 4Hz playhead is collected HERE (not in the host body) and
@@ -593,7 +599,7 @@ fun NowPlayingOverlayHost(
         // vertical scroll / IME interactions; letting draggable eat those deltas is what causes Lyrics
         // scroll to fight dismiss. The two-column player has no bar beneath and closes via explicit
         // affordances (its top bar + system back), so the drag is gated off there.
-        val dismissDragEnabled = stageMode != NowPlayingStageMode.Expanded && !dualPaneNowPlaying
+        val dismissDragEnabled = stageMode != NowPlayingStageMode.Expanded && !dualPaneNowPlaying && !focusFromPanel
         // Letting go of a pull-down, by the drag itself or by a scroll that handed it on (below).
         val settleDismissDrag: suspend (Float) -> Unit = { velocity ->
             if (dismissDragPx > 240f || velocity > 800f) {
@@ -827,7 +833,7 @@ fun NowPlayingOverlayHost(
                             {
                                 PanelToggleButton(
                                     fullscreen = !panelMode,
-                                    onClick = { viewModel.setMediumFullscreen(panelMode) },
+                                    onClick = { viewModel.togglePanel(toPanel = !panelMode) },
                                 )
                             }
                         } else {

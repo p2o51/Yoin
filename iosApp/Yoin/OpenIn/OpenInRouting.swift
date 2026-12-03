@@ -9,8 +9,9 @@ import YoinShared
 
 /// A music link as Swift keeps it: the shared parser's `YoinMusicLink`, copied into a Sendable value.
 struct OpenInLink: Hashable, Sendable {
-    enum Service: String, Sendable {
-        case spotify, appleMusic, tidal, qobuz, qqMusic, netEaseMusic, amazonMusic, lineMusic
+    /// In the shared `YoinMusicLinkService` order (Android's Magic links switches list them so).
+    enum Service: String, Sendable, CaseIterable {
+        case spotify, appleMusic, tidal, qobuz, qqMusic, netEaseMusic, amazonMusic, lineMusic, deezer
     }
     enum Kind: String, Sendable { case track, album, playlist, artist, shortLink }
 
@@ -46,6 +47,7 @@ struct OpenInLink: Hashable, Sendable {
         case .neteasemusic: .netEaseMusic
         case .amazonmusic: .amazonMusic
         case .linemusic: .lineMusic
+        case .deezer: .deezer
         default: nil
         } else {
             return nil
@@ -89,6 +91,7 @@ struct OpenInLink: Hashable, Sendable {
         case .netEaseMusic: String(localized: "NetEase Cloud Music")
         case .amazonMusic: "Amazon Music"
         case .lineMusic: "LINE MUSIC"
+        case .deezer: "Deezer"
         }
     }
 }
@@ -99,8 +102,28 @@ extension OpenInLink.Service {
         switch self {
         case .spotify: .spotify
         case .appleMusic: .appleMusic
-        case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic: nil
+        case .tidal, .qobuz, .qqMusic, .netEaseMusic, .amazonMusic, .lineMusic, .deezer: nil
         }
+    }
+
+    /// The shared `YoinMusicLinkService` name ("AppleMusic", "Deezer"): what the stores keep, as Android's do.
+    var storageName: String {
+        switch self {
+        case .spotify: "Spotify"
+        case .appleMusic: "AppleMusic"
+        case .tidal: "Tidal"
+        case .qobuz: "Qobuz"
+        case .qqMusic: "QQMusic"
+        case .netEaseMusic: "NetEaseMusic"
+        case .amazonMusic: "AmazonMusic"
+        case .lineMusic: "LineMusic"
+        case .deezer: "Deezer"
+        }
+    }
+
+    init?(storageName: String) {
+        guard let match = Self.allCases.first(where: { $0.storageName == storageName }) else { return nil }
+        self = match
     }
 
     /// Yoin's provider token for the service's ids (`MediaId.provider`).
@@ -116,6 +139,7 @@ extension OpenInLink.Service {
         case .netEaseMusic: .neteasemusic
         case .amazonMusic: .amazonmusic
         case .lineMusic: .linemusic
+        case .deezer: .deezer
         }
     }
 }

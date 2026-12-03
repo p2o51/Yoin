@@ -2,6 +2,8 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../app/providers.dart';
 import '../data/applemusic/apple_music_name_region.dart';
+import '../data/cache/detail_cache_store.dart';
+import '../data/model/model.dart';
 import '../data/profile/profile.dart';
 import '../detail/detail_cache.dart';
 import '../platform/applemusic/apple_music_auth.dart';
@@ -193,6 +195,14 @@ class AppleMusicAccountViewModel extends Notifier<AppleMusicAccountState> {
       // Not kept: the radio goes back to what is stored.
       if (ref.mounted && state.nameRegion == region) state = state.copyWith(nameRegion: previous);
       return;
+    }
+    // Library's kept Songs carry the old names too (Android forgetDetails takes them with the account's rows).
+    try {
+      await container
+          .read(detailCacheStoreProvider)
+          ?.remove(profileId, DetailCacheStore.kindLibrarySongs, MediaId.providerAppleMusic);
+    } catch (_) {
+      // Read again on the next open anyway.
     }
     final active = await container.read(profileRepositoryProvider).activeProfile();
     if (active?.id != profileId) {
