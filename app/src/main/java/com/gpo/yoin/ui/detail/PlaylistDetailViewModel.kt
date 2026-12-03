@@ -16,6 +16,7 @@ import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.ui.common.UiText
 import com.gpo.yoin.ui.component.diagnosticReport
+import com.gpo.yoin.util.runSuspendCatching
 import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.SharingStarted
@@ -220,7 +221,7 @@ class PlaylistDetailViewModel(
             val result = if (repository.currentProfileId() != profileId) {
                 Result.failure(IllegalStateException())
             } else {
-                runCatching { repository.renamePlaylist(MediaId.parse(playlistId), trimmed) }
+                runSuspendCatching { repository.renamePlaylist(MediaId.parse(playlistId), trimmed) }
                     .getOrElse { Result.failure(it) }
             }
             renamesOut--
@@ -296,7 +297,7 @@ class PlaylistDetailViewModel(
             return
         }
         val id = MediaId.parse(playlistId)
-        runCatching {
+        runSuspendCatching {
             repository.removeTracksFromPlaylist(
                 playlistId = id,
                 items = listOf(PlaylistItemRef(trackId = entry.track.id, position = position)),
@@ -314,7 +315,7 @@ class PlaylistDetailViewModel(
                 // client may have edited the playlist, and a song listed twice
                 // may have lost both entries. A read that fails leaves the
                 // page as it is.
-                val fresh = runCatching { repository.getPlaylist(id) }.getOrNull()
+                val fresh = runSuspendCatching { repository.getPlaylist(id) }.getOrNull()
                 if (fresh != null) show(fresh) else publish()
             }
             .onFailure {
@@ -335,6 +336,8 @@ class PlaylistDetailViewModel(
                 }
                 show(playlist)
                 markPerfContent(playlist.id.toString())
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.value = PlaylistDetailUiState.Error(
                     e.toDetailMessage(R.string.detail_playlist_error_load),

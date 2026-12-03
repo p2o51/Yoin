@@ -17,14 +17,20 @@
     <string name="open_in_current_account">Current account</string>
     <string name="open_in_other_accounts">Other accounts</string>
     <string name="open_in_cd_more_accounts">More account options</string>
+    <string name="open_in_unresolved_link_note">Couldn\'t read details from this link</string>
+    <string name="open_in_open_in_browser">Open in browser</string>
 
-    <!-- Results page (a found link searched on the account in use); %1$s = the service in use. -->
-    <string name="open_in_results_title">Choose a match</string>
-    <string name="open_in_results_description">Couldn\'t confirm an exact match. Here are the closest results on %1$s.</string>
-    <string name="open_in_results_empty">No matching results found on %1$s.</string>
+    <!-- Service names shown on link cards for services without a Yoin account type. -->
+    <string name="open_in_service_tidal">TIDAL</string>
+    <string name="open_in_service_qobuz">Qobuz</string>
+    <string name="open_in_service_qq_music">QQ Music</string>
+    <string name="open_in_service_netease">NetEase Cloud Music</string>
+    <string name="open_in_service_amazon">Amazon Music</string>
+    <string name="open_in_service_deezer">Deezer</string>
+    <string name="open_in_service_line">LINE MUSIC</string>
 
     <!-- Settings › Features and appearance › Music links: the row (its summary says whether clipboard detection is on) and its page. -->
-    <string name="settings_music_links_title">Music links</string>
+    <string name="settings_music_links_title">Magic links &amp; sharing</string>
     <string name="settings_music_links_summary_on">Clipboard detection on</string>
     <string name="settings_music_links_summary_off">Clipboard detection off</string>
     <!-- Music links page: the toggle. -->

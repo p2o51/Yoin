@@ -220,14 +220,37 @@ internal object EchoesGolden {
         releases = listOf(release("Ten", "C", d(2016, 7, 7))),
     )
 
+    private val twoAnniversaries = Scenario(
+        name = "",
+        today = d(2026, 12, 2),
+        releases = listOf(
+            release("Tigermouth", "Kelli Ali", d(2002, 12, 2)),
+            release("MONTAGE (Remastered)", "YEN TOWN BAND", d(2015, 12, 2)),
+        ),
+    )
+
+    private val fiveAnniversaries = Scenario(
+        name = "",
+        today = d(2026, 12, 2),
+        releases = listOf(
+            release("Album 25", "Artist A", d(2001, 12, 2)),
+            release("Album 20", "Artist B", d(2006, 12, 2)),
+            release("Album 15", "Artist C", d(2011, 12, 2)),
+            release("Album 10", "Artist D", d(2016, 12, 2)),
+            release("Album 3", "Artist E", d(2023, 12, 2)),
+        ),
+    )
+
     private val homeCases = listOf(
         HomeCase("mock day: three written echoes are the cards, the rest the row", mock, YoinEchoes.HOME_MAX_CARDS, 3),
         HomeCase("five writing years past a cap of 3: the other two join the row", scenarios[5], 3, 0),
-        HomeCase("only listened days: the row alone", scenarios[6], YoinEchoes.HOME_MAX_CARDS, 4),
-        HomeCase("scores and a blank note: no cards, the row", scoresOnly, YoinEchoes.HOME_MAX_CARDS, 2),
+        HomeCase("only listened days (<=3): promoted to big-card carousel with no row", scenarios[6], YoinEchoes.HOME_MAX_CARDS, 4),
+        HomeCase("scores and a blank note (4 picks): top 3 promoted to cards, 1 in row", scoresOnly, YoinEchoes.HOME_MAX_CARDS, 2),
+        HomeCase("two anniversaries only: big-card carousel with no row", twoAnniversaries, YoinEchoes.HOME_MAX_CARDS, 2),
+        HomeCase("five anniversaries only: top 3 big cards, remaining 2 in row", fiveAnniversaries, YoinEchoes.HOME_MAX_CARDS, 2),
         HomeCase("nothing on this day, Rediscover has picks: the fallback", scenarios[7], YoinEchoes.HOME_MAX_CARDS, 4),
         HomeCase("nothing on this day and no Rediscover picks: hidden", scenarios[8], YoinEchoes.HOME_MAX_CARDS, 0),
-        HomeCase("a cap of 0: every writing in the row", mock, 0, 0),
+        HomeCase("a cap of 0: every pick in the row", mock, 0, 0),
     )
 
     val inputs: Map<String, List<JsonObject>> = mapOf(

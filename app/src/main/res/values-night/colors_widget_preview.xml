@@ -3,6 +3,7 @@
     <color name="widget_preview_on_surface">#FFDFE3E7</color>
     <color name="widget_preview_primary">#FF9ACCF2</color>
     <color name="widget_preview_cover">#FF2E363D</color>
+    <color name="widget_preview_memory_card">#FF2D1E1B</color>
     <color name="widget_preview_memory_cover">#FF7A4A40</color>
     <color name="widget_preview_memory_emblem">#FFB5786C</color>
     <color name="widget_preview_memory_ink">#FFF6DDD7</color>

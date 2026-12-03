@@ -23,11 +23,11 @@ data class MusicLinkMetadata(
     val isEmpty: Boolean get() = title.isNullOrBlank()
 
     companion object {
-        /** A Spotify page's meta ([YoinSpotifyPageMeta]); a playlist's owner stands where the artist would. */
+        /** A Spotify/service page's meta ([YoinSpotifyPageMeta]); a playlist's owner falls back to artist. */
         fun fromSpotifyPage(kind: YoinMusicLinkKind, page: YoinSpotifyPageMeta): MusicLinkMetadata = MusicLinkMetadata(
             kind = kind,
             title = page.title,
-            artist = if (kind == YoinMusicLinkKind.Playlist) page.owner else page.artist,
+            artist = if (kind == YoinMusicLinkKind.Playlist) (page.owner ?: page.artist) else page.artist,
             album = page.album,
             durationSec = page.durationSec,
             artworkUrl = page.imageUrl,

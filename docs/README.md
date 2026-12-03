@@ -14,6 +14,8 @@ Yoin is a multi-provider, multi-platform music client supporting **Subsonic / Op
 Yoin/
 ├── docs/                          # Product truth, multi-platform specs & glossary (main)
 │   ├── README.md                  # You are here
+│   ├── ARCHITECTURE.md            # Android & KMP system architecture, DI, playback & trade-offs
+│   ├── TESTING.md                 # Testing pyramid, Gradle gates, shared fixtures & coverage map
 │   ├── design.md                  # Canonical UI, motion, Lyrics, Memories, AI & Home spec (0.6.3+)
 │   ├── platforms.md               # 4-platform architecture, capability matrix & known limits
 │   ├── adaptive-principles.md     # Window classes, feedDensity & responsive column rules
@@ -46,6 +48,8 @@ Yoin/
 
 | Document | Scope | Status |
 | :--- | :--- | :--- |
+| [ARCHITECTURE.md](ARCHITECTURE.md) | Code-anchored system architecture: module boundaries (`:app`, `:shared`, `:wear`, `:sing-model-pack`), manual DI graphs, `MusicSource` & `YoinRepository` DAG, playback routing state machine, Predictive Back, concurrency rules & architectural debt | Current (0.6.4) |
+| [TESTING.md](TESTING.md) | Testing pyramid, verified Gradle commands & CI memory configuration, shared fakes/fixtures, determinism rules (`runTest`, Turbine, zero non-opt-in sleeps), layer coverage map & physical-QA boundaries | Current (0.6.4) |
 | [design.md](design.md) | Canonical product design truth (Yoin 0.6.3+): MD3 Expressive, motion springs, Predictive Back, Now Playing, Lyrics pipeline, Memories & NeoDB Voices, Online AI v2 & On-Device AI, Home sections, ReplayGain, shortcuts | Current (0.6.3+) |
 | [platforms.md](platforms.md) | 4-platform architecture (`:shared` KMP, Android, iOS/iPadOS/macOS, HarmonyOS), full feature & provider parity matrix, security/storage per OS, platform limits | Current (0.6.3+) |
 | [adaptive-principles.md](adaptive-principles.md) | Responsive design principles, window size classes, `feedUnits` (`feedDensity`), column layouts & edge-bleed shelves | Current |

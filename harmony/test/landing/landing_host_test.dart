@@ -10,6 +10,7 @@ import 'package:yoin/landing/landing_host.dart';
 import 'package:yoin/landing/landing_mascot.dart';
 import 'package:yoin/landing/landing_store.dart';
 import 'package:yoin/platform/storage/stores.dart';
+import 'package:yoin/settings/about_screen.dart';
 import 'package:yoin/settings/settings_screen.dart';
 import 'package:yoin/settings/subsonic_setup_view_model.dart';
 import 'package:yoin/shell/shell_state.dart';
@@ -250,11 +251,16 @@ void main() {
     await settle(tester);
     appNavigatorKey.currentState!.push(MaterialPageRoute<void>(builder: (_) => const SettingsScreen()));
     await settle(tester);
+    // Settings IA v4: Welcome guide sits on Help and about › Help and feedback.
+    await tester.tap(find.text('Help and feedback'));
+    await settle(tester);
     expect(find.text('Welcome guide'), findsOneWidget);
 
     await tester.tap(find.text('Welcome guide'));
     await settle(tester);
     expect(container.read(landingRerunProvider), 1);
+    // Back past both pages to the shell.
+    expect(find.byType(HelpAndFeedbackScreen), findsNothing);
     expect(find.byType(SettingsScreen), findsNothing);
     expect(find.text('Get started'), findsOneWidget);
   });

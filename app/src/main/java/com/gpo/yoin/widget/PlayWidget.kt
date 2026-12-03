@@ -44,6 +44,12 @@ import androidx.glance.semantics.semantics
 import androidx.glance.text.FontWeight
 import androidx.glance.text.Text
 import com.gpo.yoin.R
+import com.gpo.yoin.ui.component.doodle.DoodleInk
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxHeight
+import com.gpo.yoin.ui.component.doodle.DoodleViewBoxWidth
+import com.gpo.yoin.ui.component.doodle.EmptyDoodle
+import com.gpo.yoin.ui.component.doodle.doodleInkMasks
+import com.gpo.yoin.ui.component.doodle.marks
 import com.gpo.yoin.symbols.R as SymbolsR
 import kotlin.math.min
 import kotlinx.coroutines.withTimeoutOrNull
@@ -399,10 +405,10 @@ private fun CpWide(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt)
     val context = LocalContext.current
     val bitmaps = art.bitmaps
     val hasShelf = ui.recents.isNotEmpty()
-    val heroH = if (hasShelf) (size.height.value * 0.62f) else size.height.value
-    val cover = (heroH - 30f).coerceIn(56f, 96f).dp
-    val shelfCover = ((size.height.value - heroH) - 26f).coerceIn(36f, 56f).dp
-    val shelfCount = ((size.width.value - 32f + 12f) / (shelfCover.value + 12f)).toInt().coerceIn(1, ContinuePlayingData.RECENT_LIMIT)
+    val heroH = if (hasShelf) (size.height.value * 0.58f) else size.height.value
+    val cover = (heroH - 24f).coerceIn(52f, 72f).dp
+    val shelfCover = ((size.height.value - heroH) - 18f).coerceIn(38f, 52f).dp
+    val shelfCount = ((size.width.value - 28f + 10f) / (shelfCover.value + 10f)).toInt().coerceIn(1, ContinuePlayingData.RECENT_LIMIT)
     Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetClip()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(heroH.dp)
@@ -413,16 +419,16 @@ private fun CpWide(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt)
         ) {
             WidgetCover(art.lead, cover, "lead", bitmaps, ui.title, ui.entity)
             Spacer(modifier = GlanceModifier.width(12.dp))
-            CpText(ui, titleSize = 16f, titleLines = 2, subLines = 1, modifier = GlanceModifier.defaultWeight())
+            CpText(ui, titleSize = 15.5f, titleLines = 2, subLines = 1, modifier = GlanceModifier.defaultWeight())
             Spacer(modifier = GlanceModifier.width(8.dp))
-            CpKeys(ui, key = 64.dp, next = 44.dp)
+            CpKeys(ui, key = 48.dp, next = 38.dp, showNext = size.width >= 290.dp)
         }
         if (hasShelf) {
             Spacer(modifier = GlanceModifier.height(2.dp))
             Row(
                 modifier = GlanceModifier.fillMaxWidth().defaultWeight()
                     .widgetSegment(GlanceTheme.colors.secondaryContainer, 8.dp, R.drawable.widget_segment_bottom)
-                    .padding(horizontal = 16.dp),
+                    .padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 ui.recents.take(shelfCount).forEachIndexed { i, item ->
@@ -444,7 +450,10 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
     val heroH = if (hasShelf) (size.height.value * 0.53f).coerceAtMost(240f) else size.height.value
     val cover = min(heroH - 32f, (size.width.value - 32f) * 0.52f).coerceIn(72f, 180f).dp
     val count = 4
-    val shelfCover = ((size.width.value - 32f - (count - 1) * 10f) / count).coerceIn(48f, 84f).dp
+    val shelfH = size.height.value - heroH - 2f
+    // Bottom segment chrome: vertical padding (24dp) + header (18dp) + gaps (13dp) + 1-line title (20dp) = 75dp.
+    val maxShelfCoverH = (shelfH - 75f).coerceAtLeast(44f)
+    val shelfCover = min((size.width.value - 32f - (count - 1) * 10f) / count, maxShelfCoverH).coerceIn(44f, 84f).dp
     Column(modifier = GlanceModifier.fillMaxSize().appWidgetBackground().widgetClip()) {
         Row(
             modifier = GlanceModifier.fillMaxWidth().height(heroH.dp)
@@ -489,10 +498,14 @@ private fun CpLarge(size: DpSize, ui: ContinuePlayingUi, art: ContinuePlayingArt
     }
 }
 
-/** Nothing to show yet: the container and one label; tap opens the app. */
+/**
+ * Nothing to show yet: the container and one label, with [doodle] over it when the widget is tall enough (the
+ * in-app empty state's doodle, finished); tap opens the app.
+ */
 @Composable
-internal fun WidgetEmpty(text: Int) {
+internal fun WidgetEmpty(text: Int, doodle: EmptyDoodle? = null) {
     val context = LocalContext.current
+    val size = LocalSize.current
     Box(
         modifier = GlanceModifier.fillMaxSize()
             .appWidgetBackground()
@@ -500,9 +513,49 @@ internal fun WidgetEmpty(text: Int) {
             .clickable(actionStartActivity(WidgetIntents.openApp(context))),
         contentAlignment = Alignment.Center,
     ) {
-        Text(context.getString(text), style = widgetText(GlanceTheme.colors.onSurfaceVariant, 14.sp, FontWeight.Medium))
+        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            if (doodle != null && size.height >= WidgetDoodleMinHeight) {
+                WidgetDoodle(doodle, width = minOf(size.width * 0.62f, WidgetDoodleMaxWidth))
+                Spacer(modifier = GlanceModifier.height(10.dp))
+            }
+            Text(context.getString(text), style = widgetText(GlanceTheme.colors.onSurfaceVariant, 14.sp, FontWeight.Medium))
+        }
     }
 }
+
+/** [doodle], finished, as one tinted image per ink so it follows the launcher's day / night colours. */
+@Composable
+private fun WidgetDoodle(doodle: EmptyDoodle, width: Dp) {
+    val context = LocalContext.current
+    val height = width * (DoodleViewBoxHeight / DoodleViewBoxWidth)
+    val masks = doodleInkMasks(doodle.marks(), WidgetBitmaps(context).px(width.value))
+    Box(modifier = GlanceModifier.size(width, height)) {
+        masks.forEach { (ink, mask) ->
+            Image(
+                provider = ImageProvider(mask),
+                contentDescription = null,
+                modifier = GlanceModifier.fillMaxSize(),
+                contentScale = ContentScale.Fit,
+                colorFilter = ColorFilter.tint(ink.widgetColor()),
+            )
+        }
+    }
+}
+
+/** The widget's role for a doodle ink (Glance has no outlineVariant, and no mix for the paper). */
+@Composable
+private fun DoodleInk.widgetColor() = when (this) {
+    DoodleInk.Primary -> GlanceTheme.colors.primary
+    DoodleInk.Secondary -> GlanceTheme.colors.secondary
+    DoodleInk.Tertiary -> GlanceTheme.colors.tertiary
+    DoodleInk.Paper -> GlanceTheme.colors.surfaceVariant
+    DoodleInk.Outline -> GlanceTheme.colors.outline
+}
+
+private val WidgetDoodleMaxWidth = 128.dp
+
+/** Below this the label alone (the 2×2 and up hold the doodle). */
+private val WidgetDoodleMinHeight = 160.dp
 
 /** The picker's stand-in before anything was played (Android 15+ generated preview). */
 internal object ContinuePlayingSample {

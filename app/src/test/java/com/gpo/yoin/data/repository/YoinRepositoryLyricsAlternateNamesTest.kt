@@ -2,7 +2,6 @@ package com.gpo.yoin.data.repository
 
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
-import com.gpo.yoin.data.integration.neodb.NeoDBSyncService
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.local.GeminiConfigDao
 import com.gpo.yoin.data.local.YoinDatabase
@@ -13,12 +12,14 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.source.MusicMetadata
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.TrackNames
+import com.gpo.yoin.testutil.testYoinRepository
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -104,24 +105,17 @@ class YoinRepositoryLyricsAlternateNamesTest {
         assertEquals(1, provider.queries.size)
     }
 
-    private fun repository(): YoinRepository {
+    private fun TestScope.repository(): YoinRepository {
         val source = mockk<MusicSource>(relaxed = true)
         every { source.id } returns MediaId.PROVIDER_APPLE_MUSIC
         every { source.metadata() } returns metadata
-        return YoinRepository(
+        return testYoinRepository(
             activeSource = MutableStateFlow(source),
             activeProfileId = MutableStateFlow("profile"),
             database = database,
-            geminiService = mockk(relaxed = true),
-            songAboutEntryDao = mockk(relaxed = true),
             geminiConfigDao = geminiConfigDao,
             lyricsCacheDao = database.lyricsCacheDao(),
             lyricsTranslationCacheDao = database.lyricsTranslationCacheDao(),
-            songNoteDao = mockk(relaxed = true),
-            albumNoteDao = mockk(relaxed = true),
-            albumRatingDao = mockk(relaxed = true),
-            memoryCopyCacheDao = mockk(relaxed = true),
-            neoDbSyncService = mockk<NeoDBSyncService>(relaxed = true),
             lyricsProviderRegistry = LyricsProviderRegistry(providers = listOf(provider)),
             clock = { 1_000L },
         )

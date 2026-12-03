@@ -6,46 +6,26 @@ import com.gpo.yoin.data.model.Track
 import com.gpo.yoin.data.repository.ActivityContext
 
 /**
- * Keeps the "playing from" context in step with what App Remote reports (its PlayerState and
- * PlayerContext subscriptions). Each call returns the context to show, or null to keep the
- * current one. Owned by [PlaybackManager]; main thread.
+ * Reconciles the displayed "playing from" [ActivityContext] with App Remote's
+ * independent `PlayerState` and `PlayerContext` subscriptions. Each call returns
+ * the updated context to display, or null to keep the current one.
+ * Owned by [PlaybackManager] on the main thread.
  *
- * A context a Yoin play set (album / playlist / artist page, a memory, …) names the queue Yoin
- * handed Spotify, and it stands while Spotify plays that queue. Spotify knows nothing about where
- * such a queue came from whenever it started as a plain `uris` list (an artist page always does;
- * an album or playlist whose context start failed falls back to it), so what it reports then — no
- * context, an empty or blank uri, one Yoin can't name — is no news and never replaces Yoin's.
- *
- * Until Spotify plays the song the start started (or a copy of it, [isSameSongAs]) the start is
- * unconfirmed: the first PlayerState and PlayerContext a cold connect delivers describe what
- * Spotify played BEFORE the start, and that may be another song of Yoin's queue (the row above,
- * when the user walks down an album), so nothing Spotify reports counts yet — until Spotify has
- * plainly moved past it: any other song [SPOTIFY_START_CONFIRM_TIMEOUT_MS] after Spotify was first
- * heard on this connection, or the [SPOTIFY_START_OVERRIDE_SONGS]th other song, means the start
- * was overridden (the user played something else in the Spotify app while Yoin was away) or never
- * landed, and the context follows Spotify as below. Once confirmed:
- * - an album or playlist Spotify names, and a different one, is shown; an unnamed report while
- *   Spotify is still on Yoin's queue brings Yoin's back, so a stale name doesn't stick;
- * - a song outside Yoin's queue means Spotify moved on (the user took over in the Spotify app, or
- *   it played on past the list): from then on the context follows Spotify, as for playback adopted
- *   from it — the album or playlist it last named on this connection, else none. A song with the
- *   title and artist of one in Yoin's queue is that song (a copy Spotify relinked: another
- *   market's, under another id); one Spotify relinked otherwise still plays from the album or
- *   playlist Spotify names, so Yoin's label stays;
- * - Yoin's Liked Songs starts Spotify's whole collection but mirrors only a window of it: a liked
- *   song past the window, while Spotify still says it plays the collection (`spotify:collection:
- *   tracks`, `spotify:user:<id>:collection`), is still Yoin's start, not a move.
- *
- * A dropped connection (the host stopped) voids what Spotify last said: it may have moved on
- * unheard. Back on a fresh connection its PlayerState comes before its PlayerContext, so a song
- * outside Yoin's queue then waits for that fresh word before anything is handed over (Spotify
- * still on Yoin's album or playlist, as a 300+ song playlist played past the songs Yoin mirrors
- * is, keeps Yoin's label), and while it waits the play isn't recorded ([settled]). No word in
- * [SPOTIFY_CONTEXT_REPORT_GRACE_MS] ([onReportOverdue]): Spotify moved on, to somewhere unnamed.
- * On an existing connection, a song's known Spotify album can also disprove the old album
- * report. Outside a confirmed Yoin queue (or while following Spotify), that conflict clears
- * the old report and uses the same bounded wait before recording the song. Missing album
- * metadata and playlist reports cannot establish such a conflict.
+ * State transitions:
+ * - **Unconfirmed Yoin start**: ignores incoming reports until Spotify plays the
+ *   requested start track (or a relinked copy via [isSameSongAs]), preventing
+ *   pre-start state from overwriting the new context. Gives up and follows
+ *   Spotify after [SPOTIFY_START_CONFIRM_TIMEOUT_MS] or
+ *   [SPOTIFY_START_OVERRIDE_SONGS] distinct non-start tracks.
+ * - **Confirmed Yoin start**: preserves Yoin's context while playback stays on
+ *   the mirrored queue (unnamed `uris` starts never replace Yoin's label; Liked
+ *   Songs stays anchored while Spotify reports a Liked Songs collection URI).
+ *   A track outside the mirrored queue switches to following Spotify.
+ * - **Disconnect / conflicting album**: marks the last reported context stale
+ *   and defers history recording ([settled] = false) until a fresh `PlayerContext`
+ *   arrives or [SPOTIFY_CONTEXT_REPORT_GRACE_MS] elapses ([onReportOverdue]).
+ *   Only a known conflicting Spotify album ID invalidates an existing album
+ *   report; missing album metadata and playlist reports do not.
  */
 internal class SpotifyContextSync(private val clock: () -> Long = SystemClock::elapsedRealtime) {
 
@@ -271,7 +251,7 @@ internal fun Track.isSameSongAs(other: Track): Boolean {
 /** Map a Spotify "playing from" context to an [ActivityContext]; null if unrecognised. */
 internal fun deriveSpotifyActivityContext(context: SpotifyPlaybackContext?): ActivityContext? {
     val uri = context?.uri?.trim().orEmpty()
-    val title = (context?.title?.takeIf { it.isNotBlank() }).orEmpty()
+    val title = context?.title?.takeIf(String::isNotBlank).orEmpty()
     return when {
         uri.startsWith(SPOTIFY_ALBUM_URI_PREFIX) ->
             uri.removePrefix(SPOTIFY_ALBUM_URI_PREFIX).takeIf { it.isNotBlank() }?.let {

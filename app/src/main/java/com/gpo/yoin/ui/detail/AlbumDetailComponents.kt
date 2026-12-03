@@ -145,12 +145,9 @@ import java.util.TimeZone
 import kotlin.math.absoluteValue
 import kotlinx.coroutines.flow.distinctUntilChanged
 
-// ---------------------------------------------------------------------------
-// Two-page indicator dots (overview  ·  scrapbook). Tappable: a dot pages to it.
-// ---------------------------------------------------------------------------
-
 /**
- * The page dots. [activeFraction] (pager position, 0…count-1) is read only while drawing, so a swipe never
+ * Two-page indicator dots (overview · scrapbook); tappable to switch pages.
+ * [activeFraction] (pager position, 0…count-1) is read only while drawing, so a swipe never
  * recomposes the header; [selectedPage] (the settled page) only feeds the accessibility state.
  */
 @Composable
@@ -213,11 +210,7 @@ internal fun AlbumPageDots(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Score: the Memories groove emblem (replaced the "Avg." Bun, owner 2026-10-05).
-// ---------------------------------------------------------------------------
-
-/** Page 1's emblem: drawn natively at this size (6 rings; ≥ 64 shows the unrated word). */
+/** Page 1's Memories groove emblem: drawn natively at this size (6 rings; >= 64 shows the unrated word). */
 internal val AlbumPageEmblemSize = 64.dp
 
 /**
@@ -267,9 +260,8 @@ internal fun AlbumScoreEmblem(
 }
 
 /**
- * How many tracks a computed average stands on — one small line ("2/4 rated")
- * beside the emblem. Not shown for a manual album score or for "not rated"
- * (owner 2026-10-05: no "Rating"/"Based on" captions; the emblem speaks).
+ * Compact coverage line ("2/4 rated") beside the emblem for computed track averages.
+ * Omitted for manual album scores and unrated albums.
  */
 @Composable
 private fun AlbumRatedCoverage(ratedCount: Int, total: Int) {
@@ -281,15 +273,12 @@ private fun AlbumRatedCoverage(ratedCount: Int, total: Int) {
     )
 }
 
-// ---------------------------------------------------------------------------
-// "Last Play" / "Comment" underlined section label (Google Sans Flex; the
-// album receipt on page 2 is the only monospace left — owner 2026-10-05).
-// ---------------------------------------------------------------------------
-
+/** Underlined section label (e.g. "Last Play", "Comment") in Google Sans Flex. */
 @Composable
 internal fun AlbumSectionLabel(
     text: String,
     modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
     trailing: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -303,19 +292,14 @@ internal fun AlbumSectionLabel(
                 textDecoration = TextDecoration.Underline,
                 fontWeight = FontWeight.Medium,
             ),
-            color = MaterialTheme.colorScheme.onSurface,
+            color = color,
         )
         if (trailing != null) trailing()
     }
 }
 
-// ---------------------------------------------------------------------------
-// Total track-count label — used in both the hero (above flowing titles)
-// and the pulled-up list (below the docked band).
-// ---------------------------------------------------------------------------
-
 /**
- * [MetaLine] inside a slot that may be a tight width (fillMaxWidth, weight).
+ * Total track-count [MetaLine] inside a slot that may be a tight width (fillMaxWidth, weight).
  * Trailing groups still drop; the slot keeps the width it was given.
  */
 @Composable
@@ -403,13 +387,8 @@ private fun totalDurationGroups(seconds: Int): List<MetaGroup> = listOf(
     ),
 )
 
-// ---------------------------------------------------------------------------
-// Flowing hero titles. Adjacent titles alternate tone. A space is the break.
-// Feat credits stay attached to their title.
-// ---------------------------------------------------------------------------
-
-// Plain text normally (no link blue / underline — inherit the surrounding
-// style); an underline appears while a title is pressed.
+// Flowing hero titles: adjacent titles alternate tone with feat credits attached;
+// inherits plain text style and underlines only while pressed.
 private val AlbumTitleLinkStyles = TextLinkStyles(
     style = SpanStyle(),
     pressedStyle = SpanStyle(textDecoration = TextDecoration.Underline),
@@ -499,10 +478,7 @@ internal fun buildAlbumTrackTitles(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Track row: number · title (+ note marker) · artist · duration · ♥ toggle.
-// ---------------------------------------------------------------------------
-
+/** Track row: number, title (+ note marker), artist, duration, and favorite toggle. */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun AlbumTrackRow(
@@ -522,13 +498,21 @@ internal fun AlbumTrackRow(
     // Drives the now-playing equalizer: bars jump while playing and sink
     // into dots on pause. Only read when [isNowPlaying].
     isPlaying: Boolean = false,
+    // Highlights a track opened directly from a song link without starting playback.
+    isHighlighted: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
     var showUnavailableReason by remember { mutableStateOf(false) }
+    val rowBackground by animateColorAsState(
+        targetValue = if (isHighlighted) accent.copy(alpha = 0.14f) else Color.Transparent,
+        animationSpec = YoinMotion.effectsSpring(),
+        label = "trackRowHighlight",
+    )
     Column(modifier = modifier.fillMaxWidth()) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .background(rowBackground, YoinContainerShapes.ListRow)
             .clip(YoinContainerShapes.ListRow)
             .handPointer()
             .combinedClickable(
@@ -584,7 +568,7 @@ internal fun AlbumTrackRow(
                 Text(
                     text = song.title,
                     style = MaterialTheme.typography.titleMedium,
-                    color = if (isNowPlaying) accent else MaterialTheme.colorScheme.onSurface,
+                    color = if (isNowPlaying || isHighlighted) accent else MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false),
@@ -724,11 +708,7 @@ private fun AlbumCircleToggle(
     }
 }
 
-// ---------------------------------------------------------------------------
-// Rate & comment (opened from the emblem / the pen): owner R1–R4, 2026-10-06.
-// ---------------------------------------------------------------------------
-
-/** The sheet's emblem: past 110dp, so every track gets its own ring. */
+/** Rate & comment sheet emblem: past 110dp so every track gets its own ring. */
 private val RateSheetEmblemSize = 120.dp
 
 /**
@@ -791,8 +771,7 @@ internal fun AlbumRateSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .imePadding()
-                // The top edge is the tide line, as on every sheet (owner 2026-11-06); words leaving at the
-                // bottom (above the keyboard) still fade.
+                // Top edge uses the sheet scroll tide line; bottom fades above the keyboard.
                 .sheetScrollEdge(scroll)
                 .verticalEdgeFadeOnScroll(scroll, bottom = RateSheetScrollFade)
                 .verticalScroll(scroll)
@@ -800,7 +779,6 @@ internal fun AlbumRateSheet(
                 .padding(start = 24.dp, end = 24.dp, top = RateSheetBurstRoom, bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(20.dp),
         ) {
-            // Owner, 2026-10-06: the title at the top left, beside the emblem.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(16.dp),
@@ -842,7 +820,7 @@ internal fun AlbumRateSheet(
                 )
             }
             AlbumReviewField(text = content.userReview, onTextChange = onReviewDraftChange)
-            // The line stays for "What others say" (owner, 2026-11-09: a test entry), even with no state to say.
+            // Keep the NeoDB line visible for "What others say" even when no sync status is present.
             if (neoDb != AlbumNeoDbSync.Unknown) {
                 val context = LocalContext.current
                 AlbumNeoDbLine(
@@ -865,10 +843,7 @@ internal fun AlbumRateSheet(
     }
 }
 
-/**
- * What the sheet is for (owner, 2026-10-06: the emblem alone felt empty): "Rate" and the album, at the top left
- * beside the emblem, the way the page's Last Play sits beside it.
- */
+/** Sheet heading ("Rate" and album name) positioned top-left beside the emblem. */
 @Composable
 private fun RateSheetTitle(albumName: String, modifier: Modifier = Modifier) {
     Column(
@@ -1108,10 +1083,6 @@ internal fun albumNeoDbLabel(state: AlbumNeoDbSync, resources: Resources? = null
     AlbumNeoDbSync.Failed -> resources?.getString(R.string.detail_neodb_failed)
         ?: "Couldn't sync" // i18n-allow: AlbumNeoDbSyncTest asserts this English
 }
-
-// ---------------------------------------------------------------------------
-// Formatting helpers.
-// ---------------------------------------------------------------------------
 
 /**
  * Album-level "last play" → (dayLabel, time), e.g. ("Yesterday", "16:04").

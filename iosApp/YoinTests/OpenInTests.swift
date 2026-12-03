@@ -42,6 +42,32 @@ final class OpenInTests: XCTestCase {
         XCTAssertNil(OpenInLink.findFirst("https://open.spotify.com/episode/4rOoJ6Egrf8K2IrywzwOMk"))
         XCTAssertNil(OpenInLink.findFirst("just some words"))
         XCTAssertEqual(OpenInLink.defaultStorefront, "us")
+
+        let tidal = try XCTUnwrap(OpenInLink.parse("https://tidal.com/browse/track/251380837"))
+        XCTAssertEqual(tidal.service, .tidal)
+        XCTAssertEqual(tidal.kind, .track)
+
+        let qobuz = try XCTUnwrap(OpenInLink.parse("https://open.qobuz.com/album/after-hours/0060250883329"))
+        XCTAssertEqual(qobuz.service, .qobuz)
+        XCTAssertEqual(qobuz.kind, .album)
+
+        let qq = try XCTUnwrap(OpenInLink.findFirst("https://c6.y.qq.com/base/fcgi-bin/u?__=abc123"))
+        XCTAssertEqual(qq.service, .qqMusic)
+        XCTAssertEqual(qq.kind, .shortLink)
+        XCTAssertTrue(qq.needsRedirectResolution)
+
+        let netease = try XCTUnwrap(OpenInLink.parse("https://music.163.com/#/song?id=186016"))
+        XCTAssertEqual(netease.service, .netEaseMusic)
+        XCTAssertEqual(netease.kind, .track)
+        XCTAssertEqual(netease.id, "186016")
+
+        let amazon = try XCTUnwrap(OpenInLink.parse("https://music.amazon.co.jp/tracks/B0C1477R5V"))
+        XCTAssertEqual(amazon.service, .amazonMusic)
+        XCTAssertEqual(amazon.storefront, "co.jp")
+
+        let line = try XCTUnwrap(OpenInLink.parse("https://music.line.me/webapp/track/mt0000000018a74c07"))
+        XCTAssertEqual(line.service, .lineMusic)
+        XCTAssertEqual(line.kind, .track)
     }
 
     // MARK: Routing (owner 2026-11-24, updated #388 2026-11-29)
@@ -54,7 +80,7 @@ final class OpenInTests: XCTestCase {
                        .found(profileId: "sub", profileName: "Navidrome", service: .subsonic))
         XCTAssertEqual(OpenInRouting.route(link, profiles: profiles, activeId: "sp"),
                        .hit(profileId: "sp", profileName: "51", service: .spotify))
-        XCTAssertEqual(OpenInRouting.hitAction(link), .playTrack("003vvx7Niy0yvhvHt4a68B"))
+        XCTAssertEqual(OpenInRouting.hitAction(link), .openTrack("003vvx7Niy0yvhvHt4a68B"))
     }
 
     func testNoAccountReturnsNilAndNoActiveFallsBackToOldest() throws {
@@ -161,8 +187,22 @@ final class OpenInTests: XCTestCase {
         await settle()
         c.accept()
         await settle()
-        let link = try XCTUnwrap(OpenInLink.findFirst(spotifyTrack))
-        XCTAssertEqual(box.requests, [.showResults(link, profileId: "sub", service: .subsonic, metadata: lookup.metadata)])
+        XCTAssertEqual(box.requests, [.searchTarget(profileId: "sub", service: .subsonic,
+                                                    query: "Mr. Brightside The Killers", metadata: lookup.metadata)])
+    }
+
+    func testCrossServiceLinkDefaultsToFoundAndEmitsSearchTargetWithSlugFallback() async throws {
+        let qobuz = "https://open.qobuz.com/album/after-hours/0060250883329"
+        let (c, box) = coordinator([profile("sp", .spotify, created: 1, name: "51")], active: "sp", lookup: FakeLookup())
+        c.offerPaste()
+        c.pasted(qobuz)
+        await settle()
+        let prompt = try XCTUnwrap(c.prompt)
+        XCTAssertFalse(prompt.target.isHit)
+        XCTAssertEqual(prompt.target, .found(profileId: "sp", profileName: "51", service: .spotify))
+        c.accept()
+        await settle()
+        XCTAssertEqual(box.requests, [.searchTarget(profileId: "sp", service: .spotify, query: "after hours")])
     }
 
     func testPastedTextWithoutAMusicLinkSaysSoThenTheCardGoes() async throws {
@@ -308,49 +348,90 @@ final class OpenInTests: XCTestCase {
         XCTAssertFalse(no)
     }
 
-    // MARK: Ranking (shared TrackMatcher)
+    // MARK: Search keyword extraction
 
-    private func entry(_ id: String, _ title: String, _ artist: String, _ seconds: Int) -> PlaylistEntry {
-        var album = MockLibrary.allAlbums[0]
-        album.title = "Hot Fuss"
-        album.artist = artist
-        var track = album.tracks[0]
-        track.id = MediaId(provider: "subsonic", rawId: id)
-        track.title = title
-        track.artist = artist
-        track.durationSec = seconds
-        return PlaylistEntry(album: album, track: track)
+    func testSearchKeywordStripsTrackDecorationsAndFallsBackToUrlSlug() throws {
+        let track = MusicLinkMetadata(kind: .track, title: "Blinding Lights (Deluxe)", artist: "The Weeknd feat. Chromeo")
+        XCTAssertEqual(OpenInMatcher.searchKeyword(track), "Blinding Lights The Weeknd")
+
+        let playlist = MusicLinkMetadata(kind: .playlist, title: "Late Night Drives", artist: "Apple Music Pop")
+        XCTAssertEqual(OpenInMatcher.searchKeyword(playlist), "Late Night Drives")
+
+        let qobuz = try XCTUnwrap(OpenInLink.parse("https://open.qobuz.com/album/after-hours/0060250883329"))
+        let qobuzNoSlug = try XCTUnwrap(OpenInLink.parse("https://play.qobuz.com/album/0060250883329"))
+        let tidalSlug = try XCTUnwrap(OpenInLink.parse("https://tidal.com/album/the-ascension/147569387/u"))
+        let tidalNoSlug = try XCTUnwrap(OpenInLink.parse("https://listen.tidal.com/track/1"))
+        let amazonArtist = try XCTUnwrap(OpenInLink.parse("https://music.amazon.com/artists/B00197K30Y/yoasobi"))
+        let amazonNoSlug = try XCTUnwrap(OpenInLink.parse("https://music.amazon.co.jp/albums/B076YSK8CS"))
+        let applePlaceholder = try XCTUnwrap(OpenInLink.parse("https://geo.music.apple.com/us/album/_/1499378108"))
+        XCTAssertEqual(OpenInMatcher.offlineKeyword(for: qobuz), "after hours")
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: qobuzNoSlug))
+        XCTAssertEqual(OpenInMatcher.offlineKeyword(for: tidalSlug), "the ascension")
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: tidalNoSlug))
+        XCTAssertEqual(OpenInMatcher.offlineKeyword(for: amazonArtist), "yoasobi")
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: amazonNoSlug))
+        XCTAssertNil(OpenInMatcher.offlineKeyword(for: applePlaceholder))
     }
 
-    func testRankingPutsTheSameRecordingFirstAndCallsItExact() {
-        let m = MusicLinkMetadata(kind: .track, title: "Mr. Brightside", artist: "The Killers", album: "Hot Fuss", durationSec: 222)
-        let searched = [entry("live", "Mr. Brightside (Live)", "The Killers", 238),
-                        entry("cover", "Mr Brightside", "Tribute Band", 219),
-                        entry("same", "Mr. Brightside", "The Killers", 223)]
-        let r = OpenInMatcher.rankTracks(OpenInMatcher.sourceTrack(m), byIsrc: [], searched: searched)
-        XCTAssertEqual(r.items.map(\.track.id.rawId).first, "same")
-        XCTAssertEqual(Set(r.items.map(\.track.id.rawId)), ["same", "live", "cover"])
-        XCTAssertTrue(r.exact)
-        let onlyLive = OpenInMatcher.rankTracks(OpenInMatcher.sourceTrack(m), byIsrc: [], searched: [searched[0]])
-        XCTAssertFalse(onlyLive.exact, "a live take is another recording: the page says it couldn't confirm")
-        XCTAssertEqual(OpenInMatcher.searchQuery(m), "Mr. Brightside The Killers")
+    func testRankResultsPromotesOriginalOverCoverAndPinsBestMatch() {
+        let coverAlbum = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-c"),
+                               title: "Covers", artist: "Pancadão GD Som", year: 2021,
+                               palette: .init(a: .black, b: .gray, c: .white), tracks: [], rating: nil)
+        let coverTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "trk-c"),
+                               number: 1, title: "Blinding Lights The Weeknd", durationSec: 198,
+                               rating: nil, artist: "Pancadão GD Som")
+        let realAlbum = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-r"),
+                              title: "After Hours", artist: "The Weeknd", year: 2020,
+                              palette: .init(a: .red, b: .black, c: .orange), tracks: [], rating: nil)
+        let realTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "trk-r"),
+                              number: 9, title: "Blinding Lights", durationSec: 200,
+                              rating: nil, artist: "The Weeknd")
+        let meta = MusicLinkMetadata(kind: .track, title: "Blinding Lights", artist: "The Weeknd", durationSec: 200)
+        let ranked = OpenInMatcher.rankResults(
+            metadata: meta,
+            results: SearchResultSet(tracks: [(coverAlbum, coverTrack), (realAlbum, realTrack)])
+        )
+        XCTAssertEqual(ranked.results.tracks.map { $0.1.id.rawId }, ["trk-r", "trk-c"])
+        XCTAssertEqual(ranked.pinnedBest, YoinSearchBestMatch(kind: .song, index: 0))
+        XCTAssertEqual(ranked.relevantKeys, ["song:\(AppleMusicMapping.provider):trk-r"])
+
+        let page = YoinMemorySearch.companion.pageWithPin(
+            query: "Blinding Lights The Weeknd",
+            songs: ranked.results.names.songs, albums: [], artists: [], playlists: [],
+            result: SearchMemories.emptyResult, attachments: [], activeProfileId: nil,
+            columns: 3, maxRows: YoinMemorySearch.companion.allMaxRows,
+            maxWide: YoinMemorySearch.companion.allMaxWide,
+            pinnedBest: ranked.pinnedBest, pinnedRelevantKeys: ranked.relevantKeys
+        )
+        XCTAssertEqual(page.best, YoinSearchBestMatch(kind: .song, index: 0))
+        XCTAssertEqual(page.sections.first?.folded, 0)
     }
 
-    func testIsrcMatchesLead() {
-        let m = MusicLinkMetadata(kind: .track, title: "Mr. Brightside", artist: "The Killers", isrc: "USIR20400274", durationSec: 222)
-        let r = OpenInMatcher.rankTracks(OpenInMatcher.sourceTrack(m), byIsrc: [entry("isrc", "Mr. Brightside", "The Killers", 222)],
-                                         searched: [entry("other", "Mr. Brightside", "The Killers", 223)])
-        XCTAssertEqual(r.items.map(\.track.id.rawId), ["isrc", "other"])
-        XCTAssertTrue(r.exact)
-    }
+    @MainActor
+    func testRankResultsPromotesLocalizedCrossScriptOriginalOverCover() {
+        let cover = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-cov"),
+                          title: "Covers", artist: "Pancadão GD Som", year: 2021,
+                          palette: .init(a: .black, b: .gray, c: .white), tracks: [], rating: nil)
+        let coverTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "cover-1"),
+                               number: 1, title: "Blinding Lights The Weeknd", durationSec: 185,
+                               rating: nil, artist: "Pancadão GD Som")
+        let localizedAlbum = Album(id: MediaId(provider: AppleMusicMapping.provider, rawId: "alb-real"),
+                                   title: "After Hours", artist: "ザ・ウィークエンド", year: 2020,
+                                   palette: .init(a: .red, b: .black, c: .orange), tracks: [], rating: nil)
+        let localizedTrack = Track(id: MediaId(provider: AppleMusicMapping.provider, rawId: "real-jp-1"),
+                                   number: 9, title: "Blinding Lights", durationSec: 200,
+                                   rating: nil, artist: "ザ・ウィークエンド")
+        let meta = MusicLinkMetadata(kind: .track, title: "Blinding Lights", artist: "The Weeknd",
+                                     album: "After Hours", durationSec: 200)
 
-    func testAlbumsRankByNameThenArtist() {
-        var a = MockLibrary.allAlbums[0]; a.title = "Hot Fuss"; a.artist = "The Killers"
-        var b = MockLibrary.allAlbums[1]; b.title = "Hot Fuss (Deluxe)"; b.artist = "Someone Else"
-        var c = MockLibrary.allAlbums[2]; c.title = "Sam's Town"; c.artist = "The Killers"
-        let r = OpenInMatcher.rankAlbums(name: "Hot Fuss", artist: "The Killers", [c, b, a])
-        XCTAssertEqual(r.items.first?.title, "Hot Fuss")
-        XCTAssertTrue(r.exact)
+        let ranking = OpenInMatcher.rankResults(
+            metadata: meta,
+            results: SearchResultSet(tracks: [(cover, coverTrack), (localizedAlbum, localizedTrack)])
+        )
+
+        XCTAssertEqual(ranking.results.tracks.map { $0.1.id.rawId }, ["real-jp-1", "cover-1"])
+        XCTAssertEqual(ranking.pinnedBest, YoinSearchBestMatch(kind: .song, index: 0))
+        XCTAssertEqual(OpenInMatcher.titleKeyword(meta), "Blinding Lights")
     }
 
     // MARK: Metadata without login
@@ -421,6 +502,75 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(followed?.kind, .track)
     }
 
+    func testNewServicesUseExpectedHeadersAndParseMetadata() async throws {
+        let capture = CapturedRequests()
+        let resolver = MusicLinkResolver(requestFetch: { req in
+            await capture.add(req)
+            let host = req.url.host() ?? ""
+            if host == "c.y.qq.com" {
+                let json = """
+                {"code":0,"data":[{"name":"晴天","title":"晴天","singer":[{"name":"周杰伦"}],"album":{"name":"叶惠美"},"interval":269}]}
+                """
+                return .init(status: 200, location: nil, body: Data(json.utf8))
+            }
+            if host == "music.163.com" {
+                let json = """
+                {"code":200,"songs":[{"name":"晴天","artists":[{"name":"周杰伦"}],"album":{"name":"叶惠美"},"duration":269000}]}
+                """
+                return .init(status: 200, location: nil, body: Data(json.utf8))
+            }
+            let html = """
+            <html><head><meta property="og:title" content="アイドル – YOASOBI"/>
+            <meta property="music:duration" content="213"/></head></html>
+            """
+            return .init(status: 200, location: nil, body: Data(html.utf8))
+        }, catalog: { _, _, _ in [] })
+
+        let amazon = try XCTUnwrap(OpenInLink.parse("https://music.amazon.co.jp/tracks/B0C1477R5V"))
+        let amazonMeta = await resolver.metadata(amazon)
+        XCTAssertEqual(amazonMeta?.title, "アイドル")
+        XCTAssertEqual(amazonMeta?.artist, "YOASOBI")
+
+        let qq = try XCTUnwrap(OpenInLink.parse("https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV"))
+        let qqMeta = await resolver.metadata(qq)
+        XCTAssertEqual(qqMeta?.title, "晴天")
+        XCTAssertEqual(qqMeta?.artist, "周杰伦")
+
+        let netease = try XCTUnwrap(OpenInLink.parse("https://music.163.com/#/song?id=186016"))
+        let neteaseMeta = await resolver.metadata(netease)
+        XCTAssertEqual(neteaseMeta?.title, "晴天")
+        XCTAssertEqual(neteaseMeta?.durationSec, 269)
+
+        let requests = await capture.all
+        XCTAssertEqual(requests.first?.headers["User-Agent"], MusicLinkResolver.crawlerUserAgent)
+        XCTAssertEqual(requests[1].headers["Referer"], "https://y.qq.com/")
+        XCTAssertEqual(requests[2].headers["Referer"], "https://music.163.com/")
+
+        let tidal = try XCTUnwrap(OpenInLink.parse("https://listen.tidal.com/album/77646169/track/77646170"))
+        XCTAssertEqual(tidal.kind, .track)
+        XCTAssertEqual(tidal.id, "77646170")
+    }
+
+    func testShortLinkRejectsHttpAndUntrustedHosts() async throws {
+        let httpResolver = MusicLinkResolver(fetch: { _, _ in
+            .init(status: 302, location: "http://127.0.0.1/internal", body: Data())
+        }, catalog: { _, _, _ in [] })
+        let short = try XCTUnwrap(OpenInLink.findFirst("https://spotify.link/AbCdEf1234"))
+        let httpResult = await httpResolver.resolve(short)
+        XCTAssertNil(httpResult)
+
+        let evilResolver = MusicLinkResolver(fetch: { _, _ in
+            .init(status: 302, location: "https://evil.example/bounce", body: Data())
+        }, catalog: { _, _, _ in [] })
+        let evilResult = await evilResolver.resolve(short)
+        XCTAssertNil(evilResult)
+    }
+
+    private actor CapturedRequests {
+        var all: [MusicLinkResolver.FetchRequest] = []
+        func add(_ r: MusicLinkResolver.FetchRequest) { all.append(r) }
+    }
+
     // MARK: Share hand-off and strings
 
     func testInboxHandsTheShareOverOnceAndDropsAStaleOne() {
@@ -441,7 +591,8 @@ final class OpenInTests: XCTestCase {
     func testCopyIsAndroidsApprovedStrings() {
         let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
         XCTAssertEqual(loc("Music links"), zh ? "音乐链接" : "Music links")
-        XCTAssertEqual(loc("Choose a match"), zh ? "选择匹配结果" : "Choose a match")
+        XCTAssertEqual(loc("QQ Music"), zh ? "QQ 音乐" : "QQ Music")
+        XCTAssertEqual(loc("NetEase Cloud Music"), zh ? "网易云音乐" : "NetEase Cloud Music")
         XCTAssertEqual(loc("Open"), zh ? "打开" : "Open")
         XCTAssertEqual(loc("Search"), zh ? "搜索" : "Search")
         XCTAssertEqual(loc("Current account"), zh ? "当前账号" : "Current account")
@@ -461,5 +612,38 @@ final class OpenInTests: XCTestCase {
         XCTAssertEqual(String(localized: "Done", table: "Share", bundle: .main), zh ? "完成" : "Done")
         XCTAssertEqual(String(localized: "\("Spotify") link in clipboard", bundle: .main),
                        zh ? "剪贴板里有 Spotify 链接" : "Spotify link in clipboard")
+        XCTAssertEqual(loc("Couldn't read details from this link"),
+                       zh ? "未能读取此链接的歌曲信息" : "Couldn't read details from this link")
+        XCTAssertEqual(loc("Open in browser"),
+                       zh ? "在浏览器中打开" : "Open in browser")
+    }
+
+    func testUnresolvedFoundLinkCarriesUnresolvedLinkInSearchTarget() async throws {
+        let amazon = try XCTUnwrap(OpenInLink.parse("https://music.amazon.co.jp/albums/B0BQ8G6Q1Z"))
+        let (c, box) = coordinator([profile("am", .appleMusic, created: 1)], active: "am")
+        c.offerShared(amazon.url)
+        await settle()
+        c.accept()
+        await settle()
+        XCTAssertEqual(
+            box.requests,
+            [.searchTarget(profileId: "am", service: .appleMusic, query: "", metadata: nil, unresolvedLink: amazon)]
+        )
+    }
+
+    @MainActor
+    func testAlbumTrackFocusRequestWaitsAndConsumesOnce() {
+        let album1 = MediaId(provider: "spotify", rawId: "album-1")
+        let album2 = MediaId(provider: "spotify", rawId: "album-2")
+        let song1 = MediaId(provider: "spotify", rawId: "song-1")
+        let song2 = MediaId(provider: "spotify", rawId: "song-2")
+        let focus = AlbumTrackFocusRequest.shared
+        focus.request(songId: song2, albumId: album1)
+        XCTAssertTrue(focus.waits(for: album1))
+        XCTAssertFalse(focus.waits(for: album2))
+        XCTAssertNil(focus.take(for: album1, songIds: []))
+        XCTAssertNil(focus.take(for: album2, songIds: [song2]))
+        XCTAssertEqual(focus.take(for: album1, songIds: [song1, song2]), song2)
+        XCTAssertNil(focus.take(for: album1, songIds: [song1, song2]))
     }
 }

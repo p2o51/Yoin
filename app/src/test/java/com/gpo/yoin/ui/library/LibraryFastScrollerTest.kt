@@ -180,38 +180,31 @@ class LibraryFastScrollerTest {
 
     @Test
     @Config(qualifiers = "w800dp-h1280dp")
-    fun should_keepTheHandleWhole_when_theViewsCrossFade() {
+    fun should_keepTheHandleWhole_when_theFilterSwitches() {
         var tab by mutableStateOf(LibraryTab.Albums)
         setLibrary(tabOf = { tab }, window = previewYoinWindowInfo(800, 1280))
         wakeTheHandle()
         val root = rule.onNodeWithTag(ROOT).fetchSemanticsNode().boundsInRoot
 
-        // A chip tapped while the handle still shows: both views are on
-        // screen for the cross-fade, and both handles still reach the page
-        // edge across the gutter (the tab's box ends 16dp short of it).
+        // A chip tapped while the handle still shows: one collection, its
+        // cells moving under one handle, which still reaches the page edge
+        // across the gutter (the collection's box ends 16dp short of it).
         tab = LibraryTab.Artists
         Snapshot.sendApplyNotifications()
         rule.mainClock.advanceTimeBy(FRAME_MS * 3)
 
         val thumbs = rule.onAllNodesWithTag(FastScrollerTags.THUMB).fetchSemanticsNodes()
-        assertEquals("both views mid cross-fade", 2, thumbs.size)
-        thumbs.forEach { thumb ->
-            assertEquals(root.right, thumb.boundsInRoot.right, 0.5f)
-            assertEquals(dpToPx(THUMB_TOUCH_WIDTH_DP), thumb.boundsInRoot.width, 0.5f)
-        }
-        // Each fade draws its view through a layer of the view's own size,
-        // which clips whatever lies past it whatever the bounds above say
-        // (device QA: an 8dp sliver of the handle). Each view reaches the
-        // page edge, so the handle lies inside the layer that fades it.
-        val views = rule.onAllNodesWithTag(LIBRARY_VIEW_TAG).fetchSemanticsNodes()
-        assertEquals("both views mid cross-fade", 2, views.size)
-        views.forEach { view ->
-            assertEquals(root.right, view.boundsInRoot.right, 0.5f)
-            assertTrue(
-                "a handle past its view ${view.boundsInRoot}",
-                thumbs.any { view.boundsInRoot.contains(it.boundsInRoot.center) }
-            )
-        }
+        assertEquals("one handle mid switch", 1, thumbs.size)
+        val thumb = thumbs.single()
+        assertEquals(root.right, thumb.boundsInRoot.right, 0.5f)
+        assertEquals(dpToPx(THUMB_TOUCH_WIDTH_DP), thumb.boundsInRoot.width, 0.5f)
+        // Anything fading inside the view draws through a layer of the view's
+        // own size, which clips whatever lies past it (device QA: an 8dp
+        // sliver of the handle). The view reaches the page edge, so the
+        // handle lies inside it.
+        val view = rule.onNodeWithTag(LIBRARY_VIEW_TAG).fetchSemanticsNode()
+        assertEquals(root.right, view.boundsInRoot.right, 0.5f)
+        assertTrue("a handle past its view ${view.boundsInRoot}", view.boundsInRoot.contains(thumb.boundsInRoot.center))
     }
 
     @Test
@@ -352,22 +345,20 @@ class LibraryFastScrollerTest {
 
     @Test
     @Config(qualifiers = "w412dp-h915dp")
-    fun should_showNoScroller_when_playlistsOrSongsAreOn() {
-        var tab by mutableStateOf(LibraryTab.Playlists)
+    fun should_showNoScroller_when_songsAreOn() {
+        var tab by mutableStateOf(LibraryTab.Songs)
         setLibrary(tabOf = { tab }, window = previewYoinWindowInfo(412, 915))
         rule.waitForIdle()
         rule.onNodeWithTag(LIBRARY_FAST_SCROLLER_TAG).assertDoesNotExist()
         rule.onNodeWithTag(FastScrollerTags.THUMB).assertDoesNotExist()
 
-        tab = LibraryTab.Songs
-        rule.waitForIdle()
-        rule.onNodeWithTag(LIBRARY_FAST_SCROLLER_TAG).assertDoesNotExist()
-        rule.onNodeWithTag(FastScrollerTags.THUMB).assertDoesNotExist()
-
-        // The same library's Artists has one.
+        // The same library's Artists has one, and Playlists too (owner 2026-12-02).
         tab = LibraryTab.Artists
         rule.waitForIdle()
         rule.onNodeWithTag(FastScrollerTags.THUMB).assertExists()
+        tab = LibraryTab.Playlists
+        rule.waitForIdle()
+        rule.onNodeWithTag(LIBRARY_FAST_SCROLLER_TAG).assertExists()
     }
 
     // ── The width-change anchor a jump leaves (pure) ────────────────────

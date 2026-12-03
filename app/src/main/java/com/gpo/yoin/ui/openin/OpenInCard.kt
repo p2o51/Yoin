@@ -123,7 +123,7 @@ fun OpenInCard(
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             shown?.let { card ->
-                CardBody(
+                OpenInCardBody(
                     prompt = card,
                     currentProvider = currentProvider,
                     menuOpen = menuOpen,
@@ -141,8 +141,9 @@ fun OpenInCard(
     }
 }
 
+/** The card itself, without the bottom slot and timeout (also drawn by Settings › Smart assist's header). */
 @Composable
-private fun CardBody(
+internal fun OpenInCardBody(
     prompt: OpenInPrompt,
     currentProvider: String?,
     menuOpen: Boolean,
@@ -527,7 +528,24 @@ private fun FoundMark() {
 internal fun serviceNameRes(service: YoinMusicLinkService): Int = when (service) {
     YoinMusicLinkService.Spotify -> R.string.settings_service_name_spotify
     YoinMusicLinkService.AppleMusic -> R.string.settings_service_name_apple
+    YoinMusicLinkService.Tidal -> R.string.open_in_service_tidal
+    YoinMusicLinkService.Qobuz -> R.string.open_in_service_qobuz
+    YoinMusicLinkService.QQMusic -> R.string.open_in_service_qq_music
+    YoinMusicLinkService.NetEaseMusic -> R.string.open_in_service_netease
+    YoinMusicLinkService.AmazonMusic -> R.string.open_in_service_amazon
+    YoinMusicLinkService.LineMusic -> R.string.open_in_service_line
+    YoinMusicLinkService.Deezer -> R.string.open_in_service_deezer
 }
+
+@Composable
+private fun serviceName(provider: String?): String = stringResource(
+    when (provider) {
+        MediaId.PROVIDER_SPOTIFY -> R.string.settings_service_name_spotify
+        MediaId.PROVIDER_APPLE_MUSIC -> R.string.settings_service_name_apple
+        MediaId.PROVIDER_LOCAL -> R.string.settings_service_name_local
+        else -> R.string.settings_service_name_subsonic
+    },
+)
 
 private const val AUTO_DISMISS_MS = 12_000L
 

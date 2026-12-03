@@ -10,6 +10,7 @@ import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.SearchResults
 import com.gpo.yoin.data.model.Starred
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.openin.MusicLinkLookup
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiException
 import com.gpo.yoin.data.remote.applemusic.AppleMusicApiFailure
 import com.gpo.yoin.data.repository.LibraryRecents
@@ -23,6 +24,7 @@ import com.gpo.yoin.data.source.MusicWriteActions
 import com.gpo.yoin.data.source.ServiceFeatureCatalog
 import com.gpo.yoin.data.source.spotify.SpotifyLibrarySyncCoordinator
 import com.gpo.yoin.testutil.MainDispatcherRule
+import com.gpo.yoin.testutil.testYoinRepository
 import com.gpo.yoin.ui.component.FastScrollSection
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -42,6 +44,7 @@ import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.runCurrent
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -54,6 +57,13 @@ class LibraryViewModelTest {
 
     @get:Rule
     val mainDispatcherRule = MainDispatcherRule(StandardTestDispatcher())
+
+    private val viewModels = LibraryTestViewModelStore()
+
+    @After
+    fun tearDown() {
+        viewModels.clear()
+    }
 
     @Test
     fun should_clearSearchFocusRequest_when_openingLibraryNormallyAfterShortcut() = runTest {
@@ -213,7 +223,7 @@ class LibraryViewModelTest {
             providerId = MediaId.PROVIDER_APPLE_MUSIC,
             capabilities = setOf(Capability.LIBRARY_SONGS),
         )
-        coEvery { repository.getLibrarySongs(size = 500) } returns emptyList()
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } returns emptyList()
         val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
 
@@ -225,7 +235,7 @@ class LibraryViewModelTest {
         viewModel.reshuffleSongs()
         advanceUntilIdle()
 
-        coVerify(exactly = 1) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 1) { repository.getLibrarySongs(size = 100, offset = 0) }
         coVerify(exactly = 0) { repository.getRandomSongs(any()) }
         assertEquals(emptyList<Track>(), (viewModel.uiState.value as LibraryUiState.Content).songs)
     }
@@ -376,7 +386,7 @@ class LibraryViewModelTest {
         every { repository.currentProfileIdFlow } returns profileIds
         val oldSongs = CompletableDeferred<List<Track>>()
         val newSong = appleMusicTrack().copy(title = "Second account song")
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers {
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers {
             if (profileIds.value == "first") oldSongs.await() else listOf(newSong)
         }
         val viewModel = libraryViewModel(repository)
@@ -409,7 +419,7 @@ class LibraryViewModelTest {
         val revision = MutableStateFlow(0L)
         every { repository.libraryRevision } returns revision
         var savedSongs = emptyList<Track>()
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers { savedSongs }
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers { savedSongs }
         coEvery { repository.searchCurrentLibrary("song") } coAnswers { SearchResults(tracks = savedSongs) }
         val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
@@ -427,7 +437,7 @@ class LibraryViewModelTest {
         assertEquals(LibrarySearchScope.CurrentLibrary, state.searchScope)
         assertEquals(savedSongs, state.songs)
         assertEquals(savedSongs, state.searchResults?.tracks)
-        coVerify(exactly = 2) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 2) { repository.getLibrarySongs(size = 100, offset = 0) }
         coVerify(exactly = 2) { repository.searchCurrentLibrary("song") }
     }
 
@@ -556,7 +566,7 @@ class LibraryViewModelTest {
             values[id] ?: 0L
         }.distinctUntilChanged()
         var secondAccountSongs = emptyList<Track>()
-        coEvery { repository.getLibrarySongs(size = 500) } coAnswers {
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } coAnswers {
             if (profileIds.value == "second") secondAccountSongs else emptyList()
         }
         val viewModel = libraryViewModel(repository)
@@ -574,7 +584,7 @@ class LibraryViewModelTest {
         advanceUntilIdle()
 
         assertEquals(listOf(addedSong), (viewModel.uiState.value as LibraryUiState.Content).songs)
-        coVerify(exactly = 3) { repository.getLibrarySongs(size = 500) }
+        coVerify(exactly = 3) { repository.getLibrarySongs(size = 100, offset = 0) }
     }
 
     @Test
@@ -695,7 +705,7 @@ class LibraryViewModelTest {
         val repository = repositoryFor(MediaId.PROVIDER_APPLE_MUSIC, ServiceFeatureCatalog.appleMusic.capabilities)
         fun song(id: String, title: String, artist: String = "Someone") =
             appleMusicTrack().copy(id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, id), title = title, artist = artist)
-        coEvery { repository.getLibrarySongs(size = 500) } returns listOf(
+        coEvery { repository.getLibrarySongs(size = 100, offset = 0) } returns listOf(
             song("1", "A Bar Song"),
             song("2", "Ay No Puedo"),
             song("3", "A Ticket to the Moon"),
@@ -1441,17 +1451,19 @@ class LibraryViewModelTest {
         val store = LibrarySortStore.InMemory()
         LibraryTab.entries.forEach { store.setSort("test-profile", it, LibrarySort.Alphabetical) }
         var sortPasses = 0
-        val viewModel = LibraryViewModel(
-            repository = subsonicLibrary(),
-            sortStore = store,
-            recentsSource = { _, _ -> records },
-            sortDispatcher = mainDispatcherRule.dispatcher,
-            nameOrder = {
-                sortPasses++
-                String.CASE_INSENSITIVE_ORDER
-            },
-            scrollIndex = { JvmLibraryScrollIndex }
-        )
+        val viewModel = viewModels.track {
+            LibraryViewModel(
+                repository = subsonicLibrary(),
+                sortStore = store,
+                recentsSource = { _, _ -> records },
+                sortDispatcher = mainDispatcherRule.dispatcher,
+                nameOrder = {
+                    sortPasses++
+                    String.CASE_INSENSITIVE_ORDER
+                },
+                scrollIndex = { JvmLibraryScrollIndex }
+            )
+        }
         advanceUntilIdle()
         viewModel.ensureSelectedTabLoaded()
         advanceUntilIdle()
@@ -2465,18 +2477,22 @@ class LibraryViewModelTest {
         openStore: LibraryOpenStore = LibraryOpenStore.InMemory(),
         clock: () -> Long = { 0L },
         // Production's ceiling.
-        albumsReadCeiling: Int = 100_000
-    ): LibraryViewModel = LibraryViewModel(
-        repository = repository,
-        sortStore = sortStore,
-        recentsSource = recentsSource,
-        openStore = openStore,
-        clock = clock,
-        sortDispatcher = mainDispatcherRule.dispatcher,
-        nameOrder = { String.CASE_INSENSITIVE_ORDER },
-        scrollIndex = { JvmLibraryScrollIndex },
-        albumsReadCeiling = albumsReadCeiling
-    )
+        albumsReadCeiling: Int = 100_000,
+        musicLinkLookup: MusicLinkLookup? = null,
+    ): LibraryViewModel = viewModels.track {
+        LibraryViewModel(
+            repository = repository,
+            sortStore = sortStore,
+            recentsSource = recentsSource,
+            openStore = openStore,
+            clock = clock,
+            sortDispatcher = mainDispatcherRule.dispatcher,
+            nameOrder = { String.CASE_INSENSITIVE_ORDER },
+            scrollIndex = { JvmLibraryScrollIndex },
+            albumsReadCeiling = albumsReadCeiling,
+            musicLinkLookup = musicLinkLookup,
+        )
+    }
 
     private fun repositoryFor(
         providerId: String,
@@ -2507,21 +2523,9 @@ class LibraryViewModelTest {
             every { library() } returns libraryReads
             every { writeActions() } returns writes
         }
-        return YoinRepository(
+        return testYoinRepository(
             activeSource = MutableStateFlow<MusicSource?>(source),
             activeProfileId = profileIds,
-            database = mockk(relaxed = true),
-            geminiService = mockk(relaxed = true),
-            songAboutEntryDao = mockk(relaxed = true),
-            geminiConfigDao = mockk(relaxed = true),
-            lyricsCacheDao = mockk(relaxed = true),
-            lyricsTranslationCacheDao = mockk(relaxed = true),
-            songNoteDao = mockk(relaxed = true),
-            albumNoteDao = mockk(relaxed = true),
-            albumRatingDao = mockk(relaxed = true),
-            memoryCopyCacheDao = mockk(relaxed = true),
-            neoDbSyncService = mockk(relaxed = true),
-            repositoryScope = backgroundScope,
         )
     }
 
@@ -2578,7 +2582,7 @@ class LibraryViewModelTest {
         val albumId = MediaId.spotify("4yP0hdKOZPNshxUOjY0cZj")
         coEvery { repository.getTrack(MediaId.spotify("0VjIjW4GlUZAMYd2vXMi3b")) } returns
             spotifyTrack("0VjIjW4GlUZAMYd2vXMi3b").copy(albumId = albumId)
-        val viewModel = LibraryViewModel(repository)
+        val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
 
         val navigations = mutableListOf<LibrarySearchNavigation>()
@@ -2596,7 +2600,7 @@ class LibraryViewModelTest {
         assertEquals(
             listOf(
                 LibrarySearchNavigation.OpenAlbum(albumId),
-                LibrarySearchNavigation.OpenAlbum(albumId),
+                LibrarySearchNavigation.OpenAlbum(albumId, focusTrackId = MediaId.spotify("0VjIjW4GlUZAMYd2vXMi3b")),
                 LibrarySearchNavigation.OpenArtist(MediaId.spotify("1Xyo4u8uXC1ZmMpatF05PJ")),
             ),
             navigations,
@@ -2622,7 +2626,7 @@ class LibraryViewModelTest {
                     artist = "The Weeknd",
                 )
         }
-        val viewModel = LibraryViewModel(repository, musicLinkLookup = lookup)
+        val viewModel = libraryViewModel(repository, musicLinkLookup = lookup)
         advanceUntilIdle()
 
         viewModel.submitSearch("https://music.apple.com/us/album/after-hours/1499378108")
@@ -2657,7 +2661,7 @@ class LibraryViewModelTest {
         val songAlbumId = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378108")
         coEvery { repository.getTrack(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378116")) } returns
             appleMusicTrack().copy(id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378116"), albumId = songAlbumId)
-        val viewModel = LibraryViewModel(repository)
+        val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
 
         val navigations = mutableListOf<LibrarySearchNavigation>()
@@ -2675,7 +2679,10 @@ class LibraryViewModelTest {
         assertEquals(
             listOf(
                 LibrarySearchNavigation.OpenAlbum(songAlbumId),
-                LibrarySearchNavigation.OpenAlbum(songAlbumId),
+                LibrarySearchNavigation.OpenAlbum(
+                    songAlbumId,
+                    focusTrackId = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378116"),
+                ),
                 LibrarySearchNavigation.OpenArtist(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "479756766")),
                 LibrarySearchNavigation.OpenPlaylist(
                     MediaId(MediaId.PROVIDER_APPLE_MUSIC, "pl.f4d106fed2bd41149aaacabb233eb5eb"),
@@ -2700,7 +2707,7 @@ class LibraryViewModelTest {
             override suspend fun resolve(link: com.gpo.yoin.shared.openin.YoinMusicLink) = link
             override suspend fun metadata(link: com.gpo.yoin.shared.openin.YoinMusicLink) = gate.await()
         }
-        val viewModel = LibraryViewModel(repository, musicLinkLookup = lookup)
+        val viewModel = libraryViewModel(repository, musicLinkLookup = lookup)
         advanceUntilIdle()
 
         viewModel.search("https://music.apple.com/us/album/after-hours/1499378108")
@@ -2735,7 +2742,7 @@ class LibraryViewModelTest {
             override suspend fun resolve(link: com.gpo.yoin.shared.openin.YoinMusicLink) = link
             override suspend fun metadata(link: com.gpo.yoin.shared.openin.YoinMusicLink) = gate.await()
         }
-        val viewModel = LibraryViewModel(repository, musicLinkLookup = lookup)
+        val viewModel = libraryViewModel(repository, musicLinkLookup = lookup)
         advanceUntilIdle()
 
         viewModel.search("https://music.apple.com/us/album/after-hours/1499378108")
@@ -2763,7 +2770,7 @@ class LibraryViewModelTest {
         val trackGate = kotlinx.coroutines.CompletableDeferred<Track?>()
         val albumId = MediaId.spotify("4yP0hdKOZPNshxUOjY0cZj")
         coEvery { repository.getTrack(MediaId.spotify("0VjIjW4GlUZAMYd2vXMi3b")) } coAnswers { trackGate.await() }
-        val viewModel = LibraryViewModel(repository)
+        val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
 
         val navigations = mutableListOf<LibrarySearchNavigation>()
@@ -2787,7 +2794,7 @@ class LibraryViewModelTest {
     @Test
     fun should_recognizeLinkImmediately_when_submittedWithoutWaitingForDebounce() = runTest {
         val repository = spotifyRepository()
-        val viewModel = LibraryViewModel(repository)
+        val viewModel = libraryViewModel(repository)
         advanceUntilIdle()
 
         val navigations = mutableListOf<LibrarySearchNavigation>()
@@ -2830,7 +2837,7 @@ class LibraryViewModelTest {
                     null
                 }
         }
-        val subsonicVm = LibraryViewModel(subsonicRepo, musicLinkLookup = slugAndShortLookup)
+        val subsonicVm = libraryViewModel(subsonicRepo, musicLinkLookup = slugAndShortLookup)
         advanceUntilIdle()
 
         subsonicVm.search(shortLink)
@@ -2856,7 +2863,7 @@ class LibraryViewModelTest {
                     artist = "The Weeknd",
                 )
         }
-        val spotifyVm = LibraryViewModel(spotifyRepo, musicLinkLookup = spotifyLookup)
+        val spotifyVm = libraryViewModel(spotifyRepo, musicLinkLookup = spotifyLookup)
         advanceUntilIdle()
         spotifyVm.selectSearchScope(LibrarySearchScope.SpotifyGlobal)
         advanceUntilIdle()
@@ -2866,5 +2873,246 @@ class LibraryViewModelTest {
 
         assertEquals("Blinding Lights The Weeknd", (spotifyVm.uiState.value as LibraryUiState.Content).searchQuery)
         coVerify(exactly = 1) { spotifyRepo.search("Blinding Lights The Weeknd") }
+    }
+
+    @Test
+    fun should_preserveSearchShortcutAcrossPostSwitchRefresh_and_rankAndHideKeyboard() = runTest {
+        var currentProvider = MediaId.PROVIDER_SUBSONIC
+        var currentCaps = setOf(Capability.SEARCH)
+        var currentProfile = "profile-sub"
+        val providerFlow = MutableStateFlow(currentProvider)
+        val capsFlow = MutableStateFlow(currentCaps)
+        val profileFlow = MutableStateFlow<String?>(currentProfile)
+        val repository = mockk<YoinRepository>(relaxed = true).also { repo ->
+            every { repo.currentProviderId() } answers { currentProvider }
+            every { repo.currentCapabilities() } answers { currentCaps }
+            every { repo.activeProviderId } returns providerFlow
+            every { repo.capabilities } returns capsFlow
+            every { repo.favoriteOverrides } returns MutableStateFlow(emptyMap())
+            every { repo.trackLibraryStates } returns flowOf(emptyMap())
+            every { repo.currentProfileId() } answers { currentProfile }
+            every { repo.currentProfileIdFlow } returns profileFlow
+            every { repo.libraryRevision } returns flowOf(0L)
+            every { repo.libraryAlbumsRevision } returns flowOf(0L)
+            coEvery { repo.getArtists() } returns emptyList()
+            coEvery { repo.refreshSpotifyLibrary(any()) } returns Result.success(Unit)
+        }
+        val cover = Track(
+            id = MediaId.spotify("cover-1"),
+            title = "Blinding Lights The Weeknd",
+            artist = "Pancadão GD Som",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 198,
+            trackNumber = 1,
+            year = 2021,
+            genre = null,
+            userRating = null,
+        )
+        val original = Track(
+            id = MediaId.spotify("real-1"),
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            artistId = null,
+            album = "After Hours",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 9,
+            year = 2020,
+            genre = null,
+            userRating = null,
+        )
+        coEvery { repository.search("Blinding Lights The Weeknd") } returns SearchResults(tracks = listOf(cover, original))
+
+        val viewModel = libraryViewModel(repository)
+        advanceUntilIdle()
+
+        // Simulate switchFromHome updating active profile right before onLanded fires openSearchShortcut,
+        // followed on the next frame by musicConfigurationRevision calling refresh().
+        currentProfile = "profile-sp"
+        currentProvider = MediaId.PROVIDER_SPOTIFY
+        currentCaps = ServiceFeatureCatalog.spotify.capabilities
+        val meta = com.gpo.yoin.data.openin.MusicLinkMetadata(
+            kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            durationSec = 200,
+        )
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.SpotifyGlobal,
+            query = "Blinding Lights The Weeknd",
+            targetProfileId = "profile-sp",
+            matchMetadata = meta,
+        )
+        profileFlow.value = currentProfile
+        providerFlow.value = currentProvider
+        capsFlow.value = currentCaps
+        viewModel.refresh()
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals(LibrarySearchScope.SpotifyGlobal, state.searchScope)
+        assertEquals("Blinding Lights The Weeknd", state.searchQuery)
+        assertTrue(state.searchHideKeyboardRequestId > 0L)
+        assertEquals(listOf("real-1", "cover-1"), state.searchResults?.tracks?.map { it.id.rawId })
+        assertEquals(
+            com.gpo.yoin.shared.search.SearchPageBest(com.gpo.yoin.shared.search.SearchTileKind.Song, 0),
+            state.searchPinnedBest,
+        )
+        coVerify(exactly = 1) { repository.search("Blinding Lights The Weeknd") }
+    }
+
+    @Test
+    fun should_switchToCatalogScope_when_crossServiceLinkMorphsInLibraryScope() = runTest {
+        val spotifyRepo = spotifyRepository()
+        coEvery { spotifyRepo.search("Blinding Lights The Weeknd") } returns
+            SearchResults(tracks = listOf(spotifyTrack("0VjIjW4GlUZAMYd2vXMi3b")))
+        val lookup = object : com.gpo.yoin.data.openin.MusicLinkLookup {
+            override suspend fun resolve(link: com.gpo.yoin.shared.openin.YoinMusicLink) = link
+            override suspend fun metadata(link: com.gpo.yoin.shared.openin.YoinMusicLink) =
+                com.gpo.yoin.data.openin.MusicLinkMetadata(
+                    kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+                    title = "Blinding Lights",
+                    artist = "The Weeknd",
+                )
+        }
+        val viewModel = libraryViewModel(spotifyRepo, musicLinkLookup = lookup)
+        advanceUntilIdle()
+
+        viewModel.search("https://music.apple.com/us/song/blinding-lights/1488408568")
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals(LibrarySearchScope.SpotifyGlobal, state.searchScope)
+        assertEquals("Blinding Lights The Weeknd", state.searchQuery)
+        assertTrue(state.searchHideKeyboardRequestId > 0L)
+        coVerify(exactly = 1) { spotifyRepo.search("Blinding Lights The Weeknd") }
+    }
+
+    @Test
+    fun should_fallbackToBareTitleSearchAndPinLocalizedOriginal_when_artistQueryHitsOnlyCovers() = runTest {
+        val repository = repositoryFor(
+            providerId = MediaId.PROVIDER_APPLE_MUSIC,
+            capabilities = setOf(Capability.SEARCH, Capability.CATALOG_SEARCH),
+        )
+        val cover = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "cover-1"),
+            title = "Blinding Lights The Weeknd",
+            artist = "Pancadão GD Som",
+            artistId = null,
+            album = "Covers",
+            albumId = null,
+            coverArt = null,
+            durationSec = 185,
+            trackNumber = 1,
+            year = 2021,
+            genre = null,
+            userRating = null,
+        )
+        val localizedOriginal = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "real-jp-1"),
+            title = "Blinding Lights",
+            artist = "ザ・ウィークエンド",
+            artistId = null,
+            album = "After Hours",
+            albumId = null,
+            coverArt = null,
+            durationSec = 200,
+            trackNumber = 9,
+            year = 2020,
+            genre = null,
+            userRating = null,
+        )
+        coEvery { repository.search("Blinding Lights The Weeknd") } returns SearchResults(tracks = listOf(cover))
+        coEvery { repository.search("Blinding Lights") } returns SearchResults(tracks = listOf(localizedOriginal, cover))
+
+        val viewModel = libraryViewModel(repository)
+        advanceUntilIdle()
+
+        val meta = com.gpo.yoin.data.openin.MusicLinkMetadata(
+            kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+            title = "Blinding Lights",
+            artist = "The Weeknd",
+            durationSec = 200,
+        )
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.AppleMusicGlobal,
+            query = "Blinding Lights The Weeknd",
+            matchMetadata = meta,
+        )
+        advanceUntilIdle()
+
+        val state = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals("Blinding Lights The Weeknd", state.searchQuery)
+        assertEquals(listOf("real-jp-1", "cover-1"), state.searchResults?.tracks?.map { it.id.rawId })
+        assertEquals(
+            com.gpo.yoin.shared.search.SearchPageBest(com.gpo.yoin.shared.search.SearchTileKind.Song, 0),
+            state.searchPinnedBest,
+        )
+        coVerify(exactly = 1) { repository.search("Blinding Lights") }
+    }
+
+    @Test
+    fun should_keepSubsequentResolvedShortcutClean_after_unresolvedEmptySearchShortcut() = runTest {
+        val repository = repositoryFor(
+            providerId = MediaId.PROVIDER_APPLE_MUSIC,
+            capabilities = setOf(Capability.SEARCH, Capability.CATALOG_SEARCH),
+        )
+        val beck = Track(
+            id = MediaId(MediaId.PROVIDER_APPLE_MUSIC, "beck-1"),
+            title = "The Golden Age",
+            artist = "Beck",
+            artistId = null,
+            album = "Sea Change",
+            albumId = null,
+            coverArt = null,
+            durationSec = 275,
+            trackNumber = 1,
+            year = 2002,
+            genre = null,
+            userRating = null,
+        )
+        coEvery { repository.search("The Golden Age Beck") } returns SearchResults(tracks = listOf(beck))
+
+        val viewModel = libraryViewModel(repository)
+        advanceUntilIdle()
+
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.AppleMusicGlobal,
+            query = "",
+            unresolvedUrl = "https://music.amazon.co.jp/albums/B0BQ8G6Q1Z",
+        )
+        advanceUntilIdle()
+        val unresolvedState = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals("https://music.amazon.co.jp/albums/B0BQ8G6Q1Z", unresolvedState.searchUnresolvedUrl)
+        assertTrue(unresolvedState.searchFocusRequestId > 0L)
+        assertEquals(0L, unresolvedState.searchHideKeyboardRequestId)
+
+        val tidalMeta = com.gpo.yoin.data.openin.MusicLinkMetadata(
+            kind = com.gpo.yoin.shared.openin.YoinMusicLinkKind.Track,
+            title = "The Golden Age",
+            artist = "Beck",
+            durationSec = 275,
+        )
+        viewModel.openSearchShortcut(
+            scope = LibrarySearchScope.AppleMusicGlobal,
+            query = "The Golden Age Beck",
+            matchMetadata = tidalMeta,
+        )
+        advanceUntilIdle()
+
+        val resolvedState = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals("The Golden Age Beck", resolvedState.searchQuery)
+        assertEquals(null, resolvedState.searchUnresolvedUrl)
+        assertEquals(listOf("beck-1"), resolvedState.searchResults?.tracks?.map { it.id.rawId })
+
+        viewModel.clearSearch()
+        val cleared = viewModel.uiState.value as LibraryUiState.Content
+        assertEquals(0L, cleared.searchFocusRequestId)
+        assertEquals(0L, cleared.searchHideKeyboardRequestId)
+        assertEquals(null, cleared.searchUnresolvedUrl)
     }
 }

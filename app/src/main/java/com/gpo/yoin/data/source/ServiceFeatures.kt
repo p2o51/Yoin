@@ -9,7 +9,14 @@ data class ServiceFeatures(
     @param:StringRes @get:StringRes val nameRes: Int,
     val integrated: Boolean,
     val capabilities: Set<Capability>,
-    val supportsYoinCast: Boolean = false,
+    /**
+     * Now Playing offers Devices (the pill, the top-bar icon): Spotify Connect's
+     * devices, or this phone with the Chromecasts and DLNA speakers Yoin can
+     * play a server's stream on. Not Apple Music (owner 2026-12-01 「Apple music的
+     * devices 应该删掉」): MusicKit plays on this phone only, so its sheet only
+     * ever said "No devices found."
+     */
+    val hasDevices: Boolean = true,
     /**
      * The service's favorites are its library: a liked song, a saved album and
      * a followed artist are what the library holds (Spotify). Library then has
@@ -36,6 +43,16 @@ data class ServiceFeatures(
      * Songs is Liked Songs newest first ([favoritesAreLibrary]).
      */
     val songsByTitle: Boolean = false,
+    /**
+     * Library's Songs is read from the service this many at a time (its page
+     * limit), the pages all asked for at once and each shown as it lands; the
+     * last list read is kept per account and shown at once the next time Songs
+     * opens, while the service is read again (Apple Music: `/v1/me/library/songs`
+     * answers 100 at most, with catalog, album and artist includes, so 500 songs
+     * one page after another took ~15 s on the Pixel Tablet). Null where Songs
+     * comes in one read (Spotify's Liked Songs, from its synced local mirror).
+     */
+    val librarySongsPage: Int? = null,
     /**
      * Library lists whose items carry the date they joined the library
      * ([com.gpo.yoin.data.model.Album.libraryAddedAt],
@@ -67,7 +84,6 @@ object ServiceFeatureCatalog {
     val subsonic = ServiceFeatures(
         id = MediaId.PROVIDER_SUBSONIC,
         nameRes = R.string.settings_feature_name_subsonic,
-        supportsYoinCast = true,
         songsFromNewestAlbums = true,
         // AlbumID3.created and a playlist's created.
         albumsHaveLibraryDates = true,
@@ -123,6 +139,8 @@ object ServiceFeatureCatalog {
         albumsHaveLibraryDates = true,
         playlistsHaveLibraryDates = true,
         songsByTitle = true,
+        librarySongsPage = 100,
+        hasDevices = false,
         integrated = true,
         capabilities = setOf(
             Capability.SEARCH,

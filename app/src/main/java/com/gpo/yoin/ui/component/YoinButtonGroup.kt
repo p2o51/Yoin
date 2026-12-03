@@ -1054,9 +1054,19 @@ private fun BarEditLeftSlotLayersPreview() {
 /** A promoted page action as a round tonal button (detail extras, merged Shuffle). */
 @Composable
 private fun BarExtraButton(action: BarExtraAction, size: Dp, onClick: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    val onLongClick = action.onLongClick?.let { hold ->
+        {
+            haptics.performLongPress()
+            hold()
+        }
+    }
     FilledTonalIconButton(
         onClick = onClick,
-        modifier = Modifier.size(size).handPointer(),
+        modifier = Modifier
+            .size(size)
+            .handPointer()
+            .alsoOnLongPress(action.longClickLabel ?: action.label, onLongClick),
         colors = IconButtonDefaults.filledTonalIconButtonColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
             contentColor = MaterialTheme.colorScheme.onSurfaceVariant,

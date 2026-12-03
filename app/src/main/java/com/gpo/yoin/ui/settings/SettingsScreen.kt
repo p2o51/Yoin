@@ -103,7 +103,6 @@ import com.gpo.yoin.data.integration.neodb.NeoDBOAuthContract
 import com.gpo.yoin.data.local.GeminiConfig
 import com.gpo.yoin.data.profile.ProfileManager
 import com.gpo.yoin.data.profile.ProviderKind
-import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.ai.AiProviderPrefs
 import com.gpo.yoin.data.remote.ai.AiSettings
 import com.gpo.yoin.data.source.Capability
@@ -134,7 +133,6 @@ import com.gpo.yoin.ui.settings.ai.AiSettingsPageContent
 import com.gpo.yoin.ui.settings.ai.AiTiersPageContent
 import com.gpo.yoin.ui.settings.ai.AiTryPageContent
 import com.gpo.yoin.ui.settings.ai.providerName
-import com.gpo.yoin.ui.settings.ai.tierName
 import com.gpo.yoin.ui.settings.backup.PlaylistBackupsPageContent
 import com.gpo.yoin.ui.settings.service.ServiceSetupContract
 import com.gpo.yoin.ui.settings.service.ServiceSetupRequest
@@ -422,20 +420,13 @@ fun SettingsContent(
                                         openAccountId = openAccountId,
                                     )
                                     SettingsGroup(title = stringResource(R.string.settings_section_features)) {
-                                        item(key = SettingsFeature.Gemini, paintsOwnSegment = listDetail) {
-                                            GeminiItem(
+                                        item(key = SettingsFeature.SmartAssist, paintsOwnSegment = listDetail) {
+                                            SmartAssistItem(
                                                 apiKey = state.geminiApiKey,
                                                 aiPrefs = state.aiPrefs,
-                                                onOpenPage = { onOpenFeature(SettingsFeature.Gemini) },
+                                                onOpenPage = { onOpenFeature(SettingsFeature.SmartAssist) },
                                                 listDetail = listDetail,
-                                                selected = openFeature in setOf(
-                                                    SettingsFeature.Gemini,
-                                                    SettingsFeature.AiTiers,
-                                                    SettingsFeature.AiTry,
-                                                    SettingsFeature.Labs,
-                                                    SettingsFeature.NanoDiagnostics,
-                                                    SettingsFeature.TensorEasterEgg,
-                                                ),
+                                                selected = openFeature in SmartAssistFeatures,
                                             )
                                         }
                                         item(key = SettingsFeature.Appearance, paintsOwnSegment = listDetail) {
@@ -447,13 +438,6 @@ fun SettingsContent(
                                                     SettingsFeature.ScreenCorners,
                                                 ),
                                                 onOpenPage = { onOpenFeature(SettingsFeature.Appearance) },
-                                            )
-                                        }
-                                        item(key = SettingsFeature.MusicLinks, paintsOwnSegment = listDetail) {
-                                            MusicLinksItem(
-                                                listDetail = listDetail,
-                                                selected = openFeature == SettingsFeature.MusicLinks,
-                                                onOpenPage = { onOpenFeature(SettingsFeature.MusicLinks) },
                                             )
                                         }
                                     }
@@ -1321,7 +1305,7 @@ private fun ServiceChoiceRow(
 
 /** The list's AI row: which service and tier are in use; opens the AI page (on the right in list-detail). */
 @Composable
-private fun GeminiItem(
+private fun SmartAssistItem(
     apiKey: String,
     aiPrefs: AiProviderPrefs,
     onOpenPage: () -> Unit,
@@ -1329,37 +1313,33 @@ private fun GeminiItem(
     selected: Boolean = false,
 ) {
     val ai = AiSettings(aiPrefs, geminiKey = apiKey)
-    val provider = providerName(ai.provider)
-    // Beside the service: Custom's model, the tier where the service has two, nothing for one tier.
-    val detail = when {
-        ai.provider == AiProvider.Custom -> ai.modelId
-        ai.provider.tiers.size > 1 -> tierName(aiPrefs.activeTier)
-        else -> null
-    }
     FeaturePageRow(
         icon = YoinSymbols.Sparkle,
-        title = stringResource(R.string.settings_gemini_title),
-        // Names the chosen service like the rest of the app (问千问 / Ask DeepSeek; Custom: Ask AI).
-        summary = if (ai.isReady) null else aiString(R.string.settings_gemini_summary_empty, ai.provider),
-        summaryContent = if (ai.isReady) {
-            {
-                MetaLine(
-                    groups = listOfNotNull(
-                        MetaGroup.Plain(provider),
-                        detail?.let { MetaGroup.Plain(it, muted = true) },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        } else {
-            null
-        },
+        title = stringResource(R.string.settings_assist_title),
+        // Only the service (Rebecca: the tier alone, "Gemini 好", reads ambiguously); Smart assist › Online AI
+        // names the tier. Without a key the row says what is inside (Magic links works without one).
+        summary = if (ai.isReady) providerName(ai.provider) else stringResource(R.string.settings_assist_summary_empty),
         selected = selected,
         onClick = onOpenPage,
         listDetail = listDetail,
     )
 }
+
+/** Every page under Settings › Smart assist: the root row is the open one while any of them is. */
+private val SmartAssistFeatures = setOf(
+    SettingsFeature.SmartAssist,
+    SettingsFeature.AssistLyrics,
+    SettingsFeature.AssistAbout,
+    SettingsFeature.AssistHome,
+    SettingsFeature.AssistOnDevice,
+    SettingsFeature.MusicLinks,
+    SettingsFeature.Gemini,
+    SettingsFeature.AiTiers,
+    SettingsFeature.AiTry,
+    SettingsFeature.Labs,
+    SettingsFeature.NanoDiagnostics,
+    SettingsFeature.TensorEasterEgg,
+)
 
 @Composable
 private fun NeoDbItem(
@@ -1551,6 +1531,11 @@ internal val LocalSettingsRowColor = staticCompositionLocalOf { Color.Unspecifie
 
 /** Which Settings feature a [SettingsFeatureScreen] shows. */
 enum class SettingsFeature {
+    SmartAssist,
+    AssistLyrics,
+    AssistAbout,
+    AssistHome,
+    AssistOnDevice,
     Gemini,
     AiTiers,
     AiTry,
@@ -1613,7 +1598,12 @@ internal fun SettingsFeatureScreen(
         }
     }
     val featureTitle = when (feature) {
-        SettingsFeature.Gemini -> stringResource(R.string.settings_gemini_title_page)
+        SettingsFeature.SmartAssist -> stringResource(R.string.settings_assist_title)
+        SettingsFeature.AssistLyrics -> stringResource(R.string.assist_lyrics_title)
+        SettingsFeature.AssistAbout -> stringResource(R.string.assist_about_title)
+        SettingsFeature.AssistHome -> stringResource(R.string.assist_home_title)
+        SettingsFeature.AssistOnDevice -> stringResource(R.string.assist_on_device_title)
+        SettingsFeature.Gemini -> stringResource(R.string.assist_ai_service_title)
         SettingsFeature.AiTiers -> stringResource(R.string.ai_tiers_label)
         SettingsFeature.AiTry -> stringResource(R.string.ai_try)
         SettingsFeature.Appearance -> stringResource(R.string.settings_section_appearance)
@@ -1635,6 +1625,102 @@ internal fun SettingsFeatureScreen(
         SettingsFeature.Licenses -> stringResource(R.string.settings_about_licenses)
         SettingsFeature.About -> stringResource(R.string.settings_about_yoin_title)
     }
+    SettingsFeaturePageFrame(
+        title = featureTitle,
+        onBackClick = onBackClick,
+        modifier = modifier,
+        snackbarHostState = snackbarHostState,
+    ) {
+        val content = uiState as? SettingsUiState.Content
+        if (feature == SettingsFeature.SmartAssist) {
+            SmartAssistPageContent()
+        } else if (feature == SettingsFeature.AssistLyrics) {
+            AssistLyricsPageContent()
+        } else if (feature == SettingsFeature.AssistAbout) {
+            AssistAboutPageContent()
+        } else if (feature == SettingsFeature.AssistHome) {
+            AssistHomePageContent()
+        } else if (feature == SettingsFeature.AssistOnDevice) {
+            AssistOnDevicePageContent()
+        } else if (feature == SettingsFeature.Gemini) {
+            // Its own ViewModel over the AI settings: no need to wait for the Settings state.
+            AiSettingsPageContent()
+        } else if (feature == SettingsFeature.AiTiers) {
+            AiTiersPageContent()
+        } else if (feature == SettingsFeature.AiTry) {
+            AiTryPageContent()
+        } else if (feature == SettingsFeature.Appearance) {
+            AppearancePageContent()
+        } else if (feature == SettingsFeature.MusicLinks) {
+            // Reads only the clipboard setting: no need to wait for the Settings state.
+            MusicLinksPageContent()
+        } else if (feature == SettingsFeature.ScrollEdge) {
+            // Reads only the global style: no need to wait for the Settings state.
+            ScrollEdgePageContent()
+        } else if (feature == SettingsFeature.StreamQuality) {
+            StreamQualityPageContent()
+        } else if (feature == SettingsFeature.VolumeLeveling) {
+            VolumeLevelingPageContent()
+        } else if (feature == SettingsFeature.Downloads) {
+            DownloadsPageContent()
+        } else if (feature == SettingsFeature.Labs) {
+            LabsPageContent()
+        } else if (feature == SettingsFeature.NanoDiagnostics) {
+            NanoDiagnosticsPageContent()
+        } else if (feature == SettingsFeature.HelpAndFeedback) {
+            HelpAndFeedbackPageContent(snackbarHostState = snackbarHostState)
+        } else if (feature == SettingsFeature.Tips) {
+            TipsPageContent()
+        } else if (feature == SettingsFeature.Licenses) {
+            OpenSourceLicensesPageContent()
+        } else if (feature == SettingsFeature.About) {
+            AboutYoinPageContent(snackbarHostState = snackbarHostState)
+        } else if (feature == SettingsFeature.PlaylistBackups) {
+            // Its own ViewModel over the backups table: no need to wait for the Settings state.
+            PlaylistBackupsPageContent()
+        } else if (content == null) {
+            Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                YoinLoadingIndicator()
+            }
+        } else if (feature == SettingsFeature.SyncAndBackups) {
+            SyncAndBackupsPageContent(content = content, viewModel = viewModel)
+        } else if (feature == SettingsFeature.Storage) {
+            StoragePageContent(content = content, onClearCache = viewModel::clearCache)
+        } else {
+            SettingsSegments {
+                item {
+                    when (feature) {
+                        SettingsFeature.NeoDb -> NeoDbItem(
+                            instance = content.neoDbInstance,
+                            accessToken = content.neoDbAccessToken,
+                            initiallyExpanded = true,
+                            onOpenSignIn = viewModel::openNeoDbSignIn,
+                            onSaveConfig = viewModel::saveNeoDbConfig,
+                            onClearToken = viewModel::clearNeoDbToken,
+                            asPage = true,
+                        )
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * A Settings feature page's frame: the page colour, the back button and the bar title that takes over from
+ * the large [title] as it scrolls under the bar, and [content] in a full-width scrolling column under the
+ * headline. Every SettingsFeatureActivity page but the whole-window ones (Screen corners, the Tensor egg).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SettingsFeaturePageFrame(
+    title: String,
+    onBackClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
+    content: @Composable ColumnScope.() -> Unit,
+) {
     val viewportTop = remember { mutableFloatStateOf(0f) }
     val headlineTop = remember { mutableFloatStateOf(Float.NaN) }
     val headlineHeight = remember { mutableFloatStateOf(1f) }
@@ -1649,7 +1735,7 @@ internal fun SettingsFeatureScreen(
                     TopAppBar(
                         title = {
                             Text(
-                                text = featureTitle,
+                                text = title,
                                 modifier = Modifier.graphicsLayer {
                                     alpha = handoffProgress(viewportTop, headlineTop, headlineHeight)
                                     translationY = (1f - alpha) * size.height * 0.5f
@@ -1678,75 +1764,13 @@ internal fun SettingsFeatureScreen(
                         .padding(start = 16.dp, top = 8.dp, end = 16.dp, bottom = 24.dp + navBottom),
                 ) {
                     SettingsHeadline(
-                        title = featureTitle,
+                        title = title,
                         titleModifier = Modifier.onGloballyPositioned {
                             headlineTop.floatValue = it.positionInWindow().y
                             headlineHeight.floatValue = it.size.height.toFloat().coerceAtLeast(1f)
                         },
                     )
-                    val content = uiState as? SettingsUiState.Content
-                    if (feature == SettingsFeature.Gemini) {
-                        // Its own ViewModel over the AI settings: no need to wait for the Settings state.
-                        AiSettingsPageContent()
-                    } else if (feature == SettingsFeature.AiTiers) {
-                        AiTiersPageContent()
-                    } else if (feature == SettingsFeature.AiTry) {
-                        AiTryPageContent()
-                    } else if (feature == SettingsFeature.Appearance) {
-                        AppearancePageContent()
-                    } else if (feature == SettingsFeature.MusicLinks) {
-                        // Reads only the clipboard setting: no need to wait for the Settings state.
-                        MusicLinksPageContent()
-                    } else if (feature == SettingsFeature.ScrollEdge) {
-                        // Reads only the global style: no need to wait for the Settings state.
-                        ScrollEdgePageContent()
-                    } else if (feature == SettingsFeature.StreamQuality) {
-                        StreamQualityPageContent()
-                    } else if (feature == SettingsFeature.VolumeLeveling) {
-                        VolumeLevelingPageContent()
-                    } else if (feature == SettingsFeature.Downloads) {
-                        DownloadsPageContent()
-                    } else if (feature == SettingsFeature.Labs) {
-                        LabsPageContent()
-                    } else if (feature == SettingsFeature.NanoDiagnostics) {
-                        NanoDiagnosticsPageContent()
-                    } else if (feature == SettingsFeature.HelpAndFeedback) {
-                        HelpAndFeedbackPageContent(snackbarHostState = snackbarHostState)
-                    } else if (feature == SettingsFeature.Tips) {
-                        TipsPageContent()
-                    } else if (feature == SettingsFeature.Licenses) {
-                        OpenSourceLicensesPageContent()
-                    } else if (feature == SettingsFeature.About) {
-                        AboutYoinPageContent(snackbarHostState = snackbarHostState)
-                    } else if (feature == SettingsFeature.PlaylistBackups) {
-                        // Its own ViewModel over the backups table: no need to wait for the Settings state.
-                        PlaylistBackupsPageContent()
-                    } else if (content == null) {
-                        Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                            YoinLoadingIndicator()
-                        }
-                    } else if (feature == SettingsFeature.SyncAndBackups) {
-                        SyncAndBackupsPageContent(content = content, viewModel = viewModel)
-                    } else if (feature == SettingsFeature.Storage) {
-                        StoragePageContent(content = content, onClearCache = viewModel::clearCache)
-                    } else {
-                        SettingsSegments {
-                            item {
-                                when (feature) {
-                                    SettingsFeature.NeoDb -> NeoDbItem(
-                                        instance = content.neoDbInstance,
-                                        accessToken = content.neoDbAccessToken,
-                                        initiallyExpanded = true,
-                                        onOpenSignIn = viewModel::openNeoDbSignIn,
-                                        onSaveConfig = viewModel::saveNeoDbConfig,
-                                        onClearToken = viewModel::clearNeoDbToken,
-                                        asPage = true,
-                                    )
-                                    else -> Unit
-                                }
-                            }
-                        }
-                    }
+                    content()
                 }
             }
         }
@@ -1781,28 +1805,6 @@ private fun AppearanceItem(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
-        selected = selected,
-        onClick = onOpenPage,
-        listDetail = listDetail,
-    )
-}
-
-/** Settings › Features and appearance › Music links: whether clipboard detection is on (docs/open-in-yoin.md). */
-@Composable
-private fun MusicLinksItem(
-    listDetail: Boolean,
-    selected: Boolean,
-    onOpenPage: () -> Unit,
-) {
-    val store = rememberOpenInSettingsStore()
-    // No app container (previews/tests): the setting's default, on.
-    val on = store?.clipboardDetectionEnabled?.collectAsState()?.value ?: true
-    FeaturePageRow(
-        icon = YoinSymbols.Link,
-        title = stringResource(R.string.settings_music_links_title),
-        summary = stringResource(
-            if (on) R.string.settings_music_links_summary_on else R.string.settings_music_links_summary_off,
-        ),
         selected = selected,
         onClick = onOpenPage,
         listDetail = listDetail,

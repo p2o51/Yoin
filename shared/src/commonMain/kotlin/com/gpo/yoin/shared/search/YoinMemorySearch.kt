@@ -266,7 +266,49 @@ class YoinMemorySearch(private val ledger: YoinMemorySearchLedger) {
             columns: Int,
             maxRows: Int,
             maxWide: Int,
+        ): YoinSearchPage = pageWithPin(
+            query = query,
+            songs = songs,
+            albums = albums,
+            artists = artists,
+            playlists = playlists,
+            result = result,
+            attachments = attachments,
+            activeProfileId = activeProfileId,
+            columns = columns,
+            maxRows = maxRows,
+            maxWide = maxWide,
+            pinnedBest = null,
+            pinnedRelevantKeys = emptyList(),
+        )
+
+        /** Same as [page], pinning [pinnedBest] and keeping [pinnedRelevantKeys] unfolded in All. */
+        fun pageWithPin(
+            query: String,
+            songs: List<YoinSearchSong>,
+            albums: List<YoinSearchAlbum>,
+            artists: List<YoinSearchArtist>,
+            playlists: List<YoinSearchPlaylist>,
+            result: YoinMemorySearchResult,
+            attachments: List<YoinMemoryAttachment>,
+            activeProfileId: String?,
+            columns: Int,
+            maxRows: Int,
+            maxWide: Int,
+            pinnedBest: YoinSearchBestMatch?,
+            pinnedRelevantKeys: List<String>,
         ): YoinSearchPage {
+            val corePinned = pinnedBest?.let { best ->
+                val kind = when (best.kind) {
+                    YoinSearchTileKind.Song -> SearchTileKind.Song
+                    YoinSearchTileKind.Album -> SearchTileKind.Album
+                    YoinSearchTileKind.Artist -> SearchTileKind.Artist
+                    YoinSearchTileKind.Playlist -> SearchTileKind.Playlist
+                    YoinSearchTileKind.Note -> SearchTileKind.Note
+                    YoinSearchTileKind.Memory -> SearchTileKind.Memory
+                }
+                SearchPageBest(kind, best.index)
+            }
             val layout = layoutSearchPage(
                 query = SearchQuery(query),
                 rows = SearchServiceRows(
@@ -281,6 +323,8 @@ class YoinMemorySearch(private val ledger: YoinMemorySearchLedger) {
                 columns = columns,
                 maxRows = maxRows,
                 maxWide = maxWide,
+                pinnedBest = corePinned,
+                pinnedRelevantKeys = pinnedRelevantKeys.toSet(),
             )
             val attachmentByRef = attachments.associateBy { MediaRef(it.provider, it.albumId) }
             fun tile(t: SearchPageTile) = YoinSearchTile(

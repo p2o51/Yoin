@@ -36,7 +36,7 @@ sealed interface OpenInTarget {
 sealed interface OpenInHitAction {
     val id: MediaId
 
-    data class PlayTrack(override val id: MediaId) : OpenInHitAction
+    data class OpenTrack(override val id: MediaId) : OpenInHitAction
     data class OpenAlbum(override val id: MediaId) : OpenInHitAction
     data class OpenArtist(override val id: MediaId) : OpenInHitAction
     data class OpenPlaylist(override val id: MediaId) : OpenInHitAction
@@ -44,10 +44,17 @@ sealed interface OpenInHitAction {
 
 object OpenInRouting {
 
-    /** The Yoin provider token ([MediaId.provider]) of [service]. */
-    fun providerOf(service: YoinMusicLinkService): String = when (service) {
+    /** The Yoin provider token ([MediaId.provider]) of [service], or null for cross-service-only link sources. */
+    fun providerOf(service: YoinMusicLinkService): String? = when (service) {
         YoinMusicLinkService.Spotify -> MediaId.PROVIDER_SPOTIFY
         YoinMusicLinkService.AppleMusic -> MediaId.PROVIDER_APPLE_MUSIC
+        YoinMusicLinkService.Tidal,
+        YoinMusicLinkService.Qobuz,
+        YoinMusicLinkService.QQMusic,
+        YoinMusicLinkService.NetEaseMusic,
+        YoinMusicLinkService.AmazonMusic,
+        YoinMusicLinkService.LineMusic,
+        YoinMusicLinkService.Deezer -> null
     }
 
     /**
@@ -62,7 +69,7 @@ object OpenInRouting {
 
     /** Route [link] to one explicit [profile]: direct [OpenInTarget.Hit] on matching service, else [OpenInTarget.Found]. */
     fun routeToProfile(link: YoinMusicLink, profile: Profile): OpenInTarget =
-        if (profile.provider == providerOf(link.service)) {
+        if (providerOf(link.service) == profile.provider) {
             OpenInTarget.Hit(profile.id, profile.displayName, profile.provider)
         } else {
             OpenInTarget.Found(profile.id, profile.displayName, profile.provider)
@@ -73,11 +80,12 @@ object OpenInRouting {
         profiles.firstOrNull { it.id == activeProfileId }
             ?: profiles.minWithOrNull(compareBy<Profile> { it.createdAt }.thenBy { it.id })
 
-    /** What opening [link] on its own service does; null for a short link not yet followed. */
+    /** What opening [link] on its own service does; null for short links or search-only services. */
     fun hitAction(link: YoinMusicLink): OpenInHitAction? {
-        val id = MediaId(providerOf(link.service), link.id)
+        val provider = providerOf(link.service) ?: return null
+        val id = MediaId(provider, link.id)
         return when (link.kind) {
-            YoinMusicLinkKind.Track -> OpenInHitAction.PlayTrack(id)
+            YoinMusicLinkKind.Track -> OpenInHitAction.OpenTrack(id)
             YoinMusicLinkKind.Album -> OpenInHitAction.OpenAlbum(id)
             YoinMusicLinkKind.Artist -> OpenInHitAction.OpenArtist(id)
             YoinMusicLinkKind.Playlist -> OpenInHitAction.OpenPlaylist(id)

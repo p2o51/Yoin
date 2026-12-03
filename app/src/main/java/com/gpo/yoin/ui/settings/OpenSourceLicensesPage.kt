@@ -34,6 +34,8 @@ internal enum class OssLicense(val displayName: String, @RawRes val text: Int) {
 
     /** The text carries the font's copyright line, as the OFL asks. */
     Ofl11("SIL Open Font License 1.1", R.raw.license_ofl_1_1),
+
+    Cc0("CC0 1.0 Universal", R.raw.license_cc0_1_0),
 }
 
 /**
@@ -67,6 +69,7 @@ internal val OpenSourceComponents = listOf(
     OssComponent("Gson", "Copyright Google Inc.", OssLicense.Apache2),
     OssComponent("Coil", "Copyright Coil Contributors", OssLicense.Apache2),
     OssComponent("Spotify Android App Remote SDK", "Copyright Spotify AB", OssLicense.Apache2),
+    OssComponent("Simple Icons (service logos)", "Simple Icons Collaborators", OssLicense.Cc0),
 )
 
 /**

@@ -1,12 +1,16 @@
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/applemusic/apple_music_name_region.dart';
+import 'package:yoin/data/cache/detail_cache_store.dart';
 import 'package:yoin/data/model/model.dart';
 import 'package:yoin/data/profile/profile.dart';
 import 'package:yoin/data/profile/profile_repository.dart';
+import 'package:yoin/detail/detail_cache.dart';
 import 'package:yoin/platform/applemusic/apple_music_auth.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/settings/add_account_sheet.dart';
@@ -111,6 +115,25 @@ void main() {
       await c.read(appleMusicAccountProvider(apple.id).notifier).setNameRegion(AppleMusicNameRegion.japan);
       expect(c.read(appleMusicAccountProvider(apple.id)).nameRegion, AppleMusicNameRegion.japan);
       expect(await AppleMusicNameRegionStore(kv).read(apple.id), AppleMusicNameRegion.japan);
+    });
+
+    test('should_forgetKeptLibrarySongs_when_regionPicked', () async {
+      final temp = Directory.systemTemp.createTempSync('yoin_region');
+      addTearDown(() => temp.deleteSync(recursive: true));
+      final store = DetailCacheStore(() async => temp);
+      final song = Track(id: MediaId(MediaId.providerAppleMusic, '1'), title: '晴天');
+      await store.writeLibrarySongs(apple.id, MediaId.providerAppleMusic, [song]);
+      await store.writeLibrarySongs('other', MediaId.providerAppleMusic, [song]);
+      final c = ProviderContainer(overrides: [...overrides(), detailCacheStoreProvider.overrideWithValue(store)]);
+      addTearDown(c.dispose);
+      c.listen(appleMusicAccountProvider(apple.id), (_, _) {});
+      await settle();
+
+      await c.read(appleMusicAccountProvider(apple.id).notifier).setNameRegion(AppleMusicNameRegion.japan);
+
+      // Library's kept Songs carry the old names: this account's go, another's stay.
+      expect(await store.readLibrarySongs(apple.id, MediaId.providerAppleMusic), isNull);
+      expect(await store.readLibrarySongs('other', MediaId.providerAppleMusic), isNotNull);
     });
 
     test('should_goBackToStoredRegion_when_itCannotBeKept', () async {

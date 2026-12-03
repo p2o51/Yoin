@@ -59,13 +59,13 @@ class OpenInRoutingTest {
     }
 
     @Test
-    fun should_playSongsAndOpenEverythingElse_when_hitOpens() {
+    fun should_openTracksInAlbumAndOpenEverythingElse_when_hitOpens() {
         assertEquals(
-            OpenInHitAction.PlayTrack(MediaId(MediaId.PROVIDER_SPOTIFY, "0VjIjW4GlUZAMYd2vXMi3b")),
+            OpenInHitAction.OpenTrack(MediaId(MediaId.PROVIDER_SPOTIFY, "0VjIjW4GlUZAMYd2vXMi3b")),
             OpenInRouting.hitAction(spotifyTrack),
         )
         assertEquals(
-            OpenInHitAction.PlayTrack(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378615")),
+            OpenInHitAction.OpenTrack(MediaId(MediaId.PROVIDER_APPLE_MUSIC, "1499378615")),
             OpenInRouting.hitAction(appleSong),
         )
         assertEquals(
@@ -87,5 +87,23 @@ class OpenInRoutingTest {
     @Test
     fun should_haveNoAction_when_shortLinkIsNotFollowedYet() {
         assertNull(OpenInRouting.hitAction(YoinMusicLinkParser.parse("https://spotify.link/ZbMi8QkTZDb")!!))
+    }
+
+    @Test
+    fun should_routeSearchOnlyServicesToFoundEvenWhenSpotifyOrAppleAccountExists() {
+        val profiles = listOf(profile("sp", MediaId.PROVIDER_SPOTIFY), profile("am", MediaId.PROVIDER_APPLE_MUSIC))
+        val links = listOf(
+            "https://tidal.com/browse/track/251380837",
+            "https://open.qobuz.com/track/19512572",
+            "https://y.qq.com/n/ryqq/songDetail/0039MnYb0qxYhV",
+            "https://music.163.com/#/song?id=186016",
+            "https://music.amazon.com/albums/B0859G244V",
+            "https://music.line.me/webapp/track/mt0000000018a74c07",
+        ).map { YoinMusicLinkParser.parse(it)!! }
+
+        for (link in links) {
+            assertEquals(OpenInTarget.Found("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY), OpenInRouting.route(link, profiles, "sp"))
+            assertNull(OpenInRouting.hitAction(link))
+        }
     }
 }

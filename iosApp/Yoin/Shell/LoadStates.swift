@@ -5,21 +5,40 @@ import SwiftUI
 /// failed.
 
 /// A failed load: one tonal Retry label, and Copy details beside it when the failure has a report.
+/// A page that could not load at all (`doodle`) has the cut cable over its words (Android #440:
+/// `EmptyDoodle.offline`, the line in bodyLarge); a Retry under rows that did load stays a plain row.
+/// Never alarm red: the way out is the button (owner 2026-12-02).
 struct RetryRow: View {
     var scheme: CoverScheme
     /// What went wrong, above the button (a failed load's message).
     var message: String? = nil
     /// The failure as a tester's report (`LibraryStore.failureReports`): Copy details (Android DetailErrorState).
     var details: String? = nil
+    /// The whole page failed: the doodle over the message (it drops out where the page is too short for it).
+    var doodle = false
     var action: () -> Void
 
     var body: some View {
+        Group {
+            if doodle {
+                // Android ErrorReserve: room for the message, the buttons and some air under the doodle.
+                EmptyDoodleColumn(doodle: .offline, scheme: scheme, reserve: 140) { words }
+            } else {
+                words
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.top, doodle ? 24 : 48)
+    }
+
+    private var words: some View {
         VStack(spacing: 12) {
             if let message {
                 Text(message)
-                    .yoinRole(Tokens.type.bodyMedium)
+                    .yoinRole(doodle ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24)
             }
             HStack(spacing: 12) {
@@ -36,8 +55,6 @@ struct RetryRow: View {
                 if let details { CopyDetailsButton(report: details, scheme: scheme) }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 48)
     }
 }
 

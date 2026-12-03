@@ -162,6 +162,8 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
                         }
                     }
                     LandingHost(gate = landingGate)
+                    // 0.6.4's new question, once, for listeners who finished the landing before it asked.
+                    com.gpo.yoin.ui.shareelsewhere.FriendsAppsPromptHost(landingShowing = landingGate.showing)
                     ContinueOnCard(continueOn = (application as YoinApplication).container.continueOn)
                 }
             }
@@ -358,8 +360,8 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
          * up itself); started when it isn't running.
          */
         fun bringForward(context: Context) {
-            // Yoin's task as it is. REORDER_TO_FRONT used to lift the shell over the pages above it (Settings,
-            // the add-server page), which back from Home then landed on.
+            // Move Yoin's existing task to front with its back stack intact; FLAG_ACTIVITY_REORDER_TO_FRONT
+            // would lift MainActivity above pushed pages (Settings, service setup), stranding them behind Home.
             val task = context.getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull { task ->
                 runCatching { task.taskInfo?.baseActivity?.className == MainActivity::class.java.name }
                     .getOrDefault(false)
@@ -367,6 +369,19 @@ class MainActivity : ComponentActivity(), ShellShortcutHost {
             if (task != null && runCatching { task.moveToFront() }.isSuccess) return
             runCatching {
                 context.startActivity(Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        }
+
+        /**
+         * Brings [MainActivity] above any pushed detail/settings Activities so [YoinNavHost]
+         * can execute a pending [com.gpo.yoin.data.openin.OpenInRequest] accepted from another page.
+         */
+        fun bringToFrontForOpenIn(context: Context) {
+            runCatching {
+                context.startActivity(
+                    Intent(context, MainActivity::class.java)
+                        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP),
+                )
             }
         }
 

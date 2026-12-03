@@ -6,6 +6,7 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.openin.YoinMusicLink
 import com.gpo.yoin.shared.openin.YoinMusicLinkKind
 import com.gpo.yoin.shared.openin.YoinMusicLinkParser
+import com.gpo.yoin.shared.openin.YoinMusicLinkService
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -115,7 +116,7 @@ class OpenInCoordinatorTest {
     }
 
     @Test
-    fun should_requestResultsOnChosenProfile_when_acceptProfileSwitchesAccount() = runTest(UnconfinedTestDispatcher()) {
+    fun should_searchTargetOnChosenProfile_when_acceptProfileSwitchesAccount() = runTest(UnconfinedTestDispatcher()) {
         val profiles = listOf(profile("sp", MediaId.PROVIDER_SPOTIFY), profile("nav", MediaId.PROVIDER_SUBSONIC))
         val openIn = coordinator(FakeLookup(metadata = metadata), profiles, active = "sp")
         openIn.offerClipboard(spotifyLink)
@@ -124,10 +125,10 @@ class OpenInCoordinatorTest {
         openIn.requests.test {
             openIn.acceptProfile("nav")
             assertEquals(
-                OpenInRequest.ShowResults(
-                    spotifyLink,
-                    metadata,
+                OpenInRequest.SearchTarget(
                     OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                    "Blinding Lights The Weeknd",
+                    metadata,
                 ),
                 awaitItem(),
             )
@@ -151,7 +152,7 @@ class OpenInCoordinatorTest {
     }
 
     @Test
-    fun should_requestResultsNotPlayback_when_foundPromptIsAccepted() = runTest(UnconfinedTestDispatcher()) {
+    fun should_searchTargetNotPlayback_when_foundPromptIsAccepted() = runTest(UnconfinedTestDispatcher()) {
         val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("nav", MediaId.PROVIDER_SUBSONIC)))
         openIn.offerClipboard(spotifyLink)
         advanceUntilIdle()
@@ -159,10 +160,49 @@ class OpenInCoordinatorTest {
         openIn.requests.test {
             openIn.accept()
             assertEquals(
-                OpenInRequest.ShowResults(
-                    spotifyLink,
-                    metadata,
+                OpenInRequest.SearchTarget(
                     OpenInTarget.Found("nav", "subsonic nav", MediaId.PROVIDER_SUBSONIC),
+                    "Blinding Lights The Weeknd",
+                    metadata,
+                ),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun should_searchCatalog_when_crossServiceLinkAcceptedOnSpotifyOrAppleMusic() = runTest(UnconfinedTestDispatcher()) {
+        val tidal = YoinMusicLinkParser.parse("https://tidal.com/browse/track/251380837")!!
+        val openIn = coordinator(FakeLookup(metadata = metadata), listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)))
+        openIn.offerClipboard(tidal)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    OpenInTarget.Found("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY),
+                    "Blinding Lights The Weeknd",
+                    metadata,
+                ),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun should_fallBackToUrlSlug_when_metadataIsMissingOnAccept() = runTest(UnconfinedTestDispatcher()) {
+        val qobuz = YoinMusicLinkParser.parse("https://open.qobuz.com/album/after-hours/0060250883329")!!
+        val openIn = coordinator(FakeLookup(metadata = null), listOf(profile("am", MediaId.PROVIDER_APPLE_MUSIC)))
+        openIn.offerClipboard(qobuz)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    OpenInTarget.Found("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC),
+                    "after hours",
                 ),
                 awaitItem(),
             )
@@ -265,5 +305,74 @@ class OpenInCoordinatorTest {
             openIn.offerShared("Mr. Brightside https://spotify.link/ZbMi8QkTZDb")
             assertEquals(OpenInRequest.SearchLibrary("Mr. Brightside"), awaitItem())
         }
+    }
+
+    @Test
+    fun should_reuseInFlightMetadataLookup_when_acceptedBeforeFillCompletes() = runTest(UnconfinedTestDispatcher()) {
+        val gate = kotlinx.coroutines.CompletableDeferred<MusicLinkMetadata?>()
+        var metadataCalls = 0
+        val slowLookup = object : MusicLinkLookup {
+            override suspend fun resolve(link: YoinMusicLink) = link
+            override suspend fun metadata(link: YoinMusicLink): MusicLinkMetadata? {
+                metadataCalls += 1
+                return gate.await()
+            }
+        }
+        val openIn = coordinator(slowLookup, listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)))
+        val tidal = YoinMusicLinkParser.parse("https://tidal.com/browse/track/251380837")!!
+        openIn.offerClipboard(tidal)
+
+        openIn.requests.test {
+            openIn.accept()
+            gate.complete(metadata)
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    OpenInTarget.Found("sp", "spotify sp", MediaId.PROVIDER_SPOTIFY),
+                    "Blinding Lights The Weeknd",
+                    metadata,
+                ),
+                awaitItem(),
+            )
+        }
+        assertEquals(1, metadataCalls)
+    }
+
+    @Test
+    fun should_carryUnresolvedLink_when_foundLinkHasNoMetadataOrSlug() = runTest(UnconfinedTestDispatcher()) {
+        val amazon = YoinMusicLinkParser.parse("https://music.amazon.co.jp/albums/B0BQ8G6Q1Z")!!
+        val openIn = coordinator(FakeLookup(), listOf(profile("am", MediaId.PROVIDER_APPLE_MUSIC)))
+
+        openIn.offerShared(amazon.url)
+        advanceUntilIdle()
+
+        openIn.requests.test {
+            openIn.accept()
+            assertEquals(
+                OpenInRequest.SearchTarget(
+                    target = OpenInTarget.Found("am", "applemusic am", MediaId.PROVIDER_APPLE_MUSIC),
+                    query = "",
+                    metadata = null,
+                    unresolvedLink = amazon,
+                ),
+                awaitItem(),
+            )
+        }
+    }
+
+    @Test
+    fun should_leaveALinkAloneAndSearchTheRest_when_itsServiceIsTurnedOff() = runTest(UnconfinedTestDispatcher()) {
+        val openIn = OpenInCoordinator(
+            scope = backgroundScope,
+            lookup = FakeLookup(metadata = metadata),
+            profiles = { listOf(profile("sp", MediaId.PROVIDER_SPOTIFY)) },
+            activeProfileId = { "sp" },
+            serviceEnabled = { it != YoinMusicLinkService.Spotify },
+        )
+
+        openIn.requests.test {
+            openIn.offerShared("Blinding Lights ${spotifyLink.url}")
+            assertEquals(OpenInRequest.SearchLibrary("Blinding Lights"), awaitItem())
+        }
+        assertNull(openIn.prompt.value)
     }
 }
