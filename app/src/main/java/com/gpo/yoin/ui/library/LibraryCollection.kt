@@ -27,6 +27,8 @@ import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
@@ -122,6 +124,12 @@ private val LibraryGridRowGap = 16.dp
  * shown and returns to the next view's own (the top for one not yet seen). At
  * the top of both, nothing scrolls, so the switch is seen whole.
  */
+
+/**
+ * Library's release-kind filter (Albums), held outside the page: the Tips demo phone sets it to act the
+ * chips out. Null (everywhere else) leaves the page its own.
+ */
+internal val LocalLibraryKindFilter = staticCompositionLocalOf<MutableState<ReleaseKindFilter>?> { null }
 @Composable
 internal fun LibraryCollection(
     state: LibraryUiState.Content,
@@ -151,7 +159,10 @@ internal fun LibraryCollection(
     val reducedMotion = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
 
     // Albums' kind tabs (owner 2026-11-26), offered while the shelf holds two kinds or more.
-    var kindFilter by rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
+    // The tip demo drives the kind filter from outside (LocalLibraryKindFilter); the page keeps its own otherwise.
+    val ownKindFilter = rememberSaveable { mutableStateOf(ReleaseKindFilter.All) }
+    val kindFilterState: MutableState<ReleaseKindFilter> = LocalLibraryKindFilter.current ?: ownKindFilter
+    var kindFilter by kindFilterState
     val kindFilters = remember(state.albums) {
         state.albums?.let { albums -> ReleaseKindFilter.offeredFor(albums.map { it.releaseType }) }.orEmpty()
     }

@@ -1,0 +1,159 @@
+package com.gpo.yoin.ui.tips
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.ui.home.HomeBubbleTip
+import com.gpo.yoin.ui.component.YoinPageWidths
+import com.gpo.yoin.ui.theme.YoinTheme
+import java.io.File
+import org.junit.Assume.assumeTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+/**
+ * Review renders of the tips' demo phones (not a check: skipped unless YOIN_RENDER_OUT names a folder). Each
+ * tip is laid out as the tip page lays it out (the prose column, 24dp in from the window's sides), its demo
+ * played on the test clock, and a frame taken at each of its moments; the frames go side by side into one
+ * strip, `<YOIN_RENDER_OUT>/tip-<tip>-<window>-<theme>.png`. A phone window (360dp) and a tablet held
+ * upright (800dp, where the phone grows) cover the demo's two sizes. YOIN_TIPS (comma-separated tip names)
+ * picks a few; every tip in [Moments] otherwise.
+ *
+ * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*TipDemoRenders'`
+ */
+@RunWith(RobolectricTestRunner::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class TipDemoRenders {
+
+    @get:Rule
+    val rule = createComposeRule()
+
+    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+
+    @Config(qualifiers = "en-w360dp-h800dp-night-xhdpi")
+    @Test fun phoneDark() = render("phone", "dark")
+
+    @Config(qualifiers = "en-w360dp-h800dp-notnight-xhdpi")
+    @Test fun phoneLight() = render("phone", "light")
+
+    @Config(qualifiers = "en-w800dp-h1280dp-night-xhdpi")
+    @Test fun tabletDark() = render("tablet", "dark")
+
+    private fun render(window: String, theme: String) {
+        val dir = out
+        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        dir!!.mkdirs()
+        val only = System.getenv("YOIN_TIPS")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet()
+        val tips = Moments.keys.filter { only == null || it.name in only }
+        rule.mainClock.autoAdvance = false
+        var shown by mutableStateOf<HomeBubbleTip?>(null)
+        rule.setContent {
+            YoinTheme {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surface),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .widthIn(max = YoinPageWidths.Prose)
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp)
+                            .padding(top = 24.dp),
+                    ) {
+                        val tip = shown
+                        if (tip != null) {
+                            key(tip) {
+                                Box(modifier = Modifier.testTag("demo")) {
+                                    TipIllustration(tip = tip, playing = true)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        tips.forEach { tip ->
+            shown = null
+            Snapshot.sendApplyNotifications()
+            rule.mainClock.advanceTimeBy(100)
+            shown = tip
+            Snapshot.sendApplyNotifications()
+            rule.mainClock.advanceTimeByFrame()
+            val frames = mutableListOf<Bitmap>()
+            var at = 0L
+            Moments.getValue(tip).forEach { ms ->
+                rule.mainClock.advanceTimeBy(ms - at)
+                at = ms
+                val bounds = rule.onNodeWithTag("demo").fetchSemanticsNode().boundsInRoot
+                val root = rule.onRoot().captureToImage().asAndroidBitmap()
+                val left = bounds.left.toInt().coerceIn(0, root.width - 1)
+                val top = bounds.top.toInt().coerceIn(0, root.height - 1)
+                frames += Bitmap.createBitmap(
+                    root,
+                    left,
+                    top,
+                    bounds.width.toInt().coerceAtMost(root.width - left),
+                    bounds.height.toInt().coerceAtMost(root.height - top),
+                )
+            }
+            val gap = 12
+            val strip = Bitmap.createBitmap(
+                frames.sumOf { it.width } + gap * (frames.size - 1),
+                frames.maxOf { it.height },
+                Bitmap.Config.ARGB_8888,
+            )
+            Canvas(strip).apply {
+                drawColor(if (theme == "dark") 0xFF000000.toInt() else 0xFFFFFFFF.toInt())
+                var x = 0f
+                frames.forEach {
+                    drawBitmap(it, x, 0f, null)
+                    x += it.width + gap
+                }
+            }
+            File(dir, "tip-${tip.name}-$window-$theme.png").outputStream().use {
+                strip.compress(Bitmap.CompressFormat.PNG, 100, it)
+            }
+        }
+    }
+
+    private companion object {
+        /** Each demo's moments (ms after it comes up): at rest, the gesture, the answer, back at rest. */
+        val Moments: Map<HomeBubbleTip, List<Long>> = mapOf(
+            HomeBubbleTip.SearchByLink to listOf(800L, 2_000L, 3_800L, 4_500L, 5_300L, 7_000L),
+            HomeBubbleTip.OpenInYoin to listOf(800L, 2_300L, 3_200L, 3_800L, 5_000L, 7_000L),
+            HomeBubbleTip.AlbumLinks to listOf(800L, 2_600L, 3_700L, 4_800L, 5_750L, 7_800L),
+            HomeBubbleTip.ShareCards to listOf(800L, 2_000L, 3_200L, 4_350L, 5_600L, 8_200L),
+            HomeBubbleTip.LongPressNote to listOf(800L, 2_300L, 3_300L, 4_300L, 5_300L, 7_000L),
+            HomeBubbleTip.AlbumArtistLink to listOf(800L, 2_100L, 2_700L, 3_200L, 4_500L, 6_000L),
+            HomeBubbleTip.SingMode to listOf(800L, 2_150L, 3_200L, 4_100L, 5_000L, 6_500L),
+            HomeBubbleTip.AlbumAbout to listOf(800L, 2_000L, 3_300L, 4_600L, 5_800L, 8_000L),
+            HomeBubbleTip.LibraryKindFilter to listOf(800L, 2_000L, 3_400L, 5_000L, 6_500L, 9_200L),
+            HomeBubbleTip.ClearRating to listOf(800L, 1_900L, 3_200L, 4_100L, 5_600L, 7_000L),
+        )
+    }
+}
