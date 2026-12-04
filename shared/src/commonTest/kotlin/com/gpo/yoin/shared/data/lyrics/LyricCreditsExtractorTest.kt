@@ -274,4 +274,81 @@ class LyricCreditsExtractorTest {
         )
         assertEquals("HYPER SLASH超级斩", synced(raw).credits!!.namesFor(LyricCreditRole.Arranger))
     }
+
+    // YOI-42: NetEase's tail for 焦迈奇's 「在外星人眼中我是他们的人」 kept its first line, a 54-character bilingual label.
+    @Test
+    fun should_moveALongCompositeBilingualCredit_when_itOpensTheTail() {
+        val raw = """
+            [00:00.00]作词: 焦迈奇
+            [00:00.75]作曲: 焦迈奇
+            [00:21.58]外星语：
+            [03:57.64]想着外星球的问题
+            [04:00.28]合成器/吉他/音乐编程Synth &Electric Guitars &All Programming by：冯翰铭
+            [04:00.91]主唱录音Vocal Recorded by：Aydos@Studio 21A
+            [04:01.90]OP/SP/出品：北京有此山文化传媒有限公司
+            [04:02.68]「版权所有未经许可请勿使用」
+        """.trimIndent()
+
+        assertEquals(listOf("外星语：", "想着外星球的问题"), texts(raw))
+        val credits = synced(raw).credits!!
+        assertEquals(LyricCredit("合成器/吉他/音乐编程", "冯翰铭"), credits.others.first())
+        assertEquals(listOf("OP/SP/出品：北京有此山文化传媒有限公司", "「版权所有未经许可请勿使用」"), credits.notices)
+    }
+
+    @Test
+    fun should_creditEveryHeadlineRole_when_oneLineNamesSeveral() {
+        val raw = "[00:00.00]词/曲：李荣浩\n[00:01.00]作詞・編曲：Ayase\n[00:05.00]One\n[00:06.00]Two"
+
+        val credits = synced(raw).credits!!
+        assertEquals("李荣浩 / Ayase", credits.namesFor(LyricCreditRole.Lyricist))
+        assertEquals("李荣浩", credits.namesFor(LyricCreditRole.Composer))
+        assertEquals("Ayase", credits.namesFor(LyricCreditRole.Arranger))
+        assertEquals(listOf("词", "曲", "作詞", "編曲"), credits.roles.map { it.role })
+    }
+
+    @Test
+    fun should_takeAnUnlistedRole_when_creditsSitOnBothSides() {
+        val raw = "[00:00.00]作词：A\n[00:01.00]口哨：B\n[00:02.00]混音：C\n[00:05.00]One\n[00:06.00]Two"
+
+        assertEquals(listOf("One", "Two"), texts(raw))
+        assertEquals(listOf("口哨", "混音"), synced(raw).credits!!.others.map { it.role })
+    }
+
+    @Test
+    fun should_takeAnUnlistedStudioCredit_when_itsTimeSitsWithTheCredits() {
+        val tail = "[04:00.20]杜比全景声 Dolby Atmos：周天澈@Studio21A\n[04:00.70]混音：周天澈\n[04:01.20]母带：周天澈"
+        val synced = "[00:00.00]作词：A\n[00:20.00]One\n[03:50.00]Two\n$tail"
+        val late = "[00:00.00]作词：A\n[00:20.00]One\n[03:59.90]Two\n$tail"
+        val plain = "作词：A\nOne\nTwo\n" + tail.lines().joinToString("\n") { it.substringAfter(']') }
+
+        assertEquals(listOf("One", "Two"), texts(synced))
+        // Nearer the sung line than the credits, or no times at all: it stays.
+        assertEquals(listOf("One", "Two", "杜比全景声 Dolby Atmos：周天澈@Studio21A"), texts(late))
+        assertEquals(
+            listOf("One", "Two", "杜比全景声 Dolby Atmos：周天澈@Studio21A"),
+            LrcParser.parse(plain).lines.map { it.text },
+        )
+    }
+
+    @Test
+    fun should_keepDialogue_when_itsLabelIsUnlistedAndNoCreditFollows() {
+        val raw = "[00:00.00]作词：A\n[00:00.20]作曲：B\n[00:00.40]天笑：好好好\n[00:03.00]龙宝：哦"
+
+        assertEquals(listOf("天笑：好好好", "龙宝：哦"), texts(raw))
+    }
+
+    @Test
+    fun should_moveACopyrightNotice_when_itIsTheOnlyCreditAtTheTail() {
+        val raw = "[00:10.00]One\n[00:20.00]Two\n[03:40.00]版权所有 未经许可 请勿翻唱"
+
+        assertEquals(listOf("One", "Two"), texts(raw))
+        assertEquals(listOf("版权所有 未经许可 请勿翻唱"), synced(raw).credits!!.notices)
+    }
+
+    @Test
+    fun should_keepASungLine_when_itMerelyMentionsPermission() {
+        val raw = "[00:10.00]One\n[00:20.00]Two\n[03:40.00]没有你的许可 我也爱你"
+
+        assertEquals(listOf("One", "Two", "没有你的许可 我也爱你"), texts(raw))
+    }
 }

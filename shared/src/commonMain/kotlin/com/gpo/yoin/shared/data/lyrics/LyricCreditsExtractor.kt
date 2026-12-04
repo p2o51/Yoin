@@ -8,39 +8,66 @@ import com.gpo.yoin.shared.data.model.Lyrics
 
 /**
  * Takes the production credits out of a song's lyrics (owner 2026-11-05: they
- * read badly in the lyrics view and belong in About).
+ * read badly in the lyrics view and belong in About). One rule for every
+ * platform: Android and iOS call this, HarmonyOS's Dart port
+ * (harmony/lib/nowplaying/lyrics_logic.dart) replays the same corpus
+ * ([LyricCreditsCorpus], golden/lyric-credits.json).
  *
- * NetEase and QQ write them into the lyrics themselves, at the start and often
- * again at the end: "作词 : 唐恬", "Bass Guitar：David Stewart", "Recorded at …",
- * copyright notices, and on QQ a first line "Title - Artist". The rule:
- * - Only the head and the tail are scanned. Each scan stops at the first line
- *   that isn't a credit, so a sung line in the middle ("她说：别走") is never
- *   touched, and neither is dialogue right after the credits.
- * - A credit is "role : names" (also "role - names" in English) whose role is a
- *   known word in Chinese, Japanese, Korean or English; "Chorus:", "Rap:" and
- *   singer markers ("宿涵：") are not roles.
- * - A block counts only when it has a headline role (作词 / 作曲 / 编曲 / 制作人),
- *   three or more roles, or (for the tail) the head block counted.
+ * NetEase and QQ write the credits into the lyrics themselves, at the start and
+ * often again at the end: "作词 : 唐恬", "Bass Guitar：David Stewart",
+ * "合成器/吉他/音乐编程Synth &Electric Guitars &All Programming by：冯翰铭",
+ * "Mixed by …", copyright notices, and on QQ a first line "Title - Artist".
+ *
+ * Each line is weighed on its own first ([classify]):
+ * - Shape: "label：names", "label - names" (English), "label by names", or a
+ *   free-form studio line ("Recorded at …", "ISRC …").
+ * - The label is cut into parts, at / & , 、 ・ + and where Chinese, Japanese or
+ *   Korean meets Latin ("主唱录音Vocal Recorded by" is 主唱录音 + Vocal Recorded by).
+ *   A part is a role when it holds a role word (吉他, 录音, 编程; Japanese and
+ *   Korean too), ends in an instrument or 词 / 曲 (二胡, 作曲), ends in 师 after
+ *   two characters (调音师), or, in English, its last word is a role (Electric
+ *   Guitars, Recording Engineer) or it ends in "by" before a colon. The label
+ *   is a credit when its role parts outnumber the parts it doesn't know, so an
+ *   unlisted instrument among listed ones still counts, and singer markers
+ *   ("宿涵：", "胡夏：", "小马/雀阳：") don't.
+ * - Headline parts (作词, 作曲, 编曲, 制作人 and their English, Japanese and
+ *   Korean names) become one credit each: "词/曲：李荣浩" credits the lyricist
+ *   and the composer. Other roles keep the label as written, its Chinese half
+ *   when it also has an English one.
+ * - 出品 / 发行 / 版权 / 监制 labels and copyright lines are notices.
+ * - A "label：names" line with a label no list knows is a maybe ("口哨 : 程璧"):
+ *   a credit only between two credit lines, or at the inner end of a block when
+ *   its names are a studio or company (@, 有限公司, Studio, Records…) and, in
+ *   synced lyrics, its time sits with the credits (within [CLUSTER_GAP_MS] of
+ *   them and nearer to them than to the sung line beyond). Dialogue
+ *   ("天笑：好好好") stays a lyric.
+ *
+ * Then by position:
+ * - Only the head and the tail are scanned. Each scan stops at the first sung
+ *   line, so a sung line in the middle ("她说：别走") is never touched.
+ * - A block counts only when it has a headline role, three or more roles, an
+ *   unmistakable copyright notice (版权所有, 未经…许可不得, ℗, ©), or (for the
+ *   tail and for credit runs between sung lines) the head block counted.
  * - If fewer than two lines would be left, nothing is taken.
  * - Lyrics that are only a no-lyrics placeholder (「纯音乐，请欣赏」, "Instrumental",
  *   nothing but credits; [InstrumentalLyrics], owner 2026-12-01) lose every
  *   line: the song shows its no-lyrics state. Their credits still go to About.
  *
- * Tuned on 132 NetEase and QQ lyrics of 70 songs in seven languages
- * (prototype: https://claude.ai/artifact/1UMCBUVEQbQi7MG2Q3z9qr).
+ * First tuned on 132 NetEase and QQ lyrics of 70 songs in seven languages
+ * (prototype: https://claude.ai/artifact/1UMCBUVEQbQi7MG2Q3z9qr); the
+ * label-part rule, maybes, timing and notice-only blocks came with YOI-42.
  * Parsing calls this, and the cache keeps the raw text, so a rule change
  * applies to cached songs too.
  *
- * Port of the Android app's data/lyrics/LyricCreditsExtractor.kt, rules
- * unchanged. Shared [Lyrics] is one class for both kinds: synced lyrics lose
- * the credit lines, unsynced ones are rebuilt from the text that is left, one
- * line per text line as [LrcParser] makes them.
+ * Shared [Lyrics] is one class for both kinds: synced lyrics lose the credit
+ * lines, unsynced ones are rebuilt from the text that is left, one line per
+ * text line as [LrcParser] makes them. Android's app module calls [scan].
  */
-internal object LyricCreditsExtractor {
+object LyricCreditsExtractor {
 
     /** [lyrics] without its credit lines, carrying them in [Lyrics.credits]. */
     fun extract(lyrics: Lyrics): Lyrics = withoutPlaceholder(lyrics) ?: if (lyrics.synced) {
-        val found = scan(lyrics.lines.map { it.text })
+        val found = scan(lyrics.lines.map { it.text }, lyrics.lines.map { it.timeMs })
         if (found == null) {
             lyrics
         } else {
@@ -72,14 +99,17 @@ internal object LyricCreditsExtractor {
         return lyrics.copy(lines = emptyList(), credits = scan(texts, minLinesLeft = 0)?.credits)
     }
 
-    internal class Found(val removed: Set<Int>, val credits: LyricCredits?)
+    /** What [scan] took: positions in its texts, and the credits they held (null when only junk). */
+    class Found(val removed: Set<Int>, val credits: LyricCredits?)
 
     /**
      * Positions in [texts] to drop, and the credits they held; null when nothing is taken, or when fewer
-     * than [minLinesLeft] lines would be left.
+     * than [minLinesLeft] lines would be left. [timesMs], one per text, are the synced lines' start times
+     * (null for unsynced lyrics).
      */
-    internal fun scan(texts: List<String>, minLinesLeft: Int = MIN_LINES_LEFT): Found? {
+    fun scan(texts: List<String>, timesMs: List<Long>? = null, minLinesLeft: Int = MIN_LINES_LEFT): Found? {
         if (texts.isEmpty()) return null
+        val times = timesMs?.takeIf { it.size == texts.size }
         val kinds = texts.map(::classify).toMutableList()
         // A parenthesised line only continues the credit right above it; anywhere else it is sung.
         kinds.indices.forEach { index ->
@@ -91,10 +121,11 @@ internal object LyricCreditsExtractor {
         // Iterated in file order below (roles in file order, a continuation onto the role above it).
         val removed = mutableSetOf<Int>()
 
-        val head = block(kinds, texts.indices, head = true)
+        val head = block(kinds, texts.indices.toList(), head = true, times = times)
         val headOk = head.isNotEmpty() && head.counts(kinds, extra = false)
         if (headOk) removed += head
-        val tail = block(kinds, texts.indices.reversed(), head = false).filter { it !in removed }
+        val tail = block(kinds, texts.indices.reversed().toList(), head = false, times = times)
+            .filter { it !in removed }
         if (tail.isNotEmpty() && tail.counts(kinds, extra = headOk)) removed += tail
         // Some files put part of the credits after the first sung lines (Vsinger: "作词" first, the rest after
         // an intro). Once the head counted, a run of MIN_ROLES or more credit lines in the middle goes too.
@@ -106,9 +137,8 @@ internal object LyricCreditsExtractor {
         val notices = mutableListOf<String>()
         removed.sorted().forEach { index ->
             when (val kind = kinds[index]) {
-                is Kind.Credit -> if (kind.names.isNotEmpty()) {
-                    roles += LyricCredit(kind.role, kind.names, kind.headline)
-                }
+                is Kind.Credit -> roles += kind.entries.filter { it.names.isNotEmpty() }
+                is Kind.Maybe -> roles += LyricCredit(kind.role, kind.names)
                 is Kind.Continuation -> roles.lastOrNull()?.let { last ->
                     roles[roles.lastIndex] = last.copy(names = "${last.names} ${kind.text}")
                 }
@@ -121,18 +151,39 @@ internal object LyricCreditsExtractor {
     }
 
     /**
-     * The run of credit lines from the start of [order]. A "Title - Artist"
-     * line may sit in the head run (QQ puts it first, NetEase after its own
-     * credits); at the tail it is a sung line.
+     * The credit block from the start of [order]: the run of lines up to the first sung one, cut at the
+     * first maybe that neither sits between two credit lines nor, at the run's inner end, holds a studio
+     * or company and keeps time with the credits. A "Title - Artist" line may sit in the head run (QQ
+     * puts it first, NetEase after its own credits); at the tail it is a sung line.
      */
-    private fun block(kinds: List<Kind>, order: IntProgression, head: Boolean): List<Int> {
-        val hit = mutableListOf<Int>()
+    private fun block(kinds: List<Kind>, order: List<Int>, head: Boolean, times: List<Long>?): List<Int> {
+        val run = mutableListOf<Int>()
         for (index in order) {
             val kind = kinds[index]
             if (kind == Kind.Lyric || (kind == Kind.TitleLine && !head)) break
-            hit += index
+            run += index
         }
-        return hit
+        val beyond = order.getOrNull(run.size)
+        val anchors = run.indices.filter { kinds[run[it]].anchors }
+        var last: Int? = null
+        for ((position, index) in run.withIndex()) {
+            val kind = kinds[index]
+            if (kind is Kind.Maybe) {
+                val between = anchors.any { it < position } && anchors.any { it > position }
+                val above = last
+                val withCredits = kind.studio && above != null && clustered(times, above, index, beyond)
+                if (!between && !withCredits) return run.subList(0, position)
+            }
+            if (kind != Kind.Junk) last = index
+        }
+        return run
+    }
+
+    /** Whether [index] keeps time with the credit line [last] rather than with the sung line [beyond]. */
+    private fun clustered(times: List<Long>?, last: Int, index: Int, beyond: Int?): Boolean {
+        if (times == null) return false
+        val gap = kotlin.math.abs(times[index] - times[last])
+        return gap <= CLUSTER_GAP_MS && (beyond == null || kotlin.math.abs(times[beyond] - times[index]) > gap)
     }
 
     /** Runs between the head and the tail made only of credit lines, holding [MIN_ROLES] or more roles. */
@@ -155,13 +206,15 @@ internal object LyricCreditsExtractor {
     }
 
     /**
-     * Whether a run is really credits: a headline role or [MIN_ROLES] roles. A
-     * tail run after a head run that was counts as it is (it holds no lyric by
-     * construction: notices, junk such as a lone "-", credits).
+     * Whether a run is really credits: a headline role, [MIN_ROLES] roles or an unmistakable copyright
+     * notice. A tail run after a head run that was counts as it is (it holds no lyric by construction:
+     * notices, junk such as a lone "-", credits, maybes held by credits).
      */
     private fun List<Int>.counts(kinds: List<Kind>, extra: Boolean): Boolean {
-        val credits = map { kinds[it] }.filterIsInstance<Kind.Credit>().filter { it.names.isNotEmpty() }
-        return extra || credits.any { it.headline != null } || credits.size >= MIN_ROLES
+        val lines = map { kinds[it] }
+        val credits = lines.filterIsInstance<Kind.Credit>().filter { it.names.isNotEmpty() }
+        return extra || credits.any { it.headline != null } || credits.size >= MIN_ROLES ||
+            lines.any { it is Kind.Notice && it.strong }
     }
 
     internal sealed interface Kind {
@@ -170,19 +223,37 @@ internal object LyricCreditsExtractor {
 
         /** "Title - Artist": dropped inside the head run, a lyric anywhere else. */
         data object TitleLine : Kind
-        data class Credit(
-            val role: String,
-            val names: String,
-            val headline: LyricCreditRole? = null,
-        ) : Kind
-        data class Notice(val text: String) : Kind
+
+        /** A credit line: one entry per role it names ("词/曲：李荣浩" credits the lyricist and the composer). */
+        data class Credit(val entries: List<LyricCredit>) : Kind {
+            constructor(role: String, names: String, headline: LyricCreditRole? = null) :
+                this(listOf(LyricCredit(role, names, headline)))
+
+            val names: String get() = entries.first().names
+            val headline: LyricCreditRole? get() = entries.firstNotNullOfOrNull { it.headline }
+        }
+
+        /** [strong]: unmistakable on its own (版权所有, 未经…许可不得, ℗, ©), enough to make a block. */
+        data class Notice(val text: String, val strong: Boolean = false) : Kind
         data class Continuation(val text: String) : Kind
+
+        /**
+         * "label：names" with a label no list knows: a credit only inside a block ([block]). [studio]:
+         * the names are a studio or company.
+         */
+        data class Maybe(val role: String, val names: String, val studio: Boolean) : Kind
+
+        /** Lines a maybe between them makes a credit. */
+        val anchors: Boolean
+            get() = this is Credit || this is Notice || this is Continuation || this == TitleLine
     }
 
     internal fun classify(raw: String): Kind {
         val kind = classifyLine(raw.trim())
         // "孤勇者 (《英雄联盟：双城之战》…) - 陈奕迅": a title line can hold a colon.
-        return if (kind == Kind.Lyric && raw.length <= MAX_TITLE_LINE && TITLE_LINE.matches(raw.trim())) {
+        return if ((kind == Kind.Lyric || kind is Kind.Maybe) && raw.length <= MAX_TITLE_LINE &&
+            TITLE_LINE.matches(raw.trim())
+        ) {
             Kind.TitleLine
         } else {
             kind
@@ -195,53 +266,127 @@ internal object LyricCreditsExtractor {
         if (CONTINUATION.matches(text) && (text.length > 20 || '/' in text)) return Kind.Continuation(text)
 
         val match = CREDIT.matchEntire(text)
-        if (match == null) {
-            DASH_CREDIT.matchEntire(text)?.let { dash ->
-                val key = dash.groupValues[1].trim()
-                if (!HAS_CJK.containsMatchIn(key) && isLatinRole(key)) {
-                    return Kind.Credit(key, dash.groupValues[2].trim(), headline = headlineOf(key))
-                }
-            }
-            if (PROSE.containsMatchIn(text)) return Kind.Credit(role = "", names = text)
-            if (NOTICE.containsMatchIn(text)) return Kind.Notice(text)
-            return Kind.Lyric
+        if (match != null) {
+            val written = match.groupValues[1].trim()
+            val names = match.groupValues[2].trim()
+            if (names.isNotEmpty() && SENTENCE_END.containsMatchIn(names)) return Kind.Lyric
+            credit(written, names, colon = true)?.let { return it }
+            if (NOTICE_MARK.containsMatchIn(text)) return notice(text)
+            return maybe(written, names) ?: Kind.Lyric
         }
-        val written = match.groupValues[1].trim()
-        val names = match.groupValues[2].trim()
-        if (names.isNotEmpty() && SENTENCE_END.containsMatchIn(names)) return Kind.Lyric
+        DASH_CREDIT.matchEntire(text)?.let { dash ->
+            val key = dash.groupValues[1].trim()
+            if (!HAS_CJK.containsMatchIn(key)) {
+                (credit(key, dash.groupValues[2].trim(), colon = false) as? Kind.Credit)?.let { return it }
+            }
+        }
+        BY_CREDIT.matchEntire(text)?.let { by ->
+            (credit(by.groupValues[1].trim(), by.groupValues[2].trim(), colon = false) as? Kind.Credit)
+                ?.let { return it }
+        }
+        if (PROSE.containsMatchIn(text)) return Kind.Credit(role = "", names = text)
+        if (NOTICE.containsMatchIn(text)) return notice(text)
+        return Kind.Lyric
+    }
 
-        // Bilingual roles ("作词 Lyricist", "调声 Tuning", "录音版权Sub Publishing", Vsinger's albums): the
-        // Chinese part names the role, and is what About shows; the English part can vouch for it too.
+    private fun notice(text: String) = Kind.Notice(text, strong = STRONG_NOTICE.containsMatchIn(text))
+
+    /**
+     * "[written] : [names]" as a credit or a notice; null when the label isn't a role. Bilingual labels
+     * ("作词 Lyricist", "主唱录音Vocal Recorded by", Vsinger's albums): the Chinese half names the role, and
+     * is what About shows; the English half can vouch for it too.
+     */
+    private fun credit(written: String, names: String, colon: Boolean): Kind? {
         val bilingual = BILINGUAL_KEY.matchEntire(written)
         val key = bilingual?.groupValues?.get(1)?.trim() ?: written
         val english = bilingual?.groupValues?.get(2)?.trim()
 
-        (headlineOf(key) ?: english?.let(::headlineOf))?.let { return Kind.Credit(key, names, headline = it) }
-        if (NOTICE_ROLE.containsMatchIn(key)) return Kind.Notice("$written：$names")
-        val isRole = if (HAS_CJK.containsMatchIn(key)) {
-            (key.length <= MAX_CJK_ROLE && CJK_ROLE.containsMatchIn(key)) || english?.let(::isLatinRole) == true
-        } else {
-            isLatinRole(key)
+        val keyParts = parts(key)
+        val headlines = headlinesOf(keyParts).ifEmpty {
+            english?.let { headlinesOf(parts(it)).map { (_, role) -> key to role } }.orEmpty()
         }
-        return if (isRole) Kind.Credit(key, names) else Kind.Lyric
+        if (headlines.isNotEmpty()) {
+            // "作曲/吉他：某人": the composer, and 吉他 as another credit.
+            val named = headlines.map { it.first }.toSet()
+            val rest = keyParts.filter { it !in named && isRole(it, colon) }
+            val others = if (rest.isEmpty()) emptyList() else listOf(LyricCredit(rest.joinToString("/"), names))
+            return Kind.Credit(headlines.map { (part, role) -> LyricCredit(part, names, role) } + others)
+        }
+        if (NOTICE_ROLE.containsMatchIn(key)) return notice("$written：$names")
+        return if (isRole(written, colon)) Kind.Credit(key, names) else null
     }
 
-    private fun headlineOf(key: String): LyricCreditRole? =
-        HEADLINES.firstOrNull { (_, pattern) -> pattern.matches(key) }?.first
+    /** A credit-shaped line whose label no list knows ([Kind.Maybe]); null when it isn't credit-shaped. */
+    private fun maybe(written: String, names: String): Kind.Maybe? {
+        if (names.isEmpty() || names.length > MAX_MAYBE_NAMES || MAYBE_NAMES_END.containsMatchIn(names)) return null
+        if (written.length > MAX_MAYBE_LABEL || MAYBE_LABEL_BAN.containsMatchIn(written)) return null
+        if (HAS_CJK.findAll(written).count() > MAX_MAYBE_CJK) return null
+        if (LATIN_WORD.findAll(written).count() > MAX_MAYBE_WORDS) return null
+        val key = BILINGUAL_KEY.matchEntire(written)?.groupValues?.get(1)?.trim() ?: written
+        return Kind.Maybe(key, names, studio = STUDIO.containsMatchIn(names))
+    }
 
-    private fun isLatinRole(key: String): Boolean {
-        val words = key.lowercase().split(NON_WORD).filter(String::isNotEmpty)
-        return words.isNotEmpty() && words.size <= MAX_LATIN_WORDS && words.any(LATIN_ROLE::contains)
+    /** [label] split at / & , 、 ・ + | and " and ". */
+    private fun parts(label: String): List<String> = label.split(SEPARATOR).map(String::trim).filter(String::isNotEmpty)
+
+    /** The headline roles [parts] name, each with the part that names it, one per role. */
+    private fun headlinesOf(parts: List<String>): List<Pair<String, LyricCreditRole>> =
+        parts.flatMap { part ->
+            if (BOTH_WRITERS.matches(part)) {
+                listOf(part to LyricCreditRole.Lyricist, part to LyricCreditRole.Composer)
+            } else {
+                listOfNotNull(HEADLINES.firstOrNull { (_, pattern) -> pattern.matches(part) }?.let { part to it.first })
+            }
+        }.distinctBy { it.second }
+
+    private enum class Verdict { Role, Filler, Unknown }
+
+    /** Whether the label's role parts outnumber the parts no list knows. */
+    private fun isRole(written: String, colon: Boolean): Boolean {
+        val verdicts = parts(written).flatMap { part -> SCRIPT_RUN.findAll(part).map { it.value.trim() } }
+            .filter(String::isNotEmpty)
+            .map { verdict(it, colon) }
+        val roles = verdicts.count { it == Verdict.Role }
+        return roles > 0 && roles > verdicts.count { it == Verdict.Unknown }
+    }
+
+    /** One part of a label, in one script (a mixed part is judged by its halves in [isRole]). */
+    private fun verdict(chunk: String, colon: Boolean): Verdict {
+        if (HAS_CJK.containsMatchIn(chunk)) {
+            val cjk = HAS_CJK.findAll(chunk).joinToString("") { it.value }
+            if (cjk.length > MAX_CJK_ROLE) return Verdict.Unknown
+            val role = CJK_ROLE.containsMatchIn(cjk) || CJK_ROLE_END.containsMatchIn(cjk) || cjk in CJK_ROLE_WHOLE
+            return if (role) Verdict.Role else Verdict.Unknown
+        }
+        val words = chunk.lowercase().split(NON_WORD).filter(String::isNotEmpty)
+        val content = words.filter { it !in FILLERS }
+        return when {
+            content.isEmpty() -> Verdict.Filler
+            words.size > MAX_LATIN_WORDS -> Verdict.Unknown
+            content.last() in LATIN_ROLE -> Verdict.Role
+            // "Rap by：…", "Lettering by：…": a colon after "by" names whoever did it.
+            colon && words.last() == "by" && words.size <= MAX_BY_WORDS -> Verdict.Role
+            else -> Verdict.Unknown
+        }
     }
 
     private const val MIN_LINES_LEFT = 2
     private const val MIN_ROLES = 3
     private const val MAX_CJK_ROLE = 12
     private const val MAX_LATIN_WORDS = 7
+    private const val MAX_BY_WORDS = 4
     private const val MAX_TITLE_LINE = 160
+    private const val MAX_MAYBE_LABEL = 24
+    private const val MAX_MAYBE_CJK = 8
+    private const val MAX_MAYBE_WORDS = 4
+    private const val MAX_MAYBE_NAMES = 60
 
-    private val CREDIT = Regex("""^([^:：]{1,40}?)\s*[:：]\s*(.*)$""")
+    /** Credit lines sit this close together (NetEase: 0.25–1 s apart); sung lines are further apart. */
+    private const val CLUSTER_GAP_MS = 1_500L
+
+    private val CREDIT = Regex("""^([^:：]{1,60}?)\s*[:：]\s*(.*)$""")
     private val DASH_CREDIT = Regex("""^([^-–]{1,40}?)\s+[-–]\s+(.+)$""")
+    private val BY_CREDIT = Regex("""^([A-Za-z][A-Za-z .&'/,-]{0,48}?\bby)\s+(\S.*)$""", RegexOption.IGNORE_CASE)
     private val TITLE_LINE = Regex("""^.+\s[-–]\s.+$""")
     private val CONTINUATION = Regex("""^[(（].*[)）]$""")
     private val JUNK = Regex("""^[\s\-–—_~·•*.。,，♪]+$""")
@@ -257,19 +402,49 @@ internal object LyricCreditsExtractor {
         "(版权|版權|著作权|著作權|未经|未經|许可|許可|℗|©|copyright|all rights reserved)",
         RegexOption.IGNORE_CASE,
     )
+
+    /** Marks a colon line is a notice by, whatever its label. */
+    private val NOTICE_MARK = Regex("(℗|©|copyright|all rights reserved)", RegexOption.IGNORE_CASE)
+
+    /** A notice no sung line says: enough, alone, to make a block. */
+    private val STRONG_NOTICE = Regex(
+        "(版权所有|版權所有|著作权人|著作權人|℗|©|all rights reserved|" +
+            "未经.{0,10}许可.{0,4}(不得|请勿|禁止|严禁|不可)|未經.{0,10}許可.{0,4}(不得|請勿|禁止|嚴禁|不可))",
+        RegexOption.IGNORE_CASE,
+    )
     private val NOTICE_ROLE = Regex("""(版权|版權|出品|发行|發行|监制|監製|著作)""")
     private val SENTENCE_END = Regex("""[。！？]$""")
     private val HAS_CJK = Regex("""[぀-ヿ㐀-鿿가-힯]""")
+    private val LATIN_WORD = Regex("""[A-Za-z]+""")
+    private val SCRIPT_RUN = Regex("""[぀-ヿ㐀-鿿가-힯]+|[^぀-ヿ㐀-鿿가-힯]+""")
     private val BILINGUAL_KEY = Regex("""^(.*[぀-ヿ㐀-鿿가-힯])\s*([A-Za-z][A-Za-z0-9 &.'/()-]*)$""")
     private val NON_WORD = Regex("""[^a-z&]+""")
 
+    /** "A&R" and "R&B" stay whole; "Synth &Electric", "Mixing & Mastering" split. */
+    private val SEPARATOR = Regex(
+        """[/／,，、・·+＋|｜]|(?<![A-Za-z])[&＆]|[&＆](?![A-Za-z])|(?<=[A-Za-z]{2})[&＆](?=[A-Za-z]{2})|\s(?:and|x)\s""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val MAYBE_NAMES_END = Regex("""[。！？!?…~～]$""")
+    private val MAYBE_LABEL_BAN = Regex("""[0-9０-９「」『』“”"《》()（）\[\]【】!?！？。，,]""")
+
+    /** Names that are a studio, label or company. */
+    private val STUDIO = Regex(
+        "(@|有限公司|有限責任公司|公司|工作室|录音室|錄音室|唱片|传媒|傳媒|文化|娱乐|娛樂|厂牌|廠牌|" +
+            """studio|\brecords?\b|\brecordings\b|\bmusic\b|\bentertainment\b|\bltd\b|\blimited\b|\binc\b|""" +
+            """\bllc\b|\bco\.)""",
+        RegexOption.IGNORE_CASE,
+    )
+
+    private val BOTH_WRITERS = Regex("""^(词曲|詞曲|作词作曲|作詞作曲|作词曲|作詞曲)$""")
+
     private val HEADLINES = listOf(
         LyricCreditRole.Lyricist to Regex(
-            """^(作词|作詞|词|詞|填词|填詞|lyricist|lyricists|lyrics|lyrics by|written by|words by|작사)$""",
+            """^(作词|作詞|词|詞|填词|填詞|lyricist|lyricists|lyrics|lyrics by|lyric by|written by|words|words by|작사)$""",
             RegexOption.IGNORE_CASE,
         ),
         LyricCreditRole.Composer to Regex(
-            """^(作曲|曲|composer|composers|composed by|music by|작곡)$""",
+            """^(作曲|曲|composer|composers|composed by|composition|music|music by|작곡)$""",
             RegexOption.IGNORE_CASE,
         ),
         LyricCreditRole.Arranger to Regex(
@@ -277,32 +452,52 @@ internal object LyricCreditsExtractor {
             RegexOption.IGNORE_CASE,
         ),
         LyricCreditRole.Producer to Regex(
-            """^(制作人|製作人|监制|監製|producer|producers|produced by|프로듀서|プロデューサー)$""",
+            """^(制作人|製作人|监制|監製|producer|producers|produced by|prod\.? by|prod\.|프로듀서|プロデューサー)$""",
             RegexOption.IGNORE_CASE,
         ),
     )
 
+    /** Role words anywhere in a part. */
     private val CJK_ROLE = Regex(
-        "(词|詞|曲|制作|製作|琴|筝|箏|琵琶|阮|笙|埙|吉他|贝斯|貝斯|鼓|箫|笛|胡|唢呐|键盘|鍵盤|弦乐|弦樂|和声|和聲|和音|合声|合唱|人声|人聲|配唱|" +
-            "采样|录音|錄音|混音|缩混|母带|母帶|工程|助理|编写|編寫|编程|演奏|乐队|樂隊|乐手|乐团|樂團|总监|監製|监制|" +
-            "统筹|統籌|企划|企劃|策划|协力|協力|出品|发行|發行|版权|版權|宣传|推广|视觉|封面|摄影|设计|後期|后期|谱|譜|贡献者|" +
-            "调声|調聲|调教|調教|调校|翻译|翻譯|经纪|經紀|编辑|編輯|剪辑|剪輯|绘|繪|美术|美術|动画|動畫|" +
-            "ギター|ベース|ドラム|ピアノ|コーラス|レコーディング|ミックス|マスタリング|プログラミング|" +
-            "믹싱|마스터링|녹음|기타|베이스|드럼|피아노|코러스|디렉팅|프로그래밍)",
+        "(作词|作詞|作曲|编曲|編曲|制作|製作|琵琶|吉他|贝斯|貝斯|唢呐|嗩吶|键盘|鍵盤|弦乐|弦樂|和声|和聲|和音|合声|合唱|" +
+            "人声|人聲|配唱|伴唱|采样|採樣|录音|錄音|混音|缩混|混缩|母带|母帶|工程|助理|编写|編寫|编程|編程|演奏|" +
+            "乐队|樂隊|乐手|樂手|乐团|樂團|总监|總監|监制|監製|统筹|統籌|企划|企劃|策划|策劃|协力|協力|出品|发行|發行|" +
+            "版权|版權|宣传|宣傳|推广|推廣|宣发|营销|營銷|视觉|視覺|封面|摄影|攝影|设计|設計|後期|后期|贡献者|" +
+            "调声|調聲|調声|调教|調教|调校|翻译|翻譯|经纪|經紀|编辑|編輯|剪辑|剪輯|美术|美術|动画|動畫|插画|插畫|绘画|" +
+            "合成器|合成|音效|音频|音頻|声乐|聲樂|指导|指導|顾问|顧問|鸣谢|鳴謝|致谢|致謝|感谢|感謝|配器|管乐|管樂|" +
+            "铜管|銅管|打击乐|打擊樂|指挥|指揮|首席|原唱|演唱|翻唱|作者|厂牌|廠牌|监修|監修|导演|導演|制片|製片|造型|" +
+            "笛子|鼓手|" +
+            "ギター|ベース|ドラム|ピアノ|コーラス|レコーディング|ミックス|マスタリング|プログラミング|シンセ|" +
+            "ストリングス|エンジニア|ディレクター|イラスト|アレンジ|" +
+            "믹싱|마스터링|녹음|기타|베이스|드럼|피아노|코러스|디렉팅|프로그래밍|엔지니어|디렉터|세션)",
     )
 
+    /** Instruments and 词 / 曲 end a part ("二胡", "作曲"); "胡夏" is a singer. 师 after two characters: 调音师. */
+    private val CJK_ROLE_END = Regex("""((词|詞|曲|琴|筝|箏|阮|笙|埙|塤|鼓|箫|簫|笛|胡|绘|繪|絵|谱|譜)|^.{2,}[师師])$""")
+
+    /** Parts that are a role only as a whole (Japanese "歌：初音ミク"). */
+    private val CJK_ROLE_WHOLE = setOf("歌", "唄")
+
+    private val FILLERS = setOf("by", "all", "and", "of", "the", "at", "for", "with", "from", "&")
+
+    /** English role words; a part is a role when its last word is one ("Electric Guitars", "Mixing Engineer"). */
     private val LATIN_ROLE: Set<String> = (
-        "by guitar guitars bass drums drum percussion keyboard keyboards keys synth synths synthesizer piano organ " +
-            "strings string violin viola cello horn horns trumpet sax saxophone flute choir harmony hormony vocal " +
-            "vocals background programming programing programmer engineer engineers engineering mixer mix mixing " +
-            "mixed master mastering mastered recording recorded studio studios personnel producer producers " +
-            "production produced arrange arranger arranged arrangement composer composed lyrics lyricist written " +
-            "directed director assistant coordinator coordination a&r timpani gong sample samples additional " +
-            "executive op sp publisher publishers publishing label loop loops pads pad programmed lead backing " +
-            "electric acoustic talkbox tenor alto baritone editing editor edited digital assisted engineered " +
-            "original writer writers sub musicians credits arragement arrangements orchestra orchestration " +
-            "conductor conducted brass trombone woodwinds clarinet harp banjo mandolin ukulele turntables " +
-            "scratches beats beat tuning tuner translator translation manager management supervisor illustration " +
-            "illustrator artwork animation animator video pv guzheng pipa erhu dizi xiao guqin suona"
+        "guitar guitars bass drums drum percussion keyboard keyboards keys synth synths synthesizer " +
+            "synthesizers synthesiser piano organ strings string violin viola cello horn horns trumpet sax " +
+            "saxophone flute choir harmony hormony vocal vocals voice background programming programing programmer " +
+            "engineer engineers engineering mixer mix mixing mixed master mastering mastered recording recorded " +
+            "recordings studio studios personnel producer producers production produced prod arrange arranger " +
+            "arranged arrangement composer composed lyrics lyricist written directed director direction assistant " +
+            "coordinator coordination a&r timpani gong sample samples sampling additional executive op sp publisher " +
+            "publishers publishing label loop loops pads pad programmed lead backing electric acoustic talkbox " +
+            "tenor alto baritone editing editor edited edit edits digital assisted engineered original writer " +
+            "writers sub musicians credits arragement arrangements orchestra orchestration conductor conducted " +
+            "brass trombone woodwinds clarinet harp banjo mandolin ukulele turntables scratches beats beat tuning " +
+            "tuner translator translation manager management supervisor illustration illustrator artwork art " +
+            "animation animator video pv guzheng pipa erhu dizi xiao guqin suona solo section rhodes mellotron " +
+            "moog sequencing photography photographer photo design designer stylist styling choreographer " +
+            "choreography thanks contributor contributors featuring feat performed performer performers " +
+            "distribution marketing promotion publicity cover lettering typography vocalist guitarist bassist " +
+            "drummer percussionist pianist violinist cellist keyboardist music"
         ).split(' ').toSet()
 }
