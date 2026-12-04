@@ -58,6 +58,7 @@ struct ShellBar: View {
             .onEnded { _ in
                 longPressed = which
                 longPresses += 1
+                if which == .pill { model.np.cancelPrewarm() }
                 action()
             }
     }
@@ -349,10 +350,14 @@ struct ShellBar: View {
             .buttonStyle(.plain).pointerHighlight()
             .yGlassEffect(.regular.tint(tint).interactive(), solid: tint,
                          in: UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: 30,
-                                                    bottomTrailingRadius: inner, topTrailingRadius: inner))
+                                                    bottomTrailingRadius: inner, topTrailingRadius: inner,
+                                                    style: .continuous))
             .glassEffectID("split.play", in: glassNS)
             .glassEffectTransition(.materialize)
 
+            let moreShape = UnevenRoundedRectangle(topLeadingRadius: inner, bottomLeadingRadius: inner,
+                                                   bottomTrailingRadius: 30, topTrailingRadius: 30,
+                                                   style: .continuous)
             Menu {
                 Button("Shuffle play") { playDetail(shuffle: true) }
                 // Spotify plays its own song: only its queue takes songs, at the end (audit 11-15 #20).
@@ -386,14 +391,16 @@ struct ShellBar: View {
                     .foregroundStyle(s.onPrimary)
                     .padding(.horizontal, 14)
                     .frame(height: height)
-                    .contentShape(.rect)
+                    .contentShape(moreShape)
             }
             .buttonStyle(.plain).pointerHighlight()
-            .yGlassEffect(.regular.tint(tint).interactive(), solid: tint,
-                         in: UnevenRoundedRectangle(topLeadingRadius: inner, bottomLeadingRadius: inner,
-                                                    bottomTrailingRadius: 30, topTrailingRadius: 30))
-            .glassEffectID("split.more", in: glassNS)
-            .glassEffectTransition(.materialize)
+            .contentShape(moreShape)
+            .background {
+                Color.clear
+                    .yGlassEffect(.regular.tint(tint).interactive(), solid: tint, in: moreShape)
+                    .glassEffectID("split.more", in: glassNS)
+                    .glassEffectTransition(.materialize)
+            }
             .accessibilityLabel("More play options")
         } }
         .frame(width: Tokens.bar.SPLIT_WIDTH.cg, height: height)
@@ -528,6 +535,12 @@ struct PillContent: View {
     var showCover = true
     var showTitle = true
     var showWash = true
+    /// True inside `NowPlayingMorph`: the morph draws `PillWash` while `np.mounted` is still true
+    /// (whereas `ShellBar`'s own hidden pill suppresses it while `np.mounted` is true to avoid
+    /// redrawing the blurred world behind Now Playing).
+    var inMorph = false
+    /// False above `q = 0.25` in `NowPlayingMorph` so 4 Hz playhead ticks don't re-evaluate the hidden pill.
+    var washLive = true
     /// The tip page's demo phone: its made-up song in the engine's place (its playhead rides the environment).
     var demo: NowPlayingDemo? = nil
     private let height: CGFloat = 60
@@ -611,9 +624,10 @@ struct PillContent: View {
             // its ticks redraw the wash only, not the bar. Not while Now
             // Playing is up: the pill is hidden then, and a wash moving in
             // the shell redrew the whole blurred world behind the page every
-            // frame.
-            if showWash, np?.mounted != true {
-                PlaybackPosition { position, duration in
+            // frame. Inside `NowPlayingMorph` (`inMorph: true`), render the
+            // wash once `washLive` is true so closing hands off without popping.
+            if showWash, (inMorph || np?.mounted != true), washLive {
+                PlaybackPosition(live: washLive) { position, duration in
                     PillWash(positionSec: position, durationSec: duration,
                              playing: p.isPlaying && !p.isBuffering && SheetRise.shared.progress < 0.01,
                              color: scheme.primary.opacity(lab.extra("washOpacity")),
