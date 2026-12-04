@@ -127,6 +127,18 @@ class LibraryGridAnchor {
   /// The head measured [extent] tall this layout pass.
   void measureHead(double extent) => _head = extent;
 
+  /// A place asked for outright (Library's collection coming back to a view where it was left):
+  /// the next layout puts it there, whatever changed.
+  LibraryGridPlace? _wanted;
+
+  /// Brings the row of item [index] (-1: the head) to the top padding line, [offset] px scrolled past
+  /// its top, on the next layout ([restoreTarget]), and anchors there.
+  void restoreTo(int index, double offset) {
+    this.index = index;
+    this.offset = offset;
+    _wanted = (index: index, offset: offset);
+  }
+
   /// Forgets the place: a new query starts the search's grids at the top.
   void reset() {
     index = -1;
@@ -183,6 +195,16 @@ class LibraryGridAnchor {
     final now = (layout, _head);
     final was = _settled;
     _settled = now;
+    final wanted = _wanted;
+    if (wanted != null) {
+      _wanted = null;
+      width = layout.width;
+      rowPx = layout.stride;
+      if (wanted.index < 0) return math.min(math.max(0, wanted.offset), _head);
+      final lastRow = math.max(0, (_itemCount - 1) ~/ math.max(1, layout.columns));
+      final row = math.min(wanted.index ~/ math.max(1, layout.columns), lastRow);
+      return _head + row * layout.stride + math.max(0, wanted.offset);
+    }
     if (was == null && !(fresh && exact)) return null;
     if (was == now && !(fresh && exact)) return null;
     if (exact && fresh && width <= 0) return null;

@@ -140,17 +140,24 @@ List<Album> demoShelf() => [for (var i = 0; i < demoAlbums.length; i++) demoAlbu
 /// The demo library as a music source: [demoAlbums], their artists and songs, the demo lyrics. It answers
 /// at once and writes nothing.
 class DemoMusicSource implements MusicSource, MusicLibrary, MusicPlayback, MusicMetadata, MusicWriteActions {
-  DemoMusicSource({this.lyrics = demoLyricsSynced});
+  DemoMusicSource({this.lyrics = demoLyricsSynced, this.playlists = const []});
 
   /// The lyrics every song has.
   final SyncedLyrics? lyrics;
+
+  /// The account's playlists (none unless the demo shows them).
+  final List<Playlist> playlists;
 
   late final List<Album> _shelf = demoShelf();
 
   @override
   String get provider => _provider;
   @override
-  Set<Capability> get capabilities => const {Capability.lyrics, Capability.favorites, Capability.rating};
+  Set<Capability> get capabilities => playlists.isEmpty
+      ? const {Capability.lyrics, Capability.favorites, Capability.rating}
+      // Library's collection demo: Android's chips (Playlists, Artists, Albums, Songs), as a service whose
+      // favourites are its library gives them.
+      : const {Capability.lyrics, Capability.rating, Capability.playlistsRead};
   @override
   MusicLibrary get library => this;
   @override
@@ -222,7 +229,7 @@ class DemoMusicSource implements MusicSource, MusicLibrary, MusicPlayback, Music
   }
 
   @override
-  Future<List<Playlist>> getPlaylists() async => const [];
+  Future<List<Playlist>> getPlaylists() async => playlists;
   @override
   Future<Playlist?> getPlaylist(MediaId id) async => null;
   @override
@@ -384,7 +391,14 @@ class DemoAiClient implements AiClient {
 
 /// What one demo's world holds besides the library: the player's state, the stores to seed, an AI.
 class DemoWorldSetup {
-  const DemoWorldSetup({this.player, this.seed, this.ai, this.overrides = const [], this.prepare});
+  const DemoWorldSetup({
+    this.player,
+    this.seed,
+    this.ai,
+    this.overrides = const [],
+    this.prepare,
+    this.playlists = const [],
+  });
 
   /// The player (null: nothing playing).
   final NowPlayingState? player;
@@ -400,6 +414,9 @@ class DemoWorldSetup {
 
   /// Sets the page up once it is laid out, before it shows (Now Playing turned to its Note page).
   final Future<void> Function(DemoWorldState world)? prepare;
+
+  /// The demo library's playlists (Library's collection shows them; none by default).
+  final List<Playlist> playlists;
 }
 
 /// The profile the demo world's records belong to.
@@ -431,7 +448,7 @@ class DemoWorldState extends State<DemoWorld> {
       keyValueStoreProvider.overrideWithValue(store),
       cacheStoreProvider.overrideWithValue(store),
       secretStoreProvider.overrideWithValue(store),
-      activeSourceProvider.overrideWith((ref) async => DemoMusicSource()),
+      activeSourceProvider.overrideWith((ref) async => DemoMusicSource(playlists: widget.setup.playlists)),
       memoryStoreProvider.overrideWith((ref) async => memory),
       activityLogProvider.overrideWith((ref) async => StoredActivityLog(store, profileId: demoProfileId)),
       playbackEngineProvider.overrideWithValue(_SilentEngine()),

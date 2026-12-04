@@ -23,6 +23,11 @@ enum AiProviderName {
         YoinAlbumAbout.shared.tightenCjkSpaces(text: String(format: format, name))
     }
 
+    /// The same with a second argument after the name (Smart assist › Lyrics: the service, then the answer language).
+    static func copy(_ format: String, _ name: String, _ other: String) -> String {
+        YoinAlbumAbout.shared.tightenCjkSpaces(text: String(format: format, name, other))
+    }
+
     /// Copy naming the service in use now (Android `aiString`).
     @MainActor static func current(_ format: String) -> String { copy(format, current) }
 

@@ -491,6 +491,7 @@ class _HomeScreenState extends ConsumerState<HomeScreen> with TickerProviderStat
             physics: _drag.list.pinching ? const NeverScrollableScrollPhysics() : null,
             // While a block is lifted or dragged every section stays laid out: the drag reads every row's
             // place, and the edge scroll brings rows in that are already measured.
+            // cacheExtent, not scrollCacheExtent: the HarmonyOS toolchain (Flutter 3.41-ohos) has no ScrollCacheExtent.
             cacheExtent: _drag.liftSection == null && !_drag.isCarrying ? null : HomeEditMetrics.dragCacheExtent,
             slivers: [
               SliverPadding(

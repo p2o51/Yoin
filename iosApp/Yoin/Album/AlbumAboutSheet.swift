@@ -79,7 +79,7 @@ struct AlbumAboutSheetBody: View {
                     YoinIcon("sparkle", size: 14)
                     Text("About").yoinRole(Tokens.type.labelLarge, weight: .semibold)
                 }
-                .foregroundStyle(scheme.tertiary)
+                .foregroundStyle(scheme.about.mark)
                 Text(album.title)
                     .yoinRole(Tokens.type.titleLarge, weight: .semibold)
                     .foregroundStyle(scheme.onSurface)
@@ -139,7 +139,7 @@ struct AlbumAboutSheetBody: View {
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                     if i > 0 {
-                        Line().stroke(scheme.tertiary.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                        Line().stroke(scheme.about.mark.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
                             .frame(height: 1)
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 16) {
@@ -159,9 +159,9 @@ struct AlbumAboutSheetBody: View {
                     // The credits are all the AI wrote: its byline and Regenerate sit under them.
                     HStack(spacing: 0) {
                         if regenerating {
-                            ThinkingDots(color: scheme.tertiary)
+                            ThinkingDots(color: scheme.about.mark)
                         } else {
-                            byline(color: scheme.tertiary)
+                            byline(color: scheme.about.mark)
                         }
                         Spacer(minLength: 8)
                         regenerateButton
@@ -180,7 +180,7 @@ struct AlbumAboutSheetBody: View {
             // The card's shared motion (AboutGenerating.swift, Android PR #390): shimmering lines while the AI
             // writes, then the paragraph draws itself in from the top; Regenerate runs the front back up.
             AboutReveal(generating: (regenerating && !fromService) || paragraph == nil) {
-                AboutPlaceholderLines(lines: 5, color: scheme.onTertiaryContainer) { line in
+                AboutPlaceholderLines(lines: 5, color: scheme.about.content) { line in
                     line.yoinRole(Tokens.type.bodyLarge)
                         .lineSpacing(YoinType.lineSpacing(size: Tokens.type.bodyLarge.size.cg,
                                                           lineHeight: Tokens.type.bodyLarge.size.cg * 1.6))
@@ -190,7 +190,7 @@ struct AlbumAboutSheetBody: View {
                     .yoinRole(Tokens.type.bodyLarge)
                     .lineSpacing(YoinType.lineSpacing(size: Tokens.type.bodyLarge.size.cg,
                                                       lineHeight: Tokens.type.bodyLarge.size.cg * 1.6))
-                    .foregroundStyle(scheme.onTertiaryContainer)
+                    .foregroundStyle(scheme.about.content)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -199,10 +199,10 @@ struct AlbumAboutSheetBody: View {
                 if fromService {
                     // Apple Music's own editorial notes, credited to Apple Music, not to an AI.
                     Text(verbatim: "Apple Music").yoinRole(Tokens.type.labelMedium, weight: .semibold).tracking(0.2)
-                        .foregroundStyle(scheme.onTertiaryContainer)
+                        .foregroundStyle(scheme.about.content)
                         .padding(.vertical, 10)
                 } else {
-                    byline(color: scheme.onTertiaryContainer)
+                    byline(color: scheme.about.content)
                 }
                 Spacer(minLength: 8)
                 if !fromService { regenerateButton }
@@ -211,7 +211,7 @@ struct AlbumAboutSheetBody: View {
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(scheme.about.container, in: .rect(cornerRadius: 20, style: .continuous))
         .padding(.top, 14)
     }
 
@@ -236,9 +236,9 @@ struct AlbumAboutSheetBody: View {
                 Text(AiProviderName.copy(String(localized: "Generate with %@"), providerName))
                     .yoinRole(Tokens.type.labelLarge).lineLimit(1)
             }
-            .foregroundStyle(scheme.onTertiaryContainer)
+            .foregroundStyle(scheme.about.content)
             .frame(maxWidth: .infinity, minHeight: 48)
-            .background(scheme.tertiaryContainer, in: .capsule)
+            .background(scheme.about.container, in: .capsule)
             .contentShape(.capsule)
         }
         .buttonStyle(PressScale())
@@ -251,7 +251,7 @@ struct AlbumAboutSheetBody: View {
                 YoinIcon("sparkle", size: 16)
                 Text("Regenerate").yoinRole(Tokens.type.labelLarge).lineLimit(1)
             }
-            .foregroundStyle(scheme.tertiary)
+            .foregroundStyle(scheme.about.mark)
             .padding(.horizontal, 16)
             .frame(minHeight: 40)
             .background(scheme.surface, in: .capsule)
@@ -266,37 +266,37 @@ struct AlbumAboutSheetBody: View {
 
     private func askCard(_ ask: AlbumAboutAsk) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(ask.question).font(.gsf(13.5)).foregroundStyle(scheme.onTertiaryContainer.opacity(0.75))
+            Text(ask.question).font(.gsf(13.5)).foregroundStyle(scheme.about.content.opacity(0.75))
             if let title = ask.title {
                 Text(title).yoinRole(Tokens.type.titleMedium, weight: .semibold)
-                    .foregroundStyle(scheme.onTertiaryContainer)
+                    .foregroundStyle(scheme.about.content)
                     .padding(.top, 6)
             }
             Text(NowPlayingAboutView.markdown(ask.answer))
                 .yoinRole(Tokens.type.bodyLarge)
                 .lineSpacing(YoinType.lineSpacing(size: Tokens.type.bodyLarge.size.cg,
                                                   lineHeight: Tokens.type.bodyLarge.size.cg * 1.55))
-                .foregroundStyle(scheme.onTertiaryContainer)
+                .foregroundStyle(scheme.about.content)
                 .fixedSize(horizontal: false, vertical: true)
                 .textSelection(.enabled)
                 .padding(.top, 4)
-            byline(color: scheme.onTertiaryContainer).padding(.top, 8)
+            byline(color: scheme.about.content).padding(.top, 8)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(scheme.about.container, in: .rect(cornerRadius: 20, style: .continuous))
         .padding(.top, 14)
     }
 
     private func pendingAsk(_ question: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(question).font(.gsf(13.5)).foregroundStyle(scheme.onTertiaryContainer.opacity(0.75))
-            ThinkingDots(color: scheme.onTertiaryContainer).padding(.top, 12).padding(.bottom, 4)
-            byline(color: scheme.onTertiaryContainer).padding(.top, 8)
+            Text(question).font(.gsf(13.5)).foregroundStyle(scheme.about.content.opacity(0.75))
+            ThinkingDots(color: scheme.about.content).padding(.top, 12).padding(.bottom, 4)
+            byline(color: scheme.about.content).padding(.top, 8)
         }
         .padding(16)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(scheme.tertiaryContainer, in: .rect(cornerRadius: 20, style: .continuous))
+        .background(scheme.about.container, in: .rect(cornerRadius: 20, style: .continuous))
         .padding(.top, 14)
     }
 
@@ -329,7 +329,7 @@ private struct AlbumAskField: View {
             }
             .yoinRole(Tokens.type.bodyLarge)
             .foregroundStyle(scheme.onSurface)
-            .tint(scheme.tertiary)
+            .tint(scheme.about.mark)
             .submitLabel(.send)
             .focused($focused)
             .onChange(of: question) { _, now in
@@ -346,9 +346,9 @@ private struct AlbumAskField: View {
             Button(action: send) {
                 Image(systemName: "arrow.up")
                     .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(scheme.onTertiaryContainer)
+                    .foregroundStyle(scheme.about.content)
                     .frame(width: 44, height: 44)
-                    .background(scheme.tertiaryContainer, in: .circle)
+                    .background(scheme.about.container, in: .circle)
                     .contentShape(.circle)
             }
             .buttonStyle(PressScale())
