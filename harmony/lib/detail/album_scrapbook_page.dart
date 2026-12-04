@@ -43,6 +43,8 @@ import '../ui/component/media_artwork.dart';
 import '../ui/component/meta_line.dart';
 import '../ui/component/seam/seam.dart';
 import '../ui/component/spring_cross_fade.dart';
+import '../ui/component/highlighter_ink.dart';
+import 'album_about_roles.dart';
 import 'album_about_sheet.dart';
 import 'album_link_widgets.dart';
 import 'album_page_flight.dart';
@@ -214,6 +216,7 @@ final class ScrapbookColors {
     required this.noteMark,
     required this.ask,
     required this.onAsk,
+    required this.marker,
     required this.askMark,
     required this.onAskMark,
     required this.tag,
@@ -230,6 +233,7 @@ final class ScrapbookColors {
 
   factory ScrapbookColors.of(ColorScheme s) {
     final dark = s.surface.computeLuminance() < 0.5;
+    final aboutRoles = albumAboutRoles(s);
     return ScrapbookColors(
       ink: s.primary,
       onInk: s.onPrimary,
@@ -252,20 +256,24 @@ final class ScrapbookColors {
       // Marks on the listener's own papers (time stamps, rails, mention pills, "+N notes"): their own ink.
       // The album ink (primary) on primaryContainer was nearly invisible on device covers (Android 2026-11-25).
       noteMark: s.onPrimaryContainer,
-      ask: s.tertiaryContainer,
-      onAsk: s.onTertiaryContainer,
-      askMark: s.tertiary,
+      // Generated papers take albumAboutRoles: tertiary, held down in the dark theme.
+      ask: aboutRoles.container,
+      onAsk: aboutRoles.content,
+      // The highlighter on a clipping's mentions: the tertiary container at half strength over light paper,
+      // the search marker's dark tone over dark.
+      marker: dark ? searchHighlighterInk(s) : s.tertiaryContainer.withValues(alpha: NoteBacklinkTokens.markerAlpha),
+      askMark: aboutRoles.mark,
       onAskMark: s.onTertiary,
       // A track's About facts are generated: tertiary, with the Ask card they sit under.
-      tag: s.tertiaryContainer,
-      onTag: s.onTertiaryContainer,
+      tag: aboutRoles.container,
+      onTag: aboutRoles.content,
       receipt: s.surfaceContainer,
       onReceipt: s.onSurface,
       // The album's About card: tertiary like the Ask cards (51, 2026-11-25: what the listener writes and what
       // is objective or generated are two colours). On the card itself every mark is its own ink.
-      about: s.tertiaryContainer,
-      onAbout: s.onTertiaryContainer,
-      aboutMark: s.tertiary,
+      about: aboutRoles.container,
+      onAbout: aboutRoles.content,
+      aboutMark: aboutRoles.mark,
       outline: s.outline,
       muted: s.onSurfaceVariant,
       dots: s.outlineVariant.withValues(alpha: dark ? 0.35 : 0.45),
@@ -273,7 +281,7 @@ final class ScrapbookColors {
   }
 
   final Color ink, onInk, ticket, onTicket, ticketNow, onTicketNow, review, onReview, sticky, onSticky, stickyFold;
-  final Color note, onNote, noteMark, ask, onAsk, askMark, onAskMark, tag, onTag, receipt, onReceipt;
+  final Color note, onNote, noteMark, ask, onAsk, marker, askMark, onAskMark, tag, onTag, receipt, onReceipt;
   final Color about, onAbout, aboutMark, outline, muted, dots;
 
   static ScrapbookColors lerp(ScrapbookColors a, ScrapbookColors b, double t) {
@@ -295,6 +303,7 @@ final class ScrapbookColors {
       noteMark: l(a.noteMark, b.noteMark),
       ask: l(a.ask, b.ask),
       onAsk: l(a.onAsk, b.onAsk),
+      marker: l(a.marker, b.marker),
       askMark: l(a.askMark, b.askMark),
       onAskMark: l(a.onAskMark, b.onAskMark),
       tag: l(a.tag, b.tag),
@@ -320,6 +329,7 @@ final class ScrapbookColors {
       other.sticky == sticky &&
       other.note == note &&
       other.ask == ask &&
+      other.marker == marker &&
       other.tag == tag &&
       other.receipt == receipt &&
       other.about == about &&
@@ -760,6 +770,7 @@ class _AlbumScrapbookPageState extends ConsumerState<AlbumScrapbookPage> with Ti
       ScrapLinkedLine(
         piece: piece,
         colors: _colors.value ?? ScrapbookColors.of(Theme.of(context).colorScheme),
+        onOpen: (id) => unawaited(ref.read(noteMentionsProvider.notifier).openAlbumScrapbook(context, id)),
       ),
     ),
     ScrapNotYet() => _scrapFade(const _NotYet()),
@@ -1531,11 +1542,12 @@ class _AboutCard extends StatelessWidget {
                 children: [
                   Text(
                     strings.scrapAbout,
+                    // The card's own ink: onSurface washed out on a dark tertiary paper.
                     style: theme.textTheme.labelLarge?.copyWith(
                       decoration: TextDecoration.underline,
-                      decorationColor: theme.colorScheme.onSurface,
+                      decorationColor: colors.onAsk,
                       fontWeight: FontWeight.w500,
-                      color: theme.colorScheme.onSurface,
+                      color: colors.onAsk,
                     ),
                   ),
                   Padding(

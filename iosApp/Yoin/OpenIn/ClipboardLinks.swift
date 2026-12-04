@@ -2,14 +2,14 @@ import Foundation
 import Observation
 import UIKit
 
-/// Settings › Features and appearance › Music links › Detect music links in clipboard (on by default, as on
+/// Settings › Smart assist › Magic links & sharing › Detect music links in clipboard (on by default, as on
 /// Android), and what the clipboard check remembers between returns: the pasteboard's change count when it
 /// last looked. Never the clip itself. On this device only, not part of cloud sync.
 ///
 /// Also each app whose links Yoin reads (Android `OpenInSettingsStore.disabledServices`, the Magic links
 /// switches, owner 2026-12-02: all on by default): the services turned off, by their shared
 /// `YoinMusicLinkService` name, so a service added later starts on. A link from a service that is off is left
-/// alone by the clipboard card and by "Open in Yoin". The page with the switches comes with Smart assist.
+/// alone by the clipboard card and by "Open in Yoin". The switches are on Magic links & sharing.
 @MainActor
 @Observable
 final class OpenInSettings {
@@ -59,7 +59,7 @@ final class OpenInSettings {
         set { defaults.set(newValue, forKey: Self.lastSeenKey) }
     }
 
-    /// The Music links row's summary.
+    /// The Magic links & sharing row's summary.
     var summary: String {
         clipboardDetectionEnabled ? String(localized: "Clipboard detection on") : String(localized: "Clipboard detection off")
     }

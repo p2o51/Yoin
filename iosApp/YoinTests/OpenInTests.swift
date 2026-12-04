@@ -590,7 +590,7 @@ final class OpenInTests: XCTestCase {
 
     func testCopyIsAndroidsApprovedStrings() {
         let zh = Bundle.main.preferredLocalizations.first?.hasPrefix("zh") == true
-        XCTAssertEqual(loc("Music links"), zh ? "音乐链接" : "Music links")
+        XCTAssertEqual(loc("Magic links & sharing"), zh ? "魔法链接与魔法分享" : "Magic links & sharing")
         XCTAssertEqual(loc("QQ Music"), zh ? "QQ 音乐" : "QQ Music")
         XCTAssertEqual(loc("NetEase Cloud Music"), zh ? "网易云音乐" : "NetEase Cloud Music")
         XCTAssertEqual(loc("Open"), zh ? "打开" : "Open")

@@ -838,9 +838,11 @@ abstract final class HomeTokens {
   static const double jbiColumnGap = 12;
   static const double jbiRowGap = 16;
 
-  /// Recently Added: track-tile cover, album-card cover, and the gap inside the track grid.
+  /// Recently Added: track-tile cover, album-card cover (every phone shelf's card: Recently Added's albums,
+  /// Recently Played, Your Playlists, Made For You, Other accounts; 108 since Android #434, in step with Jump
+  /// Back In's three columns), and the gap inside the track grid.
   static const double recentlyAddedTrackCover = 52;
-  static const double recentlyAddedAlbumCover = 82;
+  static const double recentlyAddedAlbumCover = 108;
   static const double recentlyAddedTileGap = 8;
 
   /// Rediscover card (RediscoverSection.kt): height, backdrop, padding, shelf gap.
@@ -1280,6 +1282,23 @@ abstract final class LibraryTokens {
   /// LibrarySortRow: the press area bleeds this far past the label (padded, then pulled back).
   static const double sortRowPressBleed = 8;
 
+  /// The grid / list switch (LibraryLayoutToggle): its 20 mark in a 48 button whose padding reaches
+  /// this far into the page margin, so the mark's edge sits on the page's.
+  static const double layoutToggleIcon = 20;
+  static const double layoutTogglePressBleed = 14;
+
+  /// The collection as rows (LibraryCollection.kt, LibraryMorphCell.kt): the row's artwork (and height),
+  /// artwork → text, text → the end marks, the gap between rows, and past Compact the narrowest row
+  /// (rows sit side by side).
+  static const double listThumb = 56;
+  static const double listTextGap = 12;
+  static const double listTrailingGap = 8;
+  static const double listRowGap = 12;
+  static const double listMinWidth = 320;
+
+  /// A view's loading / empty line in the collection: never shorter than this.
+  static const double statusMinHeight = 160;
+
   /// SongListItem: padding (h / v), the Thumb cover, cover → text.
   static const double rowPaddingH = 16;
 
@@ -1573,6 +1592,20 @@ abstract final class SheetTokens {
   static const double trackMenuPaddingH = 16;
   static const double trackMenuRowPaddingH = 20;
   static const double trackMenuIconGap = 16;
+
+  /// TrackMenuRecordHeight: the record row's bar across, and its note button (Now Playing's 48, smaller).
+  static const double trackMenuRecordHeight = 40;
+
+  /// The record row's bar → note button (TrackMenuRecordRow's spacedBy).
+  static const double trackMenuRecordGap = 8;
+
+  /// TrackMenuRecordScoreEndPadding: the score's room from the bar's end, inside the 20 end cap's straight part.
+  static const double trackMenuRecordScoreEndPadding = 16;
+
+  /// A lying bar's start words (ColumnBarLabelLayer atStart): in from the start, and stopping this far before the
+  /// end, where the number sits (StartLabelEndReserve).
+  static const double trackMenuRecordStartPadding = 16;
+  static const double trackMenuRecordStartEndReserve = 64;
 
   /// Settings-style segmented group: outer corner, inner corner.
   static const double segmentOuterCorner = 20;
@@ -2527,6 +2560,71 @@ abstract final class ContinueOnCardTokens {
   static const double enterScale = 0.92;
 }
 
+/// The Open in Yoin card (Android ui/openin/OpenInCard.kt): the clipboard /
+/// share prompt over the shell, on Continue On's inverse surface.
+abstract final class OpenInCardTokens {
+  /// Around it in the window, and its widest.
+  static const double outer = 16;
+  static const double maxWidth = 420;
+
+  /// YoinShapeTokens.ExtraLarge.
+  static const double corner = 28;
+  static const double paddingStart = 14;
+  static const double paddingTop = 12;
+  static const double paddingEnd = 12;
+  static const double paddingBottom = 12;
+
+  /// Between the lines row and the button row; between items in a row.
+  static const double rowGap = 10;
+  static const double itemGap = 12;
+
+  /// A hit's cover; a found link's link glyph on its circle.
+  static const double cover = 56;
+  static const double foundMark = 40;
+  static const double foundGlyph = 20;
+
+  /// The account line under the lines: the service's glyph and the gap after it.
+  static const double accountGlyph = 16;
+  static const double accountGap = 6;
+
+  /// The Split Button.
+  static const double splitHeight = 40;
+  static const double splitLeadingPadding = 14;
+  static const double splitTrailingPadding = 10;
+  static const double splitChevron = 18;
+
+  /// Lines: between the service, title and artist.
+  static const double lineGap = 2;
+
+  /// It rises from half its height and this scale.
+  static const double enterScale = 0.92;
+
+  /// It leaves after this unless its menu is open (AUTO_DISMISS_MS); doubled
+  /// while a screen reader is on (calculateRecommendedTimeoutMillis's spirit).
+  static const int autoDismissMs = 12000;
+
+  /// Settings › Magic links & sharing: a service's badge and the mark on it (Android LinkServiceBadge).
+  static const double badge = 40;
+  static const double badgeMark = 22;
+
+  /// A friends' app row's place in the order (FriendAppRow): its circle and the empty one's stroke.
+  static const double friendRank = 26;
+  static const double friendRankStroke = 1.5;
+
+  /// The Paste card's slot the system Paste button stands in (its own width
+  /// is the system's: icon and "Paste"), as tall as the Split Button.
+  static const double pasteSlotWidth = 104;
+
+  /// Search's "Couldn't read details from this link" note (UnresolvedLinkSearchNote).
+  static const double noteCorner = 16;
+  static const double noteMarginH = 16;
+  static const double noteMarginV = 4;
+  static const double notePaddingStart = 16;
+  static const double notePaddingEnd = 8;
+  static const double notePaddingV = 6;
+  static const double noteGap = 8;
+}
+
 /// NeoDB: the "别人怎么说" page (Android NeoDbVoicesScreen.kt), the rate
 /// sheet's NeoDB line (AlbumDetailComponents AlbumNeoDbLine) and the Memories
 /// diary's (MemoryDiary DiaryNeoDbLine).
@@ -2849,6 +2947,160 @@ abstract final class NoteBacklinkTokens {
   static const double tiltShare = 0.6;
   static const int snippetLines = 3;
 
-  /// The highlighter over a mention that points here: the ask colour at this alpha.
+  /// The highlighter over a mention that points here, over light paper: the tertiary container at this alpha.
   static const double markerAlpha = 0.55;
+}
+
+/// Share elsewhere's panel and re-pick sheet (Android ui/shareelsewhere/ShareElsewhereTiles.kt,
+/// ShareElsewhereParts.kt, ShareElsewhereRepick.kt, ShareElsewhereSheetTop.kt) and the friends' apps parts
+/// (FriendsApps.kt).
+abstract final class ShareElsewhereTokens {
+  /// The sheet's height, of the window's.
+  static const double sheetHeightFraction = 0.9;
+
+  /// The handle the panel draws inside its content (M3's size), with its air.
+  static const double handleWidth = 32;
+  static const double handleHeight = 4;
+  static const double handleRadius = 2;
+  static const double handleAir = 14;
+
+  /// The panel's title, the reference and the tiles' inset.
+  static const double titleInset = 24;
+  static const double titleBottom = 8;
+  static const double inset = 16;
+  static const double tilesTop = 12;
+  static const double tilesBottom = 24;
+
+  /// The reference: its cover, the gap after it, its corners and padding; the query field's.
+  static const double sourceCover = 48;
+  static const double sourceCoverGap = 14;
+  static const double sourceRadius = 20;
+  static const double sourcePadH = 8;
+  static const double sourcePadV = 6;
+  static const double fieldRadius = 10;
+  static const double fieldPadH = 10;
+  static const double fieldPadV = 8;
+
+  /// A tile: its inset, the gap between tiles, its corners and narrowest width.
+  static const double tileInset = 16;
+  static const double tileGap = 10;
+  static const double tileRadius = 24;
+  static const double tileMinWidth = 168;
+
+  /// The tile's badge, its buttons (touch target included), their icon and gap.
+  static const double badge = 40;
+  static const double button = 44;
+  static const double buttonIcon = 19;
+  static const double buttonGap = 6;
+
+  /// The match: its cover, the gap after it; the name's air above; the room above the match; "N more".
+  static const double cover = 40;
+  static const double coverGap = 10;
+  static const double nameTop = 8;
+  static const double matchTop = 12;
+  static const double moreTop = 8;
+  static const double moreHeight = 18;
+  static const double metaGap = 6;
+
+  /// The wash of the brand colour on a tile with a match, and the badge's.
+  static const double tileWash = 0.10;
+  static const double bannerWash = 0.10;
+
+  /// song.link's banner: its glyph, the gaps beside its words.
+  static const double bannerGlyph = 20;
+  static const double bannerGap = 12;
+  static const double bannerBottom = 4;
+
+  /// "Search in the app": the group's label air, a row's padding, its badge and gap, its launch glyph.
+  static const double webTop = 8;
+  static const double webLabelBottom = 8;
+  static const double webRowPadH = 14;
+  static const double webRowPadV = 10;
+  static const double webBadge = 26;
+  static const double webGap = 12;
+  static const double webLaunch = 18;
+  static const double segmentGap = 2;
+  static const double segmentOuter = 20;
+  static const double segmentInner = 4;
+
+  /// Nothing found: its air and the gap between its lines.
+  static const double nothingPadV = 28;
+  static const double nothingGap = 12;
+
+  /// The skeleton's blocks, its breath (ms) and alphas.
+  static const double skeletonLine1 = 84;
+  static const double skeletonLine1Height = 12;
+  static const double skeletonLine2 = 48;
+  static const double skeletonLine2Height = 10;
+  static const int skeletonBreathMs = 900;
+  static const double skeletonLow = 0.45;
+  static const double skeletonHigh = 0.9;
+
+  /// The entry stagger: one step (ms), the most steps, the rise.
+  static const int staggerStepMs = 45;
+  static const int staggerMaxSteps = 8;
+  static const double staggerRise = 18;
+
+  /// The "same recording" badge's padding.
+  static const double badgePadH = 8;
+  static const double badgePadV = 2;
+
+  /// The re-pick sheet: its title's badge, the field's height and button, a row's cover, its list's tallest.
+  static const double repickBadge = 28;
+  static const double repickField = 52;
+  static const double repickFieldButton = 40;
+  static const double repickCover = 44;
+  static const double repickListMax = 560;
+  static const double repickRowPadH = 12;
+  static const double repickRowPadV = 10;
+
+  /// "Link copied" in the panel (HarmonyOS shows no copy confirmation of its own): how long it stays.
+  static const int copiedMs = 1800;
+
+  /// The friends' apps chips: their badge, gaps and padding; the illustrations' parts.
+  static const double chipBadge = 30;
+  static const double chipGap = 8;
+  static const double chipPadStart = 6;
+  static const double chipPadEnd = 14;
+  static const double chipPadV = 6;
+  static const double chipCheck = 16;
+  static const double wayRadius = 24;
+  static const double wayPad = 16;
+  static const double wayGap = 10;
+  static const double wayIcon = 28;
+  static const double wayGlyph = 16;
+  static const double illustrationRadius = 20;
+  static const double illustrationPad = 14;
+  static const double holdRing = 64;
+  static const double holdButton = 44;
+  static const double illustrationTileBadge = 22;
+  static const double illustrationTileRadius = 12;
+  static const int holdRingMs = 1400;
+
+  /// The new-feature page: its widest, its doodle's widest, its padding.
+  static const double promptMaxWidth = 560;
+  static const double promptDoodleMax = 220;
+  static const double promptPad = 24;
+  static const double promptGap = 16;
+  static const double promptButton = 48;
+}
+
+/// A tip demo's step captions under the phone (Android ui/tips/TipDemoSteps.kt): the gap to the dots, the dots
+/// (the current one a short pill), the gap to the line, the line's widest.
+abstract final class TipStepTokens {
+  static const double phoneGap = 14;
+  static const double dot = 6;
+  static const double dotOn = 18;
+  static const double dotGap = 6;
+  static const double lineGap = 8;
+  static const double lineMaxWidth = 300;
+  static const double linePadH = 16;
+}
+
+/// The Magic sharing tip's phone (Android TipMagicSharingScene.kt): the air above a full-height sheet, where the
+/// settings page's scroll leaves the friends' apps group (its top, of the page's height), and how long it takes.
+abstract final class MagicSharingTipTokens {
+  static const double sheetTop = 24;
+  static const double friendsGroupAlignment = 0.2;
+  static const int settingsScrollMs = 900;
 }

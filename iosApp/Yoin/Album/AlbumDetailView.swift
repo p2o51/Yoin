@@ -490,6 +490,9 @@ struct AlbumDetailView: View {
         // Album links: the linked copies' tracks (and their map onto this album's), again whenever a link or this
         // album's track list changes; the hint's candidates once this album holds nothing of the listener's.
         .task(id: linkTaskKey) {
+            #if DEBUG
+            if let demo = AlbumLinkDemo.mockLinked(album) { linkedCopies = demo; return }
+            #endif
             guard !isMock, playlist == nil else { return }
             linkedCopies = await AlbumLinkCenter.shared.linkedCopies(of: album, model: model)
         }

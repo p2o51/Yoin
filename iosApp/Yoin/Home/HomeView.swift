@@ -1061,6 +1061,11 @@ struct HomeView: View {
 
     // MARK: Recently Added (2×2 track grid, then album cards)
 
+    /// A phone shelf's album card: the cover, the 6 gap, the name (12/16) and the artist (labelSmall).
+    private static var albumCardHeight: CGFloat {
+        Tokens.home.RECENTLY_ADDED_ALBUM_COVER.cg + 6 + 16 + Tokens.type.labelSmall.lineHeight.cg
+    }
+
     private func recentlyAdded(_ feed: HomeFeed, _ cell: HomeCell) -> some View {
         let tiles = feed.recentTracks
         // Tablet: 3 or 4 track columns (only as many as fill two rows), whole 166-wide cells.
@@ -1088,6 +1093,9 @@ struct HomeView: View {
                         AlbumMini(album: album, mark: feed.memoryMarks[album.id.rawId], tile: "recent-added-\(i)")
                     }
                 }
+                // The lazy row takes its height from the track grid; the album cards (108 cover, then the name and
+                // artist lines) stand taller than its two rows, so the row is held at their height.
+                .frame(minHeight: feed.recentAlbums.isEmpty ? 0 : Self.albumCardHeight, alignment: .top)
                 .padding(.horizontal, cell.density.margin)
             }
             .scrollIndicators(.hidden)
@@ -1639,6 +1647,8 @@ struct AlbumItem<Mark: View>: View {
     var gap: CGFloat = 5
     /// Under the title: the artist, or a mixed list's "Album · Artist".
     var subtitle: String? = nil
+    /// A shelf card's title scrolls when it doesn't fit ([HomeCardTitle]); Jump Back In's stays cut.
+    var marquee = false
     @ViewBuilder var mark: () -> Mark
 
     var body: some View {
@@ -1650,10 +1660,14 @@ struct AlbumItem<Mark: View>: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 2) {
                     AlbumVersionTitle(album: album, scheme: s, explicitSize: titleSize, plainTag: true) { name in
-                        Text(name)
-                            .font(YoinFont.font(size: titleSize, YoinFont.Axes(weight: 600, round: 100)))
-                            .homeLine(titleSize, titleLineHeight)
-                            .foregroundStyle(s.onSurface)
+                        if marquee {
+                            HomeCardTitle(text: name, size: titleSize, lineHeight: titleLineHeight, color: s.onSurface)
+                        } else {
+                            Text(name)
+                                .font(YoinFont.font(size: titleSize, YoinFont.Axes(weight: 600, round: 100)))
+                                .homeLine(titleSize, titleLineHeight)
+                                .foregroundStyle(s.onSurface)
+                        }
                     }
                     // A Spotify cover: the mark at the title's end instead (CoverMarks).
                     if !onCover {
@@ -1676,6 +1690,26 @@ extension AlbumItem where Mark == EmptyView {
          artistStyle: YoinTokens.TypographyStyle = Tokens.type.bodySmall, gap: CGFloat = 5) {
         self.init(album: album, size: size, titleSize: titleSize, titleLineHeight: titleLineHeight,
                   artistStyle: artistStyle, gap: gap) { EmptyView() }
+    }
+}
+
+/// A shelf card's title (Android #434: Recently Played, Recently Added, Your Playlists, Made For You, Other Accounts,
+/// Echoes' tiles): one line that scrolls with faded edges when it doesn't fit, still under Reduce Motion
+/// (MarqueeText) and while Home is being edited.
+struct HomeCardTitle: View {
+    @Environment(\.homeEdit) private var edit
+    var text: String
+    var size: CGFloat = 12
+    var lineHeight: CGFloat = 16
+    var font: Font? = nil
+    var tracking: CGFloat = 0
+    var color: Color
+
+    var body: some View {
+        MarqueeText(text: text, font: font ?? YoinFont.font(size: size, YoinFont.Axes(weight: 600, round: 100)),
+                    color: color, paused: edit?.isEditing == true)
+            .tracking(tracking)
+            .homeLine(size, lineHeight)
     }
 }
 
@@ -1854,7 +1888,7 @@ private struct AlbumMini: View {
     var album: Album
     var mark: MemoryMark? = nil
     var tile: String
-    /// The cover's side: the phone's 82, or the grid's U − 44.
+    /// The cover's side: the phone's 108, or the grid's U − 44.
     var size: CGFloat = Tokens.home.RECENTLY_ADDED_ALBUM_COVER.cg
     @Environment(\.zoomNamespace) private var zoomNS
 
@@ -1865,9 +1899,9 @@ private struct AlbumMini: View {
             onSecondaryIntercept: { edit?.isEditing == true },
             onPrimaryTap: { homeTap(edit) { model.open(album, tile: tile) } }
         ) {
-            // RecentlyAddedAlbumCard: 82 cover, 6 gap, bodySmall 12/16, labelSmall artist.
+            // RecentlyAddedAlbumCard: 108 cover, 6 gap, bodySmall 12/16 (scrolling), labelSmall artist.
             AlbumItem(album: album, size: size, titleSize: 12, titleLineHeight: 16,
-                      artistStyle: Tokens.type.labelSmall, gap: 6) {
+                      artistStyle: Tokens.type.labelSmall, gap: 6, marquee: true) {
                 if let mark, let s = scheme {
                     MemoryMarkView(mark: mark, ink: cardInk(album.palette, dark: colorScheme == .dark), bg: s.background)
                 }
@@ -1886,7 +1920,7 @@ private struct PlaylistMini: View {
     @Environment(\.homeEdit) private var edit
     @Environment(\.homeScheme) private var scheme
     var item: LibraryItem
-    /// The cover's side: the phone's 82, or the grid's U − 44.
+    /// The cover's side: the phone's 108, or the grid's U − 44.
     var size: CGFloat = Tokens.home.RECENTLY_ADDED_ALBUM_COVER.cg
 
     var body: some View {
@@ -1901,10 +1935,7 @@ private struct PlaylistMini: View {
                 EntityBackdrop(entity: .playlist, palette: item.palette, seed: item.id.rawId.count, size: size,
                                stroke: s.primary)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(item.title)
-                        .font(YoinFont.font(size: 12, YoinFont.Axes(weight: 600, round: 100)))
-                        .homeLine(12, 16)
-                        .foregroundStyle(s.onSurface)
+                    HomeCardTitle(text: item.title, color: s.onSurface)
                     if let n = item.count {
                         Text(n == 1 ? String(localized: "1 song") : String(localized: "\(n) songs"))
                             .homeType(Tokens.type.labelSmall)

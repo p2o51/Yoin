@@ -2,6 +2,7 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/data/model/model.dart';
 import 'package:yoin/nowplaying/action_glow.dart';
 import 'package:yoin/nowplaying/edge_dot_band.dart';
 import 'package:yoin/playback/play_mode.dart';
@@ -26,6 +27,14 @@ void main() {
 
     test('should_lightNothing_when_modeUnchanged', () {
       expect(playModeGlowKind(PlayMode.repeatOne, PlayMode.repeatOne), isNull);
+    });
+
+    test('should_skipNoteSaveGlow_when_noteLandsOnPreviousSong', () {
+      final one = MediaId.subsonic('track-1');
+      final two = MediaId.subsonic('track-2');
+      expect(shouldGlowNoteSave(one, one), isTrue);
+      expect(shouldGlowNoteSave(null, two), isTrue);
+      expect(shouldGlowNoteSave(one, two), isFalse);
     });
 
     test('should_drain_when_ratingCleared', () {

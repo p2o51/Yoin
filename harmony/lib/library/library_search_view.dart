@@ -40,6 +40,7 @@ import 'library_search_tiles.dart';
 import 'library_sort.dart';
 import 'library_strings.dart';
 import 'library_views.dart';
+import '../openin/unresolved_link_note.dart';
 import 'playlist_deletions.dart';
 import 'playlist_writes.dart' show playlistAccountProvider;
 import 'search_note_playback.dart';
@@ -205,8 +206,10 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
     super.initState();
     // A search that stepped aside for the detail column comes back as it
     // was, the kept query selected so typing replaces it (QA r2_22).
+    _session = _search.session;
     final kept = ref.read(librarySearchProvider).query;
     _seeded = kept.isNotEmpty;
+    _keyboardAway = ref.read(librarySearchProvider).keyboardAway;
     _field.value = TextEditingValue(
       text: kept,
       selection: TextSelection(baseOffset: 0, extentOffset: kept.length),
@@ -215,6 +218,12 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
 
   /// The field opened on a kept query.
   bool _seeded = false;
+
+  /// The search's opening this surface shows ([LibrarySearchNotifier.session]).
+  int _session = 0;
+
+  /// Opened by a music link already searching: the keyboard stays away from the results.
+  bool _keyboardAway = false;
 
   @override
   void didChangeDependencies() {
@@ -229,7 +238,7 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
     // went to the detail column, which keeps them (adaptive-principles §5).
     // After the frame: Riverpod forbids changing a provider while the tree
     // is being finalised.
-    if (!(_route?.handedToColumn ?? false)) Future.microtask(_search.clear);
+    if (!(_route?.handedToColumn ?? false)) Future.microtask(() => _search.clearSession(_session));
     _field.dispose();
     for (final c in _scrolls.values) {
       c.dispose();
@@ -261,6 +270,26 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
     final state = ref.watch(librarySearchProvider);
     final strings = LibraryStrings.of(context);
     final colors = Theme.of(context).colorScheme;
+    // A music link turned into keywords: the field shows them, the keyboard goes (Android searchLinkRewrite).
+    ref.listen(librarySearchProvider.select((s) => s.linkRewrite), (previous, rewrite) {
+      if (rewrite == null || rewrite.serial == previous?.serial) return;
+      _field.value = TextEditingValue(text: rewrite.text, selection: TextSelection.collapsed(offset: rewrite.text.length));
+      FocusScope.of(context).unfocus();
+    });
+    // A link on the service being searched opens its page.
+    ref.listen(librarySearchProvider.select((s) => s.linkNavigation), (previous, navigation) {
+      if (navigation == null || navigation.serial == previous?.serial) return;
+      _field.clear();
+      FocusScope.of(context).unfocus();
+      switch (navigation.target) {
+        case SearchLinkTarget.album:
+          DetailRoutes.openAlbum(context, navigation.id);
+        case SearchLinkTarget.artist:
+          DetailRoutes.openArtist(context, navigation.id);
+        case SearchLinkTarget.playlist:
+          DetailRoutes.openPlaylist(context, navigation.id);
+      }
+    });
     ref.listen(librarySearchProvider.select((s) => s.query), (previous, query) {
       // A new query starts every filter's list at the top.
       // (The grids' anchors forget their places with it: librarySearchGridAnchorsProvider.)
@@ -289,11 +318,12 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
                   Expanded(
                     child: TextField(
                       controller: _field,
-                      autofocus: true,
+                      autofocus: !_keyboardAway,
                       selectAllOnFocus: _seeded,
                       textInputAction: TextInputAction.search,
                       style: Theme.of(context).textTheme.bodyLarge,
                       onChanged: _search.search,
+                      onSubmitted: _search.submit,
                       decoration: InputDecoration.collapsed(
                         hintText: state.scope == LibrarySearchScope.catalog
                             ? strings.searchPlaceholderAppleMusic
@@ -358,6 +388,11 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
                 ],
               ),
             ),
+          ),
+          // Open in Yoin with a link nothing could be read off: say so, and offer it in the browser.
+          SpringReveal(
+            visible: state.unresolvedUrl != null && state.query.isEmpty,
+            child: UnresolvedLinkNote(url: state.unresolvedUrl ?? ''),
           ),
           Expanded(
             // The results go under the filter row through the chrome seam, in the user's style.
@@ -486,23 +521,41 @@ class _LibrarySearchSurfaceState extends ConsumerState<LibrarySearchSurface> {
 
   // ---------------------------------------------------------------- the tiled page
 
-  (Object?, Object?, Object?, String, int)? _pageKey;
+  (Object?, Object?, Object?, String, int, Object?, Object?)? _pageKey;
   LibrarySearchPage _page = LibrarySearchPage.empty;
 
   /// The All page and the Memories list, rebuilt only when what they read changes.
   LibrarySearchPage _pageFor(LibrarySearchState state, SearchResults results, int columns) {
-    final key = (results, state.memories, state.ledger, state.searched, columns);
+    final key = (
+      results,
+      state.memories,
+      state.ledger,
+      state.searched,
+      columns,
+      state.pinnedBest,
+      state.pinnedRelevantKeys,
+    );
     final was = _pageKey;
     if (was != null &&
         identical(was.$1, key.$1) &&
         identical(was.$2, key.$2) &&
         identical(was.$3, key.$3) &&
         was.$4 == key.$4 &&
-        was.$5 == key.$5) {
+        was.$5 == key.$5 &&
+        identical(was.$6, key.$6) &&
+        identical(was.$7, key.$7)) {
       return _page;
     }
     _pageKey = key;
-    return _page = buildLibrarySearchPage(state.searched, results, state.memories, state.ledger, columns: columns);
+    return _page = buildLibrarySearchPage(
+      state.searched,
+      results,
+      state.memories,
+      state.ledger,
+      columns: columns,
+      pinnedBest: state.pinnedBest,
+      pinnedRelevantKeys: state.pinnedRelevantKeys,
+    );
   }
 
   SearchTileActions _actions(SearchResults r) => SearchTileActions(

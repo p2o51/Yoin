@@ -19,9 +19,9 @@ import 'package:yoin/ui/component/yoin_loading_indicator.dart';
 
 import '../support/fake_ai_client.dart';
 
-/// Settings › AI features (Android AiSettingsPage, AiSubPages): the service,
-/// tier, keys, Custom's endpoint, model, thinking and search are kept as they
-/// change; the list row says what is in use; the tier page and 「拿一首歌试试」.
+/// Settings › Smart assist › Online AI (Android AiSettingsPage, AiSubPages):
+/// the service, tier, keys, Custom's endpoint, model, thinking and search are
+/// kept as they change; the tier page and 「拿一首歌试试」.
 void main() {
   late InMemoryStore plain;
   late InMemoryStore secrets;
@@ -93,7 +93,7 @@ void main() {
 
   testWidgets('should_keepTierKeyAndLanguage_when_changed', (tester) async {
     await pump(tester, const AiSettingsScreen());
-    expect(find.text('AI features'), findsWidgets);
+    expect(find.text('Online AI'), findsWidgets);
     expect(find.text('Answer language'), findsOneWidget);
     expect(rowValue('ai-answer-language', 'English'), findsOneWidget);
 
@@ -229,6 +229,10 @@ void main() {
     expect(rowValue('ai-search-service', '豆包'), findsOneWidget);
     expect(find.text('获取豆包密钥'), findsOneWidget);
     expect(find.text('回答语言'), findsOneWidget);
+    // The answer language in the app's language, kept in English (Android answerLanguageName).
+    expect(rowValue('ai-answer-language', '英语'), findsOneWidget);
+    await pick(tester, 'ai-answer-language', '日语');
+    expect(prefs()['targetLanguage'], 'Japanese');
   });
 
   testWidgets('should_offerNoTierChoice_when_theServiceHasOneTier', (tester) async {
@@ -298,33 +302,6 @@ void main() {
     expect(modelChips(ids.take(5).toList(), 'x'), hasLength(5));
     expect(modelChips(ids, ''), hasLength(24));
     expect(modelChips(ids, 'MODEL-3'), ['vendor/model-3', for (var i = 30; i < 40; i++) 'vendor/model-$i']);
-  });
-
-  testWidgets('should_nameServiceAndTier_when_keyIsSet', (tester) async {
-    final container = await pump(tester, const AiSettingsRow());
-    expect(find.text('Song info, Ask Gemini, translation and Memory titles'), findsOneWidget);
-    final notifier = container.read(aiSettingsProvider.notifier);
-    await notifier.setGeminiKey('k');
-    await notifier.setTier(AiTier.best);
-    await tester.pumpAndSettle();
-    expect(find.text('Gemini'), findsOneWidget);
-    expect(find.text('Best'), findsOneWidget);
-
-    // One tier: nothing beside the service.
-    await notifier.setProvider(AiProvider.qwen);
-    await notifier.setKey(AiProvider.qwen, 'q');
-    await tester.pumpAndSettle();
-    expect(find.text('Qwen'), findsOneWidget);
-    expect(find.text('Good'), findsNothing);
-    expect(find.text('Best'), findsNothing);
-
-    await notifier.setProvider(AiProvider.custom);
-    await notifier.setKey(AiProvider.custom, 'c');
-    await notifier.setCustomBaseUrl('https://x');
-    await notifier.setCustomModel('my-model');
-    await tester.pumpAndSettle();
-    expect(find.text('Custom'), findsOneWidget);
-    expect(find.text('my-model'), findsOneWidget, reason: 'Custom names its model');
   });
 
   testWidgets('should_showEachTiersFacts_when_tierPageOpens', (tester) async {

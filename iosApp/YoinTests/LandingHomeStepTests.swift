@@ -8,7 +8,7 @@ final class LandingHomeStepTests: XCTestCase {
 
     func test_should_putHomeBeforeReady_when_everythingIsPicked() {
         XCTAssertEqual(landingSteps(picked: [.appleMusic, .subsonic], hasAccount: true),
-                       [.hello, .pick, .about, .subsonic, .appleMusic, .home, .ready])
+                       [.hello, .pick, .about, .subsonic, .appleMusic, .home, .friends, .ready])
     }
 
     func test_should_askAboutHome_when_mascotSpeaks() {
@@ -16,8 +16,8 @@ final class LandingHomeStepTests: XCTestCase {
     }
 
     func test_should_skipHome_when_noAccountExists() {
-        XCTAssertEqual(landingSteps(picked: [.subsonic], hasAccount: false), [.hello, .pick, .about, .subsonic, .ready])
-        XCTAssertEqual(landingSteps(picked: [.subsonic], hasAccount: true), [.hello, .pick, .about, .subsonic, .home, .ready])
+        XCTAssertEqual(landingSteps(picked: [.subsonic], hasAccount: false), [.hello, .pick, .about, .subsonic, .friends, .ready])
+        XCTAssertEqual(landingSteps(picked: [.subsonic], hasAccount: true), [.hello, .pick, .about, .subsonic, .home, .friends, .ready])
     }
 
     func test_should_addHomeWithoutMovingTheStep_when_firstAccountArrives() {
@@ -27,12 +27,16 @@ final class LandingHomeStepTests: XCTestCase {
         XCTAssertFalse(flow.steps.contains(.home))
         flow.setHasAccount(true)
         XCTAssertEqual(flow.step, .subsonic)
-        XCTAssertEqual(flow.steps, [.hello, .pick, .about, .subsonic, .home, .ready])
+        XCTAssertEqual(flow.steps, [.hello, .pick, .about, .subsonic, .home, .friends, .ready])
         flow.next()
         XCTAssertEqual(flow.step, .home)
         flow.next()
+        XCTAssertEqual(flow.step, .friends)
+        flow.next()
         XCTAssertEqual(flow.step, .ready)
-        // Back from Ready lands on Home.
+        // Back from Ready lands on the friends' apps, then Home.
+        flow.back()
+        XCTAssertEqual(flow.step, .friends)
         flow.back()
         XCTAssertEqual(flow.step, .home)
     }
@@ -40,11 +44,11 @@ final class LandingHomeStepTests: XCTestCase {
     func test_should_dropHome_when_accountsGoAway() {
         var flow = LandingFlow(mode: .rerun)
         flow.setHasAccount(true)
-        XCTAssertEqual(flow.steps, [.hello, .pick, .about, .home, .ready])
+        XCTAssertEqual(flow.steps, [.hello, .pick, .about, .home, .friends, .ready])
         flow.goTo(.home)
         flow.setHasAccount(false)
         XCTAssertFalse(flow.steps.contains(.home))
-        XCTAssertEqual(flow.step, .ready)
+        XCTAssertEqual(flow.step, .friends)
     }
 
     // MARK: Home layout
