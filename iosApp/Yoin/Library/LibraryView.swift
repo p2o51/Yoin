@@ -597,7 +597,7 @@ struct LibraryView: View {
             } title: {
                 if let album = item.album, item.kind == .album {
                     AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
-                                      plainTag: true) { name in cellTitle(name) }
+                                      plainTag: true) { name in cellTitle(name, marquee: !listMode) }
                 } else {
                     cellTitle(item.title)
                 }
@@ -690,8 +690,17 @@ struct LibraryView: View {
         .animation(Yoin.effects, value: current)
     }
 
-    private func cellTitle(_ text: String) -> some View {
-        Text(text).lineLimit(1).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+    /// [marquee]: a grid album's title scrolls when it doesn't fit (Android AlbumCard's MarqueeText); list rows cut.
+    @ViewBuilder
+    private func cellTitle(_ text: String, marquee: Bool = false) -> some View {
+        if marquee {
+            MarqueeText.card(text, font: .gsf(Tokens.type.titleSmall.size.cg, Font.Weight(gsf: Tokens.type.titleSmall.weight)),
+                             color: scheme.onSurface)
+                .tracking(Tokens.type.titleSmall.letterSpacing.cg)
+                .frame(minHeight: Tokens.type.titleSmall.lineHeight.cg)
+        } else {
+            Text(text).lineLimit(1).yoinRole(Tokens.type.titleSmall).foregroundStyle(scheme.onSurface)
+        }
     }
 
     private func cellSubtitle(_ text: String) -> some View {
@@ -1506,10 +1515,12 @@ struct LibraryGridCellFace<Backdrop: View>: View {
             if let album = item.album, !isArtist {
                 AlbumVersionTitle(album: album, scheme: scheme, explicitSize: Tokens.type.titleSmall.size.cg,
                                   plainTag: true) { name in
-                    Text(name)
-                        .lineLimit(1)
-                        .yoinRole(Tokens.type.titleSmall)
-                        .foregroundStyle(scheme.onSurface)
+                    // Android AlbumCard: the title scrolls when it doesn't fit.
+                    MarqueeText.card(name, font: .gsf(Tokens.type.titleSmall.size.cg,
+                                                      Font.Weight(gsf: Tokens.type.titleSmall.weight)),
+                                     color: scheme.onSurface)
+                        .tracking(Tokens.type.titleSmall.letterSpacing.cg)
+                        .frame(minHeight: Tokens.type.titleSmall.lineHeight.cg)
                 }
             } else {
                 Text(item.title)

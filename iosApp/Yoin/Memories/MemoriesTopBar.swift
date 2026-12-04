@@ -312,9 +312,8 @@ private struct MemoriesTopBarSlotBView: View {
                 .modifier(SlotBCoverAlphaModifier(diary: diary, morph: morph, barHeight: layout.barHeight))
             HStack(spacing: 6) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(card.album.title)
-                        .font(.gsf(15, .semibold))
-                        .foregroundStyle(scheme.onSurface)
+                    // Android MemoriesTopBar: the album name scrolls when it doesn't fit.
+                    MarqueeText.card(card.album.title, font: .gsf(15, .semibold), color: scheme.onSurface)
                         .pageFrame { r in
                             let pos = pager?.position ?? fallbackPosition
                             let active = pager?.currentIndex ?? Int(fallbackPosition.rounded())

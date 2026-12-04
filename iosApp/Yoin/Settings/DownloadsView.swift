@@ -305,22 +305,8 @@ struct DownloadsEntryRow: View {
 
     var body: some View {
         Button { open = true } label: {
-            HStack {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Downloads")
-                        .yoinRole(Tokens.type.bodyLarge)
-                        .foregroundStyle(app.onSurface)
-                    Text(summary)
-                        .yoinRole(Tokens.type.bodyMedium)
-                        .foregroundStyle(app.onSurfaceVariant)
-                        .contentTransition(.opacity)
-                }
-                Spacer(minLength: 16)
-                YoinIcon("chevron_right", size: 20).foregroundStyle(app.onSurfaceVariant)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .background(row, in: shape)
+            SettingsRowLabel(title: String(localized: "Downloads"), summary: summary, app: app, icon: "download")
+                .background(row, in: shape)
             .contentShape(shape)
         }
         .buttonStyle(PressScale())
