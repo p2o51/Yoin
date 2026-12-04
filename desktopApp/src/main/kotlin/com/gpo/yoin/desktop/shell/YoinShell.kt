@@ -127,7 +127,8 @@ fun YoinShell(app: YoinApp) {
 
 /**
  * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
- * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⌘, , Esc, ?. Space and the arrows type while a field has focus.
+ * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⌘, , Esc, ?, and Delete in the queue card. Space and the arrows type while a field has
+ * focus.
  * Taken from AWT's key dispatch (Main.kt), so they work whatever Compose node has focus.
  */
 fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
@@ -165,6 +166,11 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
         }
     }
     if (app.typing) return false
+    // The queue card: Delete (⌫ or ⌦) takes out the song under the pointer.
+    if ((e.keyCode == VK.VK_BACK_SPACE || e.keyCode == VK.VK_DELETE) && app.overlay == com.gpo.yoin.desktop.app.Overlay.Queue) {
+        val id = app.queueHover ?: return false
+        return done { app.removeQueueEntry(id) }
+    }
     return when {
         e.keyCode == VK.VK_SPACE -> done { app.togglePlay() }
         e.keyCode == VK.VK_LEFT -> done { app.seekBy(-5_000) }

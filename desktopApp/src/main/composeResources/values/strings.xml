@@ -142,7 +142,7 @@
     <string name="panel_lyrics">Lyrics</string>
     <string name="panel_note">Note</string>
     <string name="queue_empty">Nothing queued</string>
-    <string name="queue_title">Up next</string>
+    <string name="queue_title">Queue</string>
     <string name="rail_collapse">Collapse</string>
     <string name="rail_expand">Expand</string>
     <string name="rail_title">Your library</string>
@@ -210,4 +210,22 @@
     <string name="welcome_body">Sign in to Navidrome or Subsonic, or add Apple Music, to bring your library.</string>
     <string name="welcome_sign_in">Sign in</string>
     <string name="welcome_title">Welcome to Yoin</string>
+    <!-- Queue editing (Android's queue sheet and track menu words) -->
+    <string name="menu_add_to_queue">Add to queue</string>
+    <string name="menu_remove_from_queue">Remove from queue</string>
+    <string name="queue_now">Now playing</string>
+    <string name="queue_queued">Next in queue</string>
+    <string name="queue_next_up">Next up</string>
+    <string name="queue_clear">Clear</string>
+    <string name="queue_remove">Remove from queue</string>
+    <string name="queue_move">Drag to move</string>
+    <string name="queue_hint_shuffle">Shuffle is on: turn it off to reorder songs.</string>
+    <plurals name="queue_added">
+        <item quantity="one">Added %1$d song to the queue</item>
+        <item quantity="other">Added %1$d songs to the queue</item>
+    </plurals>
+    <plurals name="queue_play_next_count">
+        <item quantity="one">%1$d song will play next</item>
+        <item quantity="other">%1$d songs will play next</item>
+    </plurals>
 </resources>

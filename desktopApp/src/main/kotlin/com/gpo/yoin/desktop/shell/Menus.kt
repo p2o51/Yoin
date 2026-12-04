@@ -15,6 +15,8 @@ import com.gpo.yoin.desktop.res.menu_copy_title
 import com.gpo.yoin.desktop.res.menu_go_album
 import com.gpo.yoin.desktop.res.menu_go_artist
 import com.gpo.yoin.desktop.res.menu_add_library
+import com.gpo.yoin.desktop.res.menu_add_to_queue
+import com.gpo.yoin.desktop.res.menu_remove_from_queue
 import com.gpo.yoin.desktop.res.menu_like
 import com.gpo.yoin.desktop.res.menu_open
 import com.gpo.yoin.desktop.res.menu_play
@@ -39,6 +41,8 @@ class MenuLabels(
     val goAlbum: String, val goArtist: String, val copyTitle: String,
     val album: String, val playlist: String, val artist: String,
     val addToLibrary: String,
+    val addToQueue: String,
+    val removeFromQueue: String,
 )
 
 @Composable
@@ -49,13 +53,17 @@ fun menuLabels() = MenuLabels(
     stringResource(Res.string.menu_go_artist), stringResource(Res.string.menu_copy_title),
     stringResource(Res.string.kind_album), stringResource(Res.string.kind_playlist), stringResource(Res.string.kind_artist),
     stringResource(Res.string.menu_add_library),
+    stringResource(Res.string.menu_add_to_queue), stringResource(Res.string.menu_remove_from_queue),
 )
 
 private fun copy(text: String) = runCatching {
     Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
 }
 
-/** The track menu (prototype dkMenu track): play / play next, note / like, scrapbook / album / artist / copy. */
+/**
+ * The track menu (prototype dkMenu track): play / play next / add to queue (Android's track menu), note / like,
+ * scrapbook / album / artist / copy.
+ */
 fun trackMenu(
     app: YoinApp,
     l: MenuLabels,
@@ -83,6 +91,7 @@ fun trackMenu(
             listOf(
                 MenuAction(YoinSymbols.PlayFilled, l.play, "↩") { app.play(queue, index) },
                 MenuAction(YoinSymbols.SkipNext, l.playNext) { app.playNext(item) },
+                MenuAction(YoinSymbols.Queue, l.addToQueue) { app.addToQueue(item) },
             ),
             listOfNotNull(
                 MenuAction(YoinSymbols.EditNote, l.writeNote, "$CMD N") {
@@ -101,7 +110,10 @@ fun trackMenu(
     )
 }
 
-/** An album / playlist / artist menu (prototype dkMenu shelf): open, play, shuffle; go to artist. */
+/**
+ * An album / playlist / artist menu (prototype dkMenu shelf): open, play, shuffle; play next / add to queue (all
+ * its songs, Android's detail menu); go to artist.
+ */
 fun itemMenu(app: YoinApp, l: MenuLabels, at: Offset, item: LibraryItem, scope: CoroutineScope): MenuSpec {
     val kindLabel = when (item.kind) {
         ItemKind.ALBUM -> l.album
@@ -118,6 +130,10 @@ fun itemMenu(app: YoinApp, l: MenuLabels, at: Offset, item: LibraryItem, scope: 
                 MenuAction(YoinSymbols.PlayFilled, l.play, "double-click") { playAll(false) },
                 MenuAction(YoinSymbols.Shuffle, l.shuffle) { playAll(true) },
                 MenuAction(YoinSymbols.OpenInFull, l.open) { app.open(item) },
+            ),
+            listOf(
+                MenuAction(YoinSymbols.SkipNext, l.playNext) { scope.launch { app.queueItem(item, next = true) } },
+                MenuAction(YoinSymbols.Queue, l.addToQueue) { scope.launch { app.queueItem(item, next = false) } },
             ),
             listOfNotNull(
                 item.artistId?.takeIf { item.kind != ItemKind.ARTIST }?.let { id ->

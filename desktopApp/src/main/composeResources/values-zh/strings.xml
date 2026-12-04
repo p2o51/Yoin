@@ -142,7 +142,7 @@
     <string name="panel_lyrics">歌词</string>
     <string name="panel_note">笔记</string>
     <string name="queue_empty">队列是空的</string>
-    <string name="queue_title">接下来</string>
+    <string name="queue_title">队列</string>
     <string name="rail_collapse">收起</string>
     <string name="rail_expand">展开</string>
     <string name="rail_title">你的资料库</string>
@@ -210,4 +210,20 @@
     <string name="welcome_body">登录 Navidrome / Subsonic，或添加 Apple Music，把你的资料库带过来。</string>
     <string name="welcome_sign_in">登录</string>
     <string name="welcome_title">欢迎来到 Yoin</string>
+    <!-- 队列编辑（与 Android 的队列面板、歌曲菜单用词一致） -->
+    <string name="menu_add_to_queue">加入队列</string>
+    <string name="menu_remove_from_queue">从队列移除</string>
+    <string name="queue_now">正在播放</string>
+    <string name="queue_queued">队列中接下来</string>
+    <string name="queue_next_up">接下来</string>
+    <string name="queue_clear">清除</string>
+    <string name="queue_remove">从队列移除</string>
+    <string name="queue_move">拖动来移动</string>
+    <string name="queue_hint_shuffle">随机播放已开启：关掉随机后才能调整顺序。</string>
+    <plurals name="queue_added">
+        <item quantity="other">已将 %1$d 首加入队列</item>
+    </plurals>
+    <plurals name="queue_play_next_count">
+        <item quantity="other">接下来将播放 %1$d 首</item>
+    </plurals>
 </resources>

@@ -60,8 +60,6 @@ import com.gpo.yoin.desktop.res.mouse_hold_heart
 import com.gpo.yoin.desktop.res.mouse_hover
 import com.gpo.yoin.desktop.res.mouse_move
 import com.gpo.yoin.desktop.res.mouse_right
-import com.gpo.yoin.desktop.res.queue_empty
-import com.gpo.yoin.desktop.res.queue_title
 import com.gpo.yoin.desktop.res.sc_esc
 import com.gpo.yoin.desktop.res.sc_focus
 import com.gpo.yoin.desktop.res.sc_home_lib
@@ -193,38 +191,6 @@ private fun EditHomeSheet(app: YoinApp) {
         }
         Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
             TextButton(onClick = { app.overlay = null }) { Text(stringResource(Res.string.done)) }
-        }
-    }
-}
-
-@Composable
-private fun QueueCard(app: YoinApp) {
-    val s by app.playback.collectAsState()
-    Surface(shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp, modifier = Modifier.width(360.dp)) {
-        Column(Modifier.padding(vertical = 14.dp)) {
-            Text(stringResource(Res.string.queue_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp))
-            if (s.queue.isEmpty()) {
-                Text(stringResource(Res.string.queue_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(18.dp))
-            }
-            LazyColumn(Modifier.heightIn(max = 420.dp)) {
-                itemsIndexed(s.queue) { i, t ->
-                    val now = i == s.index
-                    Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 8.dp).clip(RoundedCornerShape(12.dp))
-                            .background(if (now) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
-                            .pointerHoverIcon(PointerIcon.Hand).clickable { app.player.play(s.queue, i) }
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CoverImage(t.coverUrl, Modifier.size(40.dp), YoinArtworkShapes.Thumb, requestSize = 80.dp)
-                        Column(Modifier.weight(1f).padding(start = 10.dp)) {
-                            Text(t.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(t.artist, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        }
-                        t.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                    }
-                }
-            }
         }
     }
 }

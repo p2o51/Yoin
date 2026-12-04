@@ -20,6 +20,10 @@ import kotlinx.coroutines.swing.Swing
  * -Pyoin.dev.marks=<steps> (after play and route, on the playing song, through the same calls the bar's
  * heart and hold-to-rate make: rate:<0–10>, clear, heart, wait:<ms>; e.g. rate:8.6,wait:800,heart) — for
  * checking the write-back against the mock server.
+ * -Pyoin.dev.queue=<steps> (after play and route, through the same calls the menus and the queue card make; each step
+ * prints the queue to stderr): next:<albumId>:<track#>, add:<albumId>:<track#>, nextalbum:<albumId>,
+ * addalbum:<albumId>, remove:<queue index>, move:<from>:<to>, clear, skip:<queue index>, seek:<sec>, mode:<PlayMode>,
+ * open (the queue card), hover:<queue index> (the row Delete would take), wait:<ms>.
  */
 object DevHooks {
     /** -Dkey, else the env var (yoin.dev.route → YOIN_DEV_ROUTE), so a packaged app takes them through `open --env`. */
@@ -35,7 +39,8 @@ object DevHooks {
         val route = setting("yoin.dev.route")
         val marks = setting("yoin.dev.demoMarks")
         val markSteps = setting("yoin.dev.marks")
-        if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null) return
+        val queueSteps = setting("yoin.dev.queue")
+        if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null && queueSteps == null) return
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
         if (route != null) {
@@ -120,7 +125,35 @@ object DevHooks {
                 System.err.println("yoin.dev.marks: $step on ${item.key}")
                 delay(150)
             }
+            queueSteps?.split(",")?.forEach { step -> queueStep(app, step) }
         }
+    }
+
+    private suspend fun queueStep(app: YoinApp, step: String) {
+        val a = step.split(":")
+        suspend fun track(albumId: String, n: Int) = runCatching { app.library.value?.album(albumId)?.tracks?.getOrNull(n) }.getOrNull()
+        fun item(albumId: String) = com.gpo.yoin.desktop.data.LibraryItem(
+            albumId, com.gpo.yoin.desktop.data.ItemKind.ALBUM, app.library.value?.source ?: DesktopSource.SUBSONIC, albumId,
+        )
+        when (a[0]) {
+            "next" -> track(a[1], a[2].toInt())?.let { app.playNext(it) }
+            "add" -> track(a[1], a[2].toInt())?.let { app.addToQueue(it) }
+            "nextalbum" -> app.queueItem(item(a[1]), next = true)
+            "addalbum" -> app.queueItem(item(a[1]), next = false)
+            "remove" -> app.player.removeAt(a[1].toInt())
+            "move" -> app.player.move(a[1].toInt(), a[2].toInt())
+            "clear" -> app.player.clearQueued()
+            "skip" -> app.player.skipToIndex(a[1].toInt())
+            "seek" -> app.player.seekTo(a[1].toLong() * 1000)
+            "mode" -> app.player.setPlayMode(com.gpo.yoin.desktop.player.PlayMode.valueOf(a[1].uppercase()))
+            "open" -> app.overlay = Overlay.Queue
+            "hover" -> app.playback.value.entryIds.getOrNull(a[1].toInt())?.let { app.queueHover = it }
+            "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
+        }
+        delay(150)
+        val s = app.playback.value
+        val rows = s.queue.mapIndexed { i, t -> (if (i == s.index) "▶" else "") + (if (s.isQueued(i)) "+" else "") + t.title }
+        System.err.println("yoin.dev.queue: $step → @${s.index} ${if (s.isPlaying) "playing" else "paused"} ${s.positionMs / 1000}s vol=${s.volume} $rows")
     }
 
     /** A week of made-up plays over the mock server's albums, oldest first. */

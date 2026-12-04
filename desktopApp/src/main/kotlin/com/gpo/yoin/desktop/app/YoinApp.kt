@@ -48,6 +48,8 @@ import com.gpo.yoin.desktop.res.heart_save_failed
 import com.gpo.yoin.desktop.res.library_add_failed
 import com.gpo.yoin.desktop.res.library_added
 import com.gpo.yoin.desktop.res.library_pending
+import com.gpo.yoin.desktop.res.queue_added
+import com.gpo.yoin.desktop.res.queue_play_next_count
 
 enum class PanelTab { LYRICS, ABOUT, NOTE }
 
@@ -124,6 +126,16 @@ class YoinApp(
 
     /** Set by the bar's Note button / ⌘N: the Note tab opens with its field focused at this second. */
     var noteRequestAtMs by mutableStateOf<Long?>(null)
+
+    /** The queue card's row under the pointer (its entry id): Delete removes it. */
+    var queueHover by mutableStateOf<Long?>(null)
+
+    /** Takes the entry with [entryId] out of the queue (the queue card's ✕, menu and Delete); never the current song. */
+    fun removeQueueEntry(entryId: Long) {
+        val s = player.state.value
+        val i = s.entryIds.indexOf(entryId)
+        if (i >= 0 && i != s.index) player.removeAt(i)
+    }
 
     /** Rich rows for the queue the player holds (the player only knows [DesktopTrack]). */
     private val queueItems = HashMap<String, TrackItem>()
@@ -203,20 +215,37 @@ class YoinApp(
     }
 
     /**
-     * Put [item] right after the current song. The player contract has no insert, so the queue is handed
-     * over again at the same song and second.
+     * Play next (Android's rules, [com.gpo.yoin.desktop.player.PlayQueue]): right after the current song, the
+     * song playing goes on; several in a row, the last one added plays first. With nothing playing the songs
+     * become the queue, paused. A snackbar says how many, as on Android.
      */
-    fun playNext(item: TrackItem) {
-        val s = player.state.value
-        if (s.current == null) {
-            play(listOf(item))
-            return
+    fun playNext(items: List<TrackItem>) = queue(items, next = true)
+
+    /** Add to queue: after the songs already added (Next in queue), before the rest of the album or playlist. */
+    fun addToQueue(items: List<TrackItem>) = queue(items, next = false)
+
+    fun playNext(item: TrackItem) = playNext(listOf(item))
+
+    fun addToQueue(item: TrackItem) = addToQueue(listOf(item))
+
+    private fun queue(items: List<TrackItem>, next: Boolean) {
+        if (items.isEmpty()) return
+        items.forEach { queueItems[it.key] = it }
+        if (next) player.playNext(items.map { it.track }) else player.addToQueue(items.map { it.track })
+        scope.launch {
+            val n = items.size
+            showSnack(
+                org.jetbrains.compose.resources.getPluralString(
+                    if (next) Res.plurals.queue_play_next_count else Res.plurals.queue_added, n, n,
+                ),
+            )
         }
-        queueItems[item.key] = item
-        val q = s.queue.toMutableList().apply { add(s.index + 1, item.track) }
-        val wasPlaying = s.isPlaying
-        player.play(q, s.index, positionNow())
-        if (!wasPlaying) player.pause()
+    }
+
+    /** An album's, playlist's or artist's songs, Play next or Add to queue (Android's detail menu). */
+    suspend fun queueItem(item: com.gpo.yoin.desktop.data.LibraryItem, next: Boolean) {
+        val tracks = tracksOf(item)
+        if (tracks.isNotEmpty()) queue(tracks, next)
     }
 
     fun open(item: com.gpo.yoin.desktop.data.LibraryItem) {
@@ -230,8 +259,13 @@ class YoinApp(
 
     /** Play an album, playlist or artist from the start (or shuffled). */
     suspend fun playItem(item: com.gpo.yoin.desktop.data.LibraryItem, shuffle: Boolean = false) {
-        val lib = library.value ?: return
-        val tracks = runCatching {
+        val tracks = tracksOf(item)
+        play(if (shuffle) tracks.shuffled() else tracks)
+    }
+
+    private suspend fun tracksOf(item: com.gpo.yoin.desktop.data.LibraryItem): List<TrackItem> {
+        val lib = library.value ?: return emptyList()
+        return runCatching {
             when (item.kind) {
                 com.gpo.yoin.desktop.data.ItemKind.ALBUM -> lib.album(item.id).tracks
                 com.gpo.yoin.desktop.data.ItemKind.PLAYLIST -> lib.playlist(item.id).tracks
@@ -241,7 +275,6 @@ class YoinApp(
                 com.gpo.yoin.desktop.data.ItemKind.SONG -> emptyList()
             }
         }.getOrDefault(emptyList())
-        play(if (shuffle) tracks.shuffled() else tracks)
     }
 
     fun seekBy(deltaMs: Long) {
