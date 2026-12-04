@@ -12,4 +12,7 @@
     <string name="desktop_hold_to_rate">按住评分</string>
     <string name="desktop_close_scrapbook">关闭剪贴簿</string>
     <string name="desktop_album_hint">单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多</string>
+    <string name="desktop_volume">音量</string>
+    <string name="desktop_mute">静音</string>
+    <string name="desktop_unmute">取消静音</string>
 </resources>

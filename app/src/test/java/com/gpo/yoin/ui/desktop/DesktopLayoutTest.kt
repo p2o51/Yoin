@@ -31,6 +31,21 @@ class DesktopLayoutTest {
     }
 
     @Test
+    fun should_keepTheBar72Tall_and_dropTheVolumeSliderFirst_when_theWindowNarrows() {
+        // Owner 2026-12-04: a little taller than the 56dp cover, not a two-tier block.
+        assertEquals(72.dp, DesktopShellMetrics.BarHeight)
+        assertTrue(DesktopShellMetrics.BarHeight > DesktopShellMetrics.BarCoverSize)
+        // The end group's room: half of what the centre leaves in the bar (the bar spans the window less its gaps).
+        fun endRoom(window: Int) = (
+            window.dp - DesktopShellMetrics.Gap * 2 - DesktopShellMetrics.BarStartPadding -
+                DesktopShellMetrics.BarEndPadding - desktopBarCentreWidth(window.dp)
+            ) / 2
+        assertTrue(desktopBarToolsWidth(showDevices = true, volumeSlider = true) <= endRoom(1280))
+        assertFalse(desktopBarToolsWidth(showDevices = true, volumeSlider = true) <= endRoom(960))
+        assertTrue(desktopBarToolsWidth(showDevices = true, volumeSlider = false) <= endRoom(960))
+    }
+
+    @Test
     fun should_useDesktopShell_when_onAndBigEnough_evenOutsideADesktopWindow() {
         assertTrue(useDesktopShell(DesktopLayoutMode.On, desktopWindow = false, width = 1280.dp, height = 800.dp))
         assertFalse(useDesktopShell(DesktopLayoutMode.On, desktopWindow = false, width = 800.dp, height = 1280.dp))

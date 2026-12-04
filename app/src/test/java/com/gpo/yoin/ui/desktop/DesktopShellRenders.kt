@@ -2,12 +2,18 @@ package com.gpo.yoin.ui.desktop
 
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -78,7 +84,8 @@ import org.robolectric.annotation.GraphicsMode
  * Review renders of the desktop shell (not a check: skipped unless YOIN_RENDER_OUT names a folder),
  * built from the shell's own parts around the app's real pages: Home, Home with the Now Playing
  * panel on Lyrics and on Note, the album page before and after a song's click opens its scrapbook (and
- * with the panel open beside it: the narrow header), Focus, and the rail opened into a list. Files are `<YOIN_RENDER_OUT>/<YOIN_RENDER_TAG>-<size>-<theme>-<state>.png`.
+ * with the panel open beside it: the narrow header), Focus, and the rail opened into a list; plus the
+ * playback bar alone at three window widths (`<tag>-bar-<theme>.png`). Files are `<YOIN_RENDER_OUT>/<YOIN_RENDER_TAG>-<size>-<theme>-<state>.png`.
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*DesktopShellRenders'`
  */
@@ -109,6 +116,82 @@ class DesktopShellRenders {
 
     @Config(qualifiers = "w1920dp-h1080dp-night-hdpi")
     @Test fun w1920Dark() = render("1920x1080", 1920, 1080, "dark")
+
+    @Config(qualifiers = "w1920dp-h800dp-notnight-hdpi")
+    @Test fun barLight() = renderBars("light")
+
+    @Config(qualifiers = "w1920dp-h800dp-night-hdpi")
+    @Test fun barDark() = renderBars("dark")
+
+    /**
+     * The playback bar alone, on its room, at the bar widths of 960, 1280 and 1920 windows: playing
+     * (shuffle, volume 62%), paused (repeat one, muted, no devices) and with nothing playing.
+     */
+    private fun renderBars(theme: String) {
+        val dir = out
+        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        dir!!.mkdirs()
+        rule.mainClock.autoAdvance = false
+        rule.setContent {
+            CompositionLocalProvider(LocalMotionProfile provides MotionProfile.Full) {
+                YoinTheme {
+                    val room = desktopShellColors(MaterialTheme.colorScheme)
+                    Column(
+                        modifier = Modifier
+                            .background(room.window)
+                            .padding(DesktopShellMetrics.Gap),
+                        verticalArrangement = Arrangement.spacedBy(DesktopShellMetrics.Gap),
+                    ) {
+                        for ((window, state) in listOf(1280 to 0, 960 to 1, 1280 to 2, 1920 to 0)) {
+                            Box(
+                                modifier = Modifier
+                                    .width((window - 16).dp)
+                                    .height(DesktopShellMetrics.BarHeight)
+                                    .clip(RoundedCornerShape(DesktopShellMetrics.RoomCorner))
+                                    .background(room.room),
+                            ) {
+                                CompositionLocalProvider(LocalContentColor provides MaterialTheme.colorScheme.onSurface) {
+                                    BarSample(state)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        rule.mainClock.advanceTimeBy(3_000L)
+        save(dir, "$tag-bar-$theme")
+    }
+
+    @Composable
+    private fun BarSample(state: Int) {
+        val bar = DesktopBarActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        DesktopPlayerBar(
+            playing = if (state == 2) {
+                null
+            } else {
+                DesktopNowPlaying(
+                    songId = "subsonic:s1",
+                    title = if (state == 1) "A Much Longer Song Title That Runs On" else "灯塔",
+                    artist = "林间",
+                    coverUrl = null,
+                    rating = if (state == 1) null else 9.2f,
+                    isStarred = state == 0,
+                    canLike = true,
+                    isPlaying = state == 0,
+                    durationMs = 247_000L,
+                )
+            },
+            positionMs = { 96_000L },
+            bufferedMs = { 150_000L },
+            tools = DesktopBarTools(
+                showDevices = state != 1,
+                playMode = if (state == 1) PlayMode.RepeatOne else PlayMode.Shuffle,
+            ),
+            actions = bar,
+            volume = DesktopVolume(level = 0.62f, muted = state == 1),
+        )
+    }
 
     private enum class Scene { Home, PanelLyrics, PanelNote, Album, AlbumScrapbook, PanelAlbumScrapbook, Focus, RailExpanded }
 
@@ -152,7 +235,7 @@ class DesktopShellRenders {
         val focus = scene == Scene.Focus
         val album = scene == Scene.Album || scene == Scene.AlbumScrapbook || scene == Scene.PanelAlbumScrapbook
         val pages = remember { pages() }
-        val bar = DesktopBarActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        val bar = DesktopBarActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
         CompositionLocalProvider(LocalDesktopShell provides true) {
             DesktopShellScaffold(
                 panelOpen = panelOpen,
@@ -238,8 +321,13 @@ class DesktopShellRenders {
                         ),
                         positionMs = { 36_000L },
                         bufferedMs = { 120_000L },
-                        tools = DesktopBarTools(focusOpen = focus, noteOpen = scene == Scene.PanelNote),
+                        tools = DesktopBarTools(
+                            focusOpen = focus,
+                            noteOpen = scene == Scene.PanelNote,
+                            playMode = PlayMode.Shuffle,
+                        ),
                         actions = bar,
+                        volume = DesktopVolume(level = 0.62f),
                     )
                 },
             )

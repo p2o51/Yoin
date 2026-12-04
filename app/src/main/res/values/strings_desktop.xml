@@ -13,4 +13,7 @@
     <string name="desktop_hold_to_rate">Press and hold to rate</string>
     <string name="desktop_close_scrapbook">Close scrapbook</string>
     <string name="desktop_album_hint">Click a song for its scrapbook · double-click to play · right-click for more</string>
+    <string name="desktop_volume">Volume</string>
+    <string name="desktop_mute">Mute</string>
+    <string name="desktop_unmute">Unmute</string>
 </resources>

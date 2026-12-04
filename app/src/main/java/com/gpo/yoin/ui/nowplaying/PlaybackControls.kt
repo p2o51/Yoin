@@ -151,10 +151,6 @@ internal fun PlaybackControls(
     // The dense two-column form (with [prevToTopRow] = 1): the progress row
     // ABOVE the row of keys, right under the title.
     progressFirst: Boolean = false,
-    // The desktop shell's playback bar: the keys and the wave alone (owner 2026-12-03).
-    showPlayMode: Boolean = true,
-    // The wave's track where the default (surfaceContainerHighest) would vanish into the surface behind.
-    waveTrackColor: Color? = null,
 ) {
     val away = atEase.coerceIn(0f, 1f)
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
@@ -408,7 +404,7 @@ internal fun PlaybackControls(
                             Spacer(modifier = Modifier.width((controlSize + 8.dp) * prevToTopRow))
                             transportGroup()
                         }
-                        if (showPlayMode) Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             if (playModeSplitState == null) {
                                 // Until the Play modes tip is read, a run round the whole cycle
                                 // splits the button once to show it, and that reads the tip.
@@ -484,7 +480,6 @@ internal fun PlaybackControls(
                                         onSeek(fraction)
                                     },
                                     isPlaying = isPlaying,
-                                    trackColor = waveTrackColor ?: MaterialTheme.colorScheme.surfaceContainerHighest,
                                     noteAnchorsMs = noteAnchorsMs,
                                     animating = live,
                                     actedScrub = actedScrub,

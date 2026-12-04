@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
 import com.gpo.yoin.ui.component.BarEditLeftSlot
@@ -61,6 +62,7 @@ import com.gpo.yoin.ui.desktop.DesktopTitleRow
 import com.gpo.yoin.ui.desktop.DesktopTitleRowState
 import com.gpo.yoin.ui.desktop.LocalDesktopShell
 import com.gpo.yoin.ui.desktop.desktopRailItems
+import com.gpo.yoin.ui.desktop.rememberSystemMediaVolume
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.forPaneWidth
@@ -270,6 +272,7 @@ internal fun DesktopShellHost(
                 if (homeEditing) {
                     HomeEditBarActions(pose = barEditPose)
                 } else {
+                    val systemVolume = rememberSystemMediaVolume()
                     DesktopPlayerBar(
                         playing = playing?.let { state ->
                             DesktopNowPlaying(
@@ -290,7 +293,9 @@ internal fun DesktopShellHost(
                             focusOpen = controls.focusOpen,
                             noteOpen = panelOpen && detailPage == NowPlayingDetailPage.Note,
                             showDevices = playing?.serviceFeatures?.hasDevices ?: true,
+                            playMode = playing?.playMode ?: PlayMode.RepeatAll,
                         ),
+                        volume = systemVolume.state,
                         actions = DesktopBarActions(
                             onTogglePlayPause = nowPlayingViewModel::togglePlayPause,
                             onNext = nowPlayingViewModel::skipNext,
@@ -310,6 +315,9 @@ internal fun DesktopShellHost(
                                 showDevices = true
                             },
                             onNote = onWriteNote,
+                            onSetPlayMode = nowPlayingViewModel::setPlayMode,
+                            onVolumeChange = systemVolume::set,
+                            onToggleMute = systemVolume::toggleMute,
                         ),
                     )
                 }

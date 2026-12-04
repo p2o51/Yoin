@@ -51,6 +51,7 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 
 private val SeekTouchHeight = 18.dp
+private val BubbleAboveGap = 4.dp
 private val SeekWaveLength = 24.dp
 internal const val SeekWaveAmplitudeScale = 0.28f
 
@@ -112,6 +113,10 @@ fun WaveProgressBar(
     // The fraction under a finger on the bar while it presses or drags, null
     // once it lifts (Now Playing's background lights the spot).
     onScrubPreview: ((Float?) -> Unit)? = null,
+    // The desktop playback bar: the bar is only the wave's own height, and the
+    // scrub's time bubble floats above it (over the keys) instead of in a
+    // 22dp band reserved over the wave.
+    bubbleAbove: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
     val noteAnchorFractions = remember(noteAnchorsMs, durationMs) {
@@ -159,6 +164,7 @@ fun WaveProgressBar(
     }
     var trackWidthPx by remember { mutableIntStateOf(1) }
     var labelWidthPx by remember { mutableIntStateOf(0) }
+    var labelHeightPx by remember { mutableIntStateOf(0) }
     val acted = actedScrub?.invoke()?.let { magnetized(it.coerceIn(0f, 1f)) }
     val latestActed = rememberUpdatedState(acted)
 
@@ -261,7 +267,7 @@ fun WaveProgressBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(40.dp)
+            .height(if (bubbleAbove) SeekTouchHeight else 40.dp)
             .pointerInput(durationMs) {
                 detectTapGestures(
                     onPress = { offset ->
@@ -342,12 +348,15 @@ fun WaveProgressBar(
                 emphasized = onNote,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .onSizeChanged { labelWidthPx = it.width }
+                    .onSizeChanged {
+                        labelWidthPx = it.width
+                        labelHeightPx = it.height
+                    }
                     .offset {
                         val x = (trackWidthPx * activePreviewFraction) - (labelWidthPx / 2f)
                         IntOffset(
                             x = x.roundToInt().coerceIn(0, (trackWidthPx - labelWidthPx).coerceAtLeast(0)),
-                            y = 0,
+                            y = if (bubbleAbove) -labelHeightPx - BubbleAboveGap.roundToPx() else 0,
                         )
                     },
             )

@@ -39,12 +39,21 @@ internal object DesktopShellMetrics {
     val RoomCorner: Dp = 20.dp
 
     /**
-     * The playback bar: Now Playing's two rows of keys (PLAY + NEXT over
-     * PREVIOUS + the wave) at [BarControlSize], with [BarVerticalPadding] above and below.
+     * The playback bar (owner 2026-12-04, after Spotify macOS): as tall as
+     * its [BarCoverSize] cover and a little more. The centre is two rows:
+     * PREVIOUS · PLAY / PAUSE ([BarPlaySize]) · NEXT ([BarKeySize]), then the
+     * wave between the times, [BarRowGap] below.
      */
-    val BarControlSize: Dp = 40.dp
-    val BarVerticalPadding: Dp = 6.dp
-    val BarHeight: Dp = BarControlSize * 2 + 4.dp + BarVerticalPadding * 2
+    val BarHeight: Dp = 72.dp
+    val BarCoverSize: Dp = 56.dp
+    val BarPlaySize: Dp = 40.dp
+    val BarKeySize: Dp = 36.dp
+    val BarKeyGap: Dp = 12.dp
+    val BarRowGap: Dp = 2.dp
+    val BarTimeWidth: Dp = 40.dp
+    val BarCentreInset: Dp = 16.dp
+    val BarPlayModeSplitWidth: Dp = 76.dp
+    val BarVolumeSliderWidth: Dp = 96.dp
     val BarStartPadding: Dp = 12.dp
     val BarEndPadding: Dp = 14.dp
 
@@ -114,6 +123,16 @@ internal fun desktopSearchWidth(rowWidth: Dp): Dp? {
 
 /** The width of the bar's centre (Now Playing's keys and the wave): a third of the window, kept readable. */
 internal fun desktopBarCentreWidth(windowWidth: Dp): Dp = (windowWidth * 0.34f).coerceIn(360.dp, 540.dp)
+
+/**
+ * The width of the bar's end group: the play-mode key, the speaker (and its slider when [volumeSlider]),
+ * Note, Queue, Devices (when [showDevices]) and Focus.
+ */
+internal fun desktopBarToolsWidth(showDevices: Boolean, volumeSlider: Boolean): Dp {
+    val keys = DesktopShellMetrics.BarKeySize + DesktopShellMetrics.ToolSize * (if (showDevices) 5 else 4)
+    val gaps = DesktopShellMetrics.ToolGap * (if (showDevices) 5 else 4)
+    return keys + gaps + if (volumeSlider) DesktopShellMetrics.BarVolumeSliderWidth else 0.dp
+}
 
 /** What the playback bar takes from the window's bottom (with its gaps), for things that must stay clear of it. */
 internal val DesktopShellBarReserve: Dp = DesktopShellMetrics.BarHeight + DesktopShellMetrics.Gap * 2
