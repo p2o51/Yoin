@@ -178,6 +178,7 @@ final class ActivityBentoSpec {
     this.row2 = const [],
     this.strips = 0,
     this.row1Height = 0,
+    this.desktopFirstRow = false,
   });
 
   final BentoRecipe recipe;
@@ -197,6 +198,10 @@ final class ActivityBentoSpec {
   /// Row 1's height before font scale: 124 for N ≤ 4, 128 from N = 5.
   final double row1Height;
 
+  /// The desktop shell's row 1 ([forDesktopShell]): two cards off the unit lines, 3 : 2
+  /// ([activitiesSecondWidth]).
+  final bool desktopFirstRow;
+
   /// Every card the bento shows, the hero slot included.
   int get totalSlots => switch (recipe) {
         BentoRecipe.units => row1.length + row2.length + strips,
@@ -214,10 +219,28 @@ final class ActivityBentoSpec {
       _listEq(other.row1, row1) &&
       _listEq(other.row2, row2) &&
       other.strips == strips &&
-      other.row1Height == row1Height;
+      other.row1Height == row1Height &&
+      other.desktopFirstRow == desktopFirstRow;
 
   @override
-  int get hashCode => Object.hash(recipe, units, Object.hashAll(row1), Object.hashAll(row2), strips, row1Height);
+  int get hashCode =>
+      Object.hash(recipe, units, Object.hashAll(row1), Object.hashAll(row2), strips, row1Height, desktopFirstRow);
+
+  /// The bento in the desktop shell (owner 2026-12-04, bar v3 round; prototype .act-row.r1, as the Mac and
+  /// Android apps): row 1 is the newest card in the wide slot and one wide card beside it, 3 : 2, the second
+  /// widened to its title ([activitiesSecondWidth]) — not the unit palette's row. The other rows keep the
+  /// palette; code recipes are left as they are.
+  ActivityBentoSpec forDesktopShell() => recipe != BentoRecipe.units
+      ? this
+      : ActivityBentoSpec(
+          recipe: recipe,
+          units: units,
+          row1: const [2, 2],
+          row2: row2,
+          strips: strips,
+          row1Height: row1Height,
+          desktopFirstRow: true,
+        );
 
   @override
   String toString() => 'ActivityBentoSpec($recipe, N=$units, $row1 / $row2, strips $strips)';
@@ -276,6 +299,11 @@ ActivityBentoSpec activityBentoSpec({required int feedUnits, required bool compa
     row1Height: units <= HomeFeedMetrics.cappedMaxUnits ? HomeBentoMetrics.heroHeight : HomeBentoMetrics.unitsRow1HeightWide,
   );
 }
+
+/// The second card's width in the desktop shell's row 1, [avail] wide with the gap taken out: 2/5 of it, or
+/// what the card needs to show its title whole ([natural]), but never more than half.
+double activitiesSecondWidth(double avail, double natural) =>
+    math.max(avail * HomeBentoMetrics.desktopSecondShare, math.min(natural, avail / 2));
 
 /// What a unit slot renders.
 enum SlotKind { hero, wide, small, strip }
