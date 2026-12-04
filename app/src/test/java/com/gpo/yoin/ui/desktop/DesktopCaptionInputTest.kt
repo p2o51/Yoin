@@ -44,8 +44,8 @@ import org.robolectric.annotation.Config
  * - the title row lives in the window's caption bar, where Android takes every press (to drag the
  *   window) unless the app excludes the spot: each key reports a system gesture exclusion rect and the
  *   empty stretches between them don't;
- * - `adb shell input mouse` presses carry no button (buttonState 0): the heart still holds and rates
- *   on them, while a right click neither likes nor holds.
+ * - `adb shell input mouse` presses carry no button (buttonState 0): the score ring still holds and
+ *   rates on them and the heart still likes, while a right click neither holds nor likes.
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(qualifiers = "w1280dp-h800dp-hdpi")
@@ -117,26 +117,28 @@ class DesktopCaptionInputTest {
     fun should_holdAndRate_when_anInjectedMousePressHasNoButton() {
         var rated by mutableStateOf<Float?>(null)
         var likes = 0
+        var ringClicks = 0
         rule.mainClock.autoAdvance = false
         rule.setContent {
             view = LocalView.current
             YoinTheme {
                 Box(Modifier.size(400.dp)) {
-                    // Room above the heart for the rising bar.
+                    // Room above the ring for the rising bar.
                     DesktopRateStack(
                         score = 9.2f,
                         liked = false,
                         hold = remember { DesktopRateHoldState() }.also { holdRef = it },
                         onToggleLike = { likes++ },
                         onRelease = { if (it is DesktopRateOutcome.Rated) rated = it.score },
+                        onRingClick = { ringClicks++ },
                         modifier = Modifier.offset(200.dp, 300.dp),
                     )
                 }
             }
         }
         frames(500L)
-        val heart = rule.onNodeWithTag(DesktopBarTags.HEART).getBoundsInRoot()
-        val origin = with(rule.density) { Offset(heart.left.toPx(), heart.top.toPx()) }
+        val ring = rule.onNodeWithTag(DesktopBarTags.RING, useUnmergedTree = true).getBoundsInRoot()
+        val origin = with(rule.density) { Offset(ring.left.toPx(), ring.top.toPx()) }
         fun at(x: Float, y: Float) = with(rule.density) { origin + Offset(x.dp.toPx(), y.dp.toPx()) }
         val g = DesktopRateGeometry
 
@@ -154,22 +156,32 @@ class DesktopCaptionInputTest {
 
         assertFalse("the hold ended", holdRef?.open == true)
         assertFalse("the bar went away", runCatching { rule.onNodeWithTag(DesktopBarTags.RATE_BAR).fetchSemanticsNode() }.isSuccess)
-        // A right click: no like, no hold.
-        val right = SystemClock.uptimeMillis()
-        mouse(MotionEvent.ACTION_DOWN, right, at(14f, 14f), buttons = MotionEvent.BUTTON_SECONDARY)
-        frames(g.HOLD_MS + 150)
-        assertFalse(runCatching { rule.onNodeWithTag(DesktopBarTags.RATE_BAR).fetchSemanticsNode() }.isSuccess)
-        mouse(MotionEvent.ACTION_UP, right, at(14f, 14f), buttons = 0)
-        frames(600L)
+        // A right click on the ring: no hold, no click; on the heart: no like.
+        for (y in listOf(14f, g.HEART_TOP + 14f)) {
+            val right = SystemClock.uptimeMillis()
+            mouse(MotionEvent.ACTION_DOWN, right, at(14f, y), buttons = MotionEvent.BUTTON_SECONDARY)
+            frames(g.HOLD_MS + 150)
+            assertFalse(runCatching { rule.onNodeWithTag(DesktopBarTags.RATE_BAR).fetchSemanticsNode() }.isSuccess)
+            mouse(MotionEvent.ACTION_UP, right, at(14f, y), buttons = 0)
+            frames(600L)
+        }
         assertEquals(0, likes)
+        assertEquals(0, ringClicks)
 
-        // A plain injected click likes.
+        // A plain injected click on the heart likes; on the ring, it is the ring's click.
         val click = SystemClock.uptimeMillis()
-        mouse(MotionEvent.ACTION_DOWN, click, at(14f, 14f), buttons = 0)
+        mouse(MotionEvent.ACTION_DOWN, click, at(14f, g.HEART_TOP + 14f), buttons = 0)
         frames(50L)
-        mouse(MotionEvent.ACTION_UP, click, at(14f, 14f), buttons = 0)
+        mouse(MotionEvent.ACTION_UP, click, at(14f, g.HEART_TOP + 14f), buttons = 0)
         frames(600L)
         assertEquals(1, likes)
+        val ringClick = SystemClock.uptimeMillis()
+        mouse(MotionEvent.ACTION_DOWN, ringClick, at(14f, 14f), buttons = 0)
+        frames(50L)
+        mouse(MotionEvent.ACTION_UP, ringClick, at(14f, 14f), buttons = 0)
+        frames(600L)
+        assertEquals(1, ringClicks)
+        assertEquals(8.6f, rated)
     }
 
     private fun frames(ms: Long) {

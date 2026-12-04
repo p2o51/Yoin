@@ -37,6 +37,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
+import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.common.asString
@@ -311,6 +312,7 @@ internal fun DesktopShellHost(
                                 isPlaying = state.isPlaying,
                                 durationMs = state.durationMs,
                                 canOpenAlbum = state.albumId != null,
+                                canAddToPlaylist = Capability.PLAYLISTS_WRITE in state.serviceFeatures.capabilities,
                             )
                         },
                         positionMs = { position.value },
@@ -329,6 +331,8 @@ internal fun DesktopShellHost(
                             onPrevious = nowPlayingViewModel::skipPrevious,
                             onSeek = nowPlayingViewModel::seekTo,
                             onToggleFavorite = nowPlayingViewModel::toggleFavorite,
+                            // Now Playing's heart long-press: the shell-wide add-to-playlist sheet.
+                            onAddToPlaylist = nowPlayingViewModel::requestAddCurrentToPlaylist,
                             onRate = { score ->
                                 playing?.let { state ->
                                     nowPlayingViewModel.setRating(state.songId, score)

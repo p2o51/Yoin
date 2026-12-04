@@ -9,7 +9,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -44,9 +43,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.TooltipState
 import androidx.compose.material3.rememberTooltipState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
@@ -93,6 +94,7 @@ import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -149,6 +151,8 @@ internal data class DesktopNowPlaying(
     val durationMs: Long,
     /** The song's album can be opened (a click on the title and artist). */
     val canOpenAlbum: Boolean = false,
+    /** The account writes playlists: a long-press on the heart adds the song to one. */
+    val canAddToPlaylist: Boolean = false,
 )
 
 /** Which of the bar's tools are lit, and the play mode its play-mode key shows. */
@@ -168,9 +172,11 @@ internal class DesktopBarActions(
     val onPrevious: () -> Unit = {},
     val onSeek: (Float) -> Unit = {},
     val onToggleFavorite: () -> Unit = {},
-    /** A hold released in the rising bar: the score (0…10, 0.1 steps). */
+    /** A long-press on the heart: the song into a playlist (Now Playing's heart long-press, the same picker). */
+    val onAddToPlaylist: () -> Unit = {},
+    /** A hold on the ring released in the rising bar: the score (0…10, 0.1 steps). */
     val onRate: (Float) -> Unit = {},
-    /** A hold released on the clear button: back to not rated (the host offers Undo). */
+    /** A hold released on the ring turned clear button: back to not rated (the host offers Undo). */
     val onClearRating: () -> Unit = {},
     /** The cover and its arrow: opens or closes the Now Playing panel. */
     val onTogglePanel: () -> Unit = {},
@@ -183,7 +189,7 @@ internal class DesktopBarActions(
     val onToggleMute: () -> Unit = {},
     /** The title and artist: the song's album. */
     val onOpenAlbum: () -> Unit = {},
-    /** A click on the score ring: how to rate (it is not a key of its own). */
+    /** A click on the score ring (let go before the hold): how to rate. */
     val onRingClick: () -> Unit = {},
 )
 
@@ -210,9 +216,11 @@ internal object DesktopBarTags {
  *   Playing panel; the arrow turns to point right once it is open), the title and artist
  *   right-aligned, the score ring stacked above a round-backed heart, then Note, Devices, Queue and
  *   Focus.
- * - **The heart never moves.** A click likes. Held [DesktopRateGeometry.HOLD_MS] (touch or mouse) a
- *   rating bar rises above the ring and, for a rated song, the ring morphs in place into the clear
- *   button; see [DesktopRateHoldState] for what a release does.
+ * - **The score ring never moves** (bar v3f, owner 2026-12-05, YOI-43). Held
+ *   [DesktopRateGeometry.HOLD_MS] (touch or mouse) a rating bar rises above it and, for a rated song,
+ *   the ring morphs in place into the clear button; see [DesktopRateHoldState] for what a release
+ *   does. A click on it shows how to rate.
+ * - **The heart**: a click likes; a long-press puts the song into a playlist (Now Playing's heart).
  *
  * [positionMs] / [bufferedMs] are read only in the transport's own scope. [volume] null: no volume
  * control.
@@ -623,8 +631,9 @@ private fun BarVolumeSlider(
 // ----------------------------------------------------------------------------------------- right
 
 /**
- * The score ring stacked above the heart (prototype .b3-rate), with the hold-to-rate gesture. The
- * hold is the song's own: a new song ends it without a release.
+ * The score ring stacked above the heart (prototype .b3-rate): the ring takes the hold-to-rate
+ * gesture, the heart likes and, held, adds to a playlist. The hold is the song's own: a new song ends
+ * it without a release.
  */
 @Composable
 private fun BarRateColumn(playing: DesktopNowPlaying, actions: DesktopBarActions, modifier: Modifier = Modifier) {
@@ -634,9 +643,11 @@ private fun BarRateColumn(playing: DesktopNowPlaying, actions: DesktopBarActions
         score = playing.rating,
         liked = playing.isStarred,
         canLike = playing.canLike,
+        canAddToPlaylist = playing.canAddToPlaylist,
         hold = hold,
         gestureKey = playing.songId,
         onToggleLike = { latestActions.onToggleFavorite() },
+        onAddToPlaylist = { latestActions.onAddToPlaylist() },
         onRelease = { outcome ->
             when (outcome) {
                 is DesktopRateOutcome.Rated -> latestActions.onRate(outcome.score)
@@ -650,9 +661,11 @@ private fun BarRateColumn(playing: DesktopNowPlaying, actions: DesktopBarActions
 }
 
 /**
- * The ring over the heart with the hold gesture and the rising bar, on its own so UI tests can drive
- * it. [onRelease] gets what a hold's release did; a click (let go before the hold) likes.
+ * The ring over the heart, with the ring's hold gesture and the rising bar, on its own so UI tests
+ * can drive it. [onRelease] gets what a hold's release did; a click on the ring (let go before the
+ * hold) is [onRingClick]. A click on the heart likes, a long-press on it is [onAddToPlaylist].
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun DesktopRateStack(
     score: Float?,
@@ -663,6 +676,8 @@ internal fun DesktopRateStack(
     modifier: Modifier = Modifier,
     canLike: Boolean = true,
     gestureKey: Any? = Unit,
+    canAddToPlaylist: Boolean = false,
+    onAddToPlaylist: () -> Unit = {},
     onRingClick: () -> Unit = {},
 ) {
     val rated = score != null
@@ -700,22 +715,40 @@ internal fun DesktopRateStack(
             } else {
                 stringResource(R.string.desktop_bar_not_rated)
             }
-            // No tooltip while held: nothing should pop up mid-gesture.
-            if (hold.open) {
-                BarScoreRing(score = score, armed = armed, over = over, morphs = !reduced, onClick = onRingClick)
-            } else {
-                BarTooltip(text = ringTip) {
-                    BarScoreRing(score = score, armed = armed, over = over, morphs = !reduced, onClick = onRingClick)
+            // The tip answers the mouse's hover only, never mid-hold, and the finger's long-press is
+            // the hold's. The tooltip's own input stays off for good: toggling it rebuilds the anchor
+            // and would end the gesture the ring is running.
+            val tip = rememberTooltipState()
+            val ringSource = remember { MutableInteractionSource() }
+            val ringHovered by ringSource.collectIsHoveredAsState()
+            LaunchedEffect(ringHovered, hold.open) {
+                if (ringHovered && !hold.open) {
+                    delay(RingTipDelayMs)
+                    tip.show()
+                } else {
+                    tip.dismiss()
                 }
             }
-            BarHoldHeart(
+            BarTooltip(text = ringTip, state = tip, enableUserInput = false) {
+                BarHoldRing(
+                    source = ringSource,
+                    score = score,
+                    armed = armed,
+                    over = over,
+                    morphs = !reduced,
+                    hold = hold,
+                    gestureKey = gestureKey,
+                    onRelease = onRelease,
+                    onClick = onRingClick,
+                )
+            }
+            BarHeart(
                 liked = liked,
-                rated = rated,
                 canLike = canLike,
-                hold = hold,
+                canAddToPlaylist = canAddToPlaylist,
                 gestureKey = gestureKey,
                 onToggle = onToggleLike,
-                onRelease = onRelease,
+                onAddToPlaylist = onAddToPlaylist,
             )
         }
         // The rising bar and its label, anchored at the ring's top centre (they take no room in the bar).
@@ -770,6 +803,9 @@ internal fun DesktopRateStack(
         }
     }
 }
+
+/** How long the pointer rests on the ring before its tip shows (the platform's hover tooltips' pace). */
+private const val RingTipDelayMs = 500L
 
 /** Lays the content out of the flow: centred on this point, its bottom [above] above it. */
 private fun Modifier.floatAbove(above: Dp): Modifier = layout { measurable, _ ->
@@ -828,17 +864,24 @@ private fun RisingRatingBar(value: Float?) {
 
 /**
  * The score ring (prototype .b3-ring): a 28dp track with the score's arc in primary and the number
- * inside; unrated, a dashed ring. While a rated song's heart is held ([armed]) it becomes Now
+ * inside; unrated, a dashed ring. It takes the hold-to-rate gesture: a click (let go before
+ * [DesktopRateGeometry.HOLD_MS]) is [onClick]; held, it opens [hold] and the pointer (mouse or
+ * finger) drives it until release. While a rated song's ring is held ([armed]) it becomes Now
  * Playing's clear button in place — circle → rounded square in an error tint with a bin; with the
- * pointer or finger on it ([over]) it swells 14 %, fills with error and morphs on into a 9-sided
- * cookie. Progress is read in draw and layer blocks.
+ * pointer or finger back on it ([over]) it swells 14 %, fills with error and morphs on into a 9-sided
+ * cookie. It never moves: the pointer node keeps its size and place — a scaled layer would scale the
+ * drag's coordinates — and only the faces inside swell. Progress is read in draw and layer blocks.
  */
 @Composable
-private fun BarScoreRing(
+private fun BarHoldRing(
+    source: MutableInteractionSource,
     score: Float?,
     armed: State<Float>,
     over: State<Float>,
     morphs: Boolean,
+    hold: DesktopRateHoldState,
+    gestureKey: Any?,
+    onRelease: (DesktopRateOutcome) -> Unit,
     onClick: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -848,103 +891,191 @@ private fun BarScoreRing(
     val square = lerp(scheme.surfaceContainerHigh, scheme.error, 0.22f)
     val hot = scheme.error
     val shape = remember(armed, over, morphs) { ClearMorphShape(armed, over, morphs) }
-    val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
+    val haptics = rememberYoinHaptics()
+    val release by rememberUpdatedState(onRelease)
+    val click by rememberUpdatedState(onClick)
+    val isRated by rememberUpdatedState(score != null)
     val state = ratingLabel(score)?.let { stringResource(R.string.cmp_rating_state, it) }
         ?: stringResource(R.string.cmp_rating_state_unrated)
+    val clearLabel = stringResource(R.string.cmp_rating_clear)
     Box(
         modifier = Modifier
             .testTag(DesktopBarTags.RING)
             .size(DesktopRateGeometry.RING.dp)
-            .graphicsLayer {
-                val s = 1f + if (morphs) 0.14f * over.value else 0f
-                scaleX = s
-                scaleY = s
+            .semantics {
+                role = Role.Button
+                stateDescription = state
+                onClick {
+                    click()
+                    true
+                }
+                // The hold is a drag: TalkBack and Switch Access get the clear as an action.
+                if (score != null) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(clearLabel) {
+                            release(DesktopRateOutcome.Cleared)
+                            true
+                        },
+                    )
+                }
             }
             .hoverable(source)
             .handPointer()
-            .clickable(source, indication = null, onClick = onClick)
-            .semantics { stateDescription = state },
-        contentAlignment = Alignment.Center,
-    ) {
-        // The ring face.
-        Canvas(Modifier.matchParentSize().graphicsLayer { alpha = 1f - armed.value.coerceIn(0f, 1f) }) {
-            val sw = size.minDimension * 2.5f / 32f
-            val inset = size.minDimension * 1.5f / 32f
-            val d = size.minDimension - 2 * inset
-            if (hovered) drawCircle(scheme.onSurface.copy(alpha = 0.08f))
-            if (score == null) {
-                val dash = 3.dp.toPx()
-                drawCircle(
-                    color = dashed,
-                    radius = d / 2,
-                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
-                )
-            } else {
-                drawCircle(track, d / 2, style = Stroke(sw))
-                drawArc(
-                    color = arc,
-                    startAngle = -90f,
-                    sweepAngle = 360f * (score / 10f).coerceIn(0f, 1f),
-                    useCenter = false,
-                    topLeft = Offset(inset, inset),
-                    size = Size(d, d),
-                    style = Stroke(sw, cap = StrokeCap.Round),
-                )
-            }
-        }
-        if (score != null) {
-            Text(
-                text = ratingLabel(score).orEmpty(),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.2).sp,
-                ).withTabularFigures(),
-                color = scheme.onSurface,
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier
-                    .graphicsLayer { alpha = 1f - armed.value.coerceIn(0f, 1f) }
-                    .clearAndSetSemantics {},
-            )
-            // The clear face.
-            Box(
-                modifier = Modifier
-                    .matchParentSize()
-                    .graphicsLayer {
-                        val a = armed.value.coerceIn(0f, 1f)
-                        alpha = a
-                        if (morphs) {
-                            val s = 0.6f + 0.4f * a
-                            scaleX = s
-                            scaleY = s
-                            rotationZ = -30f * (1f - a)
+            .pointerInput(gestureKey, hold) {
+                coroutineScope {
+                    val scope = this
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        // A mouse's right or middle button is not a click or a hold. A press with no
+                        // button reported (injected input, `adb shell input mouse`) counts as primary.
+                        if (isSecondaryMousePress(down.type, currentEvent.buttons)) return@awaitEachGesture
+                        down.consume()
+                        var opened = false
+                        var lifted = false
+                        var last = down.position
+                        fun hitAt(): Pair<Float, Float> = last.x / density to last.y / density
+                        val timer = scope.launch {
+                            delay(DesktopRateGeometry.HOLD_MS)
+                            opened = true
+                            haptics.performLongPress()
+                            val (x, y) = hitAt()
+                            hold.start(x, y, isRated)
+                        }
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                last = change.position
+                                if (opened) {
+                                    val before = hold.hit
+                                    val (x, y) = hitAt()
+                                    hold.move(x, y)
+                                    val now = hold.hit
+                                    when {
+                                        now.clear && !before.clear -> haptics.performThreshold()
+                                        !now.clear && before.clear -> haptics.performLightTick()
+                                        now.draft != null && now.draft != before.draft -> haptics.performSegmentTick()
+                                    }
+                                }
+                                if (!change.pressed) {
+                                    lifted = true
+                                    break
+                                }
+                            }
+                        } finally {
+                            timer.cancel()
+                            // Taken away mid-hold (the song changed, the pointer was cancelled): no release.
+                            if (opened && !lifted) hold.cancel()
+                        }
+                        when {
+                            opened && lifted -> {
+                                val outcome = hold.release()
+                                if (outcome is DesktopRateOutcome.Cleared) haptics.performConfirm()
+                                release(outcome)
+                            }
+                            // A click: let go on the ring before the hold opened.
+                            !opened && lifted &&
+                                last.x in 0f..size.width.toFloat() && last.y in 0f..size.height.toFloat() -> {
+                                haptics.performTick()
+                                click()
+                            }
                         }
                     }
-                    .drawBehind {
-                        if (armed.value <= 0.002f) return@drawBehind
-                        drawOutline(
-                            shape.createOutline(size, layoutDirection, this),
-                            lerp(square, hot, over.value.coerceIn(0f, 1f)),
-                        )
-                    },
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = YoinSymbols.Delete,
-                    contentDescription = null,
-                    tint = scheme.error,
-                    modifier = Modifier.size(16.dp),
-                )
-                Icon(
-                    imageVector = YoinSymbols.Delete,
-                    contentDescription = null,
-                    tint = scheme.onError,
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    val s = 1f + if (morphs) 0.14f * over.value else 0f
+                    scaleX = s
+                    scaleY = s
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            // The ring face.
+            Canvas(Modifier.matchParentSize().graphicsLayer { alpha = 1f - armed.value.coerceIn(0f, 1f) }) {
+                val sw = size.minDimension * 2.5f / 32f
+                val inset = size.minDimension * 1.5f / 32f
+                val d = size.minDimension - 2 * inset
+                if (hovered) drawCircle(scheme.onSurface.copy(alpha = 0.08f))
+                if (score == null) {
+                    val dash = 3.dp.toPx()
+                    drawCircle(
+                        color = dashed,
+                        radius = d / 2,
+                        style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
+                    )
+                } else {
+                    drawCircle(track, d / 2, style = Stroke(sw))
+                    drawArc(
+                        color = arc,
+                        startAngle = -90f,
+                        sweepAngle = 360f * (score / 10f).coerceIn(0f, 1f),
+                        useCenter = false,
+                        topLeft = Offset(inset, inset),
+                        size = Size(d, d),
+                        style = Stroke(sw, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            if (score != null) {
+                Text(
+                    text = ratingLabel(score).orEmpty(),
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-0.2).sp,
+                    ).withTabularFigures(),
+                    color = scheme.onSurface,
+                    maxLines = 1,
+                    softWrap = false,
                     modifier = Modifier
-                        .size(16.dp)
-                        .graphicsLayer { alpha = over.value.coerceIn(0f, 1f) },
+                        .graphicsLayer { alpha = 1f - armed.value.coerceIn(0f, 1f) }
+                        .clearAndSetSemantics {},
                 )
+                // The clear face.
+                Box(
+                    modifier = Modifier
+                        .matchParentSize()
+                        .graphicsLayer {
+                            val a = armed.value.coerceIn(0f, 1f)
+                            alpha = a
+                            if (morphs) {
+                                val s = 0.6f + 0.4f * a
+                                scaleX = s
+                                scaleY = s
+                                rotationZ = -30f * (1f - a)
+                            }
+                        }
+                        .drawBehind {
+                            if (armed.value <= 0.002f) return@drawBehind
+                            drawOutline(
+                                shape.createOutline(size, layoutDirection, this),
+                                lerp(square, hot, over.value.coerceIn(0f, 1f)),
+                            )
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = YoinSymbols.Delete,
+                        contentDescription = null,
+                        tint = scheme.error,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Icon(
+                        imageVector = YoinSymbols.Delete,
+                        contentDescription = null,
+                        tint = scheme.onError,
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer { alpha = over.value.coerceIn(0f, 1f) },
+                    )
+                }
             }
         }
     }
@@ -977,19 +1108,19 @@ private class ClearMorphShape(
 
 /**
  * The heart (prototype .b3-heart): 28dp on a round back, filled in the vivid tertiary when liked. A
- * click likes; held [DesktopRateGeometry.HOLD_MS] it opens [hold], and the pointer (mouse or finger)
- * drives it until release. It never moves: the pointer node keeps its size and place — a scaled
- * layer would scale the drag's coordinates — and only the face inside dims and gains a ring.
+ * click likes; held [DesktopRateGeometry.HOLD_MS] (touch or mouse) it puts the song into a playlist —
+ * [onAddToPlaylist], Now Playing's heart long-press and the same picker. Without [canAddToPlaylist]
+ * (the account can't write playlists) a hold does nothing — and still doesn't like. A hold that
+ * slides off the heart before then does neither.
  */
 @Composable
-private fun BarHoldHeart(
+private fun BarHeart(
     liked: Boolean,
-    rated: Boolean,
     canLike: Boolean,
-    hold: DesktopRateHoldState,
+    canAddToPlaylist: Boolean,
     gestureKey: Any?,
     onToggle: () -> Unit,
-    onRelease: (DesktopRateOutcome) -> Unit,
+    onAddToPlaylist: () -> Unit,
 ) {
     val scheme = MaterialTheme.colorScheme
     val dark = scheme.background.luminance() < 0.5f
@@ -1013,19 +1144,27 @@ private fun BarHoldHeart(
         animationSpec = YoinMotion.defaultEffectsSpec(),
         label = "desktopHeartFg",
     )
-    val held by animateFloatAsState(
-        targetValue = if (hold.open) 1f else 0f,
+    var pressed by remember { mutableStateOf(false) }
+    val press by animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
         animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
-        label = "desktopHeartHeld",
+        label = "desktopHeartPressed",
     )
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val toggle by rememberUpdatedState(onToggle)
-    val release by rememberUpdatedState(onRelease)
-    val isRated by rememberUpdatedState(rated)
+    val addToPlaylist by rememberUpdatedState(onAddToPlaylist)
     val likeEnabled by rememberUpdatedState(canLike)
-    val label = stringResource(if (liked) R.string.desktop_bar_unlike_hold else R.string.desktop_bar_like_hold)
-    val clearLabel = stringResource(R.string.cmp_rating_clear)
+    val addEnabled by rememberUpdatedState(canAddToPlaylist)
+    val label = stringResource(
+        when {
+            canAddToPlaylist && liked -> R.string.desktop_bar_unlike_hold
+            canAddToPlaylist -> R.string.desktop_bar_like_hold
+            liked -> R.string.desktop_bar_unlike
+            else -> R.string.desktop_bar_like
+        },
+    )
+    val addLabel = stringResource(R.string.detail_menu_add_to_playlist)
     Box(
         modifier = Modifier
             .testTag(DesktopBarTags.HEART)
@@ -1039,14 +1178,11 @@ private fun BarHoldHeart(
                         true
                     }
                 }
-                // The hold is a drag: TalkBack and Switch Access get the clear as an action.
-                if (rated) {
-                    customActions = listOf(
-                        CustomAccessibilityAction(clearLabel) {
-                            release(DesktopRateOutcome.Cleared)
-                            true
-                        },
-                    )
+                if (canAddToPlaylist) {
+                    onLongClick(label = addLabel) {
+                        addToPlaylist()
+                        true
+                    }
                 }
             }
             .hoverable(source)
@@ -1056,20 +1192,23 @@ private fun BarHoldHeart(
                     val scope = this
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        // A mouse's right or middle button is not a like or a hold. A press with no
-                        // button reported (injected input, `adb shell input mouse`) counts as primary.
+                        // A mouse's right or middle button is not a like or a hold (see the ring).
                         if (isSecondaryMousePress(down.type, currentEvent.buttons)) return@awaitEachGesture
                         down.consume()
-                        var opened = false
+                        pressed = true
+                        var held = false
                         var lifted = false
                         var last = down.position
-                        fun hitAt(): Pair<Float, Float> = last.x / density to last.y / density
+                        val slop = viewConfiguration.touchSlop
+                        fun onHeart() = last.x in -slop..size.width + slop && last.y in -slop..size.height + slop
                         val timer = scope.launch {
                             delay(DesktopRateGeometry.HOLD_MS)
-                            opened = true
-                            haptics.performLongPress()
-                            val (x, y) = hitAt()
-                            hold.start(x, y, isRated)
+                            held = true
+                            pressed = false
+                            if (addEnabled) {
+                                haptics.performLongPress()
+                                addToPlaylist()
+                            }
                         }
                         try {
                             while (true) {
@@ -1077,17 +1216,8 @@ private fun BarHoldHeart(
                                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
                                 change.consume()
                                 last = change.position
-                                if (opened) {
-                                    val before = hold.hit
-                                    val (x, y) = hitAt()
-                                    hold.move(x, y, isRated)
-                                    val now = hold.hit
-                                    when {
-                                        now.clear && !before.clear -> haptics.performThreshold()
-                                        !now.clear && before.clear -> haptics.performLightTick()
-                                        now.draft != null && now.draft != before.draft -> haptics.performSegmentTick()
-                                    }
-                                }
+                                // Slid off before the hold: neither a like nor a playlist.
+                                if (!held && !onHeart()) timer.cancel()
                                 if (!change.pressed) {
                                     lifted = true
                                     break
@@ -1095,21 +1225,14 @@ private fun BarHoldHeart(
                             }
                         } finally {
                             timer.cancel()
-                            // Taken away mid-hold (the song changed, the pointer was cancelled): no release.
-                            if (opened && !lifted) hold.cancel()
+                            pressed = false
                         }
-                        when {
-                            opened && lifted -> {
-                                val outcome = hold.release()
-                                if (outcome is DesktopRateOutcome.Cleared) haptics.performConfirm()
-                                release(outcome)
-                            }
-                            // A click: let go on the heart before the hold opened.
-                            !opened && lifted && likeEnabled &&
-                                last.x in 0f..size.width.toFloat() && last.y in 0f..size.height.toFloat() -> {
-                                haptics.performClick()
-                                toggle()
-                            }
+                        // A click: let go on the heart before the hold.
+                        if (!held && lifted && likeEnabled &&
+                            last.x in 0f..size.width.toFloat() && last.y in 0f..size.height.toFloat()
+                        ) {
+                            haptics.performClick()
+                            toggle()
                         }
                     }
                 }
@@ -1120,17 +1243,10 @@ private fun BarHoldHeart(
             modifier = Modifier
                 .matchParentSize()
                 .graphicsLayer {
-                    val s = 1f - 0.1f * held
+                    val s = 1f - 0.08f * press
                     scaleX = s
                     scaleY = s
                 }
-                .then(
-                    if (held > 0.01f) {
-                        Modifier.border((2 * held).dp, scheme.tertiary.copy(alpha = 0.45f), CircleShape)
-                    } else {
-                        Modifier
-                    },
-                )
                 .clip(CircleShape)
                 .background(bg)
                 .drawBehind { if (hovered) drawRect(fg.copy(alpha = 0.08f)) },
@@ -1222,6 +1338,7 @@ private fun BarTitle(playing: DesktopNowPlaying?, maxWidth: Dp, onOpenAlbum: () 
  * The cover and the arrow at the bar's far right (prototype .b3-cvb): a click opens or closes the Now
  * Playing panel; the arrow points left while it is closed and turns to point right once it is open.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun BarCoverKey(coverUrl: String?, panelOpen: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
@@ -1297,14 +1414,23 @@ private fun BarCoverKey(coverUrl: String?, panelOpen: Boolean, enabled: Boolean,
     }
 }
 
-/** A plain tooltip above its anchor (hover with a mouse, long-press with a finger). */
+/**
+ * A plain tooltip above its anchor (hover with a mouse, long-press with a finger); [enableUserInput]
+ * false stops it answering either (the ring mid-hold).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BarTooltip(text: String, content: @Composable () -> Unit) {
+private fun BarTooltip(
+    text: String,
+    state: TooltipState? = null,
+    enableUserInput: Boolean = true,
+    content: @Composable () -> Unit,
+) {
     TooltipBox(
         positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
         tooltip = { PlainTooltip { Text(text) } },
-        state = rememberTooltipState(),
+        state = state ?: rememberTooltipState(),
+        enableUserInput = enableUserInput,
     ) { content() }
 }
 

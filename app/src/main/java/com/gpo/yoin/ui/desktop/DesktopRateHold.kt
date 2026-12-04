@@ -15,16 +15,19 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The playback bar's hold-to-rate (bar v3e, owner 2026-12-04, YOI-18; the prototype's dkRateHit /
- * dkRateWire and the Mac app's RateHold). The heart never moves. Hold it [HOLD_MS] and the score ring
- * above it turns into the clear button (a rated song only: an unrated one has nothing to clear) while
- * a standing rating bar rises above the ring. Drag up into the bar = the score under the pointer,
- * live; release there = rate. Release on the clear button = clear (Undo in the snackbar). Release
- * anywhere else = cancel, the ring comes back.
+ * The playback bar's hold-to-rate (bar v3f, owner 2026-12-05, YOI-43: "长按评分那个圈圈呼出长按条，爱心长按应该是
+ * playlist"). The score ring never moves. Hold it [HOLD_MS] (finger or mouse) and a standing rating
+ * bar rises above it while the ring itself turns into the clear button (a rated song only: an unrated
+ * one has nothing to clear). Drag up into the bar = the score under the pointer, live; release there =
+ * rate. Release on the ring = clear (Undo in the snackbar). Release anywhere else = cancel.
  *
- * Geometry in dp, relative to the heart's top-left corner as laid out — never a scaled layer's, so a
- * press scale can't skew the score (the Mac's tests caught 8.6 read as 10 that way). The ring sits
- * [RING_GAP] above the heart.
+ * The clear button goes live only once the pointer has left the ring after the hold opened: the
+ * press starts on the ring, and a hold let go where it began — a look at the bar, a change of mind —
+ * must not wipe the score.
+ *
+ * Geometry in dp, relative to the ring's top-left corner as laid out — never a scaled layer's, so a
+ * press or hover scale can't skew the score (the Mac's tests caught 8.6 read as 10 that way). The
+ * heart sits [RING_GAP] below the ring.
  */
 internal object DesktopRateGeometry {
     const val HOLD_MS = 320L
@@ -46,29 +49,33 @@ internal object DesktopRateGeometry {
     /** Below the bar's foot, how far the pointer may dip and still rate. */
     const val BAR_FOOT_SLOP = 6f
 
-    /** The ring's top, relative to the heart's top (negative: above it). */
-    const val RING_TOP = -(RING + RING_GAP)
+    /** The bar's foot, relative to the ring's top (negative: above it). */
+    const val BAR_BOTTOM = -BAR_GAP
 
-    /** The bar's foot, relative to the heart's top. */
-    const val BAR_BOTTOM = RING_TOP - BAR_GAP
+    /** The heart's top, relative to the ring's top. */
+    const val HEART_TOP = RING + RING_GAP
 }
 
 /** Where the held pointer is: on the clear button, in the bar (with the score it sets), or neither. */
 @Immutable
 internal data class DesktopRateHit(val clear: Boolean = false, val inBar: Boolean = false, val draft: Float? = null)
 
-/**
- * Hit test for a pointer at ([x], [y]) dp from the heart's top-left corner. [rated]: only a rated song
- * has a clear button. The score is the bar's height under the pointer, in 0.1 steps, 0…10.
- */
-internal fun desktopRateHit(x: Float, y: Float, rated: Boolean): DesktopRateHit {
+/** The pointer at ([x], [y]) dp from the ring's top-left corner is on the ring (with its slop). */
+internal fun desktopOnRing(x: Float, y: Float): Boolean {
     val g = DesktopRateGeometry
-    val ringLeft = (g.HEART - g.RING) / 2
-    val clear = rated &&
-        x > ringLeft - g.CLEAR_SLOP && x < ringLeft + g.RING + g.CLEAR_SLOP &&
-        y > g.RING_TOP - g.CLEAR_SLOP && y < g.RING_TOP + g.RING + g.CLEAR_SLOP
+    return x > -g.CLEAR_SLOP && x < g.RING + g.CLEAR_SLOP && y > -g.CLEAR_SLOP && y < g.RING + g.CLEAR_SLOP
+}
+
+/**
+ * Hit test for a pointer at ([x], [y]) dp from the ring's top-left corner. [clearable]: the ring is a
+ * live clear button (a rated song, and the pointer has left the ring since the hold opened). The
+ * score is the bar's height under the pointer, in 0.1 steps, 0…10.
+ */
+internal fun desktopRateHit(x: Float, y: Float, clearable: Boolean): DesktopRateHit {
+    val g = DesktopRateGeometry
+    val clear = clearable && desktopOnRing(x, y)
     val inBar = !clear &&
-        abs(x - g.HEART / 2) < g.BAR_WIDTH / 2 + g.BAR_SIDE_SLOP &&
+        abs(x - g.RING / 2) < g.BAR_WIDTH / 2 + g.BAR_SIDE_SLOP &&
         y < g.BAR_BOTTOM + g.BAR_FOOT_SLOP
     val draft = if (inBar) {
         (((g.BAR_BOTTOM - y) / g.BAR_HEIGHT * 10f).coerceIn(0f, 10f) * 10f).roundToInt() / 10f
@@ -93,35 +100,44 @@ internal fun DesktopRateHit.outcome(): DesktopRateOutcome = when {
     else -> DesktopRateOutcome.Cancelled
 }
 
-/** The hold's state, read by the ring, the heart and the rising bar. */
+/** The hold's state, read by the ring and the rising bar. */
 @Stable
 internal class DesktopRateHoldState {
-    /** The heart is held: the bar shows (and, for a rated song, the ring is the clear button). */
+    /** The ring is held: the bar shows (and, for a rated song, the ring is the clear button). */
     var open by mutableStateOf(false)
         private set
     var hit by mutableStateOf(DesktopRateHit())
         private set
+    private var rated = false
+
+    /** The pointer has been off the ring since the hold opened: the clear button is live. */
+    private var leftRing = false
 
     fun start(x: Float, y: Float, rated: Boolean) {
         open = true
-        hit = desktopRateHit(x, y, rated)
+        this.rated = rated
+        leftRing = !desktopOnRing(x, y)
+        hit = desktopRateHit(x, y, clearable = rated && leftRing)
     }
 
-    fun move(x: Float, y: Float, rated: Boolean) {
-        if (open) hit = desktopRateHit(x, y, rated)
+    fun move(x: Float, y: Float) {
+        if (!open) return
+        if (!desktopOnRing(x, y)) leftRing = true
+        hit = desktopRateHit(x, y, clearable = rated && leftRing)
     }
 
     /** Ends the hold; returns what the release does. */
     fun release(): DesktopRateOutcome {
         val o = if (open) hit.outcome() else DesktopRateOutcome.Cancelled
-        open = false
-        hit = DesktopRateHit()
+        cancel()
         return o
     }
 
     /** Ends the hold without a release (the pointer was taken away, the song changed). */
     fun cancel() {
         open = false
+        rated = false
+        leftRing = false
         hit = DesktopRateHit()
     }
 }

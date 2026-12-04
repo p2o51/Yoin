@@ -15,12 +15,15 @@
     <string name="desktop_volume">Volume</string>
     <string name="desktop_mute">Mute</string>
     <string name="desktop_unmute">Unmute</string>
-    <!-- The playback bar, bar v3e (owner 2026-12-04): the heart likes on a click and rates on a long-press. -->
-    <string name="desktop_bar_like_hold">Like · long-press to rate</string>
-    <string name="desktop_bar_unlike_hold">Unlike · long-press to rate</string>
-    <string name="desktop_bar_score">Your score %1$s · long-press ♥ to rate or clear</string>
-    <string name="desktop_bar_not_rated">Not rated · long-press ♥ to rate or clear</string>
-    <string name="desktop_bar_ring_hint">Long-press the heart, then drag up into the bar to rate</string>
+    <!-- The playback bar, bar v3f (owner 2026-12-05, YOI-43): a long-press on the score ring rates; the heart likes on a click and adds to a playlist on a long-press. -->
+    <!-- Without a playlist to add to (the account can't write playlists), the heart only likes. -->
+    <string name="desktop_bar_like">Like</string>
+    <string name="desktop_bar_unlike">Unlike</string>
+    <string name="desktop_bar_like_hold">Like · long-press to add to a playlist</string>
+    <string name="desktop_bar_unlike_hold">Unlike · long-press to add to a playlist</string>
+    <string name="desktop_bar_score">Your score %1$s · long-press to rate or clear</string>
+    <string name="desktop_bar_not_rated">Not rated · long-press to rate</string>
+    <string name="desktop_bar_ring_hint">Long-press the ring, then drag up into the bar to rate</string>
     <string name="desktop_bar_panel_open">Open lyrics, About and Note</string>
     <string name="desktop_bar_panel_close">Close lyrics, About and Note</string>
     <string name="desktop_rate_drag_up">Drag up to rate</string>
