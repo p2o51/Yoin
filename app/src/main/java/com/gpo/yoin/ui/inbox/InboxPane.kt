@@ -267,7 +267,7 @@ internal fun InboxPane(
     LaunchedEffect(ids) { swipeStates.retain(ids) }
     Box(modifier) {
         AnimatedContent(
-            targetState = state.loaded && state.isEmpty && !state.archiveNote,
+            targetState = state.loaded && state.isEmpty,
             transitionSpec = {
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
                     YoinMotion.fadeOut(role = YoinMotionRole.Standard)
@@ -276,7 +276,20 @@ internal fun InboxPane(
             modifier = Modifier.fillMaxSize(),
         ) { empty ->
             if (empty) {
-                InboxEmpty(Modifier.fillMaxSize().padding(bottom = bottom))
+                // Nothing left (the last entry archived, added to a library, or none yet): the doodle, under the
+                // free Inbox's one-time note when a last archive brought it up.
+                Column(Modifier.fillMaxSize()) {
+                    AnimatedVisibility(
+                        visible = state.archiveNote,
+                        enter = YoinMotion.expandVertically(role = YoinMotionRole.Standard) +
+                            YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                        exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Standard) +
+                            YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                    ) {
+                        InboxArchiveNote(onDismiss = onArchiveNoteDismiss, modifier = Modifier.padding(top = 8.dp))
+                    }
+                    InboxEmpty(Modifier.fillMaxWidth().weight(1f).padding(bottom = bottom))
+                }
             } else {
                 InboxList(
                     state = state,
