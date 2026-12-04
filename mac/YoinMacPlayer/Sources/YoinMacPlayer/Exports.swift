@@ -65,6 +65,13 @@ public func yoin_player_set_volume(_ engine: Int32, _ volume: Float) {
     engineCall(engine, musicKit: { _ in }, av: { $0.setVolume(volume) })
 }
 
+/// Drops the items after the current one, so [engine] sends `ended` when the current item ends and the
+/// JVM picks the next one (a shuffle / repeat change). The current item keeps playing without a break.
+@_cdecl("yoin_player_end_after_current")
+public func yoin_player_end_after_current(_ engine: Int32) {
+    engineCall(engine, musicKit: { $0.endAfterCurrent() }, av: { $0.endAfterCurrent() })
+}
+
 // MARK: Now Playing + remote commands
 
 @_cdecl("yoin_nowplaying_set")

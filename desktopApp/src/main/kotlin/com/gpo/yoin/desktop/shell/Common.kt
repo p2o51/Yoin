@@ -37,7 +37,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
@@ -99,6 +101,22 @@ fun Tip(label: String, keys: String? = null, above: Boolean = false, content: @C
 @Composable
 fun RoundKey(
     icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    keys: String? = null,
+    selected: Boolean = false,
+    enabled: Boolean = true,
+    size: Dp = 40.dp,
+    iconSize: Dp = 22.dp,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    tipAbove: Boolean = false,
+) = RoundKey(rememberVectorPainter(icon), label, onClick, modifier, keys, selected, enabled, size, iconSize, tint, tipAbove)
+
+/** [RoundKey] with a painter glyph (Yoin Symbols' animated painters). */
+@Composable
+fun RoundKey(
+    icon: Painter,
     label: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,

@@ -27,8 +27,36 @@ data class DesktopPlaybackState(
     val positionSampledAtMs: Long = 0,
     val durationMs: Long? = null,
     val error: String? = null,
+    val playMode: PlayMode = PlayMode.REPEAT_OFF,
+    /** 0…1, the app's own volume (AVQueuePlayer; Apple Music follows the system volume). */
+    val volume: Float = 1f,
 ) {
     val current: DesktopTrack? get() = queue.getOrNull(index)
+}
+
+/**
+ * Shuffle × repeat, as on Android (`player/PlayMode.kt`): the bar's one play-mode button steps
+ * repeat all → shuffle → shuffle + repeat one → repeat one → repeat all ([next]). [REPEAT_OFF] (play to
+ * the end and stop) is the player's own default until the app applies the saved mode.
+ */
+enum class PlayMode(val shuffle: Boolean, val repeatOne: Boolean) {
+    REPEAT_ALL(shuffle = false, repeatOne = false),
+    SHUFFLE(shuffle = true, repeatOne = false),
+    SHUFFLE_REPEAT_ONE(shuffle = true, repeatOne = true),
+    REPEAT_ONE(shuffle = false, repeatOne = true),
+    REPEAT_OFF(shuffle = false, repeatOne = false),
+    ;
+
+    /** The queue starts over after its last track. */
+    val loops: Boolean get() = this != REPEAT_OFF
+
+    /** The mode the play-mode button's next press moves to. */
+    fun next(): PlayMode = when (this) {
+        REPEAT_ALL -> SHUFFLE
+        SHUFFLE -> SHUFFLE_REPEAT_ONE
+        SHUFFLE_REPEAT_ONE -> REPEAT_ONE
+        REPEAT_ONE, REPEAT_OFF -> REPEAT_ALL
+    }
 }
 
 /**
@@ -46,5 +74,11 @@ interface DesktopPlayer {
     fun previous()
     fun seekTo(positionMs: Long)
     fun setVolume(volume: Float)
+    /**
+     * Shuffle reorders the queue (the current track first, the rest shuffled; [DesktopPlaybackState.queue] is
+     * the play order) and turning it off restores the order it was given in; repeat one plays the current
+     * track again at its end; every mode but [PlayMode.REPEAT_OFF] starts the queue over after its last track.
+     */
+    fun setPlayMode(mode: PlayMode)
     fun release()
 }

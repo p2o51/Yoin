@@ -28,6 +28,8 @@ final class MusicKitEngine {
     private var lastPos: Double = 0
     private var lastDur: Double = 0
     private var lastEmitted = ""
+    /// endAfterCurrent() arrived while the queue was still loading: applied once it is prepared.
+    private var endAfterPending = false
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
 
     private init() {}
@@ -40,6 +42,7 @@ final class MusicKitEngine {
         userPaused = !autoplay
         wasPlaying = false
         lastEmitted = ""
+        endAfterPending = false
         queuedSongs = []
         queuedIndices = []
         loadTask?.cancel()
@@ -74,6 +77,7 @@ final class MusicKitEngine {
             try await prepareQueue(songs, indices, startAt: k)
             guard gen == generation else { return }
             if positionMs > 0 { player.playbackTime = Double(positionMs) / 1000 }
+            if endAfterPending { endAfterPending = false; endAfterCurrent() }
             if autoplay {
                 step = "play"
                 startingUntil = Date().addingTimeInterval(3)
@@ -210,6 +214,30 @@ final class MusicKitEngine {
             }
         } else {
             restart(at: queuedSongs[k])
+        }
+    }
+
+    /// Removes the entries after the current one from MusicKit's queue (and from ours, so the "finished"
+    /// inference sees the current entry as the last).
+    func endAfterCurrent() {
+        guard active else { return }
+        guard !queuedSongs.isEmpty, let cur = player.queue.currentEntry else { endAfterPending = true; return }
+        let entries = player.queue.entries
+        guard let k = entries.firstIndex(where: { $0.id == cur.id }) else { return }
+        let pos = entries.distance(from: entries.startIndex, to: k)
+        let after = entries.index(after: k)
+        if after < entries.endIndex {
+            player.queue.entries.removeSubrange(after..<entries.endIndex)
+        }
+        if entries.count == queuedIndices.count, pos < queuedIndices.count {
+            queuedSongs = Array(queuedSongs.prefix(pos + 1))
+            queuedIndices = Array(queuedIndices.prefix(pos + 1))
+        } else {
+            let index = currentIndex()
+            if let j = queuedIndices.firstIndex(of: index) {
+                queuedSongs = Array(queuedSongs.prefix(j + 1))
+                queuedIndices = Array(queuedIndices.prefix(j + 1))
+            }
         }
     }
 

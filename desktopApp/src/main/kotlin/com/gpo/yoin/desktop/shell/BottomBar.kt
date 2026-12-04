@@ -3,7 +3,6 @@ package com.gpo.yoin.desktop.shell
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
@@ -45,7 +44,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
@@ -87,6 +85,29 @@ import com.gpo.yoin.desktop.res.bar_previous
 import com.gpo.yoin.desktop.res.bar_queue
 import com.gpo.yoin.desktop.res.nothing_playing
 import com.gpo.yoin.symbols.YoinSymbols
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.text.style.TextAlign
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.player.PlayMode
+import com.gpo.yoin.desktop.res.bar_mode_repeat_all
+import com.gpo.yoin.desktop.res.bar_mode_repeat_off
+import com.gpo.yoin.desktop.res.bar_mode_repeat_one
+import com.gpo.yoin.desktop.res.bar_mode_shuffle
+import com.gpo.yoin.desktop.res.bar_mode_shuffle_repeat_one
+import com.gpo.yoin.desktop.res.bar_mute
+import com.gpo.yoin.desktop.res.bar_play_mode
+import com.gpo.yoin.desktop.res.bar_unmute
+import com.gpo.yoin.desktop.res.bar_volume
+import com.gpo.yoin.desktop.res.bar_volume_apple_music
+import com.gpo.yoin.symbols.SymbolPlayMode
+import com.gpo.yoin.symbols.rememberPlayModeSymbolPainter
+import com.gpo.yoin.symbols.rememberPlayPauseSymbolPainter
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -106,9 +127,10 @@ fun rememberPositionMs(s: DesktopPlaybackState): Long {
 }
 
 /**
- * The persistent bottom bar (SPEC items 3–5): left the song (cover, title / artist, score cookie, heart —
- * hold the heart for the vertical rating bar), centre Yoin Now Playing's layout (PAUSE pill + Next over
- * Previous + the long wave with times), right Focus / queue / devices / panel / Note.
+ * The persistent bottom bar, Spotify-height (owner 2026-12-04): a little taller than its 56 dp cover.
+ * Left the song (cover, title / artist, score cookie, heart — hold the heart for the vertical rating
+ * bar); centre Previous · a short PLAY / PAUSE pill · Next over the wave with its times; right the
+ * play-mode key, the volume, then Note, panel, queue, devices and Focus.
  */
 @Composable
 fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
@@ -117,14 +139,15 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
     val item = s.current?.let(app::itemFor)
     val pos = rememberPositionMs(s)
     val dur = s.durationMs ?: item?.track?.durationMs ?: 0L
-    Box(modifier.fillMaxWidth().height(ShellLayout.BOTTOM_BAR.dp).padding(horizontal = 16.dp)) {
+    val key = ShellLayout.BAR_KEY.dp
+    Box(modifier.fillMaxWidth().height(ShellLayout.BOTTOM_BAR.dp).padding(horizontal = ShellLayout.BAR_PADDING.dp)) {
         // Left: the song.
         Row(
-            Modifier.align(Alignment.CenterStart).widthIn(max = ((m.windowWidth - m.waveWidth) / 2 - 120).coerceAtLeast(180f).dp),
+            Modifier.align(Alignment.CenterStart).widthIn(max = m.barSideWidth.coerceAtLeast(180f).dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (item == null) {
-                Box(Modifier.size(52.dp).clip(YoinArtworkShapes.Thumb).background(MaterialTheme.colorScheme.surfaceContainerHighest))
+                Box(Modifier.size(ShellLayout.BAR_COVER.dp).clip(YoinArtworkShapes.Thumb).background(MaterialTheme.colorScheme.surfaceContainerHighest))
                 Text(
                     stringResource(Res.string.nothing_playing), style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 12.dp),
@@ -133,15 +156,20 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
                 SongBlock(app, item, store.ratings[item.key], item.key in store.likes, m.barShowsScore)
             }
         }
-        // Centre: Yoin NP's transport.
+        // Centre: the transport over the wave.
         Transport(app, s, pos, dur, m.waveWidth.dp, Modifier.align(Alignment.Center))
-        // Right: tools, on the same end axis as the top row's icons.
-        Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            RoundKey(YoinSymbols.OpenInFull, stringResource(Res.string.bar_focus), { app.focusMode = true }, keys = "$CMD L", tipAbove = true, iconSize = 20.dp)
-            RoundKey(YoinSymbols.Queue, stringResource(Res.string.bar_queue), { app.overlay = if (app.overlay == Overlay.Queue) null else Overlay.Queue }, selected = app.overlay == Overlay.Queue, tipAbove = true)
-            RoundKey(YoinSymbols.Devices, stringResource(Res.string.bar_devices), { app.overlay = if (app.overlay == Overlay.Devices) null else Overlay.Devices }, selected = app.overlay == Overlay.Devices, tipAbove = true)
-            RoundKey(YoinSymbols.Lyrics, stringResource(Res.string.bar_panel), { app.togglePanel() }, keys = "$CMD ⇧ P", selected = m.panelOpen, tipAbove = true)
-            RoundKey(YoinSymbols.EditNote, stringResource(Res.string.bar_note), { app.writeNoteNow() }, keys = "$CMD N", tipAbove = true, enabled = item != null)
+        // Right: play mode and volume by the wave, then the tools, on the top row's end axis.
+        Row(
+            Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(ShellLayout.BAR_KEY_GAP.dp),
+        ) {
+            PlayModeKey(s.playMode, key) { app.cyclePlayMode() }
+            VolumeControl(app, s, key, m.barVolumeSlider)
+            RoundKey(YoinSymbols.EditNote, stringResource(Res.string.bar_note), { app.writeNoteNow() }, keys = "$CMD N", tipAbove = true, enabled = item != null, size = key, iconSize = 20.dp)
+            RoundKey(YoinSymbols.Lyrics, stringResource(Res.string.bar_panel), { app.togglePanel() }, keys = "$CMD ⇧ P", selected = m.panelOpen, tipAbove = true, size = key, iconSize = 20.dp)
+            RoundKey(YoinSymbols.Queue, stringResource(Res.string.bar_queue), { app.overlay = if (app.overlay == Overlay.Queue) null else Overlay.Queue }, selected = app.overlay == Overlay.Queue, tipAbove = true, size = key, iconSize = 20.dp)
+            RoundKey(YoinSymbols.Devices, stringResource(Res.string.bar_devices), { app.overlay = if (app.overlay == Overlay.Devices) null else Overlay.Devices }, selected = app.overlay == Overlay.Devices, tipAbove = true, size = key, iconSize = 20.dp)
+            RoundKey(YoinSymbols.OpenInFull, stringResource(Res.string.bar_focus), { app.focusMode = true }, keys = "$CMD L", tipAbove = true, size = key, iconSize = 18.dp)
         }
     }
 }
@@ -151,8 +179,8 @@ private fun SongBlock(app: YoinApp, item: TrackItem, score: Float?, liked: Boole
     Tip(item.track.album ?: item.track.title, null, above = true) {
         CoverImage(
             item.track.coverUrl,
-            Modifier.size(52.dp).pointerHoverIcon(PointerIcon.Hand).clickable { app.togglePanel(PanelTab.LYRICS) },
-            YoinArtworkShapes.Thumb, requestSize = 104.dp,
+            Modifier.size(ShellLayout.BAR_COVER.dp).pointerHoverIcon(PointerIcon.Hand).clickable { app.togglePanel(PanelTab.LYRICS) },
+            YoinArtworkShapes.Thumb, requestSize = 112.dp,
         )
     }
     Column(
@@ -259,83 +287,188 @@ fun HoldHeart(liked: Boolean, score: Float?, onToggle: () -> Unit, onRate: (Floa
 const val HoldToRateMs = 260L
 
 /**
- * Yoin Now Playing's transport, folded into the bar (SPEC item 4, the owner's sketch): the PAUSE pill and
- * Next on top; Previous and the long wave with its times below, the pill and Previous on one start edge.
+ * The bar's centre column (owner 2026-12-04, Spotify's layout): Previous and Next as plain icons either
+ * side of a short PLAY / PAUSE pill; below, the wave with the position on its left and the length on its right.
  */
 @Composable
-fun Transport(app: YoinApp, s: DesktopPlaybackState, pos: Long, dur: Long, waveWidth: Dp, modifier: Modifier = Modifier, big: Boolean = false) {
+fun Transport(app: YoinApp, s: DesktopPlaybackState, pos: Long, dur: Long, waveWidth: Dp, modifier: Modifier = Modifier) {
     val enabled = s.current != null
-    val keyH = if (big) 48.dp else 36.dp
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(if (big) 8.dp else 4.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PlayPill(s.isPlaying, enabled, keyH) { app.togglePlay() }
-            TonalKey(YoinSymbols.SkipNextFilled, stringResource(Res.string.bar_next), "$CMD →", keyH, enabled) { app.player.next() }
+    val key = ShellLayout.BAR_KEY.dp
+    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            RoundKey(
+                YoinSymbols.SkipPreviousFilled, stringResource(Res.string.bar_previous), { app.player.previous() },
+                keys = "$CMD ←", enabled = enabled, size = key, iconSize = 22.dp, tint = MaterialTheme.colorScheme.onSurface, tipAbove = true,
+            )
+            PlayKey(s.isPlaying, enabled) { app.togglePlay() }
+            RoundKey(
+                YoinSymbols.SkipNextFilled, stringResource(Res.string.bar_next), { app.player.next() },
+                keys = "$CMD →", enabled = enabled, size = key, iconSize = 22.dp, tint = MaterialTheme.colorScheme.onSurface, tipAbove = true,
+            )
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            TonalKey(YoinSymbols.SkipPreviousFilled, stringResource(Res.string.bar_previous), "$CMD ←", keyH, enabled) { app.player.previous() }
+            val timeStyle = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp).withTabularFigures()
             Text(
-                formatTrackDuration(pos), style = MaterialTheme.typography.labelMedium.withTabularFigures(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 10.dp, end = 8.dp).widthIn(min = 34.dp),
+                formatTrackDuration(pos), style = timeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.End,
+                maxLines = 1, modifier = Modifier.width(TimeWidth).padding(end = 8.dp),
             )
             WaveProgressBar(
                 progress = if (dur > 0) pos.toFloat() / dur else 0f,
                 durationMs = dur,
                 onSeek = { f -> app.player.seekTo((f * dur).toLong()) },
                 isPlaying = s.isPlaying,
-                height = 28.dp,
+                height = 20.dp,
                 modifier = Modifier.width(waveWidth),
             )
             Text(
-                "-" + formatTrackDuration((dur - pos).coerceAtLeast(0)), style = MaterialTheme.typography.labelMedium.withTabularFigures(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 8.dp).widthIn(min = 40.dp),
+                formatTrackDuration(dur.coerceAtLeast(0)), style = timeStyle, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, modifier = Modifier.width(TimeWidth).padding(start = 8.dp),
             )
         }
     }
 }
 
-/** The big PAUSE / PLAY pill (Yoin NP's tr-play). */
+/** Each time label's slot beside the wave (ShellLayout.BAR_TIMES is both). */
+private val TimeWidth = (ShellLayout.BAR_TIMES / 2).dp
+
+/** The short PLAY / PAUSE pill: Yoin's pill kept, only a little wider than tall; the symbol morphs. */
 @Composable
-private fun PlayPill(playing: Boolean, enabled: Boolean, h: Dp, onClick: () -> Unit) {
+private fun PlayKey(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val w by animateDpAsState(if (playing) h * 2.9f else h * 2.6f, YoinMotion.spatialSpring())
-    val bg by animateColorAsState(
-        if (hovered) MaterialTheme.colorScheme.primary.copy(alpha = 0.9f) else MaterialTheme.colorScheme.primary,
-        YoinMotion.fastEffectsSpec(),
-    )
+    val pressed by source.collectIsPressedAsState()
+    val scale by animateFloatAsState(if (pressed) 0.94f else if (hovered) 1.04f else 1f, YoinMotion.fastSpatialSpring())
+    val bg = MaterialTheme.colorScheme.primary
     Tip(stringResource(if (playing) Res.string.bar_pause_pill else Res.string.bar_play_pill), "Space", above = true) {
         Box(
-            Modifier.width(w).height(h).clip(YoinShapeTokens.Full).background(if (enabled) bg else bg.copy(alpha = 0.4f))
+            Modifier.size(PlayKeyWidth, PlayKeyHeight).graphicsLayer { scaleX = scale; scaleY = scale }
+                .clip(YoinShapeTokens.Full).background(if (enabled) bg else bg.copy(alpha = 0.4f))
                 .hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, enabled = enabled, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
-            AnimatedContent(playing, transitionSpec = { fadeIn(YoinMotion.defaultEffectsSpec()) togetherWith fadeOut(YoinMotion.fastEffectsSpec()) }) { p ->
-                Text(
-                    stringResource(if (p) Res.string.bar_pause_pill else Res.string.bar_play_pill).uppercase(),
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold, fontSize = (h.value * 0.36f).sp, letterSpacing = 0.6.sp),
-                    color = MaterialTheme.colorScheme.onPrimary,
+            Icon(
+                rememberPlayPauseSymbolPainter(playing),
+                stringResource(if (playing) Res.string.bar_pause_pill else Res.string.bar_play_pill),
+                tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+private val PlayKeyWidth = 52.dp
+private val PlayKeyHeight = 36.dp
+
+/** Yoin's one play-mode key (Android PlayModeButton, unsplit): lit in the primary colour off repeat-all. */
+@Composable
+private fun PlayModeKey(mode: PlayMode, size: Dp, onClick: () -> Unit) {
+    val lit = mode != PlayMode.REPEAT_ALL
+    val tint by animateColorAsState(
+        if (lit) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        YoinMotion.defaultEffectsSpec(),
+    )
+    val state = stringResource(
+        when (mode) {
+            PlayMode.REPEAT_ALL -> Res.string.bar_mode_repeat_all
+            PlayMode.SHUFFLE -> Res.string.bar_mode_shuffle
+            PlayMode.SHUFFLE_REPEAT_ONE -> Res.string.bar_mode_shuffle_repeat_one
+            PlayMode.REPEAT_ONE -> Res.string.bar_mode_repeat_one
+            PlayMode.REPEAT_OFF -> Res.string.bar_mode_repeat_off
+        },
+    )
+    val dot by animateFloatAsState(if (lit) 1f else 0f, YoinMotion.fastSpatialSpring())
+    Box(contentAlignment = Alignment.Center) {
+        RoundKey(
+            rememberPlayModeSymbolPainter(mode.toSymbol()), "${stringResource(Res.string.bar_play_mode)} · $state", onClick,
+            size = size, iconSize = 20.dp, tint = tint, tipAbove = true,
+        )
+        // Spotify's "on" dot under the key, so shuffle / repeat one read at a glance in either theme.
+        if (dot > 0.01f) {
+            Box(
+                Modifier.align(Alignment.BottomCenter).offset(y = 5.dp).size(4.dp)
+                    .graphicsLayer { scaleX = dot; scaleY = dot; alpha = dot.coerceIn(0f, 1f) }
+                    .clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+            )
+        }
+    }
+}
+
+private fun PlayMode.toSymbol(): SymbolPlayMode = when (this) {
+    PlayMode.REPEAT_ALL, PlayMode.REPEAT_OFF -> SymbolPlayMode.RepeatAll
+    PlayMode.SHUFFLE -> SymbolPlayMode.Shuffle
+    PlayMode.SHUFFLE_REPEAT_ONE -> SymbolPlayMode.ShuffleRepeatOne
+    PlayMode.REPEAT_ONE -> SymbolPlayMode.RepeatOne
+}
+
+/**
+ * The speaker key (mute / unmute) and, when there's room, a slim slider. It sets the app's own volume
+ * (AVQueuePlayer, Navidrome / Subsonic); MusicKit has no volume API, so Apple Music follows the Mac's.
+ */
+@Composable
+private fun VolumeControl(app: YoinApp, s: DesktopPlaybackState, size: Dp, showSlider: Boolean) {
+    val appleMusic = s.current?.source == DesktopSource.APPLE_MUSIC
+    val muted = s.volume <= 0f
+    val label = when {
+        appleMusic -> stringResource(Res.string.bar_volume_apple_music)
+        muted -> stringResource(Res.string.bar_unmute)
+        else -> stringResource(Res.string.bar_mute)
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        RoundKey(
+            if (muted) YoinSymbols.VolumeMute else YoinSymbols.VolumeUp, label, { app.toggleMute() },
+            size = size, iconSize = 20.dp, tipAbove = true,
+        )
+        if (showSlider) {
+            Tip(if (appleMusic) label else stringResource(Res.string.bar_volume), null, above = true) {
+                VolumeSlider(
+                    s.volume,
+                    onChange = { app.setVolume(it, persist = false) },
+                    onDone = { app.setVolume(app.playback.value.volume) },
+                    modifier = Modifier.padding(start = 4.dp, end = 4.dp).width(ShellLayout.BAR_VOLUME_SLIDER.dp),
                 )
             }
         }
     }
 }
 
-/** A round tonal key (Yoin NP's Next / Previous). */
+/** A slim horizontal slider: a 4 dp track, filled to [value]; the knob shows on hover and while dragging. */
 @Composable
-private fun TonalKey(icon: ImageVector, label: String, keys: String, size: Dp, enabled: Boolean, onClick: () -> Unit) {
+private fun VolumeSlider(value: Float, onChange: (Float) -> Unit, onDone: () -> Unit, modifier: Modifier = Modifier) {
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        if (hovered) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
-        YoinMotion.fastEffectsSpec(),
+    var dragging by remember { mutableStateOf(false) }
+    val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
+    val knob by animateFloatAsState(if (hovered || dragging) 1f else 0f, YoinMotion.fastEffectsSpec())
+    val track = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f)
+    val idleFill = MaterialTheme.colorScheme.onSurfaceVariant
+    val activeFill = MaterialTheme.colorScheme.primary
+    Box(
+        modifier.height(24.dp).hoverable(source).pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    dragging = true
+                    change((down.position.x / size.width).coerceIn(0f, 1f))
+                    while (true) {
+                        val e = awaitPointerEvent()
+                        val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!c.pressed) break
+                        c.consume()
+                        change((c.position.x / size.width).coerceIn(0f, 1f))
+                    }
+                    dragging = false
+                    done()
+                }
+            }
+            .drawBehind {
+                val h = 4.dp.toPx()
+                val y = size.height / 2
+                val r = CornerRadius(h / 2)
+                drawRoundRect(track, Offset(0f, y - h / 2), Size(size.width, h), r)
+                val x = size.width * value.coerceIn(0f, 1f)
+                drawRoundRect(lerp(idleFill, activeFill, knob), Offset(0f, y - h / 2), Size(x, h), r)
+                if (knob > 0.01f) drawCircle(lerp(idleFill, activeFill, knob), radius = 6.dp.toPx() * knob, center = Offset(x.coerceIn(6.dp.toPx(), size.width - 6.dp.toPx()), y))
+            },
     )
-    Tip(label, keys, above = true) {
-        Box(
-            Modifier.size(size).clip(CircleShape).background(bg).hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-                .clickable(source, null, enabled = enabled, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, label, tint = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = if (enabled) 1f else 0.4f), modifier = Modifier.size(size * 0.5f))
-        }
-    }
 }

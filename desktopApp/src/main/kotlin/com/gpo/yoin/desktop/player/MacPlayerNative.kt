@@ -81,6 +81,8 @@ interface MacPlayerNative {
     fun skipTo(engine: MacEngine, index: Int)
     fun seek(engine: MacEngine, positionMs: Long)
     fun setVolume(engine: MacEngine, volume: Float)
+    /** Drops the items after the current one, so the engine sends `ended` when this track ends (a play-mode change). */
+    fun endAfterCurrent(engine: MacEngine)
 
     fun setNowPlaying(info: NowPlayingInfo)
     fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean)

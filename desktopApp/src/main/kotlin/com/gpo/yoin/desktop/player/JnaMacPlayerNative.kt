@@ -35,6 +35,7 @@ class JnaMacPlayerNative(private val lib: YoinMacLib) : MacPlayerNative {
     override fun skipTo(engine: MacEngine, index: Int) = lib.yoin_player_skip_to(engine.id, index)
     override fun seek(engine: MacEngine, positionMs: Long) = lib.yoin_player_seek(engine.id, positionMs)
     override fun setVolume(engine: MacEngine, volume: Float) = lib.yoin_player_set_volume(engine.id, volume)
+    override fun endAfterCurrent(engine: MacEngine) = lib.yoin_player_end_after_current(engine.id)
 
     override fun setNowPlaying(info: NowPlayingInfo) = lib.yoin_nowplaying_set(
         info.title, info.artist, info.album, info.artworkUrl,

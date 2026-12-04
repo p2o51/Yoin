@@ -30,6 +30,12 @@ Background: `docs/mac-compose-spike.md`.
   restarts the track after 3 s. Every native queue has a generation number; stale events are dropped.
 - State: the engines report every 0.5 s while playing (and on changes); `DesktopPlaybackState`
   carries `positionMs` + `positionSampledAtMs` for the UI to extrapolate.
+- Play modes (`PlayMode`, as Android's): shuffle reorders the JVM queue (current track first; turning it off
+  restores the given order), repeat one loads a one-track segment and reloads it at its end, and every mode
+  but `REPEAT_OFF` (the player's default until the app applies the saved mode) wraps after the last track.
+  A mode change mid-song calls `yoin_player_end_after_current`: AVQueuePlayer drops the items after the
+  current one and MusicKit removes the later queue entries, so the song plays on and the next one comes
+  from the new order (no gapless hand-over at that one transition).
 - Volume: `setVolume` sets AVQueuePlayer's volume. ApplicationMusicPlayer has no volume API on macOS;
   Apple Music follows the system output volume.
 - MusicKit has no "queue finished" signal; the engine infers it (playback stopped by itself within

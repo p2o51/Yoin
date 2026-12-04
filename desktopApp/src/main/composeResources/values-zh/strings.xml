@@ -37,6 +37,16 @@
     <string name="bar_play_pill">播放</string>
     <string name="bar_previous">上一首</string>
     <string name="bar_queue">播放队列</string>
+    <string name="bar_play_mode">播放模式</string>
+    <string name="bar_mode_repeat_all">列表循环</string>
+    <string name="bar_mode_shuffle">随机播放</string>
+    <string name="bar_mode_shuffle_repeat_one">随机播放，单曲循环</string>
+    <string name="bar_mode_repeat_one">单曲循环</string>
+    <string name="bar_mode_repeat_off">不循环</string>
+    <string name="bar_volume">音量</string>
+    <string name="bar_mute">静音</string>
+    <string name="bar_unmute">取消静音</string>
+    <string name="bar_volume_apple_music">Apple Music 跟随 Mac 的系统音量</string>
     <string name="devices_note">AirPlay 为整台 Mac 选择扬声器，Yoin 跟随系统输出。</string>
     <string name="devices_this_mac">这台 Mac</string>
     <string name="devices_title">播放到</string>

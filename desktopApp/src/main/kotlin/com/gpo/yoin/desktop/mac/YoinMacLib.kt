@@ -29,6 +29,7 @@ interface YoinMacLib : Library {
     fun yoin_player_skip_to(engine: Int, index: Int)
     fun yoin_player_seek(engine: Int, positionMs: Long)
     fun yoin_player_set_volume(engine: Int, volume: Float)
+    fun yoin_player_end_after_current(engine: Int)
 
     fun yoin_nowplaying_set(title: String, artist: String, album: String?, artworkUrl: String?, durationMs: Long, positionMs: Long, playing: Int)
     fun yoin_nowplaying_update(positionMs: Long, durationMs: Long, playing: Int)

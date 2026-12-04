@@ -21,6 +21,7 @@ import com.gpo.yoin.desktop.data.trackKey
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
 import com.gpo.yoin.desktop.player.DesktopPlayer
 import com.gpo.yoin.desktop.player.DesktopTrack
+import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.shared.data.lyrics.LyricsRegistry
 import com.gpo.yoin.shared.data.subsonic.SubsonicClient
 import java.util.UUID
@@ -103,6 +104,10 @@ class YoinApp(
     val lyrics: StateFlow<Pair<String, TrackLyrics?>?> = _lyrics.asStateFlow()
 
     init {
+        store.data.value.settings.let { st ->
+            player.setPlayMode(runCatching { PlayMode.valueOf(st.playMode) }.getOrDefault(PlayMode.REPEAT_ALL))
+            player.setVolume(st.volume.coerceIn(0f, 1f))
+        }
         connectActiveAccount()
         // Each new current track: a recent play, and its lyrics.
         player.state.map { it.current }.distinctUntilChanged().onEach { t ->
@@ -127,6 +132,32 @@ class YoinApp(
     }
 
     fun togglePlay() = player.togglePlayPause()
+
+    /** The bar's play-mode button: repeat all → shuffle → shuffle + repeat one → repeat one → repeat all. */
+    fun cyclePlayMode() {
+        val mode = player.state.value.playMode.next()
+        player.setPlayMode(mode)
+        store.settings { it.copy(playMode = mode.name) }
+    }
+
+    /** The bar's volume slider; [persist] once the drag ends. */
+    fun setVolume(volume: Float, persist: Boolean = true) {
+        player.setVolume(volume)
+        if (persist) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
+    }
+
+    /** Volume before the speaker key muted it. */
+    private var unmutedVolume = 1f
+
+    fun toggleMute() {
+        val v = player.state.value.volume
+        if (v > 0f) {
+            unmutedVolume = v
+            setVolume(0f)
+        } else {
+            setVolume(unmutedVolume.takeIf { it > 0f } ?: 1f)
+        }
+    }
 
     /** The position now (the player samples it; extrapolate while playing). */
     fun positionNow(): Long {

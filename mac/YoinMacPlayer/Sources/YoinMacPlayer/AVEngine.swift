@@ -173,6 +173,22 @@ final class AVEngine {
         }
     }
 
+    /// Keeps the current item and removes the ones queued after it: it becomes the segment's last, so its
+    /// end sends `ended`.
+    func endAfterCurrent() {
+        guard active, let current = player.currentItem else { return }
+        let cur = currentIndex()
+        guard cur >= 0 else { return }
+        for item in player.items() where item !== current {
+            player.remove(item)
+            let key = ObjectIdentifier(item)
+            indexOf[key] = nil
+            itemObservers[key] = nil
+        }
+        urls = Array(urls.prefix(cur + 1))
+        highestQueued = cur
+    }
+
     func setVolume(_ v: Float) {
         player.volume = max(0, min(1, v))
     }

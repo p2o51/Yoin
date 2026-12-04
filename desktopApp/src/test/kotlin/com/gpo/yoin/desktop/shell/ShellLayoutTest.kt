@@ -56,4 +56,17 @@ class ShellLayoutTest {
         assertTrue(ShellLayout.homeTwoColumns(1260f))
         assertFalse(ShellLayout.homeTwoColumns(900f))
     }
+
+    @Test
+    fun bottomBarFollowsTheCoverAndItsRightGroupFits() {
+        assertTrue(ShellLayout.BOTTOM_BAR - ShellLayout.BAR_COVER in 8f..20f, "a little taller than the cover")
+        assertFalse(ShellLayout.compute(960f, false, false).barVolumeSlider)
+        assertTrue(ShellLayout.compute(1440f, false, false).barVolumeSlider)
+        for (w in listOf(960f, 1040f, 1179f, 1180f, 1280f, 1440f, 1728f, 2560f)) {
+            val m = ShellLayout.compute(w, false, false)
+            val right = ShellLayout.BAR_KEYS * ShellLayout.BAR_KEY + (ShellLayout.BAR_KEYS - 1) * ShellLayout.BAR_KEY_GAP +
+                if (m.barVolumeSlider) ShellLayout.BAR_VOLUME_SLIDER + 8f else 0f
+            assertTrue(m.barSideWidth >= right, "right group ($right) clears the centre column at $w (side ${m.barSideWidth})")
+        }
+    }
 }

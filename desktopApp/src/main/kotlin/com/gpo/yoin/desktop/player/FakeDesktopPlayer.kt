@@ -31,6 +31,8 @@ class FakeDesktopPlayer(
         private set
     var released: Boolean = false
         private set
+    /** While shuffled: the queue as given, to go back to. */
+    private var original: List<DesktopTrack>? = null
 
     private val ticker: Job? = scope?.launch {
         var last = clock()
@@ -44,14 +46,17 @@ class FakeDesktopPlayer(
 
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) {
         calls += "play(${queue.size}@$startIndex)"
+        val mode = _state.value.playMode
+        original = null
         _state.value = if (queue.isEmpty()) {
-            DesktopPlaybackState()
+            DesktopPlaybackState(playMode = mode, volume = volume)
         } else {
-            val i = startIndex.coerceIn(queue.indices)
+            val start = startIndex.coerceIn(queue.indices)
+            val (q, i) = if (mode.shuffle) shuffled(queue, start) else queue to start
             DesktopPlaybackState(
-                queue = queue, index = i, isPlaying = true, positionMs = positionMs,
-                positionSampledAtMs = clock(), durationMs = queue[i].durationMs ?: defaultDurationMs,
-                error = unplayable(queue[i]),
+                queue = q, index = i, playMode = mode, volume = volume, isPlaying = true, positionMs = positionMs,
+                positionSampledAtMs = clock(), durationMs = q[i].durationMs ?: defaultDurationMs,
+                error = unplayable(q[i]),
             ).let { if (it.error != null) it.copy(isPlaying = false) else it }
         }
     }
@@ -73,14 +78,19 @@ class FakeDesktopPlayer(
     override fun next() {
         calls += "next"
         val s = _state.value
-        if (s.index + 1 < s.queue.size) goTo(s.index + 1)
+        if (s.current == null) return
+        if (s.index + 1 < s.queue.size) goTo(s.index + 1) else if (s.playMode.loops) goTo(0)
     }
 
     override fun previous() {
         calls += "previous"
         val s = _state.value
         if (s.current == null) return
-        if (position(s) > 3_000 || s.index == 0) seekInternal(0) else goTo(s.index - 1)
+        when {
+            position(s) > 3_000 || (s.index == 0 && !s.playMode.loops) -> seekInternal(0)
+            s.index == 0 -> goTo(s.queue.size - 1)
+            else -> goTo(s.index - 1)
+        }
     }
 
     override fun seekTo(positionMs: Long) {
@@ -91,6 +101,30 @@ class FakeDesktopPlayer(
     override fun setVolume(volume: Float) {
         calls += "setVolume($volume)"
         this.volume = volume.coerceIn(0f, 1f)
+        _state.update { it.copy(volume = this.volume) }
+    }
+
+    override fun setPlayMode(mode: PlayMode) {
+        calls += "setPlayMode($mode)"
+        _state.update { s ->
+            val old = s.playMode
+            when {
+                s.current == null -> s.copy(playMode = mode)
+                mode.shuffle && !old.shuffle -> shuffled(s.queue, s.index).let { (q, i) -> s.copy(queue = q, index = i, playMode = mode) }
+                !mode.shuffle && old.shuffle -> {
+                    val orig = original
+                    original = null
+                    val back = orig?.indexOf(s.current)?.takeIf { it >= 0 }
+                    if (orig != null && back != null) s.copy(queue = orig, index = back, playMode = mode) else s.copy(playMode = mode)
+                }
+                else -> s.copy(playMode = mode)
+            }
+        }
+    }
+
+    private fun shuffled(queue: List<DesktopTrack>, start: Int): Pair<List<DesktopTrack>, Int> {
+        original = queue
+        return (listOf(queue[start]) + queue.filterIndexed { i, _ -> i != start }.shuffled()) to 0
     }
 
     override fun release() {
@@ -108,8 +142,11 @@ class FakeDesktopPlayer(
         val pos = s.positionMs + ms
         return when {
             pos < dur -> s.copy(positionMs = pos, positionSampledAtMs = clock())
-            s.index + 1 >= s.queue.size -> s.copy(isPlaying = false, positionMs = dur, positionSampledAtMs = clock())
-            else -> advanced(trackState(s, s.index + 1), pos - dur)
+            dur <= 0 -> s.copy(isPlaying = false, positionSampledAtMs = clock())
+            s.playMode.repeatOne -> advanced(trackState(s, s.index), pos - dur)
+            s.index + 1 < s.queue.size -> advanced(trackState(s, s.index + 1), pos - dur)
+            s.playMode.loops -> advanced(trackState(s, 0), pos - dur)
+            else -> s.copy(isPlaying = false, positionMs = dur, positionSampledAtMs = clock())
         }
     }
 

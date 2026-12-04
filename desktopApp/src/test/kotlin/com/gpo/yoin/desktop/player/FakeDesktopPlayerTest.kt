@@ -41,4 +41,21 @@ class FakeDesktopPlayerTest {
         assertTrue(player.state.value.isPlaying)
         assertEquals(0.1f, player.volume)
     }
+
+    @Test
+    fun playModesLoopRepeatAndShuffle() {
+        var now = 0L
+        val player = FakeDesktopPlayer(clock = { now })
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(FakeDesktopPlayer.sampleQueue.take(2), 1)
+        player.advanceBy(400_000)
+        assertEquals(0, player.state.value.index, "repeat all wraps")
+        player.setPlayMode(PlayMode.REPEAT_ONE)
+        player.advanceBy(213_500)
+        assertEquals(0, player.state.value.index, "repeat one stays")
+        player.setPlayMode(PlayMode.SHUFFLE)
+        assertEquals(FakeDesktopPlayer.sampleQueue[0], player.state.value.current)
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        assertEquals(FakeDesktopPlayer.sampleQueue.take(2), player.state.value.queue)
+    }
 }

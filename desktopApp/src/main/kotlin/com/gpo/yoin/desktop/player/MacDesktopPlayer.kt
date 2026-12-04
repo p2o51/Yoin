@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.player
 
 import kotlin.math.abs
+import kotlin.random.Random
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -17,23 +18,37 @@ import kotlinx.coroutines.flow.update
  * MusicKit's own transitions). When an engine runs off the end of its segment, the next segment loads
  * on whichever engine it needs. A generation number on every native queue drops stale events.
  *
+ * Play modes are the JVM's too: shuffle reorders the queue (the original order is kept to go back to),
+ * repeat one loads a one-track segment and plays it again at its end, and every mode but REPEAT_OFF starts
+ * the queue over after its last track. A mode change while a segment plays asks the engine to end after the
+ * current track ([MacPlayerNative.endAfterCurrent]) so the next track comes from the new order, with no
+ * break in the song that is playing.
+ *
  * Thread-safe: public calls and native events serialize on one lock; native calls never block.
  */
 class MacDesktopPlayer(
     private val native: MacPlayerNative,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
+    private val random: Random = Random.Default,
 ) : DesktopPlayer {
     private val lock = Any()
     private val _state = MutableStateFlow(DesktopPlaybackState())
     override val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
 
-    /** The queue slice [start, end) currently loaded on [engine]. */
-    internal data class Segment(val engine: MacEngine, val start: Int, val end: Int)
+    /**
+     * The queue slice [start, end) currently loaded on [engine]; the engine's item i is queue index [base] + i.
+     * [base] differs from [start] only after a play-mode change cut the native queue down to the current track.
+     */
+    internal data class Segment(val engine: MacEngine, val start: Int, val end: Int, val base: Int = start)
 
     internal var segment: Segment? = null
         private set
     private var generation = 0L
     private var volume = 1f
+    private var mode = PlayMode.REPEAT_OFF
+    /** While shuffled: the queue as it was given, and queue[i] = original[order[i]]. */
+    private var original: List<DesktopTrack>? = null
+    private var order: List<Int>? = null
     /** The active segment played to its end and the queue has nothing after it. */
     private var finished = false
     private var released = false
@@ -58,11 +73,19 @@ class MacDesktopPlayer(
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) = locked {
         if (queue.isEmpty()) {
             stopEngine()
-            _state.value = DesktopPlaybackState()
+            original = null
+            order = null
+            _state.value = DesktopPlaybackState(playMode = mode, volume = volume)
             syncNowPlaying()
             return@locked
         }
-        _state.value = DesktopPlaybackState(queue = queue, index = startIndex.coerceIn(queue.indices))
+        val start = startIndex.coerceIn(queue.indices)
+        val (q, index) = if (mode.shuffle) shuffled(queue, start) else {
+            original = null
+            order = null
+            queue to start
+        }
+        _state.value = DesktopPlaybackState(queue = q, index = index, playMode = mode, volume = volume)
         segment = segment?.copy(start = 0, end = 0) // the old slice is meaningless for the new queue
         load(_state.value.index, positionMs.coerceAtLeast(0), autoplay = true)
     }
@@ -94,16 +117,28 @@ class MacDesktopPlayer(
         if (_state.value.isPlaying) pause() else resume()
     }
 
+    /** The next track in play order; after the last, the first again unless the mode is REPEAT_OFF. */
     override fun next() = locked {
         val s = _state.value
-        if (s.index + 1 < s.queue.size) skipToIndex(s.index + 1)
+        if (s.current == null) return@locked
+        when {
+            s.index + 1 < s.queue.size -> skipToIndex(s.index + 1)
+            mode.loops -> skipToIndex(0)
+        }
     }
 
-    /** Restarts the track when more than 3 s in (or on the first track), else goes to the previous one. */
+    /**
+     * Restarts the track when more than 3 s in (or on the first track with REPEAT_OFF), else goes to the
+     * previous one (from the first, to the last when the queue loops).
+     */
     override fun previous() = locked {
         val s = _state.value
         if (s.current == null) return@locked
-        if (positionNow() > RESTART_THRESHOLD_MS || s.index == 0) seekTo(0) else skipToIndex(s.index - 1)
+        when {
+            positionNow() > RESTART_THRESHOLD_MS || (s.index == 0 && !mode.loops) -> seekTo(0)
+            s.index == 0 -> skipToIndex(s.queue.size - 1)
+            else -> skipToIndex(s.index - 1)
+        }
     }
 
     override fun seekTo(positionMs: Long) = locked {
@@ -120,6 +155,42 @@ class MacDesktopPlayer(
     override fun setVolume(volume: Float) = locked {
         this.volume = volume.coerceIn(0f, 1f)
         native.setVolume(MacEngine.AV, this.volume)
+        setState { it.copy(volume = this.volume) }
+    }
+
+    override fun setPlayMode(mode: PlayMode) = locked {
+        val old = this.mode
+        if (mode == old) return@locked
+        this.mode = mode
+        val s = _state.value
+        if (s.current == null) {
+            original = null
+            order = null
+            setState { it.copy(playMode = mode) }
+            return@locked
+        }
+        var queue = s.queue
+        var index = s.index
+        if (mode.shuffle && !old.shuffle) {
+            shuffled(s.queue, s.index).let { (q, i) -> queue = q; index = i }
+        } else if (!mode.shuffle && old.shuffle) {
+            val o = order
+            val orig = original
+            if (o != null && orig != null && o.size == queue.size) {
+                index = o[s.index]
+                queue = orig
+            }
+            original = null
+            order = null
+        }
+        setState { it.copy(queue = queue, index = index, playMode = mode) }
+        nowPlaying = nowPlaying?.copy(index = index)
+        // The native queue was cut for the old mode: let it end after this track, and go on from there.
+        val seg = segment
+        if (seg != null && !finished) {
+            native.endAfterCurrent(seg.engine)
+            segment = Segment(seg.engine, start = index, end = index + 1, base = index - (s.index - seg.base))
+        }
     }
 
     override fun release() = locked {
@@ -139,7 +210,7 @@ class MacDesktopPlayer(
         if (index !in s.queue.indices) return@locked
         val seg = segment
         if (seg != null && !finished && index in seg.start until seg.end) {
-            native.skipTo(seg.engine, index - seg.start)
+            native.skipTo(seg.engine, index - seg.base)
             setState {
                 it.copy(
                     index = index, isPlaying = true, positionMs = 0, positionSampledAtMs = clock(),
@@ -157,7 +228,7 @@ class MacDesktopPlayer(
         val track = queue[index]
         generation++
         finished = false
-        val seg = segmentAround(queue, index)
+        val seg = segmentAround(queue, index, single = mode.repeatOne)
         if (seg == null) {
             stopEngine()
             setState {
@@ -183,6 +254,14 @@ class MacDesktopPlayer(
         syncNowPlaying()
     }
 
+    /** [queue] with [start] first and the rest shuffled; remembers the way back. */
+    private fun shuffled(queue: List<DesktopTrack>, start: Int): Pair<List<DesktopTrack>, Int> {
+        val o = listOf(start) + queue.indices.filter { it != start }.shuffled(random)
+        original = queue
+        order = o
+        return o.map { queue[it] } to 0
+    }
+
     private fun stopEngine() {
         segment?.let { native.stop(it.engine) }
         segment = null
@@ -204,8 +283,8 @@ class MacDesktopPlayer(
                 val seg = current(event.engine, event.generation) ?: return@locked
                 if (finished) return@locked
                 val queue = _state.value.queue
-                val index = if (event.index >= 0) seg.start + event.index else _state.value.index
-                if (index !in queue.indices) return@locked
+                val index = if (event.index >= 0) seg.base + event.index else _state.value.index
+                if (index !in queue.indices || index !in seg.start until seg.end) return@locked
                 setState {
                     it.copy(
                         index = index,
@@ -220,22 +299,26 @@ class MacDesktopPlayer(
             }
             is MacPlayerEvent.Ended -> {
                 val seg = current(event.engine, event.generation) ?: return@locked
-                if (seg.end < _state.value.queue.size) {
-                    load(seg.end, 0, autoplay = true)
-                } else {
-                    finished = true
-                    setState {
-                        it.copy(
-                            index = seg.end - 1, isPlaying = false,
-                            positionMs = it.durationMs ?: it.positionMs, positionSampledAtMs = clock(),
-                        )
+                val size = _state.value.queue.size
+                when {
+                    mode.repeatOne -> load(seg.end - 1, 0, autoplay = true)
+                    seg.end < size -> load(seg.end, 0, autoplay = true)
+                    mode.loops && size > 0 -> load(0, 0, autoplay = true)
+                    else -> {
+                        finished = true
+                        setState {
+                            it.copy(
+                                index = seg.end - 1, isPlaying = false,
+                                positionMs = it.durationMs ?: it.positionMs, positionSampledAtMs = clock(),
+                            )
+                        }
+                        syncNowPlaying()
                     }
-                    syncNowPlaying()
                 }
             }
             is MacPlayerEvent.Error -> {
                 val seg = current(event.engine, event.generation) ?: return@locked
-                val failed = if (event.index >= 0) seg.start + event.index else -1
+                val failed = if (event.index >= 0) seg.base + event.index else -1
                 setState {
                     it.copy(
                         error = event.message,
@@ -317,9 +400,10 @@ class MacDesktopPlayer(
             DesktopSource.APPLE_MUSIC -> "Can't play \"${track.title}\""
         }
 
-        /** The run of tracks around [index] that play on the same engine, capped to a window. */
-        fun segmentAround(queue: List<DesktopTrack>, index: Int): Segment? {
+        /** The run of tracks around [index] that play on the same engine, capped to a window ([single]: just it). */
+        fun segmentAround(queue: List<DesktopTrack>, index: Int, single: Boolean = false): Segment? {
             val engine = engineFor(queue[index]) ?: return null
+            if (single) return Segment(engine, index, index + 1)
             var start = index
             while (start > 0 && index - start < SEGMENT_BEHIND && engineFor(queue[start - 1]) == engine) start--
             var end = index + 1

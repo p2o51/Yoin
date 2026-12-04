@@ -15,7 +15,17 @@ object ShellLayout {
     const val MIN_WINDOW_W = 960f
     const val MIN_WINDOW_H = 620f
     const val TOP_ROW = 52f
-    const val BOTTOM_BAR = 84f
+    /** A little taller than the bar's 56 dp cover, as Spotify's (owner 2026-12-04). */
+    const val BOTTOM_BAR = 72f
+    const val BAR_COVER = 56f
+    /** The bar's icon keys (play mode, speaker, Note, panel, queue, devices, Focus) and their gaps. */
+    const val BAR_KEY = 32f
+    const val BAR_KEYS = 7
+    const val BAR_KEY_GAP = 4f
+    const val BAR_VOLUME_SLIDER = 92f
+    const val BAR_PADDING = 16f
+    /** The two time labels and their gaps either side of the wave. */
+    const val BAR_TIMES = 96f
     const val GAP = 8f
     const val RAIL_COLLAPSED = 76f
     const val RAIL_EXPANDED = 280f
@@ -41,6 +51,10 @@ object ShellLayout {
         /** Bottom bar: the wave's length, and whether the left block keeps its score cookie. */
         val waveWidth: Float,
         val barShowsScore: Boolean,
+        /** Bottom bar: the volume slider beside the speaker key (else the key alone mutes). */
+        val barVolumeSlider: Boolean,
+        /** Bottom bar: the room each side of the centre column (the song block's max width). */
+        val barSideWidth: Float,
     )
 
     fun compute(windowWidth: Float, railExpandedWanted: Boolean, panelOpenWanted: Boolean): Metrics {
@@ -59,6 +73,12 @@ object ShellLayout {
             w >= 1040f -> Search.COMPACT
             else -> Search.ICON
         }
+        val volumeSlider = w >= 1180f
+        val rightGroup = BAR_KEYS * BAR_KEY + (BAR_KEYS - 1) * BAR_KEY_GAP + if (volumeSlider) BAR_VOLUME_SLIDER + 8f else 0f
+        // The centre column is centred on the window: the wave gives way to the right group.
+        val wave = (w * 0.3f).coerceIn(240f, 520f)
+            .coerceAtMost(w - 2 * (rightGroup + BAR_PADDING + 24f) - BAR_TIMES)
+            .coerceAtLeast(160f)
         return Metrics(
             windowWidth = w,
             railWidth = rail,
@@ -73,8 +93,10 @@ object ShellLayout {
                 Search.ICON -> 44f
             },
             showGreeting = w >= 1120f,
-            waveWidth = (w * 0.3f).coerceIn(240f, 520f),
+            waveWidth = wave,
             barShowsScore = w >= 1040f,
+            barVolumeSlider = volumeSlider,
+            barSideWidth = (w - wave - BAR_TIMES) / 2 - BAR_PADDING - 16f,
         )
     }
 

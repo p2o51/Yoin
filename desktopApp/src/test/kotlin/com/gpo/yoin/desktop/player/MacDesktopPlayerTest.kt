@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 class MacDesktopPlayerTest {
     private var now = 10_000L
     private val native = FakeMacPlayerNative()
-    private val player = MacDesktopPlayer(native) { now }
+    private val player = MacDesktopPlayer(native, { now }, kotlin.random.Random(7))
 
     private fun am(id: String, dur: Long = 200_000) = DesktopTrack(id, DesktopSource.APPLE_MUSIC, "AM $id", "Artist", "Album", "https://art/{w}x{h}.jpg", dur)
     private fun nd(id: String, dur: Long = 100_000) = DesktopTrack(id, DesktopSource.SUBSONIC, "ND $id", "Artist", durationMs = dur, streamUrl = "http://nd/rest/stream?id=$id&t=secret")
@@ -283,5 +283,88 @@ class MacDesktopPlayerTest {
         assertEquals(MacPlayerEvent.Remote(RemoteCommand.SEEK, 42_000), MacPlayerEvent.parse(4, "seek\t42000"))
         assertNull(MacPlayerEvent.parse(1, "garbage"))
         assertNull(MacPlayerEvent.parse(9, "0\t0"))
+    }
+
+    @Test
+    fun repeatAllWrapsAtTheEndOfTheQueue() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(listOf(nd("a"), nd("b")), 1)
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, native.lastQueue.generation))
+        assertEquals(0, player.state.value.index)
+        assertTrue(player.state.value.isPlaying)
+        assertEquals(0, native.lastQueue.start)
+        player.next()
+        player.next() // past the last: back to the first
+        assertEquals(0, player.state.value.index)
+        player.previous() // from the first: the last
+        assertEquals(1, player.state.value.index)
+    }
+
+    @Test
+    fun repeatOneLoadsOneTrackAndPlaysItAgainAtItsEnd() {
+        player.setPlayMode(PlayMode.REPEAT_ONE)
+        player.play(listOf(nd("a"), nd("b"), nd("c")), 1)
+        assertEquals(listOf(nd("b").streamUrl), native.lastQueue.items)
+        val queues = native.queues.size
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, native.lastQueue.generation))
+        assertEquals(queues + 1, native.queues.size)
+        assertEquals(listOf(nd("b").streamUrl), native.lastQueue.items)
+        assertEquals(1, player.state.value.index)
+        player.next() // an explicit Next still moves on
+        assertEquals(2, player.state.value.index)
+    }
+
+    @Test
+    fun shuffleKeepsTheCurrentTrackFirstAndTurningItOffRestoresTheOrder() {
+        val q = (0 until 8).map { nd("$it") }
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(q, 3)
+        native.emit(state(MacEngine.AV, 3, 10_000))
+        player.setPlayMode(PlayMode.SHUFFLE)
+        val s = player.state.value
+        assertEquals(PlayMode.SHUFFLE, s.playMode)
+        assertEquals(0, s.index)
+        assertEquals(nd("3"), s.current)
+        assertEquals(q.toSet(), s.queue.toSet())
+        assertTrue(s.queue != q)
+        // The song keeps playing: the engine is only told to stop after it.
+        assertTrue("endAfterCurrent(AV)" in native.calls)
+        native.emit(state(MacEngine.AV, 3, 11_000))
+        assertEquals(0, player.state.value.index)
+        assertEquals(11_000, player.state.value.positionMs)
+        // At its end, the next track comes from the shuffled order.
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, native.lastQueue.generation))
+        assertEquals(1, player.state.value.index)
+        assertEquals(s.queue[1].streamUrl, native.lastQueue.items[native.lastQueue.start])
+        val playing = player.state.value.current
+        player.setPlayMode(PlayMode.REPEAT_ONE)
+        assertEquals(q, player.state.value.queue)
+        assertEquals(playing, player.state.value.current)
+    }
+
+    @Test
+    fun shuffleOnAppliesToANewQueue() {
+        player.setPlayMode(PlayMode.SHUFFLE)
+        val q = (0 until 6).map { am("$it") }
+        player.play(q, 4)
+        assertEquals(0, player.state.value.index)
+        assertEquals(am("4"), player.state.value.current)
+        assertEquals(PlayMode.SHUFFLE, player.state.value.playMode)
+    }
+
+    @Test
+    fun volumeIsInTheState() {
+        player.setVolume(0.4f)
+        assertEquals(0.4f, player.state.value.volume)
+        player.play(mixed, 2)
+        assertEquals(0.4f, player.state.value.volume)
+    }
+
+    @Test
+    fun playModeStepsLikeAndroid() {
+        assertEquals(PlayMode.SHUFFLE, PlayMode.REPEAT_ALL.next())
+        assertEquals(PlayMode.SHUFFLE_REPEAT_ONE, PlayMode.SHUFFLE.next())
+        assertEquals(PlayMode.REPEAT_ONE, PlayMode.SHUFFLE_REPEAT_ONE.next())
+        assertEquals(PlayMode.REPEAT_ALL, PlayMode.REPEAT_ONE.next())
     }
 }

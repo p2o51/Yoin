@@ -30,6 +30,7 @@ class FakeMacPlayerNative : MacPlayerNative {
     override fun skipTo(engine: MacEngine, index: Int) { calls += "skipTo($engine,$index)" }
     override fun seek(engine: MacEngine, positionMs: Long) { calls += "seek($engine,$positionMs)" }
     override fun setVolume(engine: MacEngine, volume: Float) { calls += "setVolume($engine,$volume)" }
+    override fun endAfterCurrent(engine: MacEngine) { calls += "endAfterCurrent($engine)" }
     override fun setNowPlaying(info: NowPlayingInfo) { nowPlaying += info }
     override fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean) {
         nowPlayingUpdates += Triple(positionMs, durationMs, playing)

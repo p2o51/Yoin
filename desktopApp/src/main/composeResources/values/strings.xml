@@ -37,6 +37,16 @@
     <string name="bar_play_pill">Play</string>
     <string name="bar_previous">Previous</string>
     <string name="bar_queue">Queue</string>
+    <string name="bar_play_mode">Play mode</string>
+    <string name="bar_mode_repeat_all">Repeat all</string>
+    <string name="bar_mode_shuffle">Shuffle</string>
+    <string name="bar_mode_shuffle_repeat_one">Shuffle, repeat one</string>
+    <string name="bar_mode_repeat_one">Repeat one</string>
+    <string name="bar_mode_repeat_off">Repeat off</string>
+    <string name="bar_volume">Volume</string>
+    <string name="bar_mute">Mute</string>
+    <string name="bar_unmute">Unmute</string>
+    <string name="bar_volume_apple_music">Apple Music follows the Mac\'s volume</string>
     <string name="devices_note">AirPlay picks the speaker for the whole Mac; Yoin follows it.</string>
     <string name="devices_this_mac">This Mac</string>
     <string name="devices_title">Play on</string>

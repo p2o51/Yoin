@@ -66,6 +66,9 @@ data class Settings(
     val themeMode: String = "SYSTEM",
     val homeBlocks: List<HomeBlockPref> = DefaultHomeBlocks,
     val libraryFilter: String = "ALL",
+    /** The player's play mode (PlayMode name) and the app's volume, 0…1. */
+    val playMode: String = "REPEAT_ALL",
+    val volume: Float = 1f,
 )
 
 @Serializable
