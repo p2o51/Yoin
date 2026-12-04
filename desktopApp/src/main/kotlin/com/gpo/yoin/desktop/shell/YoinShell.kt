@@ -118,6 +118,7 @@ fun YoinShell(app: YoinApp) {
         ) {
             FocusMode(app, m)
         }
+        SnackHost(app, Modifier.align(Alignment.BottomCenter).padding(bottom = (ShellLayout.BAR_BAND + 12f).dp))
         Overlays(app)
         app.menu?.let { ContextMenuPopup(it) { app.menu = null } }
     }

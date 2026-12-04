@@ -47,6 +47,7 @@ import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -88,6 +89,7 @@ fun RatingColumnBar(
     labelStyle: TextStyle = MaterialTheme.typography.titleLarge,
     trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
     fillColor: Color = MaterialTheme.colorScheme.primary,
+    labelRidesFill: Boolean = false,
 ) {
     val fraction = animateFloatAsState(ratingFillFraction(rating), YoinMotion.spatialSpring())
     val label = ratingLabel(rating)
@@ -102,6 +104,7 @@ fun RatingColumnBar(
         Box(Modifier.matchParentSize().drawBehind { fillOutline(f())?.let { drawOutline(it, fillColor) } })
         ColumnBarLabel(
             fraction = f,
+            ridesFill = labelRidesFill,
             trackContent = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = labelAlpha),
             fillContent = MaterialTheme.colorScheme.onPrimary.copy(alpha = labelAlpha),
         ) { c ->
@@ -156,12 +159,13 @@ fun RatingSlider(
 @Composable
 private fun BoxScope.ColumnBarLabel(
     fraction: () -> Float,
+    ridesFill: Boolean = false,
     trackContent: Color,
     fillContent: Color,
     content: @Composable (Color) -> Unit,
 ) {
     Box(Modifier.matchParentSize()) {
-        Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { content(trackContent) }
+        Box(Modifier.labelTop(fraction, ridesFill)) { content(trackContent) }
     }
     Box(
         Modifier.matchParentSize().drawWithContent {
@@ -169,8 +173,25 @@ private fun BoxScope.ColumnBarLabel(
             clipPath(Path().apply { addOutline(outline) }) { this@drawWithContent.drawContent() }
         },
     ) {
-        Box(Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) { content(fillContent) }
+        Box(Modifier.labelTop(fraction, ridesFill)) { content(fillContent) }
     }
+}
+
+/**
+ * The number's place: 8 dp from the top; with [ridesFill] (the bar's rising rating bar, prototype
+ * ratingBar) 12 dp from the top until the fill reaches 80 %, then just inside the fill's top, so a high
+ * score is never cut by the fill's edge.
+ */
+private fun Modifier.labelTop(fraction: () -> Float, ridesFill: Boolean): Modifier = layout { m, c ->
+    val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
+    val h = c.maxHeight
+    val f = fraction().coerceIn(0f, 1f)
+    val top = when {
+        !ridesFill -> 8.dp.roundToPx()
+        f >= 0.8f -> ((1f - f) * h + 10.dp.toPx()).roundToInt()
+        else -> 12.dp.roundToPx()
+    }
+    layout(c.maxWidth, h) { p.place((c.maxWidth - p.width) / 2, top) }
 }
 
 private fun DrawScope.fillOutline(fraction: Float): Outline? {

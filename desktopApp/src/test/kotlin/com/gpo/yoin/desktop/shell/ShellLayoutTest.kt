@@ -46,9 +46,10 @@ class ShellLayoutTest {
 
     @Test
     fun waveFollowsTheWindowWithinItsBounds() {
-        assertEquals(288f, ShellLayout.compute(960f, false, false).waveWidth, 0.01f)
-        assertEquals(432f, ShellLayout.compute(1440f, false, false).waveWidth, 0.01f)
-        assertEquals(520f, ShellLayout.compute(2560f, false, false).waveWidth, 0.01f)
+        assertEquals(200f, ShellLayout.compute(960f, false, false).waveWidth, 0.01f)
+        assertEquals(256f, ShellLayout.compute(1280f, false, false).waveWidth, 0.01f)
+        assertEquals(288f, ShellLayout.compute(1440f, false, false).waveWidth, 0.01f)
+        assertEquals(340f, ShellLayout.compute(2560f, false, false).waveWidth, 0.01f)
     }
 
     @Test
@@ -58,15 +59,16 @@ class ShellLayoutTest {
     }
 
     @Test
-    fun bottomBarFollowsTheCoverAndItsRightGroupFits() {
+    fun bottomBarFollowsTheCoverAndEverythingFits() {
         assertTrue(ShellLayout.BOTTOM_BAR - ShellLayout.BAR_COVER in 8f..20f, "a little taller than the cover")
-        assertFalse(ShellLayout.compute(960f, false, false).barVolumeSlider)
-        assertTrue(ShellLayout.compute(1440f, false, false).barVolumeSlider)
-        for (w in listOf(960f, 1040f, 1179f, 1180f, 1280f, 1440f, 1728f, 2560f)) {
+        assertEquals(88f, ShellLayout.BAR_BAND, "72 dp room framed 8 dp above and below")
+        for (w in listOf(960f, 1000f, 1040f, 1180f, 1280f, 1440f, 1728f, 2560f)) {
             val m = ShellLayout.compute(w, false, false)
-            val right = ShellLayout.BAR_KEYS * ShellLayout.BAR_KEY + (ShellLayout.BAR_KEYS - 1) * ShellLayout.BAR_KEY_GAP +
-                if (m.barVolumeSlider) ShellLayout.BAR_VOLUME_SLIDER + 8f else 0f
-            assertTrue(m.barSideWidth >= right, "right group ($right) clears the centre column at $w (side ${m.barSideWidth})")
+            assertTrue(m.barVolumeSlider, "the slider stays at $w")
+            assertTrue(m.barTitleWidth >= ShellLayout.BAR_TITLE_MIN, "title keeps room at $w (${m.barTitleWidth})")
+            assertTrue(m.barTitleWidth <= ShellLayout.BAR_TITLE_MAX)
+            val used = ShellLayout.barFixedWidth(m.waveWidth, m.barVolumeSlider, tools = 4) + m.barTitleWidth + 2 * ShellLayout.BAR_FRAME
+            assertTrue(used <= w, "bar fits at $w ($used)")
         }
     }
 }

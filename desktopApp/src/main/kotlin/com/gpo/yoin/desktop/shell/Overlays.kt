@@ -108,7 +108,7 @@ private fun Scrim(app: YoinApp, content: @Composable () -> Unit) {
 @Composable
 private fun Corner(app: YoinApp, content: @Composable () -> Unit) {
     Box(Modifier.fillMaxSize().clickable(remember { MutableInteractionSource() }, null) { app.overlay = null }) {
-        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = (ShellLayout.BOTTOM_BAR + 4).dp).clickable(remember { MutableInteractionSource() }, null) {}) {
+        Box(Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = (ShellLayout.BAR_BAND + 4).dp).clickable(remember { MutableInteractionSource() }, null) {}) {
             content()
         }
     }

@@ -41,6 +41,14 @@ import kotlin.coroutines.cancellation.CancellationException
 
 enum class PanelTab { LYRICS, ABOUT, NOTE }
 
+/**
+ * A message over the bottom bar (prototype dkSnack): [action] (Undo) keeps it up for 5 s, a plain one
+ * for 2.6 s. [id] tells two equal messages apart, so a repeat restarts the timer.
+ */
+data class Snack(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null, val id: Long = System.nanoTime()) {
+    val showMs: Long get() = if (action != null) 5_000L else 2_600L
+}
+
 /** Overlays over the whole window. */
 sealed interface Overlay {
     data object Shortcuts : Overlay
@@ -80,6 +88,13 @@ class YoinApp(
     var focusMode by mutableStateOf(false)
     var overlay by mutableStateOf<Overlay?>(null)
     var menu by mutableStateOf<com.gpo.yoin.desktop.shell.MenuSpec?>(null)
+
+    /** The snackbar's message, if one shows ([showSnack]). */
+    var snack by mutableStateOf<Snack?>(null)
+
+    fun showSnack(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
+        snack = Snack(text, action, onAction)
+    }
 
     /** The top row's search text; typing in it shows the Search page. */
     var searchQuery by mutableStateOf("")
@@ -253,7 +268,9 @@ class YoinApp(
 
     // --------------------------------------------------------------- the store
 
+    /** Score [item] (0…10), or clear it with null. Kept in the local store (not sent to the server yet). */
     fun rate(item: TrackItem, score: Float?) = store.setRating(item.key, score)
+    fun ratingOf(item: TrackItem): Float? = store.data.value.ratings[item.key]
     fun toggleLike(item: TrackItem) = store.toggleLike(item.key)
     fun addNote(item: TrackItem, atMs: Long?, text: String) {
         if (text.isBlank()) return

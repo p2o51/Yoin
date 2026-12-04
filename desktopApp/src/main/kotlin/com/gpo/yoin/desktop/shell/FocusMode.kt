@@ -119,13 +119,12 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                 RoundKey(YoinSymbols.CloseFullscreen, stringResource(Res.string.focus_leave), { app.focusMode = false }, keys = "Esc", size = 44.dp, iconSize = 20.dp)
             }
         }
-        // V1 keeps its own bar in Focus, fading at ease.
+        // V1 keeps its own bar in Focus (translucent over the aurora), fading at ease.
         Box(
-            Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(8.dp)
-                .graphicsLayer { alpha = chrome; translationY = (1f - chrome) * 24.dp.toPx() }
-                .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.72f), MaterialTheme.shapes.extraLarge),
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .graphicsLayer { alpha = chrome; translationY = (1f - chrome) * 24.dp.toPx() },
         ) {
-            if (chrome > 0.01f) BottomBar(app, m)
+            if (chrome > 0.01f) BottomBar(app, m, translucent = true)
         }
     }
 }

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -35,6 +36,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
@@ -246,5 +249,46 @@ fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modi
             color = MaterialTheme.colorScheme.onSurface,
         )
         TextButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
+    }
+}
+
+/**
+ * The snackbar over the bottom bar (prototype .snack): inverse surface, the message and an optional
+ * action (Undo); it rises in on the spatial spring and leaves after [com.gpo.yoin.desktop.app.Snack.showMs].
+ */
+@Composable
+fun SnackHost(app: com.gpo.yoin.desktop.app.YoinApp, modifier: Modifier = Modifier) {
+    val snack = app.snack
+    androidx.compose.runtime.LaunchedEffect(snack?.id) {
+        if (snack != null) {
+            kotlinx.coroutines.delay(snack.showMs)
+            if (app.snack?.id == snack.id) app.snack = null
+        }
+    }
+    var last by remember { androidx.compose.runtime.mutableStateOf(snack) }
+    if (snack != null) last = snack
+    val shown by androidx.compose.animation.core.animateFloatAsState(if (snack != null) 1f else 0f, YoinMotion.spatialSpring())
+    val s = last ?: return
+    if (shown < 0.01f && snack == null) return
+    Box(
+        modifier.testTag("snack")
+            .graphicsLayer { alpha = shown.coerceIn(0f, 1f); translationY = (1f - shown) * 16.dp.toPx() }
+            .heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.inverseSurface)
+            .padding(start = 18.dp, end = if (s.action != null) 8.dp else 18.dp),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(s.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.inverseOnSurface, maxLines = 1)
+            if (s.action != null) {
+                Box(
+                    Modifier.padding(start = 12.dp).clip(RoundedCornerShape(6.dp)).testTag("snack.action")
+                        .pointerHoverIcon(PointerIcon.Hand)
+                        .clickable(enabled = snack != null) { app.snack = null; s.onAction?.invoke() }
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                ) {
+                    Text(s.action, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.inversePrimary)
+                }
+            }
+        }
     }
 }

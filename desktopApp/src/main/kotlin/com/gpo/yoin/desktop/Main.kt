@@ -48,7 +48,7 @@ fun main() {
     }
     val app = YoinApp(
         store = LocalStore(LocalStore.defaultFile()),
-        secrets = KeychainSecretStore(),
+        secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore(),
         appleTokens = AppleMusicTokens,
         player = player,
     )

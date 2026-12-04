@@ -48,6 +48,13 @@ dependencies {
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit)
     testImplementation(libs.coroutines.test)
+    // Compose UI tests of the bar (BottomBarUiTest): mouse input, captureToImage screenshots.
+    testImplementation(compose.desktop.uiTestJUnit4)
+}
+
+tasks.test {
+    // -Pyoin.shots=<dir>: where BottomBarUiTest writes its PNGs (default build/ui-shots).
+    systemProperty("yoin.shots", providers.gradleProperty("yoin.shots").getOrElse(layout.buildDirectory.dir("ui-shots").get().asFile.absolutePath))
 }
 
 compose.resources {
@@ -99,7 +106,7 @@ compose.desktop {
             "yoin.testSongId", "yoin.playerSelfTest", "yoin.playerSelfTestUrls",
             // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
             "yoin.desktop.dataDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
-            "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks",
+            "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
         ).forEach { key ->
             providers.gradleProperty(key).orNull?.let { jvmArgs += "-D$key=$it" }
         }

@@ -13,18 +13,24 @@ import kotlinx.coroutines.swing.Swing
  * desktopApp/build.gradle.kts): -Pyoin.dev.theme=LIGHT|DARK, -Pyoin.dev.play=album:<id>[:<index>[:<sec>]],
  * -Pyoin.dev.route=<steps> (comma-separated: home, library, album:<id>[:<trackId>], artist:<id>,
  * playlist:<id>, search:<text>, settings, signin, focus, panel:lyrics|about|note, rail),
- * -Pyoin.dev.demoMarks=1 (a few scores, hearts and notes on the mock server's songs, into an empty store).
+ * -Pyoin.dev.demoMarks=1 (a few scores, hearts and notes on the mock server's songs, into an empty store),
+ * -Pyoin.dev.signin=<url>|<user>|<password> (sign in to a mock server at launch; the token pair stays in
+ * memory — [usesMemorySecrets] — so a dev run never writes to the login Keychain).
  */
 object DevHooks {
     /** -Dkey, else the env var (yoin.dev.route → YOIN_DEV_ROUTE), so a packaged app takes them through `open --env`. */
     fun setting(key: String): String? = System.getProperty(key) ?: System.getenv(key.replace(".", "_").uppercase())
 
+    /** A dev sign-in keeps its secret in memory, never in the Keychain. */
+    val usesMemorySecrets: Boolean get() = setting("yoin.dev.signin") != null
+
     fun start(app: YoinApp) {
+        val signin = setting("yoin.dev.signin")?.split("|")?.takeIf { it.size == 3 }
         val theme = setting("yoin.dev.theme")
         val play = setting("yoin.dev.play")
         val route = setting("yoin.dev.route")
         val marks = setting("yoin.dev.demoMarks")
-        if (theme == null && play == null && route == null && marks == null) return
+        if (signin == null && theme == null && play == null && route == null && marks == null) return
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
         if (route != null) {
@@ -33,6 +39,12 @@ object DevHooks {
         }
         if (marks != null && app.store.data.value.notes.isEmpty()) seedMarks(app)
         CoroutineScope(Dispatchers.Swing).launch {
+            if (signin != null) {
+                val (url, user, password) = signin
+                // The last run's account has no secret now (memory only): sign in afresh.
+                app.store.update { d -> d.copy(accounts = d.accounts.filterNot { it.serverUrl == url }) }
+                app.signInSubsonic(url, user, password)?.let { System.err.println("yoin.dev.signin: $it") }
+            }
             if (route?.split(",")?.contains("addapple") == true &&
                 com.gpo.yoin.desktop.musickit.AppleMusicTokens.requestAuthorization() == com.gpo.yoin.desktop.musickit.AppleMusicAuthorization.AUTHORIZED
             ) {

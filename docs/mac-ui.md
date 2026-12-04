@@ -23,7 +23,9 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # a JBR: see "Title bar"
 ./gradlew :desktopApp:run                       # real player when libYoinMacPlayer loads
-./gradlew :desktopApp:test                      # layout rules, mapping, Home feed, store, player
+./gradlew :desktopApp:test                      # layout rules, mapping, Home feed, store, player, bar UI tests
+#   BottomBarUiTest drives the bar with the mouse (rate, clear + Undo, cancel, unrated, like, panel) and
+#   writes PNGs of each state to -Pyoin.shots=<dir> (default desktopApp/build/ui-shots)
 # Packaged + signed (Apple Music's consent on this Mac belongs to the Developer ID signature):
 YOIN_SIGN_IDENTITY=<Developer ID SHA-1> ./gradlew :desktopApp:signMacApp \
   -Pyoin.jpackageJdk=$HOME/.gradle/jdks/jbrsdk-25/Contents/Home              # JBR SDK 25 (has jpackage)
@@ -36,14 +38,18 @@ serves 15 albums / 6 artists / 5 playlists with generated covers and a few synce
 ```bash
 python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
 ./gradlew :desktopApp:run -Pyoin.desktop.dataDir=/tmp/yoin-ui -Pyoin.fakePlayer=1 \
-  -Pyoin.dev.demoMarks=1 -Pyoin.dev.play=album:al-yehang:0:36 -Pyoin.dev.route=album:al-harbor:al-harbor-t2
+  -Pyoin.dev.demoMarks=1 "-Pyoin.dev.signin=http://127.0.0.1:4534|demo|<throwaway>" \
+  -Pyoin.dev.play=album:al-yehang:0:36 -Pyoin.dev.route=album:al-harbor:al-harbor-t2
 ```
 
 Dev switches (`app/DevHooks.kt`; also env vars for a packaged app, `yoin.dev.route` → `YOIN_DEV_ROUTE`):
 `yoin.desktop.dataDir`, `yoin.fakePlayer`, `yoin.windowWidth/Height`, `yoin.dev.theme=LIGHT|DARK`,
 `yoin.dev.play=album:<id>[:<index>[:<sec>]]`, `yoin.dev.route=home,library,album:<id>[:<trackId>],
 artist:<id>,playlist:<id>,search:<text>,settings,signin,focus,panel:lyrics|about|note,rail,shortcuts,
-edithome,addapple`, `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs).
+edithome,addapple`, `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs),
+`yoin.dev.signin=<url>|<user>|<password>` (signs in to the mock server at launch; the token pair stays in
+memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes the bar's hold-to-rate, pointer in the
+bar at 8.6 / on the clear button, for screenshots).
 
 ## Layout
 
@@ -52,10 +58,10 @@ edithome,addapple`, `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of 
 | Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; as the window narrows the expanded rail collapses, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
 | Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred, greeting + shortcuts + settings + avatar (account menu with Edit Home) |
 | Rail | `shell/LibraryRail.kt` | covers with memory marks, playing bar; ⌘B expands (filters, titles, scores) |
-| Bottom bar | `shell/BottomBar.kt` | 72 dp, a little taller than its 56 dp cover (owner 2026-12-04, Spotify-like). Left: song + score cookie + heart (click: like; hold: rating bar rises, drag, release writes once). Centre: Previous · short PLAY / PAUSE pill (morphing symbol) · Next as plain icons, over the wave with position / length. Right: play-mode key (repeat all → shuffle → shuffle + repeat one → repeat one, Yoin Symbols painter, lit + dot off repeat-all), speaker (mute) + slim volume slider (≥ 1180 wide), Note, panel, queue, devices, Focus. Mode and volume persist in settings |
+| Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating: click the heart = like; hold it 0.32 s (it never moves) and a rated song's ring morphs in place into the clear button (circle → rounded square in an error tint with a bin; under the pointer it swells into the red 9-sided cookie) while the rating bar rises above it; drag up into the bar = live score ("Release to rate"), release on the clear button = clear with Undo in the snackbar for 5 s, anywhere else = cancel. An unrated song's ring stays a ring. Mode and volume persist in settings |
 | Panel | `shell/RightPanel.kt` | Lyrics / About / Note only |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics; bar and leave key fade after 4 s idle |
-| Pages | `pages/` | Home (Activities, Jump Back In, Recently Added, Memories deck, Rediscover, Playlists; Edit Home order/visibility), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Pages | `pages/` | Home (Activities — the newest card takes the wide slot, 3 : 2, the second widening to its title —, Jump Back In, Recently Added, Memories deck, Rediscover, Playlists; Edit Home order/visibility), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
 | Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⌘,, Esc, ? (AWT key dispatch) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu, album / playlist / artist menu |
 
