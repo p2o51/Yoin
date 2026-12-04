@@ -119,6 +119,7 @@ import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
@@ -1077,13 +1078,13 @@ internal fun HomeEditorialContent(
                     // Remembered, like every argument below: the feed
                     // recomposes on edit-mode flags, and fresh lists, specs
                     // or modifiers would recompose the whole bento with it.
-                    val bentoSpec = remember(columnInfo.feedUnits, isLandscapePhone, heroEntry) {
+                    val bentoSpec = remember(columnInfo.feedUnits, isLandscapePhone, heroEntry, desktopShell) {
                         activityBentoSpec(
                             feedUnits = columnInfo.feedUnits,
                             isCompactHeight = isLandscapePhone,
                             seed = activityLayoutSeed(heroEntry?.layoutKey),
                             hasHero = heroEntry != null,
-                        )
+                        ).let { spec -> if (desktopShell) spec.forDesktopShell() else spec }
                     }
                     val candidates = remember(bentoEntries, heroEntry) {
                         bentoEntries.filterNot { it === heroEntry }
@@ -2681,6 +2682,22 @@ private fun ActivityUnitGrid(
         val entry = if (slot.kind == SlotKind.Hero) hero else supporting.getOrNull(slot.entryIndex)
         entry?.let { slot to it }
     }
+    // The desktop shell's row 1: what the second card needs to show its title whole (ActivityWideCard:
+    // 12dp padding either side, the 80dp cover and a 12dp gap before the widest of its lines).
+    val textMeasurer = rememberTextMeasurer()
+    val wideTitleStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+    val wideSubtitleStyle = MaterialTheme.typography.bodySmall
+    val secondNaturalPx = if (spec.desktopFirstRow) {
+        placed.filter { it.first.row == 0 }.getOrNull(1)?.second?.let { entry ->
+            val lines = maxOf(
+                textMeasurer.measure(entry.title, wideTitleStyle, maxLines = 1, softWrap = false).size.width,
+                textMeasurer.measure(entry.subtitle, wideSubtitleStyle, maxLines = 1, softWrap = false).size.width,
+            )
+            lines + with(LocalDensity.current) { ActivityWideCardChrome.roundToPx() }
+        } ?: 0
+    } else {
+        0
+    }
     Layout(
         content = {
             placed.forEachIndexed { index, (slot, entry) ->
@@ -2744,9 +2761,25 @@ private fun ActivityUnitGrid(
             if (inRow.isEmpty()) continue
             if (index > 0) y += gap
             var rowHeight = 0
-            inRow.forEach { i ->
+            // The desktop shell's row 1: the newest card wide, 3 : 2, off the unit lines.
+            val desktopWidths = if (row == 0 && spec.desktopFirstRow) {
+                if (inRow.size == 1) {
+                    listOf(width)
+                } else {
+                    val avail = width - gap
+                    val second = activitiesSecondWidth(avail, secondNaturalPx)
+                    listOf(avail - second, second)
+                }
+            } else {
+                null
+            }
+            inRow.forEachIndexed { k, i ->
                 val slot = placed[i].first
-                val placeable = if (slot.kind != SlotKind.Strip) {
+                val desktopWidth = desktopWidths?.getOrNull(k)
+                val placeable = if (desktopWidth != null) {
+                    xs[i] = if (k == 0) 0 else width - desktopWidth
+                    measurables[i].measure(Constraints.fixed(desktopWidth, row1Height))
+                } else if (slot.kind != SlotKind.Strip) {
                     val cell = JbiCellPlacement(startColumn = slot.startUnit, span = slot.span)
                     xs[i] = cell.cellLeft(pitch)
                     val w = cell.cellWidth(pitch, gapPx).coerceAtLeast(0)
@@ -2772,6 +2805,9 @@ private fun ActivityUnitGrid(
 }
 
 private val ActivityBentoGap = 10.dp
+
+/** ActivityWideCard around its lines: 12dp padding either side, the 80dp cover, a 12dp gap, 2dp slack. */
+private val ActivityWideCardChrome = 12.dp + 80.dp + 12.dp + 12.dp + 2.dp
 
 internal data class ActivityCardColors(
     val container: Color,
