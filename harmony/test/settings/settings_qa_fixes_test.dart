@@ -177,7 +177,7 @@ void main() {
         const LicenseEntryWithLineBreaks(['skia'], 'Copyright Skia'),
       ]);
       final components = await loadOssComponents(entries: entries);
-      expect(components.map((c) => c.name), ['Google Sans Flex', 'riverpod', 'skia']);
+      expect(components.map((c) => c.name), ['Google Sans Flex', simpleIconsName, 'riverpod', 'skia']);
     });
 
     test('should_matchLockMinusImportClosure_when_dependenciesChange', () {

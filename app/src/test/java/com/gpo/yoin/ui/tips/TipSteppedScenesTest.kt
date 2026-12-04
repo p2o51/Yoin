@@ -18,7 +18,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * The two stepped tips (2026-12-03: the Library redo and Magic sharing) step through on their own: each step's
+ * The stepped tips (2026-12-03: the Library redo and Magic sharing; 2026-12-04: the Inbox) step through on their own: each step's
  * caption comes up in turn under the phone, and the real page on it gives the step's answer.
  */
 @RunWith(RobolectricTestRunner::class)
@@ -83,6 +83,42 @@ class TipSteppedScenesTest {
         rule.onNodeWithContentDescription(toGrid).assertExists()
         advanceTo(18_800)
         rule.onNodeWithContentDescription(toList).assertExists()
+    }
+
+    /** Advances a frame-ish at a time until [ok] holds, at most to [limit] ms; whether it did. */
+    private fun advanceUntil(limit: Long, ok: () -> Boolean): Boolean {
+        while (at < limit) {
+            if (ok()) return true
+            advanceTo(at + 100)
+        }
+        return ok()
+    }
+
+    private fun captionShown(id: Int) = shown(context.getString(id))
+
+    @Test
+    fun should_stepThroughChipAddOpenAddToLibraryAndArchive_when_theInboxDemoPlays() {
+        play { InboxDemo(playing = true) }
+        val rowTitle = "Slow Light"
+
+        // 1. Library, then the Inbox chip: the list.
+        assertTrue(advanceUntil(1_000) { captionShown(R.string.tip_inbox_step_1) })
+        assertTrue("the list", advanceUntil(5_000) { shown(rowTitle) })
+
+        // 2. The sheet: a search, a result added.
+        assertTrue(advanceUntil(8_000) { captionShown(R.string.tip_inbox_step_2) })
+        assertTrue("the sheet", advanceUntil(9_000) { shown(context.getString(R.string.inbox_sheet_title)) })
+        assertTrue("added", advanceUntil(11_000) { shown(context.getString(R.string.inbox_sheet_added)) })
+
+        // 3. A row opened: its accounts.
+        assertTrue(advanceUntil(14_000) { captionShown(R.string.tip_inbox_step_3) })
+        assertTrue("opened", advanceUntil(16_000) { shown(context.getString(R.string.inbox_matches_header)) })
+
+        // 4. Pulled to the start: the row goes.
+        assertTrue(advanceUntil(20_000) { captionShown(R.string.tip_inbox_step_4) })
+
+        // 5. Pulled to the end.
+        assertTrue(advanceUntil(25_000) { captionShown(R.string.tip_inbox_step_5) })
     }
 
     @Test

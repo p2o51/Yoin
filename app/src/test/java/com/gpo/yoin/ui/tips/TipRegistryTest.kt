@@ -84,4 +84,16 @@ class TipRegistryTest {
             }
         }
     }
+
+    @Test
+    fun should_carryItsDayAndEveryStepsCaption_when_theTipIsTheInbox() {
+        assertEquals(LocalDate.of(2026, 12, 4), HomeBubbleTip.Inbox.updated)
+        assertEquals(HomeBubbleTip.Inbox, HomeBubbleTip.entries.first())
+        assertTrue(HomeBubbleTip.Inbox in HomeBubbleTip.available(sdk = 26))
+        assertEquals(5, InboxSteps.size)
+        listOf(Locale.ENGLISH, Locale.SIMPLIFIED_CHINESE).forEach { locale ->
+            val res = resourcesFor(locale)
+            InboxSteps.forEach { assertFalse("Inbox step ($locale)", res.getString(it).isBlank()) }
+        }
+    }
 }

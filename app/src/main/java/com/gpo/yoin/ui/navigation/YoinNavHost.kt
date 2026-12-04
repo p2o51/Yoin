@@ -1753,6 +1753,7 @@ private fun YoinShell(
                             onSearchLedgerAlbumClick = openSearchLedgerAlbum,
                             onSongLongClick = { song, leave -> librarySongMenu = song to leave },
                             accountSwitcher = accountSwitcher,
+                            inboxViewModel = viewModel(factory = com.gpo.yoin.ui.inbox.InboxViewModel.Factory(app.container)),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(edgeContentPadding),
@@ -2134,6 +2135,7 @@ private fun YoinShell(
                 onDismiss = openIn::dismiss,
                 currentProvider = app.container.profileManager.activeSource.collectAsState().value?.id,
                 modifier = Modifier.padding(bottom = openInBottom),
+                inbox = com.gpo.yoin.ui.openin.rememberOpenInCardInbox(app.container.openInInbox),
             )
             YoinSnackbarHost(
                 hostState = snackbarHostState,

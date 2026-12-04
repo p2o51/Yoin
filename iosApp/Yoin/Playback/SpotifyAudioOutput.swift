@@ -283,6 +283,13 @@ final class SpotifyAudioOutput: AudioOutput {
         enqueueWhenPlaying = false
         sawCurrent = false
         endCheckedURI = nil
+        endReadTask?.cancel()
+        endReadTask = nil
+        endReadToken = nil
+        endReadExhaustedURI = nil
+        stalledEndKey = nil
+        stalledEndSince = .distantPast
+        stalledEndLogged = false
         stateDurationSec = 0
         pendingEcho = nil
         pendingResume = nil
@@ -1879,7 +1886,32 @@ final class SpotifyAudioOutput: AudioOutput {
     /// #45: the end read shared the poll's and never ran; a stale next played up to 4 s, and -0:00 sat
     /// frozen as long at every switch).
     private var endReadTask: Task<Void, Never>?
+    private var endReadToken: UUID?
     private var endReadAt = Date.distantPast
+    /// Track URI whose rapid end-of-song reads already ran without Spotify advancing (prevents an infinite
+    /// 0.4 s / 1.5 s polling loop if a Connect speaker freezes at progress_ms == duration_ms).
+    private var endReadExhaustedURI: String?
+    nonisolated static let endReadRearmMarginSec: Double = 2
+
+    /// Remote Connect speaker stalled at track end while Spotify still reports `is_playing = true`.
+    private var stalledEndKey: (uri: String, progressMs: Int)?
+    private var stalledEndSince = Date.distantPast
+    private var stalledEndLogged = false
+    nonisolated static let stalledEndSec: Double = 10
+    nonisolated static let stalledEndWindowMs = 1500
+
+    nonisolated static func isAtTrackEnd(progressMs: Int, durationMs: Int) -> Bool {
+        durationMs > 0 && progressMs >= max(0, durationMs - stalledEndWindowMs)
+    }
+
+    nonisolated static func shouldSkipArmingEndReads(
+        force: Bool,
+        leftSec: Double,
+        shownURI: String?,
+        exhaustedURI: String?
+    ) -> Bool {
+        !force && leftSec <= 0.5 && shownURI != nil && exhaustedURI == shownURI
+    }
 
     /// Reads me/player [endReadSlackSec] after the song's expected end, then [endReadAgainSec] later, on
     /// a device Yoin is a remote for. Re-armed as reads move the clock; [force]: even if armed for about
@@ -1887,16 +1919,36 @@ final class SpotifyAudioOutput: AudioOutput {
     private func armEndReads(force: Bool = false) {
         guard !isHere, isDriving, playing, stateDurationSec > 0 else { return }
         let left = max(stateDurationSec - currentTimeSec, 0)
+        if left > Self.endReadRearmMarginSec { endReadExhaustedURI = nil }
+        guard !Self.shouldSkipArmingEndReads(
+            force: force,
+            leftSec: left,
+            shownURI: shownURI,
+            exhaustedURI: endReadExhaustedURI
+        ) else { return }
         let at = Date().addingTimeInterval(left + Self.endReadSlackSec)
         guard force || endReadTask == nil || abs(at.timeIntervalSince(endReadAt)) > 1 else { return }
         endReadTask?.cancel()
         endReadAt = at
         let gen = generation
+        let armedURI = shownURI
+        let token = UUID()
+        endReadToken = token
         endReadTask = Task { [weak self] in
+            defer {
+                if let self, self.endReadToken == token {
+                    self.endReadTask = nil
+                }
+            }
             try? await Task.sleep(for: .seconds(left + Self.endReadSlackSec))
-            for wait in [0, Self.endReadAgainSec] {
+            let waits: [Double] = [0, Self.endReadAgainSec]
+            for (index, wait) in waits.enumerated() {
                 if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
-                guard !Task.isCancelled, let self, gen == self.generation else { return }
+                guard !Task.isCancelled, let self, gen == self.generation,
+                      self.shownURI == armedURI, self.playing else { return }
+                if index == waits.count - 1 {
+                    self.endReadExhaustedURI = armedURI
+                }
                 await self.readOnce()
             }
         }
@@ -2778,6 +2830,11 @@ final class SpotifyAudioOutput: AudioOutput {
         refreshTask?.cancel()
         endReadTask?.cancel()
         endReadTask = nil
+        endReadToken = nil
+        endReadExhaustedURI = nil
+        stalledEndKey = nil
+        stalledEndSince = .distantPast
+        stalledEndLogged = false
         wakeWait = nil
         awaitingWake = false
         awaitingFirstState = false
@@ -2918,6 +2975,10 @@ final class SpotifyAudioOutput: AudioOutput {
         }
         if let now, let copy = now.trackURI, let current, now.linkedFromURI == current.trackURI { relinkedURI = copy }
         guard let now else {
+            stalledEndKey = nil
+            stalledEndSince = .distantPast
+            stalledEndLogged = false
+            endReadExhaustedURI = nil
             if playing || wantsPlay {
                 lastTime = currentTimeSec
                 lastTick = Date()
@@ -3007,15 +3068,40 @@ final class SpotifyAudioOutput: AudioOutput {
                 connectHereOrPoll()
             }
         }
+        let effectivePlaying: Bool
+        if !here, now.isPlaying, Self.isAtTrackEnd(progressMs: now.progressMs, durationMs: now.durationMs) {
+            if let prev = stalledEndKey, prev.uri == uri, prev.progressMs == now.progressMs {
+                let elapsed = Date().timeIntervalSince(stalledEndSince)
+                if elapsed >= Self.stalledEndSec {
+                    if !stalledEndLogged {
+                        stalledEndLogged = true
+                        PlayTrace.log("SP remote stalled at end (\(now.progressMs)/\(now.durationMs) ms for \(Int(elapsed)) s): showing paused")
+                    }
+                    effectivePlaying = false
+                } else {
+                    effectivePlaying = true
+                }
+            } else {
+                stalledEndKey = (uri, now.progressMs)
+                stalledEndSince = Date()
+                stalledEndLogged = false
+                effectivePlaying = true
+            }
+        } else {
+            stalledEndKey = nil
+            stalledEndSince = .distantPast
+            stalledEndLogged = false
+            effectivePlaying = now.isPlaying
+        }
         let repeatRaw: UInt = switch now.repeatState {
         case "track": SPTAppRemotePlaybackOptionsRepeatMode.track.rawValue
         case "context": SPTAppRemotePlaybackOptionsRepeatMode.context.rawValue
         default: SPTAppRemotePlaybackOptionsRepeatMode.off.rawValue
         }
         let positionMs = Self.readPositionMs(now.progressMs, roundTripSec: roundTripSec,
-                                             sameSongPlaying: now.isPlaying && playing && uri == shownURI,
+                                             sameSongPlaying: effectivePlaying && playing && uri == shownURI,
                                              localSec: currentTimeSec)
-        apply(State(uri: uri, isPaused: !now.isPlaying, positionMs: positionMs, durationMs: now.durationMs,
+        apply(State(uri: uri, isPaused: !effectivePlaying, positionMs: positionMs, durationMs: now.durationMs,
                     shuffling: now.shuffle, repeatRaw: repeatRaw, title: now.trackName, artist: now.artistName,
                     album: now.albumName, coverURL: now.coverURL, albumId: now.albumId))
         armEndReads()
@@ -3116,6 +3202,7 @@ final class SpotifyAudioOutput: AudioOutput {
         if s.durationMs > 0 { stateDurationSec = Double(s.durationMs) / 1000 }
         // Another song, or the same one from its start again (repeat one): its end is checked anew.
         if uri != endCheckedURI || s.positionMs < Self.restartedBelowMs { endCheckedURI = nil }
+        if uri != endReadExhaustedURI || s.positionMs < Self.restartedBelowMs { endReadExhaustedURI = nil }
         lastTime = Double(s.positionMs) / 1000
         reportedTime = lastTime
         lastTick = Date()
