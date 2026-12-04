@@ -633,9 +633,11 @@ private struct PadDetailPlay: View {
                     .buttonStyle(.plain).pointerHighlight()
                     .yGlassEffect(.regular.tint(tint).interactive(), solid: tint,
                                  in: UnevenRoundedRectangle(topLeadingRadius: 28, bottomLeadingRadius: 28,
-                                                            bottomTrailingRadius: inner, topTrailingRadius: inner))
+                                                            bottomTrailingRadius: inner, topTrailingRadius: inner,
+                                                            style: .continuous))
                     let moreShape = UnevenRoundedRectangle(topLeadingRadius: inner, bottomLeadingRadius: inner,
-                                                           bottomTrailingRadius: 28, topTrailingRadius: 28)
+                                                           bottomTrailingRadius: 28, topTrailingRadius: 28,
+                                                           style: .continuous)
                     Menu {
                         Button("Shuffle play") { model.play(loading: { await entries() }, shuffle: true) }
                         // Spotify plays its own song: only its queue takes songs, at the end (audit 11-15 #20).
@@ -668,10 +670,13 @@ private struct PadDetailPlay: View {
                             .padding(.horizontal, 14)
                             .frame(height: 56)
                             .contentShape(moreShape)
-                            .yGlassEffect(.regular.tint(tint).interactive(), solid: tint, in: moreShape)
                     }
                     .buttonStyle(.plain).pointerHighlight()
                     .contentShape(moreShape)
+                    .background {
+                        Color.clear
+                            .yGlassEffect(.regular.tint(tint).interactive(), solid: tint, in: moreShape)
+                    }
                     .accessibilityLabel("More play options")
                 }
             }

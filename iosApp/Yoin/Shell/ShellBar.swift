@@ -350,12 +350,14 @@ struct ShellBar: View {
             .buttonStyle(.plain).pointerHighlight()
             .yGlassEffect(.regular.tint(tint).interactive(), solid: tint,
                          in: UnevenRoundedRectangle(topLeadingRadius: 30, bottomLeadingRadius: 30,
-                                                    bottomTrailingRadius: inner, topTrailingRadius: inner))
+                                                    bottomTrailingRadius: inner, topTrailingRadius: inner,
+                                                    style: .continuous))
             .glassEffectID("split.play", in: glassNS)
             .glassEffectTransition(.materialize)
 
             let moreShape = UnevenRoundedRectangle(topLeadingRadius: inner, bottomLeadingRadius: inner,
-                                                   bottomTrailingRadius: 30, topTrailingRadius: 30)
+                                                   bottomTrailingRadius: 30, topTrailingRadius: 30,
+                                                   style: .continuous)
             Menu {
                 Button("Shuffle play") { playDetail(shuffle: true) }
                 // Spotify plays its own song: only its queue takes songs, at the end (audit 11-15 #20).
@@ -390,12 +392,15 @@ struct ShellBar: View {
                     .padding(.horizontal, 14)
                     .frame(height: height)
                     .contentShape(moreShape)
+            }
+            .buttonStyle(.plain).pointerHighlight()
+            .contentShape(moreShape)
+            .background {
+                Color.clear
                     .yGlassEffect(.regular.tint(tint).interactive(), solid: tint, in: moreShape)
                     .glassEffectID("split.more", in: glassNS)
                     .glassEffectTransition(.materialize)
             }
-            .buttonStyle(.plain).pointerHighlight()
-            .contentShape(moreShape)
             .accessibilityLabel("More play options")
         } }
         .frame(width: Tokens.bar.SPLIT_WIDTH.cg, height: height)
