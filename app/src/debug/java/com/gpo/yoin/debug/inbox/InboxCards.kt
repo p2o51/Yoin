@@ -253,19 +253,9 @@ internal fun InboxEchoesMock(coverUrl: String?, years: Int, modifier: Modifier =
                         }
                     }
                     Spacer(Modifier.height(16.dp))
-                    Text(stringResource(R.string.inbox_echo_line), style = MaterialTheme.typography.titleMedium)
-                    Spacer(Modifier.height(16.dp))
+                    // Only the eyebrow tells the story (owner 12-04); the play pill stays at the end.
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(YoinSymbols.Waves, contentDescription = null, tint = colors.contentMuted, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            stringResource(R.string.inbox_echo_footer, 2024),
-                            style = MaterialTheme.typography.labelLarge,
-                            color = colors.contentMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
+                        Spacer(Modifier.weight(1f))
                         EchoPlayPill(colors.ink)
                     }
                 }

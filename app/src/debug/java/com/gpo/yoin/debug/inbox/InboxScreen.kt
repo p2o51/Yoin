@@ -366,7 +366,7 @@ internal fun InboxCounter(count: Int, cap: Int?, modifier: Modifier = Modifier) 
             )
         }
         if (cap != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
                 repeat(cap) { index ->
                     val filled = index < count
                     val tick by animateColorAsState(
@@ -375,17 +375,17 @@ internal fun InboxCounter(count: Int, cap: Int?, modifier: Modifier = Modifier) 
                         label = "inboxTick",
                     )
                     val height by animateFloatAsState(
-                        targetValue = if (filled) 12f else 6f,
+                        targetValue = if (filled) 8f else 4f,
                         animationSpec = YoinMotion.spatialSpring(),
                         label = "inboxTickHeight",
                     )
-                    Box(Modifier.size(width = 4.dp, height = height.dp).background(tick, YoinShapeTokens.Full))
+                    Box(Modifier.size(width = 2.dp, height = height.dp).background(tick, YoinShapeTokens.Full))
                 }
             }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(6.dp))
             Text(
                 text = stringResource(R.string.inbox_counter, count, cap),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
