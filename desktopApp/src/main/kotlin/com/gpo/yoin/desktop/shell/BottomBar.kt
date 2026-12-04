@@ -575,6 +575,7 @@ fun RateStack(
                     val c = MaterialTheme.colorScheme
                     RatingColumnBar(
                         value, Modifier.fillMaxHeight(), labelRidesFill = true,
+                        labelStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
                         trackColor = if (LocalYoinDark.current) lerp(c.onPrimary, c.surfaceContainerLowest, 0.38f) else c.primaryContainer,
                     )
                 }
