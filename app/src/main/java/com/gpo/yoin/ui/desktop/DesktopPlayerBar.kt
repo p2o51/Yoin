@@ -78,7 +78,9 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerButtons
 import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.areAnyPressed
 import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
@@ -1054,10 +1056,9 @@ private fun BarHoldHeart(
                     val scope = this
                     awaitEachGesture {
                         val down = awaitFirstDown()
-                        // A mouse's right or middle button is not a like or a hold.
-                        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) {
-                            return@awaitEachGesture
-                        }
+                        // A mouse's right or middle button is not a like or a hold. A press with no
+                        // button reported (injected input, `adb shell input mouse`) counts as primary.
+                        if (isSecondaryMousePress(down.type, currentEvent.buttons)) return@awaitEachGesture
                         down.consume()
                         var opened = false
                         var lifted = false
@@ -1144,6 +1145,14 @@ private fun BarHoldHeart(
         }
     }
 }
+
+/**
+ * A mouse press on another button than the primary one (a right or middle click): the heart neither
+ * likes nor holds on it. A press that reports no button at all — `adb shell input mouse` injects
+ * buttonState 0 — is taken as primary.
+ */
+internal fun isSecondaryMousePress(type: PointerType, buttons: PointerButtons): Boolean =
+    type == PointerType.Mouse && buttons.areAnyPressed && !buttons.isPrimaryPressed
 
 /** Title and artist, right-aligned (prototype .b3-id); a click opens the song's album. */
 @Composable

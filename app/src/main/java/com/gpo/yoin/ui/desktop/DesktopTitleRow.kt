@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -160,7 +161,12 @@ internal fun DesktopTitleRow(
                 label = stringResource(R.string.shortcut_settings),
                 onClick = onSettings,
             )
-            Box(modifier = Modifier.padding(start = 2.dp), contentAlignment = Alignment.Center) { account() }
+            Box(
+                modifier = Modifier
+                    .padding(start = 2.dp)
+                    .captionInteractive(),
+                contentAlignment = Alignment.Center,
+            ) { account() }
         }
     }
 }
@@ -179,6 +185,7 @@ private fun TitleKey(
         enabled = enabled,
         modifier = Modifier
             .size(DesktopShellMetrics.ToolSize)
+            .captionInteractive()
             .handPointer(enabled),
         colors = IconButtonDefaults.iconButtonColors(
             containerColor = if (selected) scheme.secondaryContainer else Color.Transparent,
@@ -199,6 +206,7 @@ private fun SearchField(width: Dp, onClick: () -> Unit) {
         modifier = Modifier
             .width(width)
             .height(DesktopShellMetrics.ToolSize)
+            .captionInteractive()
             .clip(RoundedCornerShape(50))
             .background(lerp(scheme.surfaceContainerHigh, scheme.primary, 0.08f))
             .handPointer()
@@ -245,6 +253,15 @@ private fun KeyCap(text: String) {
         Text(text = text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
+
+/**
+ * A key of the title row, which sits in the window's caption bar: on Android 15+ desktop windowing
+ * the system takes every press in the caption (its buttons, or a drag of the window) unless the app
+ * asks for that spot with a system gesture exclusion rect (developer.android.com, "Support desktop
+ * windowing", Customizable header insets). Only the keys ask, so the empty stretches of the row still
+ * drag the window. A no-op before Android 10 and where there is no caption.
+ */
+internal fun Modifier.captionInteractive(): Modifier = systemGestureExclusion()
 
 /** Below this the title row drops the greeting. */
 private val GreetingMinRowWidth = 1100.dp
