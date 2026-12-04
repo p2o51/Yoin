@@ -254,14 +254,19 @@ private fun AccountAvatar(app: YoinApp) {
 @Composable
 fun Avatar(account: Account?, modifier: Modifier = Modifier) {
     val apple = account?.kind == AccountKind.APPLE_MUSIC
-    val shape = (if (apple) MaterialShapes.Ghostish else MaterialShapes.Gem).toShape()
+    val spotify = account?.kind == AccountKind.SPOTIFY
+    val shape = (if (apple) MaterialShapes.Ghostish else if (spotify) MaterialShapes.Cookie4Sided else MaterialShapes.Gem).toShape()
+    // The service is its colour, as Android's account identity (Spotify green, Apple Music rose, Subsonic blue).
     val (bg, fg) = when {
         account == null -> MaterialTheme.colorScheme.surfaceContainerHighest to MaterialTheme.colorScheme.onSurfaceVariant
         apple -> Color(0xFFFFB2BC) to Color(0xFF7D293B)
+        spotify -> Color(0xFFA6E3B0) to Color(0xFF0D5224)
         else -> Color(0xFFA1C9FF) to Color(0xFF0E487C)
     }
     Box(modifier.size(34.dp).clip(shape).background(bg), contentAlignment = Alignment.Center) {
-        val initial = (account?.username ?: account?.label)?.firstOrNull()?.uppercaseChar()?.toString()
+        // A Spotify account's initial is from its name ("Spotify · Mia" → M), not its user id.
+        val name = if (spotify) account?.label?.substringAfter("· ") else account?.username ?: account?.label
+        val initial = name?.firstOrNull()?.uppercaseChar()?.toString()
         if (initial != null) {
             Text(initial, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = fg)
         } else {

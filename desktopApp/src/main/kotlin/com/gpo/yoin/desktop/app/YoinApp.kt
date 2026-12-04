@@ -25,7 +25,20 @@ import com.gpo.yoin.desktop.data.trackKey
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
 import com.gpo.yoin.desktop.player.DesktopPlayer
 import com.gpo.yoin.desktop.player.DesktopTrack
+import com.gpo.yoin.desktop.player.PlayContext
 import com.gpo.yoin.desktop.player.PlayMode
+import com.gpo.yoin.desktop.player.RoutingDesktopPlayer
+import com.gpo.yoin.desktop.spotify.JdkSpotifyHttp
+import com.gpo.yoin.desktop.spotify.SpotifyApi
+import com.gpo.yoin.desktop.spotify.SpotifyAuthConfig
+import com.gpo.yoin.desktop.spotify.SpotifyAuthService
+import com.gpo.yoin.desktop.spotify.SpotifyConnectPlayer
+import com.gpo.yoin.desktop.spotify.SpotifyEvent
+import com.gpo.yoin.desktop.spotify.SpotifyHttp
+import com.gpo.yoin.desktop.spotify.SpotifyLibrary
+import com.gpo.yoin.desktop.spotify.SpotifySignIn
+import com.gpo.yoin.desktop.spotify.SpotifyTokens
+import com.gpo.yoin.desktop.spotify.SpotifyTransport
 import com.gpo.yoin.shared.data.lyrics.LyricsRegistry
 import com.gpo.yoin.shared.data.subsonic.SubsonicClient
 import java.util.UUID
@@ -50,6 +63,16 @@ import com.gpo.yoin.desktop.res.library_added
 import com.gpo.yoin.desktop.res.library_pending
 import com.gpo.yoin.desktop.res.queue_added
 import com.gpo.yoin.desktop.res.queue_play_next_count
+import com.gpo.yoin.desktop.res.spotify_busy
+import com.gpo.yoin.desktop.res.spotify_devices_permission
+import com.gpo.yoin.desktop.res.spotify_no_device
+import com.gpo.yoin.desktop.res.spotify_open
+import com.gpo.yoin.desktop.res.spotify_pick_device
+import com.gpo.yoin.desktop.res.spotify_premium_required
+import com.gpo.yoin.desktop.res.spotify_reconnect
+import com.gpo.yoin.desktop.res.spotify_unavailable
+import com.gpo.yoin.desktop.res.bar_devices
+import com.gpo.yoin.desktop.res.settings
 
 enum class PanelTab { LYRICS, ABOUT, NOTE }
 
@@ -67,6 +90,9 @@ sealed interface Overlay {
     data object EditHome : Overlay
     data object Queue : Overlay
     data object Devices : Overlay
+
+    /** Add (or sign in again to) a Spotify account: Client ID + "Continue with Spotify" (Android's service setup). */
+    data class AddSpotify(val reuseId: String? = null) : Overlay
 }
 
 /**
@@ -80,7 +106,25 @@ class YoinApp(
     private val appleTokens: AppleMusicTokenSource,
     val player: DesktopPlayer,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    /** Spotify's HTTP (the real Web API, or a fake server in tests). */
+    private val spotifyHttp: SpotifyHttp = JdkSpotifyHttp(),
+    /** Opens Spotify's sign-in page in the browser. */
+    private val openUrl: (String) -> Unit = {},
+    /** Opens the Spotify app — only ever when the user clicks Open Spotify. */
+    private val launchSpotify: () -> Unit = {},
+    private val spotifyAuthBase: String = SpotifyAuthConfig.authBase(),
+    private val spotifyApiBase: String = SpotifyAuthConfig.apiBase(),
 ) {
+    /** Spotify Connect, when the player routes to it ([RoutingDesktopPlayer]); null in tests that use a plain player. */
+    val spotifyPlayer: SpotifyConnectPlayer? get() = (player as? RoutingDesktopPlayer)?.spotify
+
+    /** The Spotify sign-in under way, if any. */
+    val spotifySignIn = SpotifySignIn(spotifyHttp, openUrl, spotifyAuthBase, spotifyApiBase)
+
+    /** The window is on screen (not minimised): Spotify is read every second only then. */
+    @Volatile
+    var windowVisible: Boolean = true
+
     val nav = Navigator()
 
     private val _library = MutableStateFlow<MusicLibrary?>(null)
@@ -153,6 +197,7 @@ class YoinApp(
             player.setVolume(st.volume.coerceIn(0f, 1f))
         }
         connectActiveAccount()
+        spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
         // Each new current track: a recent play, and its lyrics.
         player.state.map { it.current }.distinctUntilChanged().onEach { t ->
             if (t != null) {
@@ -174,10 +219,11 @@ class YoinApp(
 
     // ---------------------------------------------------------------- playback
 
-    fun play(items: List<TrackItem>, start: Int = 0) {
+    /** Plays [items] from [start]; [from] names the album, playlist or Liked Songs it came from (Spotify starts that context). */
+    fun play(items: List<TrackItem>, start: Int = 0, from: PlayContext? = null) {
         if (items.isEmpty()) return
         items.forEach { queueItems[it.key] = it }
-        player.play(items.map { it.track }, start)
+        player.play(items.map { it.track }, start, 0, from)
     }
 
     fun togglePlay() = player.togglePlayPause()
@@ -192,7 +238,9 @@ class YoinApp(
     /** The bar's volume slider; [persist] once the drag ends. */
     fun setVolume(volume: Float, persist: Boolean = true) {
         player.setVolume(volume)
-        if (persist) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
+        // A Spotify device keeps its own volume; the saved one is this Mac's player's.
+        val onSpotify = (player as? RoutingDesktopPlayer)?.onSpotify == true
+        if (persist && !onSpotify) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
     }
 
     /** Volume before the speaker key muted it. */
@@ -260,7 +308,12 @@ class YoinApp(
     /** Play an album, playlist or artist from the start (or shuffled). */
     suspend fun playItem(item: com.gpo.yoin.desktop.data.LibraryItem, shuffle: Boolean = false) {
         val tracks = tracksOf(item)
-        play(if (shuffle) tracks.shuffled() else tracks)
+        val from = when (item.kind) {
+            com.gpo.yoin.desktop.data.ItemKind.ALBUM -> PlayContext.Album(item.id)
+            com.gpo.yoin.desktop.data.ItemKind.PLAYLIST -> PlayContext.Playlist(item.id)
+            else -> null
+        }
+        if (shuffle) play(tracks.shuffled()) else play(tracks, 0, from)
     }
 
     private suspend fun tracksOf(item: com.gpo.yoin.desktop.data.LibraryItem): List<TrackItem> {
@@ -393,6 +446,58 @@ class YoinApp(
         }
     }
 
+    /**
+     * Sign in to Spotify with the user's own Client ID (Android's service setup): the browser opens Spotify's page,
+     * the `yoin://auth/spotify/callback` it comes back on ([handleOpenUri]) brings the code, the tokens go to the
+     * Keychain. [reuseId]: the same account signed in again. Null on success, else a message for the sheet; "" when
+     * the user cancelled.
+     */
+    suspend fun signInSpotify(clientId: String, reuseId: String? = null): String? {
+        val id = clientId.trim()
+        store.settings { it.copy(spotifyClientId = id) }
+        return when (val r = spotifySignIn.signIn(id)) {
+            SpotifySignIn.Result.Cancelled -> ""
+            is SpotifySignIn.Result.Failed -> r.message
+            is SpotifySignIn.Result.Success -> {
+                val accountId = reuseId
+                    ?: store.data.value.accounts.firstOrNull { it.kind == AccountKind.SPOTIFY && it.username == r.me.id }?.id
+                    ?: ("spotify-" + UUID.randomUUID().toString().take(8))
+                if (!secrets.put(accountId, r.tokens.encode())) return "keychain"
+                val label = "Spotify · " + (r.me.displayName?.takeIf(String::isNotBlank) ?: r.me.id)
+                val account = Account(accountId, AccountKind.SPOTIFY, label, username = r.me.id, plan = r.me.product)
+                store.update { it.copy(accounts = it.accounts.filterNot { a -> a.id == accountId } + account, activeAccountId = accountId) }
+                connectActiveAccount()
+                null
+            }
+        }
+    }
+
+    /** A `yoin://` URL macOS handed the app (the URL-scheme handler in Main). True when it was used. */
+    fun handleOpenUri(uri: String): Boolean = spotifySignIn.handleCallback(uri)
+
+    /**
+     * Open Spotify (the user clicked it: no device to play on). Opens the Spotify app, then looks for its device and
+     * plays the song that was waiting, as Android's "Open it, come back, and this song plays".
+     */
+    fun openSpotify() {
+        spotifyPlayer?.wakeSpotify(launchSpotify)
+    }
+
+    private fun spotifyMessage(event: SpotifyEvent) {
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
+            when (event) {
+                SpotifyEvent.PREMIUM_REQUIRED -> showSnack(s(Res.string.spotify_premium_required))
+                SpotifyEvent.NO_DEVICE -> showSnack(s(Res.string.spotify_no_device), s(Res.string.spotify_open)) { openSpotify() }
+                SpotifyEvent.PICK_DEVICE -> showSnack(s(Res.string.spotify_pick_device), s(Res.string.bar_devices)) { overlay = Overlay.Devices }
+                SpotifyEvent.BUSY -> showSnack(s(Res.string.spotify_busy))
+                SpotifyEvent.RECONNECT -> showSnack(s(Res.string.spotify_reconnect), s(Res.string.settings)) { nav.go(Route.Settings) }
+                SpotifyEvent.DEVICES_NEED_SCOPE -> showSnack(s(Res.string.spotify_devices_permission))
+                SpotifyEvent.UNAVAILABLE -> showSnack(s(Res.string.spotify_unavailable))
+            }
+        }
+    }
+
     fun addAppleMusic() {
         if (store.data.value.accounts.any { it.kind == AccountKind.APPLE_MUSIC }) return
         val account = Account("applemusic", AccountKind.APPLE_MUSIC, "Apple Music")
@@ -421,6 +526,7 @@ class YoinApp(
     }
 
     fun reload() {
+        (library.value as? SpotifyLibrary)?.reload()
         libraryEpoch++
     }
 
@@ -439,7 +545,26 @@ class YoinApp(
                 }
             }
             AccountKind.APPLE_MUSIC -> AppleMusicLibrary(appleTokens, account.label)
+            AccountKind.SPOTIFY -> SpotifyTokens.decode(secrets.get(account.id))?.takeIf { !account.needsReconnect }?.let { tokens ->
+                val accountId = account.id
+                val transport = SpotifyTransport(
+                    spotifyHttp, SpotifyAuthService(spotifyHttp, spotifyAuthBase), tokens,
+                    // Spotify rotates refresh tokens: each refresh goes back to the Keychain.
+                    onTokens = { fresh -> secrets.put(accountId, fresh.encode()) },
+                    onRevoked = {
+                        store.update { d -> d.copy(accounts = d.accounts.map { if (it.id == accountId) it.copy(needsReconnect = true) else it }) }
+                        spotifyMessage(SpotifyEvent.RECONNECT)
+                    },
+                )
+                SpotifyLibrary(SpotifyApi(transport, spotifyApiBase), account.label)
+            }
             null -> null
+        }
+        val spotify = library as? SpotifyLibrary
+        spotifyPlayer?.let { p ->
+            p.playlistOffset = { id, i -> spotify?.playlistOffset(id, i) }
+            p.attach(spotify?.api)
+            if (spotify == null) (player as? RoutingDesktopPlayer)?.leaveSpotify()
         }
         _library.value = library
         if (account != null && library != null) {

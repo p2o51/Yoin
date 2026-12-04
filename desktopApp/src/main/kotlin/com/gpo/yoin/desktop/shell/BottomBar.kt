@@ -216,7 +216,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
             // Apple Music plays on this Mac only (prototype: no Devices key for an Apple Music account).
             if (store.activeAccount?.kind != com.gpo.yoin.desktop.data.AccountKind.APPLE_MUSIC) {
                 RoundKey(
-                    YoinSymbols.Devices, stringResource(Res.string.bar_devices), { app.overlay = if (app.overlay == Overlay.Devices) null else Overlay.Devices },
+                    YoinSymbols.Devices, stringResource(Res.string.bar_devices) + (s.playingOn?.let { " · $it" } ?: ""), { app.overlay = if (app.overlay == Overlay.Devices) null else Overlay.Devices },
                     selected = app.overlay == Overlay.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp,
                 )
             }

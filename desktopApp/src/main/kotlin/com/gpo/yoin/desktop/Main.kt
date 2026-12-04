@@ -2,6 +2,8 @@ package com.gpo.yoin.desktop
 
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -17,7 +19,10 @@ import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.image.rememberCoverSeed
 import com.gpo.yoin.desktop.musickit.AppleMusicTokens
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
+import com.gpo.yoin.desktop.player.RoutingDesktopPlayer
 import com.gpo.yoin.desktop.player.createDesktopPlayer
+import com.gpo.yoin.desktop.spotify.SpotifyAuthConfig
+import com.gpo.yoin.desktop.spotify.SpotifyConnectPlayer
 import com.gpo.yoin.desktop.shell.LocalTitleBar
 import com.gpo.yoin.desktop.shell.ShellLayout
 import com.gpo.yoin.desktop.shell.TitleBarBridge
@@ -46,15 +51,53 @@ fun main() {
     } else {
         createDesktopPlayer() ?: FakeDesktopPlayer(scope = CoroutineScope(SupervisorJob() + Dispatchers.Default))
     }
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Spotify plays in the Spotify app or on a Connect speaker; Yoin drives it (SpotifyConnectPlayer).
+    var appRef: YoinApp? = null
+    val spotify = SpotifyConnectPlayer(appScope, visible = { appRef?.windowVisible != false })
     val app = YoinApp(
         store = LocalStore(LocalStore.defaultFile()),
         secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore(),
         appleTokens = AppleMusicTokens,
-        player = player,
+        player = RoutingDesktopPlayer(player, spotify),
+        scope = appScope,
+        openUrl = ::openInBrowser,
+        launchSpotify = ::launchSpotifyApp,
     )
+    appRef = app
+    // yoin://auth/spotify/callback comes back here (CFBundleURLTypes in the app's Info.plist).
+    runCatching {
+        val desktop = java.awt.Desktop.getDesktop()
+        if (desktop.isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) desktop.setOpenURIHandler { e -> app.handleOpenUri(e.uri.toString()) }
+    }
     Runtime.getRuntime().addShutdownHook(Thread { app.store.flush() })
     com.gpo.yoin.desktop.app.DevHooks.start(app)
     shell(app)
+}
+
+/** Spotify's sign-in page in the default browser. */
+private fun openInBrowser(url: String) {
+    runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
+        .onFailure { ProcessBuilder("/usr/bin/open", url).start() }
+}
+
+/**
+ * Opens the Spotify app (`open -b com.spotify.client`) — only from the user's click on Open Spotify. Against a fake
+ * Spotify server (development) it never touches the real app: the fake is told instead, and adds a device.
+ */
+private fun launchSpotifyApp() {
+    if (SpotifyAuthConfig.isFake) {
+        Thread {
+            runCatching {
+                val c = java.net.URI(SpotifyAuthConfig.apiBase() + "/_dev/open-spotify").toURL().openConnection() as java.net.HttpURLConnection
+                c.requestMethod = "POST"
+                c.responseCode
+            }
+            System.err.println("yoin.spotify: fake server — would open com.spotify.client")
+        }.start()
+        return
+    }
+    runCatching { ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client").start() }
 }
 
 private fun shell(app: YoinApp) = application {
@@ -81,6 +124,8 @@ private fun shell(app: YoinApp) = application {
             kfm.addKeyEventDispatcher(dispatcher)
             onDispose { kfm.removeKeyEventDispatcher(dispatcher) }
         }
+        // Spotify is read every second only while the window is on screen.
+        LaunchedEffect(state) { snapshotFlow { state.isMinimized }.collect { app.windowVisible = !it } }
         val playing by app.playback.collectAsState()
         val store by app.store.data.collectAsState()
         val seed = rememberCoverSeed(playing.current?.coverUrl) ?: YoinVioletSeed

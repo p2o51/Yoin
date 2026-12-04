@@ -108,6 +108,8 @@ compose.desktop {
             "yoin.desktop.dataDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
             "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
             "yoin.dev.marks", "yoin.dev.queue",
+            // Spotify against a fake server (scripts/mac/mock_spotify_desktop.py): its bases, and a sign-in at launch.
+            "yoin.spotify.apiBase", "yoin.spotify.authBase", "yoin.dev.spotify", "yoin.dev.spotifySteps",
         ).forEach { key ->
             providers.gradleProperty(key).orNull?.let { jvmArgs += "-D$key=$it" }
         }
@@ -126,9 +128,21 @@ compose.desktop {
                 minimumSystemVersion = "14.0"
                 infoPlist {
                     // MusicKit's authorization prompt text (same words as iosApp/project.yml).
+                    // yoin:// brings Spotify's sign-in back (yoin://auth/spotify/callback, as on Android and iOS).
                     extraKeysRawXml = """
                         <key>NSAppleMusicUsageDescription</key>
                         <string>Yoin plays and shows your Apple Music library.</string>
+                        <key>CFBundleURLTypes</key>
+                        <array>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>com.gpo.yoin.mac.auth</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>yoin</string>
+                                </array>
+                            </dict>
+                        </array>
                     """.trimIndent()
                 }
             }

@@ -246,7 +246,7 @@ private fun CollectionGrid(app: YoinApp, cells: List<LibraryItem>, songs: List<T
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pointerHoverIcon(PointerIcon.Hand)
                     .contextMenu({ app.menu = it }) { at -> trackMenu(app, labels, at, t, songs, i) }
-                    .combinedClickableCompat(onDouble = { app.play(songs, i) }) { app.play(songs, i) }
+                    .combinedClickableCompat(onDouble = { app.play(songs, i, songsContext(songs)) }) { app.play(songs, i, songsContext(songs)) }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -265,3 +265,7 @@ fun Modifier.aspectRatioSquare() = aspectRatio(1f)
 
 @OptIn(ExperimentalFoundationApi::class)
 fun Modifier.combinedClickableCompat(onDouble: () -> Unit, onClick: () -> Unit) = combinedClickable(onDoubleClick = onDouble, onClick = onClick)
+
+/** Library › Songs on Spotify is Liked Songs: it plays as that context there (Android `ActivityContext.LikedSongs`). */
+private fun songsContext(songs: List<com.gpo.yoin.desktop.data.TrackItem>): com.gpo.yoin.desktop.player.PlayContext? =
+    if (songs.firstOrNull()?.track?.source == com.gpo.yoin.desktop.player.DesktopSource.SPOTIFY_CONNECT) com.gpo.yoin.desktop.player.PlayContext.LikedSongs else null

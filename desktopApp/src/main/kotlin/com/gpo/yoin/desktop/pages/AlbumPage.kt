@@ -237,7 +237,7 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
             RoundKey(YoinSymbols.Note, stringResource(if (scrapOpen) Res.string.scrap_close else Res.string.scrap_open), onToggleScrap, selected = scrapOpen)
             Spacer(Modifier.width(8.dp))
         }
-        PlayButton(stringResource(Res.string.album_play)) { app.play(c.tracks) }
+        PlayButton(stringResource(Res.string.album_play)) { app.play(c.tracks, 0, c.playContext()) }
         Spacer(Modifier.width(8.dp))
         Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)) {
             RoundKey(YoinSymbols.Shuffle, stringResource(Res.string.album_shuffle), { app.play(c.tracks.shuffled()) }, size = 48.dp, tint = MaterialTheme.colorScheme.onSecondaryContainer)
@@ -296,7 +296,7 @@ private fun TrackList(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg)
                     .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
                     .contextMenu({ app.menu = it }) { at -> trackMenu(app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null) }
-                    .combinedClickable(source, null, onDoubleClick = { app.play(c.tracks, i) }) { onSelect(t) }
+                    .combinedClickable(source, null, onDoubleClick = { app.play(c.tracks, i, c.playContext()) }) { onSelect(t) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -436,7 +436,7 @@ private fun Scrapbook(
                         score = store.ratings[t.key], liked = liked(t), best = t.key == best,
                         playing = t.track.id == playingId,
                         tilt = ScrapbookTilt.tilt(seed, t.track.id, ScrapbookTilt.TICKET), colors = colors,
-                        onClick = { app.play(c.tracks, c.tracks.indexOf(t)) },
+                        onClick = { app.play(c.tracks, c.tracks.indexOf(t), c.playContext()) },
                         modifier = Modifier.widthIn(min = 200.dp, max = 320.dp).fillMaxWidth(),
                     )
                     if (notes.isNotEmpty()) {
@@ -446,7 +446,7 @@ private fun Scrapbook(
                             modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
                             onLine = { li ->
                                 val n = notes[li]
-                                if (playingId != t.track.id) app.play(c.tracks, c.tracks.indexOf(t))
+                                if (playingId != t.track.id) app.play(c.tracks, c.tracks.indexOf(t), c.playContext())
                                 n.atMs?.let { app.player.seekTo(it) }
                             },
                         )
@@ -502,4 +502,11 @@ private fun TrackHeartKey(heart: Heart, onClick: () -> Unit) {
             else -> Icon(if (on) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, null, Modifier.size(18.dp), tint = tint)
         }
     }
+}
+
+/** What a play from this page starts on Spotify: the album or the playlist itself (Android `ActivityContext`). */
+internal fun TrackCollection.playContext(): com.gpo.yoin.desktop.player.PlayContext? = when (head.kind) {
+    ItemKind.ALBUM -> com.gpo.yoin.desktop.player.PlayContext.Album(head.id)
+    ItemKind.PLAYLIST -> com.gpo.yoin.desktop.player.PlayContext.Playlist(head.id)
+    else -> null
 }

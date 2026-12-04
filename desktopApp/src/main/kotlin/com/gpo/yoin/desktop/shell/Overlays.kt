@@ -82,11 +82,21 @@ import org.jetbrains.compose.resources.stringResource
 
 @Composable
 fun Overlays(app: YoinApp) {
-    when (app.overlay) {
+    when (val o = app.overlay) {
         Overlay.Shortcuts -> Scrim(app) { ShortcutsSheet(app) }
         Overlay.EditHome -> Scrim(app) { EditHomeSheet(app) }
         Overlay.Queue -> Corner(app) { QueueCard(app) }
-        Overlay.Devices -> Corner(app) { DevicesCard() }
+        Overlay.Devices -> Corner(app) {
+            // On Spotify the card is Spotify Connect's devices; otherwise this Mac (AirPlay follows the system).
+            val spotify = app.spotifyPlayer
+            val store by app.store.data.collectAsState()
+            if (spotify != null && (store.activeAccount?.kind == com.gpo.yoin.desktop.data.AccountKind.SPOTIFY || (app.player as? com.gpo.yoin.desktop.player.RoutingDesktopPlayer)?.onSpotify == true)) {
+                SpotifyDevicesCard(app, spotify)
+            } else {
+                DevicesCard()
+            }
+        }
+        is Overlay.AddSpotify -> Scrim(app) { AddSpotifySheet(app, o.reuseId) }
         null -> Unit
     }
 }

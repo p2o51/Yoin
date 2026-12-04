@@ -58,7 +58,11 @@ import com.gpo.yoin.desktop.res.settings_about_mac
 import com.gpo.yoin.desktop.res.settings_accounts
 import com.gpo.yoin.desktop.res.settings_active
 import com.gpo.yoin.desktop.res.settings_add_apple
+import com.gpo.yoin.desktop.res.settings_add_spotify
 import com.gpo.yoin.desktop.res.settings_add_subsonic
+import com.gpo.yoin.desktop.res.spotify_plan_premium_required
+import com.gpo.yoin.desktop.res.spotify_reconnect_body
+import com.gpo.yoin.desktop.res.spotify_sign_in_again
 import com.gpo.yoin.desktop.res.settings_keychain_note
 import com.gpo.yoin.desktop.res.settings_no_accounts
 import com.gpo.yoin.desktop.res.settings_player_fake
@@ -115,7 +119,16 @@ fun SettingsPage(app: YoinApp) {
                     Avatar(a, Modifier.size(40.dp))
                     Column(Modifier.weight(1f).padding(start = 14.dp)) {
                         Text(a.label, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
-                        Text(a.serverUrl ?: "MusicKit", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        val detail = when {
+                            a.kind != AccountKind.SPOTIFY -> a.serverUrl ?: "MusicKit"
+                            a.needsReconnect -> stringResource(Res.string.spotify_reconnect_body)
+                            a.plan != null && a.plan != "premium" -> stringResource(Res.string.spotify_plan_premium_required)
+                            else -> "Spotify Connect"
+                        }
+                        Text(detail, style = MaterialTheme.typography.bodySmall, color = if (a.needsReconnect) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    if (a.kind == AccountKind.SPOTIFY && a.needsReconnect) {
+                        TextButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify(reuseId = a.id) }) { Text(stringResource(Res.string.spotify_sign_in_again)) }
                     }
                     if (active) {
                         Text(stringResource(Res.string.settings_active), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(end = 12.dp))
@@ -141,6 +154,7 @@ fun SettingsPage(app: YoinApp) {
                         }
                     }) { Text(stringResource(Res.string.settings_add_apple)) }
                 }
+                FilledTonalButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.AddSpotify() }) { Text(stringResource(Res.string.settings_add_spotify)) }
                 TextButton(onClick = { app.reload() }) { Text(stringResource(Res.string.settings_reload)) }
             }
             appleMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }

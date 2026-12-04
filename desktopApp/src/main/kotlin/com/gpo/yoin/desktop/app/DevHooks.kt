@@ -2,6 +2,7 @@ package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.player.PlayContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -24,13 +25,20 @@ import kotlinx.coroutines.swing.Swing
  * prints the queue to stderr): next:<albumId>:<track#>, add:<albumId>:<track#>, nextalbum:<albumId>,
  * addalbum:<albumId>, remove:<queue index>, move:<from>:<to>, clear, skip:<queue index>, seek:<sec>, mode:<PlayMode>,
  * open (the queue card), hover:<queue index> (the row Delete would take), wait:<ms>.
+ * -Pyoin.dev.spotify=<client id> with -Pyoin.spotify.apiBase / authBase pointing at the fake Spotify server
+ * (scripts/mac/mock_spotify_desktop.py): signs in at launch through the real PKCE flow, following the authorize URL
+ * itself instead of a browser and handing the redirect to the same handler macOS calls for yoin://; tokens stay in
+ * memory. -Pyoin.dev.spotifySteps=<steps>: play:<album|playlist|liked>:<id>:<index>, pause, resume, next, prev,
+ * seek:<sec>, mode:<PlayMode>, vol:<0–100>, add:<albumId>:<index>, skip:<queue index>, heart, devices (the card),
+ * device:<id>, openspotify, addsheet, wait:<ms> — each prints the player's state to stderr. Refused against the real
+ * Spotify (no base override).
  */
 object DevHooks {
     /** -Dkey, else the env var (yoin.dev.route → YOIN_DEV_ROUTE), so a packaged app takes them through `open --env`. */
     fun setting(key: String): String? = System.getProperty(key) ?: System.getenv(key.replace(".", "_").uppercase())
 
     /** A dev sign-in keeps its secret in memory, never in the Keychain. */
-    val usesMemorySecrets: Boolean get() = setting("yoin.dev.signin") != null
+    val usesMemorySecrets: Boolean get() = setting("yoin.dev.signin") != null || setting("yoin.dev.spotify") != null
 
     fun start(app: YoinApp) {
         val signin = setting("yoin.dev.signin")?.split("|")?.takeIf { it.size == 3 }
@@ -40,7 +48,11 @@ object DevHooks {
         val marks = setting("yoin.dev.demoMarks")
         val markSteps = setting("yoin.dev.marks")
         val queueSteps = setting("yoin.dev.queue")
-        if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null && queueSteps == null) return
+        val spotifyClient = setting("yoin.dev.spotify")?.takeIf { com.gpo.yoin.desktop.spotify.SpotifyAuthConfig.isFake }
+        val spotifySteps = setting("yoin.dev.spotifySteps")
+        if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null && queueSteps == null &&
+            spotifyClient == null && spotifySteps == null
+        ) return
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
         if (route != null) {
@@ -57,6 +69,7 @@ object DevHooks {
                 app.store.update { d -> d.copy(accounts = d.accounts.filterNot { it.serverUrl == url && it.id != last?.id }) }
                 app.signInSubsonic(url, user, password, reuseId = last?.id)?.let { System.err.println("yoin.dev.signin: $it") }
             }
+            if (spotifyClient != null) devSpotifySignIn(app, spotifyClient)
             if (route?.split(",")?.contains("addapple") == true &&
                 com.gpo.yoin.desktop.musickit.AppleMusicTokens.requestAuthorization() == com.gpo.yoin.desktop.musickit.AppleMusicAuthorization.AUTHORIZED
             ) {
@@ -126,7 +139,75 @@ object DevHooks {
                 delay(150)
             }
             queueSteps?.split(",")?.forEach { step -> queueStep(app, step) }
+            spotifySteps?.split(",")?.forEach { step -> spotifyStep(app, step) }
         }
+    }
+
+    /** Signs in to the fake Spotify server: the real flow, with this hook in the browser's place. */
+    private suspend fun devSpotifySignIn(app: YoinApp, clientId: String) {
+        val follow = CoroutineScope(Dispatchers.IO).launch {
+            repeat(100) {
+                val url = app.spotifySignIn.lastAuthorizeUrl
+                if (url != null && app.spotifySignIn.inProgress) {
+                    val c = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+                    c.instanceFollowRedirects = false
+                    val location = c.getHeaderField("Location")
+                    c.disconnect()
+                    if (location != null) app.handleOpenUri(location)
+                    return@launch
+                }
+                delay(50)
+            }
+        }
+        // The last run's account (memory secrets: it has no tokens now) is signed in again under its id.
+        val last = app.store.data.value.accounts.firstOrNull { it.kind == com.gpo.yoin.desktop.data.AccountKind.SPOTIFY }
+        val r = app.signInSpotify(clientId, reuseId = last?.id)
+        follow.cancel()
+        System.err.println("yoin.dev.spotify: sign-in ${if (r == null) "ok" else "failed: $r"}")
+    }
+
+    private suspend fun spotifyStep(app: YoinApp, step: String) {
+        if (!com.gpo.yoin.desktop.spotify.SpotifyAuthConfig.isFake) {
+            System.err.println("yoin.dev.spotifySteps: refused — only against a fake server")
+            return
+        }
+        val a = step.split(":")
+        val lib = app.library.value
+        when (a[0]) {
+            "play" -> {
+                val c = runCatching {
+                    when (a[1]) {
+                        "album" -> lib?.album(a[2])?.let { it.tracks to PlayContext.Album(a[2]) }
+                        "playlist" -> lib?.playlist(a[2])?.let { it.tracks to PlayContext.Playlist(a[2]) }
+                        else -> lib?.songs(100)?.let { it to PlayContext.LikedSongs }
+                    }
+                }.getOrNull()
+                c?.let { (tracks, ctx) -> app.play(tracks, a.getOrNull(3)?.toIntOrNull() ?: 0, ctx) }
+            }
+            "pause" -> app.player.pause()
+            "resume" -> app.player.resume()
+            "next" -> app.player.next()
+            "prev" -> app.player.previous()
+            "seek" -> app.player.seekTo(a[1].toLong() * 1000)
+            "mode" -> { app.player.setPlayMode(com.gpo.yoin.desktop.player.PlayMode.valueOf(a[1].uppercase())) }
+            "vol" -> app.setVolume(a[1].toInt() / 100f)
+            "add" -> runCatching { lib?.album(a[1])?.tracks?.getOrNull(a[2].toInt()) }.getOrNull()?.let { app.addToQueue(it) }
+            "skip" -> app.player.skipToIndex(a[1].toInt())
+            "heart" -> app.playback.value.current?.let { app.toggleLike(app.itemFor(it)) }
+            "devices" -> app.overlay = Overlay.Devices
+            "device" -> app.spotifyPlayer?.chooseDevice(a[1])
+            "openspotify" -> app.openSpotify()
+            "addsheet" -> app.overlay = Overlay.AddSpotify()
+            "queue" -> app.overlay = Overlay.Queue
+            "close" -> app.overlay = null
+            "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
+        }
+        delay(150)
+        val s = app.playback.value
+        System.err.println(
+            "yoin.dev.spotify: $step → ${s.current?.title ?: "-"} @${s.index}/${s.queue.size} ${if (s.isPlaying) "playing" else "paused"} " +
+                "${s.positionMs / 1000}s mode=${s.playMode} vol=${(s.volume * 100).toInt()} on=${s.playingOn} queued=${s.queued.size}",
+        )
     }
 
     private suspend fun queueStep(app: YoinApp, step: String) {

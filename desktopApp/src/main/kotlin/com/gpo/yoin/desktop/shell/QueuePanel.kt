@@ -123,7 +123,8 @@ private val QueueRowHeight = 56.dp
 fun QueueCard(app: YoinApp) {
     val s by app.playback.collectAsState()
     val sections = remember(s.queue, s.index, s.entryIds, s.queued) { QueueSections.of(s) }
-    val canMove = !s.playMode.shuffle
+    // Spotify plays its own queue: rows can be played, not removed, moved or cleared (Android: read only).
+    val canMove = !s.playMode.shuffle && s.queueEditable
     val labels = menuLabels()
     Surface(
         shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp,
@@ -136,7 +137,7 @@ fun QueueCard(app: YoinApp) {
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp),
             )
-            AnimatedVisibility(!canMove && (sections.queued.size + sections.next.size) > 1, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
+            AnimatedVisibility(s.queueEditable && !canMove && (sections.queued.size + sections.next.size) > 1, enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec())) {
                 Text(
                     stringResource(Res.string.queue_hint_shuffle), style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 18.dp),
@@ -161,16 +162,16 @@ fun QueueCard(app: YoinApp) {
                 if (sections.queued.isNotEmpty()) {
                     item(key = "queued-label") {
                         SectionLabel(queuedLabel) {
-                            TextButton(onClick = { app.player.clearQueued() }, modifier = Modifier.testTag(QueueTags.CLEAR).pointerHoverIcon(PointerIcon.Hand)) {
+                            if (s.queueEditable) TextButton(onClick = { app.player.clearQueued() }, modifier = Modifier.testTag(QueueTags.CLEAR).pointerHoverIcon(PointerIcon.Hand)) {
                                 Text(clearLabel, style = MaterialTheme.typography.labelLarge)
                             }
                         }
                     }
-                    queueSection(app, sections.queued, reorderQueued, canMove, labels)
+                    queueSection(app, sections.queued, reorderQueued, canMove, labels, s.queueEditable)
                 }
                 if (sections.next.isNotEmpty()) {
                     item(key = "next-label") { SectionLabel(nextLabel) }
-                    queueSection(app, sections.next, reorderNext, canMove, labels)
+                    queueSection(app, sections.next, reorderNext, canMove, labels, s.queueEditable)
                 }
             }
         }
@@ -213,15 +214,15 @@ private fun rememberReorderState(rows: List<QueueRow>): ReorderState {
     return state
 }
 
-private fun LazyListScope.queueSection(app: YoinApp, rows: List<QueueRow>, state: ReorderState, canMove: Boolean, labels: MenuLabels) {
+private fun LazyListScope.queueSection(app: YoinApp, rows: List<QueueRow>, state: ReorderState, canMove: Boolean, labels: MenuLabels, editable: Boolean = true) {
     val shown = state.shown(rows)
     items(shown, key = { it.entryId }) { row ->
-        DraggableRow(app, row, shown, state, canMove, labels)
+        DraggableRow(app, row, shown, state, canMove, labels, editable)
     }
 }
 
 @Composable
-private fun LazyItemScope.DraggableRow(app: YoinApp, row: QueueRow, shown: List<QueueRow>, state: ReorderState, canMove: Boolean, labels: MenuLabels) {
+private fun LazyItemScope.DraggableRow(app: YoinApp, row: QueueRow, shown: List<QueueRow>, state: ReorderState, canMove: Boolean, labels: MenuLabels, editable: Boolean) {
     val rowPx = with(LocalDensity.current) { QueueRowHeight.toPx() }
     val position = shown.indexOfFirst { it.entryId == row.entryId }
     val dragging = state.dragging >= 0 && state.dragging == position
@@ -267,7 +268,7 @@ private fun LazyItemScope.DraggableRow(app: YoinApp, row: QueueRow, shown: List<
             .zIndex(if (dragging) 1f else 0f)
             .graphicsLayer { translationY = if (dragging) state.offset else shiftShown },
     ) {
-        QueueTrackRow(app, row, labels, current = false, playing = false, canRemove = true, handle = drag, lifted = dragging)
+        QueueTrackRow(app, row, labels, current = false, playing = false, canRemove = editable, handle = drag, lifted = dragging)
     }
 }
 
