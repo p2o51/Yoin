@@ -75,6 +75,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
@@ -316,16 +317,16 @@ private fun SearchContent(state: InboxSheetState, onQuery: (String) -> Unit, onA
                 state.archivedHits.forEach { hit -> HitRow(hit, onAdd) }
                 if (state.hits.isNotEmpty()) Spacer(Modifier.height(8.dp))
             }
-            state.hits.forEach { hit -> HitRow(hit, onAdd) }
+            state.hits.forEachIndexed { i, hit -> HitRow(hit, onAdd, modifier = Modifier.demoTarget("inboxHit-$i")) }
         }
     }
 }
 
 @Composable
-private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, cover: Int = 52) {
+private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, modifier: Modifier = Modifier, cover: Int = 52) {
     val haptics = rememberYoinHaptics()
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(Modifier.size(cover.dp)) {

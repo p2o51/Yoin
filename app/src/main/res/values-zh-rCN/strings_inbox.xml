@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 收件箱，资料库的第一个 chip（docs/design.md › Inbox）。原型定稿文案（owner 12-04）；标 “draft” 的几行待 owner / Argon 定。 -->
+<!-- 收件箱，资料库的第一个 chip（docs/design.md › Inbox）。原型定稿文案（owner 12-04），其余由 Rebecca 定稿（12-04）。 -->
 <resources>
     <string name="inbox_tab">收件箱</string>
     <string name="inbox_empty">遇到想听的歌，都可以先留在这里</string>
@@ -11,7 +11,6 @@
     <string name="inbox_match_add">加入</string>
     <string name="inbox_match_in_library">已在资料库</string>
     <string name="inbox_matches_header">在你的账号中</string>
-    <!-- Draft -->
     <plurals name="inbox_match_tracks">
         <item quantity="other">%1$d 首</item>
     </plurals>
@@ -35,11 +34,9 @@
     <string name="inbox_sheet_add">加入收件箱</string>
     <string name="inbox_sheet_barcode_found">由条形码匹配</string>
     <string name="inbox_sheet_added">已在收件箱</string>
-    <!-- Draft -->
-    <string name="inbox_sheet_barcode_none">没有找到这个条码对应的专辑</string>
+    <string name="inbox_sheet_barcode_none">未找到此条形码对应的专辑</string>
     <string name="inbox_sheet_scan_again">重新扫描</string>
-    <!-- Draft -->
-    <string name="inbox_sheet_no_results">没有结果</string>
+    <string name="inbox_sheet_no_results">未找到结果</string>
 
     <string name="inbox_card_add">加入收件箱</string>
     <string name="inbox_card_added">已在收件箱</string>
@@ -61,24 +58,16 @@
     <string name="inbox_full_ok">好的</string>
     <string name="inbox_full_back">返回</string>
     <string name="inbox_full_option">如果想全部留着，也可以解锁无限收件箱。</string>
-    <!-- Draft -->
-    <string name="inbox_full_unavailable">还没接入付款</string>
+    <string name="inbox_full_unavailable">暂未开放购买</string>
 
     <string name="inbox_footnote_count">%1$d/%2$d</string>
     <string name="inbox_footnote_count_cd">收件箱里有 %1$d 首，可以放 %2$d 首</string>
     <string name="inbox_footnote_learn">了解 Yoin 收件箱容量</string>
-
-    <!-- Draft -->
-    <string name="inbox_add_failed">没能加入资料库</string>
-
-    <!-- Draft -->
+    <string name="inbox_add_failed">未能加入资料库</string>
     <string name="inbox_archive">归档</string>
-    <!-- Draft -->
     <string name="inbox_archived">已归档</string>
-    <!-- Draft -->
-    <string name="inbox_unarchive">放回收件箱</string>
-    <!-- Draft -->
-    <string name="inbox_archive_note">免费的收件箱不会保留归档的内容。归档后几秒内可以撤销。</string>
+    <string name="inbox_unarchive">移回收件箱</string>
+    <string name="inbox_archive_note">免费的收件箱不会保留已归档的内容，几秒内仍可撤销。</string>
     <string name="inbox_archive_note_ok">知道了</string>
     <!-- 仅 debug 包：容量页里打开无限收件箱的开关。 -->
     <string name="inbox_debug_unlimited">调试 · 无限收件箱</string>

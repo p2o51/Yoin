@@ -106,6 +106,7 @@ import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
+import com.gpo.yoin.ui.tips.demoTarget
 import kotlin.math.roundToInt
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -254,9 +255,12 @@ internal fun InboxPane(
     swipeStates: InboxSwipeStates = rememberInboxSwipeStates(),
     initiallyExpanded: String? = null,
     initiallyArchiveOpen: Boolean = false,
+    // The opened entry held outside (the tip page's demo opens one on cue); null = the pane keeps its own.
+    expandedOverride: (() -> String?)? = null,
 ) {
     val haptics = rememberYoinHaptics()
-    var expandedId by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    val expandedId = expandedOverride?.invoke() ?: ownExpanded
     var archiveOpen by rememberSaveable { mutableStateOf(initiallyArchiveOpen) }
     val bottom = floatingBottomGroupContentPadding()
     val ids = remember(state.rows) { state.rows.mapTo(HashSet()) { it.id } }
@@ -281,7 +285,7 @@ internal fun InboxPane(
                     gridState = gridState,
                     bottomPadding = bottom + FabReserve,
                     swipeStates = swipeStates,
-                    onToggle = { id -> expandedId = if (expandedId == id) null else id },
+                    onToggle = { id -> ownExpanded = if (ownExpanded == id) null else id },
                     onAddToLibrary = onAddToLibrary,
                     onResearch = onResearch,
                     onCapacityClick = onCapacityClick,
@@ -306,7 +310,8 @@ internal fun InboxPane(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 16.dp, bottom = bottom)
-                .handPointer(),
+                .handPointer()
+                .demoTarget("inboxAdd"),
         )
     }
 }
@@ -354,6 +359,12 @@ private fun InboxList(
         !LocalYoinWindowInfo.current.isCompactHeight
     val phase = rememberInboxDissolvePhase()
     val limit = state.limit
+    // A new entry lands on top: the list keeps its place by key, so bring the top into view when the list was
+    // already near it (not when the listener is reading further down).
+    val top = state.rows.firstOrNull()?.id
+    LaunchedEffect(top) {
+        if (top != null && gridState.firstVisibleItemIndex <= 1) gridState.animateScrollToItem(0)
+    }
     // Staggered, so an entry opened in one column leaves no hole beside it in the next.
     LazyVerticalStaggeredGrid(
         columns = if (wide) StaggeredGridCells.Adaptive(WideRowMin) else StaggeredGridCells.Fixed(1),
@@ -380,7 +391,7 @@ private fun InboxList(
                 onAddToLibrary = { profileId -> onAddToLibrary(row.id, profileId) },
                 onResearch = { profileId -> onResearch(row.id, profileId) },
                 onArchive = { onArchive(row.id) },
-                modifier = Modifier.animateItem(),
+                modifier = Modifier.animateItem().demoTarget("inboxRow-${row.id}"),
             )
         }
         if (limit != null && state.rows.isNotEmpty()) {

@@ -152,6 +152,7 @@ class TipDemoRenders {
         /** Each demo's moments (ms after it comes up): at rest, the gesture, the answer, back at rest. */
         val Moments: Map<HomeBubbleTip, List<Long>> = mapOf(
             // The stepped demos: a frame on each step (and each of its answers).
+            HomeBubbleTip.Inbox to listOf(1_200L, 3_000L, 5_200L, 6_400L, 8_300L, 10_800L, 13_300L, 15_000L, 16_300L, 18_300L, 19_300L),
             HomeBubbleTip.LibraryCollection to listOf(1_500L, 4_200L, 6_800L, 9_500L, 12_800L, 15_800L, 18_800L),
             HomeBubbleTip.MagicSharing to listOf(2_000L, 3_000L, 4_000L, 6_000L, 7_000L, 10_000L, 12_500L, 18_500L, 21_500L, 23_200L, 25_500L),
             HomeBubbleTip.SearchByLink to listOf(800L, 2_000L, 3_800L, 4_500L, 5_300L, 7_000L),
