@@ -21,7 +21,9 @@ Background: `docs/mac-compose-spike.md`.
 
 - `APPLE_MUSIC` → MusicKit, by `DesktopTrack.id` (catalog ids are digits; library ids `i.…` go through
   `MusicLibraryRequest`). `SUBSONIC` → AVQueuePlayer on `streamUrl` (FLAC/ALAC/AAC/MP3/WAV).
-  `SPOTIFY_CONNECT` → not built: the track shows `error` and does not play (TODO in `engineFor`).
+  `SPOTIFY_CONNECT` never reaches this player: `RoutingDesktopPlayer` sends a queue that starts with a Spotify song to
+  `SpotifyConnectPlayer` (a Spotify Connect remote over the Web API; `docs/mac-ui.md`, "Spotify"), and pauses that one
+  before this player starts something else.
 - The JVM owns the queue. Each engine gets the contiguous run of tracks around the current one that
   it can play (≤ 50 behind, 150 ahead), so it handles in-segment transitions itself: AVQueuePlayer
   keeps two items preloaded (gapless-ish, no encoder-padding trim); MusicKit gets one queue.
