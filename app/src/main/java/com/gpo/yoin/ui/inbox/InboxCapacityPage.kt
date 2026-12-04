@@ -30,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -46,6 +47,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.YoinApplication
@@ -75,11 +77,16 @@ class InboxCapacityActivity : ComponentActivity() {
                 val app = LocalContext.current.applicationContext as YoinApplication
                 val viewModel: InboxViewModel = viewModel(factory = InboxViewModel.Factory(app.container))
                 val state by viewModel.state.collectAsState()
+                val entitlement = app.container.inboxEntitlement
+                val debugUnlimited by entitlement.debugUnlimited.collectAsState()
                 InboxCapacityPage(
                     oldest = state.rows.lastOrNull(),
-                    limit = state.limit ?: InboxCapacity.FREE_LIMIT,
+                    limit = InboxCapacity.FREE_LIMIT,
                     onBack = ::finish,
                     modifier = Modifier.fillMaxSize(),
+                    // Debug builds: try the unlimited Inbox (its 已归档) without billing.
+                    debugUnlimited = if (BuildConfig.DEBUG) debugUnlimited else null,
+                    onDebugUnlimitedChange = entitlement::setDebugUnlimited,
                 )
             }
         }
@@ -103,6 +110,8 @@ internal fun InboxCapacityPage(
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
     onUnlock: (() -> Unit)? = null,
+    debugUnlimited: Boolean? = null,
+    onDebugUnlimitedChange: (Boolean) -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
@@ -205,6 +214,21 @@ internal fun InboxCapacityPage(
                     modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 48.dp).handPointer(),
                 ) {
                     Text(stringResource(R.string.inbox_full_ok), style = MaterialTheme.typography.titleSmall)
+                }
+                if (debugUnlimited != null) {
+                    Spacer(Modifier.height(16.dp))
+                    Row(
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().padding(horizontal = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            stringResource(R.string.inbox_debug_unlimited),
+                            style = MaterialTheme.typography.labelLarge,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        Switch(checked = debugUnlimited, onCheckedChange = onDebugUnlimitedChange)
+                    }
                 }
                 Spacer(Modifier.height(24.dp))
             }

@@ -16,7 +16,9 @@ import kotlinx.coroutines.flow.Flow
  * never syncs); nothing in cloud sync or backup export reads this table.
  *
  * A row outlives its time in the list: [state] says whether it is still listed ([STATE_INBOX]), went to a
- * library ([STATE_LIBRARY]) or rolled off the bottom of a full Inbox ([STATE_EVICTED]). [addedAt] (when it was
+ * library ([STATE_LIBRARY]), rolled off the bottom of a full Inbox ([STATE_EVICTED]), was archived on the
+ * unlimited Inbox ([STATE_ARCHIVED]: kept, shown under 已归档 and found by search) or archived on the free one
+ * ([STATE_DISCARDED]: gone for good from the listener's view, kept only as a date for 回响). [addedAt] (when it was
  * first found) stays put, so 回响 / Echoes can say "N years ago today · you found"; [listedAt] is its place in the
  * list, newest first, and moves to now when the same thing is added again.
  */
@@ -64,6 +66,8 @@ data class InboxEntryRow(
         const val STATE_INBOX = "inbox"
         const val STATE_LIBRARY = "library"
         const val STATE_EVICTED = "evicted"
+        const val STATE_ARCHIVED = "archived"
+        const val STATE_DISCARDED = "discarded"
     }
 }
 
@@ -114,6 +118,13 @@ interface InboxDao {
 
     @Query("SELECT * FROM inbox_entries WHERE state = 'inbox' ORDER BY listedAt DESC, addedAt DESC")
     suspend fun listed(): List<InboxEntryRow>
+
+    /** The unlimited Inbox's archive, the most recently archived first. */
+    @Query("SELECT * FROM inbox_entries WHERE state = 'archived' ORDER BY updatedAt DESC")
+    fun observeArchived(): Flow<List<InboxEntryRow>>
+
+    @Query("SELECT * FROM inbox_entries WHERE state = 'archived'")
+    suspend fun archived(): List<InboxEntryRow>
 
     @Query("SELECT * FROM inbox_entries WHERE id = :id")
     suspend fun byId(id: String): InboxEntryRow?

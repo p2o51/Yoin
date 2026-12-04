@@ -57,6 +57,7 @@ import com.gpo.yoin.ui.openin.OpenInCard
 import com.gpo.yoin.ui.openin.OpenInCardInbox
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -87,7 +88,7 @@ class InboxRenders {
 
     private var screen by mutableStateOf(Screen.List)
 
-    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetSearch, SheetBarcode, Card, CardAdded }
+    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetSearch, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, SheetArchived, CapacityDebug }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -105,7 +106,7 @@ class InboxRenders {
     @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, listOf(Screen.List, Screen.Full, Screen.Sheet, Screen.Capacity))
 
     @Config(qualifiers = "en-rUS-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet))
+    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote))
 
     private fun render(frame: String, theme: String, width: Int, height: Int, screens: List<Screen>) {
         val dir = out
@@ -133,11 +134,12 @@ class InboxRenders {
     @Composable
     private fun Content(shown: Screen, cover: (String, Int) -> String) {
         when (shown) {
-            Screen.Capacity -> InboxCapacityPage(
+            Screen.Capacity, Screen.CapacityDebug -> InboxCapacityPage(
                 oldest = fullRows(cover).last(),
                 limit = 10,
                 onBack = {},
                 modifier = Modifier.fillMaxSize(),
+                debugUnlimited = if (shown == Screen.CapacityDebug) true else null,
             )
             Screen.Card, Screen.CardAdded -> Library(InboxUiState(rows(cover), loaded = true), cover, overlay = {
                 Box(Modifier.fillMaxSize().padding(bottom = 96.dp)) {
@@ -163,19 +165,45 @@ class InboxRenders {
                 val state = when (shown) {
                     Screen.Empty -> InboxUiState(emptyList(), loaded = true)
                     Screen.Full -> InboxUiState(fullRows(cover), loaded = true)
+                    // The unlimited Inbox: no cap, no footnote, its archive folded open at the end.
+                    Screen.Archived -> InboxUiState(
+                        rows(cover).take(4),
+                        limit = null,
+                        loaded = true,
+                        archived = fullRows(cover).drop(7).map { it.copy(accounts = emptyList()) } +
+                            rows(cover).drop(5).map { it.copy(accounts = emptyList()) },
+                    )
+                    Screen.ArchiveNote -> InboxUiState(rows(cover).drop(1), loaded = true, archiveNote = true)
                     else -> InboxUiState(rows(cover), loaded = true)
                 }
                 val grid = remember { LazyStaggeredGridState() }
-                if (shown == Screen.Full || shown == Screen.ListEnd) {
-                    androidx.compose.runtime.LaunchedEffect(Unit) { grid.scrollToItem(state.rows.size) }
+                if (shown == Screen.Full || shown == Screen.ListEnd || shown == Screen.Archived) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) { grid.scrollToItem(state.rows.size + 4) }
+                }
+                val swipes = rememberInboxSwipeStates()
+                val pull = when (shown) {
+                    Screen.SwipeArchivePull -> 0.25f
+                    Screen.SwipeArchiveArmed -> 0.6f
+                    Screen.SwipeAddArmed -> -0.6f
+                    else -> null
+                }
+                if (pull != null) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        val swipe = swipes["e3"]
+                        androidx.compose.runtime.snapshotFlow { swipe.widthPx > 1f }.first { it }
+                        swipe.offset.snapTo(swipe.widthPx * pull)
+                    }
                 }
                 Library(
                     state = state,
                     cover = cover,
                     grid = grid,
+                    swipes = swipes,
                     expanded = if (shown == Screen.List) "e2" else null,
+                    archiveOpen = shown == Screen.Archived,
                     overlay = when (shown) {
                         Screen.Sheet -> { { Sheet(InboxSheetState(open = true)) } }
+                        Screen.SheetArchived -> { { Sheet(archivedSheet(cover)) } }
                         Screen.SheetSearch -> { { Sheet(searchSheet(cover)) } }
                         Screen.SheetBarcode -> { { Sheet(barcodeSheet(cover)) } }
                         else -> null
@@ -190,7 +218,9 @@ class InboxRenders {
         state: InboxUiState,
         cover: (String, Int) -> String,
         grid: LazyStaggeredGridState = remember { LazyStaggeredGridState() },
+        swipes: InboxSwipeStates = rememberInboxSwipeStates(),
         expanded: String? = null,
+        archiveOpen: Boolean = false,
         overlay: (@Composable () -> Unit)? = null,
     ) {
         Box(Modifier.fillMaxSize()) {
@@ -229,7 +259,9 @@ class InboxRenders {
                         modifier = modifier,
                         now = NOW,
                         gridState = grid,
+                        swipeStates = swipes,
                         initiallyExpanded = expanded,
+                        initiallyArchiveOpen = archiveOpen,
                     )
                 },
             )
@@ -281,7 +313,7 @@ class InboxRenders {
     }
 
     private companion object {
-        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet)
+        val TabletScreens = listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Empty, Screen.Sheet, Screen.Archived, Screen.SwipeArchiveArmed)
         const val NOW = 1_764_806_400_000L
         const val MIN = 60_000L
 
@@ -386,6 +418,14 @@ class InboxRenders {
                 "0880882472926",
                 hit("b", InboxKind.Album, "Blue Rev", "Alvvays · 2022", cover("al9", 12)),
             ),
+        )
+
+        fun archivedSheet(cover: (String, Int) -> String) = searchSheet(cover).copy(
+            query = "alvvays",
+            archivedHits = listOf(
+                hit("x1", InboxKind.Song, "Pharmacist", "Alvvays · Blue Rev", cover("al9", 12)).copy(archivedId = "e7"),
+            ),
+            hits = searchSheet(cover).hits.drop(1),
         )
 
         fun prompt(cover: String) = OpenInPrompt(

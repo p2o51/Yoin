@@ -48,6 +48,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -57,6 +58,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
@@ -127,26 +132,39 @@ private val WideRowMin = 340.dp
 private val FabReserve = 72.dp
 
 /**
- * A row's swipe: [offset] (px, ≤ 0: the row pulled toward the start) and [collapse] (0 → 1: the row's height
- * folding away once added). One model for the drag, the release and the one-tap button, so all three look
- * the same.
+ * A row's swipe: [offset] (px; < 0: pulled toward the start, 加入资料库; > 0: pulled toward the end, 归档) and
+ * [collapse] (0 → 1: the row's height folding away once done). One model for the drag, the release and the
+ * buttons, so all of them look the same; renders drive it directly.
  */
 @Stable
 internal class InboxSwipeState {
     val offset = Animatable(0f)
     val collapse = Animatable(0f)
     var widthPx by mutableFloatStateOf(1f)
-    var committed by mutableStateOf(false)
+
+    /** Whether the pull to the start (加入资料库) is open: the account in use has the entry. */
+    var allowAdd by mutableStateOf(true)
+
+    /** -1 once added (slid to the start), +1 once archived (slid to the end), 0 before. */
+    var committed by mutableIntStateOf(0)
         private set
 
-    val armed: Boolean get() = committed || -offset.value >= widthPx * SwipeCommitFraction
+    private val line: Float get() = widthPx * SwipeCommitFraction
 
-    /** 0 at rest, 1 at the commit line. */
-    val pull: Float get() = (-offset.value / (widthPx * SwipeCommitFraction)).coerceIn(0f, 1.6f)
+    /** The pull is past the line toward the start (加入资料库). */
+    val armedAdd: Boolean get() = committed < 0 || (committed == 0 && -offset.value >= line)
+
+    /** The pull is past the line toward the end (归档). */
+    val armedArchive: Boolean get() = committed > 0 || (committed == 0 && offset.value >= line)
+
+    val armed: Boolean get() = armedAdd || armedArchive
+
+    /** 0 at rest, 1 at the commit line, either way. */
+    val pull: Float get() = (kotlin.math.abs(offset.value) / line).coerceIn(0f, 1.6f)
 
     suspend fun dragBy(delta: Float) {
-        if (committed) return
-        offset.snapTo((offset.value + delta).coerceIn(-widthPx, 0f))
+        if (committed != 0) return
+        offset.snapTo((offset.value + delta).coerceIn(if (allowAdd) -widthPx else 0f, widthPx))
     }
 
     suspend fun settle(
@@ -154,23 +172,30 @@ internal class InboxSwipeState {
         slide: FiniteAnimationSpec<Float>,
         fold: FiniteAnimationSpec<Float>,
         onAdded: () -> Unit,
+        onArchived: () -> Unit,
     ) {
-        if (armed || velocity < -SwipeCommitVelocity) commit(slide, fold, onAdded) else offset.animateTo(0f, slide)
+        when {
+            allowAdd && (armedAdd || velocity < -SwipeCommitVelocity && offset.value < 0f) ->
+                commit(-1, slide, fold, onAdded)
+            armedArchive || velocity > SwipeCommitVelocity && offset.value > 0f -> commit(1, slide, fold, onArchived)
+            else -> offset.animateTo(0f, slide)
+        }
     }
 
     /**
-     * The row slides off to the start, its pill filling the row and saying "Added"; the fold starts as the slide
-     * lands (not when its spring has fully settled), so the confirmation reads for a beat and no longer.
+     * The row slides off toward [direction] (-1 the start, +1 the end), its pill filling the row and saying so;
+     * the fold starts as the slide lands (not when its spring has fully settled), so the confirmation reads for a
+     * beat and no longer.
      */
-    suspend fun commit(slide: FiniteAnimationSpec<Float>, fold: FiniteAnimationSpec<Float>, onAdded: () -> Unit) {
-        committed = true
+    suspend fun commit(direction: Int, slide: FiniteAnimationSpec<Float>, fold: FiniteAnimationSpec<Float>, onDone: () -> Unit) {
+        committed = direction
         coroutineScope {
-            launch { offset.animateTo(-widthPx, slide) }
-            snapshotFlow { -offset.value >= widthPx * FoldStartFraction }.first { it }
+            launch { offset.animateTo(direction * widthPx, slide) }
+            snapshotFlow { kotlin.math.abs(offset.value) >= widthPx * FoldStartFraction }.first { it }
             delay(FoldHoldMs)
             collapse.animateTo(1f, fold)
         }
-        onAdded()
+        onDone()
     }
 }
 
@@ -221,19 +246,24 @@ internal fun InboxPane(
     onAddClick: () -> Unit,
     onCapacityClick: () -> Unit,
     modifier: Modifier = Modifier,
+    onArchive: (rowId: String) -> Unit = {},
+    onUnarchive: (rowId: String) -> Unit = {},
+    onArchiveNoteDismiss: () -> Unit = {},
     now: Long = rememberInboxNow(),
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     swipeStates: InboxSwipeStates = rememberInboxSwipeStates(),
     initiallyExpanded: String? = null,
+    initiallyArchiveOpen: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
     var expandedId by rememberSaveable { mutableStateOf(initiallyExpanded) }
+    var archiveOpen by rememberSaveable { mutableStateOf(initiallyArchiveOpen) }
     val bottom = floatingBottomGroupContentPadding()
     val ids = remember(state.rows) { state.rows.mapTo(HashSet()) { it.id } }
     LaunchedEffect(ids) { swipeStates.retain(ids) }
     Box(modifier) {
         AnimatedContent(
-            targetState = state.loaded && state.rows.isEmpty(),
+            targetState = state.loaded && state.isEmpty && !state.archiveNote,
             transitionSpec = {
                 YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
                     YoinMotion.fadeOut(role = YoinMotionRole.Standard)
@@ -255,6 +285,11 @@ internal fun InboxPane(
                     onAddToLibrary = onAddToLibrary,
                     onResearch = onResearch,
                     onCapacityClick = onCapacityClick,
+                    onArchive = onArchive,
+                    onUnarchive = onUnarchive,
+                    onArchiveNoteDismiss = onArchiveNoteDismiss,
+                    archiveOpen = archiveOpen,
+                    onArchiveOpenChange = { archiveOpen = it },
                 )
             }
         }
@@ -309,6 +344,11 @@ private fun InboxList(
     onAddToLibrary: (String, String?) -> Unit,
     onResearch: (String, String) -> Unit,
     onCapacityClick: () -> Unit,
+    onArchive: (String) -> Unit,
+    onUnarchive: (String) -> Unit,
+    onArchiveNoteDismiss: () -> Unit,
+    archiveOpen: Boolean,
+    onArchiveOpenChange: (Boolean) -> Unit,
 ) {
     val wide = LocalYoinWindowInfo.current.layoutMode != LayoutMode.Compact &&
         !LocalYoinWindowInfo.current.isCompactHeight
@@ -323,6 +363,11 @@ private fun InboxList(
         verticalItemSpacing = RowGap,
         modifier = Modifier.fillMaxSize(),
     ) {
+        if (state.archiveNote) {
+            item(key = "archive-note", span = StaggeredGridItemSpan.FullLine) {
+                InboxArchiveNote(onDismiss = onArchiveNoteDismiss, modifier = Modifier.animateItem())
+            }
+        }
         items(state.rows, key = { it.id }) { row ->
             InboxRow(
                 row = row,
@@ -334,6 +379,7 @@ private fun InboxList(
                 onToggle = { onToggle(row.id) },
                 onAddToLibrary = { profileId -> onAddToLibrary(row.id, profileId) },
                 onResearch = { profileId -> onResearch(row.id, profileId) },
+                onArchive = { onArchive(row.id) },
                 modifier = Modifier.animateItem(),
             )
         }
@@ -346,6 +392,135 @@ private fun InboxList(
                     modifier = Modifier.animateItem(),
                 )
             }
+        }
+        // The unlimited Inbox's archive, folded, at the very end.
+        if (state.archived.isNotEmpty()) {
+            item(key = "archived-header", span = StaggeredGridItemSpan.FullLine) {
+                InboxArchivedHeader(
+                    count = state.archived.size,
+                    open = archiveOpen,
+                    onOpenChange = onArchiveOpenChange,
+                    modifier = Modifier.animateItem(),
+                )
+            }
+            if (archiveOpen) {
+                items(state.archived, key = { "archived-${it.id}" }) { row ->
+                    InboxArchivedRow(row, onUnarchive = { onUnarchive(row.id) }, modifier = Modifier.animateItem())
+                }
+            }
+        }
+    }
+}
+
+/** The free Inbox's one-time note after a first archive: calm, on the list's top, gone once read. */
+@Composable
+private fun InboxArchiveNote(onDismiss: () -> Unit, modifier: Modifier = Modifier) {
+    Surface(
+        shape = YoinContainerShapes.Card,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+    ) {
+        Row(Modifier.padding(start = 16.dp, top = 12.dp, bottom = 12.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                YoinSymbols.Info,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(
+                stringResource(R.string.inbox_archive_note),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onDismiss, modifier = Modifier.handPointer()) {
+                Text(stringResource(R.string.inbox_archive_note_ok))
+            }
+        }
+    }
+}
+
+/** 已归档 · N, folded until tapped (the unlimited Inbox). */
+@Composable
+private fun InboxArchivedHeader(count: Int, open: Boolean, onOpenChange: (Boolean) -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberYoinHaptics()
+    val turn by animateFloatAsState(
+        targetValue = if (open) 180f else 0f,
+        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
+        label = "inboxArchivedChevron",
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(top = 16.dp)
+            .clickable(role = Role.Button) {
+                haptics.performTick()
+                onOpenChange(!open)
+            }
+            .handPointer()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(YoinSymbols.Folder, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(10.dp))
+        Text(
+            "${stringResource(R.string.inbox_archived)} · $count",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            YoinSymbols.ChevronDown,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp).graphicsLayer { rotationZ = turn },
+        )
+    }
+}
+
+/** An archived entry: quieter, with the way back to the top of the list. */
+@Composable
+private fun InboxArchivedRow(row: InboxRowUi, onUnarchive: () -> Unit, modifier: Modifier = Modifier) {
+    val haptics = rememberYoinHaptics()
+    Row(
+        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(48.dp).graphicsLayer { alpha = 0.72f }) {
+            WidgetBackdropArtwork(
+                model = row.coverUrl,
+                kind = if (row.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
+                contentDescription = row.title,
+                extractBackdropColors = true,
+                requestSizePx = 200,
+                pressMorph = false,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                row.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(bylineOf(row), style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        IconButton(
+            onClick = {
+                haptics.performClick()
+                onUnarchive()
+            },
+            modifier = Modifier.handPointer(),
+        ) {
+            Icon(
+                YoinSymbols.Undo,
+                contentDescription = stringResource(R.string.inbox_unarchive),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -399,6 +574,7 @@ internal fun InboxRow(
     onAddToLibrary: (profileId: String?) -> Unit,
     onResearch: (profileId: String) -> Unit,
     modifier: Modifier = Modifier,
+    onArchive: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
@@ -410,18 +586,25 @@ internal fun InboxRow(
         animationSpec = YoinMotion.slowEffectsSpec(role = YoinMotionRole.Standard),
         label = "inboxRollsOff",
     )
+    SideEffect { swipe.allowAdd = canAdd }
     LaunchedEffect(swipe) {
-        // A tick as the pull crosses the line, either way.
+        // A tick as the pull crosses the line, either way, in either direction.
         var was = swipe.armed
         snapshotFlow { swipe.armed }.collect { now ->
-            if (now != was && !swipe.committed) haptics.performTick()
+            if (now != was && swipe.committed == 0) haptics.performTick()
             was = now
         }
     }
     val commit: () -> Unit = {
         haptics.performConfirm()
-        scope.launch { swipe.commit(slide, fold) { onAddToLibrary(null) } }
+        scope.launch { swipe.commit(-1, slide, fold) { onAddToLibrary(null) } }
     }
+    val archive: () -> Unit = {
+        haptics.performConfirm()
+        scope.launch { swipe.commit(1, slide, fold, onArchive) }
+    }
+    val addLabel = stringResource(R.string.inbox_add_to_library)
+    val archiveLabel = stringResource(R.string.inbox_archive)
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -433,18 +616,31 @@ internal fun InboxRow(
                 layout(placeable.width, height) { placeable.place(0, 0) }
             },
     ) {
-        InboxSwipePill(swipe, Modifier.matchParentSize())
+        InboxSwipePill(swipe, toStart = true, modifier = Modifier.matchParentSize())
+        InboxSwipePill(swipe, toStart = false, modifier = Modifier.matchParentSize())
         Column(
             modifier = Modifier
                 .offset { IntOffset(swipe.offset.value.roundToInt(), 0) }
+                // The pulls, as actions for TalkBack and switch access.
+                .semantics {
+                    customActions = listOfNotNull(
+                        CustomAccessibilityAction(addLabel) {
+                            commit()
+                            true
+                        }.takeIf { canAdd },
+                        CustomAccessibilityAction(archiveLabel) {
+                            archive()
+                            true
+                        },
+                    )
+                }
                 .draggable(
                     orientation = Orientation.Horizontal,
-                    enabled = canAdd,
                     state = rememberDraggableState { delta -> scope.launch { swipe.dragBy(delta) } },
                     onDragStopped = { velocity ->
                         scope.launch {
-                            if (swipe.armed || velocity < -SwipeCommitVelocity) haptics.performConfirm()
-                            swipe.settle(velocity, slide, fold) { onAddToLibrary(null) }
+                            if (swipe.armed || kotlin.math.abs(velocity) > SwipeCommitVelocity) haptics.performConfirm()
+                            swipe.settle(velocity, slide, fold, onAdded = { onAddToLibrary(null) }, onArchived = onArchive)
                         }
                     },
                 ),
@@ -510,6 +706,7 @@ internal fun InboxRow(
                     accounts = row.accounts,
                     onAdd = { account -> if (account.isActive) commit() else onAddToLibrary(account.profileId) },
                     onResearch = { account -> onResearch(account.profileId) },
+                    onArchive = archive,
                 )
             }
         }
@@ -569,6 +766,7 @@ private fun InboxMatchPanel(
     accounts: List<InboxAccountUi>,
     onAdd: (InboxAccountUi) -> Unit,
     onResearch: (InboxAccountUi) -> Unit,
+    onArchive: () -> Unit,
 ) {
     Surface(
         shape = YoinContainerShapes.Card,
@@ -584,6 +782,15 @@ private fun InboxMatchPanel(
             )
             accounts.forEach { account ->
                 InboxMatchRow(account, onAdd = { onAdd(account) }, onResearch = { onResearch(account) })
+            }
+            // 归档 as a button too, for those who don't pull.
+            TextButton(
+                onClick = onArchive,
+                modifier = Modifier.padding(start = 4.dp).handPointer(),
+            ) {
+                Icon(YoinSymbols.Folder, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(stringResource(R.string.inbox_archive))
             }
         }
     }
@@ -706,33 +913,45 @@ private fun foundLine(found: InboxAccountState.Found): String {
 }
 
 /**
- * The pill the row's pull opens at its end: as wide as the pull, a tonal Library-add until the line, then the
- * accent with the added mark (an effects spring for the colour, the icon popping on the expressive spring).
- * Committed, it fills the row and says so, and fades as the row folds.
+ * The pill a row's pull opens behind it: as wide as the pull, tonal until the line, then the accent with the
+ * done mark (an effects spring for the colour, the icon popping on the expressive spring). Committed, it fills
+ * the row and says so, and fades as the row folds. [toStart]: the pull toward the start (加入资料库, the pill at
+ * the end, primary); otherwise the pull toward the end (归档, the pill at the start, tertiary).
  */
 @Composable
-private fun InboxSwipePill(swipe: InboxSwipeState, modifier: Modifier = Modifier) {
+private fun InboxSwipePill(swipe: InboxSwipeState, toStart: Boolean, modifier: Modifier = Modifier) {
     val density = LocalDensity.current
-    val armed = swipe.armed
+    val armed = if (toStart) swipe.armedAdd else swipe.armedArchive
+    val scheme = MaterialTheme.colorScheme
     val container by animateColorAsState(
-        targetValue = if (armed) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.secondaryContainer,
+        targetValue = when {
+            toStart && armed -> scheme.primary
+            toStart -> scheme.secondaryContainer
+            armed -> scheme.tertiary
+            else -> scheme.tertiaryContainer
+        },
         animationSpec = YoinMotion.effectsSpring(),
         label = "inboxPill",
     )
     val content by animateColorAsState(
-        targetValue = if (armed) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSecondaryContainer,
+        targetValue = when {
+            toStart && armed -> scheme.onPrimary
+            toStart -> scheme.onSecondaryContainer
+            armed -> scheme.onTertiary
+            else -> scheme.onTertiaryContainer
+        },
         animationSpec = YoinMotion.effectsSpring(),
         label = "inboxPillContent",
     )
-    Box(modifier, contentAlignment = Alignment.CenterEnd) {
-        val pulled = -swipe.offset.value
+    Box(modifier, contentAlignment = if (toStart) Alignment.CenterEnd else Alignment.CenterStart) {
+        val pulled = if (toStart) -swipe.offset.value else swipe.offset.value
         if (pulled <= 0.5f) return@Box
         val gap = with(density) { 8.dp.toPx() }
         val widthDp = with(density) { (pulled - gap).coerceAtLeast(0f).toDp() }
         Box(
             modifier = Modifier
                 .padding(vertical = 6.dp)
-                .padding(end = 8.dp)
+                .padding(start = if (toStart) 0.dp else 8.dp, end = if (toStart) 8.dp else 0.dp)
                 .width(widthDp)
                 .fillMaxHeight()
                 .graphicsLayer {
@@ -744,6 +963,7 @@ private fun InboxSwipePill(swipe: InboxSwipeState, modifier: Modifier = Modifier
             contentAlignment = Alignment.Center,
         ) {
             val iconScale = (0.6f + 0.4f * swipe.pull).coerceAtMost(1.15f)
+            val committed = if (toStart) swipe.committed < 0 else swipe.committed > 0
             Row(verticalAlignment = Alignment.CenterVertically) {
                 AnimatedContent(
                     targetState = armed,
@@ -755,7 +975,12 @@ private fun InboxSwipePill(swipe: InboxSwipeState, modifier: Modifier = Modifier
                     label = "inboxPillIcon",
                 ) { on ->
                     Icon(
-                        imageVector = if (on) YoinSymbols.LibraryAdded else YoinSymbols.LibraryAdd,
+                        imageVector = when {
+                            !toStart && on -> YoinSymbols.Check
+                            !toStart -> YoinSymbols.Folder
+                            on -> YoinSymbols.LibraryAdded
+                            else -> YoinSymbols.LibraryAdd
+                        },
                         contentDescription = null,
                         tint = content,
                         modifier = Modifier.size(24.dp).graphicsLayer {
@@ -769,7 +994,12 @@ private fun InboxSwipePill(swipe: InboxSwipeState, modifier: Modifier = Modifier
                     Spacer(Modifier.width(8.dp))
                     Text(
                         text = stringResource(
-                            if (swipe.committed) R.string.inbox_added_to_library else R.string.inbox_add_to_library,
+                            when {
+                                toStart && committed -> R.string.inbox_added_to_library
+                                toStart -> R.string.inbox_add_to_library
+                                committed -> R.string.inbox_archived
+                                else -> R.string.inbox_archive
+                            },
                         ),
                         style = MaterialTheme.typography.labelLarge,
                         color = content.copy(alpha = content.alpha * labelAlpha),

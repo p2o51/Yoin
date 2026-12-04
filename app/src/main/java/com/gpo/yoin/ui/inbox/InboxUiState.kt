@@ -61,7 +61,14 @@ data class InboxUiState(
     /** The cap in force; null for the unlimited Inbox (no footnote, never full). */
     val limit: Int? = InboxCapacity.FREE_LIMIT,
     val loaded: Boolean = false,
+    /** The unlimited Inbox's 已归档, newest archived first (no account lines); empty on the free Inbox. */
+    val archived: List<InboxRowUi> = emptyList(),
+    /** The free Inbox's one-time note after a first archive: archived items aren't kept. */
+    val archiveNote: Boolean = false,
 ) {
+    /** Nothing listed and nothing archived: the empty doodle. */
+    val isEmpty: Boolean get() = rows.isEmpty() && archived.isEmpty()
+
     /** What the rows count for ([InboxCapacity.weightOf]). */
     val load: Int get() = rows.sumOf { InboxCapacity.weightOf(it.kind) }
 
@@ -75,6 +82,8 @@ enum class InboxSheetMode { Pick, Search, Barcode }
 /** A search or barcode result in the sheet. */
 @Immutable
 data class InboxHitUi(
+    /** An archived Inbox entry found by the sheet's search (the unlimited Inbox): adding it puts it back. */
+    val archivedId: String? = null,
     val key: String,
     val kind: InboxKind,
     val title: String,
@@ -101,6 +110,8 @@ data class InboxSheetState(
     val query: String = "",
     val searching: Boolean = false,
     val hits: List<InboxHitUi> = emptyList(),
+    /** Archived Inbox entries matching the query (the unlimited Inbox), shown first under 已归档. */
+    val archivedHits: List<InboxHitUi> = emptyList(),
     val barcode: InboxBarcodeState = InboxBarcodeState.Idle,
 )
 
@@ -108,6 +119,20 @@ data class InboxSheetState(
  * The list as the page shows it: each entry with one line per account (the one in use first), an account it
  * hasn't been looked for in yet — or is being looked for in now — reading as searching.
  */
+/** An archived entry as a row of 已归档 (no account lines). */
+internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = InboxRowUi(
+    id = entry.id,
+    kind = entry.kind,
+    title = entry.title,
+    artist = entry.artist,
+    album = entry.album,
+    coverUrl = coverUrl,
+    origin = entry.origin,
+    originService = entry.originService,
+    listedAt = entry.listedAt,
+    accounts = emptyList(),
+)
+
 internal fun inboxRows(
     items: List<InboxItem>,
     profiles: List<Profile>,

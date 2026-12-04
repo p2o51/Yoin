@@ -10,6 +10,7 @@ import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 /** An entry found on this month-day [yearsAgo] years ago (回响 / Echoes: "N 年前的今天 · 你发现了"). */
 data class InboxFind(val entry: InboxEntry, val yearsAgo: Int)
@@ -24,6 +25,8 @@ data class InboxFind(val entry: InboxEntry, val yearsAgo: Int)
  *   library write failed).
  * - [undo] reverts one [add]: a new entry goes, a re-added one goes back to where it was, and whatever the add
  *   pushed off comes back.
+ *
+ * - [archive] takes an entry out by hand: kept under 已归档 on the unlimited Inbox, gone on the free one.
  *
  * Rows that leave the list are kept with their state, so 回响 can still say when something was found ([findsOn]).
  */
@@ -49,7 +52,50 @@ class InboxRepository(
         }
     }.distinctUntilChanged()
 
+    /** The unlimited Inbox's archive (newest archived first); always empty on the free Inbox. */
+    val archived: Flow<List<InboxEntry>> = combine(dao.observeArchived(), entitlement.unlimitedChanges()) { rows, unlimited ->
+        if (unlimited) rows.map { it.toEntry() } else emptyList()
+    }.distinctUntilChanged()
+
+    /** [limit] as it changes. */
+    val limits: Flow<Int?> = entitlement.unlimitedChanges().map { if (it) null else InboxCapacity.FREE_LIMIT }
+
     fun changes(): Flow<Long> = dao.changes()
+
+    /**
+     * Takes [id] out of the list. On the unlimited Inbox it is kept under 已归档; on the free one it is gone for good
+     * (the row stays only as 回响's date, never shown or searched again). Either way [undoArchive] puts it back.
+     */
+    suspend fun archive(id: String): InboxArchiveResult? = database.withTransaction {
+        val row = dao.byId(id)?.takeIf { it.state == InboxEntryRow.STATE_INBOX } ?: return@withTransaction null
+        val kept = entitlement.isUnlimited()
+        dao.setState(id, if (kept) InboxEntryRow.STATE_ARCHIVED else InboxEntryRow.STATE_DISCARDED, clock())
+        if (!kept) dao.deleteMatches(id)
+        InboxArchiveResult(id, kept, row)
+    }
+
+    /** The archive undone: the entry back where it was in the list (the cap applied again). */
+    suspend fun undoArchive(result: InboxArchiveResult) = database.withTransaction {
+        dao.upsert(result.previous)
+        evictOverflow(clock())
+    }
+
+    /** An archived entry back on top of the list (the unlimited Inbox's 已归档 and search). */
+    suspend fun unarchive(id: String) = database.withTransaction {
+        val row = dao.byId(id)?.takeIf { it.state == InboxEntryRow.STATE_ARCHIVED } ?: return@withTransaction
+        val now = clock()
+        dao.upsert(row.copy(state = InboxEntryRow.STATE_INBOX, listedAt = now, updatedAt = now))
+        evictOverflow(now)
+    }
+
+    /** Archived entries whose title, artist or album hold every word of [query] (the unlimited Inbox only). */
+    suspend fun searchArchived(query: String): List<InboxEntry> {
+        if (!entitlement.isUnlimited() || query.isBlank()) return emptyList()
+        return dao.archived()
+            .filter { InboxDedupe.matches(query, it.title, it.artist, it.album) }
+            .sortedByDescending { it.updatedAt }
+            .map { it.toEntry() }
+    }
 
     suspend fun entry(id: String): InboxEntry? = dao.byId(id)?.toEntry()
 

@@ -70,4 +70,16 @@
 
     <!-- Draft -->
     <string name="inbox_add_failed">没能加入资料库</string>
+
+    <!-- Draft -->
+    <string name="inbox_archive">归档</string>
+    <!-- Draft -->
+    <string name="inbox_archived">已归档</string>
+    <!-- Draft -->
+    <string name="inbox_unarchive">放回收件箱</string>
+    <!-- Draft -->
+    <string name="inbox_archive_note">免费的收件箱不会保留归档的内容。归档后几秒内可以撤销。</string>
+    <string name="inbox_archive_note_ok">知道了</string>
+    <!-- 仅 debug 包：容量页里打开无限收件箱的开关。 -->
+    <string name="inbox_debug_unlimited">调试 · 无限收件箱</string>
 </resources>

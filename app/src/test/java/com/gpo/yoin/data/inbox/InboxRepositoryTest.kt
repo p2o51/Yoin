@@ -7,6 +7,7 @@ import com.gpo.yoin.data.local.YoinDatabase
 import com.gpo.yoin.data.model.MediaId
 import java.time.LocalDate
 import java.time.ZoneOffset
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -25,7 +26,12 @@ class InboxRepositoryTest {
     private lateinit var database: YoinDatabase
     private var now = 1_000L
     private var ids = 0
-    private var unlimited = false
+    private val unlimitedFlow = MutableStateFlow(false)
+    private var unlimited: Boolean
+        get() = unlimitedFlow.value
+        set(value) {
+            unlimitedFlow.value = value
+        }
     private lateinit var repository: InboxRepository
 
     @Before
@@ -37,7 +43,10 @@ class InboxRepositoryTest {
             .build()
         repository = InboxRepository(
             database = database,
-            entitlement = { unlimited },
+            entitlement = object : InboxEntitlement {
+                override fun isUnlimited() = unlimitedFlow.value
+                override fun unlimitedChanges() = unlimitedFlow
+            },
             clock = { now },
             newId = { "id-${++ids}" },
         )
@@ -220,5 +229,115 @@ class InboxRepositoryTest {
             InboxDedupe.key(InboxKind.Song, "Café  del Mar", "ADÉLA"),
             InboxDedupe.key(InboxKind.Song, "cafe del mar", "adela"),
         )
+    }
+
+    // ── Archive ─────────────────────────────────────────────────────────────────────────────────────
+
+    @Test
+    fun should_dropTheEntryForGood_when_archivedOnTheFreeInbox() = runTest {
+        addAt(song(1), 10)
+        addAt(song(2), 20)
+        repository.saveMatch("id-1", "sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.NotFound))
+
+        val result = repository.archive("id-1")!!
+
+        assertFalse(result.kept)
+        assertEquals(listOf("Song 2"), listedTitles())
+        assertTrue(repository.archived.first().isEmpty())
+        assertTrue(repository.searchArchived("song 1").isEmpty())
+        assertEquals(InboxEntryRow.STATE_DISCARDED, database.inboxDao().byId("id-1")?.state)
+        assertTrue(database.inboxDao().matches("id-1").isEmpty())
+        // Turning unlimited on later doesn't bring a free archive back.
+        unlimited = true
+        assertTrue(repository.archived.first().isEmpty())
+    }
+
+    @Test
+    fun should_keepTheEntryUnderArchived_when_archivedOnTheUnlimitedInbox() = runTest {
+        unlimited = true
+        addAt(song(1), 10)
+        addAt(InboxDraft(InboxKind.Album, "Blue Rev", "Alvvays", origin = InboxOrigin.Scanned), 20)
+        now = 30
+
+        val result = repository.archive("id-2")!!
+
+        assertTrue(result.kept)
+        assertEquals(listOf("Song 1"), listedTitles())
+        assertEquals(listOf("Blue Rev"), repository.archived.first().map { it.title })
+        // Found by search, on any of title / artist / album, folded.
+        assertEquals(listOf("Blue Rev"), repository.searchArchived("alvvays blue").map { it.title })
+        assertTrue(repository.searchArchived("song").isEmpty())
+        // Not on the free Inbox.
+        unlimited = false
+        assertTrue(repository.archived.first().isEmpty())
+        assertTrue(repository.searchArchived("blue").isEmpty())
+    }
+
+    @Test
+    fun should_putItBackWhereItWas_when_anArchiveIsUndone() = runTest {
+        addAt(song(1), 10)
+        addAt(song(2), 20)
+        addAt(song(3), 30)
+
+        val result = repository.archive("id-2")!!
+        repository.undoArchive(result)
+
+        assertEquals(listOf("Song 3", "Song 2", "Song 1"), listedTitles())
+        assertEquals(InboxEntryRow.STATE_INBOX, database.inboxDao().byId("id-2")?.state)
+    }
+
+    @Test
+    fun should_undoAnArchive_onTheUnlimitedInbox_too() = runTest {
+        unlimited = true
+        addAt(song(1), 10)
+        val result = repository.archive("id-1")!!
+        repository.undoArchive(result)
+        assertEquals(listOf("Song 1"), listedTitles())
+        assertTrue(repository.archived.first().isEmpty())
+    }
+
+    @Test
+    fun should_comeBackOnTop_when_unarchived() = runTest {
+        unlimited = true
+        addAt(song(1), 10)
+        addAt(song(2), 20)
+        repository.archive("id-1")
+        now = 40
+        repository.unarchive("id-1")
+        assertEquals(listOf("Song 1", "Song 2"), listedTitles())
+        assertTrue(repository.archived.first().isEmpty())
+    }
+
+    @Test
+    fun should_freeAPlace_when_archivingFromAFullInbox() = runTest {
+        (1..10).forEach { addAt(song(it), it * 10L) }
+        repository.archive("id-5")
+        val result = addAt(song(11), 110)
+        assertTrue(result.evictedIds.isEmpty())
+        assertEquals(10, listedTitles().size)
+    }
+
+    @Test
+    fun should_relist_when_anArchivedItemIsAddedAgain() = runTest {
+        addAt(song(1), 10)
+        repository.archive("id-1")
+        val again = addAt(song(1), 20)
+        assertFalse(again.created)
+        assertEquals(listOf("Song 1"), listedTitles())
+    }
+
+    @Test
+    fun should_stillCountArchivedFinds_forEchoes() = runTest {
+        fun at(date: LocalDate) = date.atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() + 3_600_000
+        addAt(song(1), at(LocalDate.of(2025, 12, 4)))
+        repository.archive("id-1")
+        assertEquals(listOf("Song 1"), repository.findsOn(LocalDate.of(2026, 12, 4), ZoneOffset.UTC).map { it.entry.title })
+    }
+
+    @Test
+    fun should_notArchive_whatIsNotListed() = runTest {
+        addAt(song(1), 10)
+        repository.markInLibrary("id-1")
+        assertNull(repository.archive("id-1"))
     }
 }

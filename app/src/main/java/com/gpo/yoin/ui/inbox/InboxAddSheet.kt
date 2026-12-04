@@ -297,13 +297,24 @@ private fun SearchContent(state: InboxSheetState, onQuery: (String) -> Unit, onA
         )
         Spacer(Modifier.height(8.dp))
         Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
-            if (!state.searching && state.query.isNotBlank() && state.hits.isEmpty()) {
+            if (!state.searching && state.query.isNotBlank() && state.hits.isEmpty() && state.archivedHits.isEmpty()) {
                 Text(
                     stringResource(R.string.inbox_sheet_no_results),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
                 )
+            }
+            // The unlimited Inbox's archive answers first: adding one puts it back on top of the list.
+            if (state.archivedHits.isNotEmpty()) {
+                Text(
+                    stringResource(R.string.inbox_archived),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 24.dp, top = 8.dp, bottom = 2.dp),
+                )
+                state.archivedHits.forEach { hit -> HitRow(hit, onAdd) }
+                if (state.hits.isNotEmpty()) Spacer(Modifier.height(8.dp))
             }
             state.hits.forEach { hit -> HitRow(hit, onAdd) }
         }
@@ -366,7 +377,12 @@ private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, cover: Int = 52
                     },
                     modifier = Modifier.handPointer(),
                 ) {
-                    Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_sheet_add))
+                    Icon(
+                        if (hit.archivedId != null) YoinSymbols.Undo else YoinSymbols.Add,
+                        contentDescription = stringResource(
+                            if (hit.archivedId != null) R.string.inbox_unarchive else R.string.inbox_sheet_add,
+                        ),
+                    )
                 }
             }
         }

@@ -49,6 +49,8 @@ class InboxViewModel internal constructor(
     private val activeSource: StateFlow<MusicSource?>,
     private val barcodeLookup: suspend (String) -> BarcodeRelease?,
     private val notices: AppNotices,
+    private val archiveNoteSeen: () -> Boolean = { true },
+    private val markArchiveNoteSeen: () -> Unit = {},
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -58,11 +60,15 @@ class InboxViewModel internal constructor(
         activeSource = container.profileManager.activeSource,
         barcodeLookup = container.inboxBarcodes::release,
         notices = container.appNotices,
+        archiveNoteSeen = container.inboxEntitlement::archiveNoteSeen,
+        markArchiveNoteSeen = container.inboxEntitlement::markArchiveNoteSeen,
     )
+
+    private val archiveNote = MutableStateFlow(false)
 
     private val listedKeys = MutableStateFlow<Set<String>>(emptySet())
 
-    val state: StateFlow<InboxUiState> = combine(
+    private val listed: Flow<InboxUiState> = combine(
         coordinator.items,
         profiles,
         activeProfileId,
@@ -74,8 +80,22 @@ class InboxViewModel internal constructor(
         if (items.any { item -> accounts.any { it.id !in item.matches } }) coordinator.matchMissing(items)
         InboxUiState(
             rows = inboxRows(items, accounts, active, searching) { coverUrl(it, active, source) },
-            limit = coordinator.repository.limit(),
             loaded = true,
+        )
+    }
+
+    val state: StateFlow<InboxUiState> = combine(
+        listed,
+        coordinator.repository.archived,
+        coordinator.repository.limits,
+        archiveNote,
+        activeSource,
+    ) { list, archived, limit, note, source ->
+        val active = activeProfileId.value
+        list.copy(
+            limit = limit,
+            archived = archived.map { archivedRow(it, coverUrl(it, active, source)) },
+            archiveNote = note,
         )
     }.distinctUntilChanged()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), InboxUiState())
@@ -108,6 +128,37 @@ class InboxViewModel internal constructor(
         coordinator.research(id, profileId)
     }
 
+    /**
+     * Archives [id] (a pull to the end, or the opened row's 归档): kept under 已归档 on the unlimited Inbox, gone
+     * on the free one. A snackbar offers Undo either way; the free Inbox's first archive also shows the one-time
+     * note that archived items aren't kept there.
+     */
+    fun archive(id: String) {
+        viewModelScope.launch {
+            val result = coordinator.archive(id) ?: return@launch
+            if (!result.kept && !archiveNoteSeen()) archiveNote.value = true
+            notices.post(
+                AppNotice(
+                    message = UiText.Res(R.string.inbox_archived),
+                    action = AppNotice.Action(UiText.Res(R.string.inbox_card_undo)) {
+                        viewModelScope.launch { coordinator.undoArchive(result) }
+                    },
+                ),
+            )
+        }
+    }
+
+    /** The note read: it doesn't come back. */
+    fun dismissArchiveNote() {
+        markArchiveNoteSeen()
+        archiveNote.value = false
+    }
+
+    /** An archived entry back on top of the list. */
+    fun unarchive(id: String) {
+        viewModelScope.launch { coordinator.unarchive(id) }
+    }
+
     // ── The "+" sheet ───────────────────────────────────────────────────────────────────────────────
 
     fun openSheet(mode: InboxSheetMode = InboxSheetMode.Pick) {
@@ -126,13 +177,15 @@ class InboxViewModel internal constructor(
         _sheet.update { it.copy(mode = InboxSheetMode.Search, query = query, searching = query.isNotBlank()) }
         searchJob?.cancel()
         if (query.isBlank()) {
-            _sheet.update { it.copy(hits = emptyList(), searching = false) }
+            _sheet.update { it.copy(hits = emptyList(), archivedHits = emptyList(), searching = false) }
             return
         }
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
             val source = activeSource.value
             val profileId = activeProfileId.value
+            val archivedHits = coordinator.repository.searchArchived(query).map { archivedHit(it, profileId, source) }
+            _sheet.update { if (it.query == query) it.copy(archivedHits = archivedHits) else it }
             val hits = try {
                 source?.library()?.search(query.trim())?.let { results ->
                     val albums = results.albums.take(MAX_ALBUMS).map { albumHit(it, source, profileId) }
@@ -148,9 +201,17 @@ class InboxViewModel internal constructor(
         }
     }
 
-    /** Adds a search or barcode result (the sheet stays, the result reading 已在收件箱). */
+    /** Adds a search or barcode result (the sheet stays, the result reading 已在收件箱); an archived one comes back. */
     fun add(hit: InboxHitUi) {
-        viewModelScope.launch { coordinator.add(hit.draft) }
+        viewModelScope.launch {
+            val archived = hit.archivedId
+            if (archived != null) {
+                coordinator.unarchive(archived)
+                _sheet.update { sheet -> sheet.copy(archivedHits = sheet.archivedHits.filterNot { it.archivedId == archived }) }
+            } else {
+                coordinator.add(hit.draft)
+            }
+        }
     }
 
     /** A barcode read off an album: its release, as an album to add. */
@@ -255,6 +316,17 @@ class InboxViewModel internal constructor(
             draft = draft,
         )
     }
+
+    private fun archivedHit(entry: InboxEntry, active: String?, source: MusicSource?): InboxHitUi = InboxHitUi(
+        archivedId = entry.id,
+        key = "archived:${entry.id}",
+        kind = entry.kind,
+        title = entry.title,
+        line = listOfNotNull(entry.artist, entry.album).filter(String::isNotBlank).joinToString(" · "),
+        coverUrl = coverUrl(entry, active, source),
+        inInbox = false,
+        draft = InboxDraft(entry.kind, entry.title, entry.artist, origin = entry.origin),
+    )
 
     private fun barcodeHit(code: String, release: BarcodeRelease): InboxHitUi {
         val draft = InboxDraft(

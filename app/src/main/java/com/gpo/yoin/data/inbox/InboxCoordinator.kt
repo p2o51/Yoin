@@ -135,6 +135,19 @@ class InboxCoordinator(
         return result
     }
 
+    /** Takes [entryId] out of the list by hand ([InboxRepository.archive]); null when it wasn't listed. */
+    suspend fun archive(entryId: String): InboxArchiveResult? = repository.archive(entryId)
+
+    suspend fun undoArchive(result: InboxArchiveResult) {
+        repository.undoArchive(result)
+        if (!result.kept) matchMissing(result.entryId)
+    }
+
+    suspend fun unarchive(entryId: String) {
+        repository.unarchive(entryId)
+        matchMissing(entryId)
+    }
+
     /** Forgets what removed accounts had matched. */
     suspend fun pruneProfiles() {
         repository.forgetProfilesExcept(accounts.profiles().map { it.id })

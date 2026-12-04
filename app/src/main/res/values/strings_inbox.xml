@@ -77,4 +77,16 @@
 
     <!-- Draft: a library write that failed (the entry comes back to the list). -->
     <string name="inbox_add_failed">Couldn\'t add it to your library</string>
+
+    <!-- Draft (for Rebecca): archive — a pull to the end, or the opened row's button. -->
+    <string name="inbox_archive">Archive</string>
+    <!-- Draft: the pull's word once let go, the snackbar after an archive, and the unlimited Inbox's section. -->
+    <string name="inbox_archived">Archived</string>
+    <!-- Draft: an archived entry (and an archived search result) put back on top of the list. -->
+    <string name="inbox_unarchive">Back to Inbox</string>
+    <!-- Draft: the free Inbox's one-time note after a first archive, and its dismiss. -->
+    <string name="inbox_archive_note">The free Inbox doesn\'t keep what you archive. Undo brings it back for a few seconds.</string>
+    <string name="inbox_archive_note_ok">Got it</string>
+    <!-- Debug builds only: the capacity page's switch that turns on the unlimited Inbox. -->
+    <string name="inbox_debug_unlimited">Debug · Unlimited Inbox</string>
 </resources>

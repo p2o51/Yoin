@@ -284,7 +284,12 @@ internal class FeatureGraph(
     }
 
     /** The Inbox's store (docs/design.md › Inbox): this device only, never synced. */
-    val inboxRepository: InboxRepository by lazy { InboxRepository(storage.database) }
+    val inboxRepository: InboxRepository by lazy { InboxRepository(storage.database, inboxEntitlement) }
+
+    /** Free until billing is wired; a debug build can flip it from the capacity page. */
+    val inboxEntitlement: com.gpo.yoin.data.inbox.InboxEntitlementStore by lazy {
+        com.gpo.yoin.data.inbox.InboxEntitlementStore(context, debug = BuildConfig.DEBUG)
+    }
 
     /** Album barcodes (the Inbox's "+" sheet) to releases. */
     val barcodeClient: MusicBrainzBarcodeClient by lazy { MusicBrainzBarcodeClient() }

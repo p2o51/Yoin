@@ -3,6 +3,8 @@ package com.gpo.yoin.data.inbox
 import com.gpo.yoin.data.local.InboxEntryRow
 import com.gpo.yoin.data.local.InboxMatchRow
 import java.text.Normalizer
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import java.util.Locale
 
 /*
@@ -67,6 +69,9 @@ object InboxCapacity {
  */
 fun interface InboxEntitlement {
     fun isUnlimited(): Boolean
+
+    /** [isUnlimited] as it changes (the debug switch); a fixed answer by default. */
+    fun unlimitedChanges(): Flow<Boolean> = flowOf(isUnlimited())
 
     companion object {
         val Free: InboxEntitlement = InboxEntitlement { false }
@@ -154,10 +159,25 @@ data class InboxAddResult(
     val evictedIds: List<String> get() = evicted.map { it.id }
 }
 
+/** What an archive did, for its Undo: the row as it was, and whether it is kept (the unlimited Inbox) or gone. */
+data class InboxArchiveResult(
+    val entryId: String,
+    val kept: Boolean,
+    internal val previous: InboxEntryRow,
+)
+
 /** The same thing added twice is one entry: kind, title and artist folded (case, width, accents, spaces). */
 object InboxDedupe {
     fun key(kind: InboxKind, title: String, artist: String): String =
         "${kind.token}|${fold(title)}|${fold(artist)}"
+
+    /** Whether [query]'s words all appear in [fields] (folded the same way): the archive's search. */
+    fun matches(query: String, vararg fields: String?): Boolean {
+        val words = fold(query).split(' ').filter(String::isNotEmpty)
+        if (words.isEmpty()) return false
+        val haystack = fields.filterNotNull().joinToString(" ") { fold(it) }
+        return words.all { it in haystack }
+    }
 
     private fun fold(text: String): String = Normalizer.normalize(text, Normalizer.Form.NFKD)
         .replace(COMBINING_MARKS, "")
