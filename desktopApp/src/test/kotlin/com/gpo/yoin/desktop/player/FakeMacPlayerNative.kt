@@ -31,6 +31,9 @@ class FakeMacPlayerNative : MacPlayerNative {
     override fun seek(engine: MacEngine, positionMs: Long) { calls += "seek($engine,$positionMs)" }
     override fun setVolume(engine: MacEngine, volume: Float) { calls += "setVolume($engine,$volume)" }
     override fun endAfterCurrent(engine: MacEngine) { calls += "endAfterCurrent($engine)" }
+    override fun insert(engine: MacEngine, index: Int, items: List<String>) { calls += "insert($engine,$index,${items.joinToString("|")})" }
+    override fun remove(engine: MacEngine, index: Int, count: Int) { calls += "remove($engine,$index,$count)" }
+    override fun move(engine: MacEngine, from: Int, to: Int) { calls += "move($engine,$from,$to)" }
     override fun setNowPlaying(info: NowPlayingInfo) { nowPlaying += info }
     override fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean) {
         nowPlayingUpdates += Triple(positionMs, durationMs, playing)

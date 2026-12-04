@@ -12,7 +12,7 @@ import kotlinx.coroutines.launch
 
 /**
  * A [DesktopPlayer] with no audio, for previews, UI work off the Mac, and tests. Every call updates
- * [state] at once and is recorded in [calls]. Time moves with [advanceBy], or by itself when a [scope]
+ * [state] at once and is recorded in [calls]. Queue edits follow the real player's rules ([PlayQueue]). Time moves with [advanceBy], or by itself when a [scope]
  * is given (a 250 ms ticker), and a track that reaches its end moves on to the next one, as the real
  * player does. Tracks without a duration are treated as [defaultDurationMs] long.
  */
@@ -22,7 +22,10 @@ class FakeDesktopPlayer(
     scope: CoroutineScope? = null,
     private val defaultDurationMs: Long = 180_000,
 ) : DesktopPlayer {
-    private val _state = MutableStateFlow(initial)
+    private var nextEntryId = 1L
+    /** The queue behind [state] (play order, shuffle's way back, entry ids). */
+    private var pq = PlayQueue.of(initial.queue, initial.index) { nextEntryId++ }
+    private val _state = MutableStateFlow(initial.withQueue(pq))
     override val state: StateFlow<DesktopPlaybackState> = _state.asStateFlow()
 
     /** Calls in order, e.g. "play(3@0)", "seekTo(1000)". */
@@ -31,9 +34,6 @@ class FakeDesktopPlayer(
         private set
     var released: Boolean = false
         private set
-    /** While shuffled: the queue as given, to go back to. */
-    private var original: List<DesktopTrack>? = null
-
     private val ticker: Job? = scope?.launch {
         var last = clock()
         while (isActive) {
@@ -47,17 +47,16 @@ class FakeDesktopPlayer(
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) {
         calls += "play(${queue.size}@$startIndex)"
         val mode = _state.value.playMode
-        original = null
+        pq = PlayQueue.of(queue, startIndex) { nextEntryId++ }.let { if (mode.shuffle) it.shuffled(kotlin.random.Random) else it }
         _state.value = if (queue.isEmpty()) {
             DesktopPlaybackState(playMode = mode, volume = volume)
         } else {
-            val start = startIndex.coerceIn(queue.indices)
-            val (q, i) = if (mode.shuffle) shuffled(queue, start) else queue to start
+            val t = pq.current!!.track
             DesktopPlaybackState(
-                queue = q, index = i, playMode = mode, volume = volume, isPlaying = true, positionMs = positionMs,
-                positionSampledAtMs = clock(), durationMs = q[i].durationMs ?: defaultDurationMs,
-                error = unplayable(q[i]),
-            ).let { if (it.error != null) it.copy(isPlaying = false) else it }
+                playMode = mode, volume = volume, isPlaying = true, positionMs = positionMs,
+                positionSampledAtMs = clock(), durationMs = t.durationMs ?: defaultDurationMs,
+                error = unplayable(t),
+            ).withQueue(pq).let { if (it.error != null) it.copy(isPlaying = false) else it }
         }
     }
 
@@ -106,25 +105,66 @@ class FakeDesktopPlayer(
 
     override fun setPlayMode(mode: PlayMode) {
         calls += "setPlayMode($mode)"
-        _state.update { s ->
-            val old = s.playMode
-            when {
-                s.current == null -> s.copy(playMode = mode)
-                mode.shuffle && !old.shuffle -> shuffled(s.queue, s.index).let { (q, i) -> s.copy(queue = q, index = i, playMode = mode) }
-                !mode.shuffle && old.shuffle -> {
-                    val orig = original
-                    original = null
-                    val back = orig?.indexOf(s.current)?.takeIf { it >= 0 }
-                    if (orig != null && back != null) s.copy(queue = orig, index = back, playMode = mode) else s.copy(playMode = mode)
-                }
-                else -> s.copy(playMode = mode)
-            }
+        val old = _state.value.playMode
+        pq = when {
+            pq.current == null -> pq.copy(original = null)
+            mode.shuffle && !old.shuffle -> pq.shuffled(kotlin.random.Random)
+            !mode.shuffle && old.shuffle -> pq.unshuffled()
+            else -> pq
         }
+        _state.update { it.copy(playMode = mode).withQueue(pq) }
     }
 
-    private fun shuffled(queue: List<DesktopTrack>, start: Int): Pair<List<DesktopTrack>, Int> {
-        original = queue
-        return (listOf(queue[start]) + queue.filterIndexed { i, _ -> i != start }.shuffled()) to 0
+    override fun playNext(tracks: List<DesktopTrack>) {
+        calls += "playNext(${tracks.size})"
+        insert(tracks, next = true)
+    }
+
+    override fun addToQueue(tracks: List<DesktopTrack>) {
+        calls += "addToQueue(${tracks.size})"
+        insert(tracks, next = false)
+    }
+
+    private fun insert(tracks: List<DesktopTrack>, next: Boolean) {
+        if (tracks.isEmpty()) return
+        val added = tracks.map { QueueEntry(nextEntryId++, it, queued = true) }
+        if (pq.current == null) {
+            // As the real player (and Android): the songs become the queue without starting.
+            pq = PlayQueue(added, 0)
+            val t = tracks.first()
+            _state.update {
+                it.copy(isPlaying = false, positionMs = 0, positionSampledAtMs = clock(), durationMs = t.durationMs ?: defaultDurationMs, error = unplayable(t))
+                    .withQueue(pq)
+            }
+            return
+        }
+        pq = pq.insert(pq.insertionIndex(next), added)
+        _state.update { it.withQueue(pq) }
+    }
+
+    override fun removeAt(index: Int) {
+        calls += "removeAt($index)"
+        if (!pq.canRemove(index)) return
+        pq = pq.removeAt(index)
+        _state.update { it.withQueue(pq) }
+    }
+
+    override fun move(from: Int, to: Int) {
+        calls += "move($from,$to)"
+        if (!pq.canMove(from, to)) return
+        pq = pq.move(from, to)
+        _state.update { it.withQueue(pq) }
+    }
+
+    override fun clearQueued() {
+        calls += "clearQueued"
+        pq.queuedAfterCurrent().forEach { pq = pq.removeAt(it) }
+        _state.update { it.withQueue(pq) }
+    }
+
+    override fun skipToIndex(index: Int) {
+        calls += "skipToIndex($index)"
+        if (index in pq.entries.indices) goTo(index)
     }
 
     override fun release() {
@@ -155,6 +195,7 @@ class FakeDesktopPlayer(
     private fun trackState(s: DesktopPlaybackState, index: Int): DesktopPlaybackState {
         val t = s.queue[index]
         val error = unplayable(t)
+        pq = pq.copy(index = index)
         return s.copy(
             index = index, isPlaying = error == null, positionMs = 0, positionSampledAtMs = clock(),
             durationMs = t.durationMs ?: defaultDurationMs, error = error,
@@ -172,6 +213,12 @@ class FakeDesktopPlayer(
         if (MacDesktopPlayer.engineFor(t) == null) MacDesktopPlayer.unplayableReason(t) else null
 
     companion object {
+        /** [s] showing [q]'s queue, index and entry ids. */
+        private fun DesktopPlaybackState.withQueue(q: PlayQueue): DesktopPlaybackState = copy(
+            queue = q.tracks, index = q.index, entryIds = q.entries.map { it.id },
+            queued = q.entries.filter { it.queued }.mapTo(HashSet()) { it.id },
+        )
+
         /** A small mixed queue for previews. */
         val sampleQueue: List<DesktopTrack> = listOf(
             DesktopTrack("1679278167", DesktopSource.APPLE_MUSIC, "アイドル", "YOASOBI", "アイドル", durationMs = 213_000),

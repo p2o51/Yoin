@@ -16,7 +16,7 @@ import java.net.http.HttpResponse
  */
 @Suppress("FunctionName")
 interface YoinMacLib : Library {
-    // Events (Common.swift): kind 1 state, 2 ended, 3 error, 4 remote; payload tab-separated.
+    // Events (Common.swift): kind 1 state, 2 ended, 3 error, 4 remote, 5 cut; payload tab-separated.
     fun interface EventCallback : Callback {
         fun invoke(kind: Int, payload: String?)
     }
@@ -30,6 +30,9 @@ interface YoinMacLib : Library {
     fun yoin_player_seek(engine: Int, positionMs: Long)
     fun yoin_player_set_volume(engine: Int, volume: Float)
     fun yoin_player_end_after_current(engine: Int)
+    fun yoin_player_insert(engine: Int, index: Int, items: String)
+    fun yoin_player_remove(engine: Int, index: Int, count: Int)
+    fun yoin_player_move(engine: Int, from: Int, to: Int)
 
     fun yoin_nowplaying_set(title: String, artist: String, album: String?, artworkUrl: String?, durationMs: Long, positionMs: Long, playing: Int)
     fun yoin_nowplaying_update(positionMs: Long, durationMs: Long, playing: Int)

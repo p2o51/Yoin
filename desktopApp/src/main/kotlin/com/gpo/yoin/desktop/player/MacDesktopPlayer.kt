@@ -5,7 +5,6 @@ import kotlin.random.Random
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 
 /**
  * The Mac player: routes each track to a native engine by [DesktopSource] —
@@ -24,6 +23,12 @@ import kotlinx.coroutines.flow.update
  * current track ([MacPlayerNative.endAfterCurrent]) so the next track comes from the new order, with no
  * break in the song that is playing.
  *
+ * Queue edits (Play next, Add to queue, remove, move, clear, [PlayQueue]'s rules) change the JVM's queue first and
+ * then the loaded segment in place — [MacPlayerNative.insert] / [MacPlayerNative.remove] / [MacPlayerNative.move] —
+ * so the song that is playing never stops or jumps. An edit the segment's engine can't take (a song for the other
+ * engine lands inside the segment) cuts the segment at that point instead: the engine plays up to it and the JVM
+ * loads what follows from its queue. Edits behind the current track only narrow the segment.
+ *
  * Thread-safe: public calls and native events serialize on one lock; native calls never block.
  */
 class MacDesktopPlayer(
@@ -39,16 +44,23 @@ class MacDesktopPlayer(
      * The queue slice [start, end) currently loaded on [engine]; the engine's item i is queue index [base] + i.
      * [base] differs from [start] only after a play-mode change cut the native queue down to the current track.
      */
-    internal data class Segment(val engine: MacEngine, val start: Int, val end: Int, val base: Int = start)
+    internal data class Segment(
+        val engine: MacEngine,
+        val start: Int,
+        val end: Int,
+        val base: Int = start,
+        /** The engine cut its queue after the current item ([MacPlayerEvent.Cut]): it takes no more inserts. */
+        val sealed: Boolean = false,
+    )
 
     internal var segment: Segment? = null
         private set
     private var generation = 0L
     private var volume = 1f
     private var mode = PlayMode.REPEAT_OFF
-    /** While shuffled: the queue as it was given, and queue[i] = original[order[i]]. */
-    private var original: List<DesktopTrack>? = null
-    private var order: List<Int>? = null
+    /** The queue (play order, shuffle's way back, entry ids); [_state] mirrors it. */
+    private var pq = PlayQueue()
+    private var nextEntryId = 1L
     /** The active segment played to its end and the queue has nothing after it. */
     private var finished = false
     private var released = false
@@ -73,21 +85,15 @@ class MacDesktopPlayer(
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) = locked {
         if (queue.isEmpty()) {
             stopEngine()
-            original = null
-            order = null
+            pq = PlayQueue()
             _state.value = DesktopPlaybackState(playMode = mode, volume = volume)
             syncNowPlaying()
             return@locked
         }
-        val start = startIndex.coerceIn(queue.indices)
-        val (q, index) = if (mode.shuffle) shuffled(queue, start) else {
-            original = null
-            order = null
-            queue to start
-        }
-        _state.value = DesktopPlaybackState(queue = q, index = index, playMode = mode, volume = volume)
+        pq = PlayQueue.of(queue, startIndex) { nextEntryId++ }.let { if (mode.shuffle) it.shuffled(random) else it }
+        _state.value = DesktopPlaybackState(playMode = mode, volume = volume).withQueue()
         segment = segment?.copy(start = 0, end = 0) // the old slice is meaningless for the new queue
-        load(_state.value.index, positionMs.coerceAtLeast(0), autoplay = true)
+        load(pq.index, positionMs.coerceAtLeast(0), autoplay = true)
     }
 
     override fun pause() = locked {
@@ -164,32 +170,23 @@ class MacDesktopPlayer(
         this.mode = mode
         val s = _state.value
         if (s.current == null) {
-            original = null
-            order = null
+            pq = pq.copy(original = null)
             setState { it.copy(playMode = mode) }
             return@locked
         }
-        var queue = s.queue
-        var index = s.index
         if (mode.shuffle && !old.shuffle) {
-            shuffled(s.queue, s.index).let { (q, i) -> queue = q; index = i }
+            pq = pq.shuffled(random)
         } else if (!mode.shuffle && old.shuffle) {
-            val o = order
-            val orig = original
-            if (o != null && orig != null && o.size == queue.size) {
-                index = o[s.index]
-                queue = orig
-            }
-            original = null
-            order = null
+            pq = pq.unshuffled()
         }
-        setState { it.copy(queue = queue, index = index, playMode = mode) }
+        val index = pq.index
+        setState { it.copy(index = index, playMode = mode) }
         nowPlaying = nowPlaying?.copy(index = index)
         // The native queue was cut for the old mode: let it end after this track, and go on from there.
         val seg = segment
         if (seg != null && !finished) {
             native.endAfterCurrent(seg.engine)
-            segment = Segment(seg.engine, start = index, end = index + 1, base = index - (s.index - seg.base))
+            segment = Segment(seg.engine, start = index, end = index + 1, base = index - (s.index - seg.base), sealed = seg.sealed)
         }
     }
 
@@ -202,10 +199,119 @@ class MacDesktopPlayer(
         released = true
     }
 
+    override fun playNext(tracks: List<DesktopTrack>) = locked { insert(tracks, next = true) }
+
+    override fun addToQueue(tracks: List<DesktopTrack>) = locked { insert(tracks, next = false) }
+
+    override fun removeAt(index: Int) = locked {
+        if (!pq.canRemove(index)) return@locked
+        segmentRemoved(index)
+        pq = pq.removeAt(index)
+        setState { it }
+    }
+
+    override fun move(from: Int, to: Int) = locked {
+        if (!pq.canMove(from, to)) return@locked
+        val track = pq.entries[from].track
+        pq = pq.move(from, to)
+        val seg = segment
+        if (seg != null && !finished && !seg.sealed && from < seg.end && to < seg.end) {
+            // Both inside the loaded run (and after the current track): the engine reorders its own queue.
+            native.move(seg.engine, from - seg.base, to - seg.base)
+        } else {
+            segmentRemoved(from)
+            segmentInserted(to, listOf(track))
+        }
+        setState { it }
+    }
+
+    override fun clearQueued() = locked {
+        // Highest first, a run at a time: each removal leaves the indexes below it as they were.
+        val gone = pq.queuedAfterCurrent()
+        if (gone.isEmpty()) return@locked
+        var runEnd = gone.first()
+        var runStart = runEnd
+        fun flush() {
+            segmentRemoved(runStart, runEnd - runStart + 1)
+            repeat(runEnd - runStart + 1) { pq = pq.removeAt(runStart) }
+        }
+        for (i in gone.drop(1)) {
+            if (i == runStart - 1) runStart = i else {
+                flush()
+                runEnd = i
+                runStart = i
+            }
+        }
+        flush()
+        setState { it }
+    }
+
     // endregion
 
-    /** Plays queue item [index] (beyond the contract: for a queue list's "play this"). */
-    fun skipToIndex(index: Int) = locked {
+    /**
+     * Play next / Add to queue. With nothing loaded the songs become the queue without starting (Android adds them
+     * to an idle player); play starts them.
+     */
+    private fun insert(tracks: List<DesktopTrack>, next: Boolean) {
+        if (tracks.isEmpty()) return
+        val added = tracks.map { QueueEntry(nextEntryId++, it, queued = true) }
+        if (pq.current == null) {
+            stopEngine()
+            pq = PlayQueue(added, 0, null)
+            val first = added.first().track
+            _state.value = DesktopPlaybackState(
+                playMode = mode, volume = volume, durationMs = first.durationMs, positionSampledAtMs = clock(),
+                error = if (engineFor(first) == null) unplayableReason(first) else null,
+            ).withQueue()
+            syncNowPlaying()
+            return
+        }
+        val at = pq.insertionIndex(next)
+        pq = pq.insert(at, added)
+        segmentInserted(at, tracks)
+        setState { it }
+    }
+
+    /**
+     * The loaded segment after [tracks] went into the queue at [at] (after the current track): the engine takes them
+     * in place when they are its kind and land inside (or at the end of) its run; songs for the other engine inside
+     * the run cut it there. Repeat one keeps its one-track segment.
+     */
+    private fun segmentInserted(at: Int, tracks: List<DesktopTrack>) {
+        val seg = segment ?: return
+        if (finished || at > seg.end || at < seg.start) return
+        if (!mode.repeatOne && !seg.sealed && tracks.all { engineFor(it) == seg.engine }) {
+            native.insert(seg.engine, at - seg.base, tracks.map(::itemFor))
+            segment = seg.copy(end = seg.end + tracks.size)
+        } else if (at < seg.end) {
+            native.remove(seg.engine, at - seg.base, seg.end - at)
+            segment = seg.copy(end = at)
+        }
+    }
+
+    /**
+     * The loaded segment as [count] entries from [at] leave the queue (never the current one; called before [pq]
+     * drops them). Ahead of the current
+     * track the engine drops them; behind it the segment just starts after them (those items stay in the engine
+     * but are no longer addressed: going back to them reloads), so the engine's playing item is never touched.
+     */
+    private fun segmentRemoved(at: Int, count: Int = 1) {
+        val seg = segment ?: return
+        val index = pq.index
+        segment = when {
+            at >= seg.end -> seg
+            at + count <= seg.start -> seg.copy(start = seg.start - count, end = seg.end - count, base = seg.base - count)
+            at < index -> seg.copy(start = at, end = seg.end - count, base = seg.base - count)
+            else -> {
+                val n = minOf(count, seg.end - at)
+                if (!finished) native.remove(seg.engine, at - seg.base, n)
+                seg.copy(end = seg.end - n)
+            }
+        }
+    }
+
+    /** Plays queue item [index] from its start. */
+    override fun skipToIndex(index: Int) = locked {
         val s = _state.value
         if (index !in s.queue.indices) return@locked
         val seg = segment
@@ -252,14 +358,6 @@ class MacDesktopPlayer(
             )
         }
         syncNowPlaying()
-    }
-
-    /** [queue] with [start] first and the rest shuffled; remembers the way back. */
-    private fun shuffled(queue: List<DesktopTrack>, start: Int): Pair<List<DesktopTrack>, Int> {
-        val o = listOf(start) + queue.indices.filter { it != start }.shuffled(random)
-        original = queue
-        order = o
-        return o.map { queue[it] } to 0
     }
 
     private fun stopEngine() {
@@ -316,6 +414,11 @@ class MacDesktopPlayer(
                     }
                 }
             }
+            is MacPlayerEvent.Cut -> {
+                // The engine refused an edit and now ends after its current item: go on from the JVM's queue then.
+                val seg = current(event.engine, event.generation) ?: return@locked
+                if (!finished && pq.index in seg.start until seg.end) segment = seg.copy(end = pq.index + 1, sealed = true)
+            }
             is MacPlayerEvent.Error -> {
                 val seg = current(event.engine, event.generation) ?: return@locked
                 val failed = if (event.index >= 0) seg.base + event.index else -1
@@ -369,7 +472,27 @@ class MacDesktopPlayer(
         }
     }
 
-    private inline fun setState(f: (DesktopPlaybackState) -> DesktopPlaybackState) = _state.update(f)
+    /** Updates the state; an index [f] changes moves [pq] there, and the queue fields come from [pq]. */
+    private inline fun setState(f: (DesktopPlaybackState) -> DesktopPlaybackState) {
+        val old = _state.value
+        val n = f(old)
+        if (n.index != old.index && n.index in pq.entries.indices) pq = pq.copy(index = n.index)
+        _state.value = n.withQueue()
+    }
+
+    private var published: PlayQueue? = null
+
+    /** This state with [pq]'s queue, index and entry ids (the lists are rebuilt only when the queue changed). */
+    private fun DesktopPlaybackState.withQueue(): DesktopPlaybackState {
+        val q = pq
+        val last = published
+        if (last != null && last.entries === q.entries && queue.size == q.size) return copy(index = q.index)
+        published = q
+        return copy(
+            queue = q.tracks, index = q.index, entryIds = q.entries.map { it.id },
+            queued = q.entries.filter { it.queued }.mapTo(HashSet()) { it.id },
+        )
+    }
 
     private inline fun <T> locked(block: () -> T): T = synchronized(lock, block)
 

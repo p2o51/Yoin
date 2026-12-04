@@ -30,6 +30,12 @@ sealed interface MacPlayerEvent {
 
     data class Error(val engine: MacEngine, val generation: Long, val index: Int, val message: String) : MacPlayerEvent
 
+    /**
+     * The engine could not make a queue edit and dropped the items after the current one instead (MusicKit
+     * refused the change): it now ends after the current item, and the JVM goes on from its own queue then.
+     */
+    data class Cut(val engine: MacEngine, val generation: Long) : MacPlayerEvent
+
     /** Media keys, headphones, Control Center. */
     data class Remote(val command: RemoteCommand, val positionMs: Long) : MacPlayerEvent
 
@@ -50,6 +56,7 @@ sealed interface MacPlayerEvent {
                 2 -> Ended(MacEngine.of(f[0].toInt())!!, f[1].toLong())
                 3 -> Error(MacEngine.of(f[0].toInt())!!, f[1].toLong(), f[2].toInt(), f.drop(3).joinToString(" "))
                 4 -> Remote(RemoteCommand.valueOf(f[0].uppercase()), f.getOrNull(1)?.toLongOrNull() ?: 0)
+                5 -> Cut(MacEngine.of(f[0].toInt())!!, f[1].toLong())
                 else -> null
             }
         }.getOrNull()
@@ -83,6 +90,17 @@ interface MacPlayerNative {
     fun setVolume(engine: MacEngine, volume: Float)
     /** Drops the items after the current one, so the engine sends `ended` when this track ends (a play-mode change). */
     fun endAfterCurrent(engine: MacEngine)
+
+    // Queue edits on the loaded queue; indexes are the engine's (as in its events), always after its current item.
+
+    /** Inserts [items] (ids / URLs, as in [setQueue]) so the first one is at [index]. */
+    fun insert(engine: MacEngine, index: Int, items: List<String>)
+
+    /** Removes [count] items from [index]. */
+    fun remove(engine: MacEngine, index: Int, count: Int)
+
+    /** Moves item [from] so it ends at [to]. */
+    fun move(engine: MacEngine, from: Int, to: Int)
 
     fun setNowPlaying(info: NowPlayingInfo)
     fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean)

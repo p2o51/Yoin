@@ -30,8 +30,17 @@ data class DesktopPlaybackState(
     val playMode: PlayMode = PlayMode.REPEAT_OFF,
     /** 0…1, the app's own volume (AVQueuePlayer; Apple Music follows the system volume). */
     val volume: Float = 1f,
+    /** One stable id per [queue] entry, same order ([QueueEntry.id]); empty from a player that has none. */
+    val entryIds: List<Long> = emptyList(),
+    /** Ids of the entries the user added with Play next / Add to queue (Android's `userQueued`). */
+    val queued: Set<Long> = emptySet(),
 ) {
     val current: DesktopTrack? get() = queue.getOrNull(index)
+
+    /** The entry id at [i], or a stand-in from the index when the player gave none. */
+    fun entryId(i: Int): Long = entryIds.getOrNull(i) ?: -1L - i
+
+    fun isQueued(i: Int): Boolean = entryIds.getOrNull(i)?.let { it in queued } == true
 }
 
 /**
@@ -80,5 +89,26 @@ interface DesktopPlayer {
      * track again at its end; every mode but [PlayMode.REPEAT_OFF] starts the queue over after its last track.
      */
     fun setPlayMode(mode: PlayMode)
+
+    // Queue editing, with Android's rules (PlayQueue): what plays now never changes and keeps playing.
+
+    /** Puts [tracks] right after the current track (several in a row: the last one added plays first). */
+    fun playNext(tracks: List<DesktopTrack>)
+
+    /** Puts [tracks] after the songs already added with Play next / Add to queue, before the rest of the queue. */
+    fun addToQueue(tracks: List<DesktopTrack>)
+
+    /** Takes queue entry [index] out; not the current one. */
+    fun removeAt(index: Int)
+
+    /** Moves upcoming entry [from] so it ends at [to] (also upcoming); not while shuffled. */
+    fun move(from: Int, to: Int)
+
+    /** Takes out every user-added entry still to play (Android's "Clear" in Next in queue). */
+    fun clearQueued()
+
+    /** Plays queue entry [index] from its start. */
+    fun skipToIndex(index: Int)
+
     fun release()
 }
