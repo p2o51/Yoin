@@ -20,6 +20,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -92,6 +94,7 @@ import com.gpo.yoin.desktop.res.kind_playlist
 import com.gpo.yoin.desktop.res.memories_played
 import com.gpo.yoin.desktop.res.memories_rated
 import com.gpo.yoin.desktop.res.n_plays
+import com.gpo.yoin.desktop.res.n_minutes
 import com.gpo.yoin.desktop.res.n_songs
 import com.gpo.yoin.desktop.res.time_months_away
 import com.gpo.yoin.desktop.res.welcome_body
@@ -264,10 +267,14 @@ private fun Activities(app: YoinApp, acts: List<Activity>, width: Float) {
     val gap = 12.dp
     Column(verticalArrangement = Arrangement.spacedBy(gap)) {
         val r1 = acts.take(2)
-        Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.height(124.dp)) {
-            r1.getOrNull(0)?.let { ActivityHero(app, it, Modifier.weight(0.47f)) }
-            r1.getOrNull(1)?.let { ActivityWide(app, it, Modifier.weight(0.53f)) }
-        }
+        // The newest card (year · songs · minutes) takes the wide slot, 3 : 2 (prototype .act-row.r1),
+        // though the second never truncates its title.
+        ActivitiesFirstRow(
+            gap = gap,
+            first = { r1.getOrNull(0)?.let { ActivityHero(app, it, Modifier) } },
+            second = r1.getOrNull(1)?.let { a -> { ActivityWide(app, a, Modifier) } },
+            modifier = Modifier.height(124.dp),
+        )
         val r2 = acts.drop(2).take(3)
         if (r2.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.height(116.dp)) {
@@ -282,6 +289,33 @@ private fun Activities(app: YoinApp, acts: List<Activity>, width: Float) {
         }
     }
 }
+
+/**
+ * Two cards side by side, 3 : 2, but the second widens to its title's natural width (up to half the
+ * row) so it is never cut off; without a second card the first takes the row.
+ */
+@Composable
+private fun ActivitiesFirstRow(gap: Dp, first: @Composable () -> Unit, second: (@Composable () -> Unit)?, modifier: Modifier = Modifier) {
+    Layout(contents = listOf(first, second ?: {}), modifier = modifier.fillMaxWidth()) { (a, b), c ->
+        val h = c.maxHeight
+        val g = gap.roundToPx()
+        if (b.isEmpty()) {
+            val p = a.map { it.measure(Constraints.fixed(c.maxWidth, h)) }
+            return@Layout layout(c.maxWidth, h) { p.forEach { it.place(0, 0) } }
+        }
+        val avail = c.maxWidth - g
+        val w2 = activitiesSecondWidth(avail, b.maxOf { it.maxIntrinsicWidth(h) })
+        val pa = a.map { it.measure(Constraints.fixed(avail - w2, h)) }
+        val pb = b.map { it.measure(Constraints.fixed(w2, h)) }
+        layout(c.maxWidth, h) {
+            pa.forEach { it.place(0, 0) }
+            pb.forEach { it.place(avail - w2 + g, 0) }
+        }
+    }
+}
+
+/** The second card's width in a row [avail] wide (gap taken out): 2/5, or what its title needs, up to half. */
+internal fun activitiesSecondWidth(avail: Int, natural: Int): Int = maxOf(avail * 2 / 5, minOf(natural, avail / 2))
 
 @Composable
 private fun kindLabel(k: ItemKind) = when (k) {
@@ -306,6 +340,7 @@ private fun ActivityHero(app: YoinApp, a: Activity, modifier: Modifier) {
             Row(Modifier.padding(top = 6.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 it.year?.let { y -> Text("$y", color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)) }
                 it.songCount?.let { n -> Text(stringResource(Res.string.n_songs, n), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium) }
+                it.durationSec?.takeIf { d -> d >= 60 }?.let { d -> Text(stringResource(Res.string.n_minutes, d / 60), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelMedium) }
             }
         }
     }

@@ -65,4 +65,11 @@ class PagesLogicTest {
         assertEquals(emptyList(), searchNotes(" ", emptyMap(), { null }))
         HomeFeed.parseIso("bad")
     }
+
+    @Test
+    fun activitiesFirstCardIsWiderButTheSecondKeepsItsTitle() {
+        assertEquals(400, activitiesSecondWidth(1000, 300), "3 : 2 when the title fits")
+        assertEquals(460, activitiesSecondWidth(1000, 460), "widens to its title")
+        assertEquals(500, activitiesSecondWidth(1000, 900), "never past half")
+    }
 }
