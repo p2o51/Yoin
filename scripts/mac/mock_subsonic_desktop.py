@@ -8,8 +8,13 @@ u / t / s.
 
     python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
     # sign in from the app with http://127.0.0.1:4534, user "demo", that password
+
+Hearts and ratings are kept like a real server's: `star` / `unstar` / `setRating` change what every song
+reply carries (`starred`, `userRating`) and `getStarred2`. `--record <file>` appends each write as one JSON
+line ({"at", "endpoint", "id", "albumId", "artistId", "rating"}) so a run can be checked afterwards;
+`--fail-writes` refuses every write (Subsonic error 0), as a server that won't take them.
 """
-import argparse, hashlib, json, os, random, subprocess, sys, time
+import argparse, hashlib, json, os, random, subprocess, sys, threading, time
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
@@ -98,11 +103,34 @@ def album_json(al, with_songs=False):
          "created": iso(added), "playCount": plays, "releaseTypes": ["Album"],
          "recordLabels": [{"name": "Harbor Records"}], **({"played": iso(played)} if played is not None else {})}
     if with_songs:
-        d["song"] = ss
+        d["song"] = live_all(ss)
+    if aid in STARRED_ALBUMS:
+        d["starred"] = iso(1)
     return d
 
 ALL_SONGS = [s for al in ALBUMS for s in songs_of(al)]
 ALBUM_BY_ID = {a[0]: a for a in ALBUMS}
+
+# What the user starred and rated on this "server" (the app's writes change it).
+STATE_LOCK = threading.Lock()
+STARRED = {"al-yehang-t1", "al-harbor-t2", "al-harbor-t5", "al-glass-t9"}
+STARRED_ALBUMS = {"al-yehang"}
+STARRED_ARTISTS = set()
+RATINGS = {}
+
+def live(song):
+    """A song reply as the server knows it now: its star and rating."""
+    with STATE_LOCK:
+        out = dict(song)
+        if song["id"] in STARRED:
+            out["starred"] = iso(1)
+        r = RATINGS.get(song["id"])
+        if r:
+            out["userRating"] = r
+        return out
+
+def live_all(songs):
+    return [live(x) for x in songs]
 
 def playlist_json(p, with_entries=False):
     pid, name, albums = p
@@ -110,7 +138,7 @@ def playlist_json(p, with_entries=False):
     d = {"id": pid, "name": name, "owner": USER, "public": False, "songCount": len(entries),
          "duration": sum(s["duration"] for s in entries), "created": iso(30), "changed": iso(2), "coverArt": albums[0]}
     if with_entries:
-        d["entry"] = entries
+        d["entry"] = live_all(entries)
     return d
 
 def make_cover(path, cols, motif, seed):
@@ -184,7 +212,7 @@ def lrc_lines(lines, dur):
     step = dur * 1000 // (len(lines) + 2)
     return [{"start": (i + 1) * step, "value": l} for i, l in enumerate(lines)]
 
-def handler(password, media):
+def handler(password, media, record=None, fail_writes=False):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -272,15 +300,20 @@ def handler(password, media):
                 s = p.get("query", "").lower().strip('"')
                 ar = [{"id": a, "name": n, "coverArt": a} for a, n in ARTISTS if s in n.lower()]
                 al = [album_json(a) for a in ALBUMS if s in a[1].lower() or s in dict(ARTISTS)[a[2]].lower()]
-                so = [x for x in ALL_SONGS if s in x["title"].lower() or s in x["artist"].lower()]
+                so = live_all([x for x in ALL_SONGS if s in x["title"].lower() or s in x["artist"].lower()])
                 return self.send_json({"searchResult3": {"artist": ar[:int(p.get("artistCount", 20))], "album": al[:int(p.get("albumCount", 20))], "song": so[:int(p.get("songCount", 20))]}})
             if ep == "getStarred2":
-                return self.send_json({"starred2": {"artist": [], "album": [album_json(ALBUM_BY_ID["al-yehang"])], "song": ALL_SONGS[:3]}})
+                with STATE_LOCK:
+                    songs, albums, artists = set(STARRED), set(STARRED_ALBUMS), set(STARRED_ARTISTS)
+                return self.send_json({"starred2": {
+                    "artist": [{"id": a, "name": n, "coverArt": a, "starred": iso(1)} for a, n in ARTISTS if a in artists],
+                    "album": [album_json(a) for a in ALBUMS if a[0] in albums],
+                    "song": live_all([x for x in ALL_SONGS if x["id"] in songs])}})
             if ep == "getRandomSongs":
-                return self.send_json({"randomSongs": {"song": random.sample(ALL_SONGS, min(int(p.get("size", 10)), len(ALL_SONGS)))}})
+                return self.send_json({"randomSongs": {"song": live_all(random.sample(ALL_SONGS, min(int(p.get("size", 10)), len(ALL_SONGS))))}})
             if ep == "getSong":
                 x = next((x for x in ALL_SONGS if x["id"] == p.get("id")), None)
-                return self.send_json({"song": x}) if x else self.fail(70, "Song not found")
+                return self.send_json({"song": live(x)}) if x else self.fail(70, "Song not found")
             if ep == "getLyricsBySongId":
                 x = next((x for x in ALL_SONGS if x["id"] == p.get("id")), None)
                 key = (x["albumId"], x["track"] - 1) if x else None
@@ -293,7 +326,33 @@ def handler(password, media):
                 return self.send_file(os.path.join(media, p.get("id", "") + ".png"), "image/png")
             if ep == "stream":
                 return self.send_file(os.path.join(media, "tone.mp3"), "audio/mpeg")
-            if ep in ("scrobble", "star", "unstar", "setRating", "reportPlayback"):
+            if ep in ("star", "unstar", "setRating"):
+                entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("id"),
+                         "albumId": p.get("albumId"), "artistId": p.get("artistId"),
+                         "rating": int(p["rating"]) if "rating" in p else None}
+                entry["refused"] = fail_writes
+                if record:
+                    with STATE_LOCK, open(record, "a") as f:
+                        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                if fail_writes:
+                    return self.fail(0, "This mock refuses writes (--fail-writes)")
+                known = {x["id"] for x in ALL_SONGS}
+                with STATE_LOCK:
+                    if ep == "setRating":
+                        if p.get("id") not in known:
+                            return self.fail(70, "Song not found")
+                        r = max(0, min(5, int(p.get("rating", 0))))
+                        if r == 0:
+                            RATINGS.pop(p["id"], None)
+                        else:
+                            RATINGS[p["id"]] = r
+                    else:
+                        add = ep == "star"
+                        for key, target in (("id", STARRED), ("albumId", STARRED_ALBUMS), ("artistId", STARRED_ARTISTS)):
+                            if p.get(key):
+                                (target.add if add else target.discard)(p[key])
+                return self.send_json({})
+            if ep in ("scrobble", "reportPlayback"):
                 return self.send_json({})
             return self.fail(0, "Not in the mock: " + ep)
     return H
@@ -304,9 +363,11 @@ def main():
     ap.add_argument("--bind", default="127.0.0.1")
     ap.add_argument("--password", required=True)
     ap.add_argument("--media", required=True)
+    ap.add_argument("--record", help="append each star / unstar / setRating as a JSON line to this file")
+    ap.add_argument("--fail-writes", action="store_true", help="refuse every star / unstar / setRating")
     a = ap.parse_args()
     make_media(a.media)
-    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media))
+    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media, a.record, a.fail_writes))
     print(f"mock navidrome on http://{a.bind}:{a.port} (user {USER})", flush=True)
     srv.serve_forever()
 
