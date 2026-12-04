@@ -339,6 +339,9 @@ dependencies {
     implementation(libs.genai.prompt)
     ksp(libs.genai.schema.compiler)
     // Google authorization for optional Drive appDataFolder cloud sync
+    // The Inbox's album barcode scan: Google's code scanner (its own camera UI from Play services, no
+    // CAMERA permission and no camera code in Yoin), reading EAN / UPC only.
+    implementation(libs.play.services.code.scanner)
     implementation(libs.play.services.auth) {
         // Declared by the 22.0.0 POM but referenced by no Play services class; sync has its own Task.await().
         exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-play-services")

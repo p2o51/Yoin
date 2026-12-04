@@ -125,7 +125,7 @@ class MusicBrainzIsrcClient(
 }
 
 /** An enqueued call that cancels with its coroutine. The caller closes the response. */
-private suspend fun OkHttpClient.await(request: Request): Response = suspendCancellableCoroutine { cont ->
+internal suspend fun OkHttpClient.await(request: Request): Response = suspendCancellableCoroutine { cont ->
     val call = newCall(request)
     cont.invokeOnCancellation { runCatching { call.cancel() } }
     call.enqueue(

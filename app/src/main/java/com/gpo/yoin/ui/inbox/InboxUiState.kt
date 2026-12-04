@@ -1,0 +1,174 @@
+package com.gpo.yoin.ui.inbox
+
+import androidx.compose.runtime.Immutable
+import com.gpo.yoin.data.inbox.InboxCapacity
+import com.gpo.yoin.data.inbox.InboxDraft
+import com.gpo.yoin.data.inbox.InboxEntry
+import com.gpo.yoin.data.inbox.InboxItem
+import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.data.inbox.InboxMatch
+import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.InboxSearchKey
+import com.gpo.yoin.data.local.Profile
+
+/** One account's line under an entry. */
+sealed interface InboxAccountState {
+    data class Found(
+        val title: String,
+        val detail: String?,
+        val year: Int?,
+        val trackCount: Int?,
+        val inLibrary: Boolean,
+    ) : InboxAccountState
+
+    data object NotFound : InboxAccountState
+
+    data object Searching : InboxAccountState
+}
+
+@Immutable
+data class InboxAccountUi(
+    val profileId: String,
+    val name: String,
+    /** [com.gpo.yoin.data.model.MediaId.PROVIDER_SPOTIFY] etc. */
+    val provider: String,
+    val isActive: Boolean,
+    val state: InboxAccountState,
+)
+
+@Immutable
+data class InboxRowUi(
+    val id: String,
+    val kind: InboxKind,
+    val title: String,
+    val artist: String,
+    val album: String?,
+    val coverUrl: String?,
+    val origin: InboxOrigin,
+    val originService: String?,
+    val listedAt: Long,
+    /** The account in use first. */
+    val accounts: List<InboxAccountUi>,
+) {
+    /** The account in use has it: the row's 加入资料库 (button and pull) is on. */
+    val canAddHere: Boolean
+        get() = accounts.firstOrNull { it.isActive }?.state is InboxAccountState.Found
+}
+
+@Immutable
+data class InboxUiState(
+    val rows: List<InboxRowUi> = emptyList(),
+    /** The cap in force; null for the unlimited Inbox (no footnote, never full). */
+    val limit: Int? = InboxCapacity.FREE_LIMIT,
+    val loaded: Boolean = false,
+    /** The unlimited Inbox's 已归档, newest archived first (no account lines); empty on the free Inbox. */
+    val archived: List<InboxRowUi> = emptyList(),
+    /** The free Inbox's one-time note after a first archive: archived items aren't kept. */
+    val archiveNote: Boolean = false,
+) {
+    /** Nothing listed and nothing archived: the empty doodle. */
+    val isEmpty: Boolean get() = rows.isEmpty() && archived.isEmpty()
+
+    /** What the rows count for ([InboxCapacity.weightOf]). */
+    val load: Int get() = rows.sumOf { InboxCapacity.weightOf(it.kind) }
+
+    /** At the cap: the next add rolls the oldest off. */
+    val full: Boolean get() = limit != null && load >= limit
+}
+
+/** Where the "+" sheet is. */
+enum class InboxSheetMode { Pick, Search, Barcode }
+
+/** A search or barcode result in the sheet. */
+@Immutable
+data class InboxHitUi(
+    /** An archived Inbox entry found by the sheet's search (the unlimited Inbox): adding it puts it back. */
+    val archivedId: String? = null,
+    val key: String,
+    val kind: InboxKind,
+    val title: String,
+    val line: String,
+    val coverUrl: String?,
+    val inInbox: Boolean,
+    val draft: InboxDraft,
+)
+
+sealed interface InboxBarcodeState {
+    data object Idle : InboxBarcodeState
+
+    data class Looking(val code: String) : InboxBarcodeState
+
+    data class Found(val code: String, val hit: InboxHitUi) : InboxBarcodeState
+
+    data class None(val code: String) : InboxBarcodeState
+}
+
+@Immutable
+data class InboxSheetState(
+    val open: Boolean = false,
+    val mode: InboxSheetMode = InboxSheetMode.Pick,
+    val query: String = "",
+    val searching: Boolean = false,
+    val hits: List<InboxHitUi> = emptyList(),
+    /** Archived Inbox entries matching the query (the unlimited Inbox), shown first under 已归档. */
+    val archivedHits: List<InboxHitUi> = emptyList(),
+    val barcode: InboxBarcodeState = InboxBarcodeState.Idle,
+)
+
+/**
+ * The list as the page shows it: each entry with one line per account (the one in use first), an account it
+ * hasn't been looked for in yet — or is being looked for in now — reading as searching.
+ */
+/** An archived entry as a row of 已归档 (no account lines). */
+internal fun archivedRow(entry: InboxEntry, coverUrl: String?): InboxRowUi = InboxRowUi(
+    id = entry.id,
+    kind = entry.kind,
+    title = entry.title,
+    artist = entry.artist,
+    album = entry.album,
+    coverUrl = coverUrl,
+    origin = entry.origin,
+    originService = entry.originService,
+    listedAt = entry.listedAt,
+    accounts = emptyList(),
+)
+
+internal fun inboxRows(
+    items: List<InboxItem>,
+    profiles: List<Profile>,
+    activeProfileId: String?,
+    searching: Set<InboxSearchKey>,
+    coverUrl: (InboxEntry) -> String?,
+): List<InboxRowUi> {
+    val ordered = profiles.sortedByDescending { it.id == activeProfileId }
+    return items.map { item ->
+        InboxRowUi(
+            id = item.entry.id,
+            kind = item.entry.kind,
+            title = item.entry.title,
+            artist = item.entry.artist,
+            album = item.entry.album,
+            coverUrl = coverUrl(item.entry),
+            origin = item.entry.origin,
+            originService = item.entry.originService,
+            listedAt = item.entry.listedAt,
+            accounts = ordered.map { profile ->
+                val match = item.matches[profile.id]
+                val state = when {
+                    InboxSearchKey(item.entry.id, profile.id) in searching || match == null -> InboxAccountState.Searching
+                    else -> when (val s = match.state) {
+                        is InboxMatch.State.Found -> InboxAccountState.Found(s.title, s.detail, s.year, s.trackCount, s.inLibrary)
+                        InboxMatch.State.NotFound -> InboxAccountState.NotFound
+                    }
+                }
+                InboxAccountUi(
+                    profileId = profile.id,
+                    name = profile.displayName,
+                    provider = profile.provider,
+                    isActive = profile.id == activeProfileId,
+                    state = state,
+                )
+            },
+        )
+    }
+}

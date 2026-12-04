@@ -80,6 +80,7 @@ The toggle no longer sits directly in the Features group.
 - `shared/.../openin/YoinMusicLink.kt`, `YoinSpotifyPageMeta.kt` (+ commonTest parser & OpenGraph meta tests across all 8 services)
 - `app/.../data/openin/`: `OpenInRouting` (hit / found, hit action), `OpenInMatcher` (search keyword & URL slug fallback), `MusicLinkMetadata`, `MusicLinkResolver` (network + crawler/API metadata), `OpenInCoordinator` (prompt + `OpenHit` / `SearchTarget` / `SearchLibrary` requests), `ClipboardLinkGate` / `ClipboardLinkWatcher`, `OpenInSettingsStore`
 - `app/.../ui/openin/`: `OpenInCard`, `OpenInShareActivity` (target of the exported `.OpenInYoin` alias)
+- Inbox (2026-12-04, Android): the card shows 加入收件箱 (`InboxCardAction`) before the Split Button for a song or album link whose title is read; tapping it keeps the link in the Inbox (`data/inbox/OpenInInbox`, origin "X 链接" from the clipboard, "分享自 X" from the share sheet) and turns the card into its receipt (已在收件箱 · title, 撤销) in place. See docs/design.md › 收件箱.
 - Shell: `YoinNavHost` collects `OpenInCoordinator.requests` while resumed and draws the card above the snackbar host; `LibraryViewModel.openSearchShortcut(scope, query)` (`SpotifyGlobal` / `AppleMusicGlobal` for streaming profiles, `CurrentLibrary` for Subsonic).
 - Settings › Features and appearance › Music links: `MusicLinksItem` (row, `SettingsScreen.kt`), `MusicLinksPage.kt` (page + `ClipboardLinksRow`).
 
