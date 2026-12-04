@@ -270,6 +270,13 @@ fun AlbumDetailScreen(
                         .detailBackCollapseTransform(backCollapse)
                         .detailEnterIntroTransform(enterIntro),
                 ) {
+                    // Zoomed out of a card: its cover and title stay opaque under the
+                    // crossfade until the album has come up over them.
+                    DetailZoomSeedUnderlay(loading = uiState is AlbumDetailUiState.Loading) {
+                        Box(modifier = Modifier.fillMaxSize().detailChromeBand()) {
+                            AlbumLoadingState(intro = enterIntro, onBackClick = onBackClick, seedLayer = true)
+                        }
+                    }
                     AnimatedContent(
                         targetState = uiState,
                         transitionSpec = {
@@ -2277,11 +2284,15 @@ private fun AlbumLoadingState(
     intro: DetailEnterIntroState,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
+    // Zoomed out of a card, the card's cover and title stand in until the album arrives: drawn
+    // by the copy under the crossfade (DetailZoomSeedUnderlay, true); the Loading branch's copy
+    // (false) keeps only the back button over it.
+    seedLayer: Boolean = false,
 ) {
-    // Zoomed out of a card: the card's cover and title stand in until the album arrives.
-    val seed = detailZoomSeed()
+    val zoomSeed = detailZoomSeed()
+    val seed = zoomSeed.takeIf { seedLayer }
     Box(modifier = modifier.fillMaxSize()) {
-        if (seed == null) {
+        if (zoomSeed == null) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 DetailLoadingIndicator(intro)
             }

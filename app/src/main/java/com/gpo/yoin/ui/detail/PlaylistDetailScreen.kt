@@ -553,6 +553,15 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                             }
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                            // Zoomed out of a card: its cover stays opaque under the crossfade
+                            // until the playlist is up (the header carries its name).
+                            val seed = detailZoomSeed()
+                            if (seed != null) {
+                                DetailZoomSeedUnderlay(loading = uiState is PlaylistDetailUiState.Loading) {
+                                    DetailZoomSeedHero(seed, DetailPageKind.Playlist, showTitle = false)
+                                }
+                            }
                             AnimatedContent(
                                 targetState = uiState,
                                 transitionSpec = {
@@ -563,21 +572,15 @@ fun PlaylistDetailScreen(
                                 // (rename, remove-track) update in place, no re-fade.
                                 contentKey = { it::class },
                                 label = "playlistDetailState",
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .weight(1f),
+                                modifier = Modifier.fillMaxSize(),
                             ) { state ->
                                 if (state is PlaylistDetailUiState.Content) {
                                     DetailPerfVisibleEffect("playlist", state.playlistId)
                                 }
                                 when (state) {
                                     is PlaylistDetailUiState.Loading -> {
-                                        // Zoomed out of a card: its cover stands in until the
-                                        // playlist arrives (the header carries its name).
-                                        val seed = detailZoomSeed()
-                                        if (seed != null) {
-                                            DetailZoomSeedHero(seed, DetailPageKind.Playlist, showTitle = false)
-                                        } else {
+                                        // Zoomed out of a card, the stand-in under the crossfade shows instead.
+                                        if (seed == null) {
                                             Box(
                                                 modifier = Modifier
                                                     .fillMaxSize()
@@ -614,6 +617,7 @@ fun PlaylistDetailScreen(
                                             stagedReveal = stagedReveal,
                                         )
                                 }
+                            }
                             }
                         }
                     }

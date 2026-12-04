@@ -67,6 +67,12 @@ internal object DetailZoomTokens {
     /** On a push the card has until this share of the way to be measured (a fade is still invisible). */
     const val PushLatchProgress = 0.12f
 
+    /** After its data arrives a loading page keeps the card's stand-in opaque under it this long… */
+    const val SeedHoldMs = 400L
+
+    /** …once its real hero is laid out (waited for at most this long: an error page has none). */
+    const val SeedHeroWaitMs = 1_000L
+
     /** Frames a page waits for its card to report in before it settles for the fade. */
     const val SourceGraceFrames = 3
 

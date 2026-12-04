@@ -10,7 +10,20 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.animation.core.Animatable
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.graphics.graphicsLayer
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomTokens
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -27,6 +40,45 @@ import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.navigation.zoom.DetailZoomSeed
 import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
+
+/**
+ * The seed, held UNDER the page's Loading → Content crossfade: drawn while the page is
+ * loading and kept fully opaque after its data arrives until the real hero has been laid
+ * out and its fade-in has run ([DetailZoomTokens.SeedHoldMs]), then faded out. The real page
+ * always comes up over an opaque stand-in — no frame shows the bare background (device QA
+ * 2026-12-05: one blank frame at the hand-over). A page that opens with its data already
+ * there never shows it.
+ */
+@Composable
+internal fun DetailZoomSeedUnderlay(
+    loading: Boolean,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val hero = LocalDetailZoomHero.current ?: return
+    if (hero.seed == null) return
+    var shown by remember { mutableStateOf(loading) }
+    val alpha = remember { Animatable(1f) }
+    val fade = YoinMotion.defaultEffectsSpec<Float>(role = YoinMotionRole.Standard)
+    LaunchedEffect(loading) {
+        if (loading) {
+            alpha.snapTo(1f)
+            shown = true
+            return@LaunchedEffect
+        }
+        if (!shown) return@LaunchedEffect
+        // The real hero first (an error page has none: the wait is capped), then its fade-in.
+        withTimeoutOrNull(DetailZoomTokens.SeedHeroWaitMs) {
+            while (hero.coordinates?.isAttached != true) withFrameNanos { }
+        }
+        delay(DetailZoomTokens.SeedHoldMs)
+        alpha.animateTo(0f, fade)
+        shown = false
+    }
+    if (shown) {
+        Box(modifier = modifier.graphicsLayer { this.alpha = alpha.value }) { content() }
+    }
+}
 
 /** The loading page's stand-in cover (tests). */
 internal const val DETAIL_ZOOM_SEED_COVER_TAG = "detailZoomSeedCover"

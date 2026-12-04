@@ -244,6 +244,15 @@ fun ArtistDetailScreen(
                             onBackClick = onBackClick,
                             onToggleFollow = onToggleFollow,
                         )
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                        // Zoomed out of a card: its portrait (and, where the hero carries the
+                        // name, its name) stay opaque under the crossfade until the artist is up.
+                        val seed = detailZoomSeed()
+                        if (seed != null) {
+                            DetailZoomSeedUnderlay(loading = uiState is ArtistDetailUiState.Loading) {
+                                DetailZoomSeedHero(seed, DetailPageKind.Artist, showTitle = heroCarriesIdentity)
+                            }
+                        }
                         AnimatedContent(
                             targetState = uiState,
                             transitionSpec = {
@@ -254,19 +263,13 @@ fun ArtistDetailScreen(
                             // layer arriving, follow toggles) don't re-trigger the fade.
                             contentKey = { it::class },
                             label = "artistDetailState",
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f),
+                            modifier = Modifier.fillMaxSize(),
                         ) { state ->
                             if (state is ArtistDetailUiState.Content) DetailPerfVisibleEffect("artist", state.artistId)
                             when (state) {
                                 is ArtistDetailUiState.Loading -> {
-                                    // Zoomed out of a card: its portrait (and, where the hero
-                                    // carries the name, its name) stand in until the artist arrives.
-                                    val seed = detailZoomSeed()
-                                    if (seed != null) {
-                                        DetailZoomSeedHero(seed, DetailPageKind.Artist, showTitle = heroCarriesIdentity)
-                                    } else {
+                                    // Zoomed out of a card, the stand-in under the crossfade shows instead.
+                                    if (seed == null) {
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxSize()
@@ -308,6 +311,7 @@ fun ArtistDetailScreen(
                                         },
                                     )
                             }
+                        }
                         }
                     }
                 }
