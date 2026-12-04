@@ -18673,6 +18673,42 @@
           }
         }
       }
+    },
+    "np.pill.write": {
+      "comment": "Now Playing's bottom pill that opens the note composer (Android np_pill_write)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写笔记"
+          }
+        }
+      }
+    },
+    "Write a note at %@": {
+      "comment": "VoiceOver label of the empty Note pane's write button: the playhead it would file the note at (Android notes_empty_write_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a note at %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 写笔记"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

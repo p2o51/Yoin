@@ -2715,22 +2715,15 @@ struct NowPlayingView: View, Equatable {
         }
     }
 
-    private func windowLabel(_ text: String, clear: CGFloat) -> some View {
-        Text(text)
-            .yoinRole(Tokens.type.bodyMedium)
-            .foregroundStyle(scheme.onSurfaceVariant)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .frame(height: clear, alignment: .center)
-    }
-
     /// Android NoteCompactPane: the song's notes as lyric-like lines; empty,
-    /// the label (a tap opens the composer).
+    /// `NoteCompactEmpty` (the 写笔记 pill with the live moment; it opens the composer).
     @ViewBuilder
     private func noteWindow(clear: CGFloat) -> some View {
         let key = currentNoteKey
-        let notes = NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
+        let notes = EmptyDemo.on("notes") ? [] : NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
         if notes.isEmpty {
-            windowLabel(String(localized: "Write"), clear: clear)
+            NoteCompactEmpty(scheme: scheme, live: npMorph?.mounted != false) { startWriting() }
+                .frame(height: clear)
         } else {
             PlaybackPosition(live: npMorph?.mounted != false) { position, _ in
                 NoteLinesView(notes: notes,
@@ -3405,7 +3398,7 @@ struct NowPlayingView: View, Equatable {
                     .glowAnchor(.devices, glow)
                     .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .pills, enabled: demo == nil,
                                      arrowEdge: .bottom, onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
-                pill("note", String(localized: "Write"), shape: AnyShape(Capsule())) { startWriting() }
+                pill("note", String(localized: "np.pill.write", defaultValue: "Write"), shape: AnyShape(Capsule())) { startWriting() }
                     .glowAnchor(.write, glow)
                     .demoTarget("write")
             }
@@ -4616,7 +4609,7 @@ extension NowPlayingView {
             }
             .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .topBar, enabled: true,
                              onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
-            wideIcon("note", label: String(localized: "Write")) { startWriting() }
+            wideIcon("note", label: String(localized: "np.pill.write", defaultValue: "Write")) { startWriting() }
         }
     }
 
