@@ -19,11 +19,18 @@ sealed interface YoinRoute : NavKey {
     @Serializable
     data object Shell : YoinRoute
 
-    // Detail pages (Album / Artist / Playlist / Settings) are no longer
-    // NavDisplay routes — they are separate Activities (ui.detail.*Activity and
-    // ui.settings.SettingsActivity) so back navigation plays the device-native
-    // cross-Activity predictive back animation. This NavDisplay hosts only the
-    // [Shell] (Home / Library / Now Playing / Memories).
+    // Full-screen detail routes hosted inside the shell's Navigation 3 NavDisplay when
+    // DetailNav3Transitions.enabled is on. Each push stamps a unique instanceId so
+    // revisiting an entity deeper on the stack (e.g. Album A -> Artist B -> Album A)
+    // keeps distinct NavKey / SaveableState / ViewModelStore scopes.
+    @Serializable
+    data class Album(val albumId: String, val instanceId: Long = 0L) : YoinRoute
+
+    @Serializable
+    data class Artist(val artistId: String, val instanceId: Long = 0L) : YoinRoute
+
+    @Serializable
+    data class Playlist(val playlistId: String, val instanceId: Long = 0L) : YoinRoute
 }
 
 /** The two main content sections selectable via the Button Group. */
