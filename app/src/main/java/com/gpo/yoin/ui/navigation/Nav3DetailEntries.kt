@@ -16,6 +16,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.gpo.yoin.R
 import com.gpo.yoin.YoinApplication
@@ -92,6 +93,7 @@ internal fun Nav3AlbumDetailEntry(
     onPushPlaylist: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val albumId = route.albumId
     val viewModel: AlbumDetailViewModel = viewModel(
         factory = AlbumDetailViewModel.Factory(albumId, app.container),
@@ -263,13 +265,13 @@ internal fun Nav3AlbumDetailEntry(
                         onShare = {
                             val content = uiState as? AlbumDetailUiState.Content
                             val title = if (content != null) {
-                                context.getString(
+                                resources.getString(
                                     R.string.detail_share_album_title,
                                     content.albumName,
                                     content.artistName,
                                 )
                             } else {
-                                context.getString(R.string.detail_share_album)
+                                resources.getString(R.string.detail_share_album)
                             }
                             shareAlbum(title)
                         },
@@ -344,6 +346,7 @@ internal fun Nav3ArtistDetailEntry(
     onPushPlaylist: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val artistId = route.artistId
     val viewModel: ArtistDetailViewModel = viewModel(
         factory = ArtistDetailViewModel.Factory(artistId, app.container),
@@ -439,7 +442,7 @@ internal fun Nav3ArtistDetailEntry(
                         onMostPlayedClick = { index -> playMostPlayed(index) },
                         onShare = {
                             val title = (uiState as? ArtistDetailUiState.Content)?.artistName
-                                ?: context.getString(R.string.detail_share_artist)
+                                ?: resources.getString(R.string.detail_share_artist)
                             val text = detailShareText(title, webLink)
                             val send = Intent(Intent.ACTION_SEND).apply {
                                 type = "text/plain"
@@ -502,6 +505,7 @@ internal fun Nav3PlaylistDetailEntry(
     onPushPlaylist: (String) -> Unit,
 ) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val playlistId = route.playlistId
     val viewModel: PlaylistDetailViewModel = viewModel(
         factory = PlaylistDetailViewModel.Factory(playlistId, app.container),
@@ -651,7 +655,7 @@ internal fun Nav3PlaylistDetailEntry(
                         onShare = {
                             sharePlaylist(
                                 (uiState as? PlaylistDetailUiState.Content)?.playlistName
-                                    ?: context.getString(R.string.detail_share_playlist),
+                                    ?: resources.getString(R.string.detail_share_playlist),
                             )
                         },
                         isPlaying = isPlaying,
