@@ -266,6 +266,8 @@ internal fun InboxPane(
     initiallyArchiveOpen: Boolean = false,
     // The opened entry held outside (the tip page's demo opens one on cue); null = the pane keeps its own.
     expandedOverride: (() -> String?)? = null,
+    // Debug builds: the capacity page (its debug switch) stays one link away even when the Inbox has no cap.
+    debugCapacityLink: Boolean = false,
 ) {
     val haptics = rememberYoinHaptics()
     var ownExpanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
@@ -311,6 +313,7 @@ internal fun InboxPane(
                     onAddToLibrary = onAddToLibrary,
                     onResearch = onResearch,
                     onCapacityClick = onCapacityClick,
+                    debugCapacityLink = debugCapacityLink,
                     onArchive = onArchive,
                     onUnarchive = onUnarchive,
                     onArchiveNoteDismiss = onArchiveNoteDismiss,
@@ -371,6 +374,7 @@ private fun InboxList(
     onAddToLibrary: (String, String?) -> Unit,
     onResearch: (String, String) -> Unit,
     onCapacityClick: () -> Unit,
+    debugCapacityLink: Boolean,
     onArchive: (String) -> Unit,
     onUnarchive: (String) -> Unit,
     onArchiveNoteDismiss: () -> Unit,
@@ -416,7 +420,7 @@ private fun InboxList(
                 modifier = Modifier.animateItem().demoTarget("inboxRow-${row.id}"),
             )
         }
-        if (limit != null && state.rows.isNotEmpty()) {
+        if ((limit != null || debugCapacityLink) && state.rows.isNotEmpty()) {
             item(key = "capacity", span = StaggeredGridItemSpan.FullLine) {
                 InboxCapacityFootnote(
                     count = state.load,
@@ -563,19 +567,22 @@ private fun InboxArchivedRow(row: InboxRowUi, onUnarchive: () -> Unit, modifier:
  * link to the capacity page (the same page the red mark opens). Nothing up top counts; only this footnote does.
  */
 @Composable
-internal fun InboxCapacityFootnote(count: Int, limit: Int, onLearnMore: () -> Unit, modifier: Modifier = Modifier) {
+internal fun InboxCapacityFootnote(count: Int, limit: Int?, onLearnMore: () -> Unit, modifier: Modifier = Modifier) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
-    val countDescription = stringResource(R.string.inbox_footnote_count_cd, count, limit)
     Column(
         modifier = modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Text(
-            text = stringResource(R.string.inbox_footnote_count, count, limit),
-            style = MaterialTheme.typography.labelSmall,
-            color = muted.copy(alpha = 0.8f),
-            modifier = Modifier.semantics { contentDescription = countDescription },
-        )
+        // No cap (the unlimited Inbox, reached here only in a debug build): no count, the link alone.
+        if (limit != null) {
+            val countDescription = stringResource(R.string.inbox_footnote_count_cd, count, limit)
+            Text(
+                text = stringResource(R.string.inbox_footnote_count, count, limit),
+                style = MaterialTheme.typography.labelSmall,
+                color = muted.copy(alpha = 0.8f),
+                modifier = Modifier.semantics { contentDescription = countDescription },
+            )
+        }
         Text(
             text = stringResource(R.string.inbox_footnote_learn),
             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, textDecoration = TextDecoration.Underline),

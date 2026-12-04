@@ -293,6 +293,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
             onAddClick = { viewModel.openSheet() },
             onCapacityClick = openCapacity,
             modifier = modifier,
+            debugCapacityLink = com.gpo.yoin.BuildConfig.DEBUG,
             onArchive = viewModel::archive,
             onUnarchive = viewModel::unarchive,
             onArchiveNoteDismiss = viewModel::dismissArchiveNote,
