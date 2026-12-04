@@ -15,8 +15,9 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
    MusicKit's tokens, and songs play through MusicKit (volume = the system volume).
 4. Navidrome / Subsonic: Settings (⌘,) → **Add Navidrome / Subsonic** → server URL, user, password. Only
    the Subsonic token pair is kept, in the login Keychain (item "com.gpo.yoin.desktop").
-5. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, hearts, plays,
-   settings). ? shows the keyboard shortcuts.
+5. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, plays, settings).
+   Scores also go to the server and hearts are the server's own, as on Android ("Scores and hearts"
+   below). ? shows the keyboard shortcuts.
 
 ## Run
 
@@ -33,7 +34,9 @@ YOIN_SIGN_IDENTITY=<Developer ID SHA-1> ./gradlew :desktopApp:signMacApp \
 
 Development against made-up data (never a real server): `scripts/mac/mock_subsonic_desktop.py`
 serves 15 albums / 6 artists / 5 playlists with generated covers and a few synced lyrics; sign in with
-`http://127.0.0.1:4534`, user `demo` and the password given to the script.
+`http://127.0.0.1:4534`, user `demo` and the password given to the script. It keeps stars and ratings
+like a server (`star` / `unstar` / `setRating` change every song reply and `getStarred2`);
+`--record <file>` appends each write as a JSON line, `--fail-writes` refuses them.
 
 ```bash
 python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
@@ -47,9 +50,11 @@ Dev switches (`app/DevHooks.kt`; also env vars for a packaged app, `yoin.dev.rou
 `yoin.dev.play=album:<id>[:<index>[:<sec>]]`, `yoin.dev.route=home,library,album:<id>[:<trackId>],
 artist:<id>,playlist:<id>,search:<text>,settings,signin,focus,panel:lyrics|about|note,rail,shortcuts,
 edithome,addapple`, `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs),
-`yoin.dev.signin=<url>|<user>|<password>` (signs in to the mock server at launch; the token pair stays in
-memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes the bar's hold-to-rate, pointer in the
-bar at 8.6 / on the clear button, for screenshots).
+`yoin.dev.signin=<url>|<user>|<password>` (signs in to the mock server at launch, under the last run's
+account id; the token pair stays in memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes
+the bar's hold-to-rate, pointer in the bar at 8.6 / on the clear button, for screenshots),
+`yoin.dev.marks=rate:<0–10>,clear,heart,wait:<ms>` (after play and route, on the playing song, through the
+same calls as the bar's heart and hold-to-rate: checks the write-back against the mock).
 
 ## Layout
 
@@ -81,10 +86,50 @@ into a shared UI module. Icons are Yoin Symbols compiled from the sibling `../yo
   keeps only the token pair, in the login Keychain (`data/Secrets.kt`, `security -i` on stdin).
 - `data/AppleMusicLibrary.kt`: REST (`/v1/me/library/*`, `/v1/me/recent/played`, catalog search and
   albums) with `AppleMusicTokens` from the player library.
-- `data/LocalStore.kt`: one owner-only JSON file under Application Support — settings, notes, scores,
-  hearts, album scores, recent plays (no stream or cover URLs: they carry Subsonic auth).
+- `data/LocalStore.kt`: one owner-only JSON file under Application Support — settings, notes, scores
+  (`localRatings`, Android's `local_ratings` rows), album scores, recent plays (no stream or cover URLs:
+  they carry Subsonic auth).
+- `data/TrackMarks.kt`: scores and hearts written back as on Android (next section).
 - Lyrics: the server's own first, then `:shared` `LyricsRegistry`.
 - Memories (Home deck) are computed from recent plays, scores and notes (`data/HomeFeed.kt`).
+
+## Scores and hearts (parity with Android, 2026-12-04)
+
+Android's rules (`FavoritesAndRatingsRepository`, `NowPlayingTrackActionsController`, the sources'
+`MusicWriteActions`) and what the Mac does:
+
+| Service | Rate (0–10) | Clear rating | Like / heart | Unlike |
+|---|---|---|---|---|
+| **Subsonic / Navidrome** — Android | stored at once in `local_ratings` (per profile + provider + song, owed to the server), then `setRating` with round(score / 2) stars, 0–5; pushes one at a time, a push overtaken by a newer score skipped; the server's yes clears the debt only while the row still holds that score; owed scores are resent at start-up | the row stays with rating null (so the clear syncs) and `setRating 0` removes the server's | `star?id=` (song id); the heart follows once the server took it; failure: "Couldn't save to favorites" | `unstar?id=`; "Couldn't remove from favorites" |
+| Subsonic — **Mac** | the same (`TrackMarks`, `LocalStore.localRatings`, `TrackRatingScale` in `:shared`); owed scores resent when an account connects | the same | the same; the heart reads the song's `starred`, and `getSong` again when it starts playing | the same |
+| **Apple Music** — Android | stored in `local_ratings` only: Apple Music has no rating API (`setRating` unsupported, the row stays owed) | the same, local | no heart: Now Playing shows the library button — `POST /v1/me/library?ids[songs]=<catalog id>` (202), then polls `/v1/catalog/{sf}/songs/{id}/library` (0, 0.5, 1, 2, 4 s) for Added / Pending; a library song is Added | nothing (the button only adds; Added is final) |
+| Apple Music — **Mac** | the same (song ids as Android's: catalog id, or `library:<id>`) | the same | the heart key becomes the library button (add / in library / pending glyphs, still holds to rate); same calls and polling; album rows and the menu likewise | nothing |
+| **Spotify** — Android | `local_ratings` only (no rating API) | local | save to Your Library (`PUT /v1/me/library`), optimistic with the saved-tracks mirror | `DELETE /v1/me/library` |
+| Spotify — **Mac** | not connected on the Mac yet: no heart, scores not possible | — | — | — |
+
+Scores sync across devices through **cloud sync** (Google Drive appDataFolder, kind `track_rating`, per
+account, last writer wins); hearts don't sync — they are the service's own state, so the phone and the Mac
+agree through the server. Scores the Mac kept before this change (`ratings` in store.json) move under the
+song's account and are not sent to the server (they were given as Mac-only); hearts from before (`likes`)
+are kept in the file but no longer shown — the server's stars are.
+
+Not the same yet: Android shows a song's score from a linked album copy when it has none (album links);
+Android's album rows flip the heart at once (optimistic), the Mac's when the server answers; Android
+seeds an Apple Music album's library state when it loads, the Mac checks it when a song plays or on add.
+
+**Cloud sync with Android — design note, not built.** Everything but the sign-in is in the repo: `:shared`
+has the whole engine for the JVM (`sync/CloudSyncKit`, `CloudSyncCore`, `DriveAppDataClient` on Ktor,
+`TrackRatingSyncAdapter`, `AccountFingerprints` for Subsonic server + user scopes), and the Mac's score rows
+already have Android's shape (provider tokens, song ids, null = cleared, `updatedAt`), so a `SyncDomain` over
+`LocalStore` (like iOS's `SyncDomainBridge`) can carry them unchanged and keep other kinds opaque. What's
+missing is a Google client the desktop app may use: Android signs in with Play services (an Android client
+bound to the package + signing key), iOS with GoogleSignIn and an iOS client for bundle `com.gpo.yoin`.
+Neither works for a JVM app signed as `com.gpo.yoin.mac`. The owner would need to create, in Google Cloud
+project `yoin-510700` (the same project, so the same appDataFolder), either a **Desktop app** OAuth client
+(loopback redirect + PKCE; Google issues it a client secret, which must be supplied at build time and never
+committed) or an **iOS-type client for `com.gpo.yoin.mac`** used through GoogleSignIn in the Swift bridge
+(custom URL scheme in the app's Info.plist), and add it to the consent screen's test users / verification.
+Then: refresh token in the Keychain, the read-only first pull and backup as on iOS, and Settings › Cloud sync.
 
 ## Apple Music queue: "Prepare queue failed with unexpected start item"
 
@@ -101,7 +146,7 @@ longer rows (`AppleMusicMapper.song`).
 
 ## Not done yet
 
-Scores and hearts stay on this Mac (not sent to Subsonic / Apple Music); no sync with Android;
-album-page scrapbook lacks Ask / About cards and to-dos; Spotify; queue editing ("play next" re-hands
+Cloud sync of scores with Android (needs a Google client for the desktop app — "Scores and hearts" above);
+album-page scrapbook lacks Ask / About cards and to-dos; Spotify (its heart, sign-in, playback); queue editing ("play next" re-hands
 the queue to the player at the same second — a native insert needs MusicKit `queue.insert` and an
 AVQueuePlayer insert behind a new C call); localisation beyond en / zh; notarization.
