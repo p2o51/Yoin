@@ -131,9 +131,11 @@ extension NowPlayingData {
 }
 
 /// The About page in both sizes (Android `SongInfoDisplay` in the small
-/// window, `AboutFullscreenPane` expanded): label in primary over the value
-/// in onSurface. Small: labelMedium / bodyMedium, 3 apart, the foot fading
-/// out. Expanded: titleMedium / bodyLarge, 8 apart, scrolling.
+/// window, `AboutFullscreenPane` expanded): the facts as a receipt (the label
+/// small on the left, the value on the right, a dashed rule between; expanded,
+/// on a surfaceContainerLow card), then the review and the answers as
+/// paragraphs under a primary heading. Small: one column the finger scrolls.
+/// Expanded: the page scrolls, its foot fading out.
 ///
 /// Expanded, Gemini's rows and the listener's own answer a long-press
 /// (owner-approved prototype v3, 2026-11-02): `AboutEntrySheet` offers the
@@ -305,46 +307,79 @@ struct NowPlayingAboutView: View {
     }
 
     /// The page while the AI writes it (Android `AboutWritingPlaceholder` / `CollapsedWritingPlaceholder`): what is
-    /// already known is real; with nothing known, the label-over-value rows as shimmering lines; then a paragraph's
-    /// worth of lines where the review will be. All in the generated text's tertiary, every line where the final page
-    /// puts it (no "Searching for song info…" line, no tab-row indicator: PR #390 review).
+    /// already known is the real receipt; with nothing known, the receipt as shimmering lines (in its card when
+    /// expanded); then a paragraph's worth of lines where the review will be. All in the generated text's tertiary,
+    /// every line where the final page puts it (no "Searching for song info…" line, no tab-row indicator: PR #390
+    /// review).
     @ViewBuilder
     private func writingPlaceholder(_ source: [Item]) -> some View {
-        let ink = scheme.tertiary
+        let knows = !source.isEmpty || !(credits?.others.isEmpty ?? true) || !(credits?.notices.isEmpty ?? true)
         VStack(alignment: .leading, spacing: 0) {
-            if source.isEmpty {
-                ForEach(0..<(expanded ? 4 : 3), id: \.self) { i in
-                    VStack(alignment: .leading, spacing: expanded ? 2 : 0) {
-                        AboutPlaceholderLines(lines: 1, color: ink, lengths: [Self.placeholderLabelLengths[i % 4]]) {
-                            $0.yoinRole(expanded ? Tokens.type.titleMedium : Tokens.type.labelMedium)
-                        }
-                        AboutPlaceholderLines(lines: 1, color: ink, lengths: [Self.placeholderValueLengths[i % 4]]) {
-                            $0.yoinRole(expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
+            if expanded {
+                if knows {
+                    receiptCard(source)
+                } else {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(0..<Self.writingReceiptLines, id: \.self) { i in
+                            if i > 0 { rule }
+                            receiptLinePlaceholder(i)
                         }
                     }
-                    .padding(.vertical, expanded ? 8 : 3)
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                    .background(scheme.surfaceContainerLow, in: .rect(cornerRadius: Self.receiptCorner, style: .continuous))
                 }
+                paragraphPlaceholder(lines: 5)
+                    .padding(.horizontal, 4).padding(.vertical, 14)
             } else {
-                ForEach(source) { item in itemView(item) }
-                if expanded, let credits { creditsFoot(credits) }
-            }
-            // Where the review will be: its heading, then the paragraph.
-            VStack(alignment: .leading, spacing: expanded ? 2 : 0) {
-                AboutPlaceholderLines(lines: 1, color: ink, lengths: [0.22]) {
-                    $0.yoinRole(expanded ? Tokens.type.titleMedium : Tokens.type.labelMedium)
+                if !source.isEmpty {
+                    ForEach(Array(source.enumerated()), id: \.element.id) { i, item in
+                        if i > 0 { rule }
+                        receiptLine(item)
+                    }
+                } else {
+                    ForEach(0..<Self.collapsedWritingLines, id: \.self) { i in
+                        if i > 0 { rule }
+                        receiptLinePlaceholder(i)
+                    }
                 }
-                AboutPlaceholderLines(lines: expanded ? 5 : 3, color: ink) {
-                    $0.yoinRole(expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium)
-                }
+                paragraphPlaceholder(lines: 3).padding(.top, 12)
             }
-            .padding(.vertical, expanded ? 8 : 3)
-            .padding(.top, expanded ? 6 : 8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private static let placeholderLabelLengths: [CGFloat] = [0.3, 0.24, 0.34, 0.27]
-    private static let placeholderValueLengths: [CGFloat] = [0.62, 0.48, 0.7, 0.55]
+    /// One receipt line as shimmering lines: a short label, a value against the end edge.
+    private func receiptLinePlaceholder(_ i: Int) -> some View {
+        let ink = scheme.tertiary
+        return HStack(alignment: .top, spacing: 0) {
+            AboutPlaceholderLines(lines: 1, color: ink, lengths: [Self.placeholderLabelLengths[i % 4]]) {
+                $0.yoinRole(Tokens.type.labelMedium)
+            }
+            .padding(.top, 2).padding(.trailing, 12)
+            .frame(width: Self.receiptLabelWidth, alignment: .leading)
+            AboutPlaceholderLines(lines: 1, color: ink, lengths: [Self.placeholderValueLengths[i % 4]], alignEnd: true) {
+                $0.yoinRole(Tokens.type.bodyMedium)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    /// A paragraph as shimmering lines: a short heading, then [lines] lines of body text.
+    private func paragraphPlaceholder(lines: Int) -> some View {
+        let ink = scheme.tertiary
+        return VStack(alignment: .leading, spacing: 0) {
+            AboutPlaceholderLines(lines: 1, color: ink, lengths: [0.22]) { $0.yoinRole(Tokens.type.labelLarge) }
+            AboutPlaceholderLines(lines: lines, color: ink) { $0.yoinRole(Tokens.type.bodyMedium) }
+                .padding(.top, 6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Android `WritingReceiptLines` / `CollapsedWritingLines`, `PlaceholderLabelLengths` / `PlaceholderValueLengths`.
+    private static let writingReceiptLines = 4
+    private static let collapsedWritingLines = 3
+    private static let placeholderLabelLengths: [CGFloat] = [0.62, 0.5, 0.7, 0.55]
+    private static let placeholderValueLengths: [CGFloat] = [0.46, 0.6, 0.38, 0.52]
 
     /// Android ApiKeyMissing: "No <service> API key" (the AI service in use) and a Settings button.
     private var noKey: some View {
@@ -427,7 +462,7 @@ struct NowPlayingAboutView: View {
         let canonical = entries.filter { $0.kind == SongAboutStore.Kind.canonical }
         func row(_ key: String) -> Item? {
             canonical.first { $0.entryKey == key }.map {
-                Item(label: label(key, expanded: expanded), value: $0.answerText, entry: $0)
+                Item(label: label(key, expanded: true), value: $0.answerText, entry: $0)
             }
         }
         /// Android `credited`: the lyrics' names for the role (the server's composer after them), else
@@ -435,7 +470,7 @@ struct NowPlayingAboutView: View {
         func credited(_ key: String) -> Item? {
             let server = key == SongAboutStore.Canon.composer ? facts?.spine?.composer : nil
             if let names = credits?.names(forAboutKey: key) ?? server {
-                return Item(label: label(key, expanded: expanded), value: names)
+                return Item(label: label(key, expanded: true), value: names)
             }
             return row(key)
         }
@@ -451,7 +486,7 @@ struct NowPlayingAboutView: View {
             out.append(review)
         }
         let asks = entries.filter { $0.kind != SongAboutStore.Kind.canonical }
-        for (i, ask) in (expanded ? asks : Array(asks.prefix(1))).enumerated() {
+        for (i, ask) in asks.enumerated() {
             out.append(Item(label: ask.heading ?? "", value: ask.answerText,
                             gapAbove: i == 0 ? (expanded ? 20 : 12) : 0, entry: ask, receipt: false))
         }
@@ -493,6 +528,7 @@ struct NowPlayingAboutView: View {
                 inner
                 Spacer().frame(height: bottomPadding)
             }
+            .padding(.top, 8)
             // A scroll view takes exactly the height it is given (the small
             // window holds still; the page scrolls).
             ScrollView(.vertical, showsIndicators: false) { column }
@@ -529,46 +565,95 @@ struct NowPlayingAboutView: View {
         }
     }
 
-    /// The written page: the receipt rows, the lyrics' other credits and notices where the receipt ends, then the
-    /// review and the asks; or the line that says there is nothing yet.
+    /// The written page (Android `ReadyContent` / `CollapsedAboutList`, owner 2026-11-05): the short facts read like a
+    /// receipt, one line each with a dashed rule between, the label small on the left and the value on the right;
+    /// expanded, the receipt sits on its own card with the lyrics' other credits and notices at its foot. The review
+    /// and the asks follow as paragraphs. Or the line that says there is nothing yet.
     @ViewBuilder
     private func written(_ items: [Item]) -> some View {
-        if isEmptyPage(items) {
-            emptyLine
-        } else {
-            // The receipt ends where the review starts: the lyrics' other credits and notices go there.
-            let cut = items.firstIndex { !$0.receipt } ?? items.count
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(items[..<cut]) { item in itemView(item) }
-                if expanded, let credits { creditsFoot(credits) }
-                ForEach(items[cut...]) { item in itemView(item) }
-            }
-        }
-    }
-
-    /// One row: the label in primary over the value.
-    private func itemView(_ item: Item) -> some View {
-        let thinking = item.entry.map { loader.regenerating.contains($0.ref) } ?? false
-        let valueRole = expanded ? Tokens.type.bodyLarge : Tokens.type.bodyMedium
-        return VStack(alignment: .leading, spacing: expanded ? 2 : 0) {
-            Text(item.label)
-                .yoinRole(expanded ? Tokens.type.titleMedium : Tokens.type.labelMedium)
-                .foregroundStyle(scheme.primary)
-            // The AI is writing this row again: its lines shimmer in place, then the new value draws in.
-            AboutReveal(generating: thinking) {
-                AboutPlaceholderLines(lines: item.receipt ? 1 : 3, color: scheme.tertiary,
-                                      lengths: item.receipt ? [0.55] : nil) { $0.yoinRole(valueRole) }
-            } content: {
-                Text(Self.markdown(item.value))
-                    .yoinRole(valueRole)
-                    .foregroundStyle(scheme.onSurface)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+        let receipt = items.filter(\.receipt)
+        let paragraphs = items.filter { !$0.receipt }
+        VStack(alignment: .leading, spacing: 0) {
+            if expanded {
+                receiptCard(receipt)
+                if isEmptyPage(items) { emptyLine }
+                ForEach(Array(paragraphs.enumerated()), id: \.element.id) { i, item in
+                    if i > 0 { rule.padding(.horizontal, 4) }
+                    paragraphView(item)
+                        .padding(.horizontal, 4)
+                        .padding(.vertical, 14)
+                }
+            } else if isEmptyPage(items) {
+                emptyLine
+            } else {
+                ForEach(Array(receipt.enumerated()), id: \.element.id) { i, item in
+                    if i > 0 { rule }
+                    receiptLine(item)
+                }
+                ForEach(Array(paragraphs.enumerated()), id: \.element.id) { i, item in
+                    paragraphView(item)
+                        .padding(.top, i == 0 && receipt.isEmpty ? 0 : 12)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(.vertical, expanded ? 8 : 3)
-        .padding(.top, item.gapAbove)
+    }
+
+    /// Android `DashedRule`: 1 pt, 4 on, 3 off, in outlineVariant.
+    private var rule: some View { LedgerDashedRule(color: scheme.outlineVariant) }
+
+    /// Android `ReceiptLabelWidth` (the label's column, its 12 end gap included) and the card's corners.
+    static let receiptLabelWidth: CGFloat = 96
+    static let receiptCorner: CGFloat = 16
+
+    /// Android `AboutReceipt`: the receipt card (surfaceContainerLow, 16 corners) with the lyrics' other credits
+    /// behind "N more" and the copyright notices at its foot. Nothing when there is nothing to put on it.
+    @ViewBuilder
+    private func receiptCard(_ rows: [Item]) -> some View {
+        let others = credits?.others ?? []
+        let notices = credits?.notices ?? []
+        if !(rows.isEmpty && others.isEmpty && notices.isEmpty) {
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { i, item in
+                    if i > 0 { rule }
+                    receiptLine(item)
+                }
+                if let credits { creditsFoot(credits, afterRows: !rows.isEmpty) }
+            }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 6)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(scheme.surfaceContainerLow, in: .rect(cornerRadius: Self.receiptCorner, style: .continuous))
+        }
+    }
+
+    /// Android `ReceiptLine`: the label (labelMedium, onSurfaceVariant) in a 96 pt column on the left, the value
+    /// (bodyMedium, onSurface) against the end edge. A row the AI writes again shimmers in place.
+    private func receiptLine(_ item: Item) -> some View {
+        let thinking = item.entry.map { loader.regenerating.contains($0.ref) } ?? false
+        return HStack(alignment: .top, spacing: 0) {
+            Text(item.label)
+                .yoinRole(Tokens.type.labelMedium)
+                .foregroundStyle(scheme.onSurfaceVariant)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, 2)
+                .padding(.trailing, 12)
+                .frame(width: Self.receiptLabelWidth, alignment: .topLeading)
+            AboutReveal(generating: thinking) {
+                AboutPlaceholderLines(lines: 1, color: scheme.tertiary, lengths: [0.55], alignEnd: true) {
+                    $0.yoinRole(Tokens.type.bodyMedium)
+                }
+            } content: {
+                Text(Self.markdown(item.value))
+                    .yoinRole(Tokens.type.bodyMedium)
+                    .foregroundStyle(scheme.onSurface)
+                    .multilineTextAlignment(.trailing)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 8)
         .contentShape(.rect)
         .modifier(RowMenu(entry: expanded ? item.entry : nil, label: item.label) { target in
             pressed += 1
@@ -577,12 +662,40 @@ struct NowPlayingAboutView: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// Android AboutReceipt's foot, expanded: the lyrics' other credits behind "N more" (the first
-    /// roles quieter beside it, a free-form line as "Note"), then the copyright notices, small and
-    /// centred.
+    /// Android `AboutParagraphSection`: a small heading (labelLarge, primary) over the text (bodyMedium, onSurface).
+    private func paragraphView(_ item: Item) -> some View {
+        let thinking = item.entry.map { loader.regenerating.contains($0.ref) } ?? false
+        return VStack(alignment: .leading, spacing: 0) {
+            Text(item.label)
+                .yoinRole(Tokens.type.labelLarge)
+                .foregroundStyle(scheme.primary)
+            AboutReveal(generating: thinking) {
+                AboutPlaceholderLines(lines: 3, color: scheme.tertiary) { $0.yoinRole(Tokens.type.bodyMedium) }
+                    .padding(.top, 6)
+            } content: {
+                Text(Self.markdown(item.value))
+                    .yoinRole(Tokens.type.bodyMedium)
+                    .foregroundStyle(scheme.onSurface)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.top, 6)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(.rect)
+        .modifier(RowMenu(entry: expanded ? item.entry : nil, label: item.label) { target in
+            pressed += 1
+            menuFor = target
+        })
+        .accessibilityElement(children: .combine)
+    }
+
+    /// Android AboutReceipt's foot: the lyrics' other credits behind "N more" (the first roles quieter beside it, a
+    /// free-form line as "Note"), then the copyright notices, small and centred, each after a dashed rule.
     @ViewBuilder
-    private func creditsFoot(_ credits: SongCredits) -> some View {
+    private func creditsFoot(_ credits: SongCredits, afterRows: Bool) -> some View {
         if !credits.others.isEmpty {
+            if afterRows { rule }
             if allCredits {
                 ForEach(Array(credits.others.enumerated()), id: \.offset) { _, credit in
                     if credit.role.isEmpty {
@@ -593,8 +706,9 @@ struct NowPlayingAboutView: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .padding(.vertical, 8)
                     } else {
-                        itemView(Item(label: credit.role, value: credit.names))
+                        receiptLine(Item(label: credit.role, value: credit.names))
                     }
+                    rule
                 }
             }
             Button {
@@ -621,6 +735,7 @@ struct NowPlayingAboutView: View {
             .buttonStyle(.plain)
         }
         if !credits.notices.isEmpty {
+            rule
             VStack(spacing: 2) {
                 ForEach(Array(credits.notices.enumerated()), id: \.offset) { _, notice in
                     Text(notice)
