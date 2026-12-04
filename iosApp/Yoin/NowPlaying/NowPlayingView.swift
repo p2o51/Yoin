@@ -512,6 +512,8 @@ struct NowPlayingView: View, Equatable {
     }
 
     private func handleKeyboardFrameChange(_ n: Notification) {
+        // The phone morph's safe area carries the keyboard (`keyboardRise`): nothing here to track or pin.
+        if keyboardRise != nil { return }
         guard npMorph?.mounted != false else {
             if keyboardHeight != 0 { keyboardHeight = 0 }
             if keyboardVisible { keyboardVisible = false }
@@ -554,6 +556,7 @@ struct NowPlayingView: View, Equatable {
     }
 
     private func handleKeyboardWillHide(_ n: Notification) {
+        if keyboardRise != nil { return }
         guard npMorph?.mounted != false else {
             if keyboardHeight != 0 { keyboardHeight = 0 }
             if keyboardVisible { keyboardVisible = false }
@@ -564,6 +567,7 @@ struct NowPlayingView: View, Equatable {
     }
 
     private func handleKeyboardDidHide() {
+        if keyboardRise != nil { return }
         if keyboardVisible { keyboardVisible = false }
         if !keyboardOwned && frozenGeometry != nil {
             clearFrozenGeometry()
@@ -2104,10 +2108,33 @@ struct NowPlayingView: View, Equatable {
 
     /// Android `PageShareButton` for [tab]'s page: opens the share sheet there, greyed while that tab has nothing
     /// to share (`ShareContent.has`).
+    /// Whether it has something is read without the playhead or the lyrics (`shareRender` reads both, and in `body`
+    /// it would recompute the page on every progress tick): the song's notes, or an About to share. The render is
+    /// built on the tap.
     private func pageShareKey(_ tab: ShareTab) -> some View {
-        let enabled = shareRender(ShareRequest(tab: tab), pick: nil)
-            .map { YoinShareCards.shared.tabs(content: $0.content).contains(tab) } ?? false
-        return PageShareKey(scheme: scheme, enabled: enabled) { openShare(ShareRequest(tab: tab)) }
+        PageShareKey(scheme: scheme, enabled: pageHasShare(tab)) { openShare(ShareRequest(tab: tab)) }
+    }
+
+    private func pageHasShare(_ tab: ShareTab) -> Bool {
+        switch tab {
+        case .note:
+            let key = currentNoteKey
+            return !NotesStore.shared.notes(provider: key.provider, trackId: key.rawId).isEmpty
+        case .about:
+            if let t = engineTrack {
+                return ShareContentBuilder.about(entries: SongAboutLoader.shared.store.entries(AboutSong(t).key),
+                                                 credits: data.lyricCredits(t), spine: data.spineFacts(t),
+                                                 focus: nil) != nil
+            }
+            #if DEBUG
+            if let rows = SongAboutDemo.rows() {
+                return ShareContentBuilder.about(entries: rows, credits: nil, spine: nil, focus: nil) != nil
+            }
+            #endif
+            return false
+        default:
+            return false
+        }
     }
 
     /// Opens the sheet on [request]'s tab with what Now Playing knows now (frozen from here on); the covers load
@@ -2225,7 +2252,11 @@ struct NowPlayingView: View, Equatable {
     private func startAsking() {
         withAnimation(Yoin.spatial) { about.askFocused() }
         guard asking else { return }
-        Task { @MainActor in askFieldFocused = true }
+        // Focus in the same update as the field's insertion (as startWriting does), so the keyboard starts with
+        // the card's fade and the card never sits a frame at the foot before riding up; a field that wasn't in
+        // the hierarchy yet takes it on the next tick.
+        askFieldFocused = true
+        Task { @MainActor in if asking && !askFieldFocused { askFieldFocused = true } }
     }
 
     /// The About rows on show, for the quick questions and the on-device follow-ups.

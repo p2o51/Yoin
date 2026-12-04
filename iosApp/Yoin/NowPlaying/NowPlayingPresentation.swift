@@ -344,7 +344,9 @@ struct NowPlayingMorph: View {
         GeometryReader { keys in
         GeometryReader { safe in
         let insets = safe.safeAreaInsets
-        let keyboardRise = max(0, safe.size.height - keys.size.height)
+        // Only while the page is up: the collapsed morph stays mounted, and a keyboard elsewhere (Library search)
+        // must not wake the folded page through its environment.
+        let keyboardRise = np.mounted ? max(0, safe.size.height - keys.size.height) : 0
         GeometryReader { geo in
             let origin = geo.frame(in: .global).origin
             let screen = CGRect(origin: .zero, size: geo.size)
