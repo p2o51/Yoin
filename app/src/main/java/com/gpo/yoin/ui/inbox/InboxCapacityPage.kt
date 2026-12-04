@@ -52,6 +52,7 @@ import com.gpo.yoin.R
 import com.gpo.yoin.YoinActivityRoot
 import com.gpo.yoin.YoinApplication
 import com.gpo.yoin.data.inbox.InboxCapacity
+import com.gpo.yoin.data.inbox.InboxRelease
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.symbols.YoinSymbols
@@ -98,9 +99,9 @@ class InboxCapacityActivity : ComponentActivity() {
 }
 
 /**
- * About capacity, not only payment (owner 12-04): two calm lines (what the free Inbox holds and that the oldest
- * makes room; that unlimited is an option), the oldest entry's cover dissolving as it does in the list, then the
- * option — a price line over the primary button — and OK back. Billing isn't wired: Unlock says so.
+ * About capacity, not only payment (owner 12-04): the oldest entry's cover dissolving as it does in the list, what
+ * the free Inbox holds and that the oldest makes room, and OK back. With [showPurchase] (off until billing is
+ * wired, InboxRelease.SHOWS_PURCHASE) also the option: a line that unlimited exists, a price, Unlock.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -112,6 +113,8 @@ internal fun InboxCapacityPage(
     onUnlock: (() -> Unit)? = null,
     debugUnlimited: Boolean? = null,
     onDebugUnlimitedChange: (Boolean) -> Unit = {},
+    // The price, the unlock button and the "you could unlock" line; off while there is no purchase (0.6.4).
+    showPurchase: Boolean = InboxRelease.SHOWS_PURCHASE,
 ) {
     val scope = rememberCoroutineScope()
     val haptics = rememberYoinHaptics()
@@ -170,41 +173,45 @@ internal fun InboxCapacityPage(
                     textAlign = TextAlign.Center,
                     modifier = Modifier.widthIn(max = 420.dp),
                 )
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    stringResource(R.string.inbox_full_option),
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.widthIn(max = 420.dp),
-                )
-                Spacer(Modifier.height(36.dp))
-                Text(
-                    stringResource(R.string.inbox_full_price),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Spacer(Modifier.height(12.dp))
-                Button(
-                    onClick = {
-                        haptics.performConfirm()
-                        if (onUnlock != null) {
-                            onUnlock()
-                        } else {
-                            scope.launch {
-                                snackbar.currentSnackbarData?.dismiss()
-                                snackbar.showSnackbar(unavailable)
+                if (showPurchase) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        stringResource(R.string.inbox_full_option),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.widthIn(max = 420.dp),
+                    )
+                    Spacer(Modifier.height(36.dp))
+                    Text(
+                        stringResource(R.string.inbox_full_price),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Button(
+                        onClick = {
+                            haptics.performConfirm()
+                            if (onUnlock != null) {
+                                onUnlock()
+                            } else {
+                                scope.launch {
+                                    snackbar.currentSnackbarData?.dismiss()
+                                    snackbar.showSnackbar(unavailable)
+                                }
                             }
-                        }
-                    },
-                    shapes = ButtonDefaults.shapes(),
-                    modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 56.dp).handPointer(),
-                ) {
-                    Icon(YoinSymbols.Sparkle, contentDescription = null, modifier = Modifier.size(20.dp))
-                    Spacer(Modifier.size(8.dp))
-                    Text(stringResource(R.string.inbox_full_unlock), style = MaterialTheme.typography.titleSmall)
+                        },
+                        shapes = ButtonDefaults.shapes(),
+                        modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth().heightIn(min = 56.dp).handPointer(),
+                    ) {
+                        Icon(YoinSymbols.Sparkle, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.size(8.dp))
+                        Text(stringResource(R.string.inbox_full_unlock), style = MaterialTheme.typography.titleSmall)
+                    }
+                    Spacer(Modifier.height(8.dp))
+                } else {
+                    Spacer(Modifier.height(36.dp))
                 }
-                Spacer(Modifier.height(8.dp))
                 TextButton(
                     onClick = {
                         haptics.performTick()
