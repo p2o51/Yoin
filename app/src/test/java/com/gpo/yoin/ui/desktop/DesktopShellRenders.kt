@@ -173,7 +173,7 @@ class DesktopShellRenders {
 
     @Composable
     private fun BarSample(state: Int) {
-        val bar = DesktopBarActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        val bar = DesktopBarActions()
         DesktopPlayerBar(
             playing = if (state == 2) {
                 null
@@ -247,7 +247,7 @@ class DesktopShellRenders {
         val focus = scene == Scene.Focus
         val album = scene == Scene.Album || scene == Scene.AlbumScrapbook || scene == Scene.PanelAlbumScrapbook
         val pages = remember { pages() }
-        val bar = DesktopBarActions({}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {})
+        val bar = DesktopBarActions()
         CompositionLocalProvider(LocalDesktopShell provides true) {
             DesktopShellScaffold(
                 panelOpen = panelOpen,

@@ -63,6 +63,7 @@ import com.gpo.yoin.ui.desktop.DesktopTitleRowState
 import com.gpo.yoin.ui.desktop.LocalDesktopShell
 import com.gpo.yoin.ui.desktop.desktopRailItems
 import com.gpo.yoin.ui.desktop.rememberSystemMediaVolume
+import com.gpo.yoin.ui.desktop.showDesktopUndo
 import com.gpo.yoin.ui.experience.LocalShellChromeInsets
 import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.forPaneWidth
@@ -79,6 +80,13 @@ import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
 import com.gpo.yoin.ui.nowplaying.localizedForSheet
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import kotlinx.coroutines.launch
+import com.gpo.yoin.ui.component.ratingLabel
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarDuration
 
 /** The desktop shell's own state that the window's shortcuts also reach. */
 internal class DesktopShellControls {
@@ -127,6 +135,7 @@ internal fun DesktopShellHost(
     onOpenRoute: (DetailPaneRoute) -> Unit,
     onOpenNowPlaying: () -> Unit,
     onWriteNote: () -> Unit,
+    snackbarHostState: SnackbarHostState,
     modifier: Modifier = Modifier,
 ) {
     val uiState by nowPlayingViewModel.uiState.collectAsState()
@@ -167,6 +176,22 @@ internal fun DesktopShellHost(
         (homeState as? HomeUiState.Content)?.let { content ->
             desktopRailItems(content.activities, content.playlists, homeViewModel::buildCoverArtUrl)
         }.orEmpty()
+    }
+    // The bar's hold released on the clear button: back to not rated, with Undo for 5 s (bar v3e, as the
+    // Mac app; the touch shell's NowPlayingOverlayHost does this where it is composed).
+    val snackbarScope = rememberCoroutineScope()
+    val ratedText = stringResource(R.string.desktop_snack_rated)
+    val ringHint = stringResource(R.string.desktop_bar_ring_hint)
+    val ratingClearedText by rememberUpdatedState(stringResource(R.string.np_rating_cleared))
+    val undoText by rememberUpdatedState(stringResource(R.string.np_about_undo))
+    LaunchedEffect(nowPlayingViewModel, snackbarHostState) {
+        nowPlayingViewModel.ratingCleared.collect { done ->
+            launch {
+                if (snackbarHostState.showDesktopUndo(ratingClearedText, undoText)) {
+                    nowPlayingViewModel.undoRatingClear(done)
+                }
+            }
+        }
     }
     val activity = LocalActivity.current
     val greeting = rememberHomeGreeting().text
@@ -285,6 +310,7 @@ internal fun DesktopShellHost(
                                 canLike = state.serviceFeatures.supportsFavorites,
                                 isPlaying = state.isPlaying,
                                 durationMs = state.durationMs,
+                                canOpenAlbum = state.albumId != null,
                             )
                         },
                         positionMs = { position.value },
@@ -292,6 +318,7 @@ internal fun DesktopShellHost(
                         tools = DesktopBarTools(
                             focusOpen = controls.focusOpen,
                             noteOpen = panelOpen && detailPage == NowPlayingDetailPage.Note,
+                            panelOpen = panelOpen && !controls.focusOpen,
                             showDevices = playing?.serviceFeatures?.hasDevices ?: true,
                             playMode = playing?.playMode ?: PlayMode.RepeatAll,
                         ),
@@ -302,10 +329,18 @@ internal fun DesktopShellHost(
                             onPrevious = nowPlayingViewModel::skipPrevious,
                             onSeek = nowPlayingViewModel::seekTo,
                             onToggleFavorite = nowPlayingViewModel::toggleFavorite,
-                            onRatingCommit = { rating ->
-                                playing?.songId?.let { nowPlayingViewModel.setRating(it, rating) }
+                            onRate = { score ->
+                                playing?.let { state ->
+                                    nowPlayingViewModel.setRating(state.songId, score)
+                                    val text = ratedText.format(ratingLabel(score).orEmpty(), state.songTitle)
+                                    snackbarScope.launch { snackbarHostState.showSnackbar(text, duration = SnackbarDuration.Short) }
+                                }
                             },
-                            onOpenPanel = {
+                            // The ratingCleared event below offers Undo.
+                            onClearRating = {
+                                playing?.let { state -> nowPlayingViewModel.clearRating(state.songId, state.rating) }
+                            },
+                            onTogglePanel = {
                                 if (panelOpen) onPanelOpenChange(false) else onOpenNowPlaying()
                             },
                             onFocus = { controls.focusOpen = !controls.focusOpen },
@@ -318,6 +353,14 @@ internal fun DesktopShellHost(
                             onSetPlayMode = nowPlayingViewModel::setPlayMode,
                             onVolumeChange = systemVolume::set,
                             onToggleMute = systemVolume::toggleMute,
+                            onOpenAlbum = {
+                                playing?.albumId?.let { onOpenRoute(DetailPaneRoute.Album(it)) }
+                            },
+                            onRingClick = {
+                                snackbarScope.launch {
+                                    snackbarHostState.showSnackbar(ringHint, duration = SnackbarDuration.Short)
+                                }
+                            },
                         ),
                     )
                 }

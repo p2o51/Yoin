@@ -10,10 +10,21 @@
     <string name="desktop_search_placeholder">Search songs, albums, notes</string>
     <string name="desktop_focus">Focus</string>
     <string name="desktop_exit_focus">Exit Focus</string>
-    <string name="desktop_hold_to_rate">Press and hold to rate</string>
     <string name="desktop_close_scrapbook">Close scrapbook</string>
     <string name="desktop_album_hint">Click a song for its scrapbook · double-click to play · right-click for more</string>
     <string name="desktop_volume">Volume</string>
     <string name="desktop_mute">Mute</string>
     <string name="desktop_unmute">Unmute</string>
+    <!-- The playback bar, bar v3e (owner 2026-12-04): the heart likes on a click and rates on a long-press. -->
+    <string name="desktop_bar_like_hold">Like · long-press to rate</string>
+    <string name="desktop_bar_unlike_hold">Unlike · long-press to rate</string>
+    <string name="desktop_bar_score">Your score %1$s · long-press ♥ to rate or clear</string>
+    <string name="desktop_bar_not_rated">Not rated · long-press ♥ to rate or clear</string>
+    <string name="desktop_bar_ring_hint">Long-press the heart, then drag up into the bar to rate</string>
+    <string name="desktop_bar_panel_open">Open lyrics, About and Note</string>
+    <string name="desktop_bar_panel_close">Close lyrics, About and Note</string>
+    <string name="desktop_rate_drag_up">Drag up to rate</string>
+    <string name="desktop_rate_release">Release to rate</string>
+    <string name="desktop_rate_release_clear">Release to clear</string>
+    <string name="desktop_snack_rated">Rated %1$s · %2$s</string>
 </resources>

@@ -39,26 +39,37 @@ internal object DesktopShellMetrics {
     val RoomCorner: Dp = 20.dp
 
     /**
-     * The playback bar (owner 2026-12-04, after Spotify macOS): as tall as
-     * its [BarCoverSize] cover and a little more. The centre is two rows:
-     * PREVIOUS · PLAY / PAUSE ([BarPlaySize]) · NEXT ([BarKeySize]), then the
-     * wave between the times, [BarRowGap] below.
+     * The playback bar, bar v3e (owner 2026-12-04, YOI-18; the Mac app's): a room [BarHeight] tall,
+     * a little more than its [BarCoverSize] cover, framed [Gap] in from the window. Left: PLAY /
+     * PAUSE ([BarPlaySize] round, [BarPlayPillWidth] long while playing) and NEXT over PREVIOUS,
+     * the times and the wave ([BarTransportExtra] around it), then the volume. Right: Focus,
+     * Queue, Devices and Note ([ToolSize] each), the score ring over the heart, the title and the
+     * cover with the panel's arrow ([BarSongFixed] without the title).
      */
     val BarHeight: Dp = 72.dp
     val BarCoverSize: Dp = 56.dp
-    val BarPlaySize: Dp = 40.dp
-    val BarKeySize: Dp = 36.dp
-    val BarKeyGap: Dp = 12.dp
-    val BarRowGap: Dp = 2.dp
-    val BarTimeWidth: Dp = 40.dp
-    val BarCentreInset: Dp = 16.dp
-    val BarPlayModeSplitWidth: Dp = 80.dp
+    val BarPlaySize: Dp = 36.dp
+    val BarPlayPillWidth: Dp = 60.dp
+    val BarPlayModeSplitWidth: Dp = 72.dp
     val BarVolumeSliderWidth: Dp = 96.dp
-    val BarStartPadding: Dp = 12.dp
-    val BarEndPadding: Dp = 14.dp
+    val BarStartPadding: Dp = 14.dp
+    val BarEndPadding: Dp = 6.dp
+
+    /** The transport column around the wave: PREVIOUS, the two times and their gaps. */
+    val BarTransportExtra: Dp = 118.dp
+
+    /** The volume: its 22dp lead, the 36dp speaker and, when shown, 2dp and the slider. */
+    val BarVolumeKey: Dp = 22.dp + 36.dp
+    val BarVolumeWithSlider: Dp = BarVolumeKey + 2.dp + BarVolumeSliderWidth
+
+    /** Ring / heart column (12 + 28), the title's margins (12 + 12), the cover and its arrow (56 + 22). */
+    val BarSongFixed: Dp = 12.dp + 28.dp + 24.dp + 56.dp + 22.dp
+    val BarTitleMax: Dp = 240.dp
+
+    /** The least the title and artist keep before the volume slider gives way. */
+    val BarTitleMin: Dp = 120.dp
 
     val ToolSize: Dp = 40.dp
-    val ToolGap: Dp = 6.dp
 
     /** The stage's start: the rail and the gaps either side of it. */
     val StageStart: Dp = Gap + RailWidth + Gap
@@ -121,17 +132,36 @@ internal fun desktopSearchWidth(rowWidth: Dp): Dp? {
     return width.takeIf { it >= 220.dp }
 }
 
-/** The width of the bar's centre (Now Playing's keys and the wave): a third of the window, kept readable. */
-internal fun desktopBarCentreWidth(windowWidth: Dp): Dp = (windowWidth * 0.34f).coerceIn(360.dp, 540.dp)
+/** The playback bar's measures in a window [windowWidth] wide ([desktopBarLayout]). */
+internal data class DesktopBarLayout(val waveWidth: Dp, val volumeSlider: Boolean, val titleWidth: Dp)
 
 /**
- * The width of the bar's end group: the play-mode key, the speaker (and its slider when [volumeSlider]),
- * Note, Queue, Devices (when [showDevices]) and Focus.
+ * The playback bar in a window of [windowWidth] (prototype dkBar3): the wave is 20 % of the window,
+ * 200–340dp; the title and artist take what is left, up to [DesktopShellMetrics.BarTitleMax], and
+ * the volume slider gives way when they would keep less than [DesktopShellMetrics.BarTitleMin].
  */
-internal fun desktopBarToolsWidth(showDevices: Boolean, volumeSlider: Boolean): Dp {
-    val keys = DesktopShellMetrics.ToolSize * (if (showDevices) 6 else 5)
-    val gaps = DesktopShellMetrics.ToolGap * (if (showDevices) 5 else 4)
-    return keys + gaps + if (volumeSlider) DesktopShellMetrics.BarVolumeSliderWidth else 0.dp
+internal fun desktopBarLayout(windowWidth: Dp, showDevices: Boolean, hasVolume: Boolean = true): DesktopBarLayout {
+    val wave = (windowWidth * 0.2f).coerceIn(200.dp, 340.dp)
+    val tools = if (showDevices) 4 else 3
+    fun titleRoom(slider: Boolean): Dp =
+        windowWidth - DesktopShellMetrics.Gap * 2 - desktopBarFixedWidth(wave, slider, tools, hasVolume) - 12.dp
+    val slider = hasVolume && titleRoom(true) >= DesktopShellMetrics.BarTitleMin
+    return DesktopBarLayout(
+        waveWidth = wave,
+        volumeSlider = slider,
+        titleWidth = titleRoom(slider).coerceIn(0.dp, DesktopShellMetrics.BarTitleMax),
+    )
+}
+
+/** Everything in the bar but the title block and the spacer: [tools] round keys on the right. */
+internal fun desktopBarFixedWidth(wave: Dp, slider: Boolean, tools: Int, hasVolume: Boolean = true): Dp {
+    val volume = when {
+        !hasVolume -> 0.dp
+        slider -> DesktopShellMetrics.BarVolumeWithSlider
+        else -> DesktopShellMetrics.BarVolumeKey
+    }
+    return DesktopShellMetrics.BarStartPadding + wave + DesktopShellMetrics.BarTransportExtra + volume +
+        DesktopShellMetrics.ToolSize * tools + DesktopShellMetrics.BarSongFixed + DesktopShellMetrics.BarEndPadding
 }
 
 /** What the playback bar takes from the window's bottom (with its gaps), for things that must stay clear of it. */

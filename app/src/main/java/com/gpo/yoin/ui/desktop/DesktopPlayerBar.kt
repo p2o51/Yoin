@@ -2,25 +2,30 @@
 
 package com.gpo.yoin.ui.desktop
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
-import androidx.compose.foundation.gestures.awaitLongPressOrCancellation
-import androidx.compose.foundation.gestures.drag
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,28 +34,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
-import androidx.compose.material3.FilledIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialShapes
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.PlainTooltip
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
-import androidx.compose.material3.SliderState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TooltipAnchorPosition
 import androidx.compose.material3.TooltipBox
 import androidx.compose.material3.TooltipDefaults
 import androidx.compose.material3.rememberTooltipState
-import androidx.compose.material3.toShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -58,44 +57,81 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Matrix
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.asComposePath
+import androidx.compose.ui.graphics.drawOutline
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.input.pointer.PointerType
+import androidx.compose.ui.input.pointer.isPrimaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpSize
-import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Popup
-import androidx.compose.ui.window.PopupProperties
+import androidx.compose.ui.unit.sp
+import androidx.graphics.shapes.Morph
+import androidx.graphics.shapes.toPath
 import com.gpo.yoin.R
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.symbols.rememberFavoriteSymbolPainter
 import com.gpo.yoin.symbols.rememberPlayPauseSymbolPainter
+import com.gpo.yoin.ui.component.ColumnBarFill
+import com.gpo.yoin.ui.component.ColumnBarLabel
 import com.gpo.yoin.ui.component.ExpressiveMediaArtwork
-import com.gpo.yoin.ui.component.RatingSlider
 import com.gpo.yoin.ui.component.WaveProgressBar
+import com.gpo.yoin.ui.component.columnBarTrack
 import com.gpo.yoin.ui.component.formatTrackDurationMs
 import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.component.ratingFillFraction
 import com.gpo.yoin.ui.component.ratingLabel
+import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.nowplaying.PlayModeButton
-import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.withTabularFigures
-import kotlin.math.abs
-import kotlin.math.roundToInt
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /** The song the playback bar shows; null fields where the provider has none. */
 @Immutable
@@ -109,55 +145,75 @@ internal data class DesktopNowPlaying(
     val canLike: Boolean,
     val isPlaying: Boolean,
     val durationMs: Long,
+    /** The song's album can be opened (a click on the title and artist). */
+    val canOpenAlbum: Boolean = false,
 )
 
-/** Which of the bar's right-hand tools are lit, and the play mode its play-mode key shows. */
+/** Which of the bar's tools are lit, and the play mode its play-mode key shows. */
 @Immutable
 internal data class DesktopBarTools(
     val focusOpen: Boolean = false,
     val noteOpen: Boolean = false,
+    val panelOpen: Boolean = false,
     val showDevices: Boolean = true,
     val playMode: PlayMode = PlayMode.RepeatAll,
 )
 
 /** The bar's actions. */
 internal class DesktopBarActions(
-    val onTogglePlayPause: () -> Unit,
-    val onNext: () -> Unit,
-    val onPrevious: () -> Unit,
-    val onSeek: (Float) -> Unit,
-    val onToggleFavorite: () -> Unit,
-    val onRatingCommit: (Float) -> Unit,
-    val onOpenPanel: () -> Unit,
-    val onFocus: () -> Unit,
-    val onQueue: () -> Unit,
-    val onDevices: () -> Unit,
-    val onNote: () -> Unit,
+    val onTogglePlayPause: () -> Unit = {},
+    val onNext: () -> Unit = {},
+    val onPrevious: () -> Unit = {},
+    val onSeek: (Float) -> Unit = {},
+    val onToggleFavorite: () -> Unit = {},
+    /** A hold released in the rising bar: the score (0…10, 0.1 steps). */
+    val onRate: (Float) -> Unit = {},
+    /** A hold released on the clear button: back to not rated (the host offers Undo). */
+    val onClearRating: () -> Unit = {},
+    /** The cover and its arrow: opens or closes the Now Playing panel. */
+    val onTogglePanel: () -> Unit = {},
+    val onFocus: () -> Unit = {},
+    val onQueue: () -> Unit = {},
+    val onDevices: () -> Unit = {},
+    val onNote: () -> Unit = {},
     val onSetPlayMode: (PlayMode) -> Unit = {},
     val onVolumeChange: (Float) -> Unit = {},
     val onToggleMute: () -> Unit = {},
+    /** The title and artist: the song's album. */
+    val onOpenAlbum: () -> Unit = {},
+    /** A click on the score ring: how to rate (it is not a key of its own). */
+    val onRingClick: () -> Unit = {},
 )
 
+/** Test tags for the bar's pieces (UI tests and renders). */
+internal object DesktopBarTags {
+    const val PLAY = "desktopBar.play"
+    const val HEART = "desktopBar.heart"
+    const val RING = "desktopBar.ring"
+    const val RATE_BAR = "desktopBar.rateBar"
+    const val RATE_LABEL = "desktopBar.rateLabel"
+    const val COVER = "desktopBar.cover"
+    const val TITLE = "desktopBar.title"
+}
+
 /**
- * The desktop shell's playback bar (owner 2026-12-03, height and centre
- * reworked 2026-12-04 after Spotify macOS): [DesktopShellMetrics.BarHeight]
- * tall, a little more than its 56dp cover.
+ * The desktop shell's playback bar, bar v3e (owner 2026-12-04, YOI-18; the prototype's dkBar3, as the
+ * Mac app): a [DesktopShellMetrics.BarHeight] room framed [DesktopShellMetrics.Gap] in from the window.
  *
- * - **Start**: the cover, title and artist (a click opens the Now Playing
- *   panel), the score in its cookie, and the heart. Pressing and holding the
- *   heart raises a vertical rating bar above it; dragging up or down sets the
- *   score and letting go writes it once, as Now Playing's bar does.
- * - **Centre**: PREVIOUS and NEXT as bare symbols either side of a round
- *   PLAY / PAUSE; under them the wave with the elapsed time on its left and
- *   the song's length on its right.
- * - **End**: Now Playing's play-mode key as a bare symbol (repeat all →
- *   shuffle → repeat one; long-press splits it; any mode but repeat all is
- *   `primary` with a dot under it), the volume (the speaker mutes; a slim slider,
- *   dropped first when the window is narrow), then Note (write at this
- *   second), Queue, Devices and Focus.
+ * - **Left**: Now Playing's two rows — the play key (a pill while playing, a circle while paused; the
+ *   width springs) and plain NEXT, the play-mode key at the row's end; under them plain PREVIOUS, the
+ *   elapsed time, the wave (20 % of the window, 200–340dp) and the length — then the speaker and its
+ *   slim slider (the slider gives way first on a narrow window).
+ * - **Right**, from the window's edge in: the arrow and the cover (a click opens or closes the Now
+ *   Playing panel; the arrow turns to point right once it is open), the title and artist
+ *   right-aligned, the score ring stacked above a round-backed heart, then Note, Devices, Queue and
+ *   Focus.
+ * - **The heart never moves.** A click likes. Held [DesktopRateGeometry.HOLD_MS] (touch or mouse) a
+ *   rating bar rises above the ring and, for a rated song, the ring morphs in place into the clear
+ *   button; see [DesktopRateHoldState] for what a release does.
  *
- * [positionMs] / [bufferedMs] are read only in the transport's own scope.
- * [volume] null: no volume control.
+ * [positionMs] / [bufferedMs] are read only in the transport's own scope. [volume] null: no volume
+ * control.
  */
 @Composable
 internal fun DesktopPlayerBar(
@@ -170,248 +226,92 @@ internal fun DesktopPlayerBar(
     volume: DesktopVolume? = null,
 ) {
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
-        val centreWidth = desktopBarCentreWidth(maxWidth)
+        val metrics = desktopBarLayout(
+            windowWidth = maxWidth + DesktopShellMetrics.Gap * 2,
+            showDevices = tools.showDevices,
+            hasVolume = volume != null,
+        )
+        val enabled = playing != null
+        // No clip: the rating bar rises out of the room, over the page.
         Row(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(start = DesktopShellMetrics.BarStartPadding, end = DesktopShellMetrics.BarEndPadding),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(modifier = Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.CenterStart) {
-                if (playing != null) BarIdentity(playing = playing, actions = actions)
-            }
-            Box(
-                modifier = Modifier
-                    .width(centreWidth)
-                    .padding(horizontal = DesktopShellMetrics.BarCentreInset),
-                contentAlignment = Alignment.Center,
-            ) {
-                BarTransport(
-                    playing = playing,
-                    positionMs = positionMs,
-                    bufferedMs = bufferedMs,
-                    actions = actions,
-                )
-            }
-            BoxWithConstraints(
-                modifier = Modifier.weight(1f).fillMaxHeight(),
-                contentAlignment = Alignment.CenterEnd,
-            ) {
-                BarTools(
-                    tools = tools,
-                    enabled = playing != null,
-                    volume = volume,
-                    showVolumeSlider = maxWidth >= desktopBarToolsWidth(tools.showDevices, volumeSlider = true),
-                    actions = actions,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun BarIdentity(playing: DesktopNowPlaying, actions: DesktopBarActions) {
-    val openLabel = stringResource(R.string.shortcut_now_playing)
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        // The cover and names give way first: the score and the heart always fit.
-        Row(
-            modifier = Modifier
-                .weight(1f, fill = false)
-                .clip(RoundedCornerShape(14.dp))
-                .handPointer()
-                .clickable(onClickLabel = openLabel, onClick = actions.onOpenPanel)
-                .padding(4.dp)
-                .widthIn(max = 260.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            ExpressiveMediaArtwork(
-                model = playing.coverUrl,
-                contentDescription = null,
-                modifier = Modifier.size(DesktopShellMetrics.BarCoverSize),
-                shape = YoinArtworkShapes.Thumb,
-                fallbackIcon = YoinSymbols.MusicNote,
-                tonalElevation = 0.dp,
-                requestSizePx = 168,
+            BarTransport(
+                playing = playing,
+                positionMs = positionMs,
+                bufferedMs = bufferedMs,
+                playMode = tools.playMode,
+                waveWidth = metrics.waveWidth,
+                actions = actions,
             )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f, fill = false)) {
-                Text(
-                    text = playing.title,
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = playing.artist,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+            if (volume != null) {
+                BarVolume(volume = volume, showSlider = metrics.volumeSlider, actions = actions)
+            }
+            Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
+            BarTool(
+                icon = YoinSymbols.OpenInFull,
+                label = stringResource(R.string.desktop_focus),
+                shortcut = "Ctrl L",
+                selected = tools.focusOpen,
+                enabled = enabled,
+                iconSize = 20.dp,
+                onClick = actions.onFocus,
+            )
+            BarTool(
+                icon = YoinSymbols.Queue,
+                label = stringResource(R.string.np_pill_queue),
+                enabled = enabled,
+                onClick = actions.onQueue,
+            )
+            if (tools.showDevices) {
+                BarTool(
+                    icon = YoinSymbols.Devices,
+                    label = stringResource(R.string.np_pill_devices),
+                    enabled = enabled,
+                    onClick = actions.onDevices,
                 )
             }
-        }
-        Spacer(Modifier.width(8.dp))
-        ScoreCookie(rating = playing.rating)
-        Spacer(Modifier.width(6.dp))
-        HeartWithRating(playing = playing, actions = actions)
-    }
-}
-
-/** The score in its 12-sided cookie (the Memories seal's shape); an outline where the song isn't rated. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
-@Composable
-private fun ScoreCookie(rating: Float?) {
-    val scheme = MaterialTheme.colorScheme
-    val shape = MaterialShapes.Cookie12Sided.toShape()
-    val label = ratingLabel(rating)
-    val state = label?.let { stringResource(R.string.cmp_rating_state, it) }
-        ?: stringResource(R.string.cmp_rating_state_unrated)
-    Box(
-        modifier = Modifier
-            .size(34.dp)
-            .semantics { contentDescription = state }
-            .then(
-                if (label != null) {
-                    Modifier.background(scheme.tertiaryContainer, shape)
-                } else {
-                    Modifier.border(1.5.dp, scheme.outlineVariant, shape)
-                },
-            ),
-        contentAlignment = Alignment.Center,
-    ) {
-        if (label != null) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium.withTabularFigures(),
-                fontWeight = FontWeight.Bold,
-                color = scheme.onTertiaryContainer,
+            BarTool(
+                icon = YoinSymbols.EditNote,
+                label = stringResource(R.string.cmp_note_write_bar_cd),
+                shortcut = "Ctrl N",
+                selected = tools.noteOpen,
+                enabled = enabled,
+                onClick = actions.onNote,
+            )
+            if (playing != null) {
+                BarRateColumn(playing = playing, actions = actions, modifier = Modifier.padding(start = 12.dp))
+            } else {
+                Spacer(Modifier.width((12f + DesktopRateGeometry.HEART).dp))
+            }
+            BarTitle(playing = playing, maxWidth = metrics.titleWidth, onOpenAlbum = actions.onOpenAlbum)
+            BarCoverKey(
+                coverUrl = playing?.coverUrl,
+                panelOpen = tools.panelOpen,
+                enabled = enabled,
+                onClick = actions.onTogglePanel,
             )
         }
     }
 }
+
+// ------------------------------------------------------------------------------------------ left
 
 /**
- * The heart: a click likes, a press and hold rates. While held, a vertical
- * rating bar stands above the heart and follows the pointer up and down
- * ([RatingDragPerPoint] per point); the value is written once, on release.
+ * Now Playing's two rows (prototype .b3-ctl): the play key and NEXT, the play-mode key at the row's
+ * end; below, PREVIOUS, the position, the wave and the length. The column is the wave's width and
+ * [DesktopShellMetrics.BarTransportExtra] (no intrinsic measuring: the wave can't answer one).
  */
-@Composable
-private fun HeartWithRating(playing: DesktopNowPlaying, actions: DesktopBarActions) {
-    val scheme = MaterialTheme.colorScheme
-    val haptics = rememberYoinHaptics()
-    val density = LocalDensity.current
-    var held by remember(playing.songId) { mutableStateOf(false) }
-    var draft by remember(playing.songId) { mutableFloatStateOf(playing.rating ?: 0f) }
-    val latestRating by rememberUpdatedState(playing.rating)
-    val latestActions by rememberUpdatedState(actions)
-    val canLike = playing.canLike
-    val likeLabel = stringResource(R.string.shortcut_like)
-    val rateHint = stringResource(R.string.desktop_hold_to_rate)
-    val scale by animateFloatAsState(
-        targetValue = if (held) 1.12f else 1f,
-        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
-        label = "heartHold",
-    )
-    Box(contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(40.dp)
-                .graphicsLayer {
-                    scaleX = scale
-                    scaleY = scale
-                }
-                .clip(CircleShape)
-                .background(if (playing.isStarred) scheme.tertiary else Color.Transparent)
-                .handPointer()
-                .semantics {
-                    role = Role.Button
-                    contentDescription = likeLabel
-                    stateDescription = rateHint
-                    if (canLike) {
-                        onClick { latestActions.onToggleFavorite(); true }
-                    }
-                }
-                .pointerInput(playing.songId, canLike) {
-                    val pxPerPoint = with(density) { RatingDragPerPoint.toPx() }
-                    awaitEachGesture {
-                        val down = awaitFirstDown()
-                        val long = awaitLongPressOrCancellation(down.id)
-                        if (long == null) {
-                            val up = currentEvent.changes.firstOrNull { it.id == down.id }
-                            if (canLike && up != null && !up.pressed && !up.isConsumed) {
-                                up.consume()
-                                haptics.performClick()
-                                latestActions.onToggleFavorite()
-                            }
-                            return@awaitEachGesture
-                        }
-                        haptics.performLongPress()
-                        val stored = latestRating
-                        val startValue = stored ?: 0f
-                        val startY = long.position.y
-                        draft = startValue
-                        held = true
-                        // Only a drag rates: a hold let go where it started leaves the score as it was
-                        // (an unrated song stays unrated).
-                        var moved = false
-                        val lifted = drag(long.id) { change ->
-                            val dy = change.position.y - startY
-                            if (!moved && abs(dy) < viewConfiguration.touchSlop) return@drag
-                            moved = true
-                            val value = (startValue - dy / pxPerPoint).coerceIn(0f, 10f)
-                            val stepped = (value * 10f).roundToInt() / 10f
-                            if (stepped != draft) haptics.performSegmentTick()
-                            draft = stepped
-                            change.consume()
-                        }
-                        held = false
-                        if (shouldCommitHeldRating(lifted, moved, stored, draft)) latestActions.onRatingCommit(draft)
-                    }
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = if (playing.isStarred) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite,
-                contentDescription = null,
-                tint = if (playing.isStarred) scheme.onTertiary else scheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        if (held) {
-            Popup(
-                alignment = Alignment.BottomCenter,
-                offset = IntOffset(0, -with(density) { 48.dp.roundToPx() }),
-                properties = PopupProperties(focusable = false, clippingEnabled = false),
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(30.dp),
-                    color = scheme.surfaceContainerHigh,
-                    shadowElevation = 6.dp,
-                ) {
-                    RatingSlider(
-                        rating = draft,
-                        onRatingChange = {},
-                        modifier = Modifier
-                            .padding(6.dp)
-                            .size(width = 48.dp, height = RatingBarHeight),
-                    )
-                }
-            }
-        }
-    }
-}
-
-/**
- * The centre: PREVIOUS · PLAY / PAUSE · NEXT, then the wave between the elapsed time and the length.
- * PLAY / PAUSE is a short round key (M3 Expressive's press squares it off); the skips are bare symbols.
- */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 private fun BarTransport(
     playing: DesktopNowPlaying?,
     positionMs: () -> Long,
     bufferedMs: () -> Long,
+    playMode: PlayMode,
+    waveWidth: Dp,
     actions: DesktopBarActions,
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -419,68 +319,66 @@ private fun BarTransport(
     val enabled = playing != null
     val isPlaying = playing?.isPlaying == true
     val duration = playing?.durationMs ?: 0L
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
+    Column(modifier = Modifier.width(waveWidth + DesktopShellMetrics.BarTransportExtra)) {
         Row(
+            modifier = Modifier.fillMaxWidth().height(38.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(DesktopShellMetrics.BarKeyGap),
         ) {
-            BarSkipKey(
-                icon = YoinSymbols.SkipPreviousFilled,
-                label = stringResource(R.string.np_cd_skip_previous),
+            BarPlayKey(
+                playing = isPlaying,
                 enabled = enabled,
-                onClick = {
-                    haptics.performTick()
-                    actions.onPrevious()
-                },
-            )
-            FilledIconButton(
                 onClick = {
                     haptics.performClick()
                     actions.onTogglePlayPause()
                 },
-                shapes = IconButtonDefaults.shapes(),
-                enabled = enabled,
-                modifier = Modifier
-                    .size(DesktopShellMetrics.BarPlaySize)
-                    .handPointer(enabled),
-                colors = IconButtonDefaults.filledIconButtonColors(
-                    containerColor = scheme.primary,
-                    contentColor = scheme.onPrimary,
-                ),
-            ) {
-                Icon(
-                    painter = rememberPlayPauseSymbolPainter(playing = isPlaying),
-                    contentDescription = stringResource(
-                        if (isPlaying) R.string.np_cd_transport_pause else R.string.np_cd_transport_play,
-                    ),
-                    modifier = Modifier.size(22.dp),
-                )
-            }
-            BarSkipKey(
-                icon = YoinSymbols.SkipNextFilled,
+            )
+            Spacer(Modifier.width(2.dp))
+            BarPlainKey(
+                icon = rememberVectorPainter(YoinSymbols.SkipNextFilled),
                 label = stringResource(R.string.np_cd_skip_next),
                 enabled = enabled,
+                tint = scheme.onSurface,
                 onClick = {
                     haptics.performTick()
                     actions.onNext()
                 },
             )
+            Spacer(Modifier.weight(1f))
+            // Yoin's one play-mode key (repeat all → shuffle → repeat one; long-press splits it), a
+            // bare symbol lit with a dot, where the prototype draws shuffle + repeat.
+            PlayModeButton(
+                playMode = playMode,
+                onSetPlayMode = actions.onSetPlayMode,
+                height = 32.dp,
+                splitWidth = DesktopShellMetrics.BarPlayModeSplitWidth,
+                iconSize = 20.dp,
+                plain = true,
+            )
         }
-        Spacer(Modifier.height(DesktopShellMetrics.BarRowGap))
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().height(26.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            BarPlainKey(
+                icon = rememberVectorPainter(YoinSymbols.SkipPreviousFilled),
+                label = stringResource(R.string.np_cd_skip_previous),
+                enabled = enabled,
+                tint = scheme.onSurface,
+                height = 26.dp,
+                onClick = {
+                    haptics.performTick()
+                    actions.onPrevious()
+                },
+            )
+            Spacer(Modifier.width(2.dp))
             val position = positionMs()
             val buffered = bufferedMs()
             BarTime(
                 text = formatTrackDurationMs(if (duration > 0L) position.coerceIn(0L, duration) else 0L),
-                textAlign = TextAlign.End,
+                textAlign = TextAlign.Start,
+                modifier = Modifier.widthIn(min = 34.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
             WaveProgressBar(
                 progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f,
                 buffered = if (duration > 0L) (buffered.toFloat() / duration).coerceIn(0f, 1f) else 0f,
@@ -493,163 +391,915 @@ private fun BarTransport(
                 modifier = Modifier.weight(1f),
             )
             Spacer(Modifier.width(8.dp))
-            BarTime(text = formatTrackDurationMs(duration), textAlign = TextAlign.Start)
-        }
-    }
-}
-
-/** PREVIOUS / NEXT: the bare symbol, no container (owner 2026-12-04). */
-@Composable
-private fun BarSkipKey(icon: ImageVector, label: String, enabled: Boolean, onClick: () -> Unit) {
-    IconButton(
-        onClick = onClick,
-        enabled = enabled,
-        modifier = Modifier
-            .size(DesktopShellMetrics.BarKeySize)
-            .handPointer(enabled),
-        colors = IconButtonDefaults.iconButtonColors(contentColor = MaterialTheme.colorScheme.onSurface),
-    ) {
-        Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
-    }
-}
-
-@Composable
-private fun BarTime(text: String, textAlign: TextAlign) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium.withTabularFigures(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-        textAlign = textAlign,
-        maxLines = 1,
-        softWrap = false,
-        modifier = Modifier.widthIn(min = DesktopShellMetrics.BarTimeWidth),
-    )
-}
-
-@Composable
-private fun BarTools(
-    tools: DesktopBarTools,
-    enabled: Boolean,
-    volume: DesktopVolume?,
-    showVolumeSlider: Boolean,
-    actions: DesktopBarActions,
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(DesktopShellMetrics.ToolGap),
-    ) {
-        // A bare symbol like the bar's other tools (owner 2026-12-04, as the Mac app); lit with a dot.
-        PlayModeButton(
-            playMode = tools.playMode,
-            onSetPlayMode = actions.onSetPlayMode,
-            height = DesktopShellMetrics.ToolSize,
-            splitWidth = DesktopShellMetrics.BarPlayModeSplitWidth,
-            iconSize = 22.dp,
-            plain = true,
-        )
-        if (volume != null) {
-            BarVolume(volume = volume, showSlider = showVolumeSlider, actions = actions)
-        }
-        BarTool(
-            icon = YoinSymbols.EditNote,
-            label = stringResource(R.string.cmp_note_write_bar_cd),
-            shortcut = "Ctrl N",
-            selected = tools.noteOpen,
-            enabled = enabled,
-            onClick = actions.onNote,
-        )
-        BarTool(
-            icon = YoinSymbols.Queue,
-            label = stringResource(R.string.np_pill_queue),
-            enabled = enabled,
-            onClick = actions.onQueue,
-        )
-        if (tools.showDevices) {
-            BarTool(
-                icon = YoinSymbols.Devices,
-                label = stringResource(R.string.np_pill_devices),
-                enabled = enabled,
-                onClick = actions.onDevices,
+            BarTime(
+                text = formatTrackDurationMs(duration),
+                textAlign = TextAlign.End,
+                modifier = Modifier.widthIn(min = 30.dp),
             )
+            Spacer(Modifier.width(2.dp))
         }
-        BarTool(
-            icon = if (tools.focusOpen) YoinSymbols.FullscreenExit else YoinSymbols.Fullscreen,
-            label = stringResource(R.string.desktop_focus),
-            shortcut = "Ctrl L",
-            selected = tools.focusOpen,
-            enabled = enabled,
-            onClick = actions.onFocus,
+    }
+}
+
+/**
+ * PLAY / PAUSE: a pill while playing, a circle while paused (Now Playing's morph, prototype
+ * .b3-play); the width springs between the two and the symbol morphs.
+ */
+@Composable
+private fun BarPlayKey(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    val width by animateDpAsState(
+        targetValue = if (playing) DesktopShellMetrics.BarPlayPillWidth else DesktopShellMetrics.BarPlaySize,
+        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "desktopPlayWidth",
+    )
+    val veil by animateFloatAsState(
+        targetValue = if (!enabled) 0f else if (pressed) 0.14f else if (hovered) 0.08f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "desktopPlayVeil",
+    )
+    val label = stringResource(if (playing) R.string.np_cd_transport_pause else R.string.np_cd_transport_play)
+    val fg = scheme.onPrimary
+    Box(
+        modifier = Modifier
+            .testTag(DesktopBarTags.PLAY)
+            .size(width, DesktopShellMetrics.BarPlaySize)
+            .clip(YoinShapeTokens.Full)
+            .background(if (enabled) scheme.primary else scheme.primary.copy(alpha = 0.4f))
+            .drawBehind { if (veil > 0f) drawRect(fg.copy(alpha = veil)) }
+            .hoverable(source, enabled)
+            .handPointer(enabled)
+            .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = rememberPlayPauseSymbolPainter(playing = playing),
+            contentDescription = null,
+            tint = if (enabled) fg else fg.copy(alpha = 0.6f),
+            modifier = Modifier.size(20.dp),
         )
     }
 }
 
 /**
- * The speaker (a click mutes / unmutes) and a slim slider for the level. While dragging the slider
- * follows the pointer; the system's steps take over again on release.
+ * A plain icon key in the bar (prototype .b3-i): no fill, a soft veil of the glyph's colour on hover
+ * and press; [height] lets PREVIOUS stay as short as its row.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BarPlainKey(
+    icon: Painter,
+    label: String,
+    onClick: () -> Unit,
+    enabled: Boolean = true,
+    tint: Color = MaterialTheme.colorScheme.onSurfaceVariant,
+    width: Dp = 36.dp,
+    height: Dp = 36.dp,
+    iconSize: Dp = 20.dp,
+) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val pressed by source.collectIsPressedAsState()
+    val veil by animateFloatAsState(
+        targetValue = if (!enabled) 0f else if (pressed) 0.14f else if (hovered) 0.08f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "desktopKeyVeil",
+    )
+    Box(
+        modifier = Modifier
+            .size(width, height)
+            .clip(YoinShapeTokens.Full)
+            .drawBehind { if (veil > 0f) drawRect(tint.copy(alpha = veil)) }
+            .hoverable(source, enabled)
+            .handPointer(enabled)
+            .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            painter = icon,
+            contentDescription = null,
+            tint = if (enabled) tint else tint.copy(alpha = 0.38f),
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+@Composable
+private fun BarTime(text: String, textAlign: TextAlign, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.Normal)
+            .withTabularFigures(),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        textAlign = textAlign,
+        maxLines = 1,
+        softWrap = false,
+        modifier = modifier,
+    )
+}
+
+/**
+ * The speaker (a click mutes / unmutes) and a slim slider for the level (prototype .b3-vol). While
+ * dragging, the slider follows the pointer; the system's steps take over again on release.
+ */
 @Composable
 private fun BarVolume(volume: DesktopVolume, showSlider: Boolean, actions: DesktopBarActions) {
-    val scheme = MaterialTheme.colorScheme
     val silent = volume.muted || volume.level <= 0f
-    Row(verticalAlignment = Alignment.CenterVertically) {
-        BarTool(
-            icon = if (silent) YoinSymbols.VolumeMute else YoinSymbols.VolumeUp,
+    Row(
+        modifier = Modifier.padding(start = 22.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BarPlainKey(
+            icon = rememberVectorPainter(if (silent) YoinSymbols.VolumeMute else YoinSymbols.VolumeUp),
             label = stringResource(if (volume.muted) R.string.desktop_unmute else R.string.desktop_mute),
             enabled = volume.adjustable,
+            tint = MaterialTheme.colorScheme.onSurface,
             onClick = actions.onToggleMute,
         )
         if (showSlider) {
+            Spacer(Modifier.width(2.dp))
             var dragging by remember { mutableStateOf<Float?>(null) }
             val shown = dragging ?: if (volume.muted) 0f else volume.level
-            val interaction = remember { MutableInteractionSource() }
-            val sliderLabel = stringResource(R.string.desktop_volume)
-            val colors = SliderDefaults.colors(
-                thumbColor = scheme.onSurface,
-                activeTrackColor = scheme.onSurface,
-                inactiveTrackColor = scheme.onSurfaceVariant.copy(alpha = 0.38f),
-            )
-            val slider = remember { SliderState(value = shown) }
-            // The system's level when not dragging (keys, the system panel, a mute).
-            SideEffect { if (dragging == null) slider.value = shown }
-            Slider(
-                state = slider,
-                onValueChange = {
-                    slider.value = it
+            BarVolumeSlider(
+                value = shown,
+                enabled = volume.adjustable,
+                onChange = {
                     dragging = it
                     actions.onVolumeChange(it)
                 },
-                onValueChangeFinished = { dragging = null },
-                enabled = volume.adjustable,
-                interactionSource = interaction,
-                colors = colors,
-                thumb = {
-                    SliderDefaults.Thumb(
-                        interactionSource = interaction,
-                        colors = colors,
-                        enabled = volume.adjustable,
-                        thumbSize = DpSize(4.dp, 18.dp),
-                    )
-                },
-                track = { state ->
-                    SliderDefaults.Track(
-                        sliderState = state,
-                        colors = colors,
-                        enabled = volume.adjustable,
-                        modifier = Modifier.height(6.dp),
-                        thumbTrackGapSize = 3.dp,
-                        drawStopIndicator = null,
-                    )
-                },
-                modifier = Modifier
-                    .width(DesktopShellMetrics.BarVolumeSliderWidth)
-                    .handPointer(volume.adjustable)
-                    .semantics { contentDescription = sliderLabel },
+                onDone = { dragging = null },
+                modifier = Modifier.width(DesktopShellMetrics.BarVolumeSliderWidth),
             )
         }
     }
 }
 
+/**
+ * A slim horizontal slider: a 4dp track filled to [value] in onSurfaceVariant; under the pointer
+ * (hover) or while dragging the fill turns primary and a knob grows at its end.
+ */
+@Composable
+private fun BarVolumeSlider(
+    value: Float,
+    enabled: Boolean,
+    onChange: (Float) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    var dragging by remember { mutableStateOf(false) }
+    val change by rememberUpdatedState(onChange)
+    val done by rememberUpdatedState(onDone)
+    val knob by animateFloatAsState(
+        targetValue = if (enabled && (hovered || dragging)) 1f else 0f,
+        animationSpec = YoinMotion.fastEffectsSpec(),
+        label = "desktopVolumeKnob",
+    )
+    val scheme = MaterialTheme.colorScheme
+    val track = scheme.onSurface.copy(alpha = 0.14f)
+    val idleFill = if (enabled) scheme.onSurfaceVariant else scheme.onSurfaceVariant.copy(alpha = 0.38f)
+    val activeFill = scheme.primary
+    val label = stringResource(R.string.desktop_volume)
+    Box(
+        modifier = modifier
+            .height(24.dp)
+            .hoverable(source, enabled)
+            .handPointer(enabled)
+            .semantics {
+                contentDescription = label
+                progressBarRangeInfo = ProgressBarRangeInfo(value.coerceIn(0f, 1f), 0f..1f)
+                if (enabled) {
+                    setProgress { target ->
+                        change(target.coerceIn(0f, 1f))
+                        done()
+                        true
+                    }
+                }
+            }
+            .pointerInput(enabled) {
+                if (!enabled) return@pointerInput
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    dragging = true
+                    change((down.position.x / size.width).coerceIn(0f, 1f))
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val c = event.changes.firstOrNull { it.id == down.id } ?: break
+                            c.consume()
+                            if (!c.pressed) break
+                            change((c.position.x / size.width).coerceIn(0f, 1f))
+                        }
+                    } finally {
+                        dragging = false
+                        done()
+                    }
+                }
+            }
+            .drawBehind {
+                val h = 4.dp.toPx()
+                val y = size.height / 2
+                val r = CornerRadius(h / 2)
+                drawRoundRect(track, Offset(0f, y - h / 2), Size(size.width, h), r)
+                val x = size.width * value.coerceIn(0f, 1f)
+                val fill = lerp(idleFill, activeFill, knob)
+                drawRoundRect(fill, Offset(0f, y - h / 2), Size(x, h), r)
+                if (knob > 0.01f) {
+                    val k = 6.dp.toPx()
+                    drawCircle(fill, radius = k * knob, center = Offset(x.coerceIn(k, size.width - k), y))
+                }
+            },
+    )
+}
+
+// ----------------------------------------------------------------------------------------- right
+
+/**
+ * The score ring stacked above the heart (prototype .b3-rate), with the hold-to-rate gesture. The
+ * hold is the song's own: a new song ends it without a release.
+ */
+@Composable
+private fun BarRateColumn(playing: DesktopNowPlaying, actions: DesktopBarActions, modifier: Modifier = Modifier) {
+    val hold = remember(playing.songId) { DesktopRateHoldState() }
+    val latestActions by rememberUpdatedState(actions)
+    DesktopRateStack(
+        score = playing.rating,
+        liked = playing.isStarred,
+        canLike = playing.canLike,
+        hold = hold,
+        gestureKey = playing.songId,
+        onToggleLike = { latestActions.onToggleFavorite() },
+        onRelease = { outcome ->
+            when (outcome) {
+                is DesktopRateOutcome.Rated -> latestActions.onRate(outcome.score)
+                DesktopRateOutcome.Cleared -> latestActions.onClearRating()
+                DesktopRateOutcome.Cancelled -> Unit
+            }
+        },
+        onRingClick = { latestActions.onRingClick() },
+        modifier = modifier,
+    )
+}
+
+/**
+ * The ring over the heart with the hold gesture and the rising bar, on its own so UI tests can drive
+ * it. [onRelease] gets what a hold's release did; a click (let go before the hold) likes.
+ */
+@Composable
+internal fun DesktopRateStack(
+    score: Float?,
+    liked: Boolean,
+    hold: DesktopRateHoldState,
+    onToggleLike: () -> Unit,
+    onRelease: (DesktopRateOutcome) -> Unit,
+    modifier: Modifier = Modifier,
+    canLike: Boolean = true,
+    gestureKey: Any? = Unit,
+    onRingClick: () -> Unit = {},
+) {
+    val rated = score != null
+    val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
+    val armed = animateFloatAsState(
+        targetValue = if (hold.open && rated) 1f else 0f,
+        animationSpec = if (reduced) {
+            YoinMotion.defaultEffectsSpec(role = YoinMotionRole.Standard)
+        } else {
+            YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive)
+        },
+        label = "desktopRingArmed",
+    )
+    val over = animateFloatAsState(
+        targetValue = if (hold.open && hold.hit.clear) 1f else 0f,
+        animationSpec = if (reduced) {
+            YoinMotion.fastEffectsSpec(role = YoinMotionRole.Standard)
+        } else {
+            YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive)
+        },
+        label = "desktopRingOver",
+    )
+    val shown by animateFloatAsState(
+        targetValue = if (hold.open) 1f else 0f,
+        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "desktopRateBarShown",
+    )
+    Box(modifier = modifier) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(DesktopRateGeometry.RING_GAP.dp),
+        ) {
+            val ringTip = if (rated) {
+                stringResource(R.string.desktop_bar_score, ratingLabel(score).orEmpty())
+            } else {
+                stringResource(R.string.desktop_bar_not_rated)
+            }
+            // No tooltip while held: nothing should pop up mid-gesture.
+            if (hold.open) {
+                BarScoreRing(score = score, armed = armed, over = over, morphs = !reduced, onClick = onRingClick)
+            } else {
+                BarTooltip(text = ringTip) {
+                    BarScoreRing(score = score, armed = armed, over = over, morphs = !reduced, onClick = onRingClick)
+                }
+            }
+            BarHoldHeart(
+                liked = liked,
+                rated = rated,
+                canLike = canLike,
+                hold = hold,
+                gestureKey = gestureKey,
+                onToggle = onToggleLike,
+                onRelease = onRelease,
+            )
+        }
+        // The rising bar and its label, anchored at the ring's top centre (they take no room in the bar).
+        if (shown > 0.01f) {
+            val hit = hold.hit
+            val value = when {
+                hit.clear -> null
+                hit.inBar -> hit.draft
+                else -> score
+            }
+            Box(modifier = Modifier.align(Alignment.TopCenter)) {
+                Box(
+                    modifier = Modifier
+                        .testTag(DesktopBarTags.RATE_BAR)
+                        .floatAbove(DesktopRateGeometry.BAR_GAP.dp)
+                        .graphicsLayer {
+                            alpha = shown.coerceIn(0f, 1f)
+                            scaleY = 0.6f + 0.4f * shown
+                            transformOrigin = TransformOrigin(0.5f, 1f)
+                        }
+                        .shadow(14.dp, YoinShapeTokens.Full, clip = false),
+                ) {
+                    RisingRatingBar(value = value)
+                }
+                val label = stringResource(
+                    when {
+                        hit.clear -> R.string.desktop_rate_release_clear
+                        hit.inBar -> R.string.desktop_rate_release
+                        else -> R.string.desktop_rate_drag_up
+                    },
+                )
+                Box(
+                    modifier = Modifier
+                        .testTag(DesktopBarTags.RATE_LABEL)
+                        .floatAbove((DesktopRateGeometry.BAR_GAP + DesktopRateGeometry.BAR_HEIGHT + 6f).dp)
+                        .graphicsLayer { alpha = shown.coerceIn(0f, 1f) }
+                        .semantics { contentDescription = label }
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(MaterialTheme.colorScheme.inverseSurface)
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = label,
+                        color = MaterialTheme.colorScheme.inverseOnSurface,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp, fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.clearAndSetSemantics {},
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Lays the content out of the flow: centred on this point, its bottom [above] above it. */
+private fun Modifier.floatAbove(above: Dp): Modifier = layout { measurable, _ ->
+    val placeable = measurable.measure(Constraints())
+    layout(0, 0) { placeable.place(-placeable.width / 2, -above.roundToPx() - placeable.height) }
+}
+
+/**
+ * The bar that rises while the heart is held: Now Playing's column bar (track, capsule fill, two-tone
+ * number), 48 × 168dp, read-only — the held pointer sets it. The number is bold and rides the fill's
+ * top once the score passes 8. Light: primaryContainer's track; dark: the classic T30 wash.
+ */
+@Composable
+private fun RisingRatingBar(value: Float?) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val track = if (dark) lerp(scheme.onPrimary, scheme.surfaceContainerLowest, 0.38f) else scheme.primaryContainer
+    val fraction = animateFloatAsState(
+        targetValue = ratingFillFraction(value),
+        animationSpec = YoinMotion.spatialSpring(),
+        label = "desktopRateFill",
+    )
+    val label = ratingLabel(value)
+    val lastLabel = remember { mutableStateOf("") }
+    SideEffect { if (label != null) lastLabel.value = label }
+    val labelAlpha by animateFloatAsState(
+        targetValue = if (label != null) 1f else 0f,
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopRateLabelAlpha",
+    )
+    Box(
+        modifier = Modifier
+            .height(DesktopRateGeometry.BAR_HEIGHT.dp)
+            .columnBarTrack(isVertical = true, color = track, thickness = DesktopRateGeometry.BAR_WIDTH.dp),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        val f = { fraction.value }
+        ColumnBarFill(fraction = f, isVertical = true, color = scheme.primary)
+        ColumnBarLabel(
+            fraction = f,
+            isVertical = true,
+            trackContentColor = scheme.onSurfaceVariant.copy(alpha = labelAlpha),
+            fillContentColor = scheme.onPrimary.copy(alpha = labelAlpha),
+            ridesFill = true,
+        ) { color ->
+            Text(
+                text = label ?: lastLabel.value,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold).withTabularFigures(),
+                color = color,
+                maxLines = 1,
+                softWrap = false,
+            )
+        }
+    }
+}
+
+/**
+ * The score ring (prototype .b3-ring): a 28dp track with the score's arc in primary and the number
+ * inside; unrated, a dashed ring. While a rated song's heart is held ([armed]) it becomes Now
+ * Playing's clear button in place — circle → rounded square in an error tint with a bin; with the
+ * pointer or finger on it ([over]) it swells 14 %, fills with error and morphs on into a 9-sided
+ * cookie. Progress is read in draw and layer blocks.
+ */
+@Composable
+private fun BarScoreRing(
+    score: Float?,
+    armed: State<Float>,
+    over: State<Float>,
+    morphs: Boolean,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val track = scheme.onSurface.copy(alpha = 0.16f)
+    val arc = scheme.primary
+    val dashed = scheme.onSurfaceVariant
+    val square = lerp(scheme.surfaceContainerHigh, scheme.error, 0.22f)
+    val hot = scheme.error
+    val shape = remember(armed, over, morphs) { ClearMorphShape(armed, over, morphs) }
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val state = ratingLabel(score)?.let { stringResource(R.string.cmp_rating_state, it) }
+        ?: stringResource(R.string.cmp_rating_state_unrated)
+    Box(
+        modifier = Modifier
+            .testTag(DesktopBarTags.RING)
+            .size(DesktopRateGeometry.RING.dp)
+            .graphicsLayer {
+                val s = 1f + if (morphs) 0.14f * over.value else 0f
+                scaleX = s
+                scaleY = s
+            }
+            .hoverable(source)
+            .handPointer()
+            .clickable(source, indication = null, onClick = onClick)
+            .semantics { stateDescription = state },
+        contentAlignment = Alignment.Center,
+    ) {
+        // The ring face.
+        Canvas(Modifier.matchParentSize().graphicsLayer { alpha = 1f - armed.value.coerceIn(0f, 1f) }) {
+            val sw = size.minDimension * 2.5f / 32f
+            val inset = size.minDimension * 1.5f / 32f
+            val d = size.minDimension - 2 * inset
+            if (hovered) drawCircle(scheme.onSurface.copy(alpha = 0.08f))
+            if (score == null) {
+                val dash = 3.dp.toPx()
+                drawCircle(
+                    color = dashed,
+                    radius = d / 2,
+                    style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(dash, dash))),
+                )
+            } else {
+                drawCircle(track, d / 2, style = Stroke(sw))
+                drawArc(
+                    color = arc,
+                    startAngle = -90f,
+                    sweepAngle = 360f * (score / 10f).coerceIn(0f, 1f),
+                    useCenter = false,
+                    topLeft = Offset(inset, inset),
+                    size = Size(d, d),
+                    style = Stroke(sw, cap = StrokeCap.Round),
+                )
+            }
+        }
+        if (score != null) {
+            Text(
+                text = ratingLabel(score).orEmpty(),
+                style = MaterialTheme.typography.labelSmall.copy(
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = (-0.2).sp,
+                ).withTabularFigures(),
+                color = scheme.onSurface,
+                maxLines = 1,
+                softWrap = false,
+                modifier = Modifier
+                    .graphicsLayer { alpha = 1f - armed.value.coerceIn(0f, 1f) }
+                    .clearAndSetSemantics {},
+            )
+            // The clear face.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .graphicsLayer {
+                        val a = armed.value.coerceIn(0f, 1f)
+                        alpha = a
+                        if (morphs) {
+                            val s = 0.6f + 0.4f * a
+                            scaleX = s
+                            scaleY = s
+                            rotationZ = -30f * (1f - a)
+                        }
+                    }
+                    .drawBehind {
+                        if (armed.value <= 0.002f) return@drawBehind
+                        drawOutline(
+                            shape.createOutline(size, layoutDirection, this),
+                            lerp(square, hot, over.value.coerceIn(0f, 1f)),
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = YoinSymbols.Delete,
+                    contentDescription = null,
+                    tint = scheme.error,
+                    modifier = Modifier.size(16.dp),
+                )
+                Icon(
+                    imageVector = YoinSymbols.Delete,
+                    contentDescription = null,
+                    tint = scheme.onError,
+                    modifier = Modifier
+                        .size(16.dp)
+                        .graphicsLayer { alpha = over.value.coerceIn(0f, 1f) },
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Circle → rounded square (armed) → 9-sided cookie (pointer on it), Now Playing's RatingClearSlot
+ * morph. [morphs] false (reduced motion): the rounded square throughout.
+ */
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+private class ClearMorphShape(
+    private val armed: State<Float>,
+    private val over: State<Float>,
+    private val morphs: Boolean,
+) : Shape {
+    private val toSquare = Morph(MaterialShapes.Circle, MaterialShapes.Square)
+    private val toCookie = Morph(MaterialShapes.Square, MaterialShapes.Cookie9Sided)
+
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        val o = if (morphs) over.value.coerceIn(0f, 1f) else 0f
+        val path = if (o > 0.001f) {
+            toCookie.toPath(o)
+        } else {
+            toSquare.toPath(if (morphs) armed.value.coerceIn(0f, 1f) else 1f)
+        }.asComposePath()
+        path.transform(Matrix().apply { scale(size.width, size.height, 1f) })
+        return Outline.Generic(path)
+    }
+}
+
+/**
+ * The heart (prototype .b3-heart): 28dp on a round back, filled in the vivid tertiary when liked. A
+ * click likes; held [DesktopRateGeometry.HOLD_MS] it opens [hold], and the pointer (mouse or finger)
+ * drives it until release. It never moves: the pointer node keeps its size and place — a scaled
+ * layer would scale the drag's coordinates — and only the face inside dims and gains a ring.
+ */
+@Composable
+private fun BarHoldHeart(
+    liked: Boolean,
+    rated: Boolean,
+    canLike: Boolean,
+    hold: DesktopRateHoldState,
+    gestureKey: Any?,
+    onToggle: () -> Unit,
+    onRelease: (DesktopRateOutcome) -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val dark = scheme.background.luminance() < 0.5f
+    val haptics = rememberYoinHaptics()
+    // Liked: the vivid tertiary (prototype --vivid: tertiary in dark, the bright tertiaryContainer in light).
+    val bg by animateColorAsState(
+        targetValue = when {
+            !liked -> scheme.onSurface.copy(alpha = 0.10f)
+            dark -> scheme.tertiary
+            else -> scheme.tertiaryContainer
+        },
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopHeartBg",
+    )
+    val fg by animateColorAsState(
+        targetValue = when {
+            !liked -> scheme.onSurfaceVariant
+            dark -> scheme.onTertiary
+            else -> scheme.onTertiaryContainer
+        },
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopHeartFg",
+    )
+    val held by animateFloatAsState(
+        targetValue = if (hold.open) 1f else 0f,
+        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "desktopHeartHeld",
+    )
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val toggle by rememberUpdatedState(onToggle)
+    val release by rememberUpdatedState(onRelease)
+    val isRated by rememberUpdatedState(rated)
+    val likeEnabled by rememberUpdatedState(canLike)
+    val label = stringResource(if (liked) R.string.desktop_bar_unlike_hold else R.string.desktop_bar_like_hold)
+    val clearLabel = stringResource(R.string.cmp_rating_clear)
+    Box(
+        modifier = Modifier
+            .testTag(DesktopBarTags.HEART)
+            .size(DesktopRateGeometry.HEART.dp)
+            .semantics {
+                role = Role.Button
+                contentDescription = label
+                if (canLike) {
+                    onClick {
+                        toggle()
+                        true
+                    }
+                }
+                // The hold is a drag: TalkBack and Switch Access get the clear as an action.
+                if (rated) {
+                    customActions = listOf(
+                        CustomAccessibilityAction(clearLabel) {
+                            release(DesktopRateOutcome.Cleared)
+                            true
+                        },
+                    )
+                }
+            }
+            .hoverable(source)
+            .handPointer()
+            .pointerInput(gestureKey) {
+                coroutineScope {
+                    val scope = this
+                    awaitEachGesture {
+                        val down = awaitFirstDown()
+                        // A mouse's right or middle button is not a like or a hold.
+                        if (down.type == PointerType.Mouse && !currentEvent.buttons.isPrimaryPressed) {
+                            return@awaitEachGesture
+                        }
+                        down.consume()
+                        var opened = false
+                        var lifted = false
+                        var last = down.position
+                        fun hitAt(): Pair<Float, Float> = last.x / density to last.y / density
+                        val timer = scope.launch {
+                            delay(DesktopRateGeometry.HOLD_MS)
+                            opened = true
+                            haptics.performLongPress()
+                            val (x, y) = hitAt()
+                            hold.start(x, y, isRated)
+                        }
+                        try {
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                change.consume()
+                                last = change.position
+                                if (opened) {
+                                    val before = hold.hit
+                                    val (x, y) = hitAt()
+                                    hold.move(x, y, isRated)
+                                    val now = hold.hit
+                                    when {
+                                        now.clear && !before.clear -> haptics.performThreshold()
+                                        !now.clear && before.clear -> haptics.performLightTick()
+                                        now.draft != null && now.draft != before.draft -> haptics.performSegmentTick()
+                                    }
+                                }
+                                if (!change.pressed) {
+                                    lifted = true
+                                    break
+                                }
+                            }
+                        } finally {
+                            timer.cancel()
+                            // Taken away mid-hold (the song changed, the pointer was cancelled): no release.
+                            if (opened && !lifted) hold.cancel()
+                        }
+                        when {
+                            opened && lifted -> {
+                                val outcome = hold.release()
+                                if (outcome is DesktopRateOutcome.Cleared) haptics.performConfirm()
+                                release(outcome)
+                            }
+                            // A click: let go on the heart before the hold opened.
+                            !opened && lifted && likeEnabled &&
+                                last.x in 0f..size.width.toFloat() && last.y in 0f..size.height.toFloat() -> {
+                                haptics.performClick()
+                                toggle()
+                            }
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .graphicsLayer {
+                    val s = 1f - 0.1f * held
+                    scaleX = s
+                    scaleY = s
+                }
+                .then(
+                    if (held > 0.01f) {
+                        Modifier.border((2 * held).dp, scheme.tertiary.copy(alpha = 0.45f), CircleShape)
+                    } else {
+                        Modifier
+                    },
+                )
+                .clip(CircleShape)
+                .background(bg)
+                .drawBehind { if (hovered) drawRect(fg.copy(alpha = 0.08f)) },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = rememberFavoriteSymbolPainter(liked),
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(16.dp),
+            )
+        }
+    }
+}
+
+/** Title and artist, right-aligned (prototype .b3-id); a click opens the song's album. */
+@Composable
+private fun BarTitle(playing: DesktopNowPlaying?, maxWidth: Dp, onOpenAlbum: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val openable = playing?.canOpenAlbum == true
+    Column(
+        modifier = Modifier
+            .testTag(DesktopBarTags.TITLE)
+            .padding(horizontal = 12.dp)
+            .widthIn(max = maxWidth)
+            .then(
+                if (openable) {
+                    Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .handPointer()
+                        .clickable(onClick = onOpenAlbum)
+                } else {
+                    Modifier
+                },
+            ),
+        horizontalAlignment = Alignment.End,
+    ) {
+        if (playing == null) {
+            Text(
+                text = stringResource(R.string.np_empty_nothing_playing),
+                style = MaterialTheme.typography.bodyMedium,
+                color = scheme.onSurfaceVariant,
+                maxLines = 1,
+            )
+            return@Column
+        }
+        AnimatedContent(
+            targetState = playing.title,
+            transitionSpec = {
+                YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+            },
+            contentAlignment = Alignment.CenterEnd,
+            label = "desktopBarTitle",
+        ) { title ->
+            Text(
+                text = title,
+                color = scheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.End,
+                style = MaterialTheme.typography.titleSmall.copy(
+                    fontSize = 15.sp,
+                    lineHeight = 21.sp,
+                    fontWeight = FontWeight.SemiBold,
+                ),
+            )
+        }
+        Text(
+            text = playing.artist,
+            color = scheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.End,
+            style = MaterialTheme.typography.bodyMedium.copy(fontSize = 13.sp, lineHeight = 18.sp),
+        )
+    }
+}
+
+/**
+ * The cover and the arrow at the bar's far right (prototype .b3-cvb): a click opens or closes the Now
+ * Playing panel; the arrow points left while it is closed and turns to point right once it is open.
+ */
+@Composable
+private fun BarCoverKey(coverUrl: String?, panelOpen: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val scheme = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val coverScale by animateFloatAsState(
+        targetValue = if (hovered) 1.04f else 1f,
+        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive),
+        label = "desktopCoverHover",
+    )
+    val turn by animateFloatAsState(
+        targetValue = if (panelOpen) 180f else 0f,
+        animationSpec = YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Standard),
+        label = "desktopArrowTurn",
+    )
+    val nudge by animateFloatAsState(
+        targetValue = if (hovered) (if (panelOpen) 2f else -2f) else 0f,
+        animationSpec = YoinMotion.fastSpatialSpec(role = YoinMotionRole.Standard),
+        label = "desktopArrowNudge",
+    )
+    val arrow by animateColorAsState(
+        targetValue = when {
+            panelOpen -> scheme.primary
+            hovered -> scheme.onSurface
+            else -> scheme.onSurfaceVariant
+        },
+        animationSpec = YoinMotion.defaultEffectsSpec(),
+        label = "desktopArrowColor",
+    )
+    val label = stringResource(if (panelOpen) R.string.desktop_bar_panel_close else R.string.desktop_bar_panel_open)
+    BarTooltip(text = "$label  ·  Ctrl ⇧ P") {
+        Row(
+            modifier = Modifier
+                .testTag(DesktopBarTags.COVER)
+                .clip(RoundedCornerShape(10.dp))
+                .hoverable(source, enabled)
+                .handPointer(enabled)
+                .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
+                .semantics { contentDescription = label },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            ExpressiveMediaArtwork(
+                model = coverUrl,
+                contentDescription = null,
+                modifier = Modifier
+                    .size(DesktopShellMetrics.BarCoverSize)
+                    .graphicsLayer {
+                        scaleX = coverScale
+                        scaleY = coverScale
+                    },
+                shape = RoundedCornerShape(8.dp),
+                fallbackIcon = YoinSymbols.MusicNote,
+                tonalElevation = 0.dp,
+                requestSizePx = 168,
+            )
+            Box(
+                modifier = Modifier.size(22.dp, DesktopShellMetrics.BarCoverSize),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = YoinSymbols.ChevronLeft,
+                    contentDescription = null,
+                    tint = arrow,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .graphicsLayer {
+                            rotationZ = turn
+                            translationX = nudge.dp.toPx()
+                        },
+                )
+            }
+        }
+    }
+}
+
+/** A plain tooltip above its anchor (hover with a mouse, long-press with a finger). */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun BarTooltip(text: String, content: @Composable () -> Unit) {
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
+        tooltip = { PlainTooltip { Text(text) } },
+        state = rememberTooltipState(),
+    ) { content() }
+}
+
+/** A round 40dp key of the bar's (and the rail's) with its tooltip; lit when [selected]. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun BarTool(
@@ -659,13 +1309,10 @@ internal fun BarTool(
     enabled: Boolean = true,
     selected: Boolean = false,
     shortcut: String? = null,
+    iconSize: Dp = 22.dp,
 ) {
     val scheme = MaterialTheme.colorScheme
-    TooltipBox(
-        positionProvider = TooltipDefaults.rememberTooltipPositionProvider(TooltipAnchorPosition.Above),
-        tooltip = { PlainTooltip { Text(if (shortcut != null) "$label  ·  $shortcut" else label) } },
-        state = rememberTooltipState(),
-    ) {
+    BarTooltip(text = if (shortcut != null) "$label  ·  $shortcut" else label) {
         IconButton(
             onClick = onClick,
             enabled = enabled,
@@ -677,18 +1324,7 @@ internal fun BarTool(
                 contentColor = if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant,
             ),
         ) {
-            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(22.dp))
+            Icon(imageVector = icon, contentDescription = label, modifier = Modifier.size(iconSize))
         }
     }
 }
-
-/**
- * Whether letting go of the heart writes [draft]: only after a drag that changed the score, and only
- * when the pointer came up on its own (not cancelled).
- */
-internal fun shouldCommitHeldRating(lifted: Boolean, moved: Boolean, stored: Float?, draft: Float): Boolean =
-    lifted && moved && draft != stored
-
-/** The rating bar's height above the heart, and how far the pointer travels per point (0–10 over the bar). */
-private val RatingBarHeight = 168.dp
-private val RatingDragPerPoint = 16.dp

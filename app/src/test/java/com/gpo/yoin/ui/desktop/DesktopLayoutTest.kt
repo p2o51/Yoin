@@ -31,18 +31,33 @@ class DesktopLayoutTest {
     }
 
     @Test
-    fun should_keepTheBar72Tall_and_dropTheVolumeSliderFirst_when_theWindowNarrows() {
+    fun should_keepTheBar72Tall_and_dropTheVolumeSliderBeforeTheTitle_when_theWindowNarrows() {
         // Owner 2026-12-04: a little taller than the 56dp cover, not a two-tier block.
         assertEquals(72.dp, DesktopShellMetrics.BarHeight)
         assertTrue(DesktopShellMetrics.BarHeight > DesktopShellMetrics.BarCoverSize)
-        // The end group's room: half of what the centre leaves in the bar (the bar spans the window less its gaps).
-        fun endRoom(window: Int) = (
-            window.dp - DesktopShellMetrics.Gap * 2 - DesktopShellMetrics.BarStartPadding -
-                DesktopShellMetrics.BarEndPadding - desktopBarCentreWidth(window.dp)
-            ) / 2
-        assertTrue(desktopBarToolsWidth(showDevices = true, volumeSlider = true) <= endRoom(1280))
-        assertFalse(desktopBarToolsWidth(showDevices = true, volumeSlider = true) <= endRoom(960))
-        assertTrue(desktopBarToolsWidth(showDevices = true, volumeSlider = false) <= endRoom(960))
+        // Bar v3e (prototype dkBar3): the wave is 20 % of the window, 200–340dp.
+        assertEquals(256.dp, desktopBarLayout(1280.dp, showDevices = true).waveWidth)
+        assertEquals(200.dp, desktopBarLayout(960.dp, showDevices = true).waveWidth)
+        assertEquals(340.dp, desktopBarLayout(1920.dp, showDevices = true).waveWidth)
+        // 1280: everything, the title at its most.
+        val wide = desktopBarLayout(1280.dp, showDevices = true)
+        assertTrue(wide.volumeSlider)
+        assertEquals(DesktopShellMetrics.BarTitleMax, wide.titleWidth)
+        // 1000 (the Mac's narrow render) and 960, the shell's least: the slider still fits.
+        assertTrue(desktopBarLayout(1000.dp, showDevices = true).volumeSlider)
+        val narrow = desktopBarLayout(960.dp, showDevices = true)
+        assertTrue(narrow.volumeSlider)
+        assertTrue(narrow.titleWidth >= DesktopShellMetrics.BarTitleMin)
+        // Everything fits the bar at every width.
+        for (window in listOf(960, 1000, 1280, 1440, 1920)) {
+            val m = desktopBarLayout(window.dp, showDevices = true)
+            val used = desktopBarFixedWidth(m.waveWidth, m.volumeSlider, tools = 4) + m.titleWidth + 12.dp
+            assertTrue("$window: $used", used <= window.dp - DesktopShellMetrics.Gap * 2)
+        }
+        // Narrower still (a bar alone in a test): the slider gives way before the title.
+        val tight = desktopBarLayout(900.dp, showDevices = true)
+        assertFalse(tight.volumeSlider)
+        assertTrue(tight.titleWidth > 0.dp)
     }
 
     @Test
@@ -124,15 +139,6 @@ class DesktopLayoutTest {
         )
         assertEquals(listOf(1L, 2L, 3L, 4L, 5L), memoryDeckCards(pill).map { it.sessionId })
         assertTrue(memoryDeckCards(null).isEmpty())
-    }
-
-    @Test
-    fun should_keepTheRating_when_theHeartIsHeldAndLetGoWithoutADrag() {
-        assertFalse(shouldCommitHeldRating(lifted = true, moved = false, stored = 7.5f, draft = 7.5f))
-        assertFalse(shouldCommitHeldRating(lifted = true, moved = false, stored = null, draft = 0f))
-        assertFalse(shouldCommitHeldRating(lifted = false, moved = true, stored = 7.5f, draft = 9f))
-        assertFalse(shouldCommitHeldRating(lifted = true, moved = true, stored = 7.5f, draft = 7.5f))
-        assertTrue(shouldCommitHeldRating(lifted = true, moved = true, stored = null, draft = 6.2f))
     }
 
     @Test

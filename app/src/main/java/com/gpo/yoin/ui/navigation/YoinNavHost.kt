@@ -1759,6 +1759,7 @@ private fun YoinShell(
                 },
                 onOpenNowPlaying = openNowPlayingFromShell,
                 onWriteNote = desktopWriteNote,
+                snackbarHostState = snackbarHostState,
             )
         } else {
         // The columns region: everything beside the Now Playing panel. The

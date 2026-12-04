@@ -9,10 +9,20 @@
     <string name="desktop_search_placeholder">搜索歌曲、专辑、笔记</string>
     <string name="desktop_focus">聚焦</string>
     <string name="desktop_exit_focus">退出聚焦</string>
-    <string name="desktop_hold_to_rate">按住评分</string>
     <string name="desktop_close_scrapbook">关闭剪贴簿</string>
     <string name="desktop_album_hint">单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多</string>
     <string name="desktop_volume">音量</string>
     <string name="desktop_mute">静音</string>
     <string name="desktop_unmute">取消静音</string>
+    <string name="desktop_bar_like_hold">喜欢 · 长按评分</string>
+    <string name="desktop_bar_unlike_hold">取消喜欢 · 长按评分</string>
+    <string name="desktop_bar_score">你的评分 %1$s · 长按 ♥ 评分或清除</string>
+    <string name="desktop_bar_not_rated">未评分 · 长按 ♥ 评分或清除</string>
+    <string name="desktop_bar_ring_hint">长按爱心，再向上拖进评分条</string>
+    <string name="desktop_bar_panel_open">打开歌词、关于和笔记</string>
+    <string name="desktop_bar_panel_close">关闭歌词、关于和笔记</string>
+    <string name="desktop_rate_drag_up">向上拖动评分</string>
+    <string name="desktop_rate_release">松手评分</string>
+    <string name="desktop_rate_release_clear">松手清除</string>
+    <string name="desktop_snack_rated">已评 %1$s · %2$s</string>
 </resources>

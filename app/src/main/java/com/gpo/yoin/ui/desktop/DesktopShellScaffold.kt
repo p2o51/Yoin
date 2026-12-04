@@ -240,8 +240,8 @@ internal fun DesktopShellScaffold(
                 .fillMaxWidth()
                 .height(DesktopShellMetrics.BarHeight)
                 .graphicsLayer { alpha = barAlpha }
-                .clip(roomShape)
-                .background(if (focusOpen) colors.room.copy(alpha = 0.72f) else colors.room),
+                // Not clipped: the bar's rating bar rises out of the room, over the page.
+                .background(if (focusOpen) colors.room.copy(alpha = 0.72f) else colors.room, roomShape),
         ) {
             // Faded out in Focus: the bar takes no clicks until the pointer moves again.
             if (barAlpha > 0.01f) bar()
