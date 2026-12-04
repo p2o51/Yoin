@@ -128,6 +128,13 @@ struct AlbumAxisPan: UIGestureRecognizerRepresentable {
                   let mine = g.view else { return false }
             return scroll.isDescendant(of: mine)
         }
+
+        /// Never compete with the leading-edge back/zoom swipe on the same or ancestor view.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool {
+            if other is UIScreenEdgePanGestureRecognizer { return true }
+            if let name = other.name, name.contains("EdgePan") || name.contains("edgeSwipe") { return true }
+            return false
+        }
     }
 
     func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }

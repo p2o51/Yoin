@@ -27,6 +27,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -65,6 +66,8 @@ import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.continueon.continueOnCardScheme
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.inbox.InboxAddedCard
+import com.gpo.yoin.ui.inbox.InboxCardAction
 import com.gpo.yoin.ui.settings.serviceIdentity
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -72,6 +75,25 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinShapeTokens
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.delay
+
+/**
+ * The card's 加入收件箱: whether [canAdd] a prompt (a song or album with a title), the receipt of the last add
+ * ([added], shown in place of the card it came from), and the add and its Undo.
+ */
+@androidx.compose.runtime.Immutable
+class OpenInCardInbox(
+    val added: com.gpo.yoin.data.inbox.OpenInInbox.Added?,
+    val canAdd: (OpenInPrompt) -> Boolean,
+    val onAdd: (prompt: OpenInPrompt, serviceName: String) -> Unit,
+    val onUndo: (serial: Long) -> Unit,
+)
+
+/** The card's 加入收件箱 over the app's [OpenInInbox][com.gpo.yoin.data.inbox.OpenInInbox]. */
+@Composable
+fun rememberOpenInCardInbox(inbox: com.gpo.yoin.data.inbox.OpenInInbox): OpenInCardInbox {
+    val added by inbox.added.collectAsState()
+    return remember(inbox, added) { OpenInCardInbox(added, inbox::canAdd, inbox::add, inbox::undo) }
+}
 
 /**
  * The clipboard / share prompt (docs/open-in-yoin.md): a small card at the bottom of the shell, non-modal, on
@@ -95,6 +117,8 @@ fun OpenInCard(
     onAcceptProfile: (String) -> Unit = { onAccept() },
     /** The account in use's provider: a found link's Search names it to TalkBack ("Search on Subsonic"). */
     currentProvider: String? = null,
+    /** 加入收件箱 on a song or album link (docs/design.md › Inbox); null draws the card without it. */
+    inbox: OpenInCardInbox? = null,
 ) {
     // The last card stays drawn while it leaves.
     var shown by remember { mutableStateOf(prompt) }
@@ -102,7 +126,9 @@ fun OpenInCard(
     var menuOpen by remember(prompt?.serial) { mutableStateOf(false) }
     val accessibility = LocalAccessibilityManager.current
     val dismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(prompt?.serial, menuOpen) {
+    // A tap on 加入收件箱 turns the card into its receipt: the countdown starts again for its Undo.
+    val receiptShown = inbox?.added?.serial?.let { it == prompt?.serial } == true
+    LaunchedEffect(prompt?.serial, menuOpen, receiptShown) {
         if (prompt == null || menuOpen) return@LaunchedEffect
         val timeout = accessibility?.calculateRecommendedTimeoutMillis(
             AUTO_DISMISS_MS,
@@ -123,19 +149,47 @@ fun OpenInCard(
                 YoinMotion.fadeOut(role = YoinMotionRole.Standard),
         ) {
             shown?.let { card ->
-                OpenInCardBody(
-                    prompt = card,
-                    currentProvider = currentProvider,
-                    menuOpen = menuOpen,
-                    onMenuOpenChange = { menuOpen = it },
-                    onAccept = onAccept,
-                    onAcceptProfile = onAcceptProfile,
-                    onDismiss = onDismiss,
-                    modifier = Modifier
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
-                        .widthIn(max = 420.dp)
-                        .fillMaxWidth(),
-                )
+                val cardModifier = Modifier
+                    .padding(horizontal = 16.dp, vertical = 16.dp)
+                    .widthIn(max = 420.dp)
+                    .fillMaxWidth()
+                val added = inbox?.added?.takeIf { it.serial == card.serial }
+                // Kept in the Inbox: the card turns into its receipt in place (same surface, same slot).
+                AnimatedContent(
+                    targetState = added,
+                    transitionSpec = {
+                        YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                            YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+                    },
+                    contentKey = { it != null },
+                    label = "openInInbox",
+                ) { receipt ->
+                    if (receipt != null) {
+                        InboxAddedCard(
+                            title = receipt.title,
+                            artist = receipt.artist,
+                            onUndo = { inbox?.onUndo?.invoke(receipt.serial) },
+                            modifier = cardModifier,
+                        )
+                    } else {
+                        val serviceName = stringResource(serviceNameRes(card.link.service))
+                        OpenInCardBody(
+                            prompt = card,
+                            currentProvider = currentProvider,
+                            menuOpen = menuOpen,
+                            onMenuOpenChange = { menuOpen = it },
+                            onAccept = onAccept,
+                            onAcceptProfile = onAcceptProfile,
+                            onDismiss = onDismiss,
+                            modifier = cardModifier,
+                            secondaryAction = if (inbox != null && inbox.canAdd(card)) {
+                                { InboxCardAction { inbox.onAdd(card, serviceName) } }
+                            } else {
+                                null
+                            },
+                        )
+                    }
+                }
             }
         }
     }
@@ -152,6 +206,8 @@ internal fun OpenInCardBody(
     onAcceptProfile: (String) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A second action before the Split Button: the Inbox's 加入收件箱. Null draws the card without it. */
+    secondaryAction: (@Composable () -> Unit)? = null,
 ) {
     val haptics = rememberYoinHaptics()
     val page = MaterialTheme.colorScheme
@@ -245,6 +301,7 @@ internal fun OpenInCardBody(
                             )
                         }
                     }
+                    secondaryAction?.invoke()
                     OpenInSplitButton(
                         hit = hit,
                         searchLabel = searchLabel,

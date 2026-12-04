@@ -23,7 +23,8 @@ song then plays a silent file, so play-from-a-note's-second runs on the real eng
   acts out the rating bar's clear drop on `-screen np`; `-singDemo on|toggle` shows Sing's bar (the rating bar's form).
 - States for screenshots (DEBUG): `-albumLinkedDemo <n>` (with `-screen album-scrapbook`) shows the mock album linked to n
   other mock albums (the "Also showing" line); `-offlineDemo none|failed|downloaded` (with `-screen song-menu`) puts the
-  Download row on the mock song's sheet in that state; `-shareSaveDemo failed` (with `-shareDemo …`) leaves Save as a
+  Download row on the mock song's sheet in that state, and `-songMenuRecordDemo <notes>,<about>,<score|none>` its record
+  row (the counts and the score in its bar); `-shareSaveDemo failed` (with `-shareDemo …`) leaves Save as a
   failed save does.
 - Home (DEBUG): `-homeScrollTo <section id>` opens the feed scrolled to that section; `-echoesDemo cards|row|fallback|hidden`
   (with `-screen home`) shows a sample 回响 day in its layouts, `-echoesDemoPage <n>` rests its pager on page n.
@@ -34,4 +35,5 @@ song then plays a silent file, so play-from-a-note's-second runs on the real eng
 - Library (one collection, grid / list): `-screen library[-albums|-artists|-playlists|-songs|-favorites]`, `-libraryLayout grid|list`; DEBUG `-libraryLayoutDemo toggle` (the switch every 2.5 s, for screen recordings), `-libraryKindsDemo YES` (the mock's albums as albums, EPs and singles: Albums' kind tabs).
 - Open in Yoin (share extension `YoinShare`, clipboard music links): `../docs/open-in-yoin.md#ios`; QA shots `-screen home -openInDemo hit|found|paste|results|settings`.
 - Settings › Smart assist (DEBUG): `-screen settings -settingsOpenPage assist|lyrics|about|home|ondevice|online|links` pushes that page on the phone, `-settingsPick assist|musicLinks` picks it in the two-pane iPad Settings; `-settingsScrollBottom YES` opens a Settings page at its end, `-doodleStill YES` shows the header drawn.
+- Friends' apps question (DEBUG): `-screen home -friendsPrompt YES` shows the one-time 新功能 page (nothing recorded; `-friendsPicks QQMusic,Spotify` pre-picks, `-friendsPromptScrollBottom YES` opens at the chips); the landing's step via `-screen landing -landingAuto "wait:2500,goto:friends,friend:QQMusic"`.
 - Notes: `docs/ipad.md`, `docs/symbols-ios.md`, `docs/wave-progress.md`.

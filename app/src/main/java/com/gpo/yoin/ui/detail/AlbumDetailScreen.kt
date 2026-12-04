@@ -242,7 +242,7 @@ fun AlbumDetailScreen(
         // side panel ranks first and would take the tap. In the shell's
         // detail column it pops the column's stack, as before.
         @Suppress("NAME_SHADOWING")
-        val onBackClick: () -> Unit = if (LocalDetailHostMode.current == DetailHostMode.Pane) {
+        val onBackClick: () -> Unit = if (LocalDetailHostMode.current != DetailHostMode.Window) {
             onBackClick
         } else {
             backCollapse::requestBack

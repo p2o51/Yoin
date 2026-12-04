@@ -123,7 +123,7 @@ class _AppleMusicSongNamesDemoState extends State<AppleMusicSongNamesDemo> with 
   );
 }
 
-/// Settings › AI features (Android TipAiScene.kt), the real page body: the
+/// Settings › Smart assist › Online AI (Android TipAiScene.kt), the real page body: the
 /// dot picks DeepSeek in the service row, then the Best tier, then goes down
 /// to Try a song. The demo keeps its choices to itself: it never changes the
 /// real ones, opens no page and no link, and its fields take no focus.
@@ -217,7 +217,7 @@ class _AiServicesDemoState extends State<AiServicesDemo> with DemoSceneState imp
     // The fields are there to be seen: no focus, so no keyboard comes up over the tip.
     child: ExcludeFocus(
       child: DemoSettingsPage(
-        title: SettingsStrings.of(context).aiTitlePage,
+        title: SettingsStrings.of(context).assistOnlineAiTitle,
         scroll: _scroll,
         children: [
           AiSettingsBody(
@@ -492,7 +492,7 @@ class _SettingsRegroupedDemoState extends State<SettingsRegroupedDemo> {
           SettingsGroup(
             title: strings.sectionFeatures,
             children: [
-              SettingsItem(icon: YoinSymbols.sparkle, title: strings.aiTitle),
+              SettingsItem(icon: YoinSymbols.sparkle, title: strings.assistTitle),
               SettingsItem(icon: YoinSymbols.palette, title: appearance.sectionAppearance),
             ],
           ),

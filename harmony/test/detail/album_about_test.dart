@@ -12,6 +12,7 @@ import 'package:yoin/data/albumabout/album_credits.dart';
 import 'package:yoin/data/albumabout/yoin_album_about.dart';
 import 'package:yoin/data/memory/memory_store.dart';
 import 'package:yoin/data/model/model.dart';
+import 'package:yoin/detail/album_about_roles.dart';
 import 'package:yoin/detail/album_about_sheet.dart';
 import 'package:yoin/detail/album_scrapbook.dart';
 import 'package:yoin/detail/album_scrapbook_editor.dart';
@@ -438,18 +439,21 @@ void main() {
 
     testWidgets('should_paintTheDarkSchemesRoles_when_darkTheme', (tester) async {
       // No cover seed here, so the page reads the app's own dark scheme. SPEC_2025 Expressive's dark
-      // tertiaryContainer is a light tone (as on Android, bit for bit): the card is light on a dark page.
+      // tertiaryContainer is a light tone (as on Android, bit for bit), so the generated papers take
+      // albumAboutRoles' dark T26 paper and T90 ink instead (Android #433).
       final dark = yoinTheme(Brightness.dark).colorScheme;
       final light = yoinTheme(Brightness.light).colorScheme;
+      final roles = albumAboutRoles(dark);
+      expect(roles.container, isNot(dark.tertiaryContainer));
       await open(tester, rows: _generated(), brightness: Brightness.dark);
       Color materialOf(Finder text) =>
           tester.widget<Material>(find.ancestor(of: text, matching: find.byType(Material)).first).color!;
-      expect(materialOf(find.text(_blurb)), dark.tertiaryContainer);
-      expect(tester.widget<Text>(find.text(_blurb)).style!.color, dark.onTertiaryContainer);
+      expect(materialOf(find.text(_blurb)), roles.container);
+      expect(tester.widget<Text>(find.text(_blurb)).style!.color, roles.content);
       await tester.tap(find.text(_blurb));
       await settle(tester);
       final sheet = find.byType(AlbumAboutSheet);
-      // The sheet's paragraph card: the dark scheme's tertiaryContainer and its ink.
+      // The sheet's paragraph card: the same paper and ink.
       final card = tester.widget<DecoratedBox>(
         find
             .ancestor(
@@ -458,17 +462,17 @@ void main() {
             )
             .first,
       );
-      expect((card.decoration as ShapeDecoration).color, dark.tertiaryContainer);
+      expect((card.decoration as ShapeDecoration).color, roles.container);
       expect(
         tester.widget<Text>(find.descendant(of: sheet, matching: find.text(_blurb))).style!.color,
-        dark.onTertiaryContainer,
+        roles.content,
       );
-      // Regenerate sits on the dark surface in the dark tertiary (Android RegenerateButton), not the light one.
+      // Regenerate sits on the dark surface in the paper's mark (Android RegenerateButton), not the light tertiary.
       final button = tester.widget<FilledButton>(
         find.ancestor(of: find.text('Regenerate'), matching: find.byWidgetPredicate((w) => w is FilledButton)),
       );
       expect(button.style!.backgroundColor!.resolve({}), dark.surface);
-      expect(button.style!.foregroundColor!.resolve({}), dark.tertiary);
+      expect(button.style!.foregroundColor!.resolve({}), roles.mark);
       expect(dark.surface, isNot(light.surface));
       expect(dark.tertiary, isNot(light.tertiary));
       // The sheet itself is the dark surface.

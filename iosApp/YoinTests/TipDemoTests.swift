@@ -168,7 +168,7 @@ final class TipDemoTests: XCTestCase {
 
     func test_should_onlyShowDemos_when_theTipExists() {
         XCTAssertEqual(TipIllustration.scenes, [
-            "SearchByLink", "OpenInYoin", "AlbumLinks", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
+            "MagicSharing", "LibraryCollection", "SearchByLink", "OpenInYoin", "AlbumLinks", "ShareCards", "LongPressNote", "AlbumArtistLink", "SingMode", "AlbumAbout",
             "LibraryKindFilter", "NoteMentions", "MentionedIn", "MemorySearch",
             "SpotifyElsewhere", "MemoryLedger", "LyricHighlight", "AccountQuickSwitch", "FocusCover", "Downloads",
             "EditHome", "CoverMenu", "SongMenu", "PlayModes", "KeepScreenOn", "MiniPlayerMenu", "NoteMoments",
@@ -297,7 +297,7 @@ final class TipDemoTests: XCTestCase {
         let quick = DemoSongSheetRows.quick(nowPlaying: false, favorite: false)
         XCTAssertEqual(quick.map(\.id), ["next", "queue", "favorite", "share"])
         let groups = DemoSongSheetRows.groups(nowPlaying: false)
-        XCTAssertEqual(groups.map { $0.map(\.icon) }, [["playlist"], ["note", "artist"]], "an album's own song has no Go to album")
+        XCTAssertEqual(groups.map { $0.map(\.icon) }, [["playlist"], ["artist"]], "an album's own song has no Go to album")
     }
 
     func test_should_putTheFavoriteFirst_when_theSheetIsThePlayingSong() {
@@ -306,7 +306,7 @@ final class TipDemoTests: XCTestCase {
         XCTAssertTrue(quick[0].checked)
         XCTAssertEqual(quick[0].icon, "favorite_filled")
         XCTAssertTrue(quick[1].closes)
-        XCTAssertEqual(DemoSongSheetRows.groups(nowPlaying: true).map { $0.map(\.icon) }, [["album", "note", "artist"]])
+        XCTAssertEqual(DemoSongSheetRows.groups(nowPlaying: true).map { $0.map(\.icon) }, [["album", "artist"]])
     }
 
     func test_should_turnDownloadIntoRemove_when_theSongIsDownloaded() {

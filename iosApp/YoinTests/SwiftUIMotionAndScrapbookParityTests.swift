@@ -1,3 +1,4 @@
+import SwiftUI
 import XCTest
 @testable import Yoin
 
@@ -46,6 +47,63 @@ final class SwiftUIMotionAndScrapbookParityTests: XCTestCase {
         XCTAssertFalse(p.mounted)
         XCTAssertFalse(p.warming)
         XCTAssertFalse(p.dragging)
+    }
+
+    func test_memoriesPresentation_pullDealsOnceAcrossPrewarmPullAndCommit() {
+        let p = MemoriesPresentation()
+        p.containerHeight = 800
+        p.open(focus: "stale-album")
+        p.snapClosed()
+        let beforePull = p.openCount
+
+        p.prewarm()
+        XCTAssertNil(p.focusAlbumId, "prewarm must clear stale focusAlbumId before MemoriesView deals")
+        XCTAssertEqual(p.openCount, beforePull + 1)
+
+        p.pull(500)
+        XCTAssertEqual(p.openCount, beforePull + 1)
+
+        let opened = p.pullEnded(velocity: 400)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(p.openCount, beforePull + 1, "committing a pull must not re-shuffle the already-visible deck")
+        p.snapClosed()
+    }
+
+    func test_memoriesPresentation_coldPullDealsOnceWithoutPrewarm() {
+        let p = MemoriesPresentation()
+        p.containerHeight = 800
+        let beforePull = p.openCount
+
+        p.pull(480)
+        XCTAssertEqual(p.openCount, beforePull + 1)
+
+        let opened = p.pullEnded(velocity: 500)
+        XCTAssertTrue(opened)
+        XCTAssertEqual(p.openCount, beforePull + 1)
+        p.snapClosed()
+    }
+
+    func test_memoriesPageShape_returnsPureRectAtZeroRadiusAndRoundedWhenRetreating() {
+        let bleed = EdgeInsets(top: 50, leading: 0, bottom: 34, trailing: 0)
+        let rect = CGRect(x: 0, y: 0, width: 400, height: 700)
+        let expectedFull = CGRect(x: 0, y: -50, width: 400, height: 784)
+
+        let flat = MemoriesPageShape(bottomRadius: 0, bleed: bleed).path(in: rect)
+        XCTAssertEqual(flat.boundingRect, expectedFull)
+        XCTAssertEqual(flat.cgPath.boundingBoxOfPath, expectedFull)
+
+        let rounded = MemoriesPageShape(bottomRadius: 28, bleed: bleed, minHeight: 800).path(in: rect)
+        XCTAssertEqual(rounded.boundingRect.width, expectedFull.width, accuracy: 0.5)
+        XCTAssertEqual(rounded.boundingRect.height, 800, accuracy: 0.5)
+        XCTAssertNotEqual(flat, rounded)
+    }
+
+    func test_memoriesView_cardHeightIgnoresBottomSafeAreaExpansionDuringUpwardDrag() {
+        // Simulates iPhone Air (`containerHeight = 912`, `safeTop = 68`, `geoHeight = 748`)
+        // while `MemoriesPagePose` offsets upward through the bottom safe-area band.
+        XCTAssertEqual(MemoriesView.cardHeight(geoHeight: 748, containerHeight: 912, safeTop: 68), 844)
+        // Compact/split window where `geoHeight` is already larger than `containerHeight - safeTop`.
+        XCTAssertEqual(MemoriesView.cardHeight(geoHeight: 600, containerHeight: 620, safeTop: 40), 600)
     }
 
     func test_memoriesPresentation_settleSpringDoesNotOvershootOpenClamp() {

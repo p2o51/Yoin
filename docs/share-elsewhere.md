@@ -126,9 +126,15 @@ Renders: `ShareElsewhereRenders*` (`YOIN_RENDER_OUT=… ./gradlew :app:testDebug
 
 ## Platform gaps
 
-iOS / iPadOS / macOS: the panel is not started; its groundwork is in (2026-12-03): the Simple Icons logos as SVG template
-images (`iosApp/Yoin/Assets.xcassets/ServiceLogos/`, `OpenIn/ServiceLogo.swift`: same brand colours and ink pull, monograms
-for Amazon Music / Qobuz / QQ Music; CC0 notice in Settings › About › Open source licenses), `ShareElsewhere/FriendsAppsStore.swift`
-(`FriendsAppsStore`, `ShareElsewhereServices.order`, `orderByFriends`, `shouldAskFriendsApps`; UserDefaults
-`openIn.friendsMusicApps` / `openIn.friendsAppsPromptSeen`, device only) and the per-service switches (`OpenInSettings`).
-HarmonyOS: not started (logged in [platforms.md](platforms.md)).
+iOS / iPadOS / macOS (2026-12-03, parity of #438): `iosApp/Yoin/ShareElsewhere/` ports the data layer (`ShareElsewhereModels`, `ShareElsewhereMatcher` over the shared `TrackMatcher`, `NetworkShareElsewhereSearcher`, `OdesliHttpClient`, `ShareElsewhereSession`) and the panel (`ShareElsewherePanel`, `ShareElsewhereRepick`, presented by `ShareElsewhereCenter` as a sheet of its own over the root). The matcher, version marks, search words, tile order and song.link's offline page replay this app's golden vectors (`shared/src/commonTest/resources/golden/share-elsewhere.json`, written by `ShareElsewhereGoldenTest`; iOS `ShareElsewhereTests`). Differences: a SwiftUI menu row can't be held, so the album / artist entry is iPad's detail column only, where Share is a round button beside the Play split (as Android's CenteredBar promotes it; iPhone keeps Share in ▾ like Android's compact bar); a hold on a tile is the system context menu; the song's ISRC is read as the panel opens (iOS tracks don't carry it); "Link copied" shows in the panel (iOS has no system confirmation). Groundwork from 2026-12-03: the Simple Icons logos (`Assets.xcassets/ServiceLogos/`, `OpenIn/ServiceLogo.swift`), `FriendsAppsStore` and the per-service switches (`OpenInSettings`). The friends' apps question is in too (parity i3, 2026-12-03): the landing's Friends step right before Ready and the one-time 新功能 page after the update (`ShareElsewhere/FriendsAppsPromptPage.swift`, `FriendsAppsViews.swift`), with the same rules (`FriendsAppsPrompt`, `shouldAskFriendsApps`).
+HarmonyOS (2026-12-04, parity h6): `harmony/lib/data/shareelsewhere/` ports the data layer (`share_elsewhere_models.dart`,
+`share_elsewhere_matcher.dart` over the Dart `TrackMatcher`, `NetworkShareElsewhereSearcher`, `OdesliHttpClient`,
+`ShareElsewhereSession`, `FriendsAppsStore`), held to this app's golden vectors (`share_elsewhere_golden_test.dart` replays
+`share-elsewhere.json`), and `harmony/lib/shareelsewhere/` the panel, the re-pick sheet, the friends' apps parts, the landing's step
+and the 新功能 page. Differences: **no Spotify search** (HarmonyOS has no Spotify account): Spotify's tile is song.link's link, else
+the 「在 Spotify 中搜索」 row; Apple Music is searched only when an Apple Music account on the device names a token service (its
+developer token), else it is a song.link / search row like Spotify; the song's ISRC isn't known (HarmonyOS tracks don't carry it), so
+同版 comes from the services' own ISRCs only against a subject that has one; the panel is a modal sheet of the app's navigator (no
+Activity); 分享 goes through Share Kit; "Link copied" shows in the panel (HarmonyOS confirms no copy). The logos are the same Simple
+Icons paths (`harmony/lib/ui/brand/service_logo_paths.dart`, drawn by `ServiceLogo`), also on Settings › Magic links & sharing. The
+album / artist entry is the promoted round Share of the centred detail bar, as on Android. Tip: `HomeBubbleTip.magicSharing`.

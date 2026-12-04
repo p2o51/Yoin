@@ -16,6 +16,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/app/providers.dart';
 import 'package:yoin/data/openin/music_link.dart';
+import 'package:yoin/ui/component/meta_line.dart';
 import 'package:yoin/data/openin/music_link_metadata.dart';
 import 'package:yoin/data/openin/open_in_settings.dart';
 import 'package:yoin/library/library_search_view.dart';
@@ -273,9 +274,11 @@ void main() {
       expect(find.text('Magic links & sharing'), findsWidgets);
       expect(find.text('Detect music links in clipboard'), findsOneWidget);
       expect(find.text('Supported apps'), findsOneWidget);
-      await tester.dragUntilVisible(find.text('Deezer'), find.byType(Scrollable).first, const Offset(0, -200));
+      // Deezer's switch row (the friends' apps group below names it too).
+      final deezer = find.descendant(of: find.byKey(const ValueKey('link-service-Deezer')), matching: find.text('Deezer'));
+      await tester.dragUntilVisible(deezer, find.byType(Scrollable).first, const Offset(0, -200));
       await settle(tester, 5);
-      await tester.tap(find.text('Deezer'), warnIfMissed: true);
+      await tester.tap(deezer, warnIfMissed: true);
       await settle(tester, 5);
 
       expect(c.read(openInSettingsProvider).isServiceEnabled(MusicLinkService.deezer), isFalse);
@@ -288,7 +291,17 @@ void main() {
       await c.read(openInSettingsProvider.notifier).setClipboardEnabled(false);
       await tester.pumpWidget(app(Material(child: MusicLinksEntryRow(onOpen: () {})), c: c));
       await settle(tester, 2);
-      expect(find.text('Clipboard detection off'), findsOneWidget);
+      List<String> summary() => [
+        for (final g in tester.widget<MetaLine>(find.byType(MetaLine)).groups)
+          switch (g) {
+            MetaPlain(:final text) || MetaMuted(:final text) => text,
+            _ => '?',
+          },
+      ];
+      expect(summary(), ['Clipboard detection off', 'All 9 apps']);
+      await c.read(openInSettingsProvider.notifier).setServiceEnabled(MusicLinkService.deezer, false);
+      await settle(tester, 2);
+      expect(summary(), ['Clipboard detection off', '8 of 9 apps']);
     });
   });
 

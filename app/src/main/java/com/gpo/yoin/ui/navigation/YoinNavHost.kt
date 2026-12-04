@@ -279,11 +279,13 @@ internal fun YoinNavHost(
             factory = NowPlayingViewModel.Factory(app.container),
         )
 
-        // Only the Shell route lives in this NavDisplay now — detail pages are
-        // separate Activities. The stack therefore stays at a single entry, so
-        // onBack is effectively inert; the size>1 guard just keeps NavDisplay's
-        // required non-empty invariant safe.
+        // Detail pages normally launch as separate Activities. When the experimental
+        // DetailNav3Transitions toggle is on (and the window has no Wide detail pane),
+        // Album / Artist / Playlist routes push onto this Navigation 3 NavDisplay so
+        // push, pop, and predictive back run inside one window with 1:1 finger tracking.
+        val nav3DetailEnabled = DetailNav3Transitions.enabled
         val backStack = rememberNavBackStack(YoinRoute.Shell)
+        var nextRouteInstance by rememberSaveable { androidx.compose.runtime.mutableLongStateOf(1L) }
         val popPage: () -> Boolean = remember(backStack) {
             {
                 if (backStack.size > 1) {
@@ -294,13 +296,45 @@ internal fun YoinNavHost(
                 }
             }
         }
+        val pushNav3Album: (String) -> Unit = remember(backStack) {
+            { albumId ->
+                val id = nextRouteInstance++
+                backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id))
+            }
+        }
+        val pushNav3Artist: (String) -> Unit = remember(backStack) {
+            { artistId ->
+                val id = nextRouteInstance++
+                backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id))
+            }
+        }
+        val pushNav3Playlist: (String) -> Unit = remember(backStack) {
+            { playlistId ->
+                val id = nextRouteInstance++
+                backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id))
+            }
+        }
+        val musicConfigRev by app.container.musicConfigurationRevision.collectAsState()
+        LaunchedEffect(musicConfigRev) {
+            if (musicConfigRev == 0L) return@LaunchedEffect
+            while (backStack.size > 1) {
+                backStack.removeLastOrNull()
+            }
+        }
+        val topRoute = backStack.lastOrNull()
+        val isShellTop = topRoute == YoinRoute.Shell
 
         // Home's Memories bubble hears every press in the window — the bar,
         // the Now Playing pill, the snackbars all sit outside Home — and keeps
         // its once-per-foreground reminder above the shell's section switch.
         val memoryBubbleShell = rememberMemoryBubbleShell()
 
-        Box(modifier = Modifier.fillMaxSize().reportMemoryBubbleShellPresses(memoryBubbleShell)) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .then(if (backStack.size > 1) Modifier.background(Color.Black) else Modifier)
+                .reportMemoryBubbleShellPresses(memoryBubbleShell),
+        ) {
             NavDisplay(
                 backStack = backStack,
                 modifier = Modifier.fillMaxSize(),
@@ -317,17 +351,26 @@ internal fun YoinNavHost(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
-                // Only the Shell route lives in this NavDisplay now (detail pages
-                // are separate Activities). Shell never pushes/pops within the
-                // NavDisplay, so these specs are inert — keep them as no-ops.
                 transitionSpec = {
-                    YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
+                        DetailNav3Transitions.pushTransform(targetState.entries.size)
+                    } else {
+                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    }
                 },
                 popTransitionSpec = {
-                    YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
+                        DetailNav3Transitions.popTransform(targetState.entries.size)
+                    } else {
+                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    }
                 },
                 predictivePopTransitionSpec = {
-                    YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
+                        DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
+                    } else {
+                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    }
                 },
                 entryProvider = entryProvider {
                     entry<YoinRoute.Shell> {
@@ -353,41 +396,84 @@ internal fun YoinNavHost(
                                 nowPlayingViewModel = nowPlayingViewModel,
                                 widgetDetailRequest = widgetDetailRequest,
                                 onWidgetDetailConsumed = onWidgetDetailConsumed,
-                                // Detail pages are now separate Activities — launch
-                                // them so back navigation plays the device-native
-                                // cross-Activity predictive back. sharedTransitionKey
-                                // is no longer used (no cross-page shared element).
-                                // launchDetailFromShell delays the incoming
-                                // window's fade so the shell bar's nav→split
-                                // morph plays first (detail_bar_handoff_enter).
+                                nav3DetailEnabled = nav3DetailEnabled,
+                                isShellTop = isShellTop,
                                 onNavigateToSettings = { focusSection ->
                                     context.startActivity(SettingsActivity.intent(context, focusSection))
                                 },
                                 onNavigateToAlbum = { albumId, _ ->
-                                    launchDetailFromShell(
-                                        context,
-                                        AlbumDetailActivity.intent(context, albumId),
-                                        mode = detailLaunchMode(),
-                                    )
+                                    if (nav3DetailEnabled) {
+                                        pushNav3Album(albumId)
+                                    } else {
+                                        launchDetailFromShell(
+                                            context,
+                                            AlbumDetailActivity.intent(context, albumId),
+                                            mode = detailLaunchMode(),
+                                        )
+                                    }
                                 },
                                 onNavigateToArtist = { artistId, _ ->
-                                    launchDetailFromShell(
-                                        context,
-                                        ArtistDetailActivity.intent(context, artistId),
-                                        mode = detailLaunchMode(),
-                                    )
+                                    if (nav3DetailEnabled) {
+                                        pushNav3Artist(artistId)
+                                    } else {
+                                        launchDetailFromShell(
+                                            context,
+                                            ArtistDetailActivity.intent(context, artistId),
+                                            mode = detailLaunchMode(),
+                                        )
+                                    }
                                 },
                                 onNavigateToPlaylist = { playlistId, _ ->
-                                    launchDetailFromShell(
-                                        context,
-                                        PlaylistDetailActivity.intent(context, playlistId),
-                                        mode = detailLaunchMode(),
-                                    )
+                                    if (nav3DetailEnabled) {
+                                        pushNav3Playlist(playlistId)
+                                    } else {
+                                        launchDetailFromShell(
+                                            context,
+                                            PlaylistDetailActivity.intent(context, playlistId),
+                                            mode = detailLaunchMode(),
+                                        )
+                                    }
                                 },
                                 sharedTransitionScope = sharedTransitionScope,
                                 shellAnimatedVisibilityScope = shellAnimatedVisibilityScope,
                             )
                         }
+                    }
+                    entry<YoinRoute.Album> { route ->
+                        Nav3AlbumDetailEntry(
+                            route = route,
+                            app = app,
+                            nowPlayingViewModel = nowPlayingViewModel,
+                            isTop = topRoute == route,
+                            onBack = { popPage() },
+                            onPushAlbum = pushNav3Album,
+                            onPushArtist = pushNav3Artist,
+                            onPushPlaylist = pushNav3Playlist,
+                        )
+                    }
+                    entry<YoinRoute.Artist> { route ->
+                        Nav3ArtistDetailEntry(
+                            route = route,
+                            app = app,
+                            nowPlayingViewModel = nowPlayingViewModel,
+                            isTop = topRoute == route,
+                            onBack = { popPage() },
+                            onPushAlbum = pushNav3Album,
+                            onPushArtist = pushNav3Artist,
+                            onPushPlaylist = pushNav3Playlist,
+                        )
+                    }
+                    entry<YoinRoute.Playlist> { route ->
+                        Nav3PlaylistDetailEntry(
+                            route = route,
+                            app = app,
+                            nowPlayingViewModel = nowPlayingViewModel,
+                            isTop = topRoute == route,
+                            onBack = { popPage() },
+                            onPushAlbum = pushNav3Album,
+                            onPushArtist = pushNav3Artist,
+                            onPushPlaylist = pushNav3Playlist,
+                        )
                     }
                 },
             )
@@ -410,6 +496,8 @@ private fun YoinShell(
     nowPlayingViewModel: NowPlayingViewModel,
     widgetDetailRequest: WidgetDetailRequest?,
     onWidgetDetailConsumed: (WidgetDetailRequest) -> Boolean,
+    nav3DetailEnabled: Boolean,
+    isShellTop: Boolean,
     onNavigateToSettings: (focusSection: String?) -> Unit,
     onNavigateToAlbum: (String, String?) -> Unit,
     onNavigateToArtist: (String, String?) -> Unit,
@@ -532,9 +620,11 @@ private fun YoinShell(
     // Hoisted here so back, the bar and every exit trigger below reach it.
     val homeEdit = rememberHomeEditController(experienceSessionStore, homeViewModel)
     // The system media controls' tap, while the shell is in front.
-    TakeNowPlayingRequests(experienceSessionStore) {
-        homeEdit.snapExit()
-        experienceSessionStore.setNowPlayingExpanded(true)
+    if (isShellTop) {
+        TakeNowPlayingRequests(experienceSessionStore) {
+            homeEdit.snapExit()
+            experienceSessionStore.setNowPlayingExpanded(true)
+        }
     }
     LaunchedEffect(homeEdit) {
         homeViewModel.homeLayout.collect(homeEdit::onVmLayout)
@@ -991,6 +1081,10 @@ private fun YoinShell(
         if (hasDetailPane) {
             YoinPerf.detailClick("album", albumId, via = "pane")
             openPaneFromShell(DetailPaneRoute.Album(albumId))
+        } else if (nav3DetailEnabled) {
+            YoinPerf.detailClick("album", albumId, via = "nav3")
+            dismissMemoriesIfActive()
+            onNavigateToAlbum(albumId, sharedTransitionKey)
         } else if (canLaunchDetail()) {
             YoinPerf.detailClick("album", albumId, via = "activity")
             detailLaunchPending = true
@@ -1010,6 +1104,10 @@ private fun YoinShell(
         if (hasDetailPane) {
             YoinPerf.detailClick("artist", artistId, via = "pane")
             openPaneFromShell(DetailPaneRoute.Artist(artistId))
+        } else if (nav3DetailEnabled) {
+            YoinPerf.detailClick("artist", artistId, via = "nav3")
+            dismissMemoriesIfActive()
+            onNavigateToArtist(artistId, sharedTransitionKey)
         } else if (canLaunchDetail()) {
             YoinPerf.detailClick("artist", artistId, via = "activity")
             detailLaunchPending = true
@@ -1029,6 +1127,10 @@ private fun YoinShell(
         if (hasDetailPane) {
             YoinPerf.detailClick("playlist", playlistId, via = "pane")
             openPaneFromShell(DetailPaneRoute.Playlist(playlistId))
+        } else if (nav3DetailEnabled) {
+            YoinPerf.detailClick("playlist", playlistId, via = "nav3")
+            dismissMemoriesIfActive()
+            onNavigateToPlaylist(playlistId, sharedTransitionKey)
         } else if (canLaunchDetail()) {
             YoinPerf.detailClick("playlist", playlistId, via = "activity")
             detailLaunchPending = true
@@ -1049,10 +1151,12 @@ private fun YoinShell(
     // request pending through a pause or another detail's return settle.
     TakeWidgetDetailRequest(
         request = widgetDetailRequest,
-        enabled = hasDetailPane || (
-            !detailLaunchPending && experienceSessionStore.detailBackPhase.value == DetailBackPhase.Idle
+        enabled = isShellTop && (
+            hasDetailPane || nav3DetailEnabled || (
+                !detailLaunchPending && experienceSessionStore.detailBackPhase.value == DetailBackPhase.Idle
+            )
         ),
-        canOpen = { hasDetailPane || canLaunchDetail() },
+        canOpen = { isShellTop && (hasDetailPane || nav3DetailEnabled || canLaunchDetail()) },
         onConsumed = onWidgetDetailConsumed,
         onOpen = { request ->
             when (request.entity) {
@@ -1081,7 +1185,13 @@ private fun YoinShell(
             lifecycleOwner.lifecycle.withResumed {
                 // The tap gate and chrome hand-off, but Memories stays where
                 // it was (as an album opened from Memories keeps it).
-                if (canLaunchDetail()) {
+                if (nav3DetailEnabled) {
+                    when (top) {
+                        is DetailPaneRoute.Album -> onNavigateToAlbum(top.albumId, null)
+                        is DetailPaneRoute.Artist -> onNavigateToArtist(top.artistId, null)
+                        is DetailPaneRoute.Playlist -> onNavigateToPlaylist(top.playlistId, null)
+                    }
+                } else if (canLaunchDetail()) {
                     detailLaunchPending = true
                     try {
                         armDetailChrome()
@@ -1650,6 +1760,7 @@ private fun YoinShell(
                             onSearchLedgerAlbumClick = openSearchLedgerAlbum,
                             onSongLongClick = { song, leave -> librarySongMenu = song to leave },
                             accountSwitcher = accountSwitcher,
+                            inboxViewModel = viewModel(factory = com.gpo.yoin.ui.inbox.InboxViewModel.Factory(app.container)),
                             modifier = Modifier
                                 .fillMaxSize()
                                 .then(edgeContentPadding),
@@ -1901,7 +2012,7 @@ private fun YoinShell(
         // Home edit mode: back is a discrete Done without the haptic. On the
         // ROOT dispatcher, outside the section and column content, so it is
         // live whenever the resolver names it.
-        BackHandler(enabled = shellBackOwner == ShellBackOwner.HomeEdit) {
+        BackHandler(enabled = isShellTop && shellBackOwner == ShellBackOwner.HomeEdit) {
             homeEdit.commitAndExit(HomeEditExitReason.Back)
         }
 
@@ -2201,6 +2312,7 @@ private fun YoinShell(
                 onDismiss = openIn::dismiss,
                 currentProvider = app.container.profileManager.activeSource.collectAsState().value?.id,
                 modifier = Modifier.padding(bottom = openInBottom),
+                inbox = com.gpo.yoin.ui.openin.rememberOpenInCardInbox(app.container.openInInbox),
             )
             YoinSnackbarHost(
                 hostState = snackbarHostState,
