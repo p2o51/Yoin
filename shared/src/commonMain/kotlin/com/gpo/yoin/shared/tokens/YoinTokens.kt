@@ -325,9 +325,13 @@ object YoinTokens {
         const val JBI_COLUMN_GAP = 12.0
         const val JBI_ROW_GAP = 16.0
 
-        /** Recently Added: track-tile cover, album-card cover, and the gap inside the track grid. */
+        /**
+         * Recently Added: track-tile cover, album-card cover, and the gap inside the track grid. The album-card cover is
+         * also the phone's shelf cover (Recently Played, Your Playlists, Made For You, Other Accounts), on Jump Back In's
+         * 3-column rhythm (Android `HomeShelfCoverPhone`, which doesn't read this token).
+         */
         const val RECENTLY_ADDED_TRACK_COVER = 52.0
-        const val RECENTLY_ADDED_ALBUM_COVER = 82.0
+        const val RECENTLY_ADDED_ALBUM_COVER = 108.0
         const val RECENTLY_ADDED_TILE_GAP = 8.0
 
         /** Rediscover card (RediscoverSection.kt): height, backdrop, padding, shelf gap. */

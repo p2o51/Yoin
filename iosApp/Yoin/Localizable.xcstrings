@@ -2561,7 +2561,7 @@
         }
       }
     },
-    "Download again": {
+    "Retry download": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
@@ -5532,6 +5532,26 @@
           "stringUnit": {
             "state": "translated",
             "value": "恢复默认设置"
+          }
+        }
+      }
+    },
+    "Show as grid": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以网格显示"
+          }
+        }
+      }
+    },
+    "Show as list": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "以列表显示"
           }
         }
       }
@@ -16527,17 +16547,6 @@
         }
       }
     },
-    "Music links": {
-      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
-      "localizations": {
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "音乐链接"
-          }
-        }
-      }
-    },
     "Clipboard detection on": {
       "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-24.",
       "localizations": {
@@ -16637,57 +16646,57 @@
         }
       }
     },
-    "Links open or search in your current service by default. You can switch to another account from the card's menu." : {
-      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
+    "Links open or search in your current service by default. You can switch to another account from the card's menu.": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "默认在你当前使用的服务中打开或搜索链接，也可以通过卡片菜单切换其他账号。"
           }
         }
       }
     },
-    "Shared %@ link" : {
-      "comment" : "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "分享的 %@ 链接"
+    "Shared %@ link": {
+      "comment": "Open in Yoin (docs/open-in-yoin.md); Android strings_open_in.xml, copy: Rebecca 2026-11-29.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享的 %@ 链接"
           }
         }
       }
     },
-    "Current account" : {
-      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "当前账号"
+    "Current account": {
+      "comment": "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前账号"
           }
         }
       }
     },
-    "Other accounts" : {
-      "comment" : "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "其他账号"
+    "Other accounts": {
+      "comment": "Open in Yoin Split Button menu section; Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其他账号"
           }
         }
       }
     },
-    "More account options" : {
-      "comment" : "Open in Yoin Split Button accessibility label; Android strings_open_in.xml.",
-      "localizations" : {
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "更多账号选项"
+    "More account options": {
+      "comment": "Open in Yoin Split Button accessibility label; Android strings_open_in.xml.",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更多账号选项"
           }
         }
       }
@@ -17347,6 +17356,1320 @@
           "stringUnit": {
             "state": "translated",
             "value": "第 %1$lld 页，共 %2$lld 页"
+          }
+        }
+      }
+    },
+    "Smart assist": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). settings_assist_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "智慧辅助"
+          }
+        }
+      }
+    },
+    "Translation, About, Magic links and more": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). The Settings row's summary until an AI service is set up (settings_assist_summary_empty).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌词翻译、关于、魔法链接等"
+          }
+        }
+      }
+    },
+    "A little help while you listen": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). Under the header's doodle (settings_assist_caption).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听歌时，帮你一点小忙"
+          }
+        }
+      }
+    },
+    "While you listen": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). settings_assist_group_listening",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听歌时"
+          }
+        }
+      }
+    },
+    "Models and services": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). settings_assist_group_models",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "模型与服务"
+          }
+        }
+      }
+    },
+    "About and Ask": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关于与提问"
+          }
+        }
+      }
+    },
+    "Home and Memories": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_home_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首页与 Memories"
+          }
+        }
+      }
+    },
+    "On-device models": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_on_device_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "本机模型"
+          }
+        }
+      }
+    },
+    "Online AI": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_ai_service_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在线 AI"
+          }
+        }
+      }
+    },
+    "Translation by %@": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). %@ = the AI service (assist_translation_by).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 翻译"
+          }
+        }
+      }
+    },
+    "Sing ready": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_sing_ready",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唱歌已就绪"
+          }
+        }
+      }
+    },
+    "Sing not downloaded": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_sing_not_ready",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "唱歌模型未下载"
+          }
+        }
+      }
+    },
+    "%@ on": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). %@ = a feature's name: Suggested questions, Home greeting, Lyric Cards (assist_feature_on).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已开启"
+          }
+        }
+      }
+    },
+    "%@ off": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_feature_off",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@已关闭"
+          }
+        }
+      }
+    },
+    "Needs Apple Intelligence": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). iOS: Apple Intelligence where Android says Gemini Nano (assist_needs_nano).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "需要 Apple 智能"
+          }
+        }
+      }
+    },
+    "No API key": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_ai_no_key",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未填写密钥"
+          }
+        }
+      }
+    },
+    "Ready": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). On-device models row (assist_nano_ready).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已就绪"
+          }
+        }
+      }
+    },
+    "Downloading": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_nano_downloading",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "下载中"
+          }
+        }
+      }
+    },
+    "Not supported": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_nano_unsupported",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不支持"
+          }
+        }
+      }
+    },
+    "Checking": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_nano_checking",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "检查中"
+          }
+        }
+      }
+    },
+    "Lyrics translation": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_translation_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌词翻译"
+          }
+        }
+      }
+    },
+    "Tap Translate on the lyrics page. %1$@ translates into %2$@": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). %1$@ = the AI service, %2$@ = the answer language (assist_lyrics_translation_body).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在歌词页轻点「翻译」，由 %1$@ 译成%2$@"
+          }
+        }
+      }
+    },
+    "Finding lyrics": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_find_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找歌词"
+          }
+        }
+      }
+    },
+    "When a title doesn't match, %@ looks up its original release name": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_lyrics_find_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌名对不上时，由 %@ 查出原版发行名匹配歌词"
+          }
+        }
+      }
+    },
+    "Song and album About": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_info_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌曲与专辑「关于」"
+          }
+        }
+      }
+    },
+    "%@ writes song and album background": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_info_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 %@ 整理歌曲与专辑背景"
+          }
+        }
+      }
+    },
+    "Ask about the song you're playing": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_about_ask_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "随时询问正在播放的这首歌"
+          }
+        }
+      }
+    },
+    "Memories titles": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_memories_title (no-break space and word joiner as on Android).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memories 标⁠题"
+          }
+        }
+      }
+    },
+    "%@ writes titles and lines for your album Memories": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). assist_memories_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 %@ 为专辑 Memories 拟标题与文案"
+          }
+        }
+      }
+    },
+    "%@ (%@)": {
+      "comment": "Smart assist (Android strings_assist.xml, owner 2026-12-02; copy: Rebecca). Online AI row: the service with its tier, \"Gemini (Good)\" (assist_service_with_tier).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@（%2$@）"
+          }
+        }
+      }
+    },
+    "English": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "英语"
+          }
+        }
+      }
+    },
+    "Simplified Chinese": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "简体中文"
+          }
+        }
+      }
+    },
+    "Traditional Chinese": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "繁体中文"
+          }
+        }
+      }
+    },
+    "Japanese": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "日语"
+          }
+        }
+      }
+    },
+    "Korean": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "韩语"
+          }
+        }
+      }
+    },
+    "Spanish": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "西班牙语"
+          }
+        }
+      }
+    },
+    "French": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "法语"
+          }
+        }
+      }
+    },
+    "German": {
+      "comment": "Smart assist: an answer language (GeminiSettings.languages) as copy shows it (Android assist_language_*).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "德语"
+          }
+        }
+      }
+    },
+    "Magic links & sharing": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). settings_music_links_title",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "魔法链接与魔法分享"
+          }
+        }
+      }
+    },
+    "Supported apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). assist_link_services_label",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持的应用"
+          }
+        }
+      }
+    },
+    "Links from apps you turn off won't be detected from the clipboard or Open in Yoin.": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). assist_link_services_note",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "关闭后，不再识别该应用的剪贴板链接，也不会出现在「在 Yoin 中打开」里。"
+          }
+        }
+      }
+    },
+    "All %lld apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). Smart assist row: how many apps are on (assist_link_services_all).",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "全部 %lld 个应用"
+          }
+        }
+      }
+    },
+    "%lld of %lld apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). assist_link_services_some",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$lld/%2$lld 个应用"
+          }
+        }
+      }
+    },
+    "Your friends' music apps": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). friends_apps_settings_label",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朋友常用的音乐 App"
+          }
+        }
+      }
+    },
+    "When you hold Share, these apps come first, in the order you picked them.": {
+      "comment": "Magic links & sharing (Android strings_open_in.xml / strings_assist.xml / strings_share_elsewhere.xml). friends_apps_settings_note",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按「分享」时，这些 App 按你选的顺序排在最前面。"
+          }
+        }
+      }
+    },
+    "shareElsewhere.title": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share from another app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用其他平台的链接分享"
+          }
+        }
+      }
+    },
+    "shareElsewhere.entry": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_entry",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share from another app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用其他平台的链接分享"
+          }
+        }
+      }
+    },
+    "shareElsewhere.sourceOn %@": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_source_on",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "On %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前在 %@"
+          }
+        }
+      }
+    },
+    "shareElsewhere.editSearch": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_edit_search",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Edit search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "修改搜索"
+          }
+        }
+      }
+    },
+    "shareElsewhere.searchHint": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_search_hint",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Song, album or artist"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "歌名、专辑或歌手"
+          }
+        }
+      }
+    },
+    "shareElsewhere.aggregateTitle": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_aggregate_title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "One link for every app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通用链接"
+          }
+        }
+      }
+    },
+    "shareElsewhere.aggregateBody": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_aggregate_body",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Friends open it in their own app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "每位朋友都用自己的 App 打开"
+          }
+        }
+      }
+    },
+    "shareElsewhere.aggregateUnit": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_aggregate_unit",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "apps"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "个平台"
+          }
+        }
+      }
+    },
+    "shareElsewhere.sameRecording": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_same_recording",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Same recording"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同版"
+          }
+        }
+      }
+    },
+    "shareElsewhere.viaAggregate": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_via_aggregate",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Paired by song.link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由 song.link 匹配"
+          }
+        }
+      }
+    },
+    "shareElsewhere.failed": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_failed",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't load"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "加载失败"
+          }
+        }
+      }
+    },
+    "shareElsewhere.rateLimited": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_rate_limited",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Busy, try again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求过多"
+          }
+        }
+      }
+    },
+    "shareElsewhere.retry": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_retry",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        }
+      }
+    },
+    "shareElsewhere.searchOn %@": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_search_on",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search on %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 中搜索"
+          }
+        }
+      }
+    },
+    "shareElsewhere.searchInApps": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_search_in_apps",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search in the app"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "去平台里搜"
+          }
+        }
+      }
+    },
+    "shareElsewhere.noResults": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_no_results",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No results"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到结果"
+          }
+        }
+      }
+    },
+    "shareElsewhere.nothingTrack": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_nothing_track",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching songs"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到匹配曲目"
+          }
+        }
+      }
+    },
+    "shareElsewhere.nothingAlbum": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_nothing_album",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching albums"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到匹配专辑"
+          }
+        }
+      }
+    },
+    "shareElsewhere.nothingArtist": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_nothing_artist",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No matching artists"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未找到匹配艺人"
+          }
+        }
+      }
+    },
+    "shareElsewhere.shareText": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_share_text",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share title and artist only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "仅分享歌名与歌手"
+          }
+        }
+      }
+    },
+    "shareElsewhere.copyLink": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_copy_link",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制链接"
+          }
+        }
+      }
+    },
+    "shareElsewhere.openWeb": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_open_web",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in browser"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在浏览器打开"
+          }
+        }
+      }
+    },
+    "shareElsewhere.copied": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_copied",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link copied"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制链接"
+          }
+        }
+      }
+    },
+    "shareElsewhere.shareOn %@": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_share_on",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Share %@ link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "分享 %@ 链接"
+          }
+        }
+      }
+    },
+    "shareElsewhere.holdHint": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_hold_hint",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold a result to copy its link"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按结果可复制链接"
+          }
+        }
+      }
+    },
+    "shareElsewhere.editHint": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_edit_hint",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tap the song above to search other words"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "点上方的歌曲可以换个词搜索"
+          }
+        }
+      }
+    },
+    "shareElsewhere.otherVersion": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_other_version",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Other version"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "不同版本"
+          }
+        }
+      }
+    },
+    "shareElsewhere.view": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_view",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "View"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查看"
+          }
+        }
+      }
+    },
+    "shareElsewhere.search": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_search",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Search"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "搜索"
+          }
+        }
+      }
+    },
+    "shareElsewhere.use": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_use",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换成这个"
+          }
+        }
+      }
+    },
+    "shareElsewhere.repickTitle %@": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_repick_title",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pick on %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 中重新选择"
+          }
+        }
+      }
+    },
+    "shareElsewhere.neteaseShort": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_netease_short",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "NetEase Music"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网易云音乐"
+          }
+        }
+      }
+    },
+    "shareElsewhere.tracks %lld": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_tracks",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld track"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld tracks"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 首"
+          }
+        }
+      }
+    },
+    "shareElsewhere.more %lld": {
+      "comment": "Share elsewhere (docs/share-elsewhere.md; Android strings_share_elsewhere.xml) share_elsewhere_more",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld more"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "其余 %lld 条"
+          }
+        }
+      }
+    },
+    "Download again": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重新下载"
+          }
+        }
+      }
+    },
+    "What do your friends listen on?": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). friends_apps_question",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你朋友一般用什么软件听歌？"
+          }
+        }
+      }
+    },
+    "Pick as many as you like.": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). friends_apps_landing_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "可以多选。"
+          }
+        }
+      }
+    },
+    "friends_apps_new": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). friends_apps_new: the new-feature page's kicker",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "New"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "新功能"
+          }
+        }
+      }
+    },
+    "Links you get": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). magic_receive_label",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "收到链接"
+          }
+        }
+      }
+    },
+    "Spotify, Apple Music, QQ Music, NetEase or TIDAL links from friends play in Yoin: copy one and open Yoin, or pick Open in Yoin in the share menu.": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). magic_receive_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "朋友发来 Spotify、Apple Music、QQ 音乐、网易云、TIDAL 等链接：复制后打开 Yoin，或在分享菜单里选「在 Yoin 中打开」，直接在 Yoin 里听。"
+          }
+        }
+      }
+    },
+    "Links you send": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). magic_send_label",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发出链接"
+          }
+        }
+      }
+    },
+    "Hold Share to send a link that opens in your friend's app.": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). magic_send_body",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "长按「分享」，用朋友常用 App 的链接发出去。"
+          }
+        }
+      }
+    },
+    "NetEase Music": {
+      "comment": "Magic links & sharing, the friends' apps question (Android strings_share_elsewhere.xml). share_elsewhere_netease_short",
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网易云音乐"
+          }
+        }
+      }
+    },
+    "track_menu_record_notes %lld": {
+      "comment": "Android R.plurals.track_menu_record_notes: the song sheet's record row, inside its rating bar; a part that is 0 is left out",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld note"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld notes"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 条笔记"
+          }
+        }
+      }
+    },
+    "track_menu_record_about %lld": {
+      "comment": "Android R.plurals.track_menu_record_about",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld About"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld About"
+                }
+              }
+            }
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 条关于"
+          }
+        }
+      }
+    },
+    "track_menu_record_both %@ %@": {
+      "comment": "Android R.string.track_menu_record_both: notes, then About. A comma, never a ·",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@, %2$@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@，%2$@"
           }
         }
       }

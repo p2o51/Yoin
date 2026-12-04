@@ -5,7 +5,14 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 /// promotable BarExtraActions, which phones show as menu rows).
 @immutable
 final class DetailMenuAction {
-  const DetailMenuAction({required this.icon, required this.label, required this.onTap, this.promotable = false});
+  const DetailMenuAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.promotable = false,
+    this.onLongPress,
+    this.longPressLabel,
+  });
 
   final IconData icon;
   final String label;
@@ -17,6 +24,12 @@ final class DetailMenuAction {
   /// the centred bar's detail pose — it leaves ▾ for a round button beside
   /// Shuffle; everywhere else it stays a menu row.
   final bool promotable;
+
+  /// A hold on the promoted round button does something else (Share's Share
+  /// elsewhere, BarExtraAction.onLongClick); screen readers hear [longPressLabel].
+  /// A menu row has no hold, as on Android.
+  final VoidCallback? onLongPress;
+  final String? longPressLabel;
 }
 
 /// What a detail page puts in the window's one bar (its "detail pose":

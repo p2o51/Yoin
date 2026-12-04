@@ -63,3 +63,43 @@ func orderByFriends(rest: [OpenInLink.Service], friends: [OpenInLink.Service]) -
 func shouldAskFriendsApps(landingDone: Bool, landingShowing: Bool, store: FriendsAppsStore) -> Bool {
     landingDone && !landingShowing && !store.promptSeen && store.friendsApps.isEmpty
 }
+
+/// What the friends' apps question does with an answer, wherever it is put (the landing's Friends step, the
+/// one-time new-feature page; Android LandingViewModel.saveFriends and FriendsAppsPromptHost).
+@MainActor
+enum FriendsAppsPrompt {
+    /// A chip: picked last, or let go (the rest close up).
+    nonisolated static func toggled(_ picked: [OpenInLink.Service], _ service: OpenInLink.Service) -> [OpenInLink.Service] {
+        picked.contains(service) ? picked.filter { $0 != service } : picked + [service]
+    }
+
+    /// The new-feature page's Done: the picks are kept, and the page doesn't come back.
+    static func done(_ picked: [OpenInLink.Service], store: FriendsAppsStore) {
+        store.setFriendsApps(picked)
+        store.markPromptSeen()
+    }
+
+    /// The new-feature page's Skip: nothing kept, and the page doesn't come back either.
+    static func skip(store: FriendsAppsStore) {
+        store.markPromptSeen()
+    }
+
+    /// Leaving the landing's Friends step forward: what was picked is kept (nothing picked over nothing saved
+    /// writes nothing: Share elsewhere keeps its own order), and the question is never put again on its own.
+    static func leaveLandingStep(_ picked: [OpenInLink.Service], store: FriendsAppsStore) {
+        if !picked.isEmpty || !store.friendsApps.isEmpty { store.setFriendsApps(picked) }
+        store.markPromptSeen()
+    }
+
+    /// The launch's decision, made once (Android FriendsAppsPromptHost): only a real launch asks; screenshot and
+    /// QA launches (`-screen …`, `-demo`) and the forced landing never do.
+    static func atLaunch(landingDone: Bool, landingShowing: Bool, store: FriendsAppsStore, launch: LandingLaunch) -> Bool {
+        launch == .normal && shouldAskFriendsApps(landingDone: landingDone, landingShowing: landingShowing, store: store)
+    }
+}
+
+/// The new-feature page on screen. [persists]: Done / Skip are recorded (not for the `-friendsPrompt` QA page).
+struct FriendsPromptSession: Identifiable, Equatable, Sendable {
+    let id = UUID()
+    var persists: Bool
+}

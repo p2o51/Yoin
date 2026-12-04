@@ -143,7 +143,7 @@ object TrackMatcher {
     fun normalizeArtist(artist: String): String = normalize(artist).removePrefix("the ").trim()
 
     /** "Song (feat. X) - Remastered 2011" → "Song": credits and edition tags, not words that change the recording. */
-    internal fun stripDecorations(title: String): String {
+    fun stripDecorations(title: String): String {
         var result = title
         result = BRACKETED.replace(result) { match ->
             if (DECORATION.containsMatchIn(match.value)) "" else match.value
@@ -169,10 +169,10 @@ object TrackMatcher {
     fun sameVersion(a: String?, b: String?): Boolean = versionTags(a) == versionTags(b)
 
     /** The words in a title that name another recording of the song ("Live", "Remix"…). */
-    internal fun versionTags(title: String?): Set<String> =
+    fun versionTags(title: String?): Set<String> =
         VERSION_TAG.findAll(title.orEmpty()).map { it.value.lowercase().replace(WHITESPACE, " ") }.toSet()
 
-    internal fun splitArtists(artist: String): List<String> =
+    fun splitArtists(artist: String): List<String> =
         artist.split(ARTIST_SEPARATOR).map(String::trim).filter(String::isNotEmpty)
 
     @Volatile

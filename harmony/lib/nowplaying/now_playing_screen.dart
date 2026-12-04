@@ -294,8 +294,10 @@ class _NowPlayingScreenState extends ConsumerState<NowPlayingScreen> with Ticker
       ..onDeleted = _glowDeleteNote;
   }
 
-  /// A note saved: ink rises from the Write pill (or the lyrics' foot) to the current line.
-  void _glowSaveNote() {
+  /// A note saved: ink rises from the Write pill (or the lyrics' foot) to the current line; not for a note
+  /// that landed on the previous song (the song moved on while it was being written).
+  void _glowSaveNote(MediaId target) {
+    if (!shouldGlowNoteSave(target, _notes.current?.trackId)) return;
     final area = _signal.lyricsAreaRoot;
     final from =
         _signal.anchorOf(GlowAnchor.write) ??

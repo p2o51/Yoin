@@ -23,7 +23,7 @@ class AiServiceScope extends InheritedWidget {
   bool updateShouldNotify(AiServiceScope oldWidget) => oldWidget.provider != provider;
 }
 
-/// [AiServiceScope] following Settings › AI features.
+/// [AiServiceScope] following Settings › Smart assist › Online AI.
 class ActiveAiServiceScope extends ConsumerWidget {
   const ActiveAiServiceScope({super.key, required this.child});
 

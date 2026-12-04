@@ -7,8 +7,10 @@ enum SettingsPane: Hashable, Sendable {
     case account(String)
     /// Add account (ServiceSetupView with no account).
     case addAccount
-    case aiFeatures
+    /// Settings › Smart assist (was AI features).
+    case smartAssist
     case appearance
+    /// Smart assist › Magic links & sharing, opened straight from another screen (SettingsDestination).
     case musicLinks
     case labs
     case syncAndBackups
@@ -21,6 +23,15 @@ enum SettingsPane: Hashable, Sendable {
     case tips
     case about
     case licenses
+
+    /// The list's row that shows as picked while this page is beside it: a Smart assist page picks Smart assist
+    /// (Android SettingsScreen `SmartAssistFeatures`).
+    var listRow: SettingsPane {
+        switch self {
+        case .musicLinks: .smartAssist
+        default: self
+        }
+    }
 }
 
 /// Settings in two panes on a wide iPad window (owner 2026-11-13, I27; Android's Settings list-detail,
@@ -121,11 +132,11 @@ struct SettingsSplitView: View {
         }
         #if DEBUG
         // `-settingsPick <pane>` (QA screenshots): the row to pick once the panes are up
-        // (ai, labs, sync, neodb, tips, about, licenses, add, active).
+        // (assist, musicLinks, labs, sync, neodb, tips, about, licenses, add, active; ai = assist).
         .task {
             guard let p = UserDefaults.standard.string(forKey: "settingsPick") else { return }
             try? await Task.sleep(for: .milliseconds(700))
-            let panes: [String: SettingsPane] = ["ai": .aiFeatures, "labs": .labs, "sync": .cloudSync,
+            let panes: [String: SettingsPane] = ["ai": .smartAssist, "assist": .smartAssist, "labs": .labs, "sync": .cloudSync,
                                                  "neodb": .neodb, "tips": .tips, "about": .about,
                                                  "licenses": .licenses, "add": .addAccount,
                                                  "musicLinks": .musicLinks]
@@ -157,9 +168,9 @@ struct SettingsSplitView: View {
         switch pane {
         case .account(let id): ServiceSetupView(request: ServiceSetupRequest(profileId: id))
         case .addAccount: ServiceSetupView(request: ServiceSetupRequest())
-        case .aiFeatures: AIFeaturesPage()
+        case .smartAssist: SmartAssistPage()
         case .appearance: AppearanceSettingsPage()
-        case .musicLinks: MusicLinksSettingsPage()
+        case .musicLinks: MagicLinksSettingsPage()
         case .labs: LabsView()
         case .syncAndBackups: SyncAndBackupsPage()
         case .storage: StorageSettingsPage()
@@ -248,17 +259,5 @@ private struct SettingsSegmentBackground: ViewModifier {
                 .animation(Yoin.spatial, value: picked)
             }
             .accessibilityAddTraits(picked ? .isSelected : [])
-    }
-}
-
-/// Settings › Features and appearance › AI features, its own page (online AI + Experimental features).
-struct AIFeaturesPage: View {
-    var body: some View {
-        SettingsPage(title: String(localized: "AI features")) { app, row in
-            VStack(alignment: .leading, spacing: 28) {
-                GeminiSettingsSection(app: app, row: row, page: true)
-                LabsSection(app: app, row: row)
-            }
-        }
     }
 }

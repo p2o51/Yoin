@@ -90,6 +90,10 @@ struct ShareSheetView: View {
         .sensoryFeedback(.success, trigger: saved)
         .sensoryFeedback(.error, trigger: failed)
         .task { await loadCovers() }
+        #if DEBUG
+        // `-shareSaveDemo failed`: the Save button as a failed save leaves it (screenshots).
+        .task { if UserDefaults.standard.string(forKey: "shareSaveDemo") == "failed" { saveStatus = .failed } }
+        #endif
         .onChange(of: demoPick, initial: true) { _, p in
             guard let p else { return }
             pick(tab: p.tab)
@@ -346,7 +350,8 @@ struct ShareSheetView: View {
         HStack(spacing: 12) {
             Button(action: save) {
                 HStack(spacing: 8) {
-                    YoinIcon(saveStatus == .saved ? "download_done" : "download", size: 24)
+                    // A failed save offers Try again with Retry's symbol (Android YoinRetrySymbol).
+                    YoinIcon(saveStatus == .saved ? "download_done" : saveStatus == .failed ? "replay" : "download", size: 24)
                     Text(saveLabel).yoinRole(Tokens.type.labelLarge)
                         .contentTransition(.opacity)
                 }

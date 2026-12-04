@@ -6,7 +6,7 @@ import 'package:yoin/data/model/model.dart';
 import 'package:yoin/detail/artist_detail_screen.dart';
 import 'package:yoin/library/library_screen.dart';
 import 'package:yoin/library/library_view_model.dart';
-import 'package:yoin/library/library_views.dart';
+import 'package:yoin/library/library_collection_view.dart';
 import 'package:yoin/platform/storage/stores.dart';
 import 'package:yoin/shell/shell_state.dart';
 import 'package:yoin/shell/yoin_section.dart';
@@ -100,47 +100,45 @@ void main() {
       albums: [for (var i = 0; i < 90; i++) LibraryFixtures.album('al$i', name: 'Album $i', artist: 'Artist $i')],
     );
 
-    ScrollPosition allPosition(WidgetTester tester) => tester
-        .state<ScrollableState>(
-          find.descendant(of: find.byKey(libraryScrollStorageKey(LibraryTab.all)), matching: find.byType(Scrollable)),
-        )
+    ScrollPosition collectionPosition(WidgetTester tester) => tester
+        .state<ScrollableState>(find.descendant(of: find.byKey(libraryCollectionKey), matching: find.byType(Scrollable)))
         .position;
 
     testWidgets('should_restoreAllOffset_when_returningFromArtists', (tester) async {
       await _pumpLibrary(tester, big);
       await _settle(tester);
 
-      allPosition(tester).jumpTo(1500);
+      collectionPosition(tester).jumpTo(1500);
       await tester.pump();
 
       await tester.tap(find.text('Artists'));
       await _settle(tester);
-      expect(find.byKey(libraryScrollStorageKey(LibraryTab.all)), findsNothing, reason: 'All has faded out and gone');
+      expect(collectionPosition(tester).pixels, 0, reason: 'Artists, not seen yet, opens at its top');
 
       await tester.tap(find.byTooltip('Clear filter'));
       await _settle(tester);
 
-      expect(allPosition(tester).pixels, 1500);
+      expect(collectionPosition(tester).pixels, 1500);
     });
 
-    testWidgets('should_keepOneAllView_when_returningBeforeFadeOutEnds', (tester) async {
+    testWidgets('should_keepOneCollection_when_switchingBackBeforeTheSwitchEnds', (tester) async {
       final c = await _pumpLibrary(tester, big);
       await _settle(tester);
 
-      allPosition(tester).jumpTo(1200);
+      collectionPosition(tester).jumpTo(1200);
       await tester.pump();
 
       final vm = c.read(libraryViewModelProvider.notifier);
       vm.selectTab(LibraryTab.artists);
       await tester.pump(const Duration(milliseconds: 32));
-      expect(find.byKey(libraryScrollStorageKey(LibraryTab.all)), findsOneWidget, reason: 'All is still fading out');
+      expect(find.byKey(libraryCollectionKey), findsOneWidget, reason: 'one collection, the chips filter it');
       vm.selectTab(LibraryTab.artists); // the same chip again clears the filter
       await tester.pump(const Duration(milliseconds: 16));
-      expect(find.byKey(libraryScrollStorageKey(LibraryTab.all)), findsOneWidget, reason: 'revived, not mounted twice');
+      expect(find.byKey(libraryCollectionKey), findsOneWidget);
       await _settle(tester);
 
-      expect(find.byKey(libraryScrollStorageKey(LibraryTab.all)), findsOneWidget);
-      expect(allPosition(tester).pixels, 1200);
+      expect(find.byKey(libraryCollectionKey), findsOneWidget);
+      expect(collectionPosition(tester).pixels, 1200);
     });
   });
 }

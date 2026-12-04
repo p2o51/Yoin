@@ -103,6 +103,9 @@ final class AppModel {
     var glassFlavor: GlassFlavor = .system
     /// The first-run landing / Welcome guide over the shell (Landing/LandingView.swift); nil = none.
     var landing: LandingSession?
+    /// The one-time 新功能 page (Magic links & sharing, the friends' apps question) over the shell
+    /// (ShareElsewhere/FriendsAppsPromptPage.swift); nil = none.
+    var friendsPrompt: FriendsPromptSession?
     /// Search surface open (from the bar's search circle).
     var searchActive = false
     /// What search grew out of: the bar's circle morphs into the field;
@@ -433,6 +436,7 @@ final class AppModel {
         runProfilesScript()
         runSpotifyIssueDemo()
         OpenInDemo.launch(self)
+        ShareElsewhereDemo.launch(self)
         // `-landingReset YES`: forget that the landing was seen (QA of the first-run gate).
         if UserDefaults.standard.bool(forKey: "landingReset") { DefaultsLandingStore().reset() }
         #endif
@@ -440,6 +444,18 @@ final class AppModel {
         landing = LandingGate.atLaunch(store: DefaultsLandingStore(),
                                        hasAccount: !profiles.profiles.isEmpty || appleMusic.isAuthorized,
                                        launch: LaunchConfig.landingLaunch)
+        // After the update, once: the friends' apps question for a listener who went through the landing before
+        // it asked (an existing install was just marked through it above).
+        if FriendsAppsPrompt.atLaunch(landingDone: DefaultsLandingStore().isDone, landingShowing: landing != nil,
+                                      store: .shared, launch: LaunchConfig.landingLaunch) {
+            friendsPrompt = FriendsPromptSession(persists: true)
+        }
+        #if DEBUG
+        // `-friendsPrompt YES` (QA shots): the page over the shell, nothing recorded.
+        if UserDefaults.standard.bool(forKey: "friendsPrompt"), landing == nil {
+            friendsPrompt = FriendsPromptSession(persists: false)
+        }
+        #endif
     }
 
     /// Settings › About › Welcome guide.
