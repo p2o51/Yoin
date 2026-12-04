@@ -404,11 +404,11 @@ struct OnDeviceSwitches: View {
     }
 }
 
-/// A row's icon (Android SettingsRowIcon): 24 in onSurfaceVariant.
+/// A row's icon (Android SettingsRowIcon): 24 in onSurfaceVariant, in the 40 pt icon column.
 private struct AssistIcon: View {
     var name: String
     var app: CoverScheme
-    var body: some View { YoinIcon(name, size: 24).foregroundStyle(app.onSurfaceVariant) }
+    var body: some View { SettingsRowIcon(name: name, app: app) }
 }
 
 /// A Smart assist row (Android AssistRow): icon, title, its state as a MetaLine (the lead, then a muted detail
@@ -423,18 +423,17 @@ struct AssistNavRow<Destination: View>: View {
 
     var body: some View {
         NavigationLink { destination() } label: {
-            HStack(spacing: 16) {
+            HStack(spacing: SettingsRowMetrics.iconGap) {
                 AssistIcon(name: icon, app: app)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                    Text(title).yoinRole(Tokens.type.titleMedium).foregroundStyle(app.onSurface)
                     meta
                         .yoinRole(Tokens.type.bodyMedium)
                         .foregroundStyle(app.onSurfaceVariant)
                         .lineLimit(1)
                         .contentTransition(.opacity)
                 }
-                Spacer(minLength: 16)
-                YoinIcon("chevron_right", size: 20).foregroundStyle(app.onSurfaceVariant)
+                Spacer(minLength: 0)
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 14)
@@ -488,15 +487,15 @@ struct AssistInfoRow<Destination: View>: View {
     }
 
     private func label(chevron: Bool) -> some View {
-        HStack(spacing: 16) {
+        HStack(spacing: SettingsRowMetrics.iconGap) {
             AssistIcon(name: icon, app: app)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                Text(title).yoinRole(Tokens.type.titleMedium).foregroundStyle(app.onSurface)
                 Text(body_).yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: chevron ? 16 : 0)
-            if chevron { YoinIcon("chevron_right", size: 20).foregroundStyle(app.onSurfaceVariant) }
+            // No › (Android: an entry row is marked only in the two-pane list).
+            Spacer(minLength: 0)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 14)
@@ -529,10 +528,10 @@ struct AssistSwitchRow: View {
 
     var body: some View {
         Toggle(isOn: Binding(get: { on && enabled }, set: { on = $0 })) {
-            HStack(spacing: 16) {
+            HStack(spacing: SettingsRowMetrics.iconGap) {
                 AssistIcon(name: icon, app: app)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                    Text(title).yoinRole(Tokens.type.titleMedium).foregroundStyle(app.onSurface)
                     if let summary {
                         Text(summary).yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
                             .fixedSize(horizontal: false, vertical: true)
