@@ -49,38 +49,44 @@ fun sourceOfProvider(provider: String): DesktopSource? = DesktopSource.entries.f
 fun DesktopSource.accountKind(): AccountKind? = when (this) {
     DesktopSource.SUBSONIC -> AccountKind.SUBSONIC
     DesktopSource.APPLE_MUSIC -> AccountKind.APPLE_MUSIC
-    DesktopSource.SPOTIFY_CONNECT -> null
+    DesktopSource.SPOTIFY_CONNECT -> AccountKind.SPOTIFY
 }
 
 /**
  * The song id Android keys a Mac track by (`MediaId.rawId`): Subsonic's own id; on Apple Music the catalog
- * id (digits), and a library song MusicKit knows no catalog id for as `library:<id>`.
+ * id (digits), and a library song MusicKit knows no catalog id for as `library:<id>`; on Spotify the bare track
+ * id (the Mac's id is its URI, `spotify:track:<id>`).
  */
 fun androidSongId(source: DesktopSource, macId: String): String = when {
+    source == DesktopSource.SPOTIFY_CONNECT -> macId.removePrefix(SPOTIFY_TRACK_PREFIX)
     source != DesktopSource.APPLE_MUSIC -> macId
     macId.isAppleCatalogId() || macId.startsWith(LIBRARY_PREFIX) -> macId
     else -> LIBRARY_PREFIX + macId
 }
 
 /** [androidSongId] back to the id the Mac plays and keys the track by. */
-fun macTrackId(source: DesktopSource, songId: String): String =
-    if (source == DesktopSource.APPLE_MUSIC) songId.removePrefix(LIBRARY_PREFIX) else songId
+fun macTrackId(source: DesktopSource, songId: String): String = when (source) {
+    DesktopSource.APPLE_MUSIC -> songId.removePrefix(LIBRARY_PREFIX)
+    DesktopSource.SPOTIFY_CONNECT -> if (songId.startsWith(SPOTIFY_TRACK_PREFIX)) songId else SPOTIFY_TRACK_PREFIX + songId
+    DesktopSource.SUBSONIC -> songId
+}
 
 fun String.isAppleCatalogId() = isNotEmpty() && all(Char::isDigit)
 
 private const val LIBRARY_PREFIX = "library:"
+private const val SPOTIFY_TRACK_PREFIX = "spotify:track:"
 
 /**
  * What the heart writes on a service (Android `Capability.FAVORITES` / `LIBRARY_ADD`): Subsonic stars the
- * song; Apple Music has no heart — its slot adds the song to the Apple Music library, as Android's Now
- * Playing library button does; Spotify isn't connected on the Mac (Android: save to Your Library).
+ * song; Spotify saves it to Liked Songs (`PUT` / `DELETE /v1/me/library`); Apple Music has no heart — its slot
+ * adds the song to the Apple Music library, as Android's Now Playing library button does.
  */
 enum class HeartKind { FAVORITE, LIBRARY_ADD, NONE }
 
 fun DesktopSource.heartKind(): HeartKind = when (this) {
     DesktopSource.SUBSONIC -> HeartKind.FAVORITE
     DesktopSource.APPLE_MUSIC -> HeartKind.LIBRARY_ADD
-    DesktopSource.SPOTIFY_CONNECT -> HeartKind.NONE
+    DesktopSource.SPOTIFY_CONNECT -> HeartKind.FAVORITE
 }
 
 /** Android `LibraryMembership`: whether Apple Music has the song in the user's library. */
@@ -250,6 +256,11 @@ class TrackMarks(
             return null
         }
         if (!claim(key)) return null
+        // Spotify's heart flips at once and goes back if Spotify refuses (Android: optimistic over the saved-tracks
+        // mirror); Subsonic's follows the server's answer.
+        val optimistic = item.track.source == DesktopSource.SPOTIFY_CONNECT
+        val before = heartOf(item).let { (it as? Heart.Favorite)?.liked ?: !favorite }
+        if (optimistic) _hearts.update { it.copy(starred = it.starred + (key to favorite)) }
         return scope.launch {
             try {
                 val error = send { c.library.setStarred(item, favorite) }
@@ -257,6 +268,7 @@ class TrackMarks(
                     writes[key] = writeClock.incrementAndGet()
                     _hearts.update { it.copy(starred = it.starred + (key to favorite)) }
                 } else {
+                    if (optimistic) _hearts.update { it.copy(starred = it.starred + (key to before)) }
                     onEvent(if (favorite) MarkEvent.FAVORITE_SAVE_FAILED else MarkEvent.FAVORITE_REMOVE_FAILED)
                 }
             } finally {

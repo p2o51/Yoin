@@ -34,6 +34,13 @@ data class DesktopPlaybackState(
     val entryIds: List<Long> = emptyList(),
     /** Ids of the entries the user added with Play next / Add to queue (Android's `userQueued`). */
     val queued: Set<Long> = emptySet(),
+    /**
+     * Whether queue entries can be removed, moved or cleared. Spotify plays its own queue and only takes
+     * additions (Android: read only), so a Spotify Connect queue shows without those keys.
+     */
+    val queueEditable: Boolean = true,
+    /** Spotify Connect: the device that plays (the Spotify app on this Mac or elsewhere, a speaker); null for this Mac's own player. */
+    val playingOn: String? = null,
 ) {
     val current: DesktopTrack? get() = queue.getOrNull(index)
 
@@ -41,6 +48,16 @@ data class DesktopPlaybackState(
     fun entryId(i: Int): Long = entryIds.getOrNull(i) ?: -1L - i
 
     fun isQueued(i: Int): Boolean = entryIds.getOrNull(i)?.let { it in queued } == true
+}
+
+/**
+ * What a queue was started from (Android's `ActivityContext`): Spotify starts that album, playlist or Liked
+ * Songs as its context, so its own "playing from" and what it plays after the list match; null = a plain list.
+ */
+sealed interface PlayContext {
+    data class Album(val id: String) : PlayContext
+    data class Playlist(val id: String) : PlayContext
+    data object LikedSongs : PlayContext
 }
 
 /**
@@ -76,6 +93,9 @@ enum class PlayMode(val shuffle: Boolean, val repeatOne: Boolean) {
 interface DesktopPlayer {
     val state: StateFlow<DesktopPlaybackState>
     fun play(queue: List<DesktopTrack>, startIndex: Int = 0, positionMs: Long = 0)
+
+    /** [play] from an album, playlist or Liked Songs ([PlayContext]); players that don't need it just play the list. */
+    fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long, context: PlayContext?) = play(queue, startIndex, positionMs)
     fun pause()
     fun resume()
     fun togglePlayPause()

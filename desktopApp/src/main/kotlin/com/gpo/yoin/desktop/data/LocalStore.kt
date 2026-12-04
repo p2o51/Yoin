@@ -24,7 +24,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-enum class AccountKind { SUBSONIC, APPLE_MUSIC }
+enum class AccountKind { SUBSONIC, APPLE_MUSIC, SPOTIFY }
 
 /** A signed-in service. Secrets are in the Keychain under [id]; this holds only what's safe on disk. */
 @Serializable
@@ -34,6 +34,10 @@ data class Account(
     val label: String,
     val serverUrl: String? = null,
     val username: String? = null,
+    /** Spotify: the account's plan (`/me` product: "premium", "free"); playback needs Premium. */
+    val plan: String? = null,
+    /** Spotify: the sign-in stopped working (refresh token revoked): sign in again. */
+    val needsReconnect: Boolean = false,
 )
 
 @Serializable
@@ -71,6 +75,11 @@ data class Settings(
     /** The player's play mode (PlayMode name) and the app's volume, 0…1. */
     val playMode: String = "REPEAT_ALL",
     val volume: Float = 1f,
+    /**
+     * The Spotify Client ID the user brought (Android's `spotify_config`, an app-wide setting): Yoin ships none. A
+     * public identifier, not a secret — the tokens it gets are in the Keychain.
+     */
+    val spotifyClientId: String = "",
 )
 
 @Serializable
