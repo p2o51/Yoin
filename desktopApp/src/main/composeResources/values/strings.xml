@@ -44,11 +44,8 @@
     <string name="bar_mute">Mute</string>
     <string name="bar_unmute">Unmute</string>
     <string name="bar_volume_apple_music">Apple Music follows the Mac's volume</string>
-    <string name="bar_like_hold">Like · long-press to rate</string>
-    <string name="bar_unlike_hold">Unlike · long-press to rate</string>
-    <string name="bar_library_add_hold">Add to Apple Music library · long-press to rate</string>
-    <string name="bar_library_added_hold">In Apple Music library · long-press to rate</string>
-    <string name="bar_library_pending_hold">Check library addition · long-press to rate</string>
+    <string name="bar_like_hold">Like · long-press to add to a playlist</string>
+    <string name="bar_unlike_hold">Unlike · long-press to add to a playlist</string>
     <string name="heart_save_failed">Couldn't save to favorites</string>
     <string name="heart_remove_failed">Couldn't remove from favorites</string>
     <string name="library_added">Added to Apple Music library</string>
@@ -56,9 +53,9 @@
     <string name="library_add_failed">Couldn't add to Apple Music library</string>
     <string name="menu_add_library">Add to Apple Music library</string>
     <string name="about_server_rating">Server rating</string>
-    <string name="bar_score">Your score %1$s · long-press ♥ to rate or clear</string>
-    <string name="bar_not_rated">Not rated · long-press ♥ to rate or clear</string>
-    <string name="bar_ring_hint">Long-press the heart, then drag up into the bar to rate</string>
+    <string name="bar_score">Your score %1$s · long-press to rate or clear</string>
+    <string name="bar_not_rated">Not rated · long-press to rate</string>
+    <string name="bar_ring_hint">Long-press the ring, then drag up into the bar to rate</string>
     <string name="bar_panel_open">Open lyrics, About and Note</string>
     <string name="bar_panel_close">Close lyrics, About and Note</string>
     <string name="rate_drag_up">Drag up to rate</string>
@@ -121,7 +118,7 @@
     <string name="menu_view_scrapbook">View in scrapbook</string>
     <string name="menu_write_note">Write a note</string>
     <string name="mouse_double">Play a track from here</string>
-    <string name="mouse_hold_heart">Hold the heart, drag: rate</string>
+    <string name="mouse_hold_heart">Hold the heart: add to a playlist</string>
     <string name="mouse_hover">Tooltips name the shortcut</string>
     <string name="mouse_move">Wake Focus controls</string>
     <string name="mouse_right">Track and record menu</string>
@@ -363,4 +360,24 @@
         <item quantity="one">%1$d note removed on this device</item>
         <item quantity="other">%1$d notes removed on this device</item>
     </plurals>
+    <string name="bar_like">Like</string>
+    <string name="bar_unlike">Unlike</string>
+    <string name="bar_library_add">Add to Apple Music library</string>
+    <string name="bar_library_added">In Apple Music library</string>
+    <string name="bar_library_pending">Check library addition</string>
+    <string name="mouse_hold_ring">Hold the score ring, drag: rate · back onto it: clear</string>
+    <string name="playlist_sheet_title">Add to playlist</string>
+    <string name="playlist_create_row">Create new playlist…</string>
+    <string name="playlist_name_label">Name</string>
+    <string name="playlist_create">Create</string>
+    <string name="playlist_cancel">Cancel</string>
+    <string name="playlist_loading">Loading playlists…</string>
+    <string name="playlist_none">No playlists you can add to yet</string>
+    <string name="playlist_load_failed">Couldn't load playlists</string>
+    <string name="playlist_song_count">%1$d songs</string>
+    <string name="playlist_added_to">Added to %1$s</string>
+    <string name="playlist_couldnt_add_to">Couldn't add to %1$s</string>
+    <string name="playlist_couldnt_create">Couldn't create "%1$s"</string>
+    <string name="playlist_created_but_failed">Created %1$s but couldn't add tracks</string>
+    <string name="mouse_click">Click a track: its scrapbook</string>
 </resources>

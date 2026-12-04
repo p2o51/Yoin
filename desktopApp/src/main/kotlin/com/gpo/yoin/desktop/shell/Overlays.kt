@@ -55,8 +55,10 @@ import com.gpo.yoin.desktop.res.home_memories
 import com.gpo.yoin.desktop.res.home_playlists
 import com.gpo.yoin.desktop.res.home_recently_added
 import com.gpo.yoin.desktop.res.home_rediscover
+import com.gpo.yoin.desktop.res.mouse_click
 import com.gpo.yoin.desktop.res.mouse_double
 import com.gpo.yoin.desktop.res.mouse_hold_heart
+import com.gpo.yoin.desktop.res.mouse_hold_ring
 import com.gpo.yoin.desktop.res.mouse_hover
 import com.gpo.yoin.desktop.res.mouse_move
 import com.gpo.yoin.desktop.res.mouse_right
@@ -98,6 +100,7 @@ fun Overlays(app: YoinApp) {
         }
         is Overlay.AddSpotify -> Scrim(app) { AddSpotifySheet(app, o.reuseId) }
         Overlay.CloudSync -> app.cloudSync?.let { sync -> Scrim(app) { CloudSyncSheet(app, sync) } }
+        is Overlay.AddToPlaylist -> Scrim(app) { PlaylistPickerSheet(app, o.item) }
         null -> Unit
     }
 }
@@ -142,8 +145,9 @@ private fun ShortcutsSheet(app: YoinApp) {
             "$CMD F" to Res.string.sc_search, "$CMD 1 $CMD 2" to Res.string.sc_home_lib, "Esc" to Res.string.sc_esc, "?" to Res.string.sc_sheet,
         ),
         Res.string.sc_mouse to listOf(
-            "Double-click" to Res.string.mouse_double, "Right-click" to Res.string.mouse_right,
-            "Hover" to Res.string.mouse_hover, "Move" to Res.string.mouse_move, "Hold ♥" to Res.string.mouse_hold_heart,
+            "Click" to Res.string.mouse_click, "Double-click" to Res.string.mouse_double, "Right-click" to Res.string.mouse_right,
+            "Hover" to Res.string.mouse_hover, "Move" to Res.string.mouse_move, "Hold ◯" to Res.string.mouse_hold_ring,
+            "Hold ♥" to Res.string.mouse_hold_heart,
         ),
     )
     SheetCard(860) {

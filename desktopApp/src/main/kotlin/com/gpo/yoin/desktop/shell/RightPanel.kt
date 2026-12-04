@@ -56,6 +56,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.app.PanelTab
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
@@ -180,10 +181,15 @@ fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
             lines = lines,
             currentIndex = mine?.lyrics?.lineIndexAt(pos) ?: -1,
             onSeek = { app.player.seekTo(it) },
-            modifier = modifier.fillMaxSize().padding(horizontal = 20.dp),
-            lineStyle = MaterialTheme.typography.titleMedium,
-            contentPadding = PaddingValues(top = 16.dp, bottom = 200.dp),
-            anchor = 0.3f,
+            modifier = modifier.fillMaxSize(),
+            // A size up from Android's phone list (bodyLarge → titleLarge, Android's full-screen lyrics use
+            // headlineSmall): the panel is read from a desk, not held in a hand (YOI-43).
+            lineStyle = MaterialTheme.typography.titleLarge.copy(fontSize = 21.sp, lineHeight = 29.sp),
+            anchor = 0.42f,
+            linePadding = 7.dp,
+            fadeTop = 36.dp,
+            fadeBottom = 72.dp,
+            horizontalPadding = 20.dp,
         )
     }
 }

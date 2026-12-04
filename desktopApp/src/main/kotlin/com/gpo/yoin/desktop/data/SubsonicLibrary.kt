@@ -159,5 +159,29 @@ class SubsonicLibrary(
 
     override suspend fun isStarred(track: TrackItem): Boolean? = io { client.getSong(track.track.id) }?.starred
 
+    // Playlists (Android `SubsonicMusicSource.addTracksToPlaylist` / `createPlaylist`).
+    override val playlistWrites: Boolean get() = true
+
+    override suspend fun writablePlaylists() = io { client.getPlaylists() }.filter { it.canWrite }.map(map::playlist)
+
+    override suspend fun addToPlaylist(playlistId: String, songIds: List<String>) {
+        if (songIds.isEmpty()) return
+        io { client.updatePlaylist(playlistId, null, null, null, songIds, emptyList()) }
+    }
+
+    override suspend fun createPlaylist(name: String, songIds: List<String>) {
+        // As Android: create it empty, then add (so "created but not filled" is told apart).
+        val created = io { client.createPlaylist(name, null, emptyList()) }
+            ?: io { client.getPlaylists() }.lastOrNull { it.name == name && it.canWrite }?.let { com.gpo.yoin.shared.data.model.PlaylistDetail(it, emptyList()) }
+            ?: throw LibraryException(LibraryException.Reason.OTHER, "createPlaylist returned no playlist")
+        try {
+            addToPlaylist(created.summary.id, songIds)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw PlaylistCreatedButNotFilled(e)
+        }
+    }
+
     override fun close() = client.close()
 }

@@ -67,10 +67,11 @@ const val CMD = "⌘"
 /** A hover tooltip naming the control and its chord (prototype data-tip "Label|Keys"). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-fun Tip(label: String, keys: String? = null, above: Boolean = false, content: @Composable () -> Unit) {
+fun Tip(label: String, keys: String? = null, above: Boolean = false, enabled: Boolean = true, content: @Composable () -> Unit) {
+    // [enabled] = false keeps the same composition (a gesture under way on [content] isn't torn down) and shows nothing.
     TooltipArea(
         tooltip = {
-            Surface(
+            if (enabled) Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.inverseSurface,
                 shadowElevation = 2.dp,

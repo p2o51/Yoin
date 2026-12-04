@@ -31,7 +31,8 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # a JBR: see "Title bar"
 ./gradlew :desktopApp:run                       # real player when libYoinMacPlayer loads
 ./gradlew :desktopApp:test                      # layout rules, mapping, Home feed, store, player, bar UI tests
-#   BottomBarUiTest drives the bar with the mouse (rate, clear + Undo, cancel, unrated, like, panel) and
+#   BottomBarUiTest drives the bar with the mouse (ring hold: rate, clear + Undo, in-place release cancels, cancel,
+#   unrated, click hint; heart: like, hold → playlist picker add / create; panel) and
 #   writes PNGs of each state to -Pyoin.shots=<dir> (default desktopApp/build/ui-shots)
 # Packaged + signed (Apple Music's consent on this Mac belongs to the Developer ID signature):
 YOIN_SIGN_IDENTITY=<Developer ID SHA-1> ./gradlew :desktopApp:signMacApp \
@@ -41,7 +42,8 @@ YOIN_SIGN_IDENTITY=<Developer ID SHA-1> ./gradlew :desktopApp:signMacApp \
 Development against made-up data (never a real server): `scripts/mac/mock_subsonic_desktop.py`
 serves 15 albums / 6 artists / 5 playlists with generated covers and a few synced lyrics; sign in with
 `http://127.0.0.1:4534`, user `demo` and the password given to the script. It keeps stars and ratings
-like a server (`star` / `unstar` / `setRating` change every song reply and `getStarred2`);
+like a server (`star` / `unstar` / `setRating` change every song reply and `getStarred2`), and takes playlist
+writes (`updatePlaylist` songIdToAdd, `createPlaylist`; one playlist, "Shared by Mika", belongs to another user);
 `--record <file>` appends each write as a JSON line, `--fail-writes` refuses them.
 
 ```bash
@@ -73,9 +75,10 @@ artist:<id>,playlist:<id>,search:<text>,settings,signin,focus,panel:lyrics|about
 edithome,addapple`, `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs),
 `yoin.dev.signin=<url>|<user>|<password>` (signs in to the mock server at launch, under the last run's
 account id; the token pair stays in memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes
-the bar's hold-to-rate, pointer in the bar at 8.6 / on the clear button, for screenshots),
-`yoin.dev.marks=rate:<0–10>,clear,heart,wait:<ms>` (after play and route, on the playing song, through the
-same calls as the bar's heart and hold-to-rate: checks the write-back against the mock),
+the score ring's hold, pointer in the bar at 8.6 / back on the ring = the clear button, for screenshots),
+`yoin.dev.marks=rate:<0–10>,clear,heart,playlist,addto:<playlist id>,newlist:<name>,wait:<ms>` (after play and
+route, on the playing song, through the same calls as the bar's ring, heart and the playlist picker: checks the
+write-back against the mock),
 `yoin.dev.queue=next:<albumId>:<track#>,add:…,nextalbum:<albumId>,addalbum:…,remove:<i>,move:<from>:<to>,clear,
 skip:<i>,seek:<sec>,mode:<PlayMode>,open,hover:<i>,wait:<ms>` (queue edits through the menus' and the card's calls;
 each step prints the queue to stderr; with the real player, `YOIN_AV_DEBUG=1` makes AVQueuePlayer print its own
@@ -87,14 +90,25 @@ queue — song ids only — after each edit).
 |---|---|---|
 | Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; as the window narrows the expanded rail collapses, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
 | Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred, greeting + shortcuts + settings + avatar (account menu with Edit Home) |
-| Rail | `shell/LibraryRail.kt` | covers with memory marks, playing bar; ⌘B expands (filters, titles, scores) |
-| Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating: click the heart = like; hold it 0.32 s (it never moves) and a rated song's ring morphs in place into the clear button (circle → rounded square in an error tint with a bin; under the pointer it swells into the red 9-sided cookie) while the rating bar rises above it; drag up into the bar = live score ("Release to rate"), release on the clear button = clear with Undo in the snackbar for 5 s, anywhere else = cancel. An unrated song's ring stays a ring. Mode and volume persist in settings |
-| Panel | `shell/RightPanel.kt` | Lyrics / About / Note only |
+| Rail | `shell/LibraryRail.kt` | covers; the open page's entry marked only by the accent bar on the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; an album with a score shows it in a small chip on the cover's corner, unrated albums show nothing; hover lifts the cover; ⌘B expands (filters, titles, scores) |
+| Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating (YOI-43): hold the **score ring** 0.32 s (it never moves) and the rating bar rises above it; for a rated song the ring morphs in place into the clear button (circle → rounded square in an error tint with a bin). Drag up into the bar = live score ("Release to rate"); release there = rate. Leave the ring and come back onto it and it swells into the red 9-sided cookie ("Release to clear"): release = clear with Undo in the snackbar for 5 s. A hold released in place without leaving the ring cancels (a stray slow click never wipes a score), as does a release anywhere else; an unrated song's ring has nothing to clear. A click on the ring only says how ("Long-press the ring, then drag up into the bar to rate"). The **heart**: click = like (unchanged); hold 0.45 s = **Add to playlist** (Android's Now Playing heart, `onLongClick = onAddCurrentToPlaylist`), the release then does nothing; where the account can't add to playlists (Apple Music's library key, as Android) a hold does nothing and never likes. Mode and volume persist in settings |
+| Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`ported/component/EdgeFade.kt`) |
+| Playlist picker | `shell/PlaylistPicker.kt` | the heart's long press (Android `AddToPlaylistSheet`): the song, "Create new playlist…" (a name field in place, Enter creates), the playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time; a click adds and closes, the snackbar says "Added to X" / "Couldn't add to X" / "Created X but couldn't add tracks" |
 | Queue card | `shell/QueuePanel.kt` | over the bar's right end (the bar's Queue key): Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
-| Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics; bar and leave key fade after 4 s idle |
+| Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
+| Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
 | Pages | `pages/` | Home (Activities — the newest card takes the wide slot, 3 : 2, the second widening to its title —, Jump Back In, Recently Added, Memories deck, Rediscover, Playlists; Edit Home order/visibility), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
 | Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⌘,, Esc, ? (AWT key dispatch) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue …), album / playlist / artist menu (… Play next / Add to queue for all its songs) |
+
+**First acceptance pass (YOI-43, 2026-12-05).** Ring hold rates / heart hold adds to a playlist (above); side-panel
+lyrics larger with soft edges; rail: no tinted selection box, no "no score yet" disc on every cover (the old corner
+disc was the Home memory mark — filled for a scored album, dashed for none — which read as noise on the rail); Focus
+lyrics centred on the cover instead of near the bottom (the old seating added the list's 40 % padding to a negative
+scroll offset, putting the current line at ~82 % of the height); album header and footer re-spaced. Before / after
+captures from the real app against the mock and the UI tests' PNGs were taken on this Mac. Playlist writes:
+Subsonic `updatePlaylist` / `createPlaylist` (created empty, then the song added, as Android), Spotify `POST
+/v1/playlists/{id}/items` / `POST /v1/me/playlists` (private) — the Spotify ones only against the fake server.
 
 **Title bar.** On the JetBrains Runtime the native title bar is made 52 dp tall (`jbr-api`
 `CustomTitleBar`) so macOS centres the traffic lights on the row; empty parts of the row pass presses

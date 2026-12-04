@@ -210,6 +210,36 @@ class SpotifyLibrary(
         answer
     }
 
+    // ---- playlists (Android `SpotifyWriteFacade`): only the user's own are writable (`owner.id == me`)
+
+    private val me = Cached { api.me() }
+
+    override val playlistWrites: Boolean get() = true
+
+    override suspend fun writablePlaylists() = guard {
+        val myId = me.get().id
+        playlists.get().filter { it.owner?.id == myId }.sortedBy { it.name.lowercase() }.map(SpotifyMapper::playlist)
+    }
+
+    override suspend fun addToPlaylist(playlistId: String, songIds: List<String>) = guard {
+        if (songIds.isEmpty()) return@guard
+        api.addToPlaylist(playlistId, songIds.map { if (it.startsWith("spotify:")) it else "spotify:track:$it" })
+        playlistOffsets.remove(playlistId)
+        playlists.clear()
+    }
+
+    override suspend fun createPlaylist(name: String, songIds: List<String>) = guard {
+        val created = api.createPlaylist(name)
+        playlists.clear()
+        try {
+            addToPlaylist(created.id, songIds)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            throw com.gpo.yoin.desktop.data.PlaylistCreatedButNotFilled(e)
+        }
+    }
+
     /** Spotify has no five-star rating (Android `setRating` → unsupported): scores stay in Yoin. */
     override suspend fun setRating(songId: String, stars: Int) = throw UnsupportedOperationException("Spotify has no 5-star rating")
 

@@ -95,6 +95,8 @@ data class Settings(
      * public identifier, not a secret — the tokens it gets are in the Keychain.
      */
     val spotifyClientId: String = "",
+    /** The album page's one-time tip (click = scrapbook, double-click = play, right-click = menu) was shown. */
+    val albumTipShown: Boolean = false,
 )
 
 @Serializable

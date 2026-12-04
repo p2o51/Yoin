@@ -86,6 +86,25 @@ class SpotifyApi(
         transport.call(if (saved) "PUT" else "DELETE", url("me/library", "uris" to uri))
     }
 
+    // ------------------------------------------------------------------------------- playlist writes
+
+    /** `POST /v1/playlists/{id}/items` with `{"uris": [...]}` (Android `addTracksToPlaylist`, after the February 2026 rename). */
+    suspend fun addToPlaylist(playlistId: String, uris: List<String>) {
+        uris.chunked(100).forEach { batch ->
+            val body = buildJsonObject { put("uris", buildJsonArray { batch.forEach { add(kotlinx.serialization.json.JsonPrimitive(it)) } }) }
+            transport.call("POST", url("playlists/${enc(playlistId)}/items"), body.toString())
+        }
+    }
+
+    /** `POST /v1/me/playlists` `{"name", "public": false}` (Android `createPlaylist`); the new playlist. */
+    suspend fun createPlaylist(name: String): SpotifyPlaylist {
+        val body = buildJsonObject {
+            put("name", name)
+            put("public", false)
+        }
+        return JSON.decodeFromString(SpotifyPlaylist.serializer(), transport.call("POST", url("me/playlists"), body.toString()).body)
+    }
+
     // ------------------------------------------------------------------------------- Connect player
 
     /** `GET /me/player`; null on 204 (nothing active). */

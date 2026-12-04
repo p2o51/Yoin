@@ -8,13 +8,16 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * The bar's long-press-to-rate (bar v3e, owner 2026-12-04, YOI-18; prototype dkRateHit / dkRateWire).
- * The heart never moves. Hold it [HOLD_MS] and the score ring above it turns into the clear button (a
- * rated song only: an unrated one has nothing to clear) while a standing rating bar rises above the
- * ring. Drag up into the bar = the score under the pointer, live; release there = rate. Release on the
- * clear button = clear (Undo in the snackbar). Release anywhere else = cancel, the ring comes back.
+ * The bar's long-press-to-rate (bar v3e, owner 2026-12-04, YOI-18; target moved to the score ring after the first
+ * acceptance pass, YOI-43: 「长按评分那个圈圈呼出长按条呀，爱心长按应该是 playlist」). The ring never moves. Hold it
+ * [HOLD_MS] and a standing rating bar rises above it; for a rated song the ring itself turns into the clear button
+ * (an unrated one has nothing to clear). Drag up into the bar = the score under the pointer, live; release there =
+ * rate. Release on the ring (the clear button) = clear, with Undo in the snackbar — once the pointer has left the
+ * ring and come back onto it (the red cookie shows then): a long click that never moved only cancels, so a stray
+ * slow click can't wipe a score. Release anywhere else = cancel.
+ * The heart below is no part of it: a click likes, a long press adds the song to a playlist.
  *
- * Geometry in dp, relative to the heart's top-left corner (the ring sits [RING_GAP] above the heart):
+ * Geometry in dp, relative to the ring's top-left corner (the heart sits [RING_GAP] below the ring):
  */
 object RateGeometry {
     const val HOLD_MS = 320L
@@ -32,26 +35,30 @@ object RateGeometry {
     /** Below the bar's foot, how far the pointer may dip and still rate. */
     const val BAR_FOOT_SLOP = 6f
 
-    /** The ring's top, relative to the heart's top (negative: above it). */
-    const val RING_TOP = -(RING + RING_GAP)
-    /** The bar's foot, relative to the heart's top. */
-    const val BAR_BOTTOM = RING_TOP - BAR_GAP
+    /** The heart's top, relative to the ring's top (below it). */
+    const val HEART_TOP = RING + RING_GAP
+    /** The bar's foot, relative to the ring's top (negative: above it). */
+    const val BAR_BOTTOM = -BAR_GAP
 }
 
 /** Where the held pointer is: on the clear button, in the bar (with the score it sets), or neither. */
 data class RateHit(val clear: Boolean = false, val inBar: Boolean = false, val draft: Float? = null)
 
-/**
- * Hit test for a pointer at ([x], [y]) dp from the heart's top-left corner. [rated]: only a rated song
- * has a clear button.
- */
-fun rateHit(x: Float, y: Float, rated: Boolean): RateHit {
+/** Whether ([x], [y]) dp from the ring's top-left corner is on the ring (with [RateGeometry.CLEAR_SLOP]). */
+fun onRing(x: Float, y: Float): Boolean {
     val g = RateGeometry
-    val ringLeft = (g.HEART - g.RING) / 2
-    val clear = rated &&
-        x > ringLeft - g.CLEAR_SLOP && x < ringLeft + g.RING + g.CLEAR_SLOP &&
-        y > g.RING_TOP - g.CLEAR_SLOP && y < g.RING_TOP + g.RING + g.CLEAR_SLOP
-    val inBar = !clear && abs(x - g.HEART / 2) < g.BAR_WIDTH / 2 + g.BAR_SIDE_SLOP && y < g.BAR_BOTTOM + g.BAR_FOOT_SLOP
+    return x > -g.CLEAR_SLOP && x < g.RING + g.CLEAR_SLOP && y > -g.CLEAR_SLOP && y < g.RING + g.CLEAR_SLOP
+}
+
+/**
+ * Hit test for a pointer at ([x], [y]) dp from the ring's top-left corner. [rated]: only a rated song
+ * has a clear button (the ring itself); [armed]: the pointer has left the ring since the hold began, so
+ * coming back onto it means "clear".
+ */
+fun rateHit(x: Float, y: Float, rated: Boolean, armed: Boolean = true): RateHit {
+    val g = RateGeometry
+    val clear = rated && armed && onRing(x, y)
+    val inBar = !clear && abs(x - g.RING / 2) < g.BAR_WIDTH / 2 + g.BAR_SIDE_SLOP && y < g.BAR_BOTTOM + g.BAR_FOOT_SLOP
     val draft = if (inBar) (((g.BAR_BOTTOM - y) / g.BAR_HEIGHT * 10f).coerceIn(0f, 10f) * 10f).roundToInt() / 10f else null
     return RateHit(clear, inBar, draft)
 }
@@ -69,28 +76,36 @@ fun RateHit.outcome(): RateOutcome = when {
     else -> RateOutcome.Cancelled
 }
 
-/** The hold's state, read by the ring, the heart and the rising bar. */
+/** The hold's state, read by the ring and the rising bar. */
 @Stable
 class RateHoldState {
-    /** The heart is held: the bar shows (and, for a rated song, the ring is the clear button). */
+    /** The ring is held: the bar shows (and, for a rated song, the ring is the clear button). */
     var open by mutableStateOf(false)
         private set
     var hit by mutableStateOf(RateHit())
         private set
 
+    /** The pointer has been off the ring since the hold began: the ring takes a release as "clear" now. */
+    var leftRing by mutableStateOf(false)
+        private set
+
     fun start(x: Float, y: Float, rated: Boolean) {
         open = true
-        hit = rateHit(x, y, rated)
+        leftRing = !onRing(x, y)
+        hit = rateHit(x, y, rated, leftRing)
     }
 
     fun move(x: Float, y: Float, rated: Boolean) {
-        if (open) hit = rateHit(x, y, rated)
+        if (!open) return
+        if (!onRing(x, y)) leftRing = true
+        hit = rateHit(x, y, rated, leftRing)
     }
 
     /** Ends the hold; returns what the release does. */
     fun release(): RateOutcome {
         val o = if (open) hit.outcome() else RateOutcome.Cancelled
         open = false
+        leftRing = false
         hit = RateHit()
         return o
     }

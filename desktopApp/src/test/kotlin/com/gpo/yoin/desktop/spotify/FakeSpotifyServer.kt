@@ -55,6 +55,16 @@ class FakeSpotifyServer : AutoCloseable {
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val base: String get() = "http://127.0.0.1:${server.address.port}"
 
+    /** Playlists: id → (name, owner id, track uris); `user1` is the signed-in user. */
+    data class Playlist(val name: String, val owner: String, val items: MutableList<String> = CopyOnWriteArrayList())
+
+    val playlists = java.util.concurrent.ConcurrentSkipListMap<String, Playlist>(
+        mapOf("pl-mine" to Playlist("Mine", "user1"), "pl-theirs" to Playlist("Theirs", "someone")),
+    )
+
+    private fun playlistJson(id: String, p: Playlist) =
+        """{"id":"$id","name":"${p.name}","uri":"spotify:playlist:$id","images":[],"owner":{"id":"${p.owner}"},"items":{"items":[],"total":${p.items.size}}}"""
+
     /** Albums: id → track ids. */
     val albums = mapOf(
         "alb1" to (1..4).map { "t1$it" },
@@ -142,6 +152,20 @@ class FakeSpotifyServer : AutoCloseable {
             p == "me/library" && m == "PUT" -> { saved += query["uris"]!!.split(','); send(ex, 200, "") }
             p == "me/library" && m == "DELETE" -> { saved -= query["uris"]!!.split(',').toSet(); send(ex, 200, "") }
             p == "me/library/contains" -> send(ex, 200, "[" + query["uris"]!!.split(',').joinToString(",") { (it in saved).toString() } + "]")
+            p == "me/playlists" && m == "GET" ->
+                send(ex, 200, """{"items":[${playlists.entries.joinToString(",") { (id, pl) -> playlistJson(id, pl) }}],"total":${playlists.size}}""")
+            p == "me/playlists" && m == "POST" -> {
+                val name = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["name"]!!.jsonPrimitive.content
+                val id = "pl-new-${playlists.size + 1}"
+                val pl = Playlist(name, "user1").also { playlists[id] = it }
+                send(ex, 201, playlistJson(id, pl))
+            }
+            p.startsWith("playlists/") && p.endsWith("/items") && m == "POST" -> {
+                val pl = playlists[p.split('/')[1]] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
+                if (pl.owner != "user1") return send(ex, 403, """{"error":{"status":403,"message":"Forbidden"}}""")
+                pl.items += kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["uris"]!!.jsonArray.map { it.jsonPrimitive.content }
+                send(ex, 201, """{"snapshot_id":"s${pl.items.size}"}""")
+            }
             p.startsWith("albums/") && p.endsWith("/tracks") -> {
                 val id = p.split('/')[1]
                 send(ex, 200, """{"items":[${albums[id].orEmpty().joinToString(",") { trackJson(it) }}],"total":${albums[id].orEmpty().size}}""")

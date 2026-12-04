@@ -98,4 +98,18 @@ class SpotifyLibraryTest {
         marks.syncPendingRatings()
         assertTrue(server.requests.none { it.method == "PUT" })
     }
+
+    @Test
+    fun should_offerOnlyMyPlaylistsAndAddOrCreate_when_theHeartIsHeld() = runBlocking {
+        assertTrue(lib.playlistWrites)
+        assertEquals(listOf("pl-mine"), lib.writablePlaylists().map { it.id }, "someone else's playlist is left out (Android: owner.id == me)")
+        lib.addToPlaylist("pl-mine", listOf("spotify:track:t12"))
+        assertEquals(listOf("spotify:track:t12"), server.playlists["pl-mine"]!!.items)
+        assertEquals(1, server.calls("playlists/pl-mine/items", "POST").size)
+        lib.createPlaylist("Mac picks", listOf("spotify:track:t21"))
+        val made = server.playlists.values.single { it.name == "Mac picks" }
+        assertEquals(listOf("spotify:track:t21"), made.items)
+        assertTrue(server.calls("me/playlists", "POST").single().body.contains("\"public\":false"), "private, as Android")
+        assertTrue("Mac picks" in lib.writablePlaylists().map { it.title }, "the list is read afresh after a write")
+    }
 }

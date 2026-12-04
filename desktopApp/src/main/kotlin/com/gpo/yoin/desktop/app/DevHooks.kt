@@ -19,8 +19,9 @@ import kotlinx.coroutines.swing.Swing
  * -Pyoin.dev.signin=<url>|<user>|<password> (sign in to a mock server at launch; the token pair stays in
  * memory — [usesMemorySecrets] — so a dev run never writes to the login Keychain),
  * -Pyoin.dev.marks=<steps> (after play and route, on the playing song, through the same calls the bar's
- * heart and hold-to-rate make: rate:<0–10>, clear, heart, wait:<ms>; e.g. rate:8.6,wait:800,heart) — for
- * checking the write-back against the mock server.
+ * score ring's hold and the heart make: rate:<0–10>, clear, heart, playlist (the picker the heart's long press
+ * opens), addto:<playlist id>, newlist:<name>, wait:<ms>; e.g. rate:8.6,wait:800,heart) — for checking the
+ * write-back against the mock server.
  * -Pyoin.dev.queue=<steps> (after play and route, through the same calls the menus and the queue card make; each step
  * prints the queue to stderr): next:<albumId>:<track#>, add:<albumId>:<track#>, nextalbum:<albumId>,
  * addalbum:<albumId>, remove:<queue index>, move:<from>:<to>, clear, skip:<queue index>, seek:<sec>, mode:<PlayMode>,
@@ -140,6 +141,12 @@ object DevHooks {
                     "rate" -> a.getOrNull(1)?.toFloatOrNull()?.let { app.rate(item, it) }
                     "clear" -> app.rate(item, null)
                     "heart" -> app.toggleLike(item)
+                    // The heart's long press: the playlist picker; then add to <playlist id> / create <name>.
+                    "playlist" -> app.requestAddToPlaylist(item)
+                    "addto" -> a.getOrNull(1)?.let { id ->
+                        app.writablePlaylists(item).firstOrNull { it.id == id }?.let { app.addToPlaylist(item, it) }
+                    }
+                    "newlist" -> a.getOrNull(1)?.let { app.createPlaylistWith(item, it) }
                     "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
                 }
                 System.err.println("yoin.dev.marks: $step on ${item.key}")

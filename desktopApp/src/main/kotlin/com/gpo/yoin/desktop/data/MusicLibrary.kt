@@ -58,11 +58,31 @@ interface MusicLibrary {
     /** Adds the song to the user's library (Apple Music), confirmed or still pending. */
     suspend fun addToLibrary(track: TrackItem): LibraryMembership = throw UnsupportedOperationException("No library on $source")
 
+    // ---- playlists (Android `MusicWriteActions.addTracksToPlaylist` / `createPlaylist`; the heart's long press)
+
+    /** Whether songs can be added to playlists here (the heart's long press opens the picker only then). */
+    val playlistWrites: Boolean get() = false
+
+    /** The playlists the signed-in user may add to (Android: `canWrite`), for the picker. */
+    suspend fun writablePlaylists(): List<LibraryItem> = throw UnsupportedOperationException("No playlist writes on $source")
+
+    /** Appends [songIds] to the playlist [playlistId]. */
+    suspend fun addToPlaylist(playlistId: String, songIds: List<String>): Unit = throw UnsupportedOperationException("No playlist writes on $source")
+
+    /**
+     * Creates a playlist named [name] holding [songIds]. Throws [PlaylistCreatedButNotFilled] when the playlist
+     * was made but the songs couldn't be added (Android's "Created X but couldn't add tracks").
+     */
+    suspend fun createPlaylist(name: String, songIds: List<String>): Unit = throw UnsupportedOperationException("No playlist writes on $source")
+
     /** A cover URL for a persisted [LibraryItem.coverRef] / [TrackSnapshot.coverRef]. */
     fun coverUrl(coverRef: String?, sizePx: Int = 600): String?
 
     fun close() {}
 }
+
+/** The playlist was created, the songs didn't go in. */
+class PlaylistCreatedButNotFilled(cause: Throwable) : Exception(cause.message, cause)
 
 class LibraryException(val reason: Reason, message: String, cause: Throwable? = null) : Exception(message, cause) {
     enum class Reason { SIGN_IN_AGAIN, UNREACHABLE, NOT_FOUND, NOT_AVAILABLE, OTHER }

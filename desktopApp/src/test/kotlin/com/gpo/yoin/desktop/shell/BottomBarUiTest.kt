@@ -26,6 +26,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.isRoot
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
@@ -69,8 +70,10 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 /**
- * The bottom bar (bar v3e, YOI-18) with a fake player and an in-memory store: the hold-to-rate gesture
- * driven by the mouse (rate, clear + Undo, cancel, unrated), the heart that never moves, the play pill's
+ * The bottom bar (bar v3e, YOI-18; gestures after YOI-43) with a fake player and an in-memory store: the score
+ * ring's hold-to-rate driven by the mouse (rate, clear + Undo once the pointer left the ring and came back, a hold released in place cancels, cancel, unrated, a click
+ * only hints), the heart's click (like) and long press (the playlist picker: add, create; someone else's
+ * playlist left out; Apple Music's library key has none), the ring and heart that never move, the play pill's
  * morph, and PNGs of each state (light / dark, 1280 and 1000 wide) into -Dyoin.shots.
  */
 @OptIn(ExperimentalTestApi::class)
@@ -157,6 +160,7 @@ class BottomBarUiTest {
                         BottomBar(app, m)
                     }
                     SnackHost(app, Modifier.align(Alignment.BottomCenter).padding(bottom = (ShellLayout.BAR_BAND + 12f).dp))
+                    Overlays(app)
                 }
             }
         }
@@ -183,13 +187,17 @@ class BottomBarUiTest {
         ImageIO.write(img, "png", File(shots, "$name.png"))
     }
 
-    private fun DesktopComposeUiTest.heart(): Rect = onNodeWithTag(BarTags.HEART).getBoundsInRoot().let {
+    private fun DesktopComposeUiTest.boundsOf(tag: String): Rect = onNodeWithTag(tag).getBoundsInRoot().let {
         Rect(it.left.value, it.top.value, it.right.value, it.bottom.value)
     }
 
-    /** Press the heart and hold past the long-press. */
-    private fun DesktopComposeUiTest.holdHeart() {
-        onNodeWithTag(BarTags.HEART).performMouseInput {
+    private fun DesktopComposeUiTest.ring(): Rect = boundsOf(BarTags.RING)
+
+    private fun DesktopComposeUiTest.heart(): Rect = boundsOf(BarTags.HEART)
+
+    /** Press the score ring and hold past the long-press. */
+    private fun DesktopComposeUiTest.holdRing() {
+        onNodeWithTag(BarTags.RING).performMouseInput {
             moveTo(center)
             press()
         }
@@ -206,20 +214,22 @@ class BottomBarUiTest {
         assertTrue(ok(), what)
     }
 
-    /** Move the held pointer to ([x], [y]) dp from the heart's top-left corner. */
+    /** Move the held pointer to ([x], [y]) dp from the ring's top-left corner. */
     private fun DesktopComposeUiTest.dragTo(x: Float, y: Float) {
-        onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(Offset(x * SCALE, y * SCALE)) }
+        onNodeWithTag(BarTags.RING).performMouseInput { moveTo(Offset(x * SCALE, y * SCALE)) }
         frames(500)
     }
 
     private fun DesktopComposeUiTest.releaseHeld() {
-        onNodeWithTag(BarTags.HEART).performMouseInput { release() }
+        onNodeWithTag(BarTags.RING).performMouseInput { release() }
         frames(600)
     }
 
     private fun assertSameRect(a: Rect, b: Rect, what: String) {
-        assertTrue(abs(a.left - b.left) < 0.5f && abs(a.top - b.top) < 0.5f && abs(a.width - b.width) < 0.5f, "$what: heart moved ($a → $b)")
+        assertTrue(abs(a.left - b.left) < 0.5f && abs(a.top - b.top) < 0.5f && abs(a.width - b.width) < 0.5f, "$what: moved ($a → $b)")
     }
+
+    private fun DesktopComposeUiTest.barShown(): Boolean = runCatching { onNodeWithTag(BarTags.RATE_BAR).getBoundsInRoot() }.isSuccess
 
     // ------------------------------------------------------------------------------------- tests
 
@@ -247,19 +257,21 @@ class BottomBarUiTest {
     }
 
     @Test
-    fun longPressDragIntoTheBarRatesAndTheHeartStaysPut() {
+    fun holdingTheRingRaisesTheBarAndDraggingUpRates() {
         val sc = scene(rating = 9.2f)
         run {
             setContent { Harness(sc.app, 1280, dark = true) }
             frames(1500)
-            val before = heart()
-            holdHeart()
-            assertSameRect(before, heart(), "held")
-            assertNotNull(runCatching { onNodeWithTag(BarTags.RATE_BAR).getBoundsInRoot() }.getOrNull(), "the bar rose")
+            val ringBefore = ring()
+            val heartBefore = heart()
+            holdRing()
+            assertSameRect(ringBefore, ring(), "the ring, held")
+            assertTrue(barShown(), "the bar rose")
             // 16 dp right of the ring's centre, at 8.6 on the bar (prototype demo=rate).
             dragTo(14f + 16f, RateGeometry.BAR_BOTTOM - 0.86f * RateGeometry.BAR_HEIGHT)
-            assertSameRect(before, heart(), "dragging")
-            shoot("bar-long-press-rate-8.6-dark-1280")
+            assertSameRect(ringBefore, ring(), "the ring, dragging")
+            assertSameRect(heartBefore, heart(), "the heart, dragging")
+            shoot("bar-ring-hold-rate-8.6-dark-1280")
             assertEquals(9.2f, sc.app.ratingOf(sc.item), "nothing written until release")
             releaseHeld()
             assertEquals(8.6f, sc.app.ratingOf(sc.item))
@@ -267,23 +279,27 @@ class BottomBarUiTest {
             assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "a hold doesn't toggle the heart")
             eventually("the score reached the server") { subsonic.ratings[sc.item.track.id] == 4 }
             assertTrue(subsonic.writes.none { it.endpoint == "star" || it.endpoint == "unstar" }, "no heart write: ${subsonic.writes}")
-            assertSameRect(before, heart(), "after")
+            assertTrue(sc.app.overlay == null, "no picker from the ring")
+            assertSameRect(ringBefore, ring(), "after")
             shoot("bar-after-rate-snack-dark-1280")
         }
     }
 
     @Test
-    fun releaseOnTheMorphedRingClearsAndUndoRestores() {
+    fun releasingOnTheHeldRingClearsAndUndoRestores() {
         for (dark in listOf(true, false)) {
             val sc = scene(rating = 8.6f)
             run {
                 setContent { Harness(sc.app, 1280, dark) }
                 frames(1500)
-                val before = heart()
-                holdHeart()
-                shoot("bar-long-press-held-${if (dark) "dark" else "light"}-1280")
-                dragTo(14f + 3f, RateGeometry.RING_TOP + 14f + 3f)
-                assertSameRect(before, heart(), "over clear")
+                val before = ring()
+                holdRing()
+                // Held: the ring turns into the clear button (not hot yet: the pointer hasn't left it).
+                shoot("bar-ring-held-${if (dark) "dark" else "light"}-1280")
+                // Up into the bar and back down onto the ring.
+                dragTo(14f, RateGeometry.BAR_BOTTOM - 0.5f * RateGeometry.BAR_HEIGHT)
+                dragTo(14f + 3f, 14f + 3f)
+                assertSameRect(before, ring(), "over clear")
                 shoot("bar-pointer-over-clear-${if (dark) "dark" else "light"}-1280")
                 releaseHeld()
                 assertNull(sc.app.ratingOf(sc.item), "cleared")
@@ -294,8 +310,24 @@ class BottomBarUiTest {
                 onNodeWithTag("snack.action").performMouseInput { click(center) }
                 frames(400)
                 assertEquals(8.6f, sc.app.ratingOf(sc.item), "Undo restores")
-                assertSameRect(before, heart(), "after undo")
+                assertSameRect(before, ring(), "after undo")
             }
+        }
+    }
+
+    @Test
+    fun holdAndReleaseInPlaceDoesNotClear() {
+        val sc = scene(rating = 7.4f)
+        run {
+            setContent { Harness(sc.app, 1280, dark = true) }
+            frames(1500)
+            holdRing()
+            assertTrue(barShown(), "the bar rose")
+            shoot("bar-ring-held-in-place-dark-1280")
+            releaseHeld()
+            assertEquals(7.4f, sc.app.ratingOf(sc.item), "a long click that never left the ring only cancels")
+            assertNull(sc.app.snack)
+            assertTrue(subsonic.writes.isEmpty(), "nothing sent: ${subsonic.writes}")
         }
     }
 
@@ -305,7 +337,7 @@ class BottomBarUiTest {
         run {
             setContent { Harness(sc.app, 1280, dark = true) }
             frames(1500)
-            holdHeart()
+            holdRing()
             dragTo(14f + 16f, RateGeometry.BAR_BOTTOM - 0.3f * RateGeometry.BAR_HEIGHT)
             dragTo(-220f, -60f)
             releaseHeld()
@@ -313,7 +345,13 @@ class BottomBarUiTest {
             assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "still liked")
             assertTrue(subsonic.writes.isEmpty(), "nothing sent: ${subsonic.writes}")
             assertNull(sc.app.snack)
-            assertTrue(runCatching { onNodeWithTag(BarTags.RATE_BAR).getBoundsInRoot() }.isFailure, "the bar went away")
+            assertTrue(!barShown(), "the bar went away")
+            // Released on the heart (below the ring): also a cancel.
+            holdRing()
+            dragTo(14f, RateGeometry.HEART_TOP + 14f)
+            releaseHeld()
+            assertEquals(9.2f, sc.app.ratingOf(sc.item), "unchanged on the heart")
+            assertTrue(sc.app.overlay == null && subsonic.writes.isEmpty(), "the heart took nothing")
         }
     }
 
@@ -324,24 +362,38 @@ class BottomBarUiTest {
             setContent { Harness(sc.app, 1280, dark = true) }
             frames(1500)
             shoot("bar-idle-unrated-dark-1280")
-            holdHeart()
-            // Over the ring: it stays a ring (no clear button), so releasing there cancels.
-            dragTo(14f + 3f, RateGeometry.RING_TOP + 14f + 3f)
-            shoot("bar-unrated-pointer-on-ring-dark-1280")
+            holdRing()
+            // On the ring: it stays a ring (no clear button), so releasing there cancels.
+            dragTo(14f + 3f, 14f + 3f)
+            shoot("bar-unrated-ring-held-dark-1280")
             releaseHeld()
             assertNull(sc.app.ratingOf(sc.item))
             assertNull(sc.app.snack)
             // And rating it from scratch works.
-            holdHeart()
+            holdRing()
             dragTo(14f + 16f, RateGeometry.BAR_BOTTOM - 0.86f * RateGeometry.BAR_HEIGHT)
-            shoot("bar-unrated-long-press-rate-dark-1280")
+            shoot("bar-unrated-ring-hold-rate-dark-1280")
             releaseHeld()
             assertEquals(8.6f, sc.app.ratingOf(sc.item))
         }
     }
 
     @Test
-    fun aClickLikesWithoutRating() {
+    fun aClickOnTheRingOnlyTellsHow() {
+        val sc = scene(rating = 9.2f)
+        run {
+            setContent { Harness(sc.app, 1280, dark = true) }
+            frames(1500)
+            onNodeWithTag(BarTags.RING).performMouseInput { click(center) }
+            frames(400)
+            assertEquals(9.2f, sc.app.ratingOf(sc.item))
+            assertTrue(sc.app.snack?.text == "Long-press the ring, then drag up into the bar to rate", "the hint: ${sc.app.snack}")
+            assertTrue(!barShown())
+        }
+    }
+
+    @Test
+    fun aClickOnTheHeartLikesWithoutRating() {
         val sc = scene(rating = 9.2f, liked = false)
         run {
             setContent { Harness(sc.app, 1280, dark = false) }
@@ -353,7 +405,88 @@ class BottomBarUiTest {
             shoot("bar-liked-from-click-light-1280")
             assertEquals(9.2f, sc.app.ratingOf(sc.item))
             assertTrue(subsonic.writes.none { it.endpoint == "setRating" }, "a click doesn't rate")
-            assertTrue(runCatching { onNodeWithTag(BarTags.RATE_BAR).getBoundsInRoot() }.isFailure, "no bar on a click")
+            assertTrue(!barShown(), "no bar on a click")
+            assertTrue(sc.app.overlay == null, "no picker on a click")
+        }
+    }
+
+    @Test
+    fun holdingTheHeartOpensThePlaylistPickerAndAdds() {
+        subsonic.playlists["pl-rain"] = FakeSubsonicServer.Playlist("Rainy commute", "demo")
+        subsonic.playlists["pl-late"] = FakeSubsonicServer.Playlist("Late Night Drive", "demo", java.util.concurrent.CopyOnWriteArrayList(listOf("x1", "x2")))
+        subsonic.playlists["pl-shared"] = FakeSubsonicServer.Playlist("Shared by Mika", "mika")
+        val sc = scene(rating = 9.2f, liked = true)
+        run(heightDp = 720) {
+            setContent { Harness(sc.app, 1280, dark = false) }
+            frames(1500)
+            val heartBefore = heart()
+            onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press() }
+            frames(HEART_LONG_PRESS_MS + 150)
+            assertTrue(sc.app.overlay is com.gpo.yoin.desktop.app.Overlay.AddToPlaylist, "the picker opened while held: ${sc.app.overlay}")
+            onNodeWithTag(BarTags.HEART).performMouseInput { release() }
+            frames(300)
+            assertSameRect(heartBefore, heart(), "the heart")
+            assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "a long press doesn't unlike")
+            assertTrue(subsonic.writes.isEmpty(), "no heart or score write: ${subsonic.writes}")
+            assertTrue(!barShown(), "no rating bar from the heart")
+            eventually("the writable playlists listed") { runCatching { onNodeWithTag(PlaylistPickerTags.row("pl-late")).getBoundsInRoot() }.isSuccess }
+            assertTrue(runCatching { onNodeWithTag(PlaylistPickerTags.row("pl-shared")).getBoundsInRoot() }.isFailure, "someone else's playlist is left out")
+            frames(400)
+            shoot("picker-light-1280")
+            onNodeWithTag(PlaylistPickerTags.row("pl-late")).performMouseInput { click(center) }
+            eventually("added on the server") { subsonic.playlists["pl-late"]?.songs?.lastOrNull() == sc.item.track.id }
+            eventually("the snack") { sc.app.snack?.text == "Added to Late Night Drive" }
+            assertTrue(sc.app.overlay == null, "the picker closed")
+            assertEquals(listOf(FakeSubsonicServer.PlaylistWrite("updatePlaylist", "pl-late", null, listOf(sc.item.track.id))), subsonic.playlistWrites)
+            frames(300)
+            shoot("picker-added-snack-light-1280")
+        }
+    }
+
+    @Test
+    fun thePickerCreatesANewPlaylistWithTheSong() {
+        val sc = scene(rating = null, liked = false)
+        run(heightDp = 720) {
+            setContent { Harness(sc.app, 1280, dark = true) }
+            frames(1500)
+            sc.app.requestAddToPlaylist(sc.item)
+            frames(600)
+            eventually("the empty list's hint") { runCatching { onNodeWithTag(PlaylistPickerTags.CREATE).getBoundsInRoot() }.isSuccess }
+            onNodeWithTag(PlaylistPickerTags.CREATE).performMouseInput { click(center) }
+            frames(400)
+            onNodeWithTag(PlaylistPickerTags.NAME).performTextInput("Mac picks")
+            frames(300)
+            shoot("picker-create-dark-1280")
+            onNodeWithTag(PlaylistPickerTags.CONFIRM).performMouseInput { click(center) }
+            eventually("created and filled") { subsonic.playlists.values.any { it.name == "Mac picks" && it.songs == listOf(sc.item.track.id) } }
+            eventually("the snack") { sc.app.snack?.text == "Added to Mac picks" }
+            assertEquals(listOf("createPlaylist", "updatePlaylist"), subsonic.playlistWrites.map { it.endpoint }, "created, then the song added (as Android)")
+        }
+    }
+
+    @Test
+    fun aHoldDoesNothingWhereThereAreNoPlaylists() {
+        val stack = RateHoldState()
+        var toggled = 0
+        run {
+            setContent {
+                CompositionLocalProvider(LocalDensity provides Density(SCALE)) {
+                    YoinDesktopTheme(SEED, ThemeMode.LIGHT) {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            RateStack(8f, Heart.Library(com.gpo.yoin.desktop.data.LibraryMembership.NOT_ADDED, false), stack, { toggled++ }, {}, onHeartLongPress = null)
+                        }
+                    }
+                }
+            }
+            frames(600)
+            onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press() }
+            frames(HEART_LONG_PRESS_MS + 300)
+            onNodeWithTag(BarTags.HEART).performMouseInput { release() }
+            frames(300)
+            assertEquals(0, toggled, "a hold on a key with no long press does nothing (never a click)")
+            onNodeWithTag(BarTags.HEART).performMouseInput { click(center) }
+            frames(300)
+            assertEquals(1, toggled, "a click still adds to the library")
         }
     }
 

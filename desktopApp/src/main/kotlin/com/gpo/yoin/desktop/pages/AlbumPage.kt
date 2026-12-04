@@ -133,7 +133,7 @@ fun AlbumPage(app: YoinApp, route: Route.Album) {
 
 @Composable
 fun PlaylistPage(app: YoinApp, route: Route.Playlist) {
-    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
+    val (load, retry) = rememberLoad(app.libraryEpoch, app.playlistsEpoch, route.id) {
         app.library.value?.playlist(route.id) ?: throw IllegalStateException("no library")
     }
     when (load) {
@@ -166,6 +166,15 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
     val mainW = LocalMainWidth.current
     val side = mainW >= ShellLayout.ALBUM_SIDE_BY_SIDE
     val labels = menuLabels()
+    // How the list works, once (YOI-43: it was a permanent line under the songs); the ? sheet keeps it.
+    val tip = stringResource(Res.string.album_hint)
+    LaunchedEffect(Unit) {
+        if (!store.settings.albumTipShown && c.tracks.isNotEmpty()) {
+            kotlinx.coroutines.delay(600)
+            app.showSnack(tip)
+            app.store.settings { it.copy(albumTipShown = true) }
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         Header(app, c, score, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen })
         Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -201,32 +210,44 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))
         val roomy = LocalMainWidth.current >= 720f
-        if (roomy) CoverImage(head.coverUrl, Modifier.size(56.dp), YoinArtworkShapes.Thumb, requestSize = 112.dp)
-        Column(Modifier.weight(1f).padding(start = 14.dp)) {
+        if (roomy) CoverImage(head.coverUrl, Modifier.size(76.dp), YoinArtworkShapes.Thumb, requestSize = 152.dp)
+        // Android's album header (AlbumDetailScreen title cluster): the title, then one line of who and what
+        // (artist · Album · year) in one size, then a quieter line of facts (YOI-43: one run of mixed sizes
+        // and weights read as cramped).
+        Column(Modifier.weight(1f).padding(start = 16.dp)) {
             Text(
                 head.title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val line = MaterialTheme.typography.bodyLarge
+            val dot = @Composable { Text("·", style = line, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp)) }
+            Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
                 head.subtitle?.let { s ->
                     Text(
-                        s, style = MaterialTheme.typography.bodyMedium, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.then(
+                        s, style = line.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false).then(
                             if (head.artistId != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { app.nav.go(Route.Artist(head.artistId, head.source)) } else Modifier,
                         ),
                     )
+                    dot()
                 }
-                // The rest on one line that gives way first when the page is narrow.
                 val kind = stringResource(if (head.kind == ItemKind.ALBUM) Res.string.kind_album else Res.string.kind_playlist)
-                val facts = listOfNotNull(
-                    head.year?.toString(),
-                    stringResource(Res.string.n_tracks, c.tracks.size),
-                    stringResource(Res.string.n_minutes, minutes.toInt()),
-                    lastPlay?.let { timeAgo(it) }?.let { stringResource(Res.string.album_last_played, it) },
-                ).joinToString(" · ")
-                Text(kind, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, maxLines = 1)
-                Text(facts, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                Text(kind, style = line.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary, maxLines = 1)
+                head.year?.let {
+                    dot()
+                    Text(it.toString(), style = line.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                }
             }
+            val facts = listOfNotNull(
+                stringResource(Res.string.n_tracks, c.tracks.size),
+                stringResource(Res.string.n_minutes, minutes.toInt()),
+                lastPlay?.let { timeAgo(it) }?.let { stringResource(Res.string.album_last_played, it) },
+            ).joinToString("  ·  ")
+            Text(
+                facts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
+                maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
+            )
         }
         if (score != null && roomy) {
             ScoreCookie(score, size = 44.dp)
@@ -329,11 +350,14 @@ private fun TrackList(
                 TrackHeartKey(heart) { app.toggleLike(t) }
             }
         }
-        item {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 16.dp)) {
-                c.releaseDate?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                c.labels.firstOrNull()?.let { Text(it, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
-                Text(stringResource(Res.string.album_hint), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp))
+        // The release closes the list (Android AlbumReleaseDateLine): the date, then the label, set apart from
+        // the songs. How to use the list is a tooltip on the songs and a one-time tip, not a line here (YOI-43).
+        if (c.releaseDate != null || c.labels.isNotEmpty()) {
+            item {
+                Column(Modifier.padding(start = 12.dp, end = 12.dp, top = 28.dp, bottom = 8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    c.releaseDate?.let { Text(it, style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
+                    c.labels.firstOrNull()?.let { Text("℗ $it", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f)) }
+                }
             }
         }
     }

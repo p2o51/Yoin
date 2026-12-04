@@ -12,6 +12,7 @@ import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.data.MarkConnection
 import com.gpo.yoin.desktop.data.MarkEvent
 import com.gpo.yoin.desktop.data.TrackMarks
+import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.PlayRecord
@@ -61,6 +62,10 @@ import com.gpo.yoin.desktop.res.heart_save_failed
 import com.gpo.yoin.desktop.res.library_add_failed
 import com.gpo.yoin.desktop.res.library_added
 import com.gpo.yoin.desktop.res.library_pending
+import com.gpo.yoin.desktop.res.playlist_added_to
+import com.gpo.yoin.desktop.res.playlist_couldnt_add_to
+import com.gpo.yoin.desktop.res.playlist_couldnt_create
+import com.gpo.yoin.desktop.res.playlist_created_but_failed
 import com.gpo.yoin.desktop.res.queue_added
 import com.gpo.yoin.desktop.res.queue_play_next_count
 import com.gpo.yoin.desktop.res.spotify_busy
@@ -96,6 +101,9 @@ sealed interface Overlay {
 
     /** Settings › Cloud sync (Android's Cloud sync page): Google Drive sync with Android. */
     data object CloudSync : Overlay
+
+    /** Add [item] to a playlist (Android's AddToPlaylistSheet, from the heart's long press). */
+    data class AddToPlaylist(val item: TrackItem) : Overlay
 }
 
 /**
@@ -397,6 +405,68 @@ class YoinApp(
     }
 
     fun heartOf(item: TrackItem): Heart = marks.heartOf(item)
+
+    // ------------------------------------------------------------- playlists
+
+    /** Bumped after a playlist write: playlist pages reload. */
+    var playlistsEpoch by mutableStateOf(0)
+        private set
+
+    /** The library [item] belongs to, if it is the connected one. */
+    private fun libraryFor(item: TrackItem): MusicLibrary? = library.value?.takeIf { it.source == item.track.source }
+
+    /** Whether the heart's long press can add [item] to a playlist (Subsonic, Spotify; not Apple Music, as Android). */
+    fun canAddToPlaylist(item: TrackItem): Boolean = libraryFor(item)?.playlistWrites == true
+
+    /** The heart's long press: open the playlist picker for [item] (Android `requestAddCurrentToPlaylist`). */
+    fun requestAddToPlaylist(item: TrackItem) {
+        if (canAddToPlaylist(item)) overlay = Overlay.AddToPlaylist(item)
+    }
+
+    /** The playlists [item] can go into, fresh each time the picker opens (Android `fetchWritablePlaylists`). */
+    suspend fun writablePlaylists(item: TrackItem): List<LibraryItem> =
+        libraryFor(item)?.writablePlaylists().orEmpty()
+
+    /** Adds [item] to [playlist]; the snackbar says how it went (Android `addTargetsToExistingPlaylist`). */
+    fun addToPlaylist(item: TrackItem, playlist: LibraryItem) {
+        overlay = null
+        val lib = libraryFor(item) ?: return
+        scope.launch {
+            val ok = runCatching { lib.addToPlaylist(playlist.id, listOf(item.track.id)) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.isSuccess
+            if (ok) playlistsEpoch++
+            showSnack(
+                org.jetbrains.compose.resources.getString(
+                    if (ok) Res.string.playlist_added_to else Res.string.playlist_couldnt_add_to, playlist.title,
+                ),
+            )
+        }
+    }
+
+    /** Creates a playlist named [name] holding [item] (Android `createPlaylistAndAddTargets`). */
+    fun createPlaylistWith(item: TrackItem, name: String) {
+        overlay = null
+        val trimmed = name.trim()
+        val lib = libraryFor(item) ?: return
+        if (trimmed.isEmpty()) return
+        scope.launch {
+            val failure = runCatching { lib.createPlaylist(trimmed, listOf(item.track.id)) }
+                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.exceptionOrNull()
+            if (failure == null || failure is com.gpo.yoin.desktop.data.PlaylistCreatedButNotFilled) {
+                playlistsEpoch++
+            }
+            showSnack(
+                org.jetbrains.compose.resources.getString(
+                    when (failure) {
+                        null -> Res.string.playlist_added_to
+                        is com.gpo.yoin.desktop.data.PlaylistCreatedButNotFilled -> Res.string.playlist_created_but_failed
+                        else -> Res.string.playlist_couldnt_create
+                    },
+                    trimmed,
+                ),
+            )
+        }
+    }
 
     private fun markMessage(event: MarkEvent) {
         scope.launch {

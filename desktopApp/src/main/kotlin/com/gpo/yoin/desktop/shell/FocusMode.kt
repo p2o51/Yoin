@@ -9,7 +9,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -56,6 +55,9 @@ import org.jetbrains.compose.resources.stringResource
 /** Focus's controls fade after this long without the pointer moving (SPEC item 6). */
 const val FocusIdleMs = 4_000L
 
+/** The artist and title under Focus's cover (20 dp gap + two lines + 8 dp), for levelling the lyrics with the cover. */
+private const val FocusMetaHeight = 92f
+
 /**
  * Whole-window Focus (⌘L, prototype dkFocus V1): the aurora and dot matrix in the cover's colours, the
  * cover with artist and title on the left, the lyrics large on the right; the bottom bar and the leave
@@ -101,10 +103,14 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                         currentIndex = lyrics.lineIndexAt(pos),
                         onSeek = { app.player.seekTo(it) },
                         lineStyle = MaterialTheme.typography.headlineMedium.copy(fontSize = fs.sp, lineHeight = (fs * 1.3f).sp, fontWeight = FontWeight.Medium),
-                        modifier = Modifier.weight(1f).fillMaxHeight().padding(start = margin.dp, end = margin.dp),
-                        contentPadding = PaddingValues(vertical = (h * 0.4f).dp),
-                        anchor = 0.42f,
+                        // The current line level with the cover's middle (the cover block, title under it, is
+                        // centred in the window), as Android / iPad Focus (YOI-43: it sat near the bottom).
+                        modifier = Modifier.weight(1f).fillMaxHeight().padding(end = margin.dp),
+                        anchor = ((h / 2f - FocusMetaHeight / 2f) / h).coerceIn(0.4f, 0.5f),
                         linePadding = 10.dp,
+                        fadeTop = (h * 0.16f).dp,
+                        fadeBottom = (h * 0.2f).dp,
+                        horizontalPadding = margin.dp,
                     )
                 }
             } else {

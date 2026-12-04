@@ -9,6 +9,10 @@ u / t / s.
     python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
     # sign in from the app with http://127.0.0.1:4534, user "demo", that password
 
+Playlists take writes too: `updatePlaylist` (songIdToAdd, repeated) appends, `createPlaylist` (name, songId
+repeated) makes a new one owned by the user; both are recorded with `--record` and refused with `--fail-writes`.
+One playlist ("Shared by Mika") belongs to someone else, so the app's picker must leave it out.
+
 Hearts and ratings are kept like a real server's: `star` / `unstar` / `setRating` change what every song
 reply carries (`starred`, `userRating`) and `getStarred2`. `--record <file>` appends each write as one JSON
 line ({"at", "endpoint", "id", "albumId", "artistId", "rating"}) so a run can be checked afterwards;
@@ -132,11 +136,20 @@ def live(song):
 def live_all(songs):
     return [live(x) for x in songs]
 
+# Playlist writes: songs appended to a playlist (id -> [song ids]); playlists the app created; one owned by another user.
+PLAYLIST_ADDED = {}
+OTHER_OWNER = {"pl-shared": "mika"}
+PLAYLISTS.append(("pl-shared", "Shared by Mika", ["al-soda", "al-dream"]))
+
 def playlist_json(p, with_entries=False):
     pid, name, albums = p
     entries = [s for aid in albums for s in songs_of(ALBUM_BY_ID[aid])][:24]
-    d = {"id": pid, "name": name, "owner": USER, "public": False, "songCount": len(entries),
-         "duration": sum(s["duration"] for s in entries), "created": iso(30), "changed": iso(2), "coverArt": albums[0]}
+    by_id = {x["id"]: x for x in ALL_SONGS}
+    with STATE_LOCK:
+        entries = entries + [by_id[i] for i in PLAYLIST_ADDED.get(pid, []) if i in by_id]
+    d = {"id": pid, "name": name, "owner": OTHER_OWNER.get(pid, USER), "public": pid in OTHER_OWNER, "songCount": len(entries),
+         "duration": sum(s["duration"] for s in entries), "created": iso(30), "changed": iso(2),
+         "coverArt": albums[0] if albums else (entries[0]["coverArt"] if entries else pid)}
     if with_entries:
         d["entry"] = live_all(entries)
     return d
@@ -352,6 +365,36 @@ def handler(password, media, record=None, fail_writes=False):
                             if p.get(key):
                                 (target.add if add else target.discard)(p[key])
                 return self.send_json({})
+            if ep in ("updatePlaylist", "createPlaylist"):
+                multi = parse_qs(q.query)
+                songs = multi.get("songIdToAdd" if ep == "updatePlaylist" else "songId", [])
+                entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("playlistId"),
+                         "name": p.get("name"), "songs": songs, "refused": fail_writes}
+                if record:
+                    with STATE_LOCK, open(record, "a") as f:
+                        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                if fail_writes:
+                    return self.fail(0, "This mock refuses writes (--fail-writes)")
+                known = {x["id"] for x in ALL_SONGS}
+                if any(x not in known for x in songs):
+                    return self.fail(70, "Song not found")
+                if ep == "updatePlaylist":
+                    pid = p.get("playlistId")
+                    if not any(x[0] == pid for x in PLAYLISTS):
+                        return self.fail(70, "Playlist not found")
+                    if pid in OTHER_OWNER:
+                        return self.fail(50, "Not the playlist's owner")
+                    with STATE_LOCK:
+                        PLAYLIST_ADDED.setdefault(pid, []).extend(songs)
+                    return self.send_json({})
+                name = p.get("name", "").strip()
+                if not name:
+                    return self.fail(10, "Missing name")
+                with STATE_LOCK:
+                    pid = f"pl-new-{len(PLAYLISTS) + 1}"
+                    PLAYLISTS.append((pid, name, []))
+                    PLAYLIST_ADDED[pid] = list(songs)
+                return self.send_json({"playlist": playlist_json(PLAYLISTS[-1], True)})
             if ep in ("scrobble", "reportPlayback"):
                 return self.send_json({})
             return self.fail(0, "Not in the mock: " + ep)

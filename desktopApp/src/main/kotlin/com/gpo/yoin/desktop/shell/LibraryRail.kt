@@ -42,20 +42,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.image.CoverImage
-import com.gpo.yoin.desktop.ported.component.MemoryMark
-import com.gpo.yoin.desktop.ported.component.MemoryMarkSticker
 import com.gpo.yoin.desktop.ported.component.ratingLabel
-import com.gpo.yoin.desktop.ported.component.rememberBackdropColors
 import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
@@ -125,15 +125,12 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                 verticalArrangement = Arrangement.spacedBy(if (m.railExpanded) 2.dp else 8.dp),
             ) {
                 items(shown, key = { it.key }) { item ->
-                    val score = store.albumScores[item.key]
-                    val mark = when {
-                        item.kind != ItemKind.ALBUM -> null
-                        score != null -> MemoryMark.SOLID
-                        else -> MemoryMark.DASH
-                    }
+                    // An album's score (the mean of its rated songs) — only once it has one: an unrated album
+                    // wears nothing (YOI-43: the dashed "no score yet" disc on every cover read as noise).
+                    val score = store.albumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
                     val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                     RailItem(
-                        app, item, m.railExpanded, now, mark, score,
+                        app, item, m.railExpanded, now, score,
                         modifier = Modifier.animateItem().contextMenu({ app.menu = it }) { at -> itemMenu(app, labels, at, item, scope) },
                         onPlay = { scope.launch { app.playItem(item) } },
                     )
@@ -170,6 +167,11 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
 @OptIn(ExperimentalFoundationApi::class)
 private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = combinedClickable(onClick = onClick)
 
+/**
+ * One rail entry. The open page's entry is marked by the accent bar on the rail's edge only (YOI-43: no
+ * tinted box behind it); the playing record, when it isn't the open one, by a short tick in the same place.
+ * Collapsed, hover lifts the cover a little (no box either); an album with a score shows it in a small chip.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun RailItem(
@@ -177,7 +179,6 @@ private fun RailItem(
     item: LibraryItem,
     expanded: Boolean,
     now: Boolean,
-    mark: MemoryMark?,
     score: Float?,
     modifier: Modifier,
     onPlay: () -> Unit,
@@ -191,15 +192,20 @@ private fun RailItem(
         else -> false
     }
     val bg by animateColorAsState(
-        when {
-            open -> MaterialTheme.colorScheme.secondaryContainer
-            hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-            else -> Color.Transparent
-        },
+        if (expanded && hovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent,
         YoinMotion.fastEffectsSpec(),
     )
-    val colors = rememberBackdropColors(item.coverUrl)
-    val indicator by animateFloatAsState(if (now) 1f else 0f, YoinMotion.spatialSpring())
+    val lift by animateFloatAsState(if (!expanded && hovered) 1.06f else 1f, YoinMotion.fastSpatialSpring())
+    // The edge mark: the open entry's full bar; the playing one's short tick.
+    val barHeight by animateFloatAsState(
+        when {
+            open -> 28f
+            now -> 10f
+            else -> 0f
+        },
+        YoinMotion.spatialSpring(),
+    )
+    val scoreText = score?.let { ratingLabel(it) }
     val sub = when (item.kind) {
         ItemKind.PLAYLIST -> stringResource(Res.string.kind_playlist)
         ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
@@ -216,13 +222,13 @@ private fun RailItem(
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
         ) {
             Box {
-                // The playing record's bar on the rail's edge.
                 Box(
-                    Modifier.align(Alignment.CenterStart).offset(x = if (expanded) (-12).dp else (-10).dp)
-                        .width(3.dp).height((28 * indicator).dp).clip(CircleShape).background(MaterialTheme.colorScheme.primary),
+                    Modifier.testTag(RailTags.mark(item.key)).align(Alignment.CenterStart).offset(x = if (expanded) (-12).dp else (-10).dp)
+                        .width(3.dp).height(barHeight.dp).clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primary.copy(alpha = if (open) 1f else 0.7f)),
                 )
                 CoverImage(
-                    item.coverUrl, Modifier.size(48.dp),
+                    item.coverUrl, Modifier.size(48.dp).graphicsLayer { scaleX = lift; scaleY = lift },
                     if (item.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Thumb,
                     requestSize = 96.dp,
                     fallbackIcon = when (item.kind) {
@@ -231,23 +237,38 @@ private fun RailItem(
                         else -> YoinSymbols.Album
                     },
                 )
-                if (mark != null && !expanded) MemoryMarkSticker(mark, colors, Modifier.align(Alignment.TopEnd).offset(4.dp, (-4).dp), 14.dp)
+                if (scoreText != null && !expanded) {
+                    Text(
+                        scoreText,
+                        style = MaterialTheme.typography.labelSmall.withTabularFigures().copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 12.sp),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)
+                            .clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f))
+                            .padding(horizontal = 4.dp, vertical = 1.dp),
+                    )
+                }
             }
             if (expanded) {
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
                     Text(
                         item.title, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+                        color = if (open || now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                if (score != null) {
-                    Text(ratingLabel(score) ?: "", style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.primary)
+                if (scoreText != null) {
+                    Text(scoreText, style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.primary)
                     Spacer(Modifier.width(4.dp))
                 }
             }
         }
     }
-    if (expanded) content() else Tip(item.title, sub.ifBlank { null }) { content() }
+    val tipSub = listOfNotNull(sub.ifBlank { null }, scoreText).joinToString(" · ").ifBlank { null }
+    if (expanded) content() else Tip(item.title, tipSub) { content() }
+}
+
+/** Test tags for the rail. */
+object RailTags {
+    fun mark(key: String) = "rail.mark.$key"
 }
