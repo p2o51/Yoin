@@ -185,6 +185,7 @@ class DesktopRoundKey extends StatelessWidget {
     this.selected = false,
     this.shortcut,
     this.quiet = false,
+    this.dense = false,
   });
 
   final IconData icon;
@@ -198,6 +199,9 @@ class DesktopRoundKey extends StatelessWidget {
 
   /// onSurfaceVariant glyphs (the bar's tools) instead of onSurface (the title row).
   final bool quiet;
+
+  /// The bar's tools: the key's own [DesktopShellTokens.toolSize] box, without Material's 48 touch padding.
+  final bool dense;
 
   @override
   Widget build(BuildContext context) {
@@ -217,6 +221,7 @@ class DesktopRoundKey extends StatelessWidget {
         backgroundColor: selected ? colors.secondaryContainer : Colors.transparent,
         foregroundColor: ink,
         disabledForegroundColor: colors.onSurface.withValues(alpha: DesktopShellTokens.disabledAlpha),
+        tapTargetSize: dense ? MaterialTapTargetSize.shrinkWrap : null,
       ),
       icon: Icon(icon, color: enabled ? ink : null),
     );

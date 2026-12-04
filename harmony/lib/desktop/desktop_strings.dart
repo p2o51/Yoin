@@ -27,6 +27,9 @@ class DesktopStrings {
   String get exitFocus => _zh ? '退出聚焦' : 'Exit Focus'; // desktop_exit_focus
   String get holdToRate => _zh ? '按住评分' : 'Press and hold to rate'; // desktop_hold_to_rate
   String get closeScrapbook => _zh ? '关闭剪贴簿' : 'Close scrapbook'; // desktop_close_scrapbook
+  String get volume => _zh ? '音量' : 'Volume'; // desktop_volume (HarmonyOS first; not in Android yet)
+  String get mute => _zh ? '静音' : 'Mute'; // desktop_mute (HarmonyOS first)
+  String get unmute => _zh ? '取消静音' : 'Unmute'; // desktop_unmute (HarmonyOS first)
   String get albumHint => _zh
       ? '单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多'
       : 'Click a song for its scrapbook · double-click to play · right-click for more'; // desktop_album_hint

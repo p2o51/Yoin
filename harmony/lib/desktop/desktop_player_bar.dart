@@ -7,9 +7,11 @@ import '../memories/copy/memory_copy.dart';
 import '../nowplaying/devices/devices_pill.dart' show devicesShownFor;
 import '../nowplaying/haptics.dart';
 import '../nowplaying/now_playing_view_model.dart';
+import '../nowplaying/nowplaying_strings.dart';
 import '../nowplaying/playhead_clock.dart';
 import '../nowplaying/rating_and_heart.dart';
-import '../nowplaying/transport.dart';
+import '../nowplaying/transport.dart' show PlayModeButton, playModeNaturalWidth;
+import '../nowplaying/wave_progress_bar.dart';
 import '../playback/play_mode.dart';
 import '../shell/bar_edit_pose.dart';
 import '../theme/motion.dart';
@@ -48,14 +50,45 @@ final class DesktopBarActions {
   final VoidCallback onNote;
 }
 
-/// The desktop shell's playback bar (owner 2026-12-03; Android DesktopPlayerBar):
+/// The bar's volume, 0–1 ([DesktopVolume]).
+final desktopVolumeProvider = NotifierProvider<DesktopVolume, double>(DesktopVolume.new);
+
+/// The bar's volume. Kept here, not in the player: HarmonyOS's player takes no output volume from Dart
+/// (AVPlayer's own volume carries Volume leveling's gain, `replay_gain.dart`), so the slider and the mute
+/// key move this value only, for the session, until the engine has a volume of its own to wire it to.
+class DesktopVolume extends Notifier<double> {
+  /// What unmuting returns to.
+  double _beforeMute = 1;
+
+  @override
+  double build() => 1;
+
+  void setLevel(double level) {
+    state = level.clamp(0.0, 1.0);
+    if (state > 0) _beforeMute = state;
+  }
+
+  void toggleMute() {
+    if (state > 0) {
+      _beforeMute = state;
+      state = 0;
+    } else {
+      state = _beforeMute > 0 ? _beforeMute : 1;
+    }
+  }
+}
+
+/// The desktop shell's playback bar (owner 2026-12-03, reshaped 2026-12-04 after Spotify macOS): one
+/// band only a little taller than its cover ([DesktopShellTokens.barHeight]).
 ///
 /// - **Start**: the cover, title and artist (a click opens the Now Playing panel), the score in its
 ///   cookie, and the heart. Pressing and holding the heart raises a vertical rating bar above it;
 ///   dragging up or down sets the score and letting go writes it once, as Now Playing's bar does.
-/// - **Centre**: Now Playing's own transport ([TransportControls]): the PAUSE pill and NEXT on top,
-///   PREVIOUS and the wave with its times below (no play-mode key).
-/// - **End**: Focus, Queue, Devices (where the service has them) and Note (write at this second).
+/// - **Centre**: PREVIOUS (a bare glyph) · PLAY | PAUSE (a short pill) · NEXT (a bare glyph), over
+///   Now Playing's wave with the elapsed time before it and the song's length after it.
+/// - **End**: Now Playing's play-mode key (list loop → shuffle → repeat one; hold to split), the volume
+///   (speaker key + slim slider; the slider steps out first when the end runs short), then Note (write at
+///   this second), Queue, Devices (where the service has them) and Focus.
 ///
 /// While Home is being edited the bar is Home's [Undo | Add] [Done] instead ([editPose]).
 class DesktopPlayerBar extends ConsumerWidget {
@@ -89,15 +122,12 @@ class DesktopPlayerBar extends ConsumerWidget {
               ),
               SizedBox(
                 width: centre,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(vertical: DesktopShellTokens.barVerticalPadding),
-                  child: _Transport(state: playing),
-                ),
+                child: _Transport(state: playing),
               ),
               Expanded(
                 child: Align(
                   alignment: AlignmentDirectional.centerEnd,
-                  child: _Tools(tools: tools, actions: actions, enabled: playing != null),
+                  child: _Tools(tools: tools, actions: actions, state: playing),
                 ),
               ),
             ],
@@ -424,116 +454,468 @@ class _DesktopHeldHeartState extends ConsumerState<DesktopHeldHeart> with Ticker
   }
 }
 
-/// Now Playing's own transport at the bar's size: PAUSE + NEXT over PREVIOUS + the wave, times beside it.
-class _Transport extends ConsumerStatefulWidget {
+/// The centre: PREVIOUS · PLAY | PAUSE · NEXT over the wave with its times. Greyed and inert with nothing
+/// playing.
+class _Transport extends ConsumerWidget {
   const _Transport({required this.state});
 
   final NowPlayingContent? state;
 
   @override
-  ConsumerState<_Transport> createState() => _TransportState();
-}
-
-class _TransportState extends ConsumerState<_Transport> {
-  final ValueNotifier<TransportKey> _pressed = ValueNotifier(TransportKey.none);
-
-  @override
-  void dispose() {
-    _pressed.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final state = widget.state;
+  Widget build(BuildContext context, WidgetRef ref) {
+    final state = this.state;
+    final strings = NowPlayingStrings.of(context);
     final vm = ref.read(nowPlayingViewModelProvider.notifier);
     final clock = ref.watch(playheadClockProvider);
+    final playing = state?.isPlaying ?? false;
     return IgnorePointer(
       ignoring: state == null,
       child: Opacity(
         opacity: state == null ? DesktopShellTokens.disabledAlpha : 1,
-        child: LayoutBuilder(
-          // The transport pads itself by Now Playing's column padding: let it overhang the centre by that.
-          builder: (context, constraints) => OverflowBox(
-            minWidth: constraints.maxWidth + 2 * NowPlayingTokens.columnPadding,
-            maxWidth: constraints.maxWidth + 2 * NowPlayingTokens.columnPadding,
-            child: TransportControls(
-              isPlaying: state?.isPlaying ?? false,
-              isWavePlaying: state?.isWavePlaying ?? false,
-              playMode: state?.playMode ?? PlayMode.repeatAll,
-              clock: clock,
-              durationMs: state?.durationMs,
-              labelsUnder: false,
-              waveVisible: true,
-              controlSize: DesktopShellTokens.barControlSize,
-              showPlayMode: false,
-              onPlayPause: vm.togglePlayPause,
-              onNext: vm.next,
-              onPrevious: vm.previous,
-              onSetPlayMode: vm.setPlayMode,
-              onSeek: vm.seekToFraction,
-              pressed: _pressed,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(
+              height: DesktopShellTokens.barKeyRow,
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  _BareKey(
+                    key: const ValueKey('desktop-bar-previous'),
+                    icon: YoinSymbols.skipPreviousFilled,
+                    label: strings.cdSkipPrevious,
+                    onTap: () {
+                      YoinHaptics.tick();
+                      vm.previous();
+                    },
+                  ),
+                  const SizedBox(width: DesktopShellTokens.barKeyGap),
+                  _PlayPill(
+                    playing: playing,
+                    label: playing ? strings.cdPause : strings.cdPlay,
+                    onTap: () {
+                      YoinHaptics.click();
+                      vm.togglePlayPause();
+                    },
+                  ),
+                  const SizedBox(width: DesktopShellTokens.barKeyGap),
+                  _BareKey(
+                    key: const ValueKey('desktop-bar-next'),
+                    icon: YoinSymbols.skipNextFilled,
+                    label: strings.cdSkipNext,
+                    onTap: () {
+                      YoinHaptics.tick();
+                      vm.next();
+                    },
+                  ),
+                ],
+              ),
             ),
-          ),
+            SizedBox(
+              height: DesktopShellTokens.barProgressRow,
+              child: Row(
+                children: [
+                  _ElapsedTime(clock: clock),
+                  const SizedBox(width: DesktopShellTokens.barTimeGap),
+                  Expanded(
+                    child: _BarWave(
+                      clock: clock,
+                      isPlaying: state?.isWavePlaying ?? false,
+                      durationMs: state?.durationMs,
+                      onSeek: vm.seekToFraction,
+                    ),
+                  ),
+                  const SizedBox(width: DesktopShellTokens.barTimeGap),
+                  _TimeText(formatPlaybackTime(state?.durationMs ?? 0), alignEnd: false),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
 }
 
+/// PREVIOUS / NEXT: the glyph alone, onSurface, with only a round hover / press wash.
+class _BareKey extends StatelessWidget {
+  const _BareKey({super.key, required this.icon, required this.label, required this.onTap});
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return IconButton(
+      onPressed: onTap,
+      tooltip: label,
+      iconSize: DesktopShellTokens.barKeyIcon,
+      constraints: const BoxConstraints.tightFor(width: DesktopShellTokens.barKey, height: DesktopShellTokens.barKey),
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        foregroundColor: colors.onSurface,
+        backgroundColor: Colors.transparent,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      ),
+      icon: Icon(icon, color: colors.onSurface),
+    );
+  }
+}
+
+/// PLAY | PAUSE: a short primary pill (Now Playing's long PAUSE word pill, cut down to its glyph); the
+/// glyphs cross-fade and the pill gives a little under the pointer.
+class _PlayPill extends StatefulWidget {
+  const _PlayPill({required this.playing, required this.label, required this.onTap});
+
+  final bool playing;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  State<_PlayPill> createState() => _PlayPillState();
+}
+
+class _PlayPillState extends State<_PlayPill> with TickerProviderStateMixin {
+  late final SpringValue _scale = SpringValue(vsync: this, initial: 1, spring: YoinSprings.standardFastSpatial);
+  late final SpringValue _glyph = SpringValue(
+    vsync: this,
+    initial: widget.playing ? 1 : 0,
+    spring: YoinSprings.defaultEffects,
+  );
+
+  @override
+  void didUpdateWidget(_PlayPill oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.playing != widget.playing) _drive(_glyph, widget.playing ? 1 : 0);
+  }
+
+  @override
+  void dispose() {
+    _scale.dispose();
+    _glyph.dispose();
+    super.dispose();
+  }
+
+  void _drive(SpringValue v, double target) =>
+      MediaQuery.disableAnimationsOf(context) ? v.snapTo(target) : v.animateTo(target);
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    return Tooltip(
+      message: widget.label,
+      child: Semantics(
+        button: true,
+        label: widget.label,
+        excludeSemantics: true,
+        child: AnimatedBuilder(
+          animation: Listenable.merge([_scale.animation, _glyph.animation]),
+          builder: (context, _) {
+            final g = _glyph.value.clamp(0.0, 1.0);
+            return Transform.scale(
+              scale: _scale.value,
+              child: Material(
+                key: const ValueKey('desktop-bar-play'),
+                color: colors.primary,
+                shape: const StadiumBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: widget.onTap,
+                  onHighlightChanged: (down) => _drive(_scale, down ? DesktopShellTokens.barPlayPressScale : 1),
+                  child: SizedBox(
+                    width: DesktopShellTokens.barPlayWidth,
+                    height: DesktopShellTokens.barKey,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Opacity(
+                          opacity: 1 - g,
+                          child: Icon(
+                            YoinSymbols.playFilled,
+                            size: DesktopShellTokens.barPlayIcon,
+                            color: colors.onPrimary,
+                          ),
+                        ),
+                        Opacity(
+                          opacity: g,
+                          child: Icon(
+                            YoinSymbols.pauseFilled,
+                            size: DesktopShellTokens.barPlayIcon,
+                            color: colors.onPrimary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
+
+/// Now Playing's wave in the progress row: its 40 touch box is laid so the 18 indicator at the box's foot
+/// sits on the row's centre line (the box hangs above the row; only the row takes the pointer).
+class _BarWave extends StatelessWidget {
+  const _BarWave({required this.clock, required this.isPlaying, required this.durationMs, required this.onSeek});
+
+  final PlayheadClock clock;
+  final bool isPlaying;
+  final int? durationMs;
+  final ValueChanged<double> onSeek;
+
+  @override
+  Widget build(BuildContext context) => Stack(
+    clipBehavior: Clip.none,
+    children: [
+      Positioned(
+        left: 0,
+        right: 0,
+        top: DesktopShellTokens.barProgressRow / 2 - (WaveBarMetrics.touchHeight - WaveBarMetrics.indicatorHeight / 2),
+        height: WaveBarMetrics.touchHeight,
+        child: WaveProgressBar(
+          clock: clock,
+          isPlaying: isPlaying,
+          durationMs: durationMs,
+          visible: true,
+          onSeek: onSeek,
+        ),
+      ),
+    ],
+  );
+}
+
+/// The elapsed time, rebuilt only when the shown second changes.
+class _ElapsedTime extends StatefulWidget {
+  const _ElapsedTime({required this.clock});
+
+  final PlayheadClock clock;
+
+  @override
+  State<_ElapsedTime> createState() => _ElapsedTimeState();
+}
+
+class _ElapsedTimeState extends State<_ElapsedTime> {
+  late String _text = formatPlaybackTime(widget.clock.positionMs());
+
+  @override
+  void initState() {
+    super.initState();
+    widget.clock.addListener(_onTick);
+  }
+
+  @override
+  void didUpdateWidget(_ElapsedTime oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clock != widget.clock) {
+      oldWidget.clock.removeListener(_onTick);
+      widget.clock.addListener(_onTick);
+      _onTick();
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.clock.removeListener(_onTick);
+    super.dispose();
+  }
+
+  void _onTick() {
+    final next = formatPlaybackTime(widget.clock.positionMs());
+    if (next != _text && mounted) setState(() => _text = next);
+  }
+
+  @override
+  Widget build(BuildContext context) => _TimeText(_text, alignEnd: true);
+}
+
+/// A time beside the wave: labelMedium, tabular, quiet; set toward the wave.
+class _TimeText extends StatelessWidget {
+  const _TimeText(this.text, {required this.alignEnd});
+
+  final String text;
+  final bool alignEnd;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(minWidth: DesktopShellTokens.barTimeMinWidth),
+      child: Text(
+        text,
+        textAlign: alignEnd ? TextAlign.end : TextAlign.start,
+        maxLines: 1,
+        softWrap: false,
+        style: theme.textTheme.labelMedium!.copyWith(
+          color: theme.colorScheme.onSurfaceVariant,
+          fontFeatures: const [FontFeature.tabularFigures()],
+        ),
+      ),
+    );
+  }
+}
+
+/// The end group: play mode, volume, then Note, Queue, Devices, Focus. The volume's slider steps out when
+/// the group would not fit beside the centre.
 class _Tools extends ConsumerWidget {
-  const _Tools({required this.tools, required this.actions, required this.enabled});
+  const _Tools({required this.tools, required this.actions, required this.state});
 
   final DesktopBarTools tools;
   final DesktopBarActions actions;
-  final bool enabled;
+  final NowPlayingContent? state;
+
+  /// The group's width with the slider (four or five tools).
+  static double fullWidth({required bool devices}) {
+    final keys = devices ? 4 : 3;
+    return DesktopShellTokens.barPlayMode +
+        DesktopShellTokens.barGroupGap +
+        DesktopShellTokens.barKey +
+        DesktopShellTokens.barVolumeSlider +
+        DesktopShellTokens.barGroupGap +
+        keys * DesktopShellTokens.toolSize +
+        (keys - 1) * DesktopShellTokens.toolGap;
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final strings = DesktopStrings.of(context);
-    final provider = ref.watch(
-      nowPlayingViewModelProvider.select((s) => s is NowPlayingContent ? s.track.id.provider : null),
+    final state = this.state;
+    final enabled = state != null;
+    final devices = devicesShownFor(state?.track.id.provider);
+    final vm = ref.read(nowPlayingViewModelProvider.notifier);
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final slider = constraints.maxWidth >= fullWidth(devices: devices);
+        return Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IgnorePointer(
+              ignoring: !enabled,
+              child: Opacity(
+                opacity: enabled ? 1 : DesktopShellTokens.disabledAlpha,
+                child: PlayModeButton(
+                  key: const ValueKey('desktop-bar-play-mode'),
+                  height: DesktopShellTokens.barPlayMode,
+                  splitWidth: playModeNaturalWidth(DesktopShellTokens.barPlayMode),
+                  iconSize: DesktopShellTokens.barPlayModeIcon,
+                  mode: state?.playMode ?? PlayMode.defaultMode,
+                  onSetPlayMode: vm.setPlayMode,
+                ),
+              ),
+            ),
+            const SizedBox(width: DesktopShellTokens.barGroupGap),
+            _Volume(slider: slider),
+            const SizedBox(width: DesktopShellTokens.barGroupGap),
+            DesktopRoundKey(
+              icon: YoinSymbols.editNote,
+              label: strings.writeNote,
+              shortcut: 'Ctrl N',
+              selected: tools.noteOpen,
+              enabled: enabled,
+              quiet: true,
+              dense: true,
+              onTap: actions.onNote,
+            ),
+            const SizedBox(width: DesktopShellTokens.toolGap),
+            DesktopRoundKey(
+              icon: YoinSymbols.queue,
+              label: strings.queue,
+              enabled: enabled,
+              quiet: true,
+              dense: true,
+              onTap: actions.onQueue,
+            ),
+            if (devices) ...[
+              const SizedBox(width: DesktopShellTokens.toolGap),
+              DesktopRoundKey(
+                icon: YoinSymbols.devices,
+                label: strings.devices,
+                enabled: enabled,
+                quiet: true,
+                dense: true,
+                onTap: actions.onDevices,
+              ),
+            ],
+            const SizedBox(width: DesktopShellTokens.toolGap),
+            DesktopRoundKey(
+              icon: tools.focusOpen ? YoinSymbols.fullscreenExit : YoinSymbols.fullscreen,
+              label: strings.focus,
+              shortcut: 'Ctrl L',
+              selected: tools.focusOpen,
+              enabled: enabled,
+              quiet: true,
+              dense: true,
+              onTap: actions.onFocus,
+            ),
+          ],
+        );
+      },
     );
+  }
+}
+
+/// The speaker key (mute / unmute) and, with room, a slim slider ([desktopVolumeProvider]).
+class _Volume extends ConsumerWidget {
+  const _Volume({required this.slider});
+
+  final bool slider;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final colors = Theme.of(context).colorScheme;
+    final strings = DesktopStrings.of(context);
+    final level = ref.watch(desktopVolumeProvider);
+    final volume = ref.read(desktopVolumeProvider.notifier);
+    final muted = level <= 0;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
-        DesktopRoundKey(
-          icon: tools.focusOpen ? YoinSymbols.fullscreenExit : YoinSymbols.fullscreen,
-          label: strings.focus,
-          shortcut: 'Ctrl L',
-          selected: tools.focusOpen,
-          enabled: enabled,
-          quiet: true,
-          onTap: actions.onFocus,
-        ),
-        const SizedBox(width: DesktopShellTokens.toolGap),
-        DesktopRoundKey(
-          icon: YoinSymbols.queue,
-          label: strings.queue,
-          enabled: enabled,
-          quiet: true,
-          onTap: actions.onQueue,
-        ),
-        if (devicesShownFor(provider)) ...[
-          const SizedBox(width: DesktopShellTokens.toolGap),
-          DesktopRoundKey(
-            icon: YoinSymbols.devices,
-            label: strings.devices,
-            enabled: enabled,
-            quiet: true,
-            onTap: actions.onDevices,
+        IconButton(
+          key: const ValueKey('desktop-bar-mute'),
+          onPressed: volume.toggleMute,
+          tooltip: muted ? strings.unmute : strings.mute,
+          iconSize: DesktopShellTokens.toolIconSize,
+          constraints: const BoxConstraints.tightFor(
+            width: DesktopShellTokens.barKey,
+            height: DesktopShellTokens.barKey,
           ),
-        ],
-        const SizedBox(width: DesktopShellTokens.toolGap),
-        DesktopRoundKey(
-          icon: YoinSymbols.editNote,
-          label: strings.writeNote,
-          shortcut: 'Ctrl N',
-          selected: tools.noteOpen,
-          enabled: enabled,
-          quiet: true,
-          onTap: actions.onNote,
+          padding: EdgeInsets.zero,
+          style: IconButton.styleFrom(
+            foregroundColor: colors.onSurfaceVariant,
+            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+          ),
+          icon: Icon(muted ? YoinSymbols.volumeMute : YoinSymbols.volumeUp, color: colors.onSurfaceVariant),
         ),
+        if (slider)
+          SizedBox(
+            width: DesktopShellTokens.barVolumeSlider,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: DesktopShellTokens.barVolumeTrack,
+                activeTrackColor: colors.primary,
+                inactiveTrackColor: waveTrackColor(colors),
+                thumbColor: colors.primary,
+                overlayColor: colors.primary.withValues(alpha: 0.12),
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: DesktopShellTokens.barVolumeThumb),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: DesktopShellTokens.barVolumeOverlay),
+                trackShape: const RoundedRectSliderTrackShape(),
+                tickMarkShape: SliderTickMarkShape.noTickMark,
+                showValueIndicator: ShowValueIndicator.never,
+              ),
+              child: Slider(
+                key: const ValueKey('desktop-bar-volume'),
+                value: level,
+                onChanged: volume.setLevel,
+                label: strings.volume,
+                semanticFormatterCallback: (v) => '${strings.volume} ${(v * 100).round()}%',
+              ),
+            ),
+          ),
       ],
     );
   }

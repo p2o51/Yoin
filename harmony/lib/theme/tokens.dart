@@ -1936,12 +1936,36 @@ abstract final class DesktopShellTokens {
   static const double stageMinWidth = 560;
   static const double roomCorner = 20;
 
-  /// The bar: Now Playing's two rows of keys at [barControlSize], 4 between, [barVerticalPadding] around.
-  static const double barControlSize = 40;
-  static const double barVerticalPadding = 6;
-  static const double barHeight = barControlSize * 2 + 4 + barVerticalPadding * 2;
-  static const double barStartPadding = 12;
+  /// The bar follows its cover (owner 2026-12-04, Spotify macOS): [barCover] with 8 above and below.
+  static const double barHeight = barCover + 16;
+  static const double barStartPadding = 4;
   static const double barEndPadding = 14;
+
+  /// The centre's two rows: PREVIOUS · PLAY | PAUSE · NEXT, then the wave with the elapsed and total times.
+  static const double barKeyRow = 36;
+  static const double barProgressRow = 24;
+
+  /// PREVIOUS and NEXT are bare glyphs (no container) in a round hover box; PLAY | PAUSE is a short pill.
+  static const double barKey = 36;
+  static const double barKeyIcon = 22;
+  static const double barKeyGap = 10;
+  static const double barPlayWidth = 52;
+  static const double barPlayIcon = 22;
+  static const double barPlayPressScale = 0.92;
+
+  /// The times beside the wave: the narrowest they get, and their gap to it.
+  static const double barTimeMinWidth = 40;
+  static const double barTimeGap = 8;
+
+  /// The end group: Now Playing's play-mode key at this height, the volume (speaker key + slim slider),
+  /// then the tools; the gap after the play mode and after the volume.
+  static const double barPlayMode = 32;
+  static const double barPlayModeIcon = 18;
+  static const double barVolumeSlider = 96;
+  static const double barVolumeTrack = 4;
+  static const double barVolumeThumb = 6;
+  static const double barVolumeOverlay = 12;
+  static const double barGroupGap = 10;
 
   /// The bar's centre: this share of the window, clamped.
   static const double barCentreFraction = 0.34;
@@ -1980,7 +2004,7 @@ abstract final class DesktopShellTokens {
   static const double captionButtonsFallback = 140;
 
   /// The bar's cover, the score cookie, the heart.
-  static const double barCover = 52;
+  static const double barCover = 56;
   static const double barIdentityMaxWidth = 260;
   static const double scoreCookie = 34;
   static const double heart = 40;
@@ -1988,7 +2012,7 @@ abstract final class DesktopShellTokens {
   /// The bar's identity: its press shape and padding, the cover's corner, the gaps to the score and heart.
   static const double barIdentityRadius = 14;
   static const double barIdentityPadding = 4;
-  static const double barCoverRadius = 10;
+  static const double barCoverRadius = 12;
   static const double barCoverGap = 12;
   static const double barScoreGap = 8;
   static const double barHeartGap = 6;

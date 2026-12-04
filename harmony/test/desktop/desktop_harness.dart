@@ -274,6 +274,35 @@ Future<void> captureDesktop(WidgetTester tester, GlobalKey boundary, String name
   });
 }
 
+/// [finder]'s box (grown by [margin]) out of the window, at [pixelRatio] (the bar on its own, for review).
+Future<void> captureDesktopPart(
+  WidgetTester tester,
+  GlobalKey boundary,
+  Finder finder,
+  String name, {
+  double margin = 8,
+  double pixelRatio = 2,
+}) async {
+  if (desktopScreenshotDir.isEmpty) return;
+  final render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final part = tester.getRect(finder).inflate(margin).intersect(Offset.zero & render.size);
+  await tester.runAsync(() async {
+    final whole = await render.toImage(pixelRatio: pixelRatio);
+    final recorder = ui.PictureRecorder();
+    final src = Rect.fromLTWH(
+      part.left * pixelRatio,
+      part.top * pixelRatio,
+      part.width * pixelRatio,
+      part.height * pixelRatio,
+    );
+    Canvas(recorder).drawImageRect(whole, src, Offset.zero & src.size, Paint());
+    final image = await recorder.endRecording().toImage(src.width.round(), src.height.round());
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    Directory(desktopScreenshotDir).createSync(recursive: true);
+    File('$desktopScreenshotDir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+  });
+}
+
 /// The app Navigator's context (the stage's pages).
 BuildContext desktopNavigatorContext() => appNavigatorKey.currentContext!;
 

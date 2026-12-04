@@ -13,6 +13,7 @@ import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/shell/shell_screen.dart';
 import 'package:yoin/shell/yoin_bottom_bar.dart';
 import 'package:yoin/theme/tokens.dart';
+import 'package:yoin/ui/component/cover_art.dart';
 
 import 'desktop_harness.dart';
 
@@ -139,6 +140,74 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('desktop-heart')));
       await desktopFrames(tester, 10);
       expect(app.player.calls, contains('toggleFavorite'));
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_beALittleTallerThanItsCover_when_laidOut', (tester) async {
+      final app = await pumpDesktopApp(tester);
+      final bar = find.byType(DesktopPlayerBar);
+      expect(tester.getSize(bar).height, DesktopShellTokens.barHeight);
+      expect(DesktopShellTokens.barHeight, 72);
+      final cover = find.descendant(of: bar, matching: find.byType(CoverArt));
+      expect(tester.getSize(cover), const Size.square(56));
+      expect(tester.takeException(), isNull);
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_driveThePlayer_when_transportKeysPressed', (tester) async {
+      final app = await pumpDesktopApp(tester);
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-previous')));
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-play')));
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-next')));
+      await desktopFrames(tester, 10);
+      expect(app.player.calls, containsAllInOrder(['previous', 'pause', 'next']));
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_stepThePlayMode_when_playModeKeyTapped', (tester) async {
+      final app = await pumpDesktopApp(tester);
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-play-mode')));
+      await desktopFrames(tester, 10);
+      expect(app.player.calls, contains('setMode:shuffle'), reason: 'list loop → shuffle');
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_setTheLocalVolume_when_sliderMovedOrMuted', (tester) async {
+      final app = await pumpDesktopApp(tester);
+      double volume() => app.container.read(desktopVolumeProvider);
+      expect(volume(), 1);
+      final slider = find.byKey(const ValueKey('desktop-bar-volume'));
+      await tester.tapAt(tester.getCenter(slider));
+      await desktopFrames(tester, 10);
+      expect(volume(), closeTo(0.5, 0.05));
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-mute')));
+      await desktopFrames(tester, 10);
+      expect(volume(), 0);
+      expect(find.byTooltip('Unmute'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('desktop-bar-mute')));
+      await desktopFrames(tester, 10);
+      expect(volume(), closeTo(0.5, 0.05), reason: 'unmuting returns to the level before');
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_orderTheEndGroup_when_laidOut', (tester) async {
+      final app = await pumpDesktopApp(tester);
+      double x(Finder f) => tester.getCenter(f).dx;
+      final mode = x(find.byKey(const ValueKey('desktop-bar-play-mode')));
+      final volume = x(find.byKey(const ValueKey('desktop-bar-mute')));
+      final note = x(find.byTooltip('Write a note  ·  Ctrl N'));
+      final queue = x(find.byTooltip('Queue'));
+      final focus = x(find.byTooltip('Focus  ·  Ctrl L'));
+      expect([mode, volume, note, queue, focus], orderedEquals([mode, volume, note, queue, focus]..sort()));
+      await finishDesktopApp(tester, app);
+    });
+
+    testWidgets('should_dropTheVolumeSlider_when_windowNarrow', (tester) async {
+      final app = await pumpDesktopApp(tester, size: const Size(960, 640));
+      expect(find.byType(DesktopPlayerBar), findsOneWidget);
+      expect(find.byKey(const ValueKey('desktop-bar-volume')), findsNothing);
+      expect(find.byKey(const ValueKey('desktop-bar-mute')), findsOneWidget);
+      expect(tester.takeException(), isNull, reason: 'no overflow at the narrowest shell');
       await finishDesktopApp(tester, app);
     });
 

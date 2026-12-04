@@ -60,12 +60,7 @@ class TransportControls extends StatefulWidget {
     this.controlSize = NowPlayingTokens.controlSize,
     this.beforePlayMode,
     this.progressFirst = false,
-    this.showPlayMode = true,
   });
-
-  /// The play-mode key at the top row's end; the desktop shell's playback bar leaves it out (its
-  /// shuffle and repeat are the keyboard's and the queue's).
-  final bool showPlayMode;
 
   /// The dense two columns: the progress row over one row of keys ([denseTransportHeight]).
   final bool progressFirst;
@@ -339,20 +334,19 @@ class _TransportControlsState extends State<TransportControls> with TickerProvid
                     extra,
                     const SizedBox(width: NowPlayingTokens.transportGap),
                   ],
-                  if (widget.showPlayMode)
-                    ReportBounds(
-                      probe: _playModeKey,
-                      child: PlayModeButton(
-                        height: size,
-                        splitWidth: playModeNaturalWidth(size),
-                        iconSize: size * 0.5,
-                        mode: widget.playMode,
-                        onSetPlayMode: widget.onSetPlayMode,
-                        showSplitOnFullCycle: widget.showPlayModeSplitOnFullCycle,
-                        onShowedSplit: widget.onShowedPlayModeSplit,
-                        glowBounds: _playModeKey,
-                      ),
+                  ReportBounds(
+                    probe: _playModeKey,
+                    child: PlayModeButton(
+                      height: size,
+                      splitWidth: playModeNaturalWidth(size),
+                      iconSize: size * 0.5,
+                      mode: widget.playMode,
+                      onSetPlayMode: widget.onSetPlayMode,
+                      showSplitOnFullCycle: widget.showPlayModeSplitOnFullCycle,
+                      onShowedSplit: widget.onShowedPlayModeSplit,
+                      glowBounds: _playModeKey,
                     ),
+                  ),
                 ],
               ),
             ),
