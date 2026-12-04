@@ -172,6 +172,11 @@
             android:name=".ui.settings.SettingsActivity"
             android:exported="false"
             android:windowSoftInputMode="adjustResize" />
+        <!-- The Inbox's capacity page (Library › Inbox: the full mark, the footnote link). Plain Activity
+             on purpose: native cross-Activity predictive back. -->
+        <activity
+            android:name=".ui.inbox.InboxCapacityActivity"
+            android:exported="false" />
         <!-- Settings' second level (add / manage a music service). Plain
              Activity on purpose: native cross-Activity predictive back. -->
         <activity

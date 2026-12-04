@@ -259,6 +259,10 @@ class AppContainer(private val context: Context) {
     val memoriesDeckCoordinator: MemoriesDeckCoordinator get() = featureGraph.memoriesDeckCoordinator
     val libraryAlbumDateBackfill: LibraryAlbumDateBackfill get() = featureGraph.libraryAlbumDateBackfill
     val echoesRepository: EchoesRepository get() = featureGraph.echoesRepository
+    val inboxCoordinator: com.gpo.yoin.data.inbox.InboxCoordinator get() = featureGraph.inboxCoordinator
+    val inboxEntitlement: com.gpo.yoin.data.inbox.InboxEntitlementStore get() = featureGraph.inboxEntitlement
+    val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox get() = featureGraph.openInInbox
+    val inboxBarcodes: com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient get() = featureGraph.barcodeClient
     val albumMemoryTitleResolver: AlbumMemoryTitleResolver get() = featureGraph.albumMemoryTitleResolver
     val mentionResolver: MentionResolver get() = featureGraph.mentionResolver
     val noteBacklinks: NoteBacklinkRepository get() = featureGraph.noteBacklinks
@@ -346,6 +350,8 @@ class AppContainer(private val context: Context) {
                 appleMusicNameRegionStore.remove(profileId)
                 // Ratings it still owed its server can't be sent now (I10).
                 database.localRatingDao().clearPendingForProfile(profileId)
+                // Where its Inbox entries were found goes with it.
+                database.inboxDao().deleteMatchesOfProfile(profileId)
             },
         ).also(startupCoordinator::runProfileStartupMigrations)
     }

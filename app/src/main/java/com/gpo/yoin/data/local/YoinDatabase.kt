@@ -40,8 +40,10 @@ import androidx.room.RoomDatabase
         AlbumAboutEntry::class,
         AlbumLink::class,
         LibraryAlbumDate::class,
+        InboxEntryRow::class,
+        InboxMatchRow::class,
     ],
-    version = LIBRARY_ALBUM_DATES_FROM + 1,
+    version = INBOX_FROM + 1,
     exportSchema = true,
 )
 abstract class YoinDatabase : RoomDatabase() {
@@ -108,6 +110,8 @@ abstract class YoinDatabase : RoomDatabase() {
     abstract fun libraryAlbumDateDao(): LibraryAlbumDateDao
 
     abstract fun echoesDao(): EchoesDao
+
+    abstract fun inboxDao(): InboxDao
 
     abstract fun syncDomainDao(): com.gpo.yoin.data.sync.domain.SyncDomainDao
 }
