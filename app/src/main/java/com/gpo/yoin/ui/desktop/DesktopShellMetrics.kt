@@ -52,7 +52,7 @@ internal object DesktopShellMetrics {
     val BarRowGap: Dp = 2.dp
     val BarTimeWidth: Dp = 40.dp
     val BarCentreInset: Dp = 16.dp
-    val BarPlayModeSplitWidth: Dp = 76.dp
+    val BarPlayModeSplitWidth: Dp = 80.dp
     val BarVolumeSliderWidth: Dp = 96.dp
     val BarStartPadding: Dp = 12.dp
     val BarEndPadding: Dp = 14.dp
@@ -129,7 +129,7 @@ internal fun desktopBarCentreWidth(windowWidth: Dp): Dp = (windowWidth * 0.34f).
  * Note, Queue, Devices (when [showDevices]) and Focus.
  */
 internal fun desktopBarToolsWidth(showDevices: Boolean, volumeSlider: Boolean): Dp {
-    val keys = DesktopShellMetrics.BarKeySize + DesktopShellMetrics.ToolSize * (if (showDevices) 5 else 4)
+    val keys = DesktopShellMetrics.ToolSize * (if (showDevices) 6 else 5)
     val gaps = DesktopShellMetrics.ToolGap * (if (showDevices) 5 else 4)
     return keys + gaps + if (volumeSlider) DesktopShellMetrics.BarVolumeSliderWidth else 0.dp
 }

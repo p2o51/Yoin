@@ -28,10 +28,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.album.AlbumScrapbookData
 import com.gpo.yoin.data.album.AlbumScrapbookNote
@@ -125,7 +128,8 @@ class DesktopShellRenders {
 
     /**
      * The playback bar alone, on its room, at the bar widths of 960, 1280 and 1920 windows: playing
-     * (shuffle, volume 62%), paused (repeat one, muted, no devices) and with nothing playing.
+     * (shuffle, volume 62%), paused (repeat one, muted, no devices), nothing playing, and playing on
+     * repeat all (the play-mode key unlit); then the first one's play-mode key split.
      */
     private fun renderBars(theme: String) {
         val dir = out
@@ -142,7 +146,7 @@ class DesktopShellRenders {
                             .padding(DesktopShellMetrics.Gap),
                         verticalArrangement = Arrangement.spacedBy(DesktopShellMetrics.Gap),
                     ) {
-                        for ((window, state) in listOf(1280 to 0, 960 to 1, 1280 to 2, 1920 to 0)) {
+                        for ((window, state) in listOf(1280 to 0, 960 to 1, 1280 to 2, 1920 to 3)) {
                             Box(
                                 modifier = Modifier
                                     .width((window - 16).dp)
@@ -161,6 +165,10 @@ class DesktopShellRenders {
         }
         rule.mainClock.advanceTimeBy(3_000L)
         save(dir, "$tag-bar-$theme")
+        // The first bar's play-mode key long-pressed: split into its shuffle and repeat halves.
+        rule.onAllNodesWithContentDescription("Play mode").onFirst().performTouchInput { longClick() }
+        rule.mainClock.advanceTimeBy(1_000L)
+        save(dir, "$tag-bar-$theme-split")
     }
 
     @Composable
@@ -176,9 +184,9 @@ class DesktopShellRenders {
                     artist = "林间",
                     coverUrl = null,
                     rating = if (state == 1) null else 9.2f,
-                    isStarred = state == 0,
+                    isStarred = state == 0 || state == 3,
                     canLike = true,
-                    isPlaying = state == 0,
+                    isPlaying = state == 0 || state == 3,
                     durationMs = 247_000L,
                 )
             },
@@ -186,7 +194,11 @@ class DesktopShellRenders {
             bufferedMs = { 150_000L },
             tools = DesktopBarTools(
                 showDevices = state != 1,
-                playMode = if (state == 1) PlayMode.RepeatOne else PlayMode.Shuffle,
+                playMode = when (state) {
+                    0 -> PlayMode.Shuffle
+                    1 -> PlayMode.RepeatOne
+                    else -> PlayMode.RepeatAll
+                },
             ),
             actions = bar,
             volume = DesktopVolume(level = 0.62f, muted = state == 1),

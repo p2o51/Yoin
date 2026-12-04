@@ -150,8 +150,9 @@ internal class DesktopBarActions(
  * - **Centre**: PREVIOUS and NEXT as bare symbols either side of a round
  *   PLAY / PAUSE; under them the wave with the elapsed time on its left and
  *   the song's length on its right.
- * - **End**: Now Playing's play-mode key (repeat all → shuffle → repeat one;
- *   long-press splits it), the volume (the speaker mutes; a slim slider,
+ * - **End**: Now Playing's play-mode key as a bare symbol (repeat all →
+ *   shuffle → repeat one; long-press splits it; any mode but repeat all is
+ *   `primary` with a dot under it), the volume (the speaker mutes; a slim slider,
  *   dropped first when the window is narrow), then Note (write at this
  *   second), Queue, Devices and Focus.
  *
@@ -537,12 +538,14 @@ private fun BarTools(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(DesktopShellMetrics.ToolGap),
     ) {
+        // A bare symbol like the bar's other tools (owner 2026-12-04, as the Mac app); lit with a dot.
         PlayModeButton(
             playMode = tools.playMode,
             onSetPlayMode = actions.onSetPlayMode,
-            height = DesktopShellMetrics.BarKeySize,
+            height = DesktopShellMetrics.ToolSize,
             splitWidth = DesktopShellMetrics.BarPlayModeSplitWidth,
-            iconSize = 20.dp,
+            iconSize = 22.dp,
+            plain = true,
         )
         if (volume != null) {
             BarVolume(volume = volume, showSlider = showVolumeSlider, actions = actions)
