@@ -22,6 +22,8 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
 6. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, plays, settings).
    Scores also go to the server and hearts are the server's own, as on Android ("Scores and hearts"
    below). ? shows the keyboard shortcuts.
+7. Cloud sync with Android: Settings → Cloud sync → **Turn on with Google** — the browser signs in (Drive's hidden
+   app folder only) and comes back to Yoin; scores and notes then sync with the phone ("Cloud sync with Android").
 
 ## Run
 
@@ -144,19 +146,86 @@ Not the same yet: Android shows a song's score from a linked album copy when it 
 Android's album rows flip the heart at once (optimistic), the Mac's when the server answers; Android
 seeds an Apple Music album's library state when it loads, the Mac checks it when a song plays or on add.
 
-**Cloud sync with Android — design note, not built.** Everything but the sign-in is in the repo: `:shared`
-has the whole engine for the JVM (`sync/CloudSyncKit`, `CloudSyncCore`, `DriveAppDataClient` on Ktor,
-`TrackRatingSyncAdapter`, `AccountFingerprints` for Subsonic server + user scopes), and the Mac's score rows
-already have Android's shape (provider tokens, song ids, null = cleared, `updatedAt`), so a `SyncDomain` over
-`LocalStore` (like iOS's `SyncDomainBridge`) can carry them unchanged and keep other kinds opaque. What's
-missing is a Google client the desktop app may use: Android signs in with Play services (an Android client
-bound to the package + signing key), iOS with GoogleSignIn and an iOS client for bundle `com.gpo.yoin`.
-Neither works for a JVM app signed as `com.gpo.yoin.mac`. The owner would need to create, in Google Cloud
-project `yoin-510700` (the same project, so the same appDataFolder), either a **Desktop app** OAuth client
-(loopback redirect + PKCE; Google issues it a client secret, which must be supplied at build time and never
-committed) or an **iOS-type client for `com.gpo.yoin.mac`** used through GoogleSignIn in the Swift bridge
-(custom URL scheme in the app's Info.plist), and add it to the consent screen's test users / verification.
-Then: refresh token in the Keychain, the read-only first pull and backup as on iOS, and Settings › Cloud sync.
+Scores and notes reach Android through **Cloud sync** (next section).
+
+## Cloud sync with Android (Google Drive, 2026-12-04)
+
+The Mac joins the same Google Drive appDataFolder as Android and iOS (Google Cloud project `yoin-510700`), with the
+same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` on the JVM, Android's file layout
+(`yoin-state-<device id>.json.gz`, artifacts shards, reset / purge / migrated markers), merge and conflict rules
+(`docs/cloud-sync.md`). Code: `sync/GoogleAuth.kt`, `sync/MacSyncDomain.kt`, `sync/MacCloudSync.kt`,
+`shell/CloudSyncSheet.kt` (Settings › Cloud sync), `Main.kt` (URL handler, window focus triggers).
+
+| What | Android | Mac |
+|---|---|---|
+| Song scores (`track_rating`) | `local_ratings`, per account, last writer wins, a clear is a value | the same rows (`LocalStore.localRatings`); a score from another device lands `needsSync = false` (not pushed to the server again, as Android) |
+| Song notes (`song_note`) | per account, id kept, LWW with a live edit beating a concurrent delete, deletes as tombstones | the same; Mac notes now carry their account, title, artist, `updatedAt` (`Note`); notes from before get their service's account once (`StoreData.migrated`) |
+| Album notes (`album_note`) | the scrapbook's notes, same rules | the same (album scrapbook stickies; playlist scrapbooks stay on the Mac) |
+| `setting` | translation language, Spotify Client ID, scroll edge | only the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here); the others are skipped and carried |
+| `account` descriptors | published per bound account | the same (`AccountDescriptorSyncAdapter`) |
+| album ratings / reviews, Home layout, translations, About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| hearts | not synced (the service's state) | the same |
+
+Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
+the user id (`/v1/me`, kept as the account's `username`), Apple Music only after **Start syncing** (or **Link to …**
+an Apple Music account already in Drive), as Android. Paused / removed-from-cloud accounts get Android's actions.
+
+**Sign-in.** The iOS-type OAuth client "Yoin Mac" (client id `747031130557-jc008vcot35888b7aj057fptkhd8lnkt`, bundle
+`com.gpo.yoin.mac`, no secret) through a plain Authorization Code + PKCE flow in Kotlin (what GoogleSignIn does
+underneath; no SDK): **Turn on with Google** opens Google's consent page in the browser with scope
+`drive.appdata` only; Google redirects to `com.googleusercontent.apps.747031130557-jc008vcot35888b7aj057fptkhd8lnkt:/oauthredirect`,
+a URL scheme the app registers in Info.plist next to `yoin`, and macOS hands it to the app (AWT open-URI handler);
+state checked, code swapped at `oauth2.googleapis.com/token`, the granted scopes checked ("Google didn't allow Drive
+access." if Drive was unticked). The refresh token goes to the login Keychain (service `com.gpo.yoin.desktop`, account
+`google-drive-sync`); access tokens stay in memory, refreshed a minute before expiry and after a 401 (Drive retries
+once), a rotated refresh token is kept; a revoked one (`invalid_grant`) is forgotten and the sheet shows "Signed out of
+Google" + **Sign in**. `CloudSyncCore` checks each new token's Drive `permissionId` against the account sync was
+turned on with, so a cycle never writes into another Google account's Drive.
+
+**When it syncs** (Android's triggers): the window coming forward (≤ once a minute), 8 s after a score / note /
+account / Spotify Client ID change, the window losing focus with changes waiting, **Sync now**. **Turn off on this
+device** keeps everything (this Mac's data, its sync copy, the Drive, the Google sign-in: turning on again needs no
+browser); **Sign out** also forgets the Google sign-in. Not on the Mac: "Delete cloud data", removing another device,
+"Remove from cloud", backup export / import, Memories transfer, switching to iCloud (the JVM app has no CloudKit).
+
+**First sync on a Mac** (as iOS): read-only — every peer file is read and mapped into the Mac's store, and the whole
+appDataFolder is backed up to `~/Library/Application Support/Yoin Desktop/sync-backups/<date>/` before anything is
+written; only then (next cycle) does the Mac write its **own** files. It never edits or deletes Android's files. On
+that first join each record goes to whichever side changed it last (the row's `updatedAt` vs the cloud version's
+time); rows only one side has are kept by both. The sync copy and bookkeeping: `…/Yoin Desktop/sync/yoin-sync.json`
+(owner-only); the store file is always written before it, so an apply is never recorded before its row is on disk.
+
+**Run against fakes only** (never Google): `scripts/mac/mock_google_oauth.py` (authorize / token with PKCE) +
+`iosApp/tools/sync/fake_drive.py` (appDataFolder; `--seed` loads Android-written files). A fake Google keeps its tokens
+in memory and its sign-in page is followed without a browser; `yoin.dev.syncSteps` drives the sheet's calls
+(`on, syncnow, off, signout, start:<account id>, sheet, close, wait:<ms>`; refused against the real Google):
+
+```bash
+python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
+python3 iosApp/tools/sync/fake_drive.py --port 8765 --token x --seed <android-files.json> --state /tmp/yoin-drive
+python3 scripts/mac/mock_google_oauth.py --port 4536 --access-token x
+./gradlew :desktopApp:run -Pyoin.desktop.dataDir=/tmp/yoin-sync -Pyoin.fakePlayer=1 \
+  "-Pyoin.dev.signin=http://127.0.0.1:4534|demo|<throwaway>" \
+  -Pyoin.google.authBase=http://127.0.0.1:4536 -Pyoin.google.driveBase=http://127.0.0.1:8765 \
+  -Pyoin.dev.route=settings "-Pyoin.dev.syncSteps=wait:1500,on,wait:2000,syncnow,sheet"
+```
+
+**Verified** (2026-12-04, this Mac): `./gradlew :desktopApp:test` — `GoogleAuthTest` (authorize URL, redirect parsing,
+sign-in through a fake Google, state mismatch, Drive unticked, cancel, refresh on expiry and after a 401, rotated and
+revoked refresh tokens, offline), `MacCloudSyncTest` against a fake Drive (Android's golden files from
+`iosApp/YoinTests/Fixtures/sync-golden.json` merged read-only first, backed up, then the Mac's own file published with
+Android's kinds carried byte-for-byte and Android's files untouched; LWW on first join and after; concurrent pending
+edits both ways; clears; notes and album notes both ways with edits and a delete; the Spotify Client ID bootstrap;
+Apple Music only after Start syncing; token refresh mid-sync; revoked → Sign in; turn off / sign out keep data;
+restart), `MacSyncDomainTest` (id mapping, old notes' accounts, read-back), `CloudSyncSheetUiTest` (off → browser →
+on with Android's data → Sync now → Start syncing → Sign out; revoked → Sign in; PNGs). The real app (`gradle run`)
+against the three fakes only: turn on, read-only pull, backup, two-way publish, a "Pixel Tablet" seed's scores and
+notes on the album page and in the Note panel, the Mac's newer demo scores winning the join.
+
+**Not verified with a real Google account** (nothing here signed in to Google or touched a real Drive): Google's
+consent page for the "Yoin Mac" client and its redirect reaching the packaged app (the browser asks to open Yoin;
+another app claiming the same scheme would take it); whether Google returns a refresh token on every consent for this
+client (the Mac keeps the previous one if not); Android and the Mac seeing each other in the owner's real Drive.
 
 ## Queue editing (parity with Android, 2026-12-04)
 
@@ -233,7 +302,8 @@ longer rows (`AppleMusicMapper.song`).
 
 ## Not done yet
 
-Cloud sync of scores with Android (needs a Google client for the desktop app — "Scores and hearts" above);
+Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, Home
+layout, translations, About, playlist backups — carried, not shown; "Cloud sync with Android");
 album-page scrapbook lacks Ask / About cards and to-dos; Spotify against a real account ("Spotify" above); the queue card's
 "Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the

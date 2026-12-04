@@ -93,6 +93,9 @@ sealed interface Overlay {
 
     /** Add (or sign in again to) a Spotify account: Client ID + "Continue with Spotify" (Android's service setup). */
     data class AddSpotify(val reuseId: String? = null) : Overlay
+
+    /** Settings › Cloud sync (Android's Cloud sync page): Google Drive sync with Android. */
+    data object CloudSync : Overlay
 }
 
 /**
@@ -114,6 +117,8 @@ class YoinApp(
     private val launchSpotify: () -> Unit = {},
     private val spotifyAuthBase: String = SpotifyAuthConfig.authBase(),
     private val spotifyApiBase: String = SpotifyAuthConfig.apiBase(),
+    /** Cloud sync with Android over Google Drive ([com.gpo.yoin.desktop.sync.MacCloudSync]); null in tests that don't need it. */
+    val cloudSync: com.gpo.yoin.desktop.sync.MacCloudSync? = null,
 ) {
     /** Spotify Connect, when the player routes to it ([RoutingDesktopPlayer]); null in tests that use a plain player. */
     val spotifyPlayer: SpotifyConnectPlayer? get() = (player as? RoutingDesktopPlayer)?.spotify
@@ -409,7 +414,15 @@ class YoinApp(
     }
     fun addNote(item: TrackItem, atMs: Long?, text: String) {
         if (text.isBlank()) return
-        store.addNote(item.key, Note(atMs = atMs, text = text.trim()))
+        val account = store.data.value.accountFor(item.track.source)
+        store.addNote(item.key, Note(atMs = atMs, text = text.trim(), accountId = account?.id, title = item.track.title, artist = item.track.artist))
+    }
+
+    /** A note on a whole album (the scrapbook's paper; Android `album_notes`), under the album's service's account. */
+    fun addAlbumNote(album: com.gpo.yoin.desktop.data.LibraryItem, text: String) {
+        if (text.isBlank()) return
+        val account = store.data.value.accountFor(album.source)
+        store.addAlbumNote(album.key, Note(text = text.trim(), accountId = account?.id, title = album.title, artist = album.subtitle))
     }
 
     // ---------------------------------------------------------------- accounts
@@ -430,7 +443,8 @@ class YoinApp(
                 return "keychain"
             }
             val server = info.type?.replaceFirstChar { it.uppercase() } ?: "Subsonic"
-            val account = Account(id, AccountKind.SUBSONIC, "$server · ${username.trim()}", url, username.trim())
+            val created = store.data.value.accounts.firstOrNull { it.id == id }?.createdAt ?: System.currentTimeMillis()
+            val account = Account(id, AccountKind.SUBSONIC, "$server · ${username.trim()}", url, username.trim(), createdAt = created)
             store.update { it.copy(accounts = it.accounts.filterNot { a -> a.id == id } + account, activeAccountId = id) }
             client.close()
             connectActiveAccount()
@@ -464,7 +478,8 @@ class YoinApp(
                     ?: ("spotify-" + UUID.randomUUID().toString().take(8))
                 if (!secrets.put(accountId, r.tokens.encode())) return "keychain"
                 val label = "Spotify · " + (r.me.displayName?.takeIf(String::isNotBlank) ?: r.me.id)
-                val account = Account(accountId, AccountKind.SPOTIFY, label, username = r.me.id, plan = r.me.product)
+                val created = store.data.value.accounts.firstOrNull { it.id == accountId }?.createdAt ?: System.currentTimeMillis()
+                val account = Account(accountId, AccountKind.SPOTIFY, label, username = r.me.id, plan = r.me.product, createdAt = created)
                 store.update { it.copy(accounts = it.accounts.filterNot { a -> a.id == accountId } + account, activeAccountId = accountId) }
                 connectActiveAccount()
                 null
@@ -472,8 +487,11 @@ class YoinApp(
         }
     }
 
-    /** A `yoin://` URL macOS handed the app (the URL-scheme handler in Main). True when it was used. */
-    fun handleOpenUri(uri: String): Boolean = spotifySignIn.handleCallback(uri)
+    /**
+     * A URL macOS handed the app (the URL-scheme handler in Main): Spotify's `yoin://auth/spotify/callback`, or Google's
+     * `com.googleusercontent.apps.…:/oauthredirect` for cloud sync. True when it was used.
+     */
+    fun handleOpenUri(uri: String): Boolean = cloudSync?.handleCallback(uri) == true || spotifySignIn.handleCallback(uri)
 
     /**
      * Open Spotify (the user clicked it: no device to play on). Opens the Spotify app, then looks for its device and
@@ -500,7 +518,7 @@ class YoinApp(
 
     fun addAppleMusic() {
         if (store.data.value.accounts.any { it.kind == AccountKind.APPLE_MUSIC }) return
-        val account = Account("applemusic", AccountKind.APPLE_MUSIC, "Apple Music")
+        val account = Account("applemusic", AccountKind.APPLE_MUSIC, "Apple Music", createdAt = System.currentTimeMillis())
         store.update { it.copy(accounts = it.accounts + account, activeAccountId = account.id) }
         connectActiveAccount()
     }

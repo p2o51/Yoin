@@ -68,7 +68,6 @@ import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryMembership
-import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.StoreData
 import com.gpo.yoin.desktop.data.TrackCollection
 import com.gpo.yoin.desktop.data.TrackItem
@@ -410,7 +409,7 @@ private fun Scrapbook(
                             Text(
                                 stringResource(Res.string.note_save), style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = colors.onSticky,
                                 modifier = Modifier.align(Alignment.End).padding(top = 8.dp).pointerHoverIcon(PointerIcon.Hand).clickable {
-                                    if (text.isNotBlank()) app.store.addAlbumNote(albumKey, Note(text = text.trim()))
+                                    if (text.isNotBlank()) app.addAlbumNote(c.head, text)
                                     text = ""
                                     writing = false
                                 },

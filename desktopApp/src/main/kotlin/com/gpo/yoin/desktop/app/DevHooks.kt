@@ -32,13 +32,19 @@ import kotlinx.coroutines.swing.Swing
  * seek:<sec>, mode:<PlayMode>, vol:<0–100>, add:<albumId>:<index>, skip:<queue index>, heart, devices (the card),
  * device:<id>, openspotify, addsheet, wait:<ms> — each prints the player's state to stderr. Refused against the real
  * Spotify (no base override).
+ * -Pyoin.dev.syncSteps=<steps> with -Pyoin.google.authBase / driveBase pointing at a fake Google
+ * (scripts/mac/mock_google_oauth.py + iosApp/tools/sync/fake_drive.py): cloud sync through the same calls the Cloud
+ * sync sheet makes — on (Turn on with Google: the real PKCE flow, the fake's sign-in page followed without a browser),
+ * syncnow, off, signout, start:<account id> (Start syncing), sheet (opens it), close, wait:<ms>; each prints the sync
+ * state to stderr. Refused against the real Google. A fake Google keeps its tokens in memory, never the Keychain.
  */
 object DevHooks {
     /** -Dkey, else the env var (yoin.dev.route → YOIN_DEV_ROUTE), so a packaged app takes them through `open --env`. */
     fun setting(key: String): String? = System.getProperty(key) ?: System.getenv(key.replace(".", "_").uppercase())
 
     /** A dev sign-in keeps its secret in memory, never in the Keychain. */
-    val usesMemorySecrets: Boolean get() = setting("yoin.dev.signin") != null || setting("yoin.dev.spotify") != null
+    val usesMemorySecrets: Boolean
+        get() = setting("yoin.dev.signin") != null || setting("yoin.dev.spotify") != null || com.gpo.yoin.desktop.sync.GoogleAuthConfig.isFake
 
     fun start(app: YoinApp) {
         val signin = setting("yoin.dev.signin")?.split("|")?.takeIf { it.size == 3 }
@@ -50,8 +56,9 @@ object DevHooks {
         val queueSteps = setting("yoin.dev.queue")
         val spotifyClient = setting("yoin.dev.spotify")?.takeIf { com.gpo.yoin.desktop.spotify.SpotifyAuthConfig.isFake }
         val spotifySteps = setting("yoin.dev.spotifySteps")
+        val syncSteps = setting("yoin.dev.syncSteps")
         if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null && queueSteps == null &&
-            spotifyClient == null && spotifySteps == null
+            spotifyClient == null && spotifySteps == null && syncSteps == null
         ) return
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
@@ -140,7 +147,33 @@ object DevHooks {
             }
             queueSteps?.split(",")?.forEach { step -> queueStep(app, step) }
             spotifySteps?.split(",")?.forEach { step -> spotifyStep(app, step) }
+            syncSteps?.split(",")?.forEach { step -> syncStep(app, step) }
         }
+    }
+
+    private suspend fun syncStep(app: YoinApp, step: String) {
+        val sync = app.cloudSync ?: return
+        if (!com.gpo.yoin.desktop.sync.GoogleAuthConfig.isFake) {
+            System.err.println("yoin.dev.syncSteps: refused — only against a fake Google")
+            return
+        }
+        val a = step.split(":", limit = 2)
+        when (a[0]) {
+            "on" -> sync.turnOn()
+            "syncnow" -> sync.syncNow()
+            "off" -> sync.turnOff()
+            "signout" -> sync.signOut()
+            "start" -> sync.startSyncing(a[1])
+            "sheet" -> app.overlay = Overlay.CloudSync
+            "close" -> app.overlay = null
+            "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
+        }
+        val st = sync.state.value
+        System.err.println(
+            "yoin.dev.sync: $step → ${st.phase} readOnly=${st.readOnly} last=${st.lastSyncAt} pending=${st.pendingChanges} " +
+                "account=${st.account?.email} accounts=${st.accounts.map { "${it.displayName}:${it.status}" }} devices=${st.devices.map { it.name }} " +
+                "message=${sync.message.value}",
+        )
     }
 
     /** Signs in to the fake Spotify server: the real flow, with this hook in the browser's place. */

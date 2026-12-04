@@ -110,6 +110,8 @@ compose.desktop {
             "yoin.dev.marks", "yoin.dev.queue",
             // Spotify against a fake server (scripts/mac/mock_spotify_desktop.py): its bases, and a sign-in at launch.
             "yoin.spotify.apiBase", "yoin.spotify.authBase", "yoin.dev.spotify", "yoin.dev.spotifySteps",
+            // Cloud sync against a fake Google (scripts/mac/mock_google_oauth.py + iosApp/tools/sync/fake_drive.py).
+            "yoin.google.authBase", "yoin.google.driveBase", "yoin.dev.google", "yoin.dev.syncSteps",
         ).forEach { key ->
             providers.gradleProperty(key).orNull?.let { jvmArgs += "-D$key=$it" }
         }
@@ -128,7 +130,8 @@ compose.desktop {
                 minimumSystemVersion = "14.0"
                 infoPlist {
                     // MusicKit's authorization prompt text (same words as iosApp/project.yml).
-                    // yoin:// brings Spotify's sign-in back (yoin://auth/spotify/callback, as on Android and iOS).
+                    // yoin:// brings Spotify's sign-in back (yoin://auth/spotify/callback, as on Android and iOS);
+                    // the "Yoin Mac" Google client's reversed id brings Google's sign-in back (cloud sync).
                     extraKeysRawXml = """
                         <key>NSAppleMusicUsageDescription</key>
                         <string>Yoin plays and shows your Apple Music library.</string>
@@ -140,6 +143,14 @@ compose.desktop {
                                 <key>CFBundleURLSchemes</key>
                                 <array>
                                     <string>yoin</string>
+                                </array>
+                            </dict>
+                            <dict>
+                                <key>CFBundleURLName</key>
+                                <string>com.gpo.yoin.mac.google</string>
+                                <key>CFBundleURLSchemes</key>
+                                <array>
+                                    <string>com.googleusercontent.apps.747031130557-jc008vcot35888b7aj057fptkhd8lnkt</string>
                                 </array>
                             </dict>
                         </array>

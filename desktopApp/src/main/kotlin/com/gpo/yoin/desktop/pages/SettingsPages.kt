@@ -1,6 +1,8 @@
 package com.gpo.yoin.desktop.pages
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -80,6 +82,9 @@ import com.gpo.yoin.desktop.res.signin_password
 import com.gpo.yoin.desktop.res.signin_server
 import com.gpo.yoin.desktop.res.signin_title
 import com.gpo.yoin.desktop.res.signin_user
+import com.gpo.yoin.desktop.res.sync_lead
+import com.gpo.yoin.desktop.res.sync_open
+import com.gpo.yoin.desktop.res.sync_title
 import com.gpo.yoin.desktop.res.theme_dark
 import com.gpo.yoin.desktop.res.theme_light
 import com.gpo.yoin.desktop.res.theme_system
@@ -159,6 +164,26 @@ fun SettingsPage(app: YoinApp) {
             }
             appleMessage?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
             Text(stringResource(Res.string.settings_keychain_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+
+            app.cloudSync?.let { sync ->
+                Spacer(Modifier.height(16.dp))
+                SectionTitle(stringResource(Res.string.sync_title))
+                val syncState by sync.state.collectAsState()
+                val now = com.gpo.yoin.desktop.shell.rememberNow()
+                Row(
+                    Modifier.fillMaxWidth().clip(YoinContainerShapes.Card).background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                        .clickable { app.overlay = com.gpo.yoin.desktop.app.Overlay.CloudSync }
+                        .testTag(com.gpo.yoin.desktop.shell.CloudSyncTags.SETTINGS_ROW).padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    androidx.compose.material3.Icon(YoinSymbols.Cloud, null, tint = MaterialTheme.colorScheme.primary)
+                    Column(Modifier.weight(1f).padding(start = 14.dp)) {
+                        Text(stringResource(Res.string.sync_lead), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium)
+                        Text(com.gpo.yoin.desktop.shell.cloudSyncSummary(syncState, now), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    FilledTonalButton(onClick = { app.overlay = com.gpo.yoin.desktop.app.Overlay.CloudSync }) { Text(stringResource(Res.string.sync_open)) }
+                }
+            }
 
             Spacer(Modifier.height(16.dp))
             SectionTitle(stringResource(Res.string.settings_theme))

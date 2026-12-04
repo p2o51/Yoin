@@ -97,6 +97,7 @@ fun Overlays(app: YoinApp) {
             }
         }
         is Overlay.AddSpotify -> Scrim(app) { AddSpotifySheet(app, o.reuseId) }
+        Overlay.CloudSync -> app.cloudSync?.let { sync -> Scrim(app) { CloudSyncSheet(app, sync) } }
         null -> Unit
     }
 }

@@ -55,24 +55,55 @@ fun main() {
     // Spotify plays in the Spotify app or on a Connect speaker; Yoin drives it (SpotifyConnectPlayer).
     var appRef: YoinApp? = null
     val spotify = SpotifyConnectPlayer(appScope, visible = { appRef?.windowVisible != false })
+    val store = LocalStore(LocalStore.defaultFile())
+    val secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore()
+    // Cloud sync with Android (Google Drive appDataFolder); off until the user turns it on in Settings.
+    val cloudSync = com.gpo.yoin.desktop.sync.MacCloudSync(
+        store = store,
+        secrets = secrets,
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        // Against a fake Google (development) the sign-in page is followed here instead of in a browser.
+        openUrl = { url -> if (com.gpo.yoin.desktop.sync.GoogleAuthConfig.isFake) followFakeGoogle(url) { appRef?.handleOpenUri(it) } else openInBrowser(url) },
+        syncDir = com.gpo.yoin.desktop.sync.MacCloudSync.defaultSyncDir(),
+        backupDir = com.gpo.yoin.desktop.sync.MacCloudSync.defaultBackupDir(),
+    )
     val app = YoinApp(
-        store = LocalStore(LocalStore.defaultFile()),
-        secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore(),
+        store = store,
+        secrets = secrets,
         appleTokens = AppleMusicTokens,
         player = RoutingDesktopPlayer(player, spotify),
         scope = appScope,
         openUrl = ::openInBrowser,
         launchSpotify = ::launchSpotifyApp,
+        cloudSync = cloudSync,
     )
     appRef = app
-    // yoin://auth/spotify/callback comes back here (CFBundleURLTypes in the app's Info.plist).
+    // yoin://auth/spotify/callback and Google's com.googleusercontent.apps.…:/oauthredirect come back here
+    // (CFBundleURLTypes in the app's Info.plist).
     runCatching {
         val desktop = java.awt.Desktop.getDesktop()
         if (desktop.isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) desktop.setOpenURIHandler { e -> app.handleOpenUri(e.uri.toString()) }
     }
     Runtime.getRuntime().addShutdownHook(Thread { app.store.flush() })
+    cloudSync.start()
     com.gpo.yoin.desktop.app.DevHooks.start(app)
     shell(app)
+}
+
+/**
+ * A fake Google's authorize page (scripts/mac/mock_google_oauth.py), followed without a browser: its 302 to the
+ * client's URL scheme goes to the same handler macOS calls. Never used against the real Google.
+ */
+private fun followFakeGoogle(url: String, handle: (String) -> Unit) {
+    Thread {
+        runCatching {
+            val c = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
+            c.instanceFollowRedirects = false
+            val location = c.getHeaderField("Location")
+            c.disconnect()
+            if (location != null) handle(location)
+        }.onFailure { System.err.println("yoin.google: fake sign-in page failed: ${it.message}") }
+    }.start()
 }
 
 /** Spotify's sign-in page in the default browser. */
@@ -115,6 +146,15 @@ private fun shell(app: YoinApp) = application {
         window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
         window.minimumSize = Dimension(ShellLayout.MIN_WINDOW_W.toInt(), ShellLayout.MIN_WINDOW_H.toInt())
         val bridge = remember { TitleBarBridge(window) }
+        // Cloud sync's triggers (Android: the app coming to the foreground / going to the background).
+        DisposableEffect(Unit) {
+            val focus = object : java.awt.event.WindowAdapter() {
+                override fun windowGainedFocus(e: java.awt.event.WindowEvent) { app.cloudSync?.foreground() }
+                override fun windowLostFocus(e: java.awt.event.WindowEvent) { app.cloudSync?.background() }
+            }
+            window.addWindowFocusListener(focus)
+            onDispose { window.removeWindowFocusListener(focus) }
+        }
         // The shortcuts at AWT level: they work whatever Compose node (or none) holds focus.
         DisposableEffect(Unit) {
             val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()

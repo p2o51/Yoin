@@ -1,0 +1,300 @@
+package com.gpo.yoin.desktop.sync
+
+import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.LocalRating
+import com.gpo.yoin.desktop.data.LocalStore
+import com.gpo.yoin.desktop.data.Note
+import com.gpo.yoin.desktop.data.androidSongId
+import com.gpo.yoin.desktop.data.macTrackId
+import com.gpo.yoin.desktop.data.provider
+import com.gpo.yoin.desktop.data.sourceOfProvider
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.shared.backup.PlaylistBackupRow
+import com.gpo.yoin.shared.data.TrackRatingScale
+import com.gpo.yoin.shared.sync.ApplyOutcome
+import com.gpo.yoin.shared.sync.DomainRow
+import com.gpo.yoin.shared.sync.SkipReason
+import com.gpo.yoin.shared.sync.SyncAdapter
+import com.gpo.yoin.shared.sync.SyncSettingKeys
+import com.gpo.yoin.shared.sync.SyncProviders
+import com.gpo.yoin.shared.sync.adapters.AlbumAboutEntryRow
+import com.gpo.yoin.shared.sync.adapters.AlbumNoteRow
+import com.gpo.yoin.shared.sync.adapters.AlbumRatingRow
+import com.gpo.yoin.shared.sync.adapters.AlbumTitleRow
+import com.gpo.yoin.shared.sync.adapters.HomeLayoutRow
+import com.gpo.yoin.shared.sync.adapters.LyricsCacheRow
+import com.gpo.yoin.shared.sync.adapters.LyricsTranslationRow
+import com.gpo.yoin.shared.sync.adapters.MemoryCopyRow
+import com.gpo.yoin.shared.sync.adapters.SettingsSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.SongAboutRow
+import com.gpo.yoin.shared.sync.adapters.SongNoteRow
+import com.gpo.yoin.shared.sync.adapters.SyncDomain
+import com.gpo.yoin.shared.sync.adapters.TrackRatingRow
+import com.gpo.yoin.shared.sync.identity.SyncProfile
+import kotlinx.serialization.json.JsonObject
+
+/**
+ * What the Mac keeps, as cloud sync's shared adapters read it (iOS's `SyncDomainBridge`, over [LocalStore]):
+ *
+ * - **profiles**: the Mac's accounts (id = the local profile id; Subsonic server + user, Spotify user id) — the
+ *   shared `AccountBinder` matches them to Android's accounts by fingerprint, as between two phones.
+ * - **track ratings** (`local_ratings`): already Android's rows (provider token, Android song id, null = cleared).
+ *   A score from another device lands as Android writes it: not owed to the server (`needsSync = false`).
+ * - **song notes** and **album notes**: the Mac's notes, keyed by track / album key, with the note's account,
+ *   title, artist and times; Android's ids are kept.
+ * - **Spotify Client ID** (the one setting the Mac has; see [MacSettingsSyncAdapter]).
+ *
+ * Everything else (album ratings and reviews, Home layout, translations, About, Memory titles, album links, playlist
+ * backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so nothing
+ * Android wrote is lost or rewritten. Their methods here are never called.
+ *
+ * Writes go to the store's memory at once; [MacCloudSync] writes the store file before the sync file after every
+ * operation, so an apply is never recorded before the row is on disk.
+ */
+class MacSyncDomain(private val store: LocalStore) : SyncDomain {
+    private val data get() = store.data.value
+
+    override fun profiles(): List<SyncProfile> = data.accounts.map { a ->
+        SyncProfile(
+            id = a.id,
+            provider = when (a.kind) {
+                AccountKind.SUBSONIC -> SyncProviders.SUBSONIC
+                AccountKind.APPLE_MUSIC -> SyncProviders.APPLE_MUSIC
+                AccountKind.SPOTIFY -> SyncProviders.SPOTIFY
+            },
+            displayName = a.label,
+            createdAt = a.createdAt ?: 0L,
+            credentialsReadable = !a.needsReconnect,
+            subsonicServerUrl = a.serverUrl.takeIf { a.kind == AccountKind.SUBSONIC },
+            subsonicUsername = a.username.takeIf { a.kind == AccountKind.SUBSONIC },
+            spotifyUserId = a.username.takeIf { a.kind == AccountKind.SPOTIFY },
+        )
+    }
+
+    // ------------------------------------------------------------------ track ratings
+
+    override fun trackRatings(profileId: String): List<TrackRatingRow> =
+        data.localRatings.filter { it.accountId == profileId }.map { it.toRow() }
+
+    override fun trackRating(profileId: String, provider: String, songId: String): TrackRatingRow? =
+        data.ratingRow(profileId, provider, songId)?.toRow()
+
+    override fun putTrackRating(profileId: String, row: TrackRatingRow): Boolean {
+        val rating = row.rating?.toFloat()
+        // Android's TrackRatingSyncAdapter: a synced score isn't sent to the server again (needsSync = false).
+        store.putRating(LocalRating(profileId, row.provider, row.songId, rating, TrackRatingScale.serverStars(rating), needsSync = false, updatedAt = row.updatedAt))
+        return true
+    }
+
+    override fun deleteTrackRating(profileId: String, provider: String, songId: String): Boolean {
+        store.update { d -> d.copy(localRatings = d.localRatings.filterNot { it.accountId == profileId && it.provider == provider && it.songId == songId }) }
+        return true
+    }
+
+    /** Float → Double through its decimal text, as the shared adapter reads it back (7.3f → 7.3). */
+    private fun LocalRating.toRow() = TrackRatingRow(provider, songId, rating?.toString()?.toDouble(), updatedAt)
+
+    // ------------------------------------------------------------------ song notes
+
+    override fun notes(profileId: String): List<SongNoteRow> = data.notes.flatMap { (key, list) ->
+        val ref = NoteKeys.parseTrack(key) ?: return@flatMap emptyList()
+        list.filter { it.accountId == profileId }.map { it.toSongRow(ref) }
+    }
+
+    override fun note(id: String): SongNoteRow? {
+        data.notes.forEach { (key, list) ->
+            val n = list.firstOrNull { it.id == id } ?: return@forEach
+            val ref = NoteKeys.parseTrack(key) ?: return null
+            return n.toSongRow(ref)
+        }
+        return null
+    }
+
+    override fun putNote(row: SongNoteRow): Boolean {
+        val key = NoteKeys.track(row.provider, row.trackId)
+        val note = Note(
+            id = row.id, atMs = row.positionMs, text = row.content, createdAt = row.createdAt, accountId = row.profileId,
+            updatedAt = row.updatedAt, title = row.title, artist = row.artist,
+        )
+        store.update { d -> d.copy(notes = d.notes.replaceNote(key, note)) }
+        return true
+    }
+
+    override fun deleteNote(id: String, profileId: String): Boolean {
+        store.update { d -> d.copy(notes = d.notes.withoutNote(id, profileId)) }
+        return true
+    }
+
+    private fun Note.toSongRow(ref: NoteKeys.Ref) = SongNoteRow(
+        id = id, profileId = accountId.orEmpty(), trackId = ref.id, provider = ref.provider, content = text,
+        createdAt = createdAt, updatedAt = changedAt, title = title.orEmpty(), artist = artist.orEmpty(), positionMs = atMs,
+    )
+
+    // ------------------------------------------------------------------ album notes
+
+    override fun albumNotes(profileId: String): List<AlbumNoteRow> = data.albumNotes.flatMap { (key, list) ->
+        val ref = NoteKeys.parseAlbum(key) ?: return@flatMap emptyList()
+        list.filter { it.accountId == profileId }.map { it.toAlbumRow(ref) }
+    }
+
+    override fun albumNote(id: String): AlbumNoteRow? {
+        data.albumNotes.forEach { (key, list) ->
+            val n = list.firstOrNull { it.id == id } ?: return@forEach
+            val ref = NoteKeys.parseAlbum(key) ?: return null
+            return n.toAlbumRow(ref)
+        }
+        return null
+    }
+
+    override fun putAlbumNote(row: AlbumNoteRow): Boolean {
+        val key = NoteKeys.album(row.provider, row.albumId)
+        val note = Note(
+            id = row.id, atMs = null, text = row.content, createdAt = row.createdAt, accountId = row.profileId,
+            updatedAt = row.updatedAt, title = row.albumName, artist = row.artist,
+        )
+        store.update { d -> d.copy(albumNotes = d.albumNotes.replaceNote(key, note)) }
+        return true
+    }
+
+    override fun deleteAlbumNote(id: String, profileId: String): Boolean {
+        store.update { d -> d.copy(albumNotes = d.albumNotes.withoutNote(id, profileId)) }
+        return true
+    }
+
+    private fun Note.toAlbumRow(ref: NoteKeys.Ref) = AlbumNoteRow(
+        id = id, profileId = accountId.orEmpty(), albumId = ref.id, provider = ref.provider, content = text,
+        createdAt = createdAt, updatedAt = changedAt, albumName = title.orEmpty(), artist = artist.orEmpty(),
+    )
+
+    // ------------------------------------------------------------------ settings
+
+    override fun spotifyClientId(): String? = data.settings.spotifyClientId.takeIf(String::isNotBlank)
+
+    override fun spotifyProfileCount(): Int = data.accounts.count { it.kind == AccountKind.SPOTIFY }
+
+    override fun putSpotifyClientId(clientId: String): Boolean {
+        store.settings { it.copy(spotifyClientId = clientId) }
+        return true
+    }
+
+    /** The Mac has no Gemini: Android's default, so the shared adapter never publishes a language from here. */
+    override fun aboutLanguage(): String = SettingsSyncAdapter.DEFAULT_TARGET_LANGUAGE
+
+    override fun putTranslationLanguage(language: String): Boolean = false
+
+    // ------------------------------------------------------------------ kinds the Mac doesn't keep (no adapter)
+
+    override fun albumRatings(profileId: String): List<AlbumRatingRow> = emptyList()
+    override fun albumRating(profileId: String, provider: String, albumId: String): AlbumRatingRow? = null
+    override fun putAlbumRating(profileId: String, row: AlbumRatingRow): Boolean = false
+    override fun deleteAlbumRating(profileId: String, provider: String, albumId: String): Boolean = false
+    override fun albumTitles(profileId: String): List<AlbumTitleRow> = emptyList()
+    override fun albumTitle(profileId: String, provider: String, albumId: String): AlbumTitleRow? = null
+    override fun putAlbumTitle(profileId: String, row: AlbumTitleRow): Boolean = false
+    override fun deleteAlbumTitle(profileId: String, provider: String, albumId: String): Boolean = false
+    override fun memoryCopies(profileId: String): List<MemoryCopyRow> = emptyList()
+    override fun memoryCopy(profileId: String, provider: String, entityType: String, entityId: String): MemoryCopyRow? = null
+    override fun putMemoryCopy(profileId: String, row: MemoryCopyRow): Boolean = false
+    override fun songAbouts(): List<SongAboutRow> = emptyList()
+    override fun songAbout(titleKey: String, artistKey: String, albumKey: String, kind: String, entryKey: String): SongAboutRow? = null
+    override fun putSongAbout(row: SongAboutRow): Boolean = false
+    override fun songAboutEntryCount(): Int = 0
+    override fun albumAbouts(): List<AlbumAboutEntryRow> = emptyList()
+    override fun albumAbout(provider: String, albumId: String, kind: String, entryKey: String): AlbumAboutEntryRow? = null
+    override fun putAlbumAbout(row: AlbumAboutEntryRow): Boolean = false
+    override fun albumAboutEntryCount(): Int = 0
+    override fun paidLyricsTranslations(): List<LyricsTranslationRow> = emptyList()
+    override fun lyricsTranslation(trackProvider: String, trackRawId: String, sourceHash: String, targetLanguage: String, model: String): LyricsTranslationRow? = null
+    override fun insertLyricsTranslationIfAbsent(row: LyricsTranslationRow): Boolean = false
+    override fun deleteLyricsTranslation(trackProvider: String, trackRawId: String, sourceHash: String, targetLanguage: String, model: String): Boolean = false
+    override fun lyricsCache(trackProvider: String, trackRawId: String): LyricsCacheRow? = null
+    override fun writeLyricsCache(row: LyricsCacheRow): Boolean = false
+    override fun homeLayout(profileId: String): HomeLayoutRow? = null
+    override fun putHomeLayout(profileId: String, row: HomeLayoutRow): Boolean = false
+    override fun deleteHomeLayout(profileId: String): Boolean = false
+    override fun playlistBackups(): List<PlaylistBackupRow> = emptyList()
+    override fun playlistBackup(id: String): PlaylistBackupRow? = null
+    override fun putPlaylistBackup(row: PlaylistBackupRow): Boolean = false
+    override fun deletePlaylistBackup(id: String): Boolean = false
+}
+
+/** [Note] [id] put in [key]'s list (taken out of any other list first), keeping the list's order. */
+private fun Map<String, List<Note>>.replaceNote(key: String, note: Note): Map<String, List<Note>> {
+    val rest = withoutNote(note.id, profileId = null)
+    val list = this[key].orEmpty()
+    val i = list.indexOfFirst { it.id == note.id }
+    val updated = if (i >= 0) list.toMutableList().also { it[i] = note } else rest[key].orEmpty() + note
+    return rest + (key to updated)
+}
+
+/** Without the note [id] (only [profileId]'s, when given); lists left empty are dropped. */
+private fun Map<String, List<Note>>.withoutNote(id: String, profileId: String?): Map<String, List<Note>> =
+    mapValues { (_, list) -> list.filterNot { it.id == id && (profileId == null || it.accountId == profileId) } }
+        .filterValues { it.isNotEmpty() }
+
+/**
+ * Between the Mac's note keys and Android's (provider token, raw id): a song's notes sit under its track key
+ * (`subsonic:<id>`, `apple_music:<id>`, `spotify_connect:spotify:track:<id>`), an album's under its item key
+ * (`subsonic:album:<id>`); ids as Android keys them ([androidSongId]: Apple Music library ids as `library:<id>`,
+ * Spotify's bare id). A provider the Mac doesn't play is kept under `provider:<token>:…` so it round-trips.
+ */
+object NoteKeys {
+    data class Ref(val provider: String, val id: String)
+
+    private const val OTHER = "provider:"
+
+    fun track(provider: String, songId: String): String {
+        val source = sourceOfProvider(provider) ?: return "$OTHER$provider:$songId"
+        return source.name.lowercase() + ":" + macTrackId(source, songId)
+    }
+
+    fun album(provider: String, albumId: String): String {
+        val source = sourceOfProvider(provider) ?: return "$OTHER$provider:album:$albumId"
+        return source.name.lowercase() + ":album:" + if (source == DesktopSource.APPLE_MUSIC) macTrackId(source, albumId) else albumId
+    }
+
+    fun parseTrack(key: String): Ref? {
+        if (key.startsWith(OTHER)) {
+            val rest = key.removePrefix(OTHER)
+            return Ref(rest.substringBefore(':'), rest.substringAfter(':', "")).takeIf { it.id.isNotEmpty() }
+        }
+        val source = sourceOf(key.substringBefore(':')) ?: return null
+        val id = key.substringAfter(':', "").takeIf(String::isNotEmpty) ?: return null
+        return Ref(source.provider(), androidSongId(source, id))
+    }
+
+    fun parseAlbum(key: String): Ref? {
+        val (head, rest) = if (key.startsWith(OTHER)) {
+            val r = key.removePrefix(OTHER)
+            r.substringBefore(':') to r.substringAfter(':', "")
+        } else {
+            key.substringBefore(':') to key.substringAfter(':', "")
+        }
+        if (!rest.startsWith("album:")) return null // playlist scrapbooks stay on the Mac
+        val id = rest.removePrefix("album:").takeIf(String::isNotEmpty) ?: return null
+        if (key.startsWith(OTHER)) return Ref(head, id)
+        val source = sourceOf(head) ?: return null
+        return Ref(source.provider(), if (source == DesktopSource.APPLE_MUSIC) androidSongId(source, id) else id)
+    }
+
+    private fun sourceOf(name: String) = DesktopSource.entries.firstOrNull { it.name.lowercase() == name }
+}
+
+/**
+ * Android's `setting` kind, as far as the Mac has it: only `spotify_client_id` (the shared rules — bootstrap only:
+ * taken when this Mac has no Client ID and no Spotify account; this Mac's own is published). The answer language
+ * (`translation_language`) and the scroll-edge style are Android settings the Mac doesn't have: they are skipped and
+ * carried unchanged.
+ */
+class MacSettingsSyncAdapter(private val inner: SettingsSyncAdapter) : SyncAdapter by inner {
+    override suspend fun readAll(localProfileId: String?): List<DomainRow> =
+        inner.readAll(localProfileId).filter { it.key == SyncSettingKeys.SPOTIFY_CLIENT_ID }
+
+    override suspend fun apply(localProfileId: String?, key: String, payload: JsonObject, versionTs: Long, expectedLocalHash: String?): ApplyOutcome =
+        if (key == SyncSettingKeys.SPOTIFY_CLIENT_ID) inner.apply(localProfileId, key, payload, versionTs, expectedLocalHash)
+        else ApplyOutcome.Skipped(SkipReason.POLICY, null)
+
+    override suspend fun delete(localProfileId: String?, key: String, expectedLocalHash: String?): ApplyOutcome =
+        if (key == SyncSettingKeys.SPOTIFY_CLIENT_ID) inner.delete(localProfileId, key, expectedLocalHash)
+        else ApplyOutcome.Skipped(SkipReason.POLICY, null)
+}

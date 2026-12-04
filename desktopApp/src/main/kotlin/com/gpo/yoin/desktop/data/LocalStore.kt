@@ -38,6 +38,8 @@ data class Account(
     val plan: String? = null,
     /** Spotify: the sign-in stopped working (refresh token revoked): sign in again. */
     val needsReconnect: Boolean = false,
+    /** When it was added here (cloud sync: of two profiles for one account, the older syncs); null before 2026-12-04. */
+    val createdAt: Long? = null,
 )
 
 @Serializable
@@ -47,7 +49,20 @@ data class Note(
     val atMs: Long? = null,
     val text: String,
     val createdAt: Long = System.currentTimeMillis(),
-)
+    /**
+     * The account the note belongs to (Android's `song_notes.profileId` / `album_notes.profileId`): cloud sync
+     * publishes it under that account. Notes from before it was kept get their service's account
+     * ([StoreData.migrated]).
+     */
+    val accountId: String? = null,
+    /** Last change; null = [createdAt] (the Mac doesn't edit notes, a synced edit from Android sets it). */
+    val updatedAt: Long? = null,
+    /** The song's (or the album's) title and artist when the note was written, as Android keeps them. */
+    val title: String? = null,
+    val artist: String? = null,
+) {
+    val changedAt: Long get() = updatedAt ?: createdAt
+}
 
 @Serializable
 data class PlayRecord(
@@ -138,8 +153,41 @@ data class StoreData(
         }
     }
 
-    /** [legacyRatings] moved under their service's account where there is one now. */
-    fun migrated(now: Long = System.currentTimeMillis()): StoreData {
+    /** [legacyRatings] and notes without an account moved under their service's account where there is one now. */
+    fun migrated(now: Long = System.currentTimeMillis()): StoreData = migratedRatings(now).withNoteAccounts()
+
+    /**
+     * Notes written before they carried an account get the account of their song's (album's) service, once, with the
+     * title and artist the plays remember — so cloud sync publishes each note under one account for good (a note that
+     * moved between accounts would look deleted from the first).
+     */
+    private fun withNoteAccounts(): StoreData {
+        fun orphans(m: Map<String, List<Note>>) = m.values.any { list -> list.any { it.accountId == null } }
+        if (!orphans(notes) && !orphans(albumNotes)) return this
+        fun fill(m: Map<String, List<Note>>, album: Boolean): Map<String, List<Note>> = m.mapValues { (key, list) ->
+            if (list.none { it.accountId == null }) return@mapValues list
+            val source = DesktopSource.entries.firstOrNull { it.name.lowercase() == key.substringBefore(':') } ?: return@mapValues list
+            val account = accountFor(source) ?: return@mapValues list
+            val play = if (album) {
+                val id = key.substringAfter(':').substringAfter(':')
+                plays.firstOrNull { it.track.source == source && it.track.albumId == id }?.track
+            } else {
+                val id = key.substringAfter(':')
+                plays.firstOrNull { it.track.source == source && it.track.id == id }?.track
+            }
+            list.map { n ->
+                if (n.accountId != null) n
+                else n.copy(
+                    accountId = account.id,
+                    title = n.title ?: (if (album) play?.album else play?.title),
+                    artist = n.artist ?: play?.artist,
+                )
+            }
+        }
+        return copy(notes = fill(notes, album = false), albumNotes = fill(albumNotes, album = true))
+    }
+
+    private fun migratedRatings(now: Long): StoreData {
         if (legacyRatings.isEmpty()) return this
         val rows = localRatings.toMutableList()
         val left = LinkedHashMap<String, Float>()

@@ -1,0 +1,304 @@
+package com.gpo.yoin.desktop.sync
+
+import com.gpo.yoin.desktop.data.LocalStore
+import com.gpo.yoin.desktop.data.SecretStore
+import com.gpo.yoin.shared.sync.CloudSyncCore
+import com.gpo.yoin.shared.sync.CloudSyncState
+import com.gpo.yoin.shared.sync.InMemorySyncStore
+import com.gpo.yoin.shared.sync.SyncAdapter
+import com.gpo.yoin.shared.sync.SyncBackupFile
+import com.gpo.yoin.shared.sync.SyncBackupSink
+import com.gpo.yoin.shared.sync.SyncStore
+import com.gpo.yoin.shared.sync.SyncTransportException
+import com.gpo.yoin.shared.sync.adapters.AccountDescriptorSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.AlbumNoteSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.SettingsSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.SongNoteSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.TrackRatingSyncAdapter
+import com.gpo.yoin.shared.sync.drive.DriveAppDataClient
+import com.gpo.yoin.shared.sync.SyncKinds
+import com.gpo.yoin.shared.sync.SyncFormat
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
+import java.time.LocalDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+
+/**
+ * Cloud sync on the Mac (docs/cloud-sync.md; docs/mac-ui.md "Cloud sync"): the shared engine (`CloudSyncCore`,
+ * the same files, merge and conflict rules as Android and iOS in the same Google Drive appDataFolder) over
+ * [MacSyncDomain], with Google sign-in ([GoogleSignIn] / [GoogleTokens]), the sync store's file, the backups of the
+ * Drive folder, and when cycles run (Android's triggers: the window coming forward, at most once a minute; 8 s after
+ * a local change; the window going to the background with changes waiting; Sync now).
+ *
+ * Like iOS, a new device's first pull is read-only: nothing is written to Drive until every file of the other devices
+ * has been read, mapped into this Mac's store and the whole folder backed up under [backupDir]. Only the kinds the
+ * Mac keeps get adapters (scores, song and album notes, the Spotify Client ID, account descriptors); every other
+ * kind is carried unchanged.
+ */
+class MacCloudSync(
+    private val store: LocalStore,
+    secrets: SecretStore,
+    private val scope: CoroutineScope,
+    openUrl: (String) -> Unit,
+    /** Where the sync store (`yoin-sync.json`) lives; null keeps it in memory (tests). */
+    private val syncDir: Path?,
+    /** Where the first pull backs up the Drive folder (a dated folder per backup); null = a temp folder. */
+    private val backupDir: Path?,
+    oauth: GoogleOAuthClient = GoogleOAuthClient(),
+    driveBase: String? = GoogleAuthConfig.driveBase(),
+    private val deviceName: String = "Mac",
+    clock: () -> Long = System::currentTimeMillis,
+    private val debounceMs: Long = CloudSyncCore.LOCAL_DEBOUNCE_MS,
+) {
+    val tokens = GoogleTokens(secrets, oauth, clock)
+    val signIn = GoogleSignIn(oauth, openUrl)
+    val domain = MacSyncDomain(store)
+
+    private val syncStore = InMemorySyncStore().also { s -> load()?.let(s::restore) }
+
+    val core = CloudSyncCore(
+        store = syncStore,
+        adapters = ::adapters,
+        profiles = { domain.profiles() },
+        tokens = tokens,
+        transportFactory = { provider ->
+            DriveAppDataClient(
+                tokens = provider,
+                apiBase = driveBase?.let { it + "drive/v3/" } ?: DriveAppDataClient.DEFAULT_API_BASE,
+                uploadBase = driveBase?.let { it + "upload/drive/v3/" } ?: DriveAppDataClient.DEFAULT_UPLOAD_BASE,
+                userAgent = "Yoin-macOS/$VERSION_CODE (gzip)",
+            )
+        },
+        deviceName = { deviceName },
+        versionCode = VERSION_CODE,
+        clock = clock,
+        persist = ::persist,
+        readOnlyFirstPull = true,
+        backupSink = BackupFolder(backupDir),
+    )
+
+    val state: StateFlow<CloudSyncState> get() = core.state
+
+    private val _working = MutableStateFlow(false)
+
+    /** An action (turn on, sign in, Sync now…) is running. */
+    val working: StateFlow<Boolean> = _working.asStateFlow()
+
+    private val _message = MutableStateFlow<String?>(null)
+
+    /** The last action's message for the sheet (a failed sign-in, Drive refusing the account); null when fine. */
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    private var debounce: Job? = null
+    private var started = false
+
+    /** At launch: read the store, then a foreground cycle when sync is on. Does nothing on the network when it's off. */
+    fun start() {
+        if (started) return
+        started = true
+        // Scores, notes, accounts and the Spotify Client ID changing on this Mac: capture and upload 8 s later.
+        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.accounts) }
+            .distinctUntilChanged().drop(1)
+            .onEach { localChanged() }
+            .launchIn(scope)
+        scope.launch {
+            quietly { core.initialize() }
+            quietly { core.onForeground() }
+        }
+    }
+
+    // ------------------------------------------------------------------ actions
+
+    /**
+     * Turn on (or reconnect) Google Drive: sign in with Google in the browser (drive.appdata only), then the first
+     * (read-only) pull. With a Google sign-in still kept on this Mac (turned off here, not signed out) and no
+     * [forceSignIn], it is used without the browser.
+     */
+    suspend fun turnOn(forceSignIn: Boolean = false) = action {
+        val token = if (!forceSignIn && tokens.signedIn) {
+            runCatching { tokens.token() }.getOrNull()
+        } else {
+            null
+        } ?: when (val r = signIn.signIn()) {
+            GoogleSignIn.Result.Cancelled -> return@action
+            is GoogleSignIn.Result.Failed -> {
+                _message.value = r.message
+                return@action
+            }
+            is GoogleSignIn.Result.Success -> {
+                if (!tokens.signedIn(r.tokens, previousRefresh = tokens.refreshToken())) {
+                    _message.value = if (r.tokens.refreshToken == null) "Google didn't return a sign-in Yoin can keep. Try again." else "Couldn't save the Google sign-in in the Keychain."
+                    return@action
+                }
+                r.tokens.accessToken
+            }
+        }
+        core.enable(token)?.let { _message.value = it }
+    }
+
+    fun cancelSignIn() = signIn.cancel()
+
+    suspend fun syncNow() = action { core.syncNow() }
+
+    /** This Mac only: stop syncing; this Mac's data, its sync copy, the Drive data and the Google sign-in stay. */
+    suspend fun turnOff() = action { core.turnOff() }
+
+    /** Turn off and forget the Google sign-in on this Mac (the Keychain item). The Drive data stays. */
+    suspend fun signOut() = action {
+        core.turnOff()
+        tokens.signOut()
+    }
+
+    suspend fun startSyncing(localProfileId: String) = action { core.startSyncingAccount(localProfileId) }
+
+    suspend fun link(localProfileId: String, syncProfileId: String) = action { core.linkAccount(localProfileId, syncProfileId) }
+
+    suspend fun keepAsBefore(localProfileId: String) = action { core.keepAccountAsBefore(localProfileId) }
+
+    suspend fun startFresh(localProfileId: String) = action {
+        val notUploaded = core.startFreshAccount(localProfileId)
+        if (notUploaded > 0) _message.value = "$notUploaded changes of the previous account aren't uploaded yet. Try again once they are."
+    }
+
+    suspend fun resumeAccount(localProfileId: String) = action { core.resumeAccountSync(localProfileId) }
+
+    suspend fun resolveReview(restore: Boolean) = action { core.resolveReview(restore) }
+
+    suspend fun uploadAgain() = action { core.uploadAgain() }
+
+    /** `com.googleusercontent.apps.…:/oauthredirect` came back from the browser. True when it was Google's. */
+    fun handleCallback(uri: String): Boolean = signIn.handleCallback(uri)
+
+    // ------------------------------------------------------------------ triggers
+
+    /** The window came forward: a cycle, at most once a minute (the core throttles). */
+    fun foreground() {
+        scope.launch { quietly { core.onForeground() } }
+    }
+
+    /** The window went to the background: upload what's waiting. */
+    fun background() {
+        scope.launch { quietly { core.onBackground() } }
+    }
+
+    /** Android's LOCAL_DEBOUNCE_MS: capture and upload a while after the last local edit. */
+    fun localChanged() {
+        if (!state.value.enabled) return
+        debounce?.cancel()
+        debounce = scope.launch {
+            delay(debounceMs)
+            quietly { core.localChanged() }
+        }
+    }
+
+    private suspend fun action(body: suspend () -> Unit) {
+        _message.value = null
+        _working.value = true
+        try {
+            body()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SyncTransportException) {
+            _message.value = e.message
+        } catch (e: Exception) {
+            _message.value = e.message ?: e.toString()
+        } finally {
+            _working.value = false
+        }
+    }
+
+    private suspend fun quietly(body: suspend () -> Unit) {
+        try {
+            body()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            System.err.println("yoin.sync: ${e.javaClass.simpleName}: ${e.message}")
+        }
+    }
+
+    // ------------------------------------------------------------------ adapters and files
+
+    /** The kinds the Mac keeps (see [MacSyncDomain]); the rest is carried. */
+    private fun adapters(syncDb: SyncStore): List<SyncAdapter> = listOf(
+        SongNoteSyncAdapter(domain),
+        AlbumNoteSyncAdapter(domain),
+        TrackRatingSyncAdapter(domain),
+        MacSettingsSyncAdapter(
+            SettingsSyncAdapter(domain) { key ->
+                syncDb.getLocalState(SyncKinds.SETTING, SyncFormat.GLOBAL_SCOPE, key)?.localHash != null
+            },
+        ),
+        AccountDescriptorSyncAdapter(syncDb) { domain.profiles() },
+    )
+
+    private val file: Path? get() = syncDir?.resolve("yoin-sync.json")
+
+    private fun load(): String? = runCatching { file?.takeIf(Files::exists)?.let(Files::readString) }.getOrNull()
+
+    /**
+     * After every operation: the store file first (rows sync wrote), then the sync file — so the sync file never
+     * records an apply whose row isn't on disk yet. The sync file stays dirty until it is written.
+     */
+    @Synchronized
+    private fun persist() {
+        store.flush()
+        if (!syncStore.isDirty) return
+        val f = file ?: return syncStore.markClean()
+        runCatching {
+            Files.createDirectories(f.parent)
+            val tmp = f.resolveSibling(f.fileName.toString() + ".tmp")
+            Files.writeString(tmp, syncStore.snapshotJson())
+            runCatching { Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------")) }
+            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            syncStore.markClean()
+        }
+    }
+
+    companion object {
+        const val VERSION_CODE = 1
+
+        /** ~/Library/Application Support/Yoin Desktop/sync (next to store.json). */
+        fun defaultSyncDir(): Path = LocalStore.defaultFile().parent.resolve("sync")
+
+        fun defaultBackupDir(): Path = LocalStore.defaultFile().parent.resolve("sync-backups")
+    }
+}
+
+/**
+ * `<dir>/<yyyyMMdd-HHmmss-SSS>/`: every appDataFolder file's raw bytes under its Drive name (id appended when names
+ * repeat) plus manifest.json — iOS's BackupFolder, written before this Mac first writes to Drive.
+ */
+private class BackupFolder(private val dir: Path?) : SyncBackupSink {
+    override fun save(files: List<SyncBackupFile>, manifestJson: String): String? = runCatching {
+        val root = dir ?: Files.createTempDirectory("yoin-sync-backup")
+        val name = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss-SSS"))
+        val folder = root.resolve(name)
+        Files.createDirectories(folder)
+        runCatching { Files.setPosixFilePermissions(folder, PosixFilePermissions.fromString("rwx------")) }
+        val used = HashSet<String>()
+        files.forEach { f ->
+            val bytes = f.bytes ?: return@forEach
+            var fileName = f.name.ifEmpty { f.id }.replace('/', '_')
+            if (!used.add(fileName)) fileName += "." + f.id
+            Files.write(folder.resolve(fileName), bytes)
+        }
+        Files.writeString(folder.resolve("manifest.json"), manifestJson)
+        name
+    }.getOrNull()
+}
