@@ -1746,9 +1746,13 @@ struct NowPlayingView: View, Equatable {
                     .allowsHitTesting(!expanded)
             }
             if expanded && page == .note {
-                NoteWriteBarCapsule(scheme: scheme) { startWriting() }
-                    .opacity(composing ? 0 : 1)
-                    .transition(.opacity.combined(with: .offset(y: 12)))
+                // Android PageActionRow: the write capsule fills the row, Share at its end.
+                HStack(alignment: .bottom, spacing: 8) {
+                    NoteWriteBarCapsule(scheme: scheme) { startWriting() }
+                    if demo == nil { pageShareKey(.note) }
+                }
+                .opacity(composing ? 0 : 1)
+                .transition(.opacity.combined(with: .offset(y: 12)))
             }
             if expanded && page == .lyrics, let t = engineTrack {
                 lyricTools(t, maxWidth: rowWidth)
@@ -1760,10 +1764,14 @@ struct NowPlayingView: View, Equatable {
                     .transition(.opacity.combined(with: .offset(y: 12)))
             }
             if expanded && page == .about {
-                AskGeminiBar(state: about.askState, scheme: scheme, onFocus: startAsking,
-                             onDismissError: { about.dismissAskError() })
-                    .opacity(asking ? 0 : 1)
-                    .transition(.opacity.combined(with: .offset(y: 12)))
+                // Android PageActionRow: the Ask pill fills the row, Share at its end.
+                HStack(alignment: .bottom, spacing: 8) {
+                    AskGeminiBar(state: about.askState, scheme: scheme, onFocus: startAsking,
+                                 onDismissError: { about.dismissAskError() })
+                    if demo == nil { pageShareKey(.about) }
+                }
+                .opacity(asking ? 0 : 1)
+                .transition(.opacity.combined(with: .offset(y: 12)))
             }
         }
     }
@@ -2092,6 +2100,14 @@ struct NowPlayingView: View, Equatable {
         let content = ShareCardContent(song: song, lyrics: lyrics, about: about, note: note)
         guard !YoinShareCards.shared.tabs(content: content).isEmpty else { return nil }
         return ShareRender(content: content, aiName: AiProviderName.current)
+    }
+
+    /// Android `PageShareButton` for [tab]'s page: opens the share sheet there, greyed while that tab has nothing
+    /// to share (`ShareContent.has`).
+    private func pageShareKey(_ tab: ShareTab) -> some View {
+        let enabled = shareRender(ShareRequest(tab: tab), pick: nil)
+            .map { YoinShareCards.shared.tabs(content: $0.content).contains(tab) } ?? false
+        return PageShareKey(scheme: scheme, enabled: enabled) { openShare(ShareRequest(tab: tab)) }
     }
 
     /// Opens the sheet on [request]'s tab with what Now Playing knows now (frozen from here on); the covers load
