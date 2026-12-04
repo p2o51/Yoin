@@ -125,6 +125,12 @@ data class StoreData(
      * server's star now, as on Android — but kept so nothing the owner gave is lost.
      */
     @SerialName("likes") val legacyLikes: Set<String> = emptySet(),
+    /**
+     * Scores an earlier build moved out of [legacyRatings] were stamped with the time of that move, which would
+     * make them beat the phone's real scores on cloud sync's first join. Once per store ([restampedLegacyScores])
+     * they get [LEGACY_SCORE_TIME] instead; true once done (and for every store created since).
+     */
+    val legacyScoresRestamped: Boolean = false,
 ) {
     val activeAccount: Account? get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.firstOrNull()
 
@@ -154,7 +160,23 @@ data class StoreData(
     }
 
     /** [legacyRatings] and notes without an account moved under their service's account where there is one now. */
-    fun migrated(now: Long = System.currentTimeMillis()): StoreData = migratedRatings(now).withNoteAccounts()
+    fun migrated(): StoreData = restampedLegacyScores().migratedRatings().withNoteAccounts()
+
+    /**
+     * The scores an earlier build migrated out of [legacyRatings] (all in one go: owed to no server and sharing the
+     * one millisecond of the move — two scores given by hand never do) get [LEGACY_SCORE_TIME], so on cloud sync's
+     * first join the phone's or the cloud's score for the same song wins, and songs only the Mac scored still upload.
+     * Runs once per store, before this build could ever have synced.
+     */
+    private fun restampedLegacyScores(): StoreData {
+        if (legacyScoresRestamped) return this
+        val batch = localRatings.filter { !it.needsSync && it.updatedAt != LEGACY_SCORE_TIME }
+            .groupBy { it.updatedAt }.filterValues { it.size >= 2 }.keys
+        return copy(
+            localRatings = localRatings.map { if (!it.needsSync && it.updatedAt in batch) it.copy(updatedAt = LEGACY_SCORE_TIME) else it },
+            legacyScoresRestamped = true,
+        )
+    }
 
     /**
      * Notes written before they carried an account get the account of their song's (album's) service, once, with the
@@ -187,7 +209,7 @@ data class StoreData(
         return copy(notes = fill(notes, album = false), albumNotes = fill(albumNotes, album = true))
     }
 
-    private fun migratedRatings(now: Long): StoreData {
+    private fun migratedRatings(): StoreData {
         if (legacyRatings.isEmpty()) return this
         val rows = localRatings.toMutableList()
         val left = LinkedHashMap<String, Float>()
@@ -202,8 +224,9 @@ data class StoreData(
             val songId = androidSongId(source, id)
             if (rows.none { it.accountId == account.id && it.provider == source.provider() && it.songId == songId }) {
                 // Given while scores stayed on this Mac: kept here, not owed to the server (the owner never
-                // asked for them to be sent); a new score on the song sends as usual.
-                rows += LocalRating(account.id, source.provider(), songId, TrackRatingScale.clamp(score), TrackRatingScale.serverStars(score), needsSync = false, updatedAt = now)
+                // asked for them to be sent); a new score on the song sends as usual. Their time isn't known:
+                // the oldest possible, so cloud sync never lets them beat a score the phone has for the song.
+                rows += LocalRating(account.id, source.provider(), songId, TrackRatingScale.clamp(score), TrackRatingScale.serverStars(score), needsSync = false, updatedAt = LEGACY_SCORE_TIME)
             }
         }
         return copy(localRatings = rows, legacyRatings = left)
@@ -211,6 +234,9 @@ data class StoreData(
 
     companion object {
         const val MAX_PLAYS = 600
+
+        /** The time of a score from before scores were kept per account (unknown): older than any real record. */
+        const val LEGACY_SCORE_TIME = 0L
     }
 }
 

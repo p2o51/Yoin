@@ -191,12 +191,36 @@ class TrackMarksTest {
         )
         val s = LocalStore(file, scope)
         val d = s.data.value
-        assertEquals(LocalRating("nav-1", "subsonic", "s1", 8.6f, 4, needsSync = false, updatedAt = d.localRatings.single().updatedAt), d.localRatings.single())
+        // Their time is unknown: the oldest possible, so cloud sync never lets them beat the phone's score.
+        assertEquals(LocalRating("nav-1", "subsonic", "s1", 8.6f, 4, needsSync = false, updatedAt = StoreData.LEGACY_SCORE_TIME), d.localRatings.single())
         assertEquals(mapOf("apple_music:1440833098" to 7.0f), d.legacyRatings, "no Apple Music account yet: kept as it was")
         assertEquals(setOf("subsonic:s1"), d.legacyLikes)
         s.update { it.copy(accounts = it.accounts + apple) }
         assertEquals(7.0f, s.data.value.ratingRow("applemusic", "applemusic", "1440833098")?.rating)
         assertTrue(s.data.value.legacyRatings.isEmpty())
+    }
+
+    @Test
+    fun scoresAnEarlierBuildMigratedLoseTheirMigrationTime_once() {
+        val file = Files.createTempDirectory("yoin-store").resolve("store.json")
+        // An earlier build moved two legacy scores at 1,800,000,000,000 (one batch, not owed to the server); one score
+        // given by hand and taken by the server, and one still owed, keep their times.
+        Files.writeString(
+            file,
+            """{"accounts":[{"id":"nav-1","kind":"SUBSONIC","label":"N","serverUrl":"http://x","username":"u"}],
+               "localRatings":[
+                 {"accountId":"nav-1","provider":"subsonic","songId":"a","rating":8.0,"serverRating":4,"needsSync":false,"updatedAt":1800000000000},
+                 {"accountId":"nav-1","provider":"subsonic","songId":"b","rating":6.0,"serverRating":3,"needsSync":false,"updatedAt":1800000000000},
+                 {"accountId":"nav-1","provider":"subsonic","songId":"c","rating":7.0,"serverRating":4,"needsSync":false,"updatedAt":1800000000123},
+                 {"accountId":"nav-1","provider":"subsonic","songId":"d","rating":5.0,"serverRating":3,"needsSync":true,"updatedAt":1800000000000}]}""",
+        )
+        val s = LocalStore(file, scope)
+        val times = s.data.value.localRatings.associate { it.songId to it.updatedAt }
+        assertEquals(mapOf("a" to 0L, "b" to 0L, "c" to 1_800_000_000_123L, "d" to 1_800_000_000_000L), times)
+        assertTrue(s.data.value.legacyScoresRestamped)
+        // Once only: scores given later in one millisecond (never by hand, but still) are left alone.
+        s.update { d -> d.copy(localRatings = d.localRatings + listOf(LocalRating("nav-1", "subsonic", "e", 1f, 1, false, 5L), LocalRating("nav-1", "subsonic", "f", 1f, 1, false, 5L))) }
+        assertEquals(5L, s.data.value.ratingRow("nav-1", "subsonic", "e")?.updatedAt)
     }
 
     @Test

@@ -192,7 +192,11 @@ browser); **Sign out** also forgets the Google sign-in. Not on the Mac: "Delete 
 appDataFolder is backed up to `~/Library/Application Support/Yoin Desktop/sync-backups/<date>/` before anything is
 written; only then (next cycle) does the Mac write its **own** files. It never edits or deletes Android's files. On
 that first join each record goes to whichever side changed it last (the row's `updatedAt` vs the cloud version's
-time); rows only one side has are kept by both. The sync copy and bookkeeping: `…/Yoin Desktop/sync/yoin-sync.json`
+time); rows only one side has are kept by both. Scores from the old Mac-only format (`ratings` in store.json, no
+time kept) carry the oldest possible time (`StoreData.LEGACY_SCORE_TIME` = 0), and those an earlier build had stamped
+with the moment it moved them (one batch, not owed to a server) are set back to it once (`legacyScoresRestamped`):
+wherever the phone or the cloud has a score for the same song, that score wins; songs only the Mac scored still
+upload. Notes keep their own creation time and ids, so a Mac note never replaces a phone note. The sync copy and bookkeeping: `…/Yoin Desktop/sync/yoin-sync.json`
 (owner-only); the store file is always written before it, so an apply is never recorded before its row is on disk.
 
 **Run against fakes only** (never Google): `scripts/mac/mock_google_oauth.py` (authorize / token with PKCE) +

@@ -176,6 +176,57 @@ class MacCloudSyncTest {
     }
 
     @Test
+    fun should_keepThePhonesScore_when_theMacsWasMigratedFromTheOldMacOnlyFormat(): Unit = runBlocking {
+        // The phone scored song-l long ago (any real time is newer than a migrated score's).
+        val pixel = Device("Pixel", listOf(subsonic("p1")))
+        pixel.rate("p1", "song-l", 4f, at = 1_000L)
+        pixel.on()
+        // The Mac's scores from before they were per account move under its account now, at the oldest time.
+        val mac = Device("Mac", emptyList())
+        mac.store.update {
+            it.copy(
+                accounts = listOf(subsonic("m1")), activeAccountId = "m1",
+                legacyRatings = mapOf("subsonic:song-l" to 9f, "subsonic:mac-only" to 5.5f),
+            )
+        }
+        assertEquals(0L, mac.rating("song-l")?.updatedAt)
+        mac.on()
+        pixel.sync.syncNow()
+        assertEquals(4f, mac.rating("song-l")?.rating, "the phone's score wins on the first join")
+        assertEquals(4f, pixel.rating("song-l")?.rating, "and the phone keeps it")
+        assertEquals(5.5f, pixel.rating("mac-only")?.rating, "a song only the Mac scored still reaches the phone")
+    }
+
+    @Test
+    fun should_keepThePhonesScore_when_anEarlierMacBuildStampedItsMigrationNow(): Unit = runBlocking {
+        val pixel = Device("Pixel", listOf(subsonic("p1")))
+        pixel.rate("p1", "song-m", 3f, at = 1_700_000_000_000L)
+        pixel.on()
+        // A store an earlier Mac build wrote: two legacy scores moved in one batch "now" (newer than the phone's).
+        val file = tmp.resolve("old-store.json")
+        Files.writeString(
+            file,
+            """{"accounts":[{"id":"m1","kind":"SUBSONIC","label":"N","serverUrl":"http://127.0.0.1:4977","username":"demo"}],"activeAccountId":"m1",
+               "localRatings":[
+                 {"accountId":"m1","provider":"subsonic","songId":"song-m","rating":9.0,"serverRating":5,"needsSync":false,"updatedAt":1800000000000},
+                 {"accountId":"m1","provider":"subsonic","songId":"mac-only-2","rating":6.0,"serverRating":3,"needsSync":false,"updatedAt":1800000000000}]}""",
+        )
+        val store = LocalStore(file, scope)
+        lateinit var sync: MacCloudSync
+        sync = MacCloudSync(
+            store = store, secrets = InMemorySecretStore(), scope = scope,
+            openUrl = { url -> Thread { sync.handleCallback(FakeGoogleServer.follow(url)) }.start() },
+            syncDir = tmp.resolve("old/sync"), backupDir = tmp.resolve("old/backups"), oauth = oauth, driveBase = "${google.base}/",
+        )
+        sync.turnOn()
+        sync.syncNow()
+        pixel.sync.syncNow()
+        assertEquals(3f, store.data.value.ratingRow("m1", "subsonic", "song-m")?.rating)
+        assertEquals(3f, pixel.rating("song-m")?.rating)
+        assertEquals(6f, pixel.rating("mac-only-2")?.rating)
+    }
+
+    @Test
     fun should_resolveConcurrentEditsByLastWriter_when_bothChangedBeforeSeeingEachOther(): Unit = runBlocking {
         val pixel = Device("Pixel", listOf(subsonic("p1")), now = 1_000_000L)
         val mac = Device("Mac", listOf(subsonic("m1")), now = 1_000_000L)
