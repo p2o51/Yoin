@@ -814,6 +814,7 @@ struct AskGeminiBar: View {
         .animation(Yoin.effects, value: state)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(loading ? [] : .isButton)
+        .accessibilityIdentifier("np.askBar")
     }
 
     /// The bar is tinted primaryContainer, so its words are onPrimaryContainer, in light and dark,
@@ -881,6 +882,7 @@ struct AskGeminiField: View {
                 submit()
             }
             .onSubmit(submit)
+            .accessibilityIdentifier("np.askField")
             .padding(.horizontal, 20)
             .frame(maxHeight: .infinity, alignment: .topLeading)
             if showsPrompts {

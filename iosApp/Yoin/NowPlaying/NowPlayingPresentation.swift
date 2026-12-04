@@ -335,10 +335,16 @@ struct NowPlayingMorph: View {
 
     var body: some View {
         let np = model.np
-        // The outer reader keeps the safe area (the page lays out inside it);
-        // the inner one is the whole screen.
+        // `keys` stops at the keyboard's top; `safe` keeps the safe area without
+        // the keyboard (the page lays out inside it); `geo` is the whole screen.
+        // The page never shrinks or shifts for the keyboard (read with it, the
+        // insets jumped by its height and the page jumped with them, YOI-40):
+        // only its composer and Ask field rise, by `keys`' shortfall, which
+        // SwiftUI moves on the keyboard's own animation, frame for frame.
+        GeometryReader { keys in
         GeometryReader { safe in
         let insets = safe.safeAreaInsets
+        let keyboardRise = max(0, safe.size.height - keys.size.height)
         GeometryReader { geo in
             let origin = geo.frame(in: .global).origin
             let screen = CGRect(origin: .zero, size: geo.size)
@@ -380,7 +386,7 @@ struct NowPlayingMorph: View {
                             .accessibilityHidden(true)
                     }
 
-                    page(screen: screen, scale: scale, q: q, insets: insets)
+                    page(screen: screen, scale: scale, q: q, insets: insets, keyboardRise: keyboardRise)
 
                     // From the panel the page itself is the panel's twin: nothing flies.
                     // Kept mounted while not fromPanel so starting `close` (`inFlight = true`)
@@ -410,6 +416,8 @@ struct NowPlayingMorph: View {
         }
         .ignoresSafeArea()
         }
+        .ignoresSafeArea(.keyboard)
+        }
     }
 
     // MARK: Layers
@@ -436,13 +444,15 @@ struct NowPlayingMorph: View {
     }
 
     /// The page at full size, scaled to the shape's width from its top leading corner.
-    private func page(screen: CGRect, scale s: CGFloat, q: CGFloat, insets: EdgeInsets) -> some View {
+    private func page(screen: CGRect, scale s: CGFloat, q: CGFloat, insets: EdgeInsets,
+                      keyboardRise: CGFloat) -> some View {
         // Rebuilt every frame of the morph: `.equatable()` lets SwiftUI skip the
         // page's body when only the geometry around it moved (it compared the
         // new value as changed each frame, ~370 page passes per open/close cycle).
         return NowPlayingView(npNamespace: npNamespace)
             .equatable()
             .environment(\.npMorph, model.np)
+            .environment(\.npKeyboardRise, keyboardRise)
             .safeAreaPadding(insets)
             .frame(width: screen.width, height: screen.height)
             .coordinateSpace(.named(nowPlayingPageSpace))
@@ -616,11 +626,22 @@ private struct NowPlayingMorphKey: EnvironmentKey {
     static let defaultValue: NowPlayingPresentation? = nil
 }
 
+private struct NowPlayingKeyboardRiseKey: EnvironmentKey {
+    static let defaultValue: CGFloat? = nil
+}
+
 extension EnvironmentValues {
     /// Set on the page inside the phone morph (nil on iPad and in the panel).
     var npMorph: NowPlayingPresentation? {
         get { self[NowPlayingMorphKey.self] }
         set { self[NowPlayingMorphKey.self] = newValue }
+    }
+
+    /// How far the keyboard reaches above the page's bottom inset, moving on the keyboard's own animation (the phone
+    /// morph reads it from the safe area; nil elsewhere, where the page follows the keyboard's notifications).
+    var npKeyboardRise: CGFloat? {
+        get { self[NowPlayingKeyboardRiseKey.self] }
+        set { self[NowPlayingKeyboardRiseKey.self] = newValue }
     }
 }
 

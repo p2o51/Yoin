@@ -103,6 +103,8 @@ struct NowPlayingView: View, Equatable {
     /// Latest pre-keyboard geometry kept off the render path so morph frames don't invalidate `body`.
     @State private var restGeometry = GeometryBox()
     @State private var keyboardHeight: CGFloat = 0
+    /// The phone morph's keyboard rise (safe area, on the keyboard's own animation); nil on iPad.
+    @Environment(\.npKeyboardRise) private var keyboardRise
     /// Stays true until `keyboardDidHideNotification` fires so `frozenGeometry` is never released
     /// while the keyboard is still animating down (which caused the docked cover to bounce big→small).
     @State private var keyboardVisible = false
@@ -501,8 +503,8 @@ struct NowPlayingView: View, Equatable {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
                 handleKeyboardFrameChange(n)
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                handleKeyboardWillHide()
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { n in
+                handleKeyboardWillHide(n)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 handleKeyboardDidHide()
@@ -531,17 +533,34 @@ struct NowPlayingView: View, Equatable {
             if keyboardVisible { keyboardVisible = false }
             if !keyboardOwned && frozenGeometry != nil { clearFrozenGeometry() }
         }
-        withAnimation(Yoin.spatial) { keyboardHeight = h }
+        withAnimation(Self.keyboardAnimation(n)) { keyboardHeight = h }
     }
 
-    private func handleKeyboardWillHide() {
+    /// The keyboard's motion as read off its notification, for the page outside the phone morph (iPad), where no safe
+    /// area carries the keyboard's own animation: its curve (7, unnamed) as a critically damped spring that lands with
+    /// it (measured on the simulator: ~95 % in 0.2 s); any other curve eased over the given duration. No duration (a
+    /// hardware keyboard's bar, a rotation): no animation.
+    static func keyboardAnimation(_ n: Notification) -> Animation? {
+        let duration = (n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+        guard duration > 0 else { return nil }
+        let curve = (n.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 7
+        switch curve {
+        case UIView.AnimationCurve.easeIn.rawValue: return .easeIn(duration: duration)
+        case UIView.AnimationCurve.easeOut.rawValue: return .easeOut(duration: duration)
+        case UIView.AnimationCurve.linear.rawValue: return .linear(duration: duration)
+        case UIView.AnimationCurve.easeInOut.rawValue: return .easeInOut(duration: duration)
+        default: return .spring(response: 0.28, dampingFraction: 1)
+        }
+    }
+
+    private func handleKeyboardWillHide(_ n: Notification) {
         guard npMorph?.mounted != false else {
             if keyboardHeight != 0 { keyboardHeight = 0 }
             if keyboardVisible { keyboardVisible = false }
             if frozenGeometry != nil { frozenGeometry = nil }
             return
         }
-        withAnimation(Yoin.spatial) { keyboardHeight = 0 }
+        withAnimation(Self.keyboardAnimation(n)) { keyboardHeight = 0 }
     }
 
     private func handleKeyboardDidHide() {
@@ -847,18 +866,23 @@ struct NowPlayingView: View, Equatable {
                         // that column's bottom accessory).
                         let column = twoColumns ? wideRightColumn(size: g.size, bottomInset: g.bottom) : nil
                         Group {
+                        // The keyboard carries them up (`keyboardAnimation`): they fade in where they will
+                        // rest on its top edge instead of sliding up on a spring of their own and meeting the
+                        // keyboard half way (the double rise of YOI-40).
+                        // The keyboard's reach above the page's foot: the morph's safe-area reading, else the
+                        // notifications' (the frame ends `g.bottom` above the screen's edge; the keyboard's top
+                        // is `keyboardHeight` up).
+                        let rise = keyboardRise ?? max(0, keyboardHeight - g.bottom)
                         if asking {
                             askLayer
-                                .padding(.bottom, max(0, keyboardHeight - g.bottom))
+                                .padding(.bottom, rise)
                                 .ignoresSafeArea(.keyboard)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .transition(.opacity)
                         } else if composing {
                             composerLayer
-                                // The frame ends `g.bottom` above the screen's
-                                // edge; the keyboard's top is `keyboardHeight` up.
-                                .padding(.bottom, max(0, keyboardHeight - g.bottom))
+                                .padding(.bottom, rise)
                                 .ignoresSafeArea(.keyboard)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .transition(.opacity)
                         }
                         }
                         .padding(.leading, column?.x ?? 0)
