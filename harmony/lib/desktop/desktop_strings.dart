@@ -29,14 +29,17 @@ class DesktopStrings {
   String get volume => _zh ? '音量' : 'Volume'; // desktop_volume (HarmonyOS first; not in Android yet)
   String get mute => _zh ? '静音' : 'Mute'; // desktop_mute (HarmonyOS first)
   String get unmute => _zh ? '取消静音' : 'Unmute'; // desktop_unmute (HarmonyOS first)
-  // The playback bar, bar v3e (owner 2026-12-04): the heart likes on a click and rates on a long-press.
-  String get likeHold => _zh ? '喜欢 · 长按评分' : 'Like · long-press to rate'; // desktop_bar_like_hold
-  String get unlikeHold => _zh ? '取消喜欢 · 长按评分' : 'Unlike · long-press to rate'; // desktop_bar_unlike_hold
+  // The playback bar, bar v3f (owner 2026-12-05, YOI-43): the ring rates on a long-press; the heart likes on a
+  // click and adds to a playlist on a long-press. HarmonyOS first: Android's keys, its copy still v3e's (a draft
+  // pending the owner's copy review).
+  String get likeHold => _zh ? '喜欢 · 长按添加到播放列表' : 'Like · long-press to add to a playlist'; // desktop_bar_like_hold
+  String get unlikeHold =>
+      _zh ? '取消喜欢 · 长按添加到播放列表' : 'Unlike · long-press to add to a playlist'; // desktop_bar_unlike_hold
   String barScore(String score) =>
-      _zh ? '你的评分 $score · 长按 ♥ 评分或清除' : 'Your score $score · long-press ♥ to rate or clear'; // desktop_bar_score
-  String get barNotRated => _zh ? '未评分 · 长按 ♥ 评分或清除' : 'Not rated · long-press ♥ to rate or clear'; // desktop_bar_not_rated
+      _zh ? '你的评分 $score · 长按评分或清除' : 'Your score $score · long-press to rate or clear'; // desktop_bar_score
+  String get barNotRated => _zh ? '未评分 · 长按评分' : 'Not rated · long-press to rate'; // desktop_bar_not_rated
   String get ringHint =>
-      _zh ? '长按爱心，再向上拖进评分条' : 'Long-press the heart, then drag up into the bar to rate'; // desktop_bar_ring_hint
+      _zh ? '长按评分圈，再向上拖进评分条' : 'Long-press the ring, then drag up into the bar to rate'; // desktop_bar_ring_hint
   String get panelOpen => _zh ? '打开歌词、关于和笔记' : 'Open lyrics, About and Note'; // desktop_bar_panel_open
   String get panelClose => _zh ? '关闭歌词、关于和笔记' : 'Close lyrics, About and Note'; // desktop_bar_panel_close
   String get rateDragUp => _zh ? '向上拖动评分' : 'Drag up to rate'; // desktop_rate_drag_up

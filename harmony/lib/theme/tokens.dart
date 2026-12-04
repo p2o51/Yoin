@@ -2088,9 +2088,10 @@ abstract final class DesktopShellTokens {
   static const double ringClearFromScale = 0.6;
   static const double ringClearFromTurn = -30;
 
-  /// Hold to rate (the prototype's dkRateHit, the Mac's RateHold): the hold, the rising bar ([rateBarGap]
-  /// above the ring), the slop around the clear button, beside the bar and under its foot. Geometry in
-  /// logical pixels from the heart's unscaled top-left corner.
+  /// Hold the ring to rate (the prototype's dkRateHit, the Mac's RateHold; bar v3f, YOI-43): the hold (also
+  /// the heart's long-press to Add to playlist), the rising bar ([rateBarGap] above the ring), the slop around
+  /// the clear button (the ring), beside the bar and under its foot. Geometry in logical pixels from the
+  /// ring's unscaled top-left corner.
   static const int rateHoldMs = 320;
   static const double rateBarGap = 16;
   static const double rateBarHeight = 168;

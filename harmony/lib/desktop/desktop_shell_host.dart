@@ -15,6 +15,7 @@ import '../home/home_section.dart';
 import '../home/home_strings.dart';
 import '../home/home_ui_state.dart';
 import '../home/home_view_model.dart';
+import '../library/add_to_playlist_flow.dart';
 import '../memories/memories_reveal_scope.dart';
 import '../nowplaying/devices/devices_sheet.dart';
 import '../nowplaying/note_logic.dart';
@@ -22,6 +23,7 @@ import '../nowplaying/now_playing_view_model.dart';
 import '../nowplaying/overlay_controller.dart' show NowPlayingHostWindowScope;
 import '../nowplaying/queue_sheet.dart';
 import '../platform/window/window_caption.dart';
+import '../playback/playback_controller.dart';
 import '../settings/settings_screen.dart';
 import '../shell/bar_edit_pose.dart';
 import '../shell/chrome_back.dart';
@@ -517,6 +519,13 @@ class _Bar extends ConsumerWidget {
           if (albumId == null || navigator == null) return;
           controls.focusOpen = false;
           unawaited(DetailRoutes.openAlbum(navigator, albumId));
+        },
+        // The heart held: the phone's Add to playlist sheet for the song, over whatever is showing (as Queue).
+        onAddToPlaylist: (playing) {
+          final navigator = appNavigatorKey.currentContext;
+          if (navigator == null) return;
+          final say = ref.read(playbackControllerProvider.notifier).showMessage;
+          unawaited(addToPlaylistFlow(navigator, [playing.track], onMessage: say));
         },
       ),
     );

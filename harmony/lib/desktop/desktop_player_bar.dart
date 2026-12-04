@@ -1,12 +1,14 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show kPrimaryButton, PointerDeviceKind;
+import 'package:flutter/gestures.dart' show kPrimaryButton, kTouchSlop, PointerDeviceKind;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
+import '../app/providers.dart' show activeSourceProvider;
+import '../library/playlist_writes.dart' show playlistAbilities;
 import '../nowplaying/devices/devices_pill.dart' show devicesShownFor;
 import '../nowplaying/haptics.dart';
 import '../nowplaying/now_playing_view_model.dart';
@@ -51,6 +53,7 @@ final class DesktopBarActions {
     required this.onDevices,
     required this.onNote,
     this.onOpenAlbum,
+    this.onAddToPlaylist,
   });
 
   /// The cover and its arrow: opens or closes the Now Playing panel.
@@ -62,6 +65,9 @@ final class DesktopBarActions {
 
   /// The title and artist: the song's album (null: not openable).
   final ValueChanged<NowPlayingContent>? onOpenAlbum;
+
+  /// The heart held: Add to playlist for the song (null: none).
+  final ValueChanged<NowPlayingContent>? onAddToPlaylist;
 }
 
 /// The bar's volume, 0–1 ([DesktopVolume]).
@@ -92,7 +98,7 @@ class DesktopVolume extends Notifier<double> {
   }
 }
 
-/// The desktop shell's playback bar, bar v3e (owner 2026-12-04, YOI-18; the prototype's dkBar3, as the Mac
+/// The desktop shell's playback bar, bar v3e/v3f (owner 2026-12-04, YOI-18; 2026-12-05, YOI-43; the prototype's dkBar3, as the Mac
 /// and Android apps): a [DesktopShellTokens.barHeight] room framed [DesktopShellTokens.gap] in from the window.
 ///
 /// - **Left**: Now Playing's two rows — the play key (a pill while playing, a circle while paused; the
@@ -102,9 +108,10 @@ class DesktopVolume extends Notifier<double> {
 /// - **Right**, from the window's edge in: the arrow and the cover (a click opens or closes the Now Playing
 ///   panel; the arrow turns to point right once it is open), the title and artist right-aligned (a click
 ///   opens the album), the score ring stacked above a round-backed heart, then Note, Devices, Queue, Focus.
-/// - **The heart never moves.** A click likes. Held [DesktopShellTokens.rateHoldMs] (touch or mouse) a
-///   rating bar rises above the ring and, for a rated song, the ring morphs in place into the clear button;
-///   see [DesktopRateHold] for what a release does.
+/// - **The ring and the heart never move** (bar v3f, owner 2026-12-05, YOI-43). The ring held
+///   [DesktopShellTokens.rateHoldMs] (touch or mouse) raises the rating bar above it and, for a rated song,
+///   morphs in place into the clear button; see [DesktopRateHold] for what a release does. The heart likes
+///   on a click and, held as long, opens Add to playlist for the song.
 ///
 /// While Home is being edited the bar is Home's [Undo | Add] [Done] instead ([editPose]).
 class DesktopPlayerBar extends ConsumerWidget {
@@ -123,6 +130,8 @@ class DesktopPlayerBar extends ConsumerWidget {
     final strings = DesktopStrings.of(context);
     final enabled = playing != null;
     final devices = devicesShownFor(playing?.track.id.provider);
+    // The heart's hold, where the account can file songs into playlists (the song menu's own gate).
+    final canAddToPlaylist = playlistAbilities(ref.watch(activeSourceProvider).value).canAdd;
     return LayoutBuilder(
       builder: (context, constraints) {
         final layout = desktopBarLayout(constraints.maxWidth + DesktopShellTokens.gap * 2, tools: devices ? 4 : 3);
@@ -187,6 +196,9 @@ class DesktopPlayerBar extends ConsumerWidget {
                   onToggleLike: ref.read(nowPlayingViewModelProvider.notifier).toggleFavorite,
                   onRelease: (outcome) => _onRateRelease(context, ref, playing, outcome),
                   onRingTap: () => ref.read(playbackControllerProvider.notifier).showMessage(strings.ringHint),
+                  onAddToPlaylist: actions.onAddToPlaylist != null && canAddToPlaylist
+                      ? () => actions.onAddToPlaylist!(playing)
+                      : null,
                 )
               else
                 const SizedBox(width: DesktopShellTokens.heart),
@@ -751,8 +763,11 @@ class _VolumePainter extends CustomPainter {
 
 // ─────────────────────────────────────────────────────────────────────────────────────────── right
 
-/// The score ring stacked above the heart (prototype .b3-rate), with the hold-to-rate gesture and the bar
-/// that rises while it is held. The hold is the song's own: a new song ends it without a release.
+/// The score ring stacked above the heart (prototype .b3-rate), bar v3f (owner 2026-12-05, YOI-43). The
+/// ring holds to rate: held [DesktopShellTokens.rateHoldMs] (touch or mouse) the rating bar rises above it
+/// and the pointer drives it until release (see [DesktopRateHold]); a click on it says how. The heart likes
+/// on a click and, held as long, adds the song to a playlist. Neither moves. The hold is the song's own: a
+/// new song ends it without a release.
 class DesktopRateStack extends StatefulWidget {
   const DesktopRateStack({
     super.key,
@@ -764,6 +779,7 @@ class DesktopRateStack extends StatefulWidget {
     this.canLike = true,
     this.canRate = true,
     this.onRingTap,
+    this.onAddToPlaylist,
   });
 
   final String songKey;
@@ -773,11 +789,14 @@ class DesktopRateStack extends StatefulWidget {
   final bool canRate;
   final VoidCallback onToggleLike;
 
-  /// What a hold's release did (a click — let go before the hold opened — likes instead).
+  /// What a hold's release did.
   final ValueChanged<DesktopRateOutcome> onRelease;
 
-  /// A click on the ring: how to rate (it is not a key of its own).
+  /// A click on the ring (let go before the hold opened): how to rate.
   final VoidCallback? onRingTap;
+
+  /// The heart held: Add to playlist for the song (null: the account can't, and the hold does nothing).
+  final VoidCallback? onAddToPlaylist;
 
   @override
   State<DesktopRateStack> createState() => _DesktopRateStackState();
@@ -792,6 +811,16 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
   late final SpringValue _armed = SpringValue(vsync: this, initial: 0, spring: YoinSprings.defaultSpatial);
   late final SpringValue _over = SpringValue(vsync: this, initial: 0, spring: YoinSprings.fastSpatial);
   late final SpringValue _shown = SpringValue(vsync: this, initial: 0, spring: YoinSprings.fastSpatial);
+  bool _ringHovered = false;
+
+  // The ring's press: the pointer, the hold's timer, whether it opened, the pointer's last place in the
+  // ring's own (unscaled) box.
+  int? _pointer;
+  Timer? _timer;
+  bool _opened = false;
+  Offset _last = Offset.zero;
+
+  bool get _rated => widget.score != null;
 
   @override
   void initState() {
@@ -809,6 +838,7 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
 
   @override
   void dispose() {
+    _timer?.cancel();
     _hold
       ..removeListener(_onHold)
       ..dispose();
@@ -822,10 +852,17 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
     if (!mounted) return;
     final reduced = MediaQuery.disableAnimationsOf(context);
     final open = _hold.open;
+    // The song changed under the hold (it was cancelled): the pointer no longer drives it, and its release
+    // is no click.
+    if (!open && _opened) {
+      _opened = false;
+      _pointer = null;
+      _timer?.cancel();
+    }
     if (open && !_popup.isShowing) _popup.show();
     _armed
       ..spring = reduced ? YoinSprings.defaultEffects : YoinSprings.defaultSpatial
-      ..animateTo(open && widget.score != null ? 1 : 0);
+      ..animateTo(open && _rated ? 1 : 0);
     _over
       ..spring = reduced ? YoinSprings.fastEffects : YoinSprings.fastSpatial
       ..animateTo(open && _hold.hit.clear ? 1 : 0);
@@ -841,12 +878,78 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
     if (!_hold.open && _shown.value <= 0.01 && _popup.isShowing) _popup.hide();
   }
 
+  void _onRingDown(PointerDownEvent e) {
+    if (_pointer != null) return;
+    // A mouse's right or middle button is not a hold. A press with no button reported (injected input)
+    // counts as primary.
+    if (e.kind == PointerDeviceKind.mouse && e.buttons != 0 && e.buttons & kPrimaryButton == 0) return;
+    _pointer = e.pointer;
+    _last = e.localPosition;
+    _opened = false;
+    _timer?.cancel();
+    _timer = Timer(const Duration(milliseconds: DesktopShellTokens.rateHoldMs), () {
+      if (!mounted || _pointer == null || !widget.canRate) return;
+      _opened = true;
+      YoinHaptics.longPress();
+      _hold.start(_last.dx, _last.dy, rated: _rated);
+    });
+  }
+
+  void _onRingMove(PointerMoveEvent e) {
+    if (e.pointer != _pointer) return;
+    _last = e.localPosition;
+    if (!_opened) return;
+    final before = _hold.hit;
+    _hold.move(_last.dx, _last.dy, rated: _rated);
+    final now = _hold.hit;
+    if (now.clear && !before.clear) {
+      YoinHaptics.threshold();
+    } else if (!now.clear && before.clear) {
+      YoinHaptics.lightTick();
+    } else if (now.draft != null && now.draft != before.draft) {
+      YoinHaptics.segmentTick();
+    }
+  }
+
+  void _onRingUp(PointerUpEvent e) {
+    if (e.pointer != _pointer) return;
+    _pointer = null;
+    _timer?.cancel();
+    _last = e.localPosition;
+    if (_opened) {
+      _opened = false;
+      final outcome = _hold.release();
+      if (outcome is DesktopRateCleared) YoinHaptics.confirm();
+      widget.onRelease(outcome);
+      return;
+    }
+    // A click: let go on the ring before the hold opened.
+    if (desktopOnRing(_last.dx, _last.dy)) widget.onRingTap?.call();
+  }
+
+  void _onRingCancel(PointerCancelEvent e) {
+    if (e.pointer != _pointer) return;
+    _pointer = null;
+    _timer?.cancel();
+    // Taken away mid-hold: no release.
+    if (_opened) {
+      _opened = false;
+      _hold.cancel();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final strings = DesktopStrings.of(context);
     final score = widget.score;
     final morphs = !MediaQuery.disableAnimationsOf(context);
-    final ring = _ScoreRing(score: score, armed: _armed, over: _over, morphs: morphs, onTap: widget.onRingTap);
+    final ring = _ScoreRing(
+      score: score,
+      armed: _armed,
+      over: _over,
+      morphs: morphs,
+      hovered: _ringHovered && !_hold.open,
+    );
     return OverlayPortal(
       controller: _popup,
       overlayChildBuilder: (context) => CompositedTransformFollower(
@@ -871,23 +974,46 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
         children: [
           CompositedTransformTarget(
             link: _link,
-            // No tooltip while held: nothing should pop up mid-gesture.
-            child: _hold.open
-                ? ring
-                : Tooltip(
-                    message: score == null ? strings.barNotRated : strings.barScore(formatRating(score)),
-                    child: ring,
-                  ),
+            child: Semantics(
+              button: true,
+              label: score == null ? strings.unrated : strings.rated(formatRating(score)),
+              hint: score == null ? strings.barNotRated : strings.barScore(formatRating(score)),
+              onTap: widget.onRingTap,
+              // The hold is a drag: screen readers get the clear as an action.
+              customSemanticsActions: score != null && widget.canRate
+                  ? {CustomSemanticsAction(label: strings.clearRating): () => widget.onRelease(const DesktopRateCleared())}
+                  : null,
+              excludeSemantics: true,
+              child: MouseRegion(
+                cursor: SystemMouseCursors.click,
+                onEnter: (_) => setState(() => _ringHovered = true),
+                onExit: (_) => setState(() => _ringHovered = false),
+                // The pointer's box: the ring's own, laid out, unscaled. Only what's inside it changes while
+                // held (no tooltip mid-gesture).
+                child: Listener(
+                  key: const ValueKey('desktop-bar-ring'),
+                  behavior: HitTestBehavior.opaque,
+                  onPointerDown: _onRingDown,
+                  onPointerMove: _onRingMove,
+                  onPointerUp: _onRingUp,
+                  onPointerCancel: _onRingCancel,
+                  child: _hold.open
+                      ? ring
+                      : Tooltip(
+                          message: score == null ? strings.barNotRated : strings.barScore(formatRating(score)),
+                          excludeFromSemantics: true,
+                          child: ring,
+                        ),
+                ),
+              ),
+            ),
           ),
           const SizedBox(height: DesktopShellTokens.ringGap),
-          _HoldHeart(
-            hold: _hold,
+          _Heart(
             liked: widget.liked,
-            rated: score != null,
             canLike: widget.canLike,
-            canRate: widget.canRate,
             onToggle: widget.onToggleLike,
-            onRelease: widget.onRelease,
+            onAddToPlaylist: widget.onAddToPlaylist,
           ),
         ],
       ),
@@ -895,7 +1021,7 @@ class _DesktopRateStackState extends State<DesktopRateStack> with TickerProvider
   }
 }
 
-/// The bar that rises while the heart is held, with its label above: Now Playing's column bar (track,
+/// The bar that rises while the ring is held, with its label above: Now Playing's column bar (track,
 /// capsule fill, two-tone number), 48 × 168, read-only — the held pointer sets it. The number rides the
 /// fill's top once the score passes 8. Light: primaryContainer's track; dark: the classic T30 wash.
 class _RisingBar extends StatefulWidget {
@@ -1119,146 +1245,126 @@ class _RisingBarPainter extends CustomPainter {
 }
 
 /// The score ring (prototype .b3-ring): a 28 track with the score's arc in primary and the number inside;
-/// unrated, a dashed ring. While a rated song's heart is held ([armed]) it becomes Now Playing's clear
-/// button in place — circle → rounded square in an error tint with a bin; with the pointer or finger on it
-/// ([over]) it swells 14 %, fills with error and morphs on into a 9-sided cookie.
-class _ScoreRing extends StatefulWidget {
-  const _ScoreRing({required this.score, required this.armed, required this.over, required this.morphs, this.onTap});
+/// unrated, a dashed ring. While a rated song's ring is held ([armed]) it becomes Now Playing's clear button
+/// in place — circle → rounded square in an error tint with a bin; with the pointer or finger back on it
+/// ([over]) it swells 14 %, fills with error and morphs on into a 9-sided cookie. Drawn only: the stack
+/// takes the presses in the ring's laid-out box, so the swell never scales them.
+class _ScoreRing extends StatelessWidget {
+  const _ScoreRing({
+    required this.score,
+    required this.armed,
+    required this.over,
+    required this.morphs,
+    required this.hovered,
+  });
+
+  static final Morph _toSquare = Morph(MaterialShapes.circle, MaterialShapes.square);
+  static final Morph _toCookie = Morph(MaterialShapes.square, MaterialShapes.cookie9Sided);
 
   final double? score;
   final SpringValue armed;
   final SpringValue over;
   final bool morphs;
-  final VoidCallback? onTap;
-
-  @override
-  State<_ScoreRing> createState() => _ScoreRingState();
-}
-
-class _ScoreRingState extends State<_ScoreRing> {
-  static final Morph _toSquare = Morph(MaterialShapes.circle, MaterialShapes.square);
-  static final Morph _toCookie = Morph(MaterialShapes.square, MaterialShapes.cookie9Sided);
-  bool _hovered = false;
+  final bool hovered;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final strings = DesktopStrings.of(context);
-    final score = widget.score;
-    final morphs = widget.morphs;
+    final score = this.score;
     final square = Color.lerp(colors.surfaceContainerHigh, colors.error, DesktopShellTokens.ringClearTint)!;
-    return Semantics(
-      label: score == null ? strings.unrated : strings.rated(formatRating(score)),
-      onTap: widget.onTap,
-      excludeSemantics: true,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.click,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: GestureDetector(
-          key: const ValueKey('desktop-bar-ring'),
-          behavior: HitTestBehavior.opaque,
-          onTap: widget.onTap,
-          child: AnimatedBuilder(
-            animation: Listenable.merge([widget.armed.animation, widget.over.animation]),
-            builder: (context, _) {
-              final a = widget.armed.value.clamp(0.0, 1.0);
-              final o = widget.over.value.clamp(0.0, 1.0);
-              final swell = morphs ? 1 + DesktopShellTokens.ringClearSwell * widget.over.value : 1.0;
-              final clearScale = morphs
-                  ? DesktopShellTokens.ringClearFromScale + (1 - DesktopShellTokens.ringClearFromScale) * a
-                  : 1.0;
-              return Transform.scale(
-                scale: swell,
-                child: SizedBox.square(
-                  dimension: DesktopShellTokens.ring,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      // The ring face.
-                      Opacity(
-                        opacity: 1 - a,
+    return AnimatedBuilder(
+      animation: Listenable.merge([armed.animation, over.animation]),
+      builder: (context, _) {
+        final a = armed.value.clamp(0.0, 1.0);
+        final o = over.value.clamp(0.0, 1.0);
+        final swell = morphs ? 1 + DesktopShellTokens.ringClearSwell * over.value : 1.0;
+        final clearScale = morphs
+            ? DesktopShellTokens.ringClearFromScale + (1 - DesktopShellTokens.ringClearFromScale) * a
+            : 1.0;
+        return Transform.scale(
+          scale: swell,
+          child: SizedBox.square(
+            dimension: DesktopShellTokens.ring,
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                // The ring face.
+                Opacity(
+                  opacity: 1 - a,
+                  child: CustomPaint(
+                    size: const Size.square(DesktopShellTokens.ring),
+                    painter: _RingPainter(
+                      score: score,
+                      hovered: hovered,
+                      hover: colors.onSurface.withValues(alpha: DesktopShellTokens.barHoverAlpha),
+                      track: colors.onSurface.withValues(alpha: DesktopShellTokens.ringTrackAlpha),
+                      arc: colors.primary,
+                      dashed: colors.onSurfaceVariant,
+                    ),
+                  ),
+                ),
+                if (score != null)
+                  Opacity(
+                    opacity: 1 - a,
+                    child: Text(
+                      formatRating(score),
+                      maxLines: 1,
+                      softWrap: false,
+                      style: theme.textTheme.labelSmall!.copyWith(
+                        fontSize: DesktopShellTokens.ringNumberSize,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: DesktopShellTokens.ringNumberTracking,
+                        height: 1,
+                        color: colors.onSurface,
+                        fontFeatures: const [FontFeature.tabularFigures()],
+                      ),
+                    ),
+                  ),
+                // The clear face.
+                if (score != null && a > 0.002)
+                  Opacity(
+                    opacity: a,
+                    child: Transform.rotate(
+                      angle: morphs ? DesktopShellTokens.ringClearFromTurn * (1 - a) * math.pi / 180 : 0,
+                      child: Transform.scale(
+                        scale: clearScale,
                         child: CustomPaint(
+                          key: const ValueKey('desktop-ring-clear'),
                           size: const Size.square(DesktopShellTokens.ring),
-                          painter: _RingPainter(
-                            score: score,
-                            hovered: _hovered,
-                            hover: colors.onSurface.withValues(alpha: DesktopShellTokens.barHoverAlpha),
-                            track: colors.onSurface.withValues(alpha: DesktopShellTokens.ringTrackAlpha),
-                            arc: colors.primary,
-                            dashed: colors.onSurfaceVariant,
+                          painter: _ClearPainter(
+                            toSquare: _toSquare,
+                            toCookie: _toCookie,
+                            armed: morphs ? a : 1,
+                            over: morphs ? o : 0,
+                            color: Color.lerp(square, colors.error, o)!,
+                          ),
+                          child: SizedBox.square(
+                            dimension: DesktopShellTokens.ring,
+                            child: Stack(
+                              alignment: Alignment.center,
+                              children: [
+                                Icon(YoinSymbols.delete, size: DesktopShellTokens.ringClearIcon, color: colors.error),
+                                Opacity(
+                                  opacity: o,
+                                  child: Icon(
+                                    YoinSymbols.delete,
+                                    size: DesktopShellTokens.ringClearIcon,
+                                    color: colors.onError,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
                       ),
-                      if (score != null)
-                        Opacity(
-                          opacity: 1 - a,
-                          child: Text(
-                            formatRating(score),
-                            maxLines: 1,
-                            softWrap: false,
-                            style: theme.textTheme.labelSmall!.copyWith(
-                              fontSize: DesktopShellTokens.ringNumberSize,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: DesktopShellTokens.ringNumberTracking,
-                              height: 1,
-                              color: colors.onSurface,
-                              fontFeatures: const [FontFeature.tabularFigures()],
-                            ),
-                          ),
-                        ),
-                      // The clear face.
-                      if (score != null && a > 0.002)
-                        Opacity(
-                          opacity: a,
-                          child: Transform.rotate(
-                            angle: morphs ? DesktopShellTokens.ringClearFromTurn * (1 - a) * math.pi / 180 : 0,
-                            child: Transform.scale(
-                              scale: clearScale,
-                              child: CustomPaint(
-                                key: const ValueKey('desktop-ring-clear'),
-                                size: const Size.square(DesktopShellTokens.ring),
-                                painter: _ClearPainter(
-                                  toSquare: _toSquare,
-                                  toCookie: _toCookie,
-                                  armed: morphs ? a : 1,
-                                  over: morphs ? o : 0,
-                                  color: Color.lerp(square, colors.error, o)!,
-                                ),
-                                child: SizedBox.square(
-                                  dimension: DesktopShellTokens.ring,
-                                  child: Stack(
-                                    alignment: Alignment.center,
-                                    children: [
-                                      Icon(
-                                        YoinSymbols.delete,
-                                        size: DesktopShellTokens.ringClearIcon,
-                                        color: colors.error,
-                                      ),
-                                      Opacity(
-                                        opacity: o,
-                                        child: Icon(
-                                          YoinSymbols.delete,
-                                          size: DesktopShellTokens.ringClearIcon,
-                                          color: colors.onError,
-                                        ),
-                                      ),
-                                    ],
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                    ],
+                    ),
                   ),
-                ),
-              );
-            },
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }
@@ -1363,33 +1469,22 @@ class _ClearPainter extends CustomPainter {
 }
 
 /// The heart (prototype .b3-heart): 28 on a round back, filled in the vivid tertiary when liked. A click
-/// likes; held [DesktopShellTokens.rateHoldMs] it opens [hold], and the pointer (mouse or finger) drives it
-/// until release. It never moves: the pointer's box keeps its size and place — a scaled layer would scale
-/// the drag's coordinates — and only the face inside shrinks a little and gains a ring.
-class _HoldHeart extends StatefulWidget {
-  const _HoldHeart({
-    required this.hold,
-    required this.liked,
-    required this.rated,
-    required this.canLike,
-    required this.canRate,
-    required this.onToggle,
-    required this.onRelease,
-  });
+/// likes; held [DesktopShellTokens.rateHoldMs] (touch or mouse) it adds the song to a playlist — Now
+/// Playing's heart long-press on Android (FavoriteButton onLongClick), the sheet the phone's song menu opens.
+/// It never moves: only the face inside shrinks a little and gains a ring once the hold takes.
+class _Heart extends StatefulWidget {
+  const _Heart({required this.liked, required this.canLike, required this.onToggle, this.onAddToPlaylist});
 
-  final DesktopRateHold hold;
   final bool liked;
-  final bool rated;
   final bool canLike;
-  final bool canRate;
   final VoidCallback onToggle;
-  final ValueChanged<DesktopRateOutcome> onRelease;
+  final VoidCallback? onAddToPlaylist;
 
   @override
-  State<_HoldHeart> createState() => _HoldHeartState();
+  State<_Heart> createState() => _HeartState();
 }
 
-class _HoldHeartState extends State<_HoldHeart> with TickerProviderStateMixin {
+class _HeartState extends State<_Heart> with TickerProviderStateMixin {
   late final SpringValue _liked = SpringValue(
     vsync: this,
     initial: widget.liked ? 1 : 0,
@@ -1400,29 +1495,19 @@ class _HoldHeartState extends State<_HoldHeart> with TickerProviderStateMixin {
 
   int? _pointer;
   Timer? _timer;
-  bool _opened = false;
+  bool _fired = false;
+  Offset _down = Offset.zero;
   Offset _last = Offset.zero;
 
   @override
-  void initState() {
-    super.initState();
-    widget.hold.addListener(_onHold);
-  }
-
-  @override
-  void didUpdateWidget(_HoldHeart oldWidget) {
+  void didUpdateWidget(_Heart oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.hold != widget.hold) {
-      oldWidget.hold.removeListener(_onHold);
-      widget.hold.addListener(_onHold);
-    }
     if (oldWidget.liked != widget.liked) _drive(_liked, widget.liked ? 1 : 0);
   }
 
   @override
   void dispose() {
     _timer?.cancel();
-    widget.hold.removeListener(_onHold);
     _liked.dispose();
     _held.dispose();
     super.dispose();
@@ -1431,49 +1516,32 @@ class _HoldHeartState extends State<_HoldHeart> with TickerProviderStateMixin {
   void _drive(SpringValue v, double target) =>
       MediaQuery.disableAnimationsOf(context) ? v.snapTo(target) : v.animateTo(target);
 
-  void _onHold() {
-    if (!mounted) return;
-    _drive(_held, widget.hold.open ? 1 : 0);
-    // The song changed under the hold (it was cancelled): the pointer no longer drives it, and its release
-    // is no click.
-    if (!widget.hold.open && _opened) {
-      _opened = false;
-      _pointer = null;
-      _timer?.cancel();
-    }
-  }
-
   void _onDown(PointerDownEvent e) {
     if (_pointer != null) return;
     // A mouse's right or middle button is not a like or a hold. A press with no button reported (injected
     // input) counts as primary.
     if (e.kind == PointerDeviceKind.mouse && e.buttons != 0 && e.buttons & kPrimaryButton == 0) return;
     _pointer = e.pointer;
-    _last = e.localPosition;
-    _opened = false;
+    _down = _last = e.localPosition;
+    _fired = false;
     _timer?.cancel();
     _timer = Timer(const Duration(milliseconds: DesktopShellTokens.rateHoldMs), () {
-      if (!mounted || _pointer == null || !widget.canRate) return;
-      _opened = true;
+      if (!mounted || _pointer == null) return;
+      // Held past the long-press: no longer a click, whether or not the account can add to a playlist.
+      _fired = true;
+      final add = widget.onAddToPlaylist;
+      if (add == null) return;
       YoinHaptics.longPress();
-      widget.hold.start(_last.dx, _last.dy, rated: widget.rated);
+      _drive(_held, 1);
+      add();
     });
   }
 
   void _onMove(PointerMoveEvent e) {
     if (e.pointer != _pointer) return;
     _last = e.localPosition;
-    if (!_opened) return;
-    final before = widget.hold.hit;
-    widget.hold.move(_last.dx, _last.dy, rated: widget.rated);
-    final now = widget.hold.hit;
-    if (now.clear && !before.clear) {
-      YoinHaptics.threshold();
-    } else if (!now.clear && before.clear) {
-      YoinHaptics.lightTick();
-    } else if (now.draft != null && now.draft != before.draft) {
-      YoinHaptics.segmentTick();
-    }
+    // A press that wanders off is not a hold.
+    if (!_fired && (_last - _down).distance > kTouchSlop) _timer?.cancel();
   }
 
   void _onUp(PointerUpEvent e) {
@@ -1481,14 +1549,12 @@ class _HoldHeartState extends State<_HoldHeart> with TickerProviderStateMixin {
     _pointer = null;
     _timer?.cancel();
     _last = e.localPosition;
-    if (_opened) {
-      _opened = false;
-      final outcome = widget.hold.release();
-      if (outcome is DesktopRateCleared) YoinHaptics.confirm();
-      widget.onRelease(outcome);
+    if (_fired) {
+      _fired = false;
+      _drive(_held, 0);
       return;
     }
-    // A click: let go on the heart before the hold opened.
+    // A click: let go on the heart before the hold took.
     final inside = (Offset.zero & const Size.square(DesktopShellTokens.heart)).contains(_last);
     if (inside && widget.canLike) {
       YoinHaptics.click();
@@ -1500,10 +1566,9 @@ class _HoldHeartState extends State<_HoldHeart> with TickerProviderStateMixin {
     if (e.pointer != _pointer) return;
     _pointer = null;
     _timer?.cancel();
-    // Taken away mid-hold: no release.
-    if (_opened) {
-      _opened = false;
-      widget.hold.cancel();
+    if (_fired) {
+      _fired = false;
+      _drive(_held, 0);
     }
   }
 
@@ -1517,15 +1582,18 @@ class _HoldHeartState extends State<_HoldHeart> with TickerProviderStateMixin {
     final likedFg = dark ? colors.onTertiary : colors.onTertiaryContainer;
     final idleBg = colors.onSurface.withValues(alpha: DesktopShellTokens.heartGroundAlpha);
     final idleFg = colors.onSurfaceVariant;
+    final canAdd = widget.onAddToPlaylist != null;
     return Semantics(
       button: true,
-      label: widget.liked ? strings.unlikeHold : strings.likeHold,
+      label: switch ((widget.liked, canAdd)) {
+        (true, true) => strings.unlikeHold,
+        (false, true) => strings.likeHold,
+        (true, false) => NowPlayingStrings.of(context).cdRemoveFavorite,
+        (false, false) => NowPlayingStrings.of(context).cdAddFavorite,
+      },
       toggled: widget.canLike ? widget.liked : null,
       onTap: widget.canLike ? widget.onToggle : null,
-      // The hold is a drag: screen readers get the clear as an action.
-      customSemanticsActions: widget.rated
-          ? {CustomSemanticsAction(label: strings.clearRating): () => widget.onRelease(const DesktopRateCleared())}
-          : null,
+      onLongPress: widget.onAddToPlaylist,
       excludeSemantics: true,
       child: MouseRegion(
         cursor: SystemMouseCursors.click,

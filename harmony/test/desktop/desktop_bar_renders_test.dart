@@ -1,7 +1,8 @@
-// Renders of the playback bar v3e (as Android's DesktopPlayerBarUiTest PNGs and the Mac's BottomBarUiTest):
-// idle playing and paused, the long-press at 8.6, the pointer over the clear button, the cleared song's Undo,
-// the panel open, an unrated song — light and dark, at 1280 and 1000 wide; and Home's Activities with the
-// newest card in the wide slot. Off by default:
+// Renders of the playback bar v3f (owner 2026-12-05, YOI-43; as Android's DesktopPlayerBarUiTest PNGs and
+// the Mac's BottomBarUiTest): idle playing and paused, the ring long-pressed (armed under the press), up in
+// the bar at 8.6, back over the clear button, the cleared song's Undo, the heart long-pressed into Add to
+// playlist, the panel open, an unrated song — light and dark, at 1280 and 1000 wide; and Home's Activities
+// with the newest card in the wide slot. Off by default:
 //
 //   flutter test test/desktop/desktop_bar_renders_test.dart \
 //     --dart-define=YOIN_SCREENSHOT_DIR=/some/dir [--dart-define=YOIN_CJK_FONT_DIR=~/Library/Fonts]
@@ -18,6 +19,9 @@ import 'desktop_harness.dart';
 void main() {
   setUpAll(loadDesktopFonts);
 
+  const ringKey = ValueKey('desktop-bar-ring');
+  const heartKey = ValueKey('desktop-heart');
+
   Future<void> seek(WidgetTester tester, DesktopApp app) async {
     app.container
         .read(playheadProvider.notifier)
@@ -25,12 +29,12 @@ void main() {
     await desktopFrames(tester, 10);
   }
 
-  Offset heartAt(WidgetTester tester, double x, double y) =>
-      tester.getRect(find.byKey(const ValueKey('desktop-heart'))).topLeft + Offset(x, y);
+  Offset ringAt(WidgetTester tester, double x, double y) => tester.getRect(find.byKey(ringKey)).topLeft + Offset(x, y);
+  Offset onRing(WidgetTester tester) => tester.getCenter(find.byKey(ringKey));
 
-  Future<TestGesture> hold(WidgetTester tester) async {
+  Future<TestGesture> hold(WidgetTester tester, ValueKey<String> key) async {
     final gesture = await tester.startGesture(
-      tester.getCenter(find.byKey(const ValueKey('desktop-heart'))),
+      tester.getCenter(find.byKey(key)),
       kind: PointerDeviceKind.mouse,
       buttons: kPrimaryMouseButton,
     );
@@ -46,69 +50,83 @@ void main() {
     await desktopFrames(tester, 40);
   }
 
+  Offset at86(WidgetTester tester) =>
+      ringAt(tester, 30, DesktopRateGeometry.barBottom - 0.862 * DesktopShellTokens.rateBarHeight);
+
   for (final size in const [Size(1280, 800), Size(1000, 700)]) {
     for (final brightness in Brightness.values) {
       final tag = '${brightness.name}-${size.width.toInt()}';
-      testWidgets('bar v3e $tag', skip: desktopScreenshotDir.isEmpty, (tester) async {
-        final app = await pumpDesktopApp(tester, size: size, brightness: brightness, frames: 80);
+      testWidgets('bar v3f $tag', skip: desktopScreenshotDir.isEmpty, (tester) async {
+        final app = await pumpDesktopApp(tester, size: size, brightness: brightness, frames: 80, playlistWrites: true);
         await seek(tester, app);
         final vm = app.container.read(nowPlayingViewModelProvider.notifier);
         await vm.commitRating(9.2);
         await desktopFrames(tester, 20);
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-idle-playing-unliked-$tag');
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-idle-playing-unliked-$tag');
         // Liked (the other platforms' shots): the heart on its vivid ground.
-        await tester.tap(find.byKey(const ValueKey('desktop-heart')));
+        await tester.tap(find.byKey(heartKey));
         await desktopFrames(tester, 30);
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-idle-playing-$tag');
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-idle-playing-$tag');
 
-        // Long-press, then up into the bar at 8.6 (16 right of the heart's centre, the prototype's demo).
-        var gesture = await hold(tester);
-        await moveTo(
-          tester,
-          gesture,
-          heartAt(tester, 30, DesktopRateGeometry.barBottom - 0.862 * DesktopShellTokens.rateBarHeight),
-        );
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-long-press-rate-8.6-$tag');
-        // On the ring: the clear button, hot.
-        await moveTo(tester, gesture, tester.getCenter(find.byKey(const ValueKey('desktop-bar-ring'))));
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-pointer-over-clear-$tag');
+        // The ring long-pressed: the bar rises, the ring under the press is the armed clear button.
+        var gesture = await hold(tester, ringKey);
+        await desktopFrames(tester, 40);
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-ring-long-press-$tag');
+        // Up into the bar at 8.6 (16 right of the ring's centre, the prototype's demo).
+        await moveTo(tester, gesture, at86(tester));
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-ring-rate-8.6-$tag');
+        // Back on the ring: the clear button, hot.
+        await moveTo(tester, gesture, onRing(tester));
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-pointer-over-clear-$tag');
         // Off both: cancel.
-        await moveTo(tester, gesture, heartAt(tester, -300, -80));
+        await moveTo(tester, gesture, ringAt(tester, -300, -80));
         await gesture.up();
         await desktopFrames(tester, 40);
+
+        // The heart long-pressed: Add to playlist.
+        gesture = await hold(tester, heartKey);
+        await gesture.up();
+        await gesture.removePointer();
+        await desktopFrames(tester, 50);
+        await captureDesktop(tester, app.boundary, 'bar-v3f-heart-long-press-playlist-$tag');
+        final navigator = Navigator.of(desktopNavigatorContext());
+        navigator.pop();
+        await desktopFrames(tester, 50);
 
         // Paused: the play key's circle.
         await tester.tap(find.byKey(const ValueKey('desktop-bar-play')));
         await desktopFrames(tester, 40);
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-paused-$tag');
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-paused-$tag');
         await tester.tap(find.byKey(const ValueKey('desktop-bar-play')));
         await desktopFrames(tester, 40);
 
         // The panel open: the arrow turned.
         await tester.tap(find.byKey(const ValueKey('desktop-bar-cover')));
         await desktopFrames(tester, 50);
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-panel-open-$tag');
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-panel-open-$tag');
         await tester.tap(find.byKey(const ValueKey('desktop-bar-cover')));
         await desktopFrames(tester, 50);
 
-        // Released on the clear button: Undo for 5 s.
-        gesture = await hold(tester);
-        await moveTo(tester, gesture, tester.getCenter(find.byKey(const ValueKey('desktop-bar-ring'))));
+        // Up into the bar and back down, released on the clear button: Undo for 5 s.
+        gesture = await hold(tester, ringKey);
+        await moveTo(tester, gesture, at86(tester));
+        await moveTo(tester, gesture, onRing(tester));
         await gesture.up();
         // The pointer leaves the ring (no tooltip over the snackbar).
-        await gesture.moveTo(heartAt(tester, -300, 20));
+        await gesture.moveTo(ringAt(tester, -300, 20));
         await desktopFrames(tester, 40);
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-cleared-undo-$tag');
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-cleared-undo-$tag');
         await tester.pump(const Duration(seconds: 6));
         await desktopFrames(tester, 40);
 
         // Unrated: the dashed ring; held, the ring stays a ring.
         await gesture.removePointer();
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-idle-unrated-$tag');
-        gesture = await hold(tester);
-        await moveTo(tester, gesture, tester.getCenter(find.byKey(const ValueKey('desktop-bar-ring'))));
-        await captureDesktopBottom(tester, app.boundary, 'bar-v3e-unrated-pointer-on-ring-$tag');
-        await moveTo(tester, gesture, heartAt(tester, -300, -80));
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-idle-unrated-$tag');
+        gesture = await hold(tester, ringKey);
+        await moveTo(tester, gesture, at86(tester));
+        await moveTo(tester, gesture, onRing(tester));
+        await captureDesktopBottom(tester, app.boundary, 'bar-v3f-unrated-pointer-on-ring-$tag');
+        await moveTo(tester, gesture, ringAt(tester, -300, -80));
         await gesture.up();
         await desktopFrames(tester, 20);
 

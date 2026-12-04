@@ -36,11 +36,23 @@ import '../home/home_fakes.dart';
 import '../support/fake_playback_engine.dart';
 import '../support/nowplaying_fakes.dart';
 
-/// Home's fake source with lyrics, favourites and ratings, the albums' tracks, and demo covers.
-class DesktopFakeSource extends HomeFakeSource implements MusicMetadata {
-  DesktopFakeSource({super.playlists, super.starred, super.recent, super.albums, this.lyrics = const {}});
+/// Home's fake source with lyrics, favourites and ratings, the albums' tracks, and demo covers; with
+/// [playlistWrites], playlists that take songs (Add to playlist), recorded in [playlistAdds].
+class DesktopFakeSource extends HomeFakeSource implements MusicMetadata, MusicWriteActions, MusicPlaylistWrites {
+  DesktopFakeSource({
+    super.playlists,
+    super.starred,
+    super.recent,
+    super.albums,
+    this.lyrics = const {},
+    this.playlistWrites = false,
+  });
 
   final Map<String, Lyrics?> lyrics;
+  final bool playlistWrites;
+
+  /// Each Add to playlist: the playlist and the songs.
+  final List<(MediaId, List<MediaId>)> playlistAdds = [];
 
   @override
   Set<Capability> get capabilities => {
@@ -48,7 +60,32 @@ class DesktopFakeSource extends HomeFakeSource implements MusicMetadata {
     Capability.lyrics,
     Capability.favorites,
     Capability.rating,
+    if (playlistWrites) Capability.playlistAdd,
   };
+
+  @override
+  MusicWriteActions get writeActions => playlistWrites ? this : super.writeActions;
+
+  @override
+  Future<void> setFavorite(MediaId id, bool favorite) async {}
+  @override
+  Future<void> setRating(MediaId trackId, int rating) async {}
+  @override
+  Future<void> addTracksToPlaylist(MediaId playlistId, List<MediaId> tracks) async =>
+      playlistAdds.add((playlistId, tracks));
+  @override
+  bool acceptsTracks(Playlist playlist) => true;
+  @override
+  Future<Playlist> createPlaylist(String name, {List<MediaId> tracks = const [], String? description}) =>
+      throw const UnsupportedSourceOperation('createPlaylist');
+  @override
+  Future<void> renamePlaylist(MediaId playlistId, String name) async {}
+  @override
+  Future<void> deletePlaylist(MediaId playlistId) async {}
+  @override
+  Future<void> removeFromPlaylist(MediaId playlistId, List<int> positions) async {}
+  @override
+  Future<void> setPlaylistTracks(MediaId playlistId, List<MediaId> tracks) async {}
 
   @override
   MusicMetadata get metadata => this;
@@ -129,7 +166,12 @@ List<Track> desktopTracks() => [
     ),
 ];
 
-typedef DesktopApp = ({ProviderContainer container, NowPlayingFakeController player, GlobalKey boundary});
+typedef DesktopApp = ({
+  ProviderContainer container,
+  NowPlayingFakeController player,
+  GlobalKey boundary,
+  DesktopFakeSource source,
+});
 
 /// Pumps the whole app at [size] with Settings › Appearance › Desktop layout = [mode].
 Future<DesktopApp> pumpDesktopApp(
@@ -141,6 +183,7 @@ Future<DesktopApp> pumpDesktopApp(
   bool playing = true,
   WindowCaptionHost? caption,
   int frames = 40,
+  bool playlistWrites = false,
 }) async {
   DesktopHistory.instance.reset();
   HomeViewModel.clearProcessCache();
@@ -160,6 +203,7 @@ Future<DesktopApp> pumpDesktopApp(
     lyrics: {
       't4': SyncedLyrics([for (var i = 0; i < _lines.length; i++) LyricLine(i * 4000, _lines[i])]),
     },
+    playlistWrites: playlistWrites,
   );
   final tracks = album.tracks;
   final player = NowPlayingFakeController(
@@ -222,7 +266,7 @@ Future<DesktopApp> pumpDesktopApp(
     ),
   );
   await desktopFrames(tester, frames);
-  return (container: container, player: player, boundary: boundary);
+  return (container: container, player: player, boundary: boundary, source: source);
 }
 
 /// Album [id] with a demo cover.

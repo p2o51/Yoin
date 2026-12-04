@@ -1,12 +1,15 @@
-/// The playback bar's hold-to-rate (bar v3e, owner 2026-12-04, YOI-18; the prototype's dkRateHit /
-/// dkRateWire, the Mac app's RateHold and Android's DesktopRateHold.kt). The heart never moves. Hold it
-/// [DesktopShellTokens.rateHoldMs] and a standing rating bar rises above the score ring while, for a rated
-/// song, the ring turns into the clear button (an unrated song has nothing to clear). Drag up into the bar
-/// = the score under the pointer, live; release there = rate. Release on the clear button = clear (Undo in
-/// the snackbar). Release anywhere else = cancel.
+/// The playback bar's hold-to-rate (bar v3f, owner 2026-12-05, YOI-43: "long-press the score ring for the
+/// rating bar; the heart's long-press is the playlist"). The ring never moves. Hold it
+/// [DesktopShellTokens.rateHoldMs] (touch or mouse) and a standing rating bar rises above it while, for a
+/// rated song, the ring itself turns into the clear button (an unrated song has nothing to clear). Drag up
+/// into the bar = the score under the pointer, live; release there = rate. Release on the clear button =
+/// clear (Undo in the snackbar). Release anywhere else = cancel.
 ///
-/// Geometry in logical pixels from the heart's top-left corner as laid out — never a scaled layer's, so a
-/// press scale can't skew the score (the Mac's tests caught 8.6 read as 10 that way).
+/// The press that opens the hold lands on the ring, so the clear button only takes a release once the
+/// pointer has left the ring and come back: a long-press let go where it started clears nothing.
+///
+/// Geometry in logical pixels from the ring's top-left corner as laid out — never a scaled layer's, so the
+/// clear button's swell can't skew the score (the Mac's tests caught 8.6 read as 10 that way).
 library;
 
 import 'package:flutter/foundation.dart';
@@ -14,14 +17,17 @@ import 'package:flutter/foundation.dart';
 import '../theme/tokens.dart';
 
 abstract final class DesktopRateGeometry {
-  static const double heart = DesktopShellTokens.heart;
   static const double ring = DesktopShellTokens.ring;
 
-  /// The ring's top, relative to the heart's top (negative: above it).
-  static const double ringTop = -(DesktopShellTokens.ring + DesktopShellTokens.ringGap);
+  /// The bar's foot, relative to the ring's top.
+  static const double barBottom = -DesktopShellTokens.rateBarGap;
+}
 
-  /// The bar's foot, relative to the heart's top.
-  static const double barBottom = ringTop - DesktopShellTokens.rateBarGap;
+/// Whether ([x], [y]) from the ring's top-left corner is on the ring, give or take
+/// [DesktopShellTokens.rateClearSlop].
+bool desktopOnRing(double x, double y) {
+  const slop = DesktopShellTokens.rateClearSlop;
+  return x > -slop && x < DesktopRateGeometry.ring + slop && y > -slop && y < DesktopRateGeometry.ring + slop;
 }
 
 /// Where the held pointer is: on the clear button, in the bar (with the score it sets), or neither.
@@ -44,20 +50,13 @@ final class DesktopRateHit {
   String toString() => 'DesktopRateHit(clear: $clear, inBar: $inBar, draft: $draft)';
 }
 
-/// Hit test for a pointer at ([x], [y]) from the heart's top-left corner. [rated]: only a rated song has a
-/// clear button. The score is the bar's height under the pointer, in 0.1 steps, 0…10.
+/// Hit test for a pointer at ([x], [y]) from the ring's top-left corner. [rated]: only a rated song's ring
+/// is a clear button. The score is the bar's height under the pointer, in 0.1 steps, 0…10.
 DesktopRateHit desktopRateHit(double x, double y, {required bool rated}) {
-  const slop = DesktopShellTokens.rateClearSlop;
-  const ringLeft = (DesktopRateGeometry.heart - DesktopRateGeometry.ring) / 2;
-  final clear =
-      rated &&
-      x > ringLeft - slop &&
-      x < ringLeft + DesktopRateGeometry.ring + slop &&
-      y > DesktopRateGeometry.ringTop - slop &&
-      y < DesktopRateGeometry.ringTop + DesktopRateGeometry.ring + slop;
+  final clear = rated && desktopOnRing(x, y);
   final inBar =
       !clear &&
-      (x - DesktopRateGeometry.heart / 2).abs() <
+      (x - DesktopRateGeometry.ring / 2).abs() <
           DesktopShellTokens.rateBarWidth / 2 + DesktopShellTokens.rateBarSideSlop &&
       y < DesktopRateGeometry.barBottom + DesktopShellTokens.rateBarFootSlop;
   final draft = inBar
@@ -99,27 +98,36 @@ extension DesktopRateHitOutcome on DesktopRateHit {
   };
 }
 
-/// The hold's state, read by the ring, the heart and the rising bar.
+/// The hold's state, read by the ring and the rising bar.
 class DesktopRateHold extends ChangeNotifier {
   bool _open = false;
+  bool _leftRing = false;
   DesktopRateHit _hit = const DesktopRateHit();
 
-  /// The heart is held: the bar shows (and, for a rated song, the ring is the clear button).
+  /// The ring is held: the bar shows (and, for a rated song, the ring is the clear button).
   bool get open => _open;
   DesktopRateHit get hit => _hit;
 
   void start(double x, double y, {required bool rated}) {
     _open = true;
-    _hit = desktopRateHit(x, y, rated: rated);
+    _leftRing = !desktopOnRing(x, y);
+    _hit = _test(x, y, rated: rated);
     notifyListeners();
   }
 
   void move(double x, double y, {required bool rated}) {
     if (!_open) return;
-    final next = desktopRateHit(x, y, rated: rated);
+    if (!_leftRing && !desktopOnRing(x, y)) _leftRing = true;
+    final next = _test(x, y, rated: rated);
     if (next == _hit) return;
     _hit = next;
     notifyListeners();
+  }
+
+  /// The pointer still on the ring it pressed is on neither the clear button nor the bar.
+  DesktopRateHit _test(double x, double y, {required bool rated}) {
+    final hit = desktopRateHit(x, y, rated: rated);
+    return hit.clear && !_leftRing ? const DesktopRateHit() : hit;
   }
 
   /// Ends the hold; returns what the release does.
@@ -135,6 +143,7 @@ class DesktopRateHold extends ChangeNotifier {
   void _reset() {
     if (!_open) return;
     _open = false;
+    _leftRing = false;
     _hit = const DesktopRateHit();
     notifyListeners();
   }
