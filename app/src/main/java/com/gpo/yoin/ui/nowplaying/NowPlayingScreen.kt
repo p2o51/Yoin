@@ -3339,36 +3339,44 @@ private fun TwoColumnPlayingContent(
                                         lerpDp(restPose.coverToTransport, focusPose.coverToTransport, focus),
                                     ),
                                 )
-                                transport(Modifier.width(slotWidth))
-                                // The title sinks to the bottom (owner 2026-11-06 「文字优先靠下」); the
-                                // shelf sits in the room between (owner 2026-12-03), and steps away in focus.
+                                // About and Notes where the phone column sets its page: between the
+                                // cover and the controls (owner 2026-12-03), the room the stack leaves.
+                                // Focus folds it away and the room goes back under the controls.
+                                val shelfShare = (1f - focus).coerceIn(ShelfWeightFloor, 1f)
                                 if (shelf != null) {
-                                    Box(
+                                    TwoColumnShelf(
+                                        oneLine = shelf.oneLine,
+                                        state = state,
+                                        positionMs = positionMs,
+                                        aboutUiState = aboutUiState,
+                                        notes = notesState,
+                                        initialPage = if (detailPage.opensSpine) detailPage else NowPlayingDetailPage.About,
+                                        onRetryFetchSongInfo = onRetryFetchSongInfo,
+                                        onOpen = { page ->
+                                            onDetailPageChange(page)
+                                            onStageModeChange(NowPlayingStageMode.Expanded)
+                                        },
+                                        onWriteNote = {
+                                            noteBar.requestWriting()
+                                            onDetailPageChange(NowPlayingDetailPage.Note)
+                                            onStageModeChange(NowPlayingStageMode.Expanded)
+                                        },
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .fillMaxWidth()
-                                            .clipToBounds(),
-                                    ) {
-                                        AboutNoteShelf(
-                                            items = rememberNowPlayingSpineItems(state, aboutUiState),
-                                            songKey = state.songId,
-                                            length = slotWidth,
-                                            tabs = shelf.tabs,
-                                            onOpen = { page ->
-                                                onDetailPageChange(page)
-                                                onStageModeChange(NowPlayingStageMode.Expanded)
-                                            },
-                                            modifier = Modifier
-                                                .padding(top = shelf.gap)
-                                                .width(slotWidth)
-                                                .height(shelf.height)
-                                                .graphicsLayer { alpha = 1f - focusNow() }
-                                                .retreatInput(focusNow),
-                                        )
-                                    }
-                                } else {
-                                    Spacer(modifier = Modifier.weight(1f))
+                                            .weight(shelfShare)
+                                            .width(slotWidth)
+                                            .clipToBounds()
+                                            .graphicsLayer { alpha = 1f - focusNow() }
+                                            .retreatInput(focusNow),
+                                    )
+                                    Spacer(modifier = Modifier.height(shelf.gap * (1f - focus)))
                                 }
+                                transport(Modifier.width(slotWidth))
+                                // The title sinks to the bottom (owner 2026-11-06 「文字优先靠下」).
+                                Spacer(
+                                    modifier = Modifier.weight(
+                                        if (shelf != null) focus.coerceIn(ShelfWeightFloor, 1f) else 1f,
+                                    ),
+                                )
                                 if (!titleInBar) {
                                     Spacer(modifier = Modifier.height(restPose.transportToTitle))
                                     WideTitleBlock(
@@ -3789,6 +3797,87 @@ private fun Modifier.routeTap(route: NowPlayingRouteInteraction?): Modifier = if
 }
 
 /** The Wide left column's foot: the artist (with the quality tags) over the title. */
+/**
+ * The two-column player's resting About / Notes (owner 2026-12-03: 「参考直板机的 Lyrics」): the
+ * phone column's resting page block, between the cover and the controls. With room ([oneLine]
+ * false), the phone's text tabs (About, Note) over its resting pages, swiped between like the phone's
+ * pager; a tab picks the page, a tap on the page opens it ([onOpen]) as the left page. Short of room,
+ * the text tabs alone on one line, each opening its page.
+ */
+@Composable
+private fun TwoColumnShelf(
+    oneLine: Boolean,
+    state: NowPlayingUiState.Playing,
+    positionMs: () -> Long,
+    aboutUiState: AboutUiState,
+    notes: List<SongNote>,
+    initialPage: NowPlayingDetailPage,
+    onRetryFetchSongInfo: () -> Unit,
+    onOpen: (NowPlayingDetailPage) -> Unit,
+    onWriteNote: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (oneLine) {
+        Box(modifier = modifier.testTag(TwoColumnShelfTag), contentAlignment = Alignment.CenterStart) {
+            CompactTextTabs(
+                selected = NowPlayingDetailPage.Lyrics,
+                onSelect = onOpen,
+                pages = ShelfPages,
+                modifier = Modifier.heightIn(min = TopBarTouchHeight),
+            )
+        }
+        return
+    }
+    val pagerState = rememberPagerState(initialPage = ShelfPages.indexOf(initialPage).coerceAtLeast(0)) { ShelfPages.size }
+    val scope = rememberCoroutineScope()
+    Column(modifier = modifier.testTag(TwoColumnShelfTag)) {
+        CompactTextTabs(
+            selected = ShelfPages[pagerState.targetPage],
+            onSelect = { page -> scope.launch { pagerState.settleToPage(ShelfPages.indexOf(page)) } },
+            pages = ShelfPages,
+            modifier = Modifier.height(ShelfTabRow),
+        )
+        Spacer(modifier = Modifier.height(ShelfTabGap))
+        HorizontalPager(
+            state = pagerState,
+            beyondViewportPageCount = 1,
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+        ) { index ->
+            val page = ShelfPages[index]
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .tapWithoutConsumingDrag(enabled = true) { onOpen(page) },
+            ) {
+                CompactDetailPage(
+                    page = page,
+                    state = state,
+                    positionMs = positionMs,
+                    aboutUiState = aboutUiState,
+                    notes = notes,
+                    immersiveProgress = 0f,
+                    onRetryFetchSongInfo = onRetryFetchSongInfo,
+                    onWriteNote = onWriteNote,
+                    aboutScrollEnabled = pagerState.settledPage == index,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+    }
+}
+
+private val ShelfPages = listOf(NowPlayingDetailPage.About, NowPlayingDetailPage.Note)
+private val ShelfTabRow = 30.dp
+private val ShelfTabGap = 4.dp
+
+/** A Column weight can't be 0: the share the shelf (or the room under the controls) keeps at the least. */
+private const val ShelfWeightFloor = 0.0001f
+
+/** Test tag of the two-column player's resting About / Notes. */
+internal const val TwoColumnShelfTag = "np_two_column_shelf"
+
 /**
  * The two-column player's left page (owner 2026-12-03): About or Notes over the left column, built
  * from the phone's expanded page — its header (the back arrow, the docked cover, Playing from), the
@@ -4512,6 +4601,8 @@ private fun CompactTextTabs(
     selected: NowPlayingDetailPage,
     onSelect: (NowPlayingDetailPage) -> Unit,
     modifier: Modifier = Modifier,
+    // The two-column shelf leaves Lyrics out (the lyrics keep the right column).
+    pages: List<NowPlayingDetailPage> = NowPlayingDetailPage.entries,
 ) {
     val lyricsLabel = stringResource(R.string.np_text_tab_lyrics)
     val aboutLabel = stringResource(R.string.np_text_tab_about)
@@ -4521,7 +4612,7 @@ private fun CompactTextTabs(
         // Gaps are each tab's own start padding.
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        NowPlayingDetailPage.entries.forEach { page ->
+        pages.forEachIndexed { index, page ->
             val isSelected = page == selected
             // Same language as the title/artist rows: a left-anchored
             // text-width stretch (press dips, selection widens) instead of a
@@ -4550,7 +4641,7 @@ private fun CompactTextTabs(
                 // Expressive schemes the tinted variants read as one tone).
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
-                    .padding(start = if (page.ordinal == 0) 0.dp else 12.dp)
+                    .padding(start = if (index == 0) 0.dp else 12.dp)
                     .graphicsLayer {
                         alpha = if (isSelected) 1f else UnselectedTextTabAlpha
                         scaleX = stretch

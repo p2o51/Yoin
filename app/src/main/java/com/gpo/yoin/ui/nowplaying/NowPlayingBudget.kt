@@ -519,12 +519,13 @@ data class DualPaneBudget(
 )
 
 /**
- * The About / Notes shelf of the two-column player (owner 2026-12-03), [gap] under the controls in
- * the room before the title, [height] tall: the spine laid flat (About's facts one at a time) and,
- * where the room allows, the About and Note [tabs] under it.
+ * The About / Notes shelf of the two-column player (owner 2026-12-03): the phone column's resting
+ * page block between the cover and the controls, [gap] over the controls. Where it holds the page
+ * ([oneLine] false) it is the text tabs over the swipeable page; short of room, the text tabs alone,
+ * one line. [height] is the least it takes; it grows into whatever the stack leaves.
  */
 @Immutable
-data class DualPaneShelf(val gap: Dp, val height: Dp, val tabs: Boolean)
+data class DualPaneShelf(val gap: Dp, val height: Dp, val oneLine: Boolean)
 
 /**
  * The two-column player's left stack (owner 2026-11-06, prototype v10): the
@@ -537,10 +538,11 @@ data class DualPaneShelf(val gap: Dp, val height: Dp, val tabs: Boolean)
  * window (layout v4, ≥ 1104) lifts the 312 cover cap with its height and, like
  * a song with no [lyrics], centres the left stack in focus.
  *
- * [shelf] asks for the About / Notes shelf between the controls and the title. It never costs the
- * cover (owner 2026-12-03): it takes the room the stack leaves, after the gaps and, where that is
- * not enough, the title's second line. A window that can't give it even the slim spine without
- * shrinking the cover keeps About and Notes as tabs beside the lyrics (null [DualPaneBudget.shelf]).
+ * [shelf] asks for the About / Notes shelf between the cover and the controls, as the phone column
+ * sets its page. It never costs the cover (owner 2026-12-03): it takes the room the stack leaves,
+ * after the gaps, then the title's second line, then the page folds to one line (the phone's
+ * ladder). A window that can't give it even one line without shrinking the cover keeps About and
+ * Notes as tabs beside the lyrics (null [DualPaneBudget.shelf]).
  */
 fun resolveDualPaneBudget(
     rowWidth: Dp,
@@ -553,23 +555,32 @@ fun resolveDualPaneBudget(
 ): DualPaneBudget {
     val plain = dualPaneBudget(rowWidth, contentHeight, barHeight, metrics, wide, lyrics, shelfRoom = 0.dp, form = null)
     if (!shelf) return plain
-    val forms = when (plain.titleForm) {
-        DualPaneTitleForm.TwoLines -> listOf(DualPaneTitleForm.TwoLines, DualPaneTitleForm.OneLine)
-        DualPaneTitleForm.OneLine -> listOf(DualPaneTitleForm.OneLine)
+    // The phone's ladder: the title folds to one line before the page folds to one line.
+    val tries = when (plain.titleForm) {
+        DualPaneTitleForm.TwoLines -> listOf(
+            DualPaneTitleForm.TwoLines to false,
+            DualPaneTitleForm.OneLine to false,
+            DualPaneTitleForm.TwoLines to true,
+            DualPaneTitleForm.OneLine to true,
+        )
+        DualPaneTitleForm.OneLine -> listOf(DualPaneTitleForm.OneLine to false, DualPaneTitleForm.OneLine to true)
         DualPaneTitleForm.TopBar -> emptyList()
     }
-    for (form in forms) {
+    for ((form, oneLine) in tries) {
+        val room = if (oneLine) ShelfOneLine else ShelfPageMin
         val withShelf = dualPaneBudget(
-            rowWidth, contentHeight, barHeight, metrics, wide, lyrics, shelfRoom = ShelfGap + ShelfStrip, form = form,
+            rowWidth, contentHeight, barHeight, metrics, wide, lyrics, shelfRoom = ShelfGap + room, form = form,
         )
-        if (withShelf.rest.cover >= plain.rest.cover - 0.5.dp) return withShelf
+        if (withShelf.rest.cover >= plain.rest.cover - 0.5.dp) {
+            return withShelf.copy(shelf = DualPaneShelf(gap = ShelfGap, height = room, oneLine = oneLine))
+        }
     }
     return plain
 }
 
 /**
- * One pass of the budget. [shelfRoom] > 0 reserves the shelf's slim spine (and its gap) under the
- * controls and sizes the shelf from what is left; [form] pins the title's form (null: the ladder).
+ * One pass of the budget. [shelfRoom] reserves the shelf (and its gap) over the controls; [form] pins
+ * the title's form (null: the ladder).
  */
 private fun dualPaneBudget(
     rowWidth: Dp,
@@ -641,11 +652,6 @@ private fun dualPaneBudget(
             title = restPose.title,
         )
         val focusGroup = focusCover + WideCoverToTransportMin + metrics.transport + WideFocusTitleGap + restPose.title
-        // What the resting stack leaves over its gaps: the shelf's tabs need this much more.
-        val spare = contentHeight - fixedContent - title - restCover - frameTop.at(restSqueeze.upper) -
-            barGap.at(restSqueeze.upper) - coverToTransport.at(restSqueeze.upper) -
-            transportToTitle.at(restSqueeze.lower) - frameBottom.at(restSqueeze.lower)
-        val shelfTabs = spare >= ShelfTabsGap + ShelfTabs
         return DualPaneBudget(
             frameTop = frameTop.at(restSqueeze.upper),
             barGap = barGap.at(restSqueeze.upper),
@@ -657,15 +663,6 @@ private fun dualPaneBudget(
                 ((focusColumn - focusGroup) / 2f).coerceAtLeast(0.dp)
             } else {
                 0.dp
-            },
-            shelf = if (shelfRoom > 0.dp) {
-                DualPaneShelf(
-                    gap = ShelfGap,
-                    height = if (shelfTabs) ShelfStrip + ShelfTabsGap + ShelfTabs else ShelfStrip,
-                    tabs = shelfTabs,
-                )
-            } else {
-                null
             },
         )
     }
@@ -860,11 +857,13 @@ private val WideFocusTitleGap = 24.dp
 private val WideColumnGapToken = 24.dp
 private val WideRightColumnMinToken = 320.dp
 
-/** The About / Notes shelf: the flat spine (a 48dp touch row), its gap under the controls, the tabs under it. */
-val ShelfStrip = 48.dp
+/**
+ * The About / Notes shelf: the one-line form (the text tabs in the phone's one-line row), the least
+ * the page form takes (its tabs and a few lines), and its gap over the controls.
+ */
+val ShelfOneLine = 44.dp
+val ShelfPageMin = 136.dp
 val ShelfGap = 12.dp
-val ShelfTabs = 52.dp
-val ShelfTabsGap = 8.dp
 
 /** Dense two columns: the least the controls take (a 320dp phone's column less its insets). */
 internal val DenseTransportMin = NowPlayingChrome.DENSE_TRANSPORT_MIN.dp

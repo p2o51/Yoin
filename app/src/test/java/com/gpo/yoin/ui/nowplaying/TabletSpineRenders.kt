@@ -32,8 +32,9 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
 /**
- * Review renders of the two-column player's About / Notes shelf (not a check: skipped unless
- * YOIN_RENDER_OUT names a folder): at rest (the shelf under the controls), the left page open on
+ * Review renders of the two-column player's About / Notes (not a check: skipped unless
+ * YOIN_RENDER_OUT names a folder): at rest (the phone's resting page block over the controls, on
+ * one line where short; on About and on Note), the left page open on
  * About and on Notes (the Expanded stage), and in focus, on the tablet on its side, a foldable's
  * inner screen and desktop windows, plus the tablet upright (unchanged).
  *
@@ -54,6 +55,15 @@ class TabletSpineRenders {
     @Config(qualifiers = "zh-rCN-w1280dp-h800dp-land-night")
     @Test fun tabletLandZhDark() = render("tablet-1280x800-zh-dark", 1280, 800, NowPlayingPresentation.DualPane)
 
+    @Config(qualifiers = "w1280dp-h800dp-land-night")
+    @Test fun tabletLandDark() = render("tablet-1280x800-dark", 1280, 800, NowPlayingPresentation.DualPane)
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-land-notnight")
+    @Test fun tabletLandZh() = render("tablet-1280x800-zh", 1280, 800, NowPlayingPresentation.DualPane)
+
+    @Config(qualifiers = "w1024dp-h700dp-land-notnight")
+    @Test fun desktopShort() = render("desktop-1024x700", 1024, 700, NowPlayingPresentation.DualPane)
+
     @Config(qualifiers = "w832dp-h750dp-notnight")
     @Test fun foldInner() = render("fold-832x750", 832, 750, NowPlayingPresentation.DualPane)
 
@@ -63,6 +73,9 @@ class TabletSpineRenders {
     @Config(qualifiers = "w1100dp-h900dp-land-notnight")
     @Test fun desktop() = render("desktop-1100x900", 1100, 900, NowPlayingPresentation.DualPane)
 
+    @Config(qualifiers = "zh-rCN-w1100dp-h900dp-land-night")
+    @Test fun desktopZhDark() = render("desktop-1100x900-zh-dark", 1100, 900, NowPlayingPresentation.DualPane)
+
     @Config(qualifiers = "w800dp-h1280dp-notnight")
     @Test fun tabletPortrait() = render("tablet-800x1280", 800, 1280, NowPlayingPresentation.Enlarged)
 
@@ -70,6 +83,7 @@ class TabletSpineRenders {
 
     private val shots = listOf(
         Shot("rest", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Compact),
+        Shot("rest-note", NowPlayingDetailPage.Note, NowPlayingStageMode.Compact),
         Shot("about", NowPlayingDetailPage.About, NowPlayingStageMode.Expanded),
         Shot("notes", NowPlayingDetailPage.Note, NowPlayingStageMode.Expanded),
         Shot("focus", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Immersive),

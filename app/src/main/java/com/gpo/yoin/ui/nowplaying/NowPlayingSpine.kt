@@ -263,9 +263,7 @@ private val SpineFadeEdge = 20.dp
 /**
  * The spine itself: [items] one at a time, laid out [length] long (the cover's
  * side) and turned a quarter round so they read bottom to top. [songKey]
- * restarts it at the first fact on a new song. [horizontal] lays the same band
- * flat (the two-column player's shelf under the controls, owner 2026-12-03):
- * the facts read left to right along it, with the same rotation, pan and fades.
+ * restarts it at the first fact on a new song.
  *
  * [thickness] is the band's width. Where it holds two lines, a fact longer than
  * the spine takes two and stands still — the label over the value where each
@@ -280,7 +278,6 @@ internal fun NowPlayingSpine(
     length: Dp,
     thickness: Dp,
     modifier: Modifier = Modifier,
-    horizontal: Boolean = false,
 ) {
     if (items.isEmpty()) return
     val lineHeight = with(LocalDensity.current) { MaterialTheme.typography.labelLarge.lineHeight.toDp() }
@@ -341,9 +338,8 @@ internal fun NowPlayingSpine(
             modifier = Modifier
                 .requiredWidth(length)
                 .graphicsLayer {
-                    if (!horizontal) rotationZ = -90f
-                    // The layer's translation is in screen space: the finger's axis (across the
-                    // upright band, along the flat one).
+                    rotationZ = -90f
+                    // The layer's translation is in screen space: the finger's axis, across the band.
                     translationX = drag.value
                 }
                 .horizontalFadeMask(edgeWidth = SpineFadeEdge),

@@ -363,32 +363,32 @@ class NowPlayingBudgetTest {
     }
 
     @Test
-    fun should_shelveAboutAndNotesWithoutTheCover_when_tabletLandscape() {
+    fun should_foldTheShelfToOneLineRatherThanTheCover_when_tabletLandscape() {
         // 1280 × 800 on its side less the 24dp status bar; 1280 − 48 frame.
         val plain = resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true)
         val budget = resolveDualPaneBudget(1232.dp, 776.dp, 48.dp, dual(), wide = true, shelf = true)
         val shelf = nn(budget.shelf)
-        // The shelf never costs the cover (owner 2026-12-03); the title's second line may go.
+        // The phone's ladder: the title folds to one line, then the page to one line; the cover holds.
         assertDp(plain.rest.cover, budget.rest.cover)
-        assertTrue(budget.titleForm != DualPaneTitleForm.TopBar)
-        // Short of room: the flat spine alone.
-        assertFalse(shelf.tabs)
-        assertDp(ShelfStrip, shelf.height)
-        // The resting stack fits the window with the shelf in it.
+        assertEquals(DualPaneTitleForm.OneLine, budget.titleForm)
+        assertTrue(shelf.oneLine)
+        assertDp(ShelfOneLine, shelf.height)
+        // The resting stack fits the window with the shelf over the controls.
         val stack = budget.frameTop + 48.dp + budget.barGap + budget.rest.cover + budget.rest.coverToTransport +
-            dual().transport + shelf.gap + shelf.height + budget.rest.transportToTitle + budget.rest.title +
+            shelf.height + shelf.gap + dual().transport + budget.rest.transportToTitle + budget.rest.title +
             budget.frameBottom + dual().navBottom
         assertTrue("stack $stack", stack <= 776.dp + 0.5.dp)
     }
 
     @Test
-    fun should_addTheTabsUnderTheSpine_when_theStackLeavesRoom() {
-        // A tall window keeps the 312 cover with plenty of room under the controls: the tabs show too.
-        val budget = resolveDualPaneBudget(1080.dp, 1000.dp, 48.dp, dual(), shelf = true)
+    fun should_showThePageUnderTheTabs_when_theStackLeavesRoom() {
+        // A 1100 × 900 window keeps the 312 cover and its two-line title with the page block over the controls.
+        val budget = resolveDualPaneBudget(1052.dp, 876.dp, 48.dp, dual(), shelf = true)
         val shelf = nn(budget.shelf)
-        assertTrue(shelf.tabs)
-        assertDp(ShelfStrip + ShelfTabsGap + ShelfTabs, shelf.height)
+        assertFalse(shelf.oneLine)
+        assertDp(ShelfPageMin, shelf.height)
         assertDp(312.dp, budget.rest.cover)
+        assertEquals(DualPaneTitleForm.TwoLines, budget.titleForm)
     }
 
     @Test
