@@ -2,19 +2,15 @@
 <!-- 收件箱原型（仅 debug，claude/inbox-explore）。Claude 的拟稿，正式文案由 owner / Argon 定。 -->
 <resources>
     <string name="inbox_tab">收件箱</string>
-    <string name="inbox_counter">%1$d / %2$d</string>
-    <string name="inbox_counter_cd">收件箱里有 %1$d 首，最多 %2$d 首，满了最早的会滚出</string>
-    <string name="inbox_count">%1$d 首待听</string>
-    <string name="inbox_empty">想晚点听的歌，先放在这里。</string>
+    <string name="inbox_empty">遇到想听的歌，都可以先留在这里</string>
     <string name="inbox_add_fab">添加</string>
     <string name="inbox_add_to_library">加入资料库</string>
     <string name="inbox_added_to_library">已加入资料库</string>
-    <string name="inbox_rolls_off_next">下一个滚出</string>
-    <string name="inbox_match_not_found">没找到 · 点按重新搜索</string>
+    <string name="inbox_match_not_found">未找到，点按以重新搜索</string>
     <string name="inbox_match_searching">正在搜索…</string>
     <string name="inbox_match_add">加入</string>
     <string name="inbox_match_in_library">已在资料库</string>
-    <string name="inbox_matches_header">在哪儿能听</string>
+    <string name="inbox_matches_header">在你的账号中</string>
 
     <string name="inbox_source_recognized">听歌识曲</string>
     <string name="inbox_source_scanned">扫码</string>
@@ -29,29 +25,26 @@
     <string name="inbox_time_days">%1$d 天前</string>
     <string name="inbox_time_weeks">%1$d 周前</string>
 
-    <string name="inbox_sheet_title">放进收件箱</string>
-    <string name="inbox_sheet_search_hint">歌名、专辑或艺人</string>
-    <string name="inbox_sheet_scan">扫专辑条码</string>
-    <string name="inbox_sheet_scan_hint">CD、黑胶背面</string>
+    <string name="inbox_sheet_title">加入收件箱</string>
+    <string name="inbox_sheet_search_hint">歌名、专辑或艺术家</string>
+    <string name="inbox_sheet_scan">扫描专辑条码</string>
+    <string name="inbox_sheet_scan_hint">CD 或黑胶唱片条码</string>
     <string name="inbox_sheet_recognize">听歌识曲</string>
-    <string name="inbox_sheet_recognize_hint">在放什么？</string>
-    <string name="inbox_sheet_listening">正在听…</string>
-    <string name="inbox_sheet_listening_hint">把手机靠近音乐</string>
+    <string name="inbox_sheet_recognize_hint">识别周围正在播放的音乐</string>
+    <string name="inbox_sheet_listening">正在聆听…</string>
+    <string name="inbox_sheet_listening_hint">请靠近声音来源</string>
     <string name="inbox_sheet_cancel">取消</string>
-    <string name="inbox_sheet_add">放进收件箱</string>
-    <string name="inbox_sheet_again">再听一次</string>
-    <string name="inbox_sheet_found_it">听出来了</string>
-    <string name="inbox_sheet_barcode_hint">对准背面的条码</string>
-    <string name="inbox_sheet_barcode_found">按条码找到</string>
+    <string name="inbox_sheet_add">加入收件箱</string>
+    <string name="inbox_sheet_again">重新识别</string>
+    <string name="inbox_sheet_found_it">已识别</string>
+    <string name="inbox_sheet_barcode_hint">对准专辑的条形码</string>
+    <string name="inbox_sheet_barcode_found">由条形码匹配</string>
     <string name="inbox_sheet_added">已在收件箱</string>
 
-    <string name="inbox_card_add">放进收件箱</string>
-    <string name="inbox_card_added">已放进收件箱</string>
+    <string name="inbox_card_add">加入收件箱</string>
+    <string name="inbox_card_added">已在收件箱</string>
     <string name="inbox_card_undo">撤销</string>
 
-    <string name="inbox_echo_eyebrow">%1$d 年前的今天 · 你发现了</string>
-    <string name="inbox_echo_footer">收件箱 · %1$d 年 · 在咖啡馆听歌识曲</string>
-    <string name="inbox_echo_line">它在收件箱里待了 3 天，后来进了你的资料库。</string>
     <string name="inbox_echo_play">播放</string>
     <string name="inbox_echo_title">回响</string>
     <string name="inbox_echo_date">12 月 3 日</string>
@@ -63,4 +56,26 @@
     <string name="inbox_board_clipboard_found">剪贴板里的音乐链接 · 别的服务</string>
     <string name="inbox_board_share">从系统分享面板分享到 Yoin</string>
     <string name="inbox_board_added">点了收件箱按钮以后</string>
+
+    <plurals name="inbox_echo_eyebrow">
+        <item quantity="other">%1$d 年前的今天 · 你发现了</item>
+    </plurals>
+
+    <!-- 满了：标签旁的红色感叹号，和它打开的提醒 + 付款页（原型，没有真的付款）。 -->
+    <string name="inbox_full_badge_cd">收件箱已满</string>
+    <string name="inbox_full_title">收件箱容量</string>
+    <plurals name="inbox_full_body">
+        <item quantity="other">免费的收件箱可以放 %1$d 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。</item>
+    </plurals>
+    <string name="inbox_full_price">¥12 · 一次购买，一直有效</string>
+    <string name="inbox_full_unlock">解锁无限收件箱</string>
+    <string name="inbox_full_ok">好的</string>
+    <string name="inbox_full_back">返回</string>
+    <string name="inbox_full_proto_toast">原型：还没接入付款</string>
+    <string name="inbox_full_option">如果想全部留着，也可以解锁无限收件箱。</string>
+
+    <!-- 列表最底下的小脚注：数量 / 容量，和打开容量页的链接（owner 12-04 Linear）。 -->
+    <string name="inbox_footnote_count">%1$d/%2$d</string>
+    <string name="inbox_footnote_count_cd">收件箱里有 %1$d 首，可以放 %2$d 首</string>
+    <string name="inbox_footnote_learn">了解 Yoin 收件箱容量</string>
 </resources>

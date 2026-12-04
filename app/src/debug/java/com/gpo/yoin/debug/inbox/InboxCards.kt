@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -79,9 +80,9 @@ internal fun InboxCardAction(onClick: () -> Unit) {
     }
 }
 
-/** What the card turns into once added: kept, where, how full, and an Undo. Same surface, same place. */
+/** What the card turns into once added: kept, where, and an Undo (no count: owner 12-04). Same surface, same place. */
 @Composable
-internal fun InboxAddedCard(title: String, artist: String, count: Int, cap: Int?, modifier: Modifier = Modifier) {
+internal fun InboxAddedCard(title: String, artist: String, modifier: Modifier = Modifier) {
     val page = MaterialTheme.colorScheme
     val scheme = remember(page) { continueOnCardScheme(page) }
     MaterialTheme(colorScheme = scheme, typography = MaterialTheme.typography, shapes = MaterialTheme.shapes) {
@@ -107,14 +108,6 @@ internal fun InboxAddedCard(title: String, artist: String, count: Int, cap: Int?
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                if (cap != null) {
-                    Text(
-                        stringResource(R.string.inbox_counter, count, cap),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = scheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 6.dp),
                     )
                 }
                 TextButton(onClick = {}) {
@@ -174,7 +167,7 @@ internal fun InboxLinkCardsBoard(coverUrl: String?, modifier: Modifier = Modifie
                 secondaryAction = { InboxCardAction {} },
             )
             BoardLabel(stringResource(R.string.inbox_board_added))
-            InboxAddedCard("Ajala", "Ezra Collective", count = 8, cap = InboxRollingCap, modifier = card)
+            InboxAddedCard("Ajala", "Ezra Collective", modifier = card)
         }
     }
 }
@@ -234,7 +227,7 @@ internal fun InboxEchoesMock(coverUrl: String?, years: Int, modifier: Modifier =
                         Spacer(Modifier.width(16.dp))
                         Column(Modifier.weight(1f)) {
                             Text(
-                                stringResource(R.string.inbox_echo_eyebrow, years),
+                                pluralStringResource(R.plurals.inbox_echo_eyebrow, years, years),
                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Medium),
                                 color = colors.ink,
                             )

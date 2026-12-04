@@ -12,8 +12,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.hasScrollToIndexAction
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.test.core.app.ApplicationProvider
 import coil3.ImageLoader
 import coil3.SingletonImageLoader
@@ -34,9 +36,10 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of the Inbox prototype (claude/inbox-explore; not a check: skipped unless YOIN_RENDER_OUT names
- * a folder). Every screen on a phone in Chinese, light and dark (`inbox-phone-<theme>-<screen>.png`); the full
- * Inbox on a tablet (`inbox-tablet-light-list-full.png`); and the add-to-library pull as a frame strip
- * (`inbox-motion-swipe-*.png`, stitched into `inbox-motion-swipe-strip.png`).
+ * a folder). Every screen on a phone in Chinese, light and dark (`inbox-phone-<theme>-<screen>.png`); the list,
+ * the full Inbox (dissolving oldest row, red mark), the full page and the empty state on a tablet, light and dark
+ * (`inbox-tablet-<theme>-<screen>.png`), the list scrolled to its capacity footnote (`*-list-end.png`), plus the phone's full pair in English (`inbox-phone-en-light-*.png`); and
+ * the add-to-library pull as a frame strip (`inbox-motion-swipe-*.png`, stitched into `inbox-motion-swipe-strip.png`).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*InboxPrototypeRenders'`
  */
@@ -61,13 +64,16 @@ class InboxPrototypeRenders {
     @Test fun phoneDark() = renderScreens("phone", "dark", 412, 915)
 
     @Config(qualifiers = "zh-rCN-w800dp-h1280dp-notnight-xhdpi")
-    @Test fun tabletLight() {
-        val dir = setUp() ?: return
-        full = true
-        setContent(800, 1280)
-        settle()
-        capture(dir, "inbox-tablet-light-list-full")
-    }
+    @Test fun tabletLight() = renderScreens("tablet", "light", 800, 1280, TabletScreens)
+
+    @Config(qualifiers = "zh-rCN-w800dp-h1280dp-night-xhdpi")
+    @Test fun tabletDark() = renderScreens("tablet", "dark", 800, 1280, TabletScreens)
+
+    @Config(qualifiers = "zh-rCN-w1280dp-h800dp-notnight-xhdpi")
+    @Test fun tabletLandscapeLight() = renderScreens("tablet-land", "light", 1280, 800, listOf(InboxProtoScreen.Full))
+
+    @Config(qualifiers = "en-rUS-w412dp-h915dp-notnight-xxhdpi")
+    @Test fun phoneEnglishLight() = renderScreens("phone-en", "light", 412, 915, listOf(InboxProtoScreen.Full, InboxProtoScreen.FullPage))
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneMotionLight() = renderSwipe("light")
@@ -75,13 +81,25 @@ class InboxPrototypeRenders {
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-night-xxhdpi")
     @Test fun phoneMotionDark() = renderSwipe("dark")
 
-    private fun renderScreens(frame: String, theme: String, width: Int, height: Int) {
+    private fun renderScreens(
+        frame: String,
+        theme: String,
+        width: Int,
+        height: Int,
+        screens: List<InboxProtoScreen> = InboxProtoScreen.entries,
+    ) {
         val dir = setUp() ?: return
         setContent(width, height)
-        for (shown in InboxProtoScreen.entries) {
+        for (shown in screens) {
             screen = shown
             settle()
             capture(dir, "inbox-$frame-$theme-${shown.name.lowercase()}")
+            if (shown == InboxProtoScreen.List) {
+                // The list's end: the small capacity footnote under the last row.
+                rule.onNode(hasScrollToIndexAction()).performScrollToIndex(state.store.entries.value.size)
+                settle()
+                capture(dir, "inbox-$frame-$theme-list-end")
+            }
         }
     }
 
@@ -207,6 +225,7 @@ class InboxPrototypeRenders {
     }
 
     private companion object {
+        val TabletScreens = listOf(InboxProtoScreen.List, InboxProtoScreen.Full, InboxProtoScreen.FullPage, InboxProtoScreen.Empty)
         val ReleaseFramesMs = listOf(16L, 64L, 128L, 192L, 288L, 400L, 520L, 640L, 800L, 1_000L)
     }
 }

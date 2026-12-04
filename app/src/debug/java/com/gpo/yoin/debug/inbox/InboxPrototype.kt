@@ -13,6 +13,7 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,12 +34,31 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.enableYoinEdgeToEdge
 import com.gpo.yoin.ui.openin.OpenInCardBody
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import kotlinx.coroutines.launch
 
 /** The prototype's screens (the activity's `--es screen` and the render harness's states). */
-internal enum class InboxProtoScreen { Empty, List, Sheet, Search, Barcode, Listening, Recognized, Cards, Clipboard, Echoes }
+internal enum class InboxProtoScreen {
+    Empty,
+    List,
+
+    /** At the cap: the oldest row dissolving, the red mark by the tab (opened scrolled to the bottom). */
+    Full,
+
+    /** The reminder + payment page the red mark opens, over a full Inbox. */
+    FullPage,
+    Sheet,
+    Search,
+    Barcode,
+    Listening,
+    Recognized,
+    Cards,
+    Clipboard,
+    Echoes,
+}
 
 /** Everything the prototype holds: the fake store, which row is open, the sheet's state. */
 @Stable
@@ -47,10 +67,15 @@ internal class InboxPrototypeState(
     val cover: (String, Int) -> String?,
     expanded: String? = null,
     sheet: InboxAddMode? = null,
+    fullPage: Boolean = false,
+    val startAtOldest: Boolean = false,
 ) {
     val store = FakeInboxStore(initial)
     var expandedId by mutableStateOf(expanded)
     var sheet by mutableStateOf(sheet)
+
+    /** The "Your Inbox is full" page, opened from the red mark. */
+    var fullPage by mutableStateOf(fullPage)
     var clipboardAdded by mutableStateOf(false)
     val recognizer: SongRecognizer = FakeSongRecognizer(cover("al13", 5))
 
@@ -107,6 +132,8 @@ internal fun InboxPrototype(
         onResearch = { entry, match -> scope.launch { state.store.research(entry.id, match.accountId) } },
         onAddClick = { state.sheet = InboxAddMode.Pick },
         wide = wide,
+        onFullClick = { state.fullPage = true },
+        startAtOldest = state.startAtOldest,
         overlay = {
             state.sheet?.let { mode ->
                 InboxAddSheet(
@@ -125,7 +152,7 @@ internal fun InboxPrototype(
                     Modifier.align(Alignment.BottomCenter).padding(16.dp).widthIn(max = 420.dp).fillMaxWidth(),
                 ) {
                     if (state.clipboardAdded) {
-                        InboxAddedCard("Ajala", "Ezra Collective", entries.size, InboxRollingCap)
+                        InboxAddedCard("Ajala", "Ezra Collective")
                     } else {
                         OpenInCardBody(
                             prompt = clipboardPrompt(state.cover("al0", 3)),
@@ -135,6 +162,21 @@ internal fun InboxPrototype(
                         )
                     }
                 }
+            }
+            AnimatedVisibility(
+                visible = state.fullPage,
+                enter = YoinMotion.slideInHorizontally(role = YoinMotionRole.Standard) { it / 4 } +
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+                exit = YoinMotion.slideOutHorizontally(role = YoinMotionRole.Standard) { it / 4 } +
+                    YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+                modifier = Modifier.matchParentSize(),
+            ) {
+                InboxFullPage(
+                    oldest = entries.lastOrNull(),
+                    cap = InboxRollingCap ?: entries.size,
+                    onBack = { state.fullPage = false },
+                    modifier = Modifier.fillMaxSize(),
+                )
             }
         },
     )
@@ -184,9 +226,10 @@ internal object InboxCovers {
 
 /** The state a screen starts in. */
 internal fun inboxPrototypeState(screen: InboxProtoScreen, cover: (String, Int) -> String?, full: Boolean = false): InboxPrototypeState {
+    val atCap = full || screen == InboxProtoScreen.Full || screen == InboxProtoScreen.FullPage
     val entries = when {
         screen == InboxProtoScreen.Empty -> emptyList()
-        full -> InboxSamples.entries(cover) + InboxSamples.more(cover)
+        atCap -> InboxSamples.entries(cover) + InboxSamples.more(cover)
         else -> InboxSamples.entries(cover)
     }
     val sheet = when (screen) {
@@ -197,14 +240,22 @@ internal fun inboxPrototypeState(screen: InboxProtoScreen, cover: (String, Int) 
         InboxProtoScreen.Recognized -> InboxAddMode.Recognized
         else -> null
     }
-    return InboxPrototypeState(entries, cover, expanded = if (screen == InboxProtoScreen.List) "e2" else null, sheet = sheet)
+    return InboxPrototypeState(
+        entries,
+        cover,
+        expanded = if (screen == InboxProtoScreen.List) "e2" else null,
+        sheet = sheet,
+        fullPage = screen == InboxProtoScreen.FullPage,
+        startAtOldest = screen == InboxProtoScreen.Full,
+    )
 }
 
 /**
  * Debug-only entry to the Inbox prototype (claude/inbox-explore; not shipped, not wired to Library):
  * `adb shell am start -n com.gpo.yoin/com.gpo.yoin.debug.inbox.InboxPrototypeActivity --es screen list`
- * (`empty | list | sheet | search | barcode | listening | recognized | cards | clipboard | echoes`; `--ez full true`
- * for a full 10 / 10 Inbox).
+ * (`empty | list | full | fullpage | sheet | search | barcode | listening | recognized | cards | clipboard | echoes`;
+ * `full` is the Inbox at its cap — the oldest row dissolving, the red mark by the tab, which opens `fullpage`;
+ * `--ez full true` fills any other screen's Inbox to the cap).
  */
 class InboxPrototypeActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {

@@ -37,6 +37,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -58,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -65,13 +67,18 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.gpo.yoin.R
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.profile.ProviderKind
@@ -158,9 +165,10 @@ internal class InboxSwipeState {
 }
 
 /**
- * Library's page with the Inbox chip on: the header, the chips, then Inbox's own content — the rolling
- * counter, the rows (newest first) or the empty doodle — and the "+" as Library's extended FAB (the one
- * "New playlist" uses). [overlay] draws over everything (the "+" sheet, a clipboard card).
+ * Library's page with the Inbox chip on: the header, the chips, then Inbox's own content — the rows (newest
+ * first) or the empty doodle — and the "+" as Library's extended FAB (the one "New playlist" uses). No count
+ * (owner 12-04: counting pushes); a full Inbox shows only by its oldest row dissolving and a red mark by the
+ * tab's label ([onFullClick] opens the reminder). [overlay] draws over everything (the "+" sheet, a card).
  */
 @Composable
 internal fun InboxPage(
@@ -173,12 +181,16 @@ internal fun InboxPage(
     onAddClick: () -> Unit,
     modifier: Modifier = Modifier,
     wide: Boolean = false,
+    cap: Int? = InboxRollingCap,
+    onFullClick: () -> Unit = {},
+    startAtOldest: Boolean = false,
     overlay: @Composable BoxScope.() -> Unit = {},
 ) {
+    val full = cap != null && entries.size >= cap
     ExpressivePageBackground(modifier = modifier) {
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             InboxLibraryHeader(wide = wide)
-            InboxChipRow(count = entries.size)
+            InboxChipRow(full = full, onFullClick = onFullClick)
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 AnimatedContent(
                     targetState = entries.isEmpty(),
@@ -195,6 +207,10 @@ internal fun InboxPage(
                             entries = entries,
                             expandedId = expandedId,
                             wide = wide,
+                            full = full,
+                            cap = cap,
+                            onCapacityClick = onFullClick,
+                            startAtOldest = startAtOldest,
                             swipeState = swipeState,
                             onToggle = onToggle,
                             onAddToLibrary = onAddToLibrary,
@@ -258,10 +274,10 @@ private fun InboxLibraryHeader(wide: Boolean) {
 
 /**
  * Library's chips with Inbox on: the ✕ that clears a filter, then Inbox — first, since it's the one with
- * something to do — and the views as they are.
+ * something to do, carrying the red "full" mark when it is — and the views as they are.
  */
 @Composable
-private fun InboxChipRow(count: Int) {
+private fun InboxChipRow(full: Boolean, onFullClick: () -> Unit) {
     ExpressiveSegmentRow(contentPadding = PaddingValues(horizontal = 16.dp)) {
         FilledTonalIconButton(
             onClick = {},
@@ -271,7 +287,7 @@ private fun InboxChipRow(count: Int) {
                 contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
             ),
         ) { Icon(YoinSymbols.Close, contentDescription = null, modifier = Modifier.size(20.dp)) }
-        ExpressiveSegmentChip(label = stringResource(R.string.inbox_tab), selected = true, onClick = {})
+        InboxTabChip(label = stringResource(R.string.inbox_tab), selected = true, full = full, onClick = {}, onFullClick = onFullClick)
         ExpressiveSegmentChip(label = stringResource(R.string.library_tab_playlists), selected = false, onClick = {})
         ExpressiveSegmentChip(label = stringResource(R.string.library_tab_artists), selected = false, onClick = {})
         ExpressiveSegmentChip(label = stringResource(R.string.library_tab_albums), selected = false, onClick = {})
@@ -305,28 +321,33 @@ private fun InboxList(
     entries: List<InboxEntry>,
     expandedId: String?,
     wide: Boolean,
+    full: Boolean,
+    cap: Int?,
+    onCapacityClick: () -> Unit,
+    startAtOldest: Boolean,
     swipeState: (String) -> InboxSwipeState,
     onToggle: (InboxEntry) -> Unit,
     onAddToLibrary: (InboxEntry) -> Unit,
     onResearch: (InboxEntry, InboxMatch) -> Unit,
 ) {
-    val cap = InboxRollingCap
+    val grid = rememberLazyGridState()
+    // The debug "full" screen opens at the bottom: the dissolving row and the footnote.
+    if (startAtOldest) LaunchedEffect(Unit) { grid.scrollToItem(if (cap != null) entries.size else entries.lastIndex) }
+    val phase = rememberInboxDissolvePhase()
     LazyVerticalGrid(
         columns = if (wide) GridCells.Adaptive(320.dp) else GridCells.Fixed(1),
-        contentPadding = PaddingValues(bottom = 112.dp),
+        state = grid,
+        contentPadding = PaddingValues(top = 8.dp, bottom = 112.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(RowGap),
         modifier = Modifier.fillMaxSize(),
     ) {
-        item(key = "counter", span = { GridItemSpan(maxLineSpan) }) {
-            InboxCounter(count = entries.size, cap = cap, modifier = Modifier.animateItem())
-        }
         items(entries, key = { it.id }) { entry ->
-            val oldestAtCap = cap != null && entries.size >= cap && entry.id == entries.last().id
             InboxRow(
                 entry = entry,
                 expanded = entry.id == expandedId,
-                rollsOffNext = oldestAtCap,
+                rollsOffNext = full && entry.id == entries.last().id,
+                dissolvePhase = phase,
                 swipe = swipeState(entry.id),
                 onToggle = { onToggle(entry) },
                 onAddToLibrary = { onAddToLibrary(entry) },
@@ -334,61 +355,42 @@ private fun InboxList(
                 modifier = Modifier.animateItem(),
             )
         }
+        if (cap != null) {
+            item(key = "capacity", span = { GridItemSpan(maxLineSpan) }) {
+                InboxCapacityFootnote(count = entries.size, cap = cap, onLearnMore = onCapacityClick, modifier = Modifier.animateItem())
+            }
+        }
     }
 }
 
 /**
- * "7 to listen", and the rolling cap as a quiet meter: one tick per place, filled up to the count, "7 / 10"
- * after it. No cap ([InboxRollingCap] null): the count alone.
+ * The list's last word, small and out of the way (owner 12-04): "7/10", and under it, smaller, an underlined
+ * link to the capacity page (the same page the red mark opens). Nothing up top counts; only this footnote does.
  */
 @Composable
-internal fun InboxCounter(count: Int, cap: Int?, modifier: Modifier = Modifier) {
-    Row(
-        modifier = modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
+internal fun InboxCapacityFootnote(count: Int, cap: Int, onLearnMore: () -> Unit, modifier: Modifier = Modifier) {
+    val muted = MaterialTheme.colorScheme.onSurfaceVariant
+    val countDescription = stringResource(R.string.inbox_footnote_count_cd, count, cap)
+    Column(
+        modifier = modifier.fillMaxWidth().padding(top = 20.dp, bottom = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        AnimatedContent(
-            targetState = count,
-            transitionSpec = {
-                val up = targetState > initialState
-                YoinMotion.slideInVertically(role = YoinMotionRole.Standard) { if (up) it else -it } +
-                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
-                    YoinMotion.slideOutVertically(role = YoinMotionRole.Standard) { if (up) -it else it } +
-                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
-            },
-            label = "inboxCount",
-            modifier = Modifier.weight(1f),
-        ) { shown ->
-            Text(
-                text = stringResource(R.string.inbox_count, shown),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
-        }
-        if (cap != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(2.dp), verticalAlignment = Alignment.CenterVertically) {
-                repeat(cap) { index ->
-                    val filled = index < count
-                    val tick by animateColorAsState(
-                        targetValue = if (filled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outlineVariant,
-                        animationSpec = YoinMotion.effectsSpring(),
-                        label = "inboxTick",
-                    )
-                    val height by animateFloatAsState(
-                        targetValue = if (filled) 8f else 4f,
-                        animationSpec = YoinMotion.spatialSpring(),
-                        label = "inboxTickHeight",
-                    )
-                    Box(Modifier.size(width = 2.dp, height = height.dp).background(tick, YoinShapeTokens.Full))
-                }
-            }
-            Spacer(Modifier.width(6.dp))
-            Text(
-                text = stringResource(R.string.inbox_counter, count, cap),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+        Text(
+            text = stringResource(R.string.inbox_footnote_count, count, cap),
+            style = MaterialTheme.typography.labelSmall,
+            color = muted.copy(alpha = 0.8f),
+            modifier = Modifier.semantics { contentDescription = countDescription },
+        )
+        Text(
+            text = stringResource(R.string.inbox_footnote_learn),
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, textDecoration = TextDecoration.Underline),
+            color = muted,
+            modifier = Modifier
+                .clip(YoinShapeTokens.Full)
+                .clickable(role = Role.Button, onClick = onLearnMore)
+                .handPointer()
+                .padding(horizontal = 12.dp, vertical = 8.dp),
+        )
     }
 }
 
@@ -396,12 +398,14 @@ internal fun InboxCounter(count: Int, cap: Int?, modifier: Modifier = Modifier) 
  * One entry: its cover on its shape (a song's circle, an album's bun, as in Library), title, "artist ·
  * album", and the tiny line — where it came from, when, and which accounts have it. A tap opens the
  * per-account rows; the button at the end, or a pull to the start, adds it to Library (and out of Inbox).
+ * [rollsOffNext] (the oldest, in a full Inbox) breaks its cover up into dots from the start edge, no words.
  */
 @Composable
 internal fun InboxRow(
     entry: InboxEntry,
     expanded: Boolean,
     rollsOffNext: Boolean,
+    dissolvePhase: () -> Float,
     swipe: InboxSwipeState,
     onToggle: () -> Unit,
     onAddToLibrary: () -> Unit,
@@ -413,6 +417,11 @@ internal fun InboxRow(
     val slide = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Expressive)
     val fold = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
     val currentHasIt = entry.matches.firstOrNull()?.state is InboxMatch.State.Found
+    val dissolve by animateFloatAsState(
+        targetValue = if (rollsOffNext) 1f else 0f,
+        animationSpec = YoinMotion.slowEffectsSpec(role = YoinMotionRole.Standard),
+        label = "inboxRollsOff",
+    )
     LaunchedEffect(swipe) {
         // A tick as the pull crosses the line, either way.
         var was = swipe.armed
@@ -454,7 +463,7 @@ internal fun InboxRow(
                     .padding(horizontal = 16.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.size(RowCover)) {
+                Box(Modifier.size(RowCover).inboxEdgeDissolve(amount = { dissolve }, phase = dissolvePhase)) {
                     WidgetBackdropArtwork(
                         model = entry.coverUrl,
                         kind = if (entry.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
@@ -480,7 +489,7 @@ internal fun InboxRow(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    InboxMarkLine(entry, rollsOffNext)
+                    InboxMarkLine(entry)
                 }
                 Spacer(Modifier.width(8.dp))
                 if (currentHasIt) {
@@ -528,7 +537,7 @@ private fun bylineOf(entry: InboxEntry) = buildAnnotatedString {
 
 /** The tiny line: the way in, its age, and a glyph per account (dim where it isn't found). */
 @Composable
-private fun InboxMarkLine(entry: InboxEntry, rollsOffNext: Boolean) {
+private fun InboxMarkLine(entry: InboxEntry) {
     val muted = MaterialTheme.colorScheme.onSurfaceVariant
     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 2.dp)) {
         Icon(sourceIcon(entry.source), contentDescription = null, tint = muted, modifier = Modifier.size(13.dp))
@@ -538,12 +547,6 @@ private fun InboxMarkLine(entry: InboxEntry, rollsOffNext: Boolean) {
                 append(sourceLabel(entry))
                 append(" · ")
                 append(ageLabel(entry.addedMinutesAgo))
-                if (rollsOffNext) {
-                    withStyle(SpanStyle(color = MaterialTheme.colorScheme.tertiary)) {
-                        append(" · ")
-                        append(stringResource(R.string.inbox_rolls_off_next))
-                    }
-                }
             },
             style = MaterialTheme.typography.labelSmall,
             color = muted,
