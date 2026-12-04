@@ -478,7 +478,7 @@ private fun EchoBigCard(
     val colors = rememberActivityCardColors(coverUrl, extractBackdropColors)
     val zoom = LocalDetailZoom.current
     val zoomKey = zoomAlbumId?.let { DetailZoomKey(DetailZoomSurface.HomeEchoes, DetailPageKind.Album, it) }
-    val open = { zoom.tapThen(zoomKey, coverUrl, onClick) }
+    val open = { zoom.tapThen(zoomKey, coverUrl, card.title, card.byline, onClick) }
     val kind = if (card.song) WidgetShapeKind.Song else WidgetShapeKind.Album
     val tile: @Composable (Dp) -> Unit = { size ->
         Box(Modifier.size(size)) {
@@ -806,7 +806,7 @@ private fun EchoTile(
             .noRippleClickable(
                 interactionSource = interaction,
                 enabled = homeEditInteractive(),
-                onClick = { zoom.tapThen(zoomKey, tile.coverUrl, onClick) },
+                onClick = { zoom.tapThen(zoomKey, tile.coverUrl, tile.title, tile.subtitle, onClick) },
             )
             .elasticPress(interaction),
     ) {

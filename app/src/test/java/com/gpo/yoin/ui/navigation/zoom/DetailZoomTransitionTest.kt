@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -47,7 +48,12 @@ import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
 import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import com.gpo.yoin.ui.detail.AlbumDetailScreen
+import com.gpo.yoin.ui.detail.AlbumDetailUiState
+import com.gpo.yoin.ui.detail.DETAIL_ZOOM_SEED_COVER_TAG
+import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.DetailPageKind
+import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
@@ -91,6 +97,9 @@ class DetailZoomTransitionTest {
     private data object Shell : Route
     private data class Album(val id: String, val zoomKey: String?) : Route
 
+    /** The real album page, still loading (a cold detail cache): the first open of an album. */
+    private data class ColdAlbum(val id: String, val zoomKey: String?) : Route
+
     private val controller = DetailZoomController()
     private val backStack = mutableStateListOf<Route>(Shell)
     private val owner = object : NavigationEventDispatcherOwner {
@@ -101,8 +110,11 @@ class DetailZoomTransitionTest {
     private var showJumpBackIn by mutableStateOf(true)
     private var reduced by mutableStateOf(false)
 
+    private var openCold = false
+
     private fun open(key: DetailZoomKey) {
-        backStack.add(Album(key.id, controller.claim(key.kind, key.id)))
+        val zoomKey = controller.claim(key.kind, key.id)
+        backStack.add(if (openCold) ColdAlbum(key.id, zoomKey) else Album(key.id, zoomKey))
     }
 
     private fun setContent() {
@@ -127,6 +139,19 @@ class DetailZoomTransitionTest {
                             entry<Shell> { FakeHome(onOpen = ::open) }
                             entry<Album>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
                                 DetailZoomPage(zoomKey = route.zoomKey) { FakeAlbumPage() }
+                            }
+                            entry<ColdAlbum>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
+                                DetailZoomPage(zoomKey = route.zoomKey) {
+                                    CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
+                                        AlbumDetailScreen(
+                                            uiState = AlbumDetailUiState.Loading,
+                                            onBackClick = {},
+                                            onSongClick = {},
+                                            onToggleStar = {},
+                                            onRetry = {},
+                                        )
+                                    }
+                                }
                             }
                         },
                     )
@@ -174,6 +199,7 @@ class DetailZoomTransitionTest {
     private fun ZoomCard(surface: String, id: String, tag: String, onOpen: (DetailZoomKey) -> Unit) {
         val zoom = LocalDetailZoom.current
         val key = DetailZoomKey(surface, DetailPageKind.Album, id)
+        val title = SeedTitles[id]
         WidgetBackdropArtwork(
             model = null,
             kind = WidgetShapeKind.Album,
@@ -183,7 +209,7 @@ class DetailZoomTransitionTest {
             modifier = Modifier
                 .size(160.dp)
                 .testTag(tag)
-                .clickable { zoom.tapThen(key, null) { onOpen(key) } },
+                .clickable { zoom.tapThen(key, null, title, SeedArtist) { onOpen(key) } },
         )
     }
 
@@ -288,6 +314,28 @@ class DetailZoomTransitionTest {
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    // ── A page that is still loading ────────────────────────────────────────
+
+    @Test
+    fun should_carryTheCardsCoverAndTitle_when_thePageIsStillLoading() {
+        openCold = true
+        setContent()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("jbi-al-3").performClick()
+        repeat(4) { frame() }
+
+        // The zoom's first frames: the real album page in Loading shows the card's cover where its
+        // hero goes and the card's title in its header, and the zoom flies onto that cover.
+        assertTrue(controller.lastDrawnProgress < 0.5f)
+        assertTrue("flies from the card", controller.lastDrawnFromCard)
+        assertTrue("onto the seeded cover, not an empty page", controller.lastDrawnOnHero)
+        rule.onNodeWithTag(DETAIL_ZOOM_SEED_COVER_TAG, useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(SeedTitles.getValue("al-3"), useUnmergedTree = true).assertExists()
+        rule.onNodeWithText(SeedArtist, useUnmergedTree = true).assertExists()
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
     }
 
     // ── Predictive back ─────────────────────────────────────────────────────
@@ -401,6 +449,29 @@ class DetailZoomTransitionTest {
         rule.waitForIdle()
     }
 
+    @Test
+    fun renderColdOpenFrames() {
+        val root = out ?: return
+        val dir = File(root, "frames-cold").apply { mkdirs() }
+        openCold = true
+        setContent()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("jbi-al-3").performClick()
+        val marks = ArrayDeque(listOf(0f, 0.25f, 0.5f, 0.75f))
+        repeat(120) {
+            frame()
+            val t = controller.lastDrawnProgress
+            val next = marks.firstOrNull()
+            if (next != null && t >= next && t < 1f) {
+                marks.removeFirst()
+                shot(dir, "cold-open-${pct(next)}-t${fmt(t)}")
+            }
+        }
+        shot(dir, "cold-open-100")
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
     private fun shot(dir: File, label: String) {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
         File(dir, "$label.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
@@ -409,4 +480,9 @@ class DetailZoomTransitionTest {
     private fun pct(p: Float) = (p * 100).toInt().toString().padStart(3, '0')
 
     private fun fmt(t: Float) = String.format(Locale.ROOT, "%.2f", t)
+
+    private companion object {
+        val SeedTitles = mapOf("al-1" to "LOVE ALL SERVE ALL", "al-2" to "Charm", "al-3" to "Short n' Sweet")
+        const val SeedArtist = "Sabrina Carpenter"
+    }
 }

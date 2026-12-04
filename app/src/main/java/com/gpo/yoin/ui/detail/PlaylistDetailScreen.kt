@@ -512,7 +512,7 @@ fun PlaylistDetailScreen(
                                 // The header persists across Loading/Error/Content (it
                                 // carries the back affordance); only the body crossfades.
                                 PlaylistTopHeader(
-                                    playlistName = content?.playlistName.orEmpty(),
+                                    playlistName = content?.playlistName ?: detailZoomSeed()?.title.orEmpty(),
                                     owner = content?.owner,
                                     titleColor = titleColor,
                                     canWrite = content?.canWrite == true,
@@ -535,7 +535,7 @@ fun PlaylistDetailScreen(
                                     val showTwin by remember(useBar) { derivedStateOf { textProgress() > 0f } }
                                     if (showTwin) {
                                         PlaylistBarHeaderTwin(
-                                            playlistName = content?.playlistName.orEmpty(),
+                                            playlistName = content?.playlistName ?: detailZoomSeed()?.title.orEmpty(),
                                             owner = content?.owner,
                                             hasOverflow = hasOverflow,
                                             titleEndRoom = titleEndRoom,
@@ -572,13 +572,20 @@ fun PlaylistDetailScreen(
                                 }
                                 when (state) {
                                     is PlaylistDetailUiState.Loading -> {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .navigationBarsPadding(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            DetailLoadingIndicator(enterIntro)
+                                        // Zoomed out of a card: its cover stands in until the
+                                        // playlist arrives (the header carries its name).
+                                        val seed = detailZoomSeed()
+                                        if (seed != null) {
+                                            DetailZoomSeedHero(seed, DetailPageKind.Playlist, showTitle = false)
+                                        } else {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxSize()
+                                                    .navigationBarsPadding(),
+                                                contentAlignment = Alignment.Center,
+                                            ) {
+                                                DetailLoadingIndicator(enterIntro)
+                                            }
                                         }
                                     }
 

@@ -84,6 +84,13 @@ internal data class DetailZoomKey(val surface: String, val kind: DetailPageKind,
     val value: String get() = "$surface|${kind.name}|$id"
 }
 
+/**
+ * What the card already showed, for the page to draw while its own data loads: the zoom
+ * then carries a cover and a title from its first frame even on a cold page.
+ */
+@Immutable
+internal data class DetailZoomSeed(val coverModel: String?, val title: String?, val subtitle: String?)
+
 /** The surfaces cards zoom from. */
 internal object DetailZoomSurface {
     const val HomeActivities = "home.activities"
@@ -140,7 +147,7 @@ internal class DetailZoomSourceRecord {
 internal class DetailZoomController(
     private val clock: () -> Long = { SystemClock.uptimeMillis() },
 ) {
-    private class Pending(val key: DetailZoomKey, val coverModel: String?, val atMs: Long)
+    private class Pending(val key: DetailZoomKey, val atMs: Long)
 
     private var pending: Pending? = null
 
@@ -162,7 +169,7 @@ internal class DetailZoomController(
     internal fun noteSourceArrived() {
         sourceArrivals.intValue++
     }
-    private val coverModels = HashMap<String, String>()
+    private val seeds = HashMap<String, DetailZoomSeed>()
 
     /**
      * The zoom key of the page the current NavDisplay transition moves (null: a slide or
@@ -181,13 +188,17 @@ internal class DetailZoomController(
     /** The last zoom frame a page drew: its progress and whether it flew to / from a card (tests, QA). */
     internal var lastDrawnProgress: Float = 1f
     internal var lastDrawnFromCard: Boolean = false
+    internal var lastDrawnOnHero: Boolean = false
 
-    /** A card was tapped: it is the zoom source if the page it opens is pushed now. */
-    fun noteTap(key: DetailZoomKey, coverModel: String?) {
+    /**
+     * A card was tapped: it is the zoom source if the page it opens is pushed now. [coverModel],
+     * [title] and [subtitle] are what the card shows: the page's seed while it loads.
+     */
+    fun noteTap(key: DetailZoomKey, coverModel: String?, title: String? = null, subtitle: String? = null) {
         pending?.let { release(it.key.value) }
-        pending = Pending(key, coverModel, clock())
+        pending = Pending(key, clock())
         hold(key.value)
-        coverModel?.let { coverModels[key.value] = it }
+        seeds[key.value] = DetailZoomSeed(coverModel?.takeIf { it.isNotBlank() }, title, subtitle)
     }
 
     /**
@@ -207,7 +218,10 @@ internal class DetailZoomController(
     fun isActive(key: String): Boolean = holds.containsKey(key)
 
     /** The cover the card showed, for the page's hero to show at once while its own loads. */
-    fun coverModel(key: String): String? = coverModels[key]
+    fun coverModel(key: String): String? = seeds[key]?.coverModel
+
+    /** What the card showed (cover, title, subtitle); null after process death (no tap to remember). */
+    fun seed(key: String): DetailZoomSeed? = seeds[key]
 
     internal fun attachPage(key: String) {
         hold(key)
@@ -221,7 +235,7 @@ internal class DetailZoomController(
     internal fun detachPage(key: String) {
         presented.remove(key)
         release(key)
-        if (!holds.containsKey(key)) coverModels.remove(key)
+        if (!holds.containsKey(key)) seeds.remove(key)
     }
 
     internal fun setPresented(key: String, value: Boolean) {
@@ -259,9 +273,18 @@ internal class DetailZoomController(
 /** The shell window's zoom controller; null outside one (previews, Activities). */
 internal val LocalDetailZoom = staticCompositionLocalOf<DetailZoomController?> { null }
 
-/** Notes [key] as the zoom source, then runs [onClick] (the navigation). */
-internal fun DetailZoomController?.tapThen(key: DetailZoomKey?, coverModel: String?, onClick: () -> Unit) {
-    if (this != null && key != null) noteTap(key, coverModel)
+/**
+ * Notes [key] as the zoom source — with what the card shows ([coverModel], [title],
+ * [subtitle]) for the page to draw while it loads — then runs [onClick] (the navigation).
+ */
+internal fun DetailZoomController?.tapThen(
+    key: DetailZoomKey?,
+    coverModel: String?,
+    title: String? = null,
+    subtitle: String? = null,
+    onClick: () -> Unit,
+) {
+    if (this != null && key != null) noteTap(key, coverModel, title, subtitle)
     onClick()
 }
 

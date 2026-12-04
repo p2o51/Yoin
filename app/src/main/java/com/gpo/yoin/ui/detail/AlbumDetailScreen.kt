@@ -2278,13 +2278,18 @@ private fun AlbumLoadingState(
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    // Zoomed out of a card: the card's cover and title stand in until the album arrives.
+    val seed = detailZoomSeed()
     Box(modifier = modifier.fillMaxSize()) {
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-            DetailLoadingIndicator(intro)
+        if (seed == null) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                DetailLoadingIndicator(intro)
+            }
         }
         // Mirrors AlbumTopHeader's nav slot — same insets AND the invisible
         // title-cluster line heights that set the row height — so the
         // Loading → Content crossfade doesn't jump the back button.
+        Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -2295,9 +2300,23 @@ private fun AlbumLoadingState(
             DetailBackButton(onClick = onBackClick)
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(text = "", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
-                Text(text = "", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
+                Text(
+                    text = seed?.title.orEmpty(),
+                    style = MaterialTheme.typography.headlineSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = seed?.subtitle.orEmpty(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
+        }
+        if (seed != null) DetailZoomSeedHero(seed, DetailPageKind.Album, showTitle = false)
         }
     }
 }

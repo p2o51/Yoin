@@ -797,7 +797,7 @@ private fun WidgetCard12(
         modifier = modifier.noRippleClickable(
             interactionSource = interactionSource,
             enabled = homeEditInteractive(),
-            onClick = { zoom.tapThen(zoomKey, card.coverArtUrl, onClick) },
+            onClick = { zoom.tapThen(zoomKey, card.coverArtUrl, card.title, card.subtitle, onClick) },
         ),
     ) {
         WidgetBackdropArtwork(
@@ -910,7 +910,7 @@ internal fun WidgetCoverBlock(
         Modifier.noRippleClickable(
             interactionSource = ownInteractionSource,
             enabled = homeEditInteractive(),
-            onClick = { zoom.tapThen(zoomKey, card.coverArtUrl, onClick) },
+            onClick = { zoom.tapThen(zoomKey, card.coverArtUrl, card.title, card.subtitle, onClick) },
         )
     } else {
         Modifier

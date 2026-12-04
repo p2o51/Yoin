@@ -2733,7 +2733,7 @@ private fun ActivityHeroCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, onClick) },
+                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
                 )
                 .padding(14.dp),
             horizontalArrangement = Arrangement.spacedBy(14.dp),
@@ -2849,7 +2849,7 @@ private fun ActivitySmallCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, onClick) },
+                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
                 )
                 .padding(10.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -2936,7 +2936,7 @@ private fun ActivityPosterCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, onClick) },
+                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
                 )
                 .padding(12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -3019,7 +3019,7 @@ private fun ActivityWideCard(
                 .noRippleClickable(
                     interactionSource = interactionSource,
                     enabled = homeEditInteractive(),
-                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, onClick) },
+                    onClick = { zoom.tapThen(zoomKey, entry.coverArtUrl, entry.title, entry.subtitle, onClick) },
                 )
                 .padding(12.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -3459,7 +3459,7 @@ internal fun RecentlyAddedAlbumCard(
             .noRippleClickable(
                 interactionSource = interactionSource,
                 enabled = homeEditInteractive(),
-                onClick = { zoom.tapThen(zoomKey, coverArtUrl, onClick) },
+                onClick = { zoom.tapThen(zoomKey, coverArtUrl, album.name, album.artist, onClick) },
             )
             .elasticPress(interactionSource),
     ) {
@@ -3601,7 +3601,7 @@ private fun MadeForYouCard(
             .noRippleClickable(
                 interactionSource = interactionSource,
                 enabled = homeEditInteractive(),
-                onClick = { zoom.tapThen(zoomKey, playlist.imageUrl, onClick) },
+                onClick = { zoom.tapThen(zoomKey, playlist.imageUrl, playlist.title, null, onClick) },
             )
             .elasticPress(interactionSource),
     ) {
@@ -3789,7 +3789,7 @@ private fun YourPlaylistCard(
             .noRippleClickable(
                 interactionSource = interactionSource,
                 enabled = homeEditInteractive(),
-                onClick = { zoom.tapThen(zoomKey, coverArtUrl, onClick) },
+                onClick = { zoom.tapThen(zoomKey, coverArtUrl, playlist.name, null, onClick) },
             )
             .elasticPress(interactionSource),
     ) {

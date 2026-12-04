@@ -583,7 +583,7 @@ private fun ArtistCell(
         list = list,
         metrics = metrics,
         interactionSource = interactionSource,
-        onClick = { zoom.tapThen(zoomKey, coverArtUrl, onClick) },
+        onClick = { zoom.tapThen(zoomKey, coverArtUrl, artist.name, null, onClick) },
         centered = true,
         artwork = {
             WidgetBackdropArtwork(
@@ -647,7 +647,7 @@ private fun AlbumCell(
         list = list,
         metrics = metrics,
         interactionSource = interactionSource,
-        onClick = { zoom.tapThen(zoomKey, coverArtUrl, onClick) },
+        onClick = { zoom.tapThen(zoomKey, coverArtUrl, album.name, album.artist, onClick) },
         artwork = {
             WidgetBackdropArtwork(
                 model = coverArtUrl,
@@ -713,7 +713,7 @@ private fun PlaylistCell(
         list = list,
         metrics = metrics,
         interactionSource = interactionSource,
-        onClick = { zoom.tapThen(zoomKey, coverArtUrl, onClick) },
+        onClick = { zoom.tapThen(zoomKey, coverArtUrl, playlist.name, playlist.owner, onClick) },
         artwork = {
             WidgetBackdropArtwork(
                 model = coverArtUrl,

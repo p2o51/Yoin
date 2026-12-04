@@ -234,7 +234,7 @@ fun ArtistDetailScreen(
                         // The Album / Playlist compact header; persists across
                         // Loading/Error/Content (it carries the back affordance).
                         ArtistTopHeader(
-                            artistName = content?.artistName.orEmpty(),
+                            artistName = content?.artistName ?: detailZoomSeed()?.title.orEmpty(),
                             activeSpan = content?.let { artistActiveSpan(it.albums) },
                             titleColor = titleColor,
                             showIdentity = !heroCarriesIdentity,
@@ -260,15 +260,23 @@ fun ArtistDetailScreen(
                         ) { state ->
                             if (state is ArtistDetailUiState.Content) DetailPerfVisibleEffect("artist", state.artistId)
                             when (state) {
-                                is ArtistDetailUiState.Loading ->
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .navigationBarsPadding(),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        DetailLoadingIndicator(enterIntro)
+                                is ArtistDetailUiState.Loading -> {
+                                    // Zoomed out of a card: its portrait (and, where the hero
+                                    // carries the name, its name) stand in until the artist arrives.
+                                    val seed = detailZoomSeed()
+                                    if (seed != null) {
+                                        DetailZoomSeedHero(seed, DetailPageKind.Artist, showTitle = heroCarriesIdentity)
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .navigationBarsPadding(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            DetailLoadingIndicator(enterIntro)
+                                        }
                                     }
+                                }
 
                                 // No onBack: the persistent header carries it.
                                 is ArtistDetailUiState.Error ->

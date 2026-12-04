@@ -64,16 +64,24 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
  * (AlbumFlyingCover) reports [reportCoordinates] + [reportRect] instead.
  */
 @Stable
-internal class DetailZoomHero(val placeholderModel: String?) {
+internal class DetailZoomHero(val seed: DetailZoomSeed?) {
+    /** The card's cover: the hero shows it at once while its own loads. */
+    val placeholderModel: String? get() = seed?.coverModel
+
     internal var coordinates: LayoutCoordinates? = null
         private set
     internal var localRect: Rect? = null
+        private set
+    internal var seedCoordinates: LayoutCoordinates? = null
         private set
 
     val anchor: Modifier = Modifier.onPlaced { placed ->
         coordinates = placed
         localRect = Rect(Offset.Zero, placed.size.toSize())
     }
+
+    /** The loading page's stand-in cover (DetailZoomSeedHero); the real hero wins once it is up. */
+    val seedAnchor: Modifier = Modifier.onPlaced { placed -> seedCoordinates = placed }
 
     fun reportCoordinates(placed: LayoutCoordinates) {
         coordinates = placed
@@ -111,7 +119,7 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
     val transition = LocalNavAnimatedContentScope.current.transition
     val reduced = LocalMotionProfile.current == MotionProfile.AdaptiveReduced
     val density = LocalDensity.current
-    val hero = remember(zoomKey, controller) { DetailZoomHero(controller.coverModel(zoomKey)) }
+    val hero = remember(zoomKey, controller) { DetailZoomHero(controller.seed(zoomKey)) }
     val state = remember(zoomKey, controller) { DetailZoomPageState(zoomKey, controller, hero) }
     SideEffect {
         state.reduced = reduced
@@ -190,6 +198,10 @@ internal class DetailZoomPageState(
     private var mode = Mode.Undecided
     private var lastSource: DetailZoomSourceRects? = null
     private var undecidedFrames = 0
+
+    // The hero the zoom flies to, held for the whole run: a loading page's stand-in cover
+    // handing over to the real hero mid-zoom crossfades in place instead of moving the page.
+    private var latchedAnchor: Rect? = null
     private var cachedT = Float.NaN
     private var cachedVersion = -1
     private var cachedFrame = DetailZoomFrame.Rest
@@ -213,11 +225,13 @@ internal class DetailZoomPageState(
     private fun computeFrame(t: Float): DetailZoomFrame {
         controller.lastDrawnProgress = t.coerceAtMost(1f)
         controller.lastDrawnFromCard = false
+        controller.lastDrawnOnHero = false
         if (t >= 1f) {
             // At rest: the next transition decides afresh.
             mode = Mode.Undecided
             undecidedFrames = 0
             lastSource = null
+            latchedAnchor = null
             return DetailZoomFrame.Rest
         }
         if (reduced) return DetailZoomGeometry.reducedFrame(t)
@@ -245,10 +259,14 @@ internal class DetailZoomPageState(
         val source = if (mode == Mode.Source) live ?: lastSource else null
         controller.lastDrawnFromCard = source != null
         return if (source != null) {
+            val anchor = latchedAnchor ?: heroRect(page)?.let { hero ->
+                DetailZoomGeometry.anchorFor(page, hero).also { latchedAnchor = it }
+            } ?: DetailZoomGeometry.anchorFor(page, null)
+            controller.lastDrawnOnHero = latchedAnchor != null
             DetailZoomGeometry.zoomFrame(
                 t = t,
                 page = page,
-                anchor = DetailZoomGeometry.anchorFor(page, heroRect(page)),
+                anchor = anchor,
                 source = source,
                 endCornerPx = endCorner,
             )
@@ -299,8 +317,10 @@ internal class DetailZoomPageState(
     /** The hero cover in window pixels, where it rests in the page (the zoom layer taken out). */
     private fun heroRect(page: Rect): Rect? {
         val pageInside = inner?.takeIf { it.isAttached } ?: return null
-        val coordinates = hero.coordinates?.takeIf { it.isAttached } ?: return null
-        val rect = hero.localRect ?: return null
+        val real = hero.coordinates?.takeIf { it.isAttached }
+        val coordinates = real ?: hero.seedCoordinates?.takeIf { it.isAttached } ?: return null
+        val rect = (if (real != null) hero.localRect else null)
+            ?: Rect(Offset.Zero, coordinates.size.toSize())
         val topLeft = pageInside.localPositionOf(coordinates, rect.topLeft)
         val bottomRight = pageInside.localPositionOf(coordinates, rect.bottomRight)
         return Rect(page.topLeft + topLeft, page.topLeft + bottomRight)
