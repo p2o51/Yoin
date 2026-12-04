@@ -204,6 +204,11 @@ import com.gpo.yoin.ui.navigation.pane.rememberDetailPaneState
 import com.gpo.yoin.ui.navigation.pane.rememberPaneSplitState
 import com.gpo.yoin.ui.navigation.pane.requestColumn
 import com.gpo.yoin.ui.navigation.pane.snapClosed
+import com.gpo.yoin.ui.detail.DetailPageKind
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomController
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomPage
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomTransitions
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
 import com.gpo.yoin.ui.nowplaying.NowPlayingAccessories
 import com.gpo.yoin.ui.nowplaying.LocalNowPlayingPanelBeside
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
@@ -276,11 +281,16 @@ internal fun YoinNavHost(
             factory = NowPlayingViewModel.Factory(app.container),
         )
 
-        // Detail pages normally launch as separate Activities. When the experimental
-        // DetailNav3Transitions toggle is on (and the window has no Wide detail pane),
-        // Album / Artist / Playlist routes push onto this Navigation 3 NavDisplay so
-        // push, pop, and predictive back run inside one window with 1:1 finger tracking.
-        val nav3DetailEnabled = DetailNav3Transitions.enabled
+        // Album / Artist / Playlist pages on a window without the Wide detail column:
+        // under the Zoom (default) and Slide page transitions they push onto this
+        // Navigation 3 NavDisplay, so push, pop, and predictive back run inside one
+        // window with 1:1 finger tracking; Standard launches them as Activities.
+        val transitionStyle = DetailNav3Transitions.style
+        val nav3DetailEnabled = transitionStyle != DetailTransitionStyle.Standard
+        val zoomEnabled = transitionStyle == DetailTransitionStyle.Zoom
+        // The card ↔ page hand-off of the zoom (ui/navigation/zoom): taps note their
+        // card here, shell pushes claim it into the route.
+        val zoomController = remember { DetailZoomController() }
         val backStack = rememberNavBackStack(YoinRoute.Shell)
         var nextRouteInstance by rememberSaveable { androidx.compose.runtime.mutableLongStateOf(1L) }
         val popPage: () -> Boolean = remember(backStack) {
@@ -293,6 +303,8 @@ internal fun YoinNavHost(
                 }
             }
         }
+        // Pushes from inside a page (its artist, a track's album, Now Playing over it)
+        // slide; pushes from the shell take the tapped card's zoom key when there is one.
         val pushNav3Album: (String) -> Unit = remember(backStack) {
             { albumId ->
                 val id = nextRouteInstance++
@@ -309,6 +321,31 @@ internal fun YoinNavHost(
             { playlistId ->
                 val id = nextRouteInstance++
                 backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id))
+            }
+        }
+        val currentZoomEnabled by rememberUpdatedState(zoomEnabled)
+        val zoomKeyFor: (DetailPageKind, String) -> String? = remember(zoomController) {
+            { kind, id -> if (currentZoomEnabled) zoomController.claim(kind, id) else null }
+        }
+        val pushShellAlbum: (String) -> Unit = remember(backStack) {
+            { albumId ->
+                val id = nextRouteInstance++
+                val zoomKey = zoomKeyFor(DetailPageKind.Album, albumId)
+                backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id, zoomKey = zoomKey))
+            }
+        }
+        val pushShellArtist: (String) -> Unit = remember(backStack) {
+            { artistId ->
+                val id = nextRouteInstance++
+                val zoomKey = zoomKeyFor(DetailPageKind.Artist, artistId)
+                backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id, zoomKey = zoomKey))
+            }
+        }
+        val pushShellPlaylist: (String) -> Unit = remember(backStack) {
+            { playlistId ->
+                val id = nextRouteInstance++
+                val zoomKey = zoomKeyFor(DetailPageKind.Playlist, playlistId)
+                backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id, zoomKey = zoomKey))
             }
         }
         val musicConfigRev by app.container.musicConfigurationRevision.collectAsState()
@@ -332,6 +369,7 @@ internal fun YoinNavHost(
                 .then(if (backStack.size > 1) Modifier.background(Color.Black) else Modifier)
                 .reportMemoryBubbleShellPresses(memoryBubbleShell),
         ) {
+            CompositionLocalProvider(LocalDetailZoom provides zoomController) {
             NavDisplay(
                 backStack = backStack,
                 modifier = Modifier.fillMaxSize(),
@@ -348,25 +386,39 @@ internal fun YoinNavHost(
                     rememberSaveableStateHolderNavEntryDecorator(),
                     rememberViewModelStoreNavEntryDecorator(),
                 ),
+                // A page opened from a card zooms out of it and back into it
+                // (DetailZoomTransitions); every other detail push / pop slides.
                 transitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.pushTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    with(DetailZoomTransitions) {
+                        push(zoomController, zoomEnabled) {
+                            if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
+                                DetailNav3Transitions.pushTransform(targetState.entries.size)
+                            } else {
+                                YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                            }
+                        }
                     }
                 },
                 popTransitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.popTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    with(DetailZoomTransitions) {
+                        pop(zoomController, zoomEnabled, predictive = false) {
+                            if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
+                                DetailNav3Transitions.popTransform(targetState.entries.size)
+                            } else {
+                                YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                            }
+                        }
                     }
                 },
                 predictivePopTransitionSpec = {
-                    if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
-                        DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
-                    } else {
-                        YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                    with(DetailZoomTransitions) {
+                        pop(zoomController, zoomEnabled, predictive = true) {
+                            if (nav3DetailEnabled || targetState.entries.size > 1 || initialState.entries.size > 1) {
+                                DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
+                            } else {
+                                YoinMotion.navHostStableEnter togetherWith YoinMotion.navHostStableExit
+                            }
+                        }
                     }
                 },
                 entryProvider = entryProvider {
@@ -400,7 +452,7 @@ internal fun YoinNavHost(
                                 },
                                 onNavigateToAlbum = { albumId, _ ->
                                     if (nav3DetailEnabled) {
-                                        pushNav3Album(albumId)
+                                        pushShellAlbum(albumId)
                                     } else {
                                         launchDetailFromShell(
                                             context,
@@ -411,7 +463,7 @@ internal fun YoinNavHost(
                                 },
                                 onNavigateToArtist = { artistId, _ ->
                                     if (nav3DetailEnabled) {
-                                        pushNav3Artist(artistId)
+                                        pushShellArtist(artistId)
                                     } else {
                                         launchDetailFromShell(
                                             context,
@@ -422,7 +474,7 @@ internal fun YoinNavHost(
                                 },
                                 onNavigateToPlaylist = { playlistId, _ ->
                                     if (nav3DetailEnabled) {
-                                        pushNav3Playlist(playlistId)
+                                        pushShellPlaylist(playlistId)
                                     } else {
                                         launchDetailFromShell(
                                             context,
@@ -436,44 +488,51 @@ internal fun YoinNavHost(
                             )
                         }
                     }
-                    entry<YoinRoute.Album> { route ->
-                        Nav3AlbumDetailEntry(
-                            route = route,
-                            app = app,
-                            nowPlayingViewModel = nowPlayingViewModel,
-                            isTop = topRoute == route,
-                            onBack = { popPage() },
-                            onPushAlbum = pushNav3Album,
-                            onPushArtist = pushNav3Artist,
-                            onPushPlaylist = pushNav3Playlist,
-                        )
+                    entry<YoinRoute.Album>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
+                            Nav3AlbumDetailEntry(
+                                route = route,
+                                app = app,
+                                nowPlayingViewModel = nowPlayingViewModel,
+                                isTop = topRoute == route,
+                                onBack = { popPage() },
+                                onPushAlbum = pushNav3Album,
+                                onPushArtist = pushNav3Artist,
+                                onPushPlaylist = pushNav3Playlist,
+                            )
+                        }
                     }
-                    entry<YoinRoute.Artist> { route ->
-                        Nav3ArtistDetailEntry(
-                            route = route,
-                            app = app,
-                            nowPlayingViewModel = nowPlayingViewModel,
-                            isTop = topRoute == route,
-                            onBack = { popPage() },
-                            onPushAlbum = pushNav3Album,
-                            onPushArtist = pushNav3Artist,
-                            onPushPlaylist = pushNav3Playlist,
-                        )
+                    entry<YoinRoute.Artist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
+                            Nav3ArtistDetailEntry(
+                                route = route,
+                                app = app,
+                                nowPlayingViewModel = nowPlayingViewModel,
+                                isTop = topRoute == route,
+                                onBack = { popPage() },
+                                onPushAlbum = pushNav3Album,
+                                onPushArtist = pushNav3Artist,
+                                onPushPlaylist = pushNav3Playlist,
+                            )
+                        }
                     }
-                    entry<YoinRoute.Playlist> { route ->
-                        Nav3PlaylistDetailEntry(
-                            route = route,
-                            app = app,
-                            nowPlayingViewModel = nowPlayingViewModel,
-                            isTop = topRoute == route,
-                            onBack = { popPage() },
-                            onPushAlbum = pushNav3Album,
-                            onPushArtist = pushNav3Artist,
-                            onPushPlaylist = pushNav3Playlist,
-                        )
+                    entry<YoinRoute.Playlist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
+                            Nav3PlaylistDetailEntry(
+                                route = route,
+                                app = app,
+                                nowPlayingViewModel = nowPlayingViewModel,
+                                isTop = topRoute == route,
+                                onBack = { popPage() },
+                                onPushAlbum = pushNav3Album,
+                                onPushArtist = pushNav3Artist,
+                                onPushPlaylist = pushNav3Playlist,
+                            )
+                        }
                     }
                 },
             )
+            }
 
             NowPlayingAccessories(
                 viewModel = nowPlayingViewModel,
@@ -1655,6 +1714,11 @@ private fun YoinShell(
                                                 openPane(
                                                     DetailPaneRoute.Album("${memory.entityProvider}:${memory.entityId}"),
                                                 )
+                                            } else if (nav3DetailEnabled) {
+                                                // In-window page over the deck: Memories stays
+                                                // where it is, back lands on it.
+                                                markMemoryAlbumClick(memory, via = "nav3")
+                                                onNavigateToAlbum("${memory.entityProvider}:${memory.entityId}", null)
                                             } else if (canLaunchDetail()) {
                                                 markMemoryAlbumClick(memory, via = "activity")
                                                 detailLaunchPending = true
@@ -1715,7 +1779,8 @@ private fun YoinShell(
                             viewModel = libraryViewModel,
                             // The expanded search is a full-window dialog: a
                             // result opened as a column must close it to be seen.
-                            collapseSearchOnOpen = hasDetailPane,
+                            // So is an in-window page (Zoom / Slide), which opens under it.
+                            collapseSearchOnOpen = hasDetailPane || nav3DetailEnabled,
                             activeSongId = currentTrack?.id?.toString(),
                             isPlaying = isPlaying,
                             onNavigateToSettings = { navigateToSettingsFromShell(null) },

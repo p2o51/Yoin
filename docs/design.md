@@ -656,6 +656,7 @@ owner：专辑和歌曲没有 Explicit 标，Apple Music 上同一张专辑的 E
      - **帮助与反馈（`Help and feedback`）**：摘要显示小技巧已读进度；二级页上组为**小技巧**、**欢迎引导**、**使用文档**，下组为**发送反馈**、**导出日志**。
      - **关于 Yoin（`About Yoin`）**：摘要显示当前版本号；二级页单组 4 行——**版本**、**官网**、**隐私政策**、**开源许可**。原设置页里的「Spotoolfy 回顾」入口已移除（首次导入与分享导入流程不受影响）。
 - **外观 › 滚动边缘（`ScrollEdge`）**：一种样式一张卡，卡上是这种样式真的在滚的小图 + 一段说明，最下面一句说明底栏和状态栏不受影响；小图的封面列数随宽度增加（每列约 112dp，3–8 列），不拉宽封面。
+- **外观 › 页面转场（`DetailTransitionStyle`，Android，2026-12-04 YOI-41 方案 A）**：专辑、歌手、歌单页在没有详情列的窗口里怎么打开，三选一，本机保存、不同步：**缩放**（默认）——页面在 shell 窗口的 Navigation 3 栈里，从点开的那张卡的封面放大展开、返回缩回那张卡（见「关键转场动画」）；**横向推入**——同一个窗口内栈，页面从侧边推入（PR #468 的实验开关，打开过它的用户升级后保留这个选择）；**标准**——每页是独立 Activity，AOSP 复刻的推入和预测性返回（缩放之前的默认）。Wide 详情列不受这个设置影响（横向推入时列内推入也换成横向）。
 - **外观 › 屏幕圆角（`ScreenCorners`，Android & HarmonyOS）**：允许在 `0–64 dp` 滑块调节或还原「跟随屏幕显示圆角」（Android 通过 `Display.getRoundedCorner()` 读取，无报告兜底 `28 dp`；**按设备本地保存、不上云同步**），让 Now Playing 升降、Memories 收退与预测性返回缩放卡缘严丝合缝贴合屏幕玻璃；调节微步触发 `performFrequentTick()`。iOS/macOS 由系统屏幕容器统一管理，不单独暴露该设置。
 - **账号 › 音量平衡（`Volume leveling` / ReplayGain）**：仅对 **Subsonic / OpenSubsonic** 账号开放（Spotify 与 Apple Music 由官方客户端/SDK 自行处理故隐藏）：支持 `Off`、`By track`、`By album`（音轨或专辑 ReplayGain 标签叠加 Pre-amp 与防削波峰值上限）。iOS/macOS 端受 `AVAudioMix` 音量上限 `1.0` 限制，正增益仅播放至满幅 `0 dB`，超响音轨正常衰减。Apple Music 账号页将原「歌曲名」组标题更新为**歌曲与艺人名（`Song and artist names`）**（保留按 Apple Music 显示 / 按歌曲原地区 / 按指定地区三选一）。
 - **在线 AI v2（`设置 › 功能与外观 › AI 功能`）**：
@@ -693,6 +694,7 @@ owner：专辑和歌曲没有 Explicit 标，Apple Music 上同一张专辑的 E
 | 点击中间按钮展开 Now Playing | 封面 Shared Element 扩展 + Button Group 容器 Spatial Spring 扩展为全屏 + 背景 fade in |
 | 下滑 / 返回收回 Now Playing | 反向 Spring 动画，封面缩回缩略图，全屏收回 Button Group |
 | Predictive Back | 跟手进度驱动的收回预览，松手后 Spring 完成或回弹 |
+| 首页 / 资料库的卡片 → 专辑 / 歌手 / 歌单（缩放，2026-12-04，iOS `.navigationTransition(.zoom)` 的 Android 版） | 一个值：页面在自己 NavEntry 转场上的缩放进度 t（`ui/navigation/zoom/DetailZoomPage`）。页面的主封面从卡片封面的位置和大小沿直线到自己的位置，整页随它等比缩放，裁切框从卡片整块封面（含背后的形状）张开到整页，圆角从封面圆角到屏幕圆角；卡片自己的画面在开头 30% 里淡出，页面在开头 15% 里从它下面浮起；下面的页面最多暗 16%。打开走 Standard slow 空间弹簧；按钮 / 箭头返回同一弹簧反着走；预测性返回由 NavDisplay 按手势进度线性 seek，进度 p 时页面正好缩回卡片的 p，取消回到原处，提交从当前位置继续落进卡片。卡片的 key = 区块 + 类型 + id，点击时记下、推入时写进路由（随返回栈保存），同一专辑在两个区块里只有点的那张会飞；只有当前要飞的那一张卡挂缩放 modifier。卡片不在了（刷新掉了）或露出不到一半：页面原地缩到 0.86 并淡出，不会飞向别处。页面主封面先显示卡片已经加载好的那张图，自己的大图到了再渐显。减少动态：只做淡入淡出。来源：首页 Activities、Jump Back In、Recently Added、回响、最近播放、你的歌单、Made For You，资料库网格 / 列表；搜索结果（全屏搜索是自己的窗口）、页面里的链接、Now Playing、小组件打开的页面没有卡片，横向推入 |
 | Now Playing → 专辑 / 歌手 / 歌单 | 保留原播放器及其 stage；详情正文准备好后不透明推入，详情底栏同步从下方进入，不等待主页底栏变形 |
 | 详情 → 原 Now Playing | 返回手势同时驱动页面收回和底栏向下退出；取消回到详情，提交等空间 / 透明度弹簧收尾后再关闭窗口 |
 | Memories → Go to album → 返回 | 保留原 Memories 卡片与滚动位置；专辑详情底栏随正文进入和退出，不与隐藏的首页底栏交接或变形 |

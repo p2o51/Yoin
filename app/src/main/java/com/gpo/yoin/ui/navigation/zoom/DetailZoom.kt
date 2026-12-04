@@ -1,0 +1,340 @@
+package com.gpo.yoin.ui.navigation.zoom
+
+import android.os.SystemClock
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.shared.tokens.YoinTokens
+import com.gpo.yoin.ui.detail.DetailPageKind
+
+/** The zoom's numbers, in one place (no magic numbers at the call sites). */
+internal object DetailZoomTokens {
+    /** A tap reaches the push in the same event; a claim later than this is another navigation. */
+    const val ClaimWindowMs = 1_500L
+
+    /** A card less visible than this (scrolled off its shelf) is not flown to: the page fades instead. */
+    const val MinVisibleFraction = 0.5f
+
+    /** A hero narrower than this share of the page (an album pulled up to its stamp) does not anchor the zoom. */
+    const val MinHeroWidthFraction = 0.2f
+
+    /** The card's picture is gone by this share of the way (back: it returns over the last stretch). */
+    const val SnapshotFadeEnd = 0.3f
+
+    /** The page is opaque under the card's picture by this share of the way (back: it fades last). */
+    const val PageFadeInEnd = 0.15f
+
+    /** The page beneath dims this much under a page at rest (iOS's zoom keeps the source in view). */
+    const val ScrimAlpha = 0.16f
+
+    /** No card: the page grows from this scale about its middle… */
+    const val FallbackScale = 0.86f
+
+    /** …and is opaque by this share of the way. */
+    const val FallbackFadeEnd = 0.6f
+
+    /**
+     * While the back gesture is down the page tracks the finger linearly: progress p puts it p of
+     * the way into the card. Nav3 seeks the transition over this duration, then plays the rest of it
+     * from the release point.
+     */
+    const val PredictiveDurationMs = 450
+
+    /** On a pop the card has this share of the way (from rest) to turn up before the page commits to a fade. */
+    const val PopLatchProgress = 0.9f
+
+    /** On a push the card has until this share of the way to be measured (a fade is still invisible). */
+    const val PushLatchProgress = 0.12f
+
+    /** Frames a page waits for its card to report in before it settles for the fade. */
+    const val SourceGraceFrames = 3
+
+    /** Corner of the album / playlist / song covers on the cards (YoinArtworkShapes.Thumb). */
+    val CardCoverCorner: Dp = YoinTokens.Shape.THUMB.dp
+}
+
+/**
+ * One card a page can zoom out of: the tapped [surface] (a Home section, Library's
+ * collection…) and the page it opens. The surface keeps two cards of one album apart
+ * (Activities and Jump Back In): only the one tapped flies (iOS `ZoomTile`).
+ */
+@Immutable
+internal data class DetailZoomKey(val surface: String, val kind: DetailPageKind, val id: String) {
+    val value: String get() = "$surface|${kind.name}|$id"
+}
+
+/** The surfaces cards zoom from. */
+internal object DetailZoomSurface {
+    const val HomeActivities = "home.activities"
+    const val HomeJumpBackIn = "home.jbi"
+    const val HomeRecentlyAdded = "home.recentlyAdded"
+    const val HomeRecentlyPlayed = "home.recentlyPlayed"
+    const val HomeEchoes = "home.echoes"
+    const val HomeYourPlaylists = "home.yourPlaylists"
+    const val HomeMadeForYou = "home.madeForYou"
+    const val LibraryCollection = "library.collection"
+    const val LibraryRecents = "library.recents"
+}
+
+/**
+ * The card's half of a zoom, written by the card (only the card whose key is active)
+ * and read by the page while it draws. Plain fields: nothing recomposes on them.
+ */
+internal class DetailZoomSourceRecord {
+    var container: Rect? = null
+    var cover: Rect? = null
+    var visibleFraction: Float = 0f
+    var coverCornerPx: Float = 0f
+    var circularCover: Boolean = false
+    var layer: GraphicsLayer? = null
+
+    fun rects(): DetailZoomSourceRects? {
+        val box = container ?: return null
+        val art = cover ?: box
+        return DetailZoomSourceRects(
+            container = box,
+            cover = art,
+            coverCornerPx = if (circularCover) art.width / 2f else coverCornerPx,
+            visibleFraction = visibleFraction,
+        )
+    }
+
+    /** The card's last picture, while it can still be drawn. */
+    fun liveLayer(): GraphicsLayer? = layer?.takeUnless { it.isReleased }
+}
+
+/**
+ * Hands a tapped card to the page it opens and keeps the pair together until the page
+ * has gone back into it. One per shell window (YoinNavHost).
+ *
+ * The key never gets lost because it never lives in a card: the tap notes it here
+ * ([noteTap]), the push claims it into the route itself ([claim] → `YoinRoute.zoomKey`,
+ * saved with the back stack), and the page keeps it [active] for as long as it is
+ * composed (exit animation included). A card attaches its zoom modifiers only while
+ * its key is active — so a list of a hundred covers carries no per-item zoom work,
+ * a recomposed or refreshed list finds the key again by value, and a card that is gone
+ * simply isn't there: the page falls back to a fade ([DetailZoomGeometry.fallbackFrame]).
+ */
+@Stable
+internal class DetailZoomController(
+    private val clock: () -> Long = { SystemClock.uptimeMillis() },
+) {
+    private class Pending(val key: DetailZoomKey, val coverModel: String?, val atMs: Long)
+
+    private var pending: Pending? = null
+
+    // key → holders (the tap's pending claim, each composed page). Snapshot state: a card
+    // recomposes to attach / drop its zoom modifiers when its key comes and goes.
+    private val holds = mutableStateMapOf<String, Int>()
+
+    // key → a page is up over its card (the card hides; the page draws its picture).
+    private val presented = mutableStateMapOf<String, Boolean>()
+
+    private val sources = HashMap<String, DetailZoomSourceRecord>()
+
+    // Bumped when a card first reports where it is: a page waiting for its card (a pop's first
+    // frames, a finger held still) draws again then. Read where the page draws.
+    private val sourceArrivals = mutableIntStateOf(0)
+
+    internal val sourceVersion: Int get() = sourceArrivals.intValue
+
+    internal fun noteSourceArrived() {
+        sourceArrivals.intValue++
+    }
+    private val coverModels = HashMap<String, String>()
+
+    /**
+     * The zoom key of the page the current NavDisplay transition moves (null: a slide or
+     * no detail), and whether that transition is a predictive back. Written by the
+     * transition specs as AnimatedContent computes them, read by the pages as they
+     * compose for that transition.
+     */
+    @Volatile
+    internal var transitionKey: String? = null
+        private set
+
+    @Volatile
+    internal var predictiveBack: Boolean = false
+        private set
+
+    /** The last zoom frame a page drew: its progress and whether it flew to / from a card (tests, QA). */
+    internal var lastDrawnProgress: Float = 1f
+    internal var lastDrawnFromCard: Boolean = false
+
+    /** A card was tapped: it is the zoom source if the page it opens is pushed now. */
+    fun noteTap(key: DetailZoomKey, coverModel: String?) {
+        pending?.let { release(it.key.value) }
+        pending = Pending(key, coverModel, clock())
+        hold(key.value)
+        coverModel?.let { coverModels[key.value] = it }
+    }
+
+    /**
+     * The key for a page of [kind] / [id] being pushed now: the card just tapped for it,
+     * or null (the page was opened some other way and pushes without a zoom).
+     */
+    fun claim(kind: DetailPageKind, id: String): String? {
+        val tap = pending ?: return null
+        val fresh = clock() - tap.atMs <= DetailZoomTokens.ClaimWindowMs
+        if (!fresh || tap.key.kind != kind || tap.key.id != id) return null
+        // The hold stays until the page attaches (attachPage drops it), so the card is
+        // already active in the frame the push composes.
+        return tap.key.value
+    }
+
+    /** Whether the card with [key] has to attach its zoom modifiers. */
+    fun isActive(key: String): Boolean = holds.containsKey(key)
+
+    /** The cover the card showed, for the page's hero to show at once while its own loads. */
+    fun coverModel(key: String): String? = coverModels[key]
+
+    internal fun attachPage(key: String) {
+        hold(key)
+        val tap = pending
+        if (tap != null && tap.key.value == key) {
+            pending = null
+            release(key)
+        }
+    }
+
+    internal fun detachPage(key: String) {
+        presented.remove(key)
+        release(key)
+        if (!holds.containsKey(key)) coverModels.remove(key)
+    }
+
+    internal fun setPresented(key: String, value: Boolean) {
+        if (value) presented[key] = true else presented.remove(key)
+    }
+
+    /** A page is up over this card: the card hides (a snapshot read: read it where it is drawn). */
+    internal fun isPresented(key: String): Boolean = presented[key] == true
+
+    internal fun registerSource(key: String, record: DetailZoomSourceRecord) {
+        sources[key] = record
+    }
+
+    internal fun unregisterSource(key: String, record: DetailZoomSourceRecord) {
+        if (sources[key] === record) sources.remove(key)
+    }
+
+    internal fun source(key: String): DetailZoomSourceRecord? = sources[key]
+
+    internal fun onTransition(zoomKey: String?, predictive: Boolean) {
+        transitionKey = zoomKey
+        predictiveBack = predictive
+    }
+
+    private fun hold(key: String) {
+        holds[key] = (holds[key] ?: 0) + 1
+    }
+
+    private fun release(key: String) {
+        val count = holds[key] ?: return
+        if (count <= 1) holds.remove(key) else holds[key] = count - 1
+    }
+}
+
+/** The shell window's zoom controller; null outside one (previews, Activities). */
+internal val LocalDetailZoom = staticCompositionLocalOf<DetailZoomController?> { null }
+
+/** Notes [key] as the zoom source, then runs [onClick] (the navigation). */
+internal fun DetailZoomController?.tapThen(key: DetailZoomKey?, coverModel: String?, onClick: () -> Unit) {
+    if (this != null && key != null) noteTap(key, coverModel)
+    onClick()
+}
+
+/**
+ * A card's zoom modifiers: [container] on the whole artwork (backdrop shape included),
+ * [cover] on the cover inside it (the same node for a bare cover).
+ */
+@Immutable
+internal class DetailZoomSourceModifiers(val container: Modifier, val cover: Modifier) {
+    companion object {
+        val None = DetailZoomSourceModifiers(Modifier, Modifier)
+    }
+}
+
+/**
+ * The zoom modifiers for the card with [key] — [DetailZoomSourceModifiers.None] (no work
+ * at all) unless a page is opening from, showing over, or going back into this card. While
+ * active the card records its picture into a layer the page draws over itself, reports
+ * where it is, and hides while the page is up.
+ */
+@Composable
+internal fun rememberDetailZoomSource(
+    key: DetailZoomKey?,
+    circularCover: Boolean = false,
+    coverCorner: Dp = DetailZoomTokens.CardCoverCorner,
+): DetailZoomSourceModifiers {
+    val controller = LocalDetailZoom.current
+    if (key == null || controller == null) return DetailZoomSourceModifiers.None
+    val value = key.value
+    // Derived: a tap anywhere changes the active keys, but only the card whose own answer
+    // flips recomposes — never every cover on the screen.
+    val active by remember(controller, value) { derivedStateOf { controller.isActive(value) } }
+    if (!active) return DetailZoomSourceModifiers.None
+    val layer = rememberGraphicsLayer()
+    val cornerPx = with(LocalDensity.current) { coverCorner.toPx() }
+    val record = remember(value) { DetailZoomSourceRecord() }
+    SideEffect {
+        record.layer = layer
+        record.coverCornerPx = cornerPx
+        record.circularCover = circularCover
+    }
+    DisposableEffect(controller, value, record) {
+        controller.registerSource(value, record)
+        onDispose {
+            controller.unregisterSource(value, record)
+            record.layer = null
+        }
+    }
+    return remember(controller, value, record, layer) {
+        DetailZoomSourceModifiers(
+            container = Modifier
+                .onGloballyPositioned { coordinates ->
+                    val full = coordinates.windowRect()
+                    val arrived = record.container == null
+                    record.container = full
+                    record.visibleFraction = DetailZoomGeometry.visibleFraction(full, coordinates.boundsInWindow())
+                    if (arrived) controller.noteSourceArrived()
+                }
+                .drawWithContent {
+                    layer.record { this@drawWithContent.drawContent() }
+                    // Hidden while its page is up: the page draws this picture where the card
+                    // is going (and landed). Fully off screen it would not be flown to anyway.
+                    val hidden = controller.isPresented(value) && record.visibleFraction >= DetailZoomTokens.MinVisibleFraction
+                    if (!hidden) drawLayer(layer)
+                },
+            cover = Modifier.onGloballyPositioned { coordinates -> record.cover = coordinates.windowRect() },
+        )
+    }
+}
+
+/** This node's bounds in the window, its layers' transforms (a pressed card's scale) included. */
+internal fun LayoutCoordinates.windowRect(): Rect {
+    val topLeft = localToWindow(Offset.Zero)
+    val bottomRight = localToWindow(Offset(size.width.toFloat(), size.height.toFloat()))
+    return Rect(topLeft, bottomRight)
+}

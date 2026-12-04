@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import com.gpo.yoin.ui.component.ExplicitBadge
 import com.gpo.yoin.ui.component.ExplicitBadgeGap
 import com.gpo.yoin.ui.component.handPointer
@@ -464,6 +465,8 @@ fun PlaylistDetailScreen(
                                 ExpressiveMediaArtwork(
                                     model = content.coverArtUrl,
                                     contentDescription = content.playlistName,
+                                    // Zoomed out of a card: that card's cover until this one loads.
+                                    placeholderModel = LocalDetailZoomHero.current?.placeholderModel,
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .stagedBeat(
@@ -1052,10 +1055,12 @@ private fun PlaylistWideOverview(
                     corner = PlaylistHeroCorner,
                     modifier = Modifier.size(PlaylistWideCoverSide),
                 )
+                val zoomHero = LocalDetailZoomHero.current
                 ExpressiveMediaArtwork(
                     model = content.coverArtUrl,
                     contentDescription = content.playlistName,
-                    modifier = Modifier.size(PlaylistWideCoverSide),
+                    modifier = Modifier.size(PlaylistWideCoverSide).then(zoomHero?.anchor ?: Modifier),
+                    placeholderModel = zoomHero?.placeholderModel,
                     shape = YoinArtworkShapes.Hero,
                     fallbackIcon = YoinSymbols.Playlist,
                     border = null,
@@ -1288,10 +1293,12 @@ private fun PlaylistLandscapeLayers(
                         leaving = { smoothStep(0f, PlaylistSleeveLeaveEnd, expandNow()) },
                         modifier = Modifier.fillMaxSize(),
                     )
+                    val zoomHero = LocalDetailZoomHero.current
                     ExpressiveMediaArtwork(
                         model = content.coverArtUrl,
                         contentDescription = content.playlistName,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().then(zoomHero?.anchor ?: Modifier),
+                        placeholderModel = zoomHero?.placeholderModel,
                         shape = YoinArtworkShapes.Hero,
                         fallbackIcon = YoinSymbols.Playlist,
                         border = null,
@@ -1704,12 +1711,15 @@ private fun PlaylistMediumOverview(
                         modifier = Modifier.fillMaxSize(),
                         artworkModifier = Modifier.seamDissolve(),
                     )
+                    val zoomHero = LocalDetailZoomHero.current
                     ExpressiveMediaArtwork(
                         model = content.coverArtUrl,
                         contentDescription = content.playlistName,
                         modifier = Modifier
                             .fillMaxSize()
+                            .then(zoomHero?.anchor ?: Modifier)
                             .seamDissolve(),
+                        placeholderModel = zoomHero?.placeholderModel,
                         shape = YoinArtworkShapes.Hero,
                         fallbackIcon = YoinSymbols.Playlist,
                         border = null,

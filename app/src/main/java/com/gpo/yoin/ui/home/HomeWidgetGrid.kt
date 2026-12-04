@@ -83,6 +83,11 @@ import com.gpo.yoin.ui.theme.GoogleSansFlex
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinSerifTitle
 import com.gpo.yoin.ui.theme.withTabularFigures
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
+import com.gpo.yoin.ui.navigation.zoom.rememberDetailZoomSource
+import com.gpo.yoin.ui.navigation.zoom.tapThen
 import java.util.Calendar
 import kotlin.math.roundToInt
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
@@ -781,6 +786,9 @@ private fun WidgetCard12(
         fallbackAccentColor = MaterialTheme.colorScheme.tertiary,
         enabled = extractBackdropColors,
     )
+    // The page it opens zooms out of the cover (ui/navigation/zoom).
+    val zoom = LocalDetailZoom.current
+    val zoomKey = card.target.zoomKey(DetailZoomSurface.HomeJumpBackIn)
     // No tap haptic: browsing taps stay silent (haptic-feedback.md §D); the
     // press and the page it opens are the answer.
     JbiWideCardLayout(
@@ -789,7 +797,7 @@ private fun WidgetCard12(
         modifier = modifier.noRippleClickable(
             interactionSource = interactionSource,
             enabled = homeEditInteractive(),
-            onClick = onClick,
+            onClick = { zoom.tapThen(zoomKey, card.coverArtUrl, onClick) },
         ),
     ) {
         WidgetBackdropArtwork(
@@ -801,6 +809,7 @@ private fun WidgetCard12(
             requestSizePx = coverRequestPx,
             version = card.version,
             explicit = card.explicit,
+            zoomKey = zoomKey,
         )
         WidgetRatingColumn(card = card, backdropColors = backdropColors)
         WidgetCoverCaption(card = card)
@@ -892,13 +901,16 @@ internal fun WidgetCoverBlock(
     memoryMark: HomeAlbumMemoryMark? = null,
 ) {
     val ownInteractionSource = interactionSource ?: remember { MutableInteractionSource() }
+    // The page it opens zooms out of the cover (ui/navigation/zoom).
+    val zoom = LocalDetailZoom.current
+    val zoomKey = card.target.zoomKey(DetailZoomSurface.HomeJumpBackIn)
     // Only a standalone block takes its own tap (no haptic, as WidgetCard12);
     // nested in a 1×2 the card's own clickable answers.
     val clickModifier = if (onClick != null) {
         Modifier.noRippleClickable(
             interactionSource = ownInteractionSource,
             enabled = homeEditInteractive(),
-            onClick = onClick,
+            onClick = { zoom.tapThen(zoomKey, card.coverArtUrl, onClick) },
         )
     } else {
         Modifier
@@ -922,6 +934,8 @@ internal fun WidgetCoverBlock(
             memoryMark = memoryMark,
             version = card.version,
             explicit = card.explicit,
+            // A cover nested in a 1×2 is that card's: the 1×2 passes the key to its own artwork.
+            zoomKey = zoomKey.takeIf { onClick != null },
         )
         Spacer(modifier = Modifier.height(5.dp))
         WidgetCoverCaption(card = card)
@@ -1045,7 +1059,11 @@ internal fun WidgetBackdropArtwork(
     // The band's badges' opacity, read at draw time: Library's grid ↔ list morph fades them out as the
     // cover shrinks to a list thumbnail (too small for them; the row's end carries them instead).
     bandAlpha: (() -> Float)? = null,
+    // The card's zoom identity (ui/navigation/zoom): the page it opens grows out of this artwork,
+    // backdrop shape included, and shrinks back into it. Inert unless that page is opening or up.
+    zoomKey: DetailZoomKey? = null,
 ) {
+    val zoom = rememberDetailZoomSource(zoomKey, circularCover = kind == WidgetShapeKind.Artist)
     // Artists render as a clean full circle — the app-wide portrait convention
     // (Library grid/list, Artist detail) — NOT the album/song/playlist
     // shape-peek. A rounded-rect artwork over a SoftBoom blob read as "square"
@@ -1055,7 +1073,7 @@ internal fun WidgetBackdropArtwork(
         ExpressiveMediaArtwork(
             model = model,
             contentDescription = contentDescription,
-            modifier = modifier.seamDissolve(),
+            modifier = modifier.then(zoom.container).then(zoom.cover).seamDissolve(),
             shape = CircleShape,
             fallbackIcon = widgetFallbackIcon(kind),
             interactionSource = interactionSource,
@@ -1087,7 +1105,7 @@ internal fun WidgetBackdropArtwork(
     }
     // Backdrop shape and cover break up as one print (a card around it, if
     // any, takes over as the print).
-    Box(modifier = modifier.seamDissolve()) {
+    Box(modifier = modifier.then(zoom.container).seamDissolve()) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -1101,6 +1119,7 @@ internal fun WidgetBackdropArtwork(
             modifier = Modifier
                 .fillMaxSize(WidgetArtworkFraction)
                 .align(Alignment.BottomEnd)
+                .then(zoom.cover)
                 .then(
                     if (interactionSource != null) {
                         Modifier.elasticPress(interactionSource)

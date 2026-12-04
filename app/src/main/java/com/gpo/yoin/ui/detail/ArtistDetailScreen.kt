@@ -1,5 +1,6 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -733,10 +734,14 @@ private fun ArtistRingHero(
 
 @Composable
 private fun ArtistPortrait(heroUrl: String?, artistName: String, modifier: Modifier = Modifier) {
+    // A page zoomed out of an artist card: its portrait is where that card's lands, and
+    // shows that card's picture until its own loads (DetailZoomHero).
+    val zoomHero = LocalDetailZoomHero.current
     ExpressiveMediaArtwork(
         model = heroUrl,
         contentDescription = artistName,
-        modifier = modifier.seamDissolve(),
+        modifier = modifier.then(zoomHero?.anchor ?: Modifier).seamDissolve(),
+        placeholderModel = zoomHero?.placeholderModel,
         shape = CircleShape,
         fallbackIcon = YoinSymbols.Artist,
         border = null,

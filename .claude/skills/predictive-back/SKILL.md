@@ -60,6 +60,7 @@ the pattern. One surface = one class, never both route and overlay.
 | RootSection | Home, Library tabs | System back-to-home. Never intercept. | none — leave back alone |
 | Full-screen destination, no shared chrome | Settings | System cross-Activity predictive back | **A — native** |
 | Full-screen destination sharing the persistent bar | Album / Artist / Playlist detail | In-window AOSP replica, bar stays pixel-locked | **B — consumed replica** |
+| Full-screen destination in the shell window's Navigation 3 stack (Settings › Appearance › Page transitions = Zoom (default) or Slide) | Album / Artist / Playlist detail on a window without the column | NavDisplay's own pop; opened from a Home / Library card it zooms back into that card | **F — in-window stack** (zoom: `ui/navigation/zoom/`; slide: `DetailNav3Transitions`) |
 | Destination in the shell's detail COLUMN | Album / Artist / Playlist detail on a Wide + tall window (`hasDetailPane`) | Stacked entries pop inside the column; the last one closes the column and the shell widens | **D — column stack** (Nav3 predictive pop + `DetailPaneCloseHandler`) |
 | ShellOverlayDown | Now Playing | Collapse toward host/anchor | **C — NP layered back** |
 | ShellOverlayUp | Memories | Retreat upward to home (an open diary steps back to its card first) | **C — RevealState q + diary p** (`MemoriesPredictiveBack`) |
@@ -354,6 +355,33 @@ Pages composed in the column read `LocalDetailHostMode == Pane`:
 registers nothing, `rememberDetailEnterIntro` mounts at once (the column
 itself slides). Leaving the Wide tier with a column open (tablet rotated to
 portrait) relaunches its top page as the pushed Activity that tier uses.
+
+## Pattern F — the in-window stack and the zoom (2026-12-04, YOI-41)
+
+Under the Zoom (default) and Slide page transitions (`DetailTransitionStyle`),
+a window WITHOUT the detail column pushes Album / Artist / Playlist onto the
+shell's own NavDisplay (`YoinRoute.Album/Artist/Playlist`, `DetailHostMode.Nav3`:
+the page draws its own bar; `rememberDetailBackCollapse` and the enter intro
+stand down). Standard keeps Pattern B. Back is NavDisplay's: button / arrow /
+3-button back = `popTransitionSpec`, the gesture = `predictivePopTransitionSpec`
+seeked by the finger; nothing in the page registers a handler.
+
+The zoom (`ui/navigation/zoom/`) is ONE value per page — `DetailZoomPage`'s
+progress, an `animateFloat` on the entry's own `LocalNavAnimatedContentScope`
+transition, so NavDisplay drives push (spring), pop (the same spring) and the
+predictive seek (linear tween: progress p puts the page p of the way into the
+card; cancel seeks home; commit plays the rest) through the same frames. The
+ContentTransform for a zoom route is None/None: both pages stay composed and
+untransformed while the progress runs. Everything is read in layout / draw
+(`DetailZoomGeometry`, pure, `DetailZoomGeometryTest`).
+
+Keys (`DetailZoomController`): a card notes its key (surface + kind + id) on
+tap, the shell push claims it into the route (saved with the back stack), the
+composed page holds it active. Only an active card attaches its zoom modifiers
+(record its picture, report its rects, hide while its page is up) — no per-item
+zoom work in lists; a refreshed list finds the card again by key. A card that is
+gone or less than half on screen: the page fades out in place (never flies to
+a wrong place). Reduced motion: crossfade only. Wide windows keep Pattern D.
 
 ## Pattern C — shell overlays
 
