@@ -1,0 +1,81 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Inbox (收件箱), the first chip of Library (docs/design.md › Inbox). Wording approved with the prototype
+     (owner 12-04), except the lines marked "draft", which wait for the owner's / Argon's words. -->
+<resources>
+    <string name="inbox_tab">Inbox</string>
+    <string name="inbox_empty">Any song you want to hear can wait here</string>
+    <string name="inbox_add_fab">Add</string>
+    <string name="inbox_add_to_library">Add to Library</string>
+    <string name="inbox_added_to_library">Added to Library</string>
+    <string name="inbox_match_not_found">Not found. Tap to search again</string>
+    <string name="inbox_match_searching">Searching…</string>
+    <string name="inbox_match_add">Add</string>
+    <string name="inbox_match_in_library">In Library</string>
+    <string name="inbox_matches_header">In your accounts</string>
+    <!-- Draft: an album's track count on its per-account line. -->
+    <plurals name="inbox_match_tracks">
+        <item quantity="one">%1$d song</item>
+        <item quantity="other">%1$d songs</item>
+    </plurals>
+
+    <string name="inbox_source_recognized">Recognized</string>
+    <string name="inbox_source_scanned">Scanned</string>
+    <string name="inbox_source_searched">Searched</string>
+    <string name="inbox_source_shared">Shared from %1$s</string>
+    <string name="inbox_source_link">%1$s link</string>
+
+    <string name="inbox_time_minutes">%1$d min ago</string>
+    <string name="inbox_time_hours">%1$d h ago</string>
+    <string name="inbox_time_yesterday">Yesterday</string>
+    <string name="inbox_time_days">%1$d days ago</string>
+    <string name="inbox_time_weeks">%1$d wk ago</string>
+
+    <string name="inbox_sheet_title">Add to Inbox</string>
+    <string name="inbox_sheet_search_hint">Song, album or artist</string>
+    <string name="inbox_sheet_scan">Scan album barcode</string>
+    <string name="inbox_sheet_scan_hint">CD or vinyl barcode</string>
+    <string name="inbox_sheet_add">Add to Inbox</string>
+    <string name="inbox_sheet_barcode_hint">Point at the album\'s barcode</string>
+    <string name="inbox_sheet_barcode_found">Matched by barcode</string>
+    <string name="inbox_sheet_added">In your Inbox</string>
+    <!-- Draft: a barcode nothing was found for, and the way to try another. -->
+    <string name="inbox_sheet_barcode_none">No album found for this barcode</string>
+    <string name="inbox_sheet_scan_again">Scan again</string>
+    <!-- Draft: a search with nothing found. -->
+    <string name="inbox_sheet_no_results">No results</string>
+
+    <string name="inbox_card_add">Add to Inbox</string>
+    <string name="inbox_card_added">In your Inbox</string>
+    <string name="inbox_card_undo">Undo</string>
+
+    <string name="inbox_kind_album">Album</string>
+
+    <!-- 回响 / Echoes: an Inbox find on this day in a past year (data hook only for now). -->
+    <plurals name="inbox_echo_eyebrow">
+        <item quantity="one">%1$d year ago today · you found</item>
+        <item quantity="other">%1$d years ago today · you found</item>
+    </plurals>
+
+    <!-- Full: the red mark by the chip's label, and the capacity page it opens (no billing yet). -->
+    <string name="inbox_full_badge_cd">Inbox is full</string>
+    <string name="inbox_full_title">Inbox capacity</string>
+    <plurals name="inbox_full_body">
+        <item quantity="one">The free Inbox holds %1$d song. Once it\'s full, the oldest one quietly makes room for each new one.</item>
+        <item quantity="other">The free Inbox holds %1$d songs. Once it\'s full, the oldest one quietly makes room for each new one.</item>
+    </plurals>
+    <string name="inbox_full_price">$1.99 · pay once, keep it</string>
+    <string name="inbox_full_unlock">Unlock unlimited Inbox</string>
+    <string name="inbox_full_ok">OK</string>
+    <string name="inbox_full_back">Back</string>
+    <string name="inbox_full_option">If you\'d rather keep them all, you can also unlock an unlimited Inbox.</string>
+    <!-- Draft: Unlock's placeholder until billing is wired. -->
+    <string name="inbox_full_unavailable">Payment isn\'t wired up yet</string>
+
+    <!-- The tiny footnote at the bottom of the list: count / capacity, and a link to the capacity page. -->
+    <string name="inbox_footnote_count">%1$d/%2$d</string>
+    <string name="inbox_footnote_count_cd">%1$d in your Inbox, room for %2$d</string>
+    <string name="inbox_footnote_learn">Learn more about Yoin Inbox capacity</string>
+
+    <!-- Draft: a library write that failed (the entry comes back to the list). -->
+    <string name="inbox_add_failed">Couldn\'t add it to your library</string>
+</resources>

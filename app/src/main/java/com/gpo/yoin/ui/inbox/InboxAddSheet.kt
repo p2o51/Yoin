@@ -1,0 +1,507 @@
+@file:Suppress("ktlint:standard:function-naming") // Composables are PascalCase
+@file:OptIn(ExperimentalMaterial3ExpressiveApi::class, ExperimentalMaterial3Api::class)
+
+package com.gpo.yoin.ui.inbox
+
+import android.content.Context
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.SizeTransform
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.BottomSheetDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialShapes
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.MotionScheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.toShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.R
+import com.gpo.yoin.data.inbox.InboxKind
+import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.YoinLoadingIndicator
+import com.gpo.yoin.ui.component.handPointer
+import com.gpo.yoin.ui.experience.rememberYoinHaptics
+import com.gpo.yoin.ui.home.WidgetBackdropArtwork
+import com.gpo.yoin.ui.home.WidgetShapeKind
+import com.gpo.yoin.ui.theme.YoinContainerShapes
+import com.gpo.yoin.ui.theme.YoinMotion
+import com.gpo.yoin.ui.theme.YoinMotionRole
+import com.gpo.yoin.ui.theme.YoinShapeTokens
+import com.gpo.yoin.ui.theme.YoinTheme
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
+
+/**
+ * The Inbox's "+": a bottom sheet with the ways in — type to search (the account in use's own search) or scan an
+ * album's barcode (Google's code scanner, then MusicBrainz for the release). Song recognition isn't offered yet
+ * ([com.gpo.yoin.data.inbox.InboxFeatures.RECOGNITION_ENABLED]). The sheet's content changes in place, its height
+ * following on the spatial spring; the sheet's own back and drag close it.
+ */
+@Composable
+internal fun InboxAddSheet(
+    state: InboxSheetState,
+    onDismiss: () -> Unit,
+    onQuery: (String) -> Unit,
+    onAdd: (InboxHitUi) -> Unit,
+    onBarcode: (String) -> Unit,
+    onModeChange: (InboxSheetMode) -> Unit,
+) {
+    val context = LocalContext.current
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
+    ) {
+        InboxAddSheetContent(
+            state = state,
+            onQuery = onQuery,
+            onAdd = onAdd,
+            onScan = { launchInboxBarcodeScan(context, onBarcode) },
+            onModeChange = onModeChange,
+            modifier = Modifier.navigationBarsPadding().imePadding(),
+        )
+    }
+}
+
+/** Google's code scanner for an album's EAN / UPC; [onCode] gets what it read (nothing when cancelled). */
+internal fun launchInboxBarcodeScan(context: Context, onCode: (String) -> Unit) {
+    val options = GmsBarcodeScannerOptions.Builder()
+        .setBarcodeFormats(Barcode.FORMAT_EAN_13, Barcode.FORMAT_EAN_8, Barcode.FORMAT_UPC_A, Barcode.FORMAT_UPC_E)
+        .build()
+    GmsBarcodeScanning.getClient(context, options)
+        .startScan()
+        .addOnSuccessListener { barcode -> barcode.rawValue?.takeIf(String::isNotBlank)?.let(onCode) }
+}
+
+/** The sheet's content, on its own so previews and renders can draw it in place. */
+@Composable
+internal fun InboxAddSheetContent(
+    state: InboxSheetState,
+    onQuery: (String) -> Unit,
+    onAdd: (InboxHitUi) -> Unit,
+    onScan: () -> Unit,
+    onModeChange: (InboxSheetMode) -> Unit,
+    modifier: Modifier = Modifier,
+    autoFocus: Boolean = true,
+) {
+    Column(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
+        AnimatedContent(
+            targetState = state.mode,
+            transitionSpec = {
+                (
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
+                        YoinMotion.scaleIn(role = YoinMotionRole.Expressive, initialScale = 0.96f)
+                    )
+                    .togetherWith(YoinMotion.fadeOut(role = YoinMotionRole.Standard))
+                    .using(
+                        SizeTransform(clip = false) { _, _ ->
+                            YoinMotion.defaultSpatialSpec(role = YoinMotionRole.Expressive, expressiveScheme = MotionScheme.expressive())
+                        },
+                    )
+            },
+            label = "inboxSheet",
+        ) { mode ->
+            when (mode) {
+                InboxSheetMode.Pick -> PickContent(
+                    query = state.query,
+                    onQuery = onQuery,
+                    onFocus = { onModeChange(InboxSheetMode.Search) },
+                    onScan = onScan,
+                )
+                InboxSheetMode.Search -> SearchContent(state, onQuery, onAdd, autoFocus)
+                InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onScan)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SheetTitle(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.titleLarge,
+        color = MaterialTheme.colorScheme.onSurface,
+        modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 4.dp, bottom = 16.dp),
+    )
+}
+
+@Composable
+private fun SearchField(
+    query: String,
+    onQuery: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    trailing: @Composable (() -> Unit)? = null,
+) {
+    Surface(
+        shape = YoinShapeTokens.Full,
+        color = MaterialTheme.colorScheme.surfaceContainerHighest,
+        modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().height(56.dp),
+    ) {
+        Row(Modifier.padding(start = 16.dp, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Icon(YoinSymbols.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                if (query.isEmpty()) {
+                    Text(
+                        stringResource(R.string.inbox_sheet_search_hint),
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                    )
+                }
+                BasicTextField(
+                    value = query,
+                    onValueChange = onQuery,
+                    singleLine = true,
+                    textStyle = MaterialTheme.typography.bodyLarge.copy(color = MaterialTheme.colorScheme.onSurface),
+                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    modifier = modifier.fillMaxWidth(),
+                )
+            }
+            trailing?.invoke()
+        }
+    }
+}
+
+@Composable
+private fun PickContent(query: String, onQuery: (String) -> Unit, onFocus: () -> Unit, onScan: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    Column {
+        SheetTitle(stringResource(R.string.inbox_sheet_title))
+        SearchField(
+            query = query,
+            onQuery = onQuery,
+            modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
+        )
+        Spacer(Modifier.height(12.dp))
+        WayTile(
+            icon = YoinSymbols.Qr,
+            title = stringResource(R.string.inbox_sheet_scan),
+            hint = stringResource(R.string.inbox_sheet_scan_hint),
+            onClick = {
+                haptics.performClick()
+                onScan()
+            },
+            modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth(),
+        )
+        Spacer(Modifier.height(8.dp))
+    }
+}
+
+/** A way in: a shaped badge, its name and a hint, on the secondary container. */
+@Composable
+private fun WayTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    title: String,
+    hint: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val content = MaterialTheme.colorScheme.onSecondaryContainer
+    Surface(
+        onClick = onClick,
+        shape = YoinContainerShapes.Card,
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = content,
+        modifier = modifier.heightIn(min = 96.dp).handPointer(),
+    ) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier.size(56.dp).background(MaterialTheme.colorScheme.secondary, MaterialShapes.Cookie4Sided.toShape()),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, contentDescription = null, tint = MaterialTheme.colorScheme.onSecondary, modifier = Modifier.size(28.dp))
+            }
+            Spacer(Modifier.width(16.dp))
+            Column(Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = content.copy(alpha = 0.78f))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SearchContent(state: InboxSheetState, onQuery: (String) -> Unit, onAdd: (InboxHitUi) -> Unit, autoFocus: Boolean) {
+    val focus = remember { FocusRequester() }
+    if (autoFocus) LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    Column {
+        SheetTitle(stringResource(R.string.inbox_sheet_title))
+        SearchField(
+            query = state.query,
+            onQuery = onQuery,
+            modifier = Modifier.focusRequester(focus),
+            trailing = when {
+                state.searching -> {
+                    { Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { YoinLoadingIndicator(size = 22.dp) } }
+                }
+                state.query.isNotEmpty() -> {
+                    {
+                        IconButton(onClick = { onQuery("") }, modifier = Modifier.handPointer()) {
+                            Icon(YoinSymbols.Close, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+                else -> null
+            },
+        )
+        Spacer(Modifier.height(8.dp))
+        Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+            if (!state.searching && state.query.isNotBlank() && state.hits.isEmpty()) {
+                Text(
+                    stringResource(R.string.inbox_sheet_no_results),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 16.dp),
+                )
+            }
+            state.hits.forEach { hit -> HitRow(hit, onAdd) }
+        }
+    }
+}
+
+@Composable
+private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, cover: Int = 52) {
+    val haptics = rememberYoinHaptics()
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(cover.dp)) {
+            WidgetBackdropArtwork(
+                model = hit.coverUrl,
+                kind = if (hit.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
+                contentDescription = hit.title,
+                extractBackdropColors = true,
+                pressMorph = false,
+                requestSizePx = 200,
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(hit.title, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                hit.line,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        AnimatedContent(
+            targetState = hit.inInbox,
+            transitionSpec = {
+                YoinMotion.scaleIn(role = YoinMotionRole.Expressive, initialScale = 0.6f) +
+                    YoinMotion.fadeIn(role = YoinMotionRole.Standard) togetherWith
+                    YoinMotion.fadeOut(role = YoinMotionRole.Standard)
+            },
+            label = "inboxHitAdded",
+        ) { added ->
+            if (added) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 48.dp).padding(end = 8.dp)) {
+                    Icon(YoinSymbols.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        stringResource(R.string.inbox_sheet_added),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            } else {
+                FilledTonalIconButton(
+                    onClick = {
+                        haptics.performConfirm()
+                        onAdd(hit)
+                    },
+                    modifier = Modifier.handPointer(),
+                ) {
+                    Icon(YoinSymbols.Add, contentDescription = stringResource(R.string.inbox_sheet_add))
+                }
+            }
+        }
+    }
+}
+
+/** What a scanned barcode led to: looking it up, the album it names (to add), or nothing (scan again). */
+@Composable
+private fun BarcodeContent(barcode: InboxBarcodeState, onAdd: (InboxHitUi) -> Unit, onScan: () -> Unit) {
+    val haptics = rememberYoinHaptics()
+    Column(Modifier.fillMaxWidth()) {
+        SheetTitle(stringResource(R.string.inbox_sheet_scan))
+        val code = when (barcode) {
+            is InboxBarcodeState.Looking -> barcode.code
+            is InboxBarcodeState.Found -> barcode.code
+            is InboxBarcodeState.None -> barcode.code
+            InboxBarcodeState.Idle -> null
+        }
+        if (code != null) {
+            Surface(
+                shape = YoinShapeTokens.Full,
+                color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            ) {
+                Row(Modifier.padding(horizontal = 14.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Icon(YoinSymbols.Qr, contentDescription = null, modifier = Modifier.size(16.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Spacer(Modifier.width(8.dp))
+                    Text(code, style = MaterialTheme.typography.labelLarge.copy(fontFamily = FontFamily.Monospace))
+                }
+            }
+            Spacer(Modifier.height(12.dp))
+        }
+        when (barcode) {
+            InboxBarcodeState.Idle, is InboxBarcodeState.Looking -> Box(
+                Modifier.fillMaxWidth().height(96.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                YoinLoadingIndicator()
+            }
+            is InboxBarcodeState.Found -> {
+                Text(
+                    stringResource(R.string.inbox_sheet_barcode_found),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 24.dp),
+                )
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    val hit = barcode.hit
+                    Box(Modifier.size(60.dp)) {
+                        WidgetBackdropArtwork(
+                            model = hit.coverUrl,
+                            kind = WidgetShapeKind.Album,
+                            contentDescription = hit.title,
+                            extractBackdropColors = true,
+                            pressMorph = false,
+                            requestSizePx = 200,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                    Spacer(Modifier.width(14.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(hit.title, style = MaterialTheme.typography.titleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            hit.line,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    if (hit.inInbox) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(YoinSymbols.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                stringResource(R.string.inbox_sheet_added),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = {
+                                haptics.performConfirm()
+                                onAdd(hit)
+                            },
+                            shapes = ButtonDefaults.shapes(),
+                            modifier = Modifier.handPointer(),
+                        ) {
+                            Text(stringResource(R.string.inbox_sheet_add))
+                        }
+                    }
+                }
+            }
+            is InboxBarcodeState.None -> Column(Modifier.padding(horizontal = 24.dp)) {
+                Text(
+                    stringResource(R.string.inbox_sheet_barcode_none),
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.height(12.dp))
+            }
+        }
+        if (barcode !is InboxBarcodeState.Looking) {
+            OutlinedButton(
+                onClick = {
+                    haptics.performClick()
+                    onScan()
+                },
+                shapes = ButtonDefaults.shapes(),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp).widthIn(max = 360.dp).fillMaxWidth().handPointer(),
+            ) {
+                Icon(YoinSymbols.Qr, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(stringResource(R.string.inbox_sheet_scan_again))
+            }
+        }
+    }
+}
+
+@Preview(showBackground = true)
+@Composable
+private fun InboxAddSheetPreview() {
+    YoinTheme {
+        InboxAddSheetContent(
+            state = InboxSheetState(open = true),
+            onQuery = {},
+            onAdd = {},
+            onScan = {},
+            onModeChange = {},
+            autoFocus = false,
+        )
+    }
+}

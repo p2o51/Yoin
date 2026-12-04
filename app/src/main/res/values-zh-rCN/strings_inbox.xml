@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 收件箱，资料库的第一个 chip（docs/design.md › Inbox）。原型定稿文案（owner 12-04）；标 “draft” 的几行待 owner / Argon 定。 -->
+<resources>
+    <string name="inbox_tab">收件箱</string>
+    <string name="inbox_empty">遇到想听的歌，都可以先留在这里</string>
+    <string name="inbox_add_fab">添加</string>
+    <string name="inbox_add_to_library">加入资料库</string>
+    <string name="inbox_added_to_library">已加入资料库</string>
+    <string name="inbox_match_not_found">未找到，点按以重新搜索</string>
+    <string name="inbox_match_searching">正在搜索…</string>
+    <string name="inbox_match_add">加入</string>
+    <string name="inbox_match_in_library">已在资料库</string>
+    <string name="inbox_matches_header">在你的账号中</string>
+    <!-- Draft -->
+    <plurals name="inbox_match_tracks">
+        <item quantity="other">%1$d 首</item>
+    </plurals>
+
+    <string name="inbox_source_recognized">听歌识曲</string>
+    <string name="inbox_source_scanned">扫码</string>
+    <string name="inbox_source_searched">搜索</string>
+    <string name="inbox_source_shared">分享自 %1$s</string>
+    <string name="inbox_source_link">%1$s 链接</string>
+
+    <string name="inbox_time_minutes">%1$d 分钟前</string>
+    <string name="inbox_time_hours">%1$d 小时前</string>
+    <string name="inbox_time_yesterday">昨天</string>
+    <string name="inbox_time_days">%1$d 天前</string>
+    <string name="inbox_time_weeks">%1$d 周前</string>
+
+    <string name="inbox_sheet_title">加入收件箱</string>
+    <string name="inbox_sheet_search_hint">歌名、专辑或艺术家</string>
+    <string name="inbox_sheet_scan">扫描专辑条码</string>
+    <string name="inbox_sheet_scan_hint">CD 或黑胶唱片条码</string>
+    <string name="inbox_sheet_add">加入收件箱</string>
+    <string name="inbox_sheet_barcode_hint">对准专辑的条形码</string>
+    <string name="inbox_sheet_barcode_found">由条形码匹配</string>
+    <string name="inbox_sheet_added">已在收件箱</string>
+    <!-- Draft -->
+    <string name="inbox_sheet_barcode_none">没有找到这个条码对应的专辑</string>
+    <string name="inbox_sheet_scan_again">重新扫描</string>
+    <!-- Draft -->
+    <string name="inbox_sheet_no_results">没有结果</string>
+
+    <string name="inbox_card_add">加入收件箱</string>
+    <string name="inbox_card_added">已在收件箱</string>
+    <string name="inbox_card_undo">撤销</string>
+
+    <string name="inbox_kind_album">专辑</string>
+
+    <plurals name="inbox_echo_eyebrow">
+        <item quantity="other">%1$d 年前的今天 · 你发现了</item>
+    </plurals>
+
+    <string name="inbox_full_badge_cd">收件箱已满</string>
+    <string name="inbox_full_title">收件箱容量</string>
+    <plurals name="inbox_full_body">
+        <item quantity="other">免费的收件箱可以放 %1$d 首。满了以后，每加入一首新的，最早的那一首会悄悄让出位置。</item>
+    </plurals>
+    <string name="inbox_full_price">¥12 · 一次购买，一直有效</string>
+    <string name="inbox_full_unlock">解锁无限收件箱</string>
+    <string name="inbox_full_ok">好的</string>
+    <string name="inbox_full_back">返回</string>
+    <string name="inbox_full_option">如果想全部留着，也可以解锁无限收件箱。</string>
+    <!-- Draft -->
+    <string name="inbox_full_unavailable">还没接入付款</string>
+
+    <string name="inbox_footnote_count">%1$d/%2$d</string>
+    <string name="inbox_footnote_count_cd">收件箱里有 %1$d 首，可以放 %2$d 首</string>
+    <string name="inbox_footnote_learn">了解 Yoin 收件箱容量</string>
+
+    <!-- Draft -->
+    <string name="inbox_add_failed">没能加入资料库</string>
+</resources>
