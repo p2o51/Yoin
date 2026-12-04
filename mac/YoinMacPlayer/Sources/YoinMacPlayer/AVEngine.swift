@@ -5,11 +5,18 @@ import Foundation
 /// MP3 and WAV decode natively. The next [lookahead] items are kept enqueued so AVQueuePlayer
 /// preloads them and moves on without a gap ("gapless-ish": no sample-accurate trimming of encoder
 /// padding). Everything runs on the main actor.
+///
+/// Queue edits (insert / remove / move, always after the current item) change the segment's URL list, then
+/// re-line the enqueued items after the current one: the ones still in place stay (with what they preloaded), the
+/// rest are removed and the window is filled again — the current item is never touched.
 @MainActor
 final class AVEngine {
     static let shared = AVEngine()
 
-    private let player = AVQueuePlayer()
+    /// A separate player for checks (AVEngineCheck): the app uses [shared].
+    static func forTesting() -> AVEngine { AVEngine() }
+
+    let player = AVQueuePlayer()
     private let lookahead = 2
     private var urls: [URL] = []
     private var generation: Int64 = 0
@@ -50,6 +57,7 @@ final class AVEngine {
     func setQueue(_ items: [String], start: Int, positionMs: Int64, autoplay: Bool, generation gen: Int64) {
         generation = gen
         let parsed = items.map { URL(string: $0) }
+        defer { debugQueue("set queue from \(start)") }
         if let bad = parsed.firstIndex(where: { $0 == nil }) {
             emit(.error, ["\(Engine.av.rawValue)", "\(gen)", "\(bad)", "not a URL"])
         }
@@ -84,21 +92,27 @@ final class AVEngine {
         let last = min(urls.count - 1, current + lookahead)
         guard highestQueued < last else { return }
         for i in (highestQueued + 1)...last {
-            let item = AVPlayerItem(asset: AVURLAsset(url: urls[i]))
-            let key = ObjectIdentifier(item)
-            indexOf[key] = i
-            let gen = generation
-            itemObservers[key] = item.observe(\.status, options: [.new]) { [weak self] item, _ in
-                guard item.status == .failed else { return }
-                let message = item.error.map { describe($0) } ?? "item failed"
-                onMain {
-                    guard let self, self.generation == gen else { return }
-                    emit(.error, ["\(Engine.av.rawValue)", "\(gen)", "\(i)", message])
-                }
-            }
-            player.insert(item, after: nil)
+            player.insert(makeItem(i), after: nil)
         }
         highestQueued = last
+    }
+
+    /// A player item for segment index [i], indexed and watched for failure.
+    private func makeItem(_ i: Int) -> AVPlayerItem {
+        let item = AVPlayerItem(asset: AVURLAsset(url: urls[i]))
+        let key = ObjectIdentifier(item)
+        indexOf[key] = i
+        let gen = generation
+        itemObservers[key] = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+            guard item.status == .failed else { return }
+            let message = item.error.map { describe($0) } ?? "item failed"
+            onMain {
+                // The item's index now (queue edits move it).
+                guard let self, self.generation == gen, let at = self.indexOf[key] else { return }
+                emit(.error, ["\(Engine.av.rawValue)", "\(gen)", "\(at)", message])
+            }
+        }
+        return item
     }
 
     private func currentIndex() -> Int {
@@ -110,6 +124,7 @@ final class AVEngine {
         guard active else { return }
         let i = currentIndex()
         if i >= 0 { fill(current: i) }
+        debugQueue("now at \(i)")
         tick(force: true)
     }
 
@@ -187,6 +202,111 @@ final class AVEngine {
         }
         urls = Array(urls.prefix(cur + 1))
         highestQueued = cur
+    }
+
+    // MARK: Queue edits
+
+    /// Inserts [items] so the first is segment index [index] (after the current item).
+    func insert(_ items: [String], at index: Int) {
+        guard active, !items.isEmpty else { return }
+        let at = max(0, min(index, urls.count))
+        let parsed = items.map { URL(string: $0) ?? URL(string: "about:blank")! }
+        urls.insert(contentsOf: parsed, at: at)
+        remap { $0 >= at ? $0 + parsed.count : $0 }
+        endedEmitted = false
+        resyncTail()
+        debugQueue("insert at \(at)")
+    }
+
+    /// Removes [count] items from segment index [index]; the current item stays.
+    func remove(at index: Int, count: Int) {
+        guard active, count > 0, index >= 0, index < urls.count else { return }
+        let end = min(urls.count, index + count)
+        let cur = currentIndex()
+        if cur >= index && cur < end { return }
+        urls.removeSubrange(index..<end)
+        let n = end - index
+        remap { i in i < index ? i : (i >= end ? i - n : nil) }
+        resyncTail()
+        debugQueue("remove \(index)+\(n)")
+    }
+
+    /// Moves segment item [from] so it ends at [to] (both after the current item).
+    func move(from: Int, to: Int) {
+        guard active, urls.indices.contains(from), urls.indices.contains(to), from != to else { return }
+        let cur = currentIndex()
+        guard from != cur, to != cur else { return }
+        urls.insert(urls.remove(at: from), at: to)
+        remap { i in
+            if i == from { return to }
+            if from < to, i > from, i <= to { return i - 1 }
+            if to < from, i >= to, i < from { return i + 1 }
+            return i
+        }
+        resyncTail()
+        debugQueue("move \(from)→\(to)")
+    }
+
+    /// YOIN_AV_DEBUG=1: after each edit, the segment's song ids (the `id` parameter only — URLs carry auth) and the
+    /// segment indexes AVQueuePlayer holds, current first.
+    private func debugQueue(_ what: String) {
+        guard ProcessInfo.processInfo.environment["YOIN_AV_DEBUG"] != nil else { return }
+        let songIds = urls.map { u in
+            URLComponents(url: u, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value ?? u.lastPathComponent
+        }
+        say("av \(what): segment \(songIds) enqueued \(enqueuedIndices)")
+    }
+
+    /// The segment's URLs (for checks).
+    var segmentURLs: [String] { urls.map(\.absoluteString) }
+
+    /// Segment indexes of what AVQueuePlayer holds, current first (for checks).
+    var enqueuedIndices: [Int] { player.items().map { indexOf[ObjectIdentifier($0)] ?? -1 } }
+
+    /// New segment indexes for the enqueued items (nil: the item left the queue).
+    private func remap(_ f: (Int) -> Int?) {
+        for (key, i) in indexOf {
+            if let n = f(i) { indexOf[key] = n } else { indexOf[key] = -1 }
+        }
+    }
+
+    /// Lines AVQueuePlayer's items after the current one up with the segment again: the next [lookahead] indexes in
+    /// order, keeping each item already enqueued for its index (and what it preloaded), making the missing ones and
+    /// removing the rest. The current item is left alone.
+    private func resyncTail() {
+        guard let current = player.currentItem, let cur = indexOf[ObjectIdentifier(current)], cur >= 0 else { return }
+        let last = min(urls.count - 1, cur + lookahead)
+        let window = (cur + 1)...max(cur + 1, last)
+        var queued = Array(player.items().drop(while: { $0 !== current }).dropFirst())
+        var after: AVPlayerItem = current
+        func drop(_ item: AVPlayerItem) {
+            let key = ObjectIdentifier(item)
+            player.remove(item)
+            indexOf[key] = nil
+            itemObservers[key] = nil
+        }
+        if last >= cur + 1 {
+            for d in (cur + 1)...last {
+                // Items that no longer belong ahead of [d] go.
+                while let first = queued.first {
+                    let i = indexOf[ObjectIdentifier(first)] ?? -1
+                    if i == d || (i > d && window.contains(i)) { break }
+                    drop(first)
+                    queued.removeFirst()
+                }
+                if let first = queued.first, indexOf[ObjectIdentifier(first)] == d {
+                    after = first
+                    queued.removeFirst()
+                } else {
+                    let item = makeItem(d)
+                    player.insert(item, after: after)
+                    after = item
+                }
+            }
+        }
+        queued.forEach(drop)
+        indexOf = indexOf.filter { $0.value >= 0 }
+        highestQueued = max(cur, last)
     }
 
     func setVolume(_ v: Float) {

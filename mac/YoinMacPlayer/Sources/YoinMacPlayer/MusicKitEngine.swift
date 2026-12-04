@@ -4,6 +4,14 @@ import MusicKit
 /// Apple Music on ApplicationMusicPlayer. Items are catalog song ids (digits) or library song ids
 /// ("i.…"); both resolve to `Song`s (cached) and go into one MusicKit queue so MusicKit moves between
 /// them itself. State is sampled on a 0.5 s timer. Everything runs on the main actor.
+///
+/// Queue edits, always after the current entry, change MusicKit's own queue so the song playing goes on:
+/// insert right after it with `queue.insert(_:position: .afterCurrentEntry)`, at the end with `.tail`, elsewhere by
+/// inserting into `queue.entries` (a RangeReplaceableCollection on macOS 14+); remove with `entries.remove(at:)`;
+/// move = remove the entry + insert a new entry for the same song. Edits run in order, after the queue is prepared
+/// (and skips wait for them). If MusicKit refuses one (it throws, or the entries don't come out as asked), the
+/// engine falls back to ending after the current entry (as for a play-mode change) and sends `cut`: the song
+/// plays on and the JVM loads what follows from its own queue — no gap in the song, only no gapless hand-over.
 @MainActor
 final class MusicKitEngine {
     static let shared = MusicKitEngine()
@@ -30,6 +38,11 @@ final class MusicKitEngine {
     private var lastEmitted = ""
     /// endAfterCurrent() arrived while the queue was still loading: applied once it is prepared.
     private var endAfterPending = false
+    /// The last queue edit in flight (edits run one after another, after the load).
+    private var editTail: Task<Void, Never>?
+    private var pendingEdits = 0
+    /// An edit was refused and the queue now ends after the current entry: no more inserts or moves this generation.
+    private var cut = false
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
 
     private init() {}
@@ -43,6 +56,7 @@ final class MusicKitEngine {
         wasPlaying = false
         lastEmitted = ""
         endAfterPending = false
+        cut = false
         queuedSongs = []
         queuedIndices = []
         loadTask?.cancel()
@@ -77,7 +91,7 @@ final class MusicKitEngine {
             try await prepareQueue(songs, indices, startAt: k)
             guard gen == generation else { return }
             if positionMs > 0 { player.playbackTime = Double(positionMs) / 1000 }
-            if endAfterPending { endAfterPending = false; endAfterCurrent() }
+            if endAfterPending { endAfterPending = false; endAfterCurrentNow() }
             if autoplay {
                 step = "play"
                 startingUntil = Date().addingTimeInterval(3)
@@ -190,6 +204,10 @@ final class MusicKitEngine {
     }
 
     func skip(to index: Int) {
+        afterEdits { [weak self] in self?.skipNow(to: index) }
+    }
+
+    private func skipNow(to index: Int) {
         guard active else { return }
         guard let k = queuedIndices.firstIndex(of: index) else {
             // Left out of MusicKit's queue (see prepareQueue): load the segment again from there.
@@ -220,6 +238,10 @@ final class MusicKitEngine {
     /// Removes the entries after the current one from MusicKit's queue (and from ours, so the "finished"
     /// inference sees the current entry as the last).
     func endAfterCurrent() {
+        afterEdits { [weak self] in self?.endAfterCurrentNow() }
+    }
+
+    private func endAfterCurrentNow() {
         guard active else { return }
         guard !queuedSongs.isEmpty, let cur = player.queue.currentEntry else { endAfterPending = true; return }
         let entries = player.queue.entries
@@ -244,7 +266,8 @@ final class MusicKitEngine {
     private func restart(at song: Song) {
         let gen = generation
         startingUntil = Date().addingTimeInterval(3)
-        Task { @MainActor in
+        // Kept as the load: queue edits wait for it.
+        loadTask = Task { @MainActor in
             do {
                 let k = queuedSongs.firstIndex(where: { $0.id == song.id }) ?? 0
                 try await prepareQueue(queuedSongs, queuedIndices, startAt: k)
@@ -260,6 +283,188 @@ final class MusicKitEngine {
         player.playbackTime = Double(max(0, positionMs)) / 1000
         lastPos = player.playbackTime
         tick(force: true)
+    }
+
+    // MARK: Queue edits (segment indexes, always after the current entry)
+
+    /// Inserts [items] (song ids) so the first is segment index [index].
+    func insert(_ items: [String], at index: Int) {
+        edit { [weak self] in await self?.insertNow(items, at: index) }
+    }
+
+    func remove(at index: Int, count: Int) {
+        edit { [weak self] in self?.removeNow(at: index, count: count) }
+    }
+
+    func move(from: Int, to: Int) {
+        edit { [weak self] in self?.moveNow(from: from, to: to) }
+    }
+
+    /// Runs [op] after the queue is loaded and the edits before it are done; dropped if a new queue came meanwhile.
+    private func edit(_ op: @escaping @MainActor () async -> Void) {
+        let prev = editTail, load = loadTask, gen = generation
+        pendingEdits += 1
+        editTail = Task { @MainActor [weak self] in
+            await prev?.value
+            await load?.value
+            if let self, gen == self.generation, self.active { await op() }
+            self?.pendingEdits -= 1
+        }
+    }
+
+    /// Runs [op] now, or after the edits still in flight (a skip must see the queue they leave).
+    private func afterEdits(_ op: @escaping @MainActor () -> Void) {
+        if pendingEdits == 0 { op() } else { edit { op() } }
+    }
+
+    /// The current entry's position in MusicKit's queue, when our bookkeeping matches its entries.
+    private func currentOffset() -> Int? {
+        let q = player.queue
+        guard q.entries.count == queuedIndices.count, let cur = q.currentEntry,
+              let k = q.entries.firstIndex(where: { $0.id == cur.id }) else { return nil }
+        return q.entries.distance(from: q.entries.startIndex, to: k)
+    }
+
+    private func insertNow(_ items: [String], at index: Int) async {
+        guard !items.isEmpty else { return }
+        let at = max(0, min(index, ids.count))
+        let n = items.count
+        ids.insert(contentsOf: items, at: at)
+        queuedIndices = queuedIndices.map { $0 >= at ? $0 + n : $0 }
+        endedEmitted = false
+        if cut { return }
+        let gen = generation
+        do { try await resolve(items) } catch {
+            guard gen == generation else { return }
+            fallBack("insert: resolve \(describe(error))"); return
+        }
+        guard gen == generation, active, !cut else { return }
+        var songs: [Song] = []
+        var indices: [Int] = []
+        for (k, id) in items.enumerated() {
+            if let song = cache[id] {
+                songs.append(song); indices.append(at + k)
+            } else {
+                emit(.error, ["\(Engine.musicKit.rawValue)", "\(gen)", "\(at + k)", "Apple Music song \(id) not found"])
+            }
+        }
+        guard !songs.isEmpty else { return }
+        // MusicKit position: after every entry that comes before [at].
+        let offset = queuedIndices.firstIndex(where: { $0 >= at }) ?? queuedIndices.count
+        guard let cur = currentOffset(), offset > cur else { fallBack("insert: queue out of step"); return }
+        let before = player.queue.entries.count
+        do {
+            if offset == cur + 1 {
+                try await player.queue.insert(songs, position: .afterCurrentEntry)
+            } else if offset == before {
+                try await player.queue.insert(songs, position: .tail)
+            } else {
+                let entries = player.queue.entries
+                player.queue.entries.insert(
+                    contentsOf: songs.map { MusicPlayer.Queue.Entry($0) },
+                    at: entries.index(entries.startIndex, offsetBy: offset)
+                )
+            }
+        } catch {
+            guard gen == generation else { return }
+            fallBack("insert: \(describe(error))"); return
+        }
+        guard gen == generation else { return }
+        guard player.queue.entries.count == before + songs.count, entriesMatch(songs, at: offset) else {
+            fallBack("insert: MusicKit's queue has \(player.queue.entries.count) entries, expected \(before + songs.count)")
+            return
+        }
+        queuedSongs.insert(contentsOf: songs, at: offset)
+        queuedIndices.insert(contentsOf: indices, at: offset)
+        tick(force: true)
+    }
+
+    private func removeNow(at index: Int, count: Int) {
+        let end = min(ids.count, index + count)
+        guard index >= 0, index < end else { return }
+        let n = end - index
+        ids.removeSubrange(index..<end)
+        let doomed = queuedIndices.indices.filter { queuedIndices[$0] >= index && queuedIndices[$0] < end }
+        if !doomed.isEmpty {
+            guard let cur = currentOffset(), doomed.allSatisfy({ $0 > cur }) else {
+                fallBack("remove: queue out of step")
+                queuedIndices = queuedIndices.map { $0 >= end ? $0 - n : $0 }
+                return
+            }
+            let before = player.queue.entries.count
+            for k in doomed.reversed() {
+                let entries = player.queue.entries
+                player.queue.entries.remove(at: entries.index(entries.startIndex, offsetBy: k))
+            }
+            for k in doomed.reversed() {
+                queuedSongs.remove(at: k)
+                queuedIndices.remove(at: k)
+            }
+            if player.queue.entries.count != before - doomed.count {
+                fallBack("remove: MusicKit's queue has \(player.queue.entries.count) entries, expected \(before - doomed.count)")
+            }
+        }
+        queuedIndices = queuedIndices.map { $0 >= end ? $0 - n : $0 }
+        tick(force: true)
+    }
+
+    private func moveNow(from: Int, to: Int) {
+        guard ids.indices.contains(from), ids.indices.contains(to), from != to else { return }
+        ids.insert(ids.remove(at: from), at: to)
+        let remap = { (i: Int) -> Int in
+            if i == from { return to }
+            if from < to, i > from, i <= to { return i - 1 }
+            if to < from, i >= to, i < from { return i + 1 }
+            return i
+        }
+        guard !cut, let kf = queuedIndices.firstIndex(of: from) else {
+            // Not in MusicKit's queue (unresolved, or cut off): only the bookkeeping moves.
+            queuedIndices = queuedIndices.map(remap)
+            return
+        }
+        var indices = queuedIndices.map(remap)
+        var songs = queuedSongs
+        let song = songs.remove(at: kf)
+        indices.remove(at: kf)
+        let ko = indices.firstIndex(where: { $0 > to }) ?? indices.count
+        guard let cur = currentOffset(), kf > cur, ko > cur else {
+            queuedIndices = queuedIndices.map(remap)
+            fallBack("move: queue out of step"); return
+        }
+        let before = player.queue.entries.count
+        var entries = player.queue.entries
+        entries.remove(at: entries.index(entries.startIndex, offsetBy: kf))
+        entries.insert(MusicPlayer.Queue.Entry(song), at: entries.index(entries.startIndex, offsetBy: ko))
+        player.queue.entries = entries
+        indices.insert(to, at: ko)
+        songs.insert(song, at: ko)
+        queuedIndices = indices
+        queuedSongs = songs
+        guard player.queue.entries.count == before, entriesMatch([song], at: ko) else {
+            fallBack("move: MusicKit's queue came out as \(player.queue.entries.count) entries, expected \(before)")
+            return
+        }
+        tick(force: true)
+    }
+
+    /// MusicKit's entries from [offset] are [songs] (where an entry says what it holds).
+    private func entriesMatch(_ songs: [Song], at offset: Int) -> Bool {
+        let entries = player.queue.entries
+        for (k, song) in songs.enumerated() {
+            let i = entries.index(entries.startIndex, offsetBy: offset + k)
+            guard i < entries.endIndex else { return false }
+            if case .song(let s)? = entries[i].item, s.id != song.id { return false }
+        }
+        return true
+    }
+
+    /// MusicKit refused an edit: end after the current entry (the song plays on) and tell the JVM, which goes on from
+    /// its own queue when this song ends.
+    private func fallBack(_ why: String) {
+        say("mk: queue edit fell back to ending after the current entry (\(why))")
+        endAfterCurrentNow()
+        cut = true
+        emit(.cut, ["\(Engine.musicKit.rawValue)", "\(generation)"])
     }
 
     private func report(_ error: Error, _ step: String) {

@@ -25,5 +25,7 @@ let package = Package(
         // The spike's MusicKit calls from a plain Swift executable (debug aid), to tell a
         // JVM-hosting problem apart from a MusicKit / signing one.
         .executableTarget(name: "mk-probe", dependencies: ["YoinMacPlayer"]),
+        // `swift test`: AVQueuePlayer queue edits on silent local WAV files, never played (AVEngineQueueTests).
+        .testTarget(name: "YoinMacPlayerTests", dependencies: ["YoinMacPlayer"]),
     ]
 )

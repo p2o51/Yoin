@@ -72,8 +72,9 @@ public func yoin_player_set_event_callback(_ cb: YoinEventCallback?) {
 /// - ended:  engine, generation                      (the engine played past its last item)
 /// - error:  engine, generation, index (-1 n/a), message
 /// - remote: command (play|pause|toggle|next|previous|seek), positionMs (seek only, else 0)
+/// - cut:    engine, generation                      (an edit was refused; the queue now ends after the current item)
 enum EventKind: Int32 {
-    case state = 1, ended = 2, error = 3, remote = 4
+    case state = 1, ended = 2, error = 3, remote = 4, cut = 5
 }
 
 /// Engine ids shared with the JVM.
@@ -85,7 +86,7 @@ func emit(_ kind: EventKind, _ fields: [String]) {
     let payload = fields
         .map { $0.replacingOccurrences(of: "\t", with: " ").replacingOccurrences(of: "\n", with: " ") }
         .joined(separator: "\t")
-    if kind == .error || kind == .ended || kind == .remote { say("event \(kind): \(payload.replacingOccurrences(of: "\t", with: " | "))") }
+    if kind == .error || kind == .ended || kind == .remote || kind == .cut { say("event \(kind): \(payload.replacingOccurrences(of: "\t", with: " | "))") }
     callbackLock.lock(); let cb = eventCallback; callbackLock.unlock()
     guard let cb else { return }
     payload.withCString { cb(kind.rawValue, $0) }

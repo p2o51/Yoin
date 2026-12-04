@@ -72,6 +72,32 @@ public func yoin_player_end_after_current(_ engine: Int32) {
     engineCall(engine, musicKit: { $0.endAfterCurrent() }, av: { $0.endAfterCurrent() })
 }
 
+// MARK: Queue edits (segment indexes, always after the current item; the current item plays on)
+
+/// Inserts [items] (newline-separated ids / URLs) so the first one is at segment index [index].
+/// MusicKit: `queue.insert(.afterCurrentEntry / .tail)` or `queue.entries`; AVQueuePlayer: `insert(_:after:)`.
+@_cdecl("yoin_player_insert")
+public func yoin_player_insert(_ engine: Int32, _ index: Int32, _ items: UnsafePointer<CChar>?) {
+    let list = items.map { String(cString: $0) }?
+        .split(separator: "\n", omittingEmptySubsequences: true).map(String.init) ?? []
+    let i = Int(index)
+    engineCall(engine, musicKit: { $0.insert(list, at: i) }, av: { $0.insert(list, at: i) })
+}
+
+/// Removes [count] items from segment index [index].
+@_cdecl("yoin_player_remove")
+public func yoin_player_remove(_ engine: Int32, _ index: Int32, _ count: Int32) {
+    let i = Int(index), n = Int(count)
+    engineCall(engine, musicKit: { $0.remove(at: i, count: n) }, av: { $0.remove(at: i, count: n) })
+}
+
+/// Moves segment item [from] so it ends at [to].
+@_cdecl("yoin_player_move")
+public func yoin_player_move(_ engine: Int32, _ from: Int32, _ to: Int32) {
+    let f = Int(from), t = Int(to)
+    engineCall(engine, musicKit: { $0.move(from: f, to: t) }, av: { $0.move(from: f, to: t) })
+}
+
 // MARK: Now Playing + remote commands
 
 @_cdecl("yoin_nowplaying_set")
