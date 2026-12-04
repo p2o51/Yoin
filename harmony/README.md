@@ -39,7 +39,7 @@ passwords are machine-local, so don't commit that block.
 - `lib/data/` — models, `MusicSource`, Subsonic, profiles. `lib/platform/` — ArkTS channel clients.
 - `lib/app/providers.dart` — Riverpod dependency graph. Conventions for agents: `AGENTS.md`.
 - `lib/shell/` — the shell, the window chrome and the one floating bar.
-- `lib/desktop/` — the desktop shell for PC / free windows ≥ 960 × 600 (title row, rail, stage, right panel, playback bar, Focus; Settings › Appearance › Desktop layout). Renders (whole window, and the playback bar alone as `bar-*`): `test/desktop/desktop_shell_renders_test.dart` with `--dart-define=YOIN_SCREENSHOT_DIR=…`.
+- `lib/desktop/` — the desktop shell for PC / free windows ≥ 960 × 600 (title row, rail, stage, right panel, playback bar, Focus; Settings › Appearance › Desktop layout). Renders (whole window, and the playback bar alone as `bar-*`): `test/desktop/desktop_shell_renders_test.dart` with `--dart-define=YOIN_SCREENSHOT_DIR=…`; the bar v3e's states (hold to rate, clear + Undo, paused, panel open, light / dark, 1280 / 1000): `test/desktop/desktop_bar_renders_test.dart`.
 - `lib/settings/` — Settings (account list) and Subsonic account setup.
 - `lib/home/`, `lib/library/` — pages.
 - `ohos/` — the HarmonyOS host (EntryAbility = FlutterAbility). ArkTS modules go here.
