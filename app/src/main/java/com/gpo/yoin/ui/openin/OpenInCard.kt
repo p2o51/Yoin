@@ -126,7 +126,9 @@ fun OpenInCard(
     var menuOpen by remember(prompt?.serial) { mutableStateOf(false) }
     val accessibility = LocalAccessibilityManager.current
     val dismiss by rememberUpdatedState(onDismiss)
-    LaunchedEffect(prompt?.serial, menuOpen) {
+    // A tap on 加入收件箱 turns the card into its receipt: the countdown starts again for its Undo.
+    val receiptShown = inbox?.added?.serial?.let { it == prompt?.serial } == true
+    LaunchedEffect(prompt?.serial, menuOpen, receiptShown) {
         if (prompt == null || menuOpen) return@LaunchedEffect
         val timeout = accessibility?.calculateRecommendedTimeoutMillis(
             AUTO_DISMISS_MS,

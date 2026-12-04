@@ -171,17 +171,43 @@ suspend fun MusicSource.addInboxEntry(kind: InboxKind, id: MediaId): Result<Unit
     val writes = writeActions()
     return when (inboxLibraryRoute(kind, capabilities)) {
         InboxLibraryRoute.Favorite -> writes.setFavorite(id, true)
-        InboxLibraryRoute.AddToLibrary -> writes.addToLibrary(id).map { }
+        InboxLibraryRoute.AddToLibrary -> writes.addToLibrary(id).asInboxWrite()
         InboxLibraryRoute.SaveAlbum -> {
             val album = library().getAlbum(id) ?: Album(id, "", null, null, null, null, null, null, null)
             writes.setAlbumSaved(album, true)
         }
-        InboxLibraryRoute.AddAlbumTracks -> {
-            val tracks = library().getAlbum(id)?.tracks.orEmpty()
-            if (tracks.isEmpty()) return Result.failure(IllegalStateException("The album has no songs to add"))
-            tracks.map { writes.addToLibrary(it.id) }.firstOrNull { it.isFailure }?.map { } ?: Result.success(Unit)
-        }
+        InboxLibraryRoute.AddAlbumTracks ->
+            addEveryTrack(library().getAlbum(id)?.tracks.orEmpty()) { writes.addToLibrary(it.id) }
         InboxLibraryRoute.Unsupported ->
             Result.failure(UnsupportedOperationException("This service can't add it to its library"))
     }
+}
+
+/**
+ * A library add's answer as the Inbox reads it: in the library ([LibraryMembership.Added]) or on its way there
+ * ([LibraryMembership.Pending]: Apple Music confirms later) is done; anything else the service said
+ * ([LibraryMembership.NotAdded], [LibraryMembership.Unknown]) is a failure, so the entry comes back to the list.
+ */
+internal fun Result<LibraryMembership>.asInboxWrite(): Result<Unit> = fold(
+    onSuccess = { membership ->
+        if (membership == LibraryMembership.Added || membership == LibraryMembership.Pending) {
+            Result.success(Unit)
+        } else {
+            Result.failure(IllegalStateException("The service didn't add it ($membership)"))
+        }
+    },
+    onFailure = { Result.failure(it) },
+)
+
+/**
+ * Adds an album's [tracks] one by one where only songs can be added (Apple Music), stopping at the first that
+ * fails ([asInboxWrite]): an expired login or a lost connection on the first song doesn't send the rest.
+ */
+internal suspend fun <T> addEveryTrack(tracks: List<T>, add: suspend (T) -> Result<LibraryMembership>): Result<Unit> {
+    if (tracks.isEmpty()) return Result.failure(IllegalStateException("The album has no songs to add"))
+    for (track in tracks) {
+        val result = add(track).asInboxWrite()
+        if (result.isFailure) return result
+    }
+    return Result.success(Unit)
 }

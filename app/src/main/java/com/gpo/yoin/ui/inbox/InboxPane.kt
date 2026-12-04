@@ -168,6 +168,14 @@ internal class InboxSwipeState {
         offset.snapTo((offset.value + delta).coerceIn(if (allowAdd) -widthPx else 0f, widthPx))
     }
 
+    /** Where a release at [velocity] goes: -1 adds, +1 archives, 0 springs back (a fling the row can't take). */
+    fun releaseDirection(velocity: Float): Int = when {
+        committed != 0 -> 0
+        allowAdd && (armedAdd || velocity < -SwipeCommitVelocity && offset.value < 0f) -> -1
+        armedArchive || velocity > SwipeCommitVelocity && offset.value > 0f -> 1
+        else -> 0
+    }
+
     suspend fun settle(
         velocity: Float,
         slide: FiniteAnimationSpec<Float>,
@@ -175,11 +183,10 @@ internal class InboxSwipeState {
         onAdded: () -> Unit,
         onArchived: () -> Unit,
     ) {
-        when {
-            allowAdd && (armedAdd || velocity < -SwipeCommitVelocity && offset.value < 0f) ->
-                commit(-1, slide, fold, onAdded)
-            armedArchive || velocity > SwipeCommitVelocity && offset.value > 0f -> commit(1, slide, fold, onArchived)
-            else -> offset.animateTo(0f, slide)
+        when (releaseDirection(velocity)) {
+            -1 -> commit(-1, slide, fold, onAdded)
+            1 -> commit(1, slide, fold, onArchived)
+            else -> if (committed == 0) offset.animateTo(0f, slide)
         }
     }
 
@@ -189,6 +196,8 @@ internal class InboxSwipeState {
      * beat and no longer.
      */
     suspend fun commit(direction: Int, slide: FiniteAnimationSpec<Float>, fold: FiniteAnimationSpec<Float>, onDone: () -> Unit) {
+        // Once is enough: a second tap on the opened row's Add or Archive mid-slide does nothing.
+        if (committed != 0) return
         committed = direction
         coroutineScope {
             launch { offset.animateTo(direction * widthPx, slide) }
@@ -663,7 +672,9 @@ internal fun InboxRow(
                     state = rememberDraggableState { delta -> scope.launch { swipe.dragBy(delta) } },
                     onDragStopped = { velocity ->
                         scope.launch {
-                            if (swipe.armed || kotlin.math.abs(velocity) > SwipeCommitVelocity) haptics.performConfirm()
+                            // The confirm only for a release that goes through (a fling to add on a row that can't
+                            // be added springs back, silent).
+                            if (swipe.releaseDirection(velocity) != 0) haptics.performConfirm()
                             swipe.settle(velocity, slide, fold, onAdded = { onAddToLibrary(null) }, onArchived = onArchive)
                         }
                     },

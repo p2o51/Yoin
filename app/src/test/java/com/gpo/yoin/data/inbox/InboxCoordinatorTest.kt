@@ -18,6 +18,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.flow.first
@@ -198,5 +199,92 @@ class InboxCoordinatorTest {
         apple.fakeWriteActions.addToLibraryHandler = { Result.success(LibraryMembership.Added) }
         assertTrue(apple.addInboxEntry(InboxKind.Album, id).isSuccess)
         assertEquals(tracks.map { it.id }, apple.fakeWriteActions.addToLibraryCalls)
+    }
+
+    @Test
+    fun should_putTheEntryBack_when_thePageIsLeftMidWrite_and_theWriteThenFails() = runTest(StandardTestDispatcher()) {
+        val coordinator = coordinator()
+        val result = coordinator.add(
+            ajala.copy(known = InboxKnownMatch("sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.Found("t1", "Ajala", null)))),
+        )
+        advanceUntilIdle()
+        writeGate = CompletableDeferred()
+        writeResult = Result.failure(IllegalStateException("offline"))
+
+        // The page's scope: left (cancelled) while the write is under way.
+        val page = launch { coordinator.addToLibrary(result.entryId) }
+        advanceUntilIdle()
+        assertTrue(repository.items.first().isEmpty())
+        page.cancel()
+        advanceUntilIdle()
+
+        // The write goes on without the page, fails, and its rollback still runs.
+        writeGate!!.complete(Unit)
+        waitFor { writes.size == 1 && repository.items.first().isNotEmpty() }
+        assertEquals(listOf("Ajala"), repository.items.first().map { it.entry.title })
+    }
+
+    @Test
+    fun should_finishTheWrite_when_thePageIsLeftMidWrite() = runTest(StandardTestDispatcher()) {
+        val coordinator = coordinator()
+        val result = coordinator.add(
+            ajala.copy(known = InboxKnownMatch("sp", InboxMatch(MediaId.PROVIDER_SPOTIFY, InboxMatch.State.Found("t1", "Ajala", null)))),
+        )
+        advanceUntilIdle()
+        writeGate = CompletableDeferred()
+
+        val page = launch { coordinator.addToLibrary(result.entryId) }
+        advanceUntilIdle()
+        page.cancel()
+        writeGate!!.complete(Unit)
+        waitFor {
+            writes.size == 1 &&
+                (repository.matches(result.entryId)["sp"]?.state as? InboxMatch.State.Found)?.inLibrary == true
+        }
+
+        assertTrue(repository.items.first().isEmpty())
+        assertTrue((repository.matches(result.entryId).getValue("sp").state as InboxMatch.State.Found).inLibrary)
+    }
+
+    @Test
+    fun should_readOnlyAddedOrPending_asAWriteThatWent() {
+        assertTrue(Result.success(LibraryMembership.Added).asInboxWrite().isSuccess)
+        assertTrue(Result.success(LibraryMembership.Pending).asInboxWrite().isSuccess)
+        assertTrue(Result.success(LibraryMembership.NotAdded).asInboxWrite().isFailure)
+        assertTrue(Result.success(LibraryMembership.Unknown).asInboxWrite().isFailure)
+        assertTrue(Result.failure<LibraryMembership>(IllegalStateException()).asInboxWrite().isFailure)
+    }
+
+    @Test
+    fun should_stopAtTheFirstSongThatFails_when_addingAnAlbumSongBySong() = runTest {
+        val sent = mutableListOf<Int>()
+        val failed = addEveryTrack(listOf(1, 2, 3)) { i ->
+            sent += i
+            if (i == 1) Result.failure(IllegalStateException("401")) else Result.success(LibraryMembership.Added)
+        }
+        assertTrue(failed.isFailure)
+        assertEquals(listOf(1), sent)
+
+        sent.clear()
+        val notAdded = addEveryTrack(listOf(1, 2, 3)) { i ->
+            sent += i
+            Result.success(if (i == 2) LibraryMembership.NotAdded else LibraryMembership.Added)
+        }
+        assertTrue(notAdded.isFailure)
+        assertEquals(listOf(1, 2), sent)
+
+        assertTrue(addEveryTrack(listOf(1, 2)) { Result.success(LibraryMembership.Added) }.isSuccess)
+        assertTrue(addEveryTrack(emptyList<Int>()) { Result.success(LibraryMembership.Added) }.isFailure)
+    }
+
+    /** Room answers off the test scheduler: run the scheduler and poll on the clock until [ok]. */
+    private suspend fun TestScope.waitFor(ok: suspend () -> Boolean) = withContext(Dispatchers.Default) {
+        withTimeout(5_000) {
+            while (true) {
+                advanceUntilIdle()
+                if (ok()) break
+                delay(20)
+            }
+        }
     }
 }

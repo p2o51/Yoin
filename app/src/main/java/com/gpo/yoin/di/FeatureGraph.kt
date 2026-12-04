@@ -15,7 +15,9 @@ import com.gpo.yoin.data.inbox.InboxLibraryRoute
 import com.gpo.yoin.data.inbox.InboxLibraryWriter
 import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxRepository
+import com.gpo.yoin.data.inbox.addEveryTrack
 import com.gpo.yoin.data.inbox.addInboxEntry
+import com.gpo.yoin.data.inbox.asInboxWrite
 import com.gpo.yoin.data.inbox.inboxLibraryRoute
 import com.gpo.yoin.data.highlight.GeminiNanoLyricModel
 import com.gpo.yoin.data.highlight.LyricHighlightProcessor
@@ -28,7 +30,6 @@ import com.gpo.yoin.data.migration.spotoolfy.SpotoolfyImporter
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
-import com.gpo.yoin.data.model.LibraryMembership
 import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.notes.LocalMentionResolver
 import com.gpo.yoin.data.notes.MentionAccount
@@ -321,22 +322,13 @@ internal class FeatureGraph(
                 // The account in use: through the repository, so Library, the album page and Now Playing see it.
                 when (inboxLibraryRoute(kind, active.capabilities)) {
                     InboxLibraryRoute.Favorite -> repository.setFavorite(id, true)
-                    InboxLibraryRoute.AddToLibrary -> repository.addToLibrary(inboxTrack(id)).map { }
+                    InboxLibraryRoute.AddToLibrary -> repository.addToLibrary(inboxTrack(id)).asInboxWrite()
                     InboxLibraryRoute.SaveAlbum -> repository.setAlbumSaved(
                         repository.getAlbum(id) ?: Album(id, "", null, null, null, null, null, null, null),
                         true,
                     )
-                    InboxLibraryRoute.AddAlbumTracks -> {
-                        val tracks = repository.getAlbum(id)?.tracks.orEmpty()
-                        if (tracks.isEmpty()) {
-                            Result.failure(IllegalStateException("The album has no songs to add"))
-                        } else {
-                            tracks.map { repository.addToLibrary(it) }
-                                .firstOrNull { it.isFailure || it.getOrNull() != LibraryMembership.Added }
-                                ?.let { failed -> failed.map { } }
-                                ?: Result.success(Unit)
-                        }
-                    }
+                    InboxLibraryRoute.AddAlbumTracks ->
+                        addEveryTrack(repository.getAlbum(id)?.tracks.orEmpty()) { repository.addToLibrary(it) }
                     InboxLibraryRoute.Unsupported -> active.addInboxEntry(kind, id)
                 }
             },
