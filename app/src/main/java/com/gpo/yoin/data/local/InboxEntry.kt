@@ -1,0 +1,158 @@
+package com.gpo.yoin.data.local
+
+import androidx.room.Dao
+import androidx.room.Entity
+import androidx.room.Index
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
+import androidx.room.Query
+import androidx.room.Upsert
+import kotlinx.coroutines.flow.Flow
+
+/**
+ * One thing kept in the Inbox (收件箱, docs/design.md › Inbox): a song or an album the listener wants to hear
+ * later, from whichever service or link it came from. Local to this device only (owner 2026-12-04: the Inbox
+ * never syncs); nothing in cloud sync or backup export reads this table.
+ *
+ * A row outlives its time in the list: [state] says whether it is still listed ([STATE_INBOX]), went to a
+ * library ([STATE_LIBRARY]) or rolled off the bottom of a full Inbox ([STATE_EVICTED]). [addedAt] (when it was
+ * first found) stays put, so 回响 / Echoes can say "N years ago today · you found"; [listedAt] is its place in the
+ * list, newest first, and moves to now when the same thing is added again.
+ */
+@Entity(
+    tableName = "inbox_entries",
+    indices = [
+        Index(value = ["dedupeKey"], name = "index_inbox_entries_dedupeKey", unique = true),
+        Index(value = ["state", "listedAt"], name = "index_inbox_entries_state_listedAt"),
+    ],
+)
+data class InboxEntryRow(
+    /** A random UUID. */
+    @PrimaryKey val id: String,
+    /** [com.gpo.yoin.data.inbox.InboxKind.token]: "song" or "album". */
+    val kind: String,
+    val title: String,
+    val artist: String,
+    /** The album a song is on; null for an album. */
+    val album: String?,
+    /** A public cover URL (a link's artwork, Spotify / Apple Music covers); never one carrying credentials. */
+    val artworkUrl: String?,
+    /** [com.gpo.yoin.data.model.CoverRef.toStorageKey] in [coverProfileId]'s service (a Subsonic cover id). */
+    val coverKey: String?,
+    val coverProfileId: String?,
+    val isrc: String?,
+    /** An album's EAN / UPC (a scanned barcode). */
+    val upc: String?,
+    val durationSec: Int?,
+    /** [com.gpo.yoin.data.inbox.InboxOrigin.token]: how it came in. */
+    val origin: String,
+    /** The service a shared or copied link came from, as named on the row ("Spotify", "QQ 音乐"). */
+    val originService: String?,
+    /** The provider [originId] belongs to, when it came from one of the listener's accounts. */
+    val originProvider: String?,
+    /** Raw id in [originProvider]'s namespace. */
+    val originId: String?,
+    /** Kind, title and artist folded ([com.gpo.yoin.data.inbox.InboxDedupe]): the same thing added twice is one row. */
+    val dedupeKey: String,
+    val state: String,
+    val addedAt: Long,
+    val listedAt: Long,
+    val updatedAt: Long,
+) {
+    companion object {
+        const val STATE_INBOX = "inbox"
+        const val STATE_LIBRARY = "library"
+        const val STATE_EVICTED = "evicted"
+    }
+}
+
+/**
+ * Where an entry is found in one of the listener's accounts: its own id there, the title and the line that
+ * told it apart, and whether that library already has it. [state] is [STATE_FOUND] or [STATE_NOT_FOUND]; an
+ * account with no row yet hasn't been searched.
+ */
+@Entity(
+    tableName = "inbox_matches",
+    primaryKeys = ["entryId", "profileId"],
+)
+data class InboxMatchRow(
+    val entryId: String,
+    val profileId: String,
+    val provider: String,
+    val state: String,
+    /** Raw id in [provider]'s namespace; null when not found. */
+    val mediaId: String?,
+    val title: String?,
+    /** A song's album as that account has it; an album's artist. */
+    val detail: String?,
+    val year: Int?,
+    val trackCount: Int?,
+    val inLibrary: Boolean,
+    val checkedAt: Long,
+) {
+    companion object {
+        const val STATE_FOUND = "found"
+        const val STATE_NOT_FOUND = "not_found"
+    }
+}
+
+@Dao
+interface InboxDao {
+
+    /** The list, newest first. */
+    @Query("SELECT * FROM inbox_entries WHERE state = 'inbox' ORDER BY listedAt DESC, addedAt DESC")
+    fun observeListed(): Flow<List<InboxEntryRow>>
+
+    @Query(
+        "SELECT m.* FROM inbox_matches m JOIN inbox_entries e ON e.id = m.entryId WHERE e.state = 'inbox'",
+    )
+    fun observeListedMatches(): Flow<List<InboxMatchRow>>
+
+    @Query("SELECT * FROM inbox_entries WHERE state = 'inbox' ORDER BY listedAt ASC, addedAt ASC")
+    suspend fun listedOldestFirst(): List<InboxEntryRow>
+
+    @Query("SELECT * FROM inbox_entries WHERE state = 'inbox' ORDER BY listedAt DESC, addedAt DESC")
+    suspend fun listed(): List<InboxEntryRow>
+
+    @Query("SELECT * FROM inbox_entries WHERE id = :id")
+    suspend fun byId(id: String): InboxEntryRow?
+
+    @Query("SELECT * FROM inbox_entries WHERE dedupeKey = :key")
+    suspend fun byDedupeKey(key: String): InboxEntryRow?
+
+    /** Every entry ever kept, listed or not: 回响's "you found" days. */
+    @Query("SELECT * FROM inbox_entries")
+    suspend fun all(): List<InboxEntryRow>
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(row: InboxEntryRow)
+
+    @Upsert
+    suspend fun upsert(row: InboxEntryRow)
+
+    @Query("UPDATE inbox_entries SET state = :state, updatedAt = :now WHERE id = :id")
+    suspend fun setState(id: String, state: String, now: Long)
+
+    @Query("DELETE FROM inbox_entries WHERE id = :id")
+    suspend fun delete(id: String)
+
+    @Query("SELECT * FROM inbox_matches WHERE entryId = :entryId")
+    suspend fun matches(entryId: String): List<InboxMatchRow>
+
+    @Upsert
+    suspend fun upsertMatch(row: InboxMatchRow)
+
+    @Query("DELETE FROM inbox_matches WHERE entryId = :entryId")
+    suspend fun deleteMatches(entryId: String)
+
+    @Query("DELETE FROM inbox_matches WHERE profileId = :profileId")
+    suspend fun deleteMatchesOfProfile(profileId: String)
+
+    @Query("DELETE FROM inbox_matches WHERE profileId NOT IN (:profileIds)")
+    suspend fun deleteMatchesOfOtherProfiles(profileIds: List<String>)
+
+    /** Changes whenever any entry does (Room re-runs it on each write). */
+    @Query("SELECT COUNT(*) + IFNULL(MAX(updatedAt), 0) FROM inbox_entries")
+    fun changes(): Flow<Long>
+}
