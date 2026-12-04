@@ -13,9 +13,13 @@ import kotlinx.coroutines.swing.Swing
  * desktopApp/build.gradle.kts): -Pyoin.dev.theme=LIGHT|DARK, -Pyoin.dev.play=album:<id>[:<index>[:<sec>]],
  * -Pyoin.dev.route=<steps> (comma-separated: home, library, album:<id>[:<trackId>], artist:<id>,
  * playlist:<id>, search:<text>, settings, signin, focus, panel:lyrics|about|note, rail),
- * -Pyoin.dev.demoMarks=1 (a few scores, hearts and notes on the mock server's songs, into an empty store),
+ * -Pyoin.dev.demoMarks=1 (a few scores and notes on the mock server's songs, into an empty store; the hearts are
+ * the mock server's own stars),
  * -Pyoin.dev.signin=<url>|<user>|<password> (sign in to a mock server at launch; the token pair stays in
- * memory — [usesMemorySecrets] — so a dev run never writes to the login Keychain).
+ * memory — [usesMemorySecrets] — so a dev run never writes to the login Keychain),
+ * -Pyoin.dev.marks=<steps> (after play and route, on the playing song, through the same calls the bar's
+ * heart and hold-to-rate make: rate:<0–10>, clear, heart, wait:<ms>; e.g. rate:8.6,wait:800,heart) — for
+ * checking the write-back against the mock server.
  */
 object DevHooks {
     /** -Dkey, else the env var (yoin.dev.route → YOIN_DEV_ROUTE), so a packaged app takes them through `open --env`. */
@@ -30,7 +34,8 @@ object DevHooks {
         val play = setting("yoin.dev.play")
         val route = setting("yoin.dev.route")
         val marks = setting("yoin.dev.demoMarks")
-        if (signin == null && theme == null && play == null && route == null && marks == null) return
+        val markSteps = setting("yoin.dev.marks")
+        if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null) return
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
         if (route != null) {
@@ -41,9 +46,11 @@ object DevHooks {
         CoroutineScope(Dispatchers.Swing).launch {
             if (signin != null) {
                 val (url, user, password) = signin
-                // The last run's account has no secret now (memory only): sign in afresh.
-                app.store.update { d -> d.copy(accounts = d.accounts.filterNot { it.serverUrl == url }) }
-                app.signInSubsonic(url, user, password)?.let { System.err.println("yoin.dev.signin: $it") }
+                // The last run's account has no secret now (memory only): sign in afresh, under the same id
+                // (scores are kept per account).
+                val last = app.store.data.value.accounts.firstOrNull { it.serverUrl == url && it.username == user }
+                app.store.update { d -> d.copy(accounts = d.accounts.filterNot { it.serverUrl == url && it.id != last?.id }) }
+                app.signInSubsonic(url, user, password, reuseId = last?.id)?.let { System.err.println("yoin.dev.signin: $it") }
             }
             if (route?.split(",")?.contains("addapple") == true &&
                 com.gpo.yoin.desktop.musickit.AppleMusicTokens.requestAuthorization() == com.gpo.yoin.desktop.musickit.AppleMusicAuthorization.AUTHORIZED
@@ -53,6 +60,7 @@ object DevHooks {
             // Wait for the library.
             repeat(50) { if (app.library.value == null) delay(100) }
             if (marks != null && app.store.data.value.plays.isEmpty()) seedPlays(app)
+            if (marks != null) seedRatings(app)
             play?.split(":")?.let { p ->
                 if (p.getOrNull(0) == "item") {
                     // item:<title substring>: the first album / playlist whose title has it, played from the start.
@@ -99,6 +107,19 @@ object DevHooks {
                 }
                 delay(150)
             }
+            markSteps?.split(",")?.forEach { step ->
+                val current = app.playback.value.current ?: return@forEach
+                val item = app.itemFor(current)
+                val a = step.split(":", limit = 2)
+                when (a[0]) {
+                    "rate" -> a.getOrNull(1)?.toFloatOrNull()?.let { app.rate(item, it) }
+                    "clear" -> app.rate(item, null)
+                    "heart" -> app.toggleLike(item)
+                    "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
+                }
+                System.err.println("yoin.dev.marks: $step on ${item.key}")
+                delay(150)
+            }
         }
     }
 
@@ -123,13 +144,29 @@ object DevHooks {
         }
     }
 
-    private fun seedMarks(app: YoinApp) {
-        val s = "subsonic:"
+    /**
+     * Demo scores on the mock songs, under the signed-in Subsonic account (scores are per account) and not
+     * owed to the server: they only make the pages look lived-in. Skipped when the account has scores.
+     */
+    private fun seedRatings(app: YoinApp) {
+        val account = app.store.data.value.accountFor(DesktopSource.SUBSONIC) ?: return
+        if (app.store.data.value.localRatings.any { it.accountId == account.id }) return
         val ratings = mapOf(
             "al-yehang-t1" to 9.2f, "al-yehang-t2" to 8.6f, "al-yehang-t4" to 9.0f, "al-harbor-t1" to 8.6f, "al-harbor-t2" to 7.8f,
             "al-harbor-t3" to 9.1f, "al-harbor-t5" to 7.8f, "al-glass-t1" to 8.1f, "al-glass-t2" to 7.4f, "al-glass-t9" to 8.6f,
             "al-glass-t5" to 7.2f, "al-velvet-t1" to 7.2f, "al-blue-t1" to 7.6f,
         )
+        ratings.forEach { (id, score) ->
+            app.store.putRating(
+                com.gpo.yoin.desktop.data.LocalRating(
+                    account.id, "subsonic", id, score, com.gpo.yoin.shared.data.TrackRatingScale.serverStars(score), needsSync = false,
+                ),
+            )
+        }
+    }
+
+    private fun seedMarks(app: YoinApp) {
+        val s = "subsonic:"
         val notes = mapOf(
             "al-yehang-t1" to listOf(Note(atMs = 36_000, text = "我把名字留在潮水里 — the line that made me stay"), Note(atMs = 92_000, text = "the hum under the second verse")),
             "al-harbor-t1" to listOf(Note(atMs = 34_000, text = "Static opening before the drums"), Note(atMs = 72_000, text = "the kick finally lands here")),
@@ -138,9 +175,7 @@ object DevHooks {
         )
         app.store.update { d ->
             d.copy(
-                ratings = ratings.mapKeys { s + it.key },
                 notes = notes.mapKeys { s + it.key },
-                likes = setOf("al-yehang-t1", "al-harbor-t2", "al-harbor-t5", "al-glass-t9").map { s + it }.toSet(),
                 albumNotes = mapOf(
                     "subsonic:album:al-harbor" to listOf(Note(text = "Warm harbor mornings; the brass sits just behind the voice.")),
                     "subsonic:album:al-glass" to listOf(Note(text = "Warmer than Slow Tide.")),

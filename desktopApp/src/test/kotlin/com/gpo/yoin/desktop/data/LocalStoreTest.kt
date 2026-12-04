@@ -21,12 +21,19 @@ class LocalStoreTest {
     }
 
     @Test
-    fun scoresClampAndClear() {
+    fun aRatingRowIsOnePerSongAndSyncsOnlyWhileItHoldsThatScore() {
         val s = LocalStore(null)
-        s.setRating("k", 12f)
-        assertEquals(10f, s.data.value.ratings["k"])
-        s.setRating("k", null)
-        assertTrue("k" !in s.data.value.ratings)
+        s.update { it.copy(accounts = listOf(Account("n", AccountKind.SUBSONIC, "N")), activeAccountId = "n") }
+        s.putRating(LocalRating("n", "subsonic", "1", 7f, 4, needsSync = true, updatedAt = 1))
+        s.putRating(LocalRating("n", "subsonic", "1", 9f, 5, needsSync = true, updatedAt = 2))
+        assertEquals(1, s.data.value.localRatings.size)
+        assertEquals(9f, s.data.value.ratings["subsonic:1"])
+        assertTrue(!s.markRatingSynced("n", "subsonic", "1", 7f), "a late answer about an older score")
+        assertEquals(listOf("1"), s.ratingsNeedingSync("n", "subsonic").map { it.songId })
+        assertTrue(s.markRatingSynced("n", "subsonic", "1", 9f))
+        assertTrue(s.ratingsNeedingSync("n", "subsonic").isEmpty())
+        s.putRating(LocalRating("n", "subsonic", "1", null, 0, needsSync = true, updatedAt = 3))
+        assertTrue("subsonic:1" !in s.data.value.ratings, "a clear is no score")
     }
 
     @Test
@@ -34,12 +41,14 @@ class LocalStoreTest {
         val dir = Files.createTempDirectory("yoin-store")
         val f = dir.resolve("store.json")
         val s = LocalStore(f)
-        s.toggleLike("subsonic:1")
+        s.update { it.copy(accounts = listOf(Account("n", AccountKind.SUBSONIC, "N")), activeAccountId = "n") }
+        s.putRating(LocalRating("n", "subsonic", "1", 8.6f, 4, needsSync = true, updatedAt = 5))
         s.addNote("subsonic:1", Note(atMs = 1000, text = "hi"))
         s.flush()
         assertEquals("rw-------", PosixFilePermissions.toString(Files.getPosixFilePermissions(f)))
         val again = LocalStore(f)
-        assertTrue("subsonic:1" in again.data.value.likes)
+        assertEquals(LocalRating("n", "subsonic", "1", 8.6f, 4, needsSync = true, updatedAt = 5), again.data.value.localRatings.single())
+        assertEquals(8.6f, again.data.value.ratings["subsonic:1"])
         assertEquals("hi", again.data.value.notes["subsonic:1"]!!.single().text)
     }
 

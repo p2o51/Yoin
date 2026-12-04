@@ -63,7 +63,9 @@ data class TrackItem(
     val key: String get() = trackKey(track)
 }
 
-fun trackKey(t: DesktopTrack) = "${t.source.name.lowercase()}:${t.id}"
+fun trackKey(t: DesktopTrack) = trackKeyOf(t.source, t.id)
+
+fun trackKeyOf(source: DesktopSource, id: String) = "${source.name.lowercase()}:$id"
 
 /** An album or playlist page: its head and its songs. */
 data class TrackCollection(

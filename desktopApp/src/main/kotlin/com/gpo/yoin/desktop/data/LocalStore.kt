@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.data
 
 import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.shared.data.TrackRatingScale
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -80,16 +82,75 @@ data class StoreData(
     val notes: Map<String, List<Note>> = emptyMap(),
     /** Album notes (the scrapbook's paper) by album item key. */
     val albumNotes: Map<String, List<Note>> = emptyMap(),
-    /** Yoin scores, 0.0–10.0, by track key. */
-    val ratings: Map<String, Float> = emptyMap(),
+    /**
+     * Yoin's track scores, Android's `local_ratings`: one row per (account, provider, song), the score
+     * 0.0–10.0 or null for a clear (kept so the clear reaches the server and, later, cloud sync).
+     */
+    val localRatings: List<LocalRating> = emptyList(),
     /** Album scores (mean of its rated songs) by album item key, kept when an album page is seen. */
     val albumScores: Map<String, Float> = emptyMap(),
-    /** Hearted track keys. */
-    val likes: Set<String> = emptySet(),
     /** Newest first, capped at [MAX_PLAYS]. */
     val plays: List<PlayRecord> = emptyList(),
+    /**
+     * Scores from before they were per account (track key → score): moved into [localRatings] under the
+     * account of the song's service as soon as there is one ([migrated]).
+     */
+    @SerialName("ratings") val legacyRatings: Map<String, Float> = emptyMap(),
+    /**
+     * Hearts from before they were the service's own (track key). Not shown any more — a heart is the
+     * server's star now, as on Android — but kept so nothing the owner gave is lost.
+     */
+    @SerialName("likes") val legacyLikes: Set<String> = emptySet(),
 ) {
     val activeAccount: Account? get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.firstOrNull()
+
+    /**
+     * The account a [source]'s songs are scored under: the active account when it is that service, else
+     * the first account of it (Android scores under the active profile; the Mac keeps one per service).
+     */
+    fun accountFor(source: DesktopSource): Account? {
+        val kind = source.accountKind() ?: return null
+        return accounts.firstOrNull { it.id == activeAccountId && it.kind == kind } ?: accounts.firstOrNull { it.kind == kind }
+    }
+
+    fun ratingRow(accountId: String, provider: String, songId: String): LocalRating? =
+        localRatings.firstOrNull { it.accountId == accountId && it.provider == provider && it.songId == songId }
+
+    /** Track key → score, for each service's account ([accountFor]); unrated and cleared songs are absent. */
+    val ratings: Map<String, Float> by lazy {
+        val accountByProvider = DesktopSource.entries.associate { it.provider() to accountFor(it)?.id }
+        buildMap {
+            localRatings.forEach { r ->
+                val score = r.rating ?: return@forEach
+                if (r.accountId != accountByProvider[r.provider]) return@forEach
+                val source = sourceOfProvider(r.provider) ?: return@forEach
+                put(trackKeyOf(source, macTrackId(source, r.songId)), score)
+            }
+        }
+    }
+
+    /** [legacyRatings] moved under their service's account where there is one now. */
+    fun migrated(now: Long = System.currentTimeMillis()): StoreData {
+        if (legacyRatings.isEmpty()) return this
+        val rows = localRatings.toMutableList()
+        val left = LinkedHashMap<String, Float>()
+        legacyRatings.forEach { (key, score) ->
+            val (sourceName, id) = key.split(":", limit = 2).takeIf { it.size == 2 } ?: return@forEach
+            val source = DesktopSource.entries.firstOrNull { it.name.lowercase() == sourceName }
+            val account = source?.let(::accountFor)
+            if (source == null || account == null) {
+                left[key] = score
+                return@forEach
+            }
+            val songId = androidSongId(source, id)
+            if (rows.none { it.accountId == account.id && it.provider == source.provider() && it.songId == songId }) {
+                // Given while scores stayed on this Mac: kept here, not owed to the server (the owner never
+                // asked for them to be sent); a new score on the song sends as usual.
+                rows += LocalRating(account.id, source.provider(), songId, TrackRatingScale.clamp(score), TrackRatingScale.serverStars(score), needsSync = false, updatedAt = now)
+            }
+        }
+        return copy(localRatings = rows, legacyRatings = left)
+    }
 
     companion object {
         const val MAX_PLAYS = 600
@@ -112,13 +173,15 @@ class LocalStore(private val file: Path?, scope: CoroutineScope = CoroutineScope
         }
     }
 
-    fun update(block: (StoreData) -> StoreData) = _data.update(block)
+    fun update(block: (StoreData) -> StoreData) = _data.update { block(it).migrated() }
 
     fun flush() = save(_data.value)
 
-    private fun load(): StoreData = runCatching {
-        file?.takeIf { Files.exists(it) }?.let { json.decodeFromString(StoreData.serializer(), Files.readString(it)) }
-    }.getOrNull() ?: StoreData()
+    private fun load(): StoreData = (
+        runCatching {
+            file?.takeIf { Files.exists(it) }?.let { json.decodeFromString(StoreData.serializer(), Files.readString(it)) }
+        }.getOrNull() ?: StoreData()
+        ).migrated()
 
     @Synchronized
     private fun save(d: StoreData) {
@@ -134,11 +197,34 @@ class LocalStore(private val file: Path?, scope: CoroutineScope = CoroutineScope
 
     // ---- small helpers the UI calls ----
 
-    fun setRating(key: String, score: Float?) = update {
-        it.copy(ratings = if (score == null) it.ratings - key else it.ratings + (key to score.coerceIn(0f, 10f)))
+    /** Writes [row] over the one for its (account, provider, song) — Android `LocalRatingDao.upsert`. */
+    fun putRating(row: LocalRating) = update { d ->
+        d.copy(localRatings = d.localRatings.filterNot { it.sameSong(row) } + row)
     }
 
-    fun toggleLike(key: String) = update { it.copy(likes = if (key in it.likes) it.likes - key else it.likes + key) }
+    /**
+     * The server took [rating]: the row stops being owed, only while it still holds that rating (a newer
+     * one written meanwhile keeps its flag) — Android `LocalRatingDao.markSynced`. True when it changed.
+     */
+    fun markRatingSynced(accountId: String, provider: String, songId: String, rating: Float?): Boolean {
+        var changed = false
+        update { d ->
+            changed = false
+            val i = d.localRatings.indexOfFirst { it.accountId == accountId && it.provider == provider && it.songId == songId }
+            val row = d.localRatings.getOrNull(i)
+            if (row == null || row.rating != rating || !row.needsSync) {
+                d
+            } else {
+                changed = true
+                d.copy(localRatings = d.localRatings.toMutableList().also { it[i] = row.copy(needsSync = false) })
+            }
+        }
+        return changed
+    }
+
+    /** An account's rows its server hasn't taken yet, oldest first (Android `getRatingsNeedingSync`). */
+    fun ratingsNeedingSync(accountId: String, provider: String): List<LocalRating> =
+        data.value.localRatings.filter { it.accountId == accountId && it.provider == provider && it.needsSync }.sortedBy { it.updatedAt }
 
     fun addNote(trackKey: String, note: Note) = update { it.copy(notes = it.notes + (trackKey to (it.notes[trackKey].orEmpty() + note))) }
 

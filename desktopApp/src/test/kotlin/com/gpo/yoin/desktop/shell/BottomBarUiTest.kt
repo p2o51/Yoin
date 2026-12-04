@@ -30,7 +30,13 @@ import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.Account
+import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.FakeSubsonicServer
+import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.InMemorySecretStore
+import com.gpo.yoin.desktop.data.LocalRating
+import com.gpo.yoin.desktop.data.SubsonicSecret
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
@@ -42,6 +48,7 @@ import com.gpo.yoin.desktop.player.PlayMode
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
+import com.gpo.yoin.shared.data.TrackRatingScale
 import com.sun.net.httpserver.HttpServer
 import java.awt.Color
 import java.awt.GradientPaint
@@ -70,6 +77,7 @@ import kotlin.test.assertTrue
 class BottomBarUiTest {
     private val shots = File(System.getProperty("yoin.shots") ?: "build/ui-shots").apply { mkdirs() }
     private lateinit var server: HttpServer
+    private lateinit var subsonic: FakeSubsonicServer
     private lateinit var coverUrl: String
     private var savedLocale: Locale = Locale.getDefault()
 
@@ -85,30 +93,39 @@ class BottomBarUiTest {
             start()
         }
         coverUrl = "http://127.0.0.1:${server.address.port}/cover.png"
+        subsonic = FakeSubsonicServer()
     }
 
     @AfterTest
     fun tearDown() {
         server.stop(0)
+        subsonic.close()
         Locale.setDefault(savedLocale)
     }
 
     private class Scene(val app: YoinApp, val player: FakeDesktopPlayer, val item: TrackItem)
 
+    /**
+     * The bar over a Subsonic account on [subsonic] (the fake server keeps the heart and takes the scores):
+     * the song rated [rating] (already on the server) and starred there when [liked].
+     */
     private fun scene(rating: Float?, liked: Boolean = true, playing: Boolean = true): Scene {
         val track = DesktopTrack("al-yehang-t1", DesktopSource.SUBSONIC, "灯塔", "林间", "夜航", coverUrl, 247_000)
-        val item = TrackItem(track, albumId = "al-yehang")
+        val item = TrackItem(track, albumId = "al-yehang", starred = liked)
+        if (liked) subsonic.starred += track.id
         val store = LocalStore(null)
+        val secrets = InMemorySecretStore().apply { put("nav", SubsonicSecret("token", "salt").encode()) }
+        store.update { it.copy(accounts = listOf(Account("nav", AccountKind.SUBSONIC, "Navidrome · demo", subsonic.url, "demo")), activeAccountId = "nav") }
         store.settings { it.copy(volume = 0.64f, playMode = PlayMode.REPEAT_ALL.name, panelOpen = false) }
-        if (rating != null) store.setRating(item.key, rating)
-        if (liked) store.toggleLike(item.key)
+        if (rating != null) store.putRating(LocalRating("nav", "subsonic", track.id, rating, TrackRatingScale.serverStars(rating)))
         val player = FakeDesktopPlayer(
             DesktopPlaybackState(
                 queue = listOf(track), index = 0, isPlaying = playing, positionMs = 36_000,
                 positionSampledAtMs = System.nanoTime() / 1_000_000, durationMs = 247_000,
             ),
         )
-        val app = YoinApp(store, InMemorySecretStore(), NoTokens, player)
+        val app = YoinApp(store, secrets, NoTokens, player)
+        app.knowItems(listOf(item))
         return Scene(app, player, item)
     }
 
@@ -179,6 +196,16 @@ class BottomBarUiTest {
         frames(RateGeometry.HOLD_MS + 150)
     }
 
+    /** Waits (on the clock, frames going) until [ok]: writes go to the fake server off the UI thread. */
+    private fun DesktopComposeUiTest.eventually(what: String, ok: () -> Boolean) {
+        repeat(100) {
+            if (ok()) return
+            frames(50)
+            Thread.sleep(20)
+        }
+        assertTrue(ok(), what)
+    }
+
     /** Move the held pointer to ([x], [y]) dp from the heart's top-left corner. */
     private fun DesktopComposeUiTest.dragTo(x: Float, y: Float) {
         onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(Offset(x * SCALE, y * SCALE)) }
@@ -237,7 +264,9 @@ class BottomBarUiTest {
             releaseHeld()
             assertEquals(8.6f, sc.app.ratingOf(sc.item))
             assertTrue(sc.app.snack?.text?.contains("8.6") == true, "snack: ${sc.app.snack}")
-            assertTrue(sc.item.key in sc.app.store.data.value.likes, "a hold doesn't toggle the heart")
+            assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "a hold doesn't toggle the heart")
+            eventually("the score reached the server") { subsonic.ratings[sc.item.track.id] == 4 }
+            assertTrue(subsonic.writes.none { it.endpoint == "star" || it.endpoint == "unstar" }, "no heart write: ${subsonic.writes}")
             assertSameRect(before, heart(), "after")
             shoot("bar-after-rate-snack-dark-1280")
         }
@@ -258,6 +287,7 @@ class BottomBarUiTest {
                 shoot("bar-pointer-over-clear-${if (dark) "dark" else "light"}-1280")
                 releaseHeld()
                 assertNull(sc.app.ratingOf(sc.item), "cleared")
+                eventually("the server's rating removed") { subsonic.writes.lastOrNull() == FakeSubsonicServer.Write("setRating", sc.item.track.id, 0) }
                 val snack = assertNotNull(sc.app.snack)
                 assertNotNull(snack.action, "Undo offered")
                 shoot("bar-cleared-undo-snack-${if (dark) "dark" else "light"}-1280")
@@ -280,7 +310,8 @@ class BottomBarUiTest {
             dragTo(-220f, -60f)
             releaseHeld()
             assertEquals(9.2f, sc.app.ratingOf(sc.item), "unchanged")
-            assertTrue(sc.item.key in sc.app.store.data.value.likes, "still liked")
+            assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "still liked")
+            assertTrue(subsonic.writes.isEmpty(), "nothing sent: ${subsonic.writes}")
             assertNull(sc.app.snack)
             assertTrue(runCatching { onNodeWithTag(BarTags.RATE_BAR).getBoundsInRoot() }.isFailure, "the bar went away")
         }
@@ -316,9 +347,12 @@ class BottomBarUiTest {
             setContent { Harness(sc.app, 1280, dark = false) }
             frames(1500)
             onNodeWithTag(BarTags.HEART).performMouseInput { click(center) }
+            eventually("starred on the server") { sc.item.track.id in subsonic.starred }
+            eventually("the heart follows the server") { sc.app.heartOf(sc.item) == Heart.Favorite(true) }
             frames(600)
-            assertTrue(sc.item.key in sc.app.store.data.value.likes)
+            shoot("bar-liked-from-click-light-1280")
             assertEquals(9.2f, sc.app.ratingOf(sc.item))
+            assertTrue(subsonic.writes.none { it.endpoint == "setRating" }, "a click doesn't rate")
             assertTrue(runCatching { onNodeWithTag(BarTags.RATE_BAR).getBoundsInRoot() }.isFailure, "no bar on a click")
         }
     }

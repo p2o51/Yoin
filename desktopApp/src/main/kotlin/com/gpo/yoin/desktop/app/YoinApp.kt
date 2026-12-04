@@ -7,7 +7,11 @@ import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.data.AppleMusicLibrary
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
+import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.LocalStore
+import com.gpo.yoin.desktop.data.MarkConnection
+import com.gpo.yoin.desktop.data.MarkEvent
+import com.gpo.yoin.desktop.data.TrackMarks
 import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.PlayRecord
@@ -38,6 +42,12 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.heart_remove_failed
+import com.gpo.yoin.desktop.res.heart_save_failed
+import com.gpo.yoin.desktop.res.library_add_failed
+import com.gpo.yoin.desktop.res.library_added
+import com.gpo.yoin.desktop.res.library_pending
 
 enum class PanelTab { LYRICS, ABOUT, NOTE }
 
@@ -73,6 +83,13 @@ class YoinApp(
 
     private val _library = MutableStateFlow<MusicLibrary?>(null)
     val library: StateFlow<MusicLibrary?> = _library.asStateFlow()
+
+    /** The account [library] belongs to: scores and hearts are written there only. */
+    @Volatile
+    private var connected: MarkConnection? = null
+
+    /** Scores and hearts, written back as Android does ([TrackMarks]). */
+    val marks = TrackMarks(store, { connected }, scope, onEvent = ::markMessage)
 
     /** Bumped when the library changes or the user asks to reload: pages key their loads on it. */
     var libraryEpoch by mutableStateOf(0)
@@ -130,11 +147,16 @@ class YoinApp(
                 val item = itemFor(t)
                 store.recordPlay(PlayRecord(item.snapshot(), store.data.value.activeAccount?.id))
                 loadLyrics(item)
+                // The heart from the service as the song starts (it may have changed on the phone).
+                marks.refresh(item)
             }
         }.launchIn(scope)
     }
 
     fun itemFor(t: DesktopTrack): TrackItem = queueItems[trackKey(t)] ?: TrackItem(t)
+
+    /** Rich rows for tracks the player already holds (a queue handed over elsewhere; tests). */
+    fun knowItems(items: List<TrackItem>) = items.forEach { queueItems[it.key] = it }
 
     val playback: StateFlow<DesktopPlaybackState> get() = player.state
 
@@ -268,10 +290,37 @@ class YoinApp(
 
     // --------------------------------------------------------------- the store
 
-    /** Score [item] (0…10), or clear it with null. Kept in the local store (not sent to the server yet). */
-    fun rate(item: TrackItem, score: Float?) = store.setRating(item.key, score)
+    /**
+     * Score [item] (0…10), or clear it with null: kept locally per account and sent to the song's server
+     * (Subsonic: 0–5 stars), as on Android ([TrackMarks]).
+     */
+    fun rate(item: TrackItem, score: Float?) {
+        if (score == null) marks.clearRating(item.track) else marks.setRating(item.track, score)
+    }
+
     fun ratingOf(item: TrackItem): Float? = store.data.value.ratings[item.key]
-    fun toggleLike(item: TrackItem) = store.toggleLike(item.key)
+
+    /** The heart: like / unlike on Subsonic (`star` / `unstar`), add to the library on Apple Music. */
+    fun toggleLike(item: TrackItem) {
+        marks.toggle(item)
+    }
+
+    fun heartOf(item: TrackItem): Heart = marks.heartOf(item)
+
+    private fun markMessage(event: MarkEvent) {
+        scope.launch {
+            val text = org.jetbrains.compose.resources.getString(
+                when (event) {
+                    MarkEvent.FAVORITE_SAVE_FAILED -> Res.string.heart_save_failed
+                    MarkEvent.FAVORITE_REMOVE_FAILED -> Res.string.heart_remove_failed
+                    MarkEvent.LIBRARY_ADDED -> Res.string.library_added
+                    MarkEvent.LIBRARY_PENDING -> Res.string.library_pending
+                    MarkEvent.LIBRARY_ADD_FAILED -> Res.string.library_add_failed
+                },
+            )
+            showSnack(text)
+        }
+    }
     fun addNote(item: TrackItem, atMs: Long?, text: String) {
         if (text.isBlank()) return
         store.addNote(item.key, Note(atMs = atMs, text = text.trim()))
@@ -283,19 +332,20 @@ class YoinApp(
      * Sign in to a Subsonic / Navidrome server: ping with the password, keep only the token pair
      * (Keychain), make it the active account. Returns null on success, else a reason for the form.
      */
-    suspend fun signInSubsonic(serverUrl: String, username: String, password: String): String? {
+    suspend fun signInSubsonic(serverUrl: String, username: String, password: String, reuseId: String? = null): String? {
         val url = serverUrl.trim().trimEnd('/').let { if (it.startsWith("http")) it else "https://$it" }
         val client = SubsonicClient(url, username.trim(), password)
         return try {
             val info = client.ping()
-            val id = "subsonic-" + UUID.randomUUID().toString().take(8)
+            // [reuseId]: the same account signed in again (its scores are keyed by the id).
+            val id = reuseId ?: ("subsonic-" + UUID.randomUUID().toString().take(8))
             if (!secrets.put(id, SubsonicSecret(client.token, client.salt).encode())) {
                 client.close()
                 return "keychain"
             }
             val server = info.type?.replaceFirstChar { it.uppercase() } ?: "Subsonic"
             val account = Account(id, AccountKind.SUBSONIC, "$server · ${username.trim()}", url, username.trim())
-            store.update { it.copy(accounts = it.accounts + account, activeAccountId = id) }
+            store.update { it.copy(accounts = it.accounts.filterNot { a -> a.id == id } + account, activeAccountId = id) }
             client.close()
             connectActiveAccount()
             null
@@ -343,8 +393,10 @@ class YoinApp(
 
     private fun connectActiveAccount() {
         _library.value?.close()
+        connected = null
+        marks.clearOnAccountSwitch()
         val account = store.data.value.activeAccount
-        _library.value = when (account?.kind) {
+        val library = when (account?.kind) {
             AccountKind.SUBSONIC -> {
                 val secret = SubsonicSecret.decode(secrets.get(account.id))
                 if (secret != null && account.serverUrl != null && account.username != null) {
@@ -355,6 +407,13 @@ class YoinApp(
             }
             AccountKind.APPLE_MUSIC -> AppleMusicLibrary(appleTokens, account.label)
             null -> null
+        }
+        _library.value = library
+        if (account != null && library != null) {
+            val connection = MarkConnection(account.id, library)
+            connected = connection
+            // Scores given while the server couldn't be reached go now (Android: at start-up).
+            scope.launch { marks.syncPendingRatings() }
         }
         libraryEpoch++
     }

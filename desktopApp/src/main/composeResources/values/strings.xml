@@ -46,6 +46,16 @@
     <string name="bar_volume_apple_music">Apple Music follows the Mac\'s volume</string>
     <string name="bar_like_hold">Like · long-press to rate</string>
     <string name="bar_unlike_hold">Unlike · long-press to rate</string>
+    <string name="bar_library_add_hold">Add to Apple Music library · long-press to rate</string>
+    <string name="bar_library_added_hold">In Apple Music library · long-press to rate</string>
+    <string name="bar_library_pending_hold">Check library addition · long-press to rate</string>
+    <string name="heart_save_failed">Couldn\'t save to favorites</string>
+    <string name="heart_remove_failed">Couldn\'t remove from favorites</string>
+    <string name="library_added">Added to Apple Music library</string>
+    <string name="library_pending">Added to Apple Music</string>
+    <string name="library_add_failed">Couldn\'t add to Apple Music library</string>
+    <string name="menu_add_library">Add to Apple Music library</string>
+    <string name="about_server_rating">Server rating</string>
     <string name="bar_score">Your score %1$s · long-press ♥ to rate or clear</string>
     <string name="bar_not_rated">Not rated · long-press ♥ to rate or clear</string>
     <string name="bar_ring_hint">Long-press the heart, then drag up into the bar to rate</string>

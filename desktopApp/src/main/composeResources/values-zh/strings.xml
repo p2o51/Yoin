@@ -46,6 +46,16 @@
     <string name="bar_volume_apple_music">Apple Music 跟随 Mac 的系统音量</string>
     <string name="bar_like_hold">喜欢 · 长按评分</string>
     <string name="bar_unlike_hold">取消喜欢 · 长按评分</string>
+    <string name="bar_library_add_hold">添加到 Apple Music 资料库 · 长按评分</string>
+    <string name="bar_library_added_hold">已在 Apple Music 资料库中 · 长按评分</string>
+    <string name="bar_library_pending_hold">检查是否已加入资料库 · 长按评分</string>
+    <string name="heart_save_failed">无法保存到收藏</string>
+    <string name="heart_remove_failed">无法从收藏移除</string>
+    <string name="library_added">已加入 Apple Music 资料库</string>
+    <string name="library_pending">已加入 Apple Music</string>
+    <string name="library_add_failed">无法加入 Apple Music 资料库</string>
+    <string name="menu_add_library">添加到 Apple Music 资料库</string>
+    <string name="about_server_rating">服务器评分</string>
     <string name="bar_score">你的评分 %1$s · 长按 ♥ 评分或清除</string>
     <string name="bar_not_rated">未评分 · 长按 ♥ 评分或清除</string>
     <string name="bar_ring_hint">长按爱心，再向上拖进评分条</string>

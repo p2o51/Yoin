@@ -85,6 +85,7 @@ import com.gpo.yoin.desktop.res.about_more
 import com.gpo.yoin.desktop.res.about_plays
 import com.gpo.yoin.desktop.res.about_producer
 import com.gpo.yoin.desktop.res.about_score
+import com.gpo.yoin.desktop.res.about_server_rating
 import com.gpo.yoin.desktop.res.about_source
 import com.gpo.yoin.desktop.res.about_track
 import com.gpo.yoin.desktop.res.about_year
@@ -222,6 +223,8 @@ fun aboutRows(app: YoinApp, item: TrackItem): Triple<List<ReceiptRow>, List<com.
             ).joinToString(" · ").ifBlank { null },
         )
         add(stringResource(Res.string.about_score), store.ratings[item.key]?.let { ratingLabel(it) })
+        // What the server holds (Android's About receipt: Subsonic's 1–5 stars, as loaded).
+        add(stringResource(Res.string.about_server_rating), item.serverRating?.takeIf { it in 1..5 }?.let { "★".repeat(it) + "☆".repeat(5 - it) })
         add(stringResource(Res.string.about_plays), item.playCount?.toString())
         add(stringResource(Res.string.about_added), item.addedAt?.take(10))
         add(stringResource(Res.string.about_source), t.source.name.lowercase().replace('_', ' ').replaceFirstChar { it.uppercase() })

@@ -107,6 +107,7 @@ compose.desktop {
             // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
             "yoin.desktop.dataDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
             "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
+            "yoin.dev.marks",
         ).forEach { key ->
             providers.gradleProperty(key).orNull?.let { jvmArgs += "-D$key=$it" }
         }

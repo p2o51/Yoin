@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialShapes
@@ -88,6 +89,8 @@ import androidx.graphics.shapes.Morph
 import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.Heart
+import com.gpo.yoin.desktop.data.LibraryMembership
 import com.gpo.yoin.desktop.data.TrackItem
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.player.DesktopPlaybackState
@@ -104,6 +107,9 @@ import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.theme.LocalYoinDark
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.bar_focus
+import com.gpo.yoin.desktop.res.bar_library_add_hold
+import com.gpo.yoin.desktop.res.bar_library_added_hold
+import com.gpo.yoin.desktop.res.bar_library_pending_hold
 import com.gpo.yoin.desktop.res.bar_like_hold
 import com.gpo.yoin.desktop.res.bar_mode_repeat_all
 import com.gpo.yoin.desktop.res.bar_mode_repeat_off
@@ -183,6 +189,7 @@ object BarTags {
 fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier, translucent: Boolean = false) {
     val s by app.playback.collectAsState()
     val store by app.store.data.collectAsState()
+    val hearts by app.marks.hearts.collectAsState()
     val item = s.current?.let(app::itemFor)
     val pos = rememberPositionMs(s)
     val dur = s.durationMs ?: item?.track?.durationMs ?: 0L
@@ -218,7 +225,7 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
                 tipAbove = true, enabled = item != null, size = ToolKey, iconSize = 22.dp,
             )
             if (item != null) {
-                RateColumn(app, item, store.ratings[item.key], item.key in store.likes, Modifier.padding(start = 12.dp))
+                RateColumn(app, item, store.ratings[item.key], app.marks.heartOf(item, hearts), Modifier.padding(start = 12.dp))
             } else {
                 Spacer(Modifier.width((12 + RateGeometry.HEART).dp))
             }
@@ -472,7 +479,7 @@ private fun VolumeSlider(value: Float, onChange: (Float) -> Unit, onDone: () -> 
  * heart (it stays put) and the ring turns into the clear button while the rating bar rises above it.
  */
 @Composable
-private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, liked: Boolean, modifier: Modifier = Modifier) {
+private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Heart, modifier: Modifier = Modifier) {
     val hold = remember { RateHoldState() }
     val currentItem by rememberUpdatedState(item)
     val currentScore by rememberUpdatedState(score)
@@ -512,7 +519,7 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, liked: Bool
     val ringHint = stringResource(Res.string.bar_ring_hint)
     RateStack(
         score = score,
-        liked = liked,
+        heart = heart,
         hold = hold,
         onToggleLike = { app.toggleLike(currentItem) },
         onRingClick = { app.showSnack(ringHint) },
@@ -525,12 +532,13 @@ private data class RateTexts(val rated: String, val cleared: String, val restore
 
 /**
  * The ring over the heart with the hold gesture and the rising bar, without the app (UI tests drive it
- * with a fake store). [onRelease] gets what the release did; a click (released before the hold) likes.
+ * with a fake store). [onRelease] gets what the release did; a click (released before the hold) toggles
+ * the [heart] (likes on Subsonic, adds to the library on Apple Music).
  */
 @Composable
 fun RateStack(
     score: Float?,
-    liked: Boolean,
+    heart: Heart,
     hold: RateHoldState,
     onToggleLike: () -> Unit,
     onRelease: (RateOutcome) -> Unit,
@@ -550,7 +558,7 @@ fun RateStack(
             } else {
                 Tip(stringResource(if (rated) Res.string.bar_score else Res.string.bar_not_rated, ratingLabel(score).orEmpty()), null, above = true) { ring() }
             }
-            HoldHeart(liked, rated, hold, onToggleLike, onRelease)
+            HoldHeart(heart, rated, hold, onToggleLike, onRelease)
         }
         // The rising bar and its label, anchored at the ring's top centre (they don't take room in the bar).
         if (shown > 0.01f) {
@@ -699,10 +707,12 @@ private class ClearMorphShape(private val armed: () -> Float, private val over: 
 /**
  * The heart (prototype .b3-heart): 28 dp on a round back, filled in the tertiary colour when liked. A
  * click likes; held [RateGeometry.HOLD_MS] it opens [hold] and the pointer drives it until release.
- * It never moves: held, it only dims a little and gains a ring.
+ * It never moves: held, it only dims a little and gains a ring. On Apple Music, which has no heart, the
+ * same key is Android's library button (add / in library / pending) and still holds to rate.
  */
 @Composable
-private fun HoldHeart(liked: Boolean, rated: Boolean, hold: RateHoldState, onToggle: () -> Unit, onRelease: (RateOutcome) -> Unit) {
+private fun HoldHeart(heart: Heart, rated: Boolean, hold: RateHoldState, onToggle: () -> Unit, onRelease: (RateOutcome) -> Unit) {
+    val liked = heart.on
     val c = MaterialTheme.colorScheme
     // Liked: the vivid tertiary (prototype --vivid: tertiary in dark, the bright tertiaryContainer in light).
     val dark = LocalYoinDark.current
@@ -728,7 +738,16 @@ private fun HoldHeart(liked: Boolean, rated: Boolean, hold: RateHoldState, onTog
     val toggle by rememberUpdatedState(onToggle)
     val release by rememberUpdatedState(onRelease)
     val isRated by rememberUpdatedState(rated)
-    val label = stringResource(if (liked) Res.string.bar_unlike_hold else Res.string.bar_like_hold)
+    val label = stringResource(
+        when (heart) {
+            is Heart.Library -> when (heart.membership) {
+                LibraryMembership.ADDED -> Res.string.bar_library_added_hold
+                LibraryMembership.PENDING -> Res.string.bar_library_pending_hold
+                else -> Res.string.bar_library_add_hold
+            }
+            else -> if (liked) Res.string.bar_unlike_hold else Res.string.bar_like_hold
+        },
+    )
     Box(
         // The pointer node keeps its size and place (a scaled layer would scale the drag's coordinates);
         // only the face inside dims and gains a ring while held.
@@ -774,7 +793,19 @@ private fun HoldHeart(liked: Boolean, rated: Boolean, hold: RateHoldState, onTog
                 .drawBehind { if (hovered) drawRect(fg.copy(alpha = 0.08f)) },
             contentAlignment = Alignment.Center,
         ) {
-            Icon(rememberFavoriteSymbolPainter(liked), null, tint = fg, modifier = Modifier.size(16.dp))
+            when {
+                heart is Heart.Library && heart.working ->
+                    CircularProgressIndicator(Modifier.size(14.dp), color = fg, strokeWidth = 2.dp)
+                heart is Heart.Library -> Icon(
+                    when (heart.membership) {
+                        LibraryMembership.ADDED -> YoinSymbols.LibraryAdded
+                        LibraryMembership.PENDING -> YoinSymbols.Refresh
+                        else -> YoinSymbols.LibraryAdd
+                    },
+                    null, tint = fg, modifier = Modifier.size(16.dp),
+                )
+                else -> Icon(rememberFavoriteSymbolPainter(liked), null, tint = fg.copy(alpha = if (heart is Heart.None) 0.38f else 1f), modifier = Modifier.size(16.dp))
+            }
         }
     }
 }

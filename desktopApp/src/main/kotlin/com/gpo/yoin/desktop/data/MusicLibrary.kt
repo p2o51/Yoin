@@ -38,6 +38,26 @@ interface MusicLibrary {
     /** The service's own lyrics for [track]; null when it has none (the app then asks :shared's providers). */
     suspend fun lyrics(track: TrackItem): Lyrics?
 
+    // ---- scores and hearts (Android `MusicWriteActions`; a service without one throws UnsupportedOperationException)
+
+    /** What the heart writes here ([HeartKind]). */
+    val heart: HeartKind get() = HeartKind.NONE
+
+    /** Sends a score as the service's 0–5 stars (0 clears) for [songId] ([androidSongId]). */
+    suspend fun setRating(songId: String, stars: Int): Unit = throw UnsupportedOperationException("No ratings on $source")
+
+    /** Stars or unstars a song (Subsonic `star` / `unstar`). */
+    suspend fun setStarred(track: TrackItem, starred: Boolean): Unit = throw UnsupportedOperationException("No favorites on $source")
+
+    /** The service's own heart for a song now; null when it can't tell. */
+    suspend fun isStarred(track: TrackItem): Boolean? = null
+
+    /** Whether the song is in the user's library (Apple Music). */
+    suspend fun libraryMembership(track: TrackItem): LibraryMembership = throw UnsupportedOperationException("No library on $source")
+
+    /** Adds the song to the user's library (Apple Music), confirmed or still pending. */
+    suspend fun addToLibrary(track: TrackItem): LibraryMembership = throw UnsupportedOperationException("No library on $source")
+
     /** A cover URL for a persisted [LibraryItem.coverRef] / [TrackSnapshot.coverRef]. */
     fun coverUrl(coverRef: String?, sizePx: Int = 600): String?
 

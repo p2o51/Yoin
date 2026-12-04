@@ -14,6 +14,7 @@ import com.gpo.yoin.desktop.res.kind_playlist
 import com.gpo.yoin.desktop.res.menu_copy_title
 import com.gpo.yoin.desktop.res.menu_go_album
 import com.gpo.yoin.desktop.res.menu_go_artist
+import com.gpo.yoin.desktop.res.menu_add_library
 import com.gpo.yoin.desktop.res.menu_like
 import com.gpo.yoin.desktop.res.menu_open
 import com.gpo.yoin.desktop.res.menu_play
@@ -25,6 +26,8 @@ import com.gpo.yoin.desktop.res.menu_write_note
 import com.gpo.yoin.symbols.YoinSymbols
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
+import com.gpo.yoin.desktop.data.Heart
+import com.gpo.yoin.desktop.data.LibraryMembership
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.stringResource
@@ -35,6 +38,7 @@ class MenuLabels(
     val writeNote: String, val like: String, val unlike: String, val viewScrapbook: String,
     val goAlbum: String, val goArtist: String, val copyTitle: String,
     val album: String, val playlist: String, val artist: String,
+    val addToLibrary: String,
 )
 
 @Composable
@@ -44,6 +48,7 @@ fun menuLabels() = MenuLabels(
     stringResource(Res.string.menu_unlike), stringResource(Res.string.menu_view_scrapbook), stringResource(Res.string.menu_go_album),
     stringResource(Res.string.menu_go_artist), stringResource(Res.string.menu_copy_title),
     stringResource(Res.string.kind_album), stringResource(Res.string.kind_playlist), stringResource(Res.string.kind_artist),
+    stringResource(Res.string.menu_add_library),
 )
 
 private fun copy(text: String) = runCatching {
@@ -60,7 +65,16 @@ fun trackMenu(
     index: Int,
     onViewScrapbook: (() -> Unit)? = null,
 ): MenuSpec {
-    val liked = item.key in app.store.data.value.likes
+    val heart = app.heartOf(item)
+    // The heart's item, as on Android: like / unlike where the service has favorites, add to the library on
+    // Apple Music (gone once the song is there), nothing on a service with neither.
+    val heartAction = when (heart) {
+        is Heart.Favorite -> MenuAction(
+            if (heart.liked) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, if (heart.liked) l.unlike else l.like, "$CMD D",
+        ) { app.toggleLike(item) }
+        is Heart.Library -> if (heart.membership == LibraryMembership.ADDED) null else MenuAction(YoinSymbols.LibraryAdd, l.addToLibrary, "$CMD D") { app.toggleLike(item) }
+        Heart.None -> null
+    }
     val t = item.track
     return MenuSpec(
         at,
@@ -70,12 +84,12 @@ fun trackMenu(
                 MenuAction(YoinSymbols.PlayFilled, l.play, "↩") { app.play(queue, index) },
                 MenuAction(YoinSymbols.SkipNext, l.playNext) { app.playNext(item) },
             ),
-            listOf(
+            listOfNotNull(
                 MenuAction(YoinSymbols.EditNote, l.writeNote, "$CMD N") {
                     if (app.playback.value.current?.id != t.id) app.play(queue, index)
                     app.writeNoteNow()
                 },
-                MenuAction(if (liked) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, if (liked) l.unlike else l.like, "$CMD D") { app.toggleLike(item) },
+                heartAction,
             ),
             listOfNotNull(
                 onViewScrapbook?.let { MenuAction(YoinSymbols.Note, l.viewScrapbook, onClick = it) },

@@ -65,7 +65,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.ItemKind
+import com.gpo.yoin.desktop.data.LibraryMembership
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.StoreData
 import com.gpo.yoin.desktop.data.TrackCollection
@@ -273,6 +275,7 @@ private fun TrackList(
     modifier: Modifier,
 ) {
     val isAlbum = c.head.kind == ItemKind.ALBUM
+    val hearts by app.marks.hearts.collectAsState()
     LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
         itemsIndexed(c.tracks, key = { _, t -> t.key }) { i, t ->
             val source = remember { MutableInteractionSource() }
@@ -287,7 +290,7 @@ private fun TrackList(
                 },
                 YoinMotion.fastEffectsSpec(),
             )
-            val liked = t.key in store.likes
+            val heart = app.marks.heartOf(t, hearts)
             val score = store.ratings[t.key]
             Row(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg)
@@ -324,17 +327,7 @@ private fun TrackList(
                 }
                 Text(score?.let { ratingLabel(it) } ?: "", style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.primary, modifier = Modifier.width(40.dp))
                 Text(t.track.durationMs?.let { formatTrackDuration(it) } ?: "", style = MaterialTheme.typography.bodyMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp))
-                Box(
-                    Modifier.size(32.dp).clip(CircleShape)
-                        .background(if (liked) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent)
-                        .pointerHoverIcon(PointerIcon.Hand).clickable { app.toggleLike(t) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        if (liked) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, null, Modifier.size(18.dp),
-                        tint = if (liked) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                TrackHeartKey(heart) { app.toggleLike(t) }
             }
         }
         item {
@@ -367,8 +360,10 @@ private fun Scrapbook(
     val seed = c.head.id
     val albumKey = c.head.key
     val best = c.tracks.maxByOrNull { store.ratings[it.key] ?: -1f }?.takeIf { store.ratings[it.key] != null }?.key
+    val hearts by app.marks.hearts.collectAsState()
+    fun liked(t: TrackItem) = (app.marks.heartOf(t, hearts) as? Heart.Favorite)?.liked == true
     val clusters = c.tracks.filter { t ->
-        t.key == selected || store.ratings[t.key] != null || t.key in store.likes || store.notes[t.key].orEmpty().isNotEmpty()
+        t.key == selected || store.ratings[t.key] != null || liked(t) || store.notes[t.key].orEmpty().isNotEmpty()
     }
     val list = rememberLazyListState()
     val leading = 2 // the head and the stickies
@@ -438,7 +433,7 @@ private fun Scrapbook(
                     Ticket(
                         number = t.number, title = t.track.title,
                         meta = listOfNotNull(t.track.durationMs?.let { formatTrackDuration(it) }, plays?.let { stringResource(Res.string.n_plays, it) }).joinToString("  "),
-                        score = store.ratings[t.key], liked = t.key in store.likes, best = t.key == best,
+                        score = store.ratings[t.key], liked = liked(t), best = t.key == best,
                         playing = t.track.id == playingId,
                         tilt = ScrapbookTilt.tilt(seed, t.track.id, ScrapbookTilt.TICKET), colors = colors,
                         onClick = { app.play(c.tracks, c.tracks.indexOf(t)) },
@@ -466,6 +461,45 @@ private fun Scrapbook(
         }
         Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
             RoundKey(YoinSymbols.Close, stringResource(Res.string.scrap_close), onClose, size = 36.dp, iconSize = 18.dp)
+        }
+    }
+}
+
+/**
+ * A row's heart (Android album rows: the favorite toggle where the service has favorites, else the
+ * library button): Subsonic likes, Apple Music adds to the library (and shows it's there).
+ */
+@Composable
+private fun TrackHeartKey(heart: Heart, onClick: () -> Unit) {
+    val on = heart.on
+    val enabled = when (heart) {
+        is Heart.Favorite -> true
+        is Heart.Library -> heart.membership != LibraryMembership.ADDED && !heart.working
+        Heart.None -> false
+    }
+    if (heart == Heart.None) {
+        Spacer(Modifier.size(32.dp))
+        return
+    }
+    Box(
+        Modifier.size(32.dp).clip(CircleShape)
+            .background(if (on) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent)
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier),
+        contentAlignment = Alignment.Center,
+    ) {
+        val tint = if (on) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+        when {
+            heart is Heart.Library && heart.working ->
+                androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), color = tint, strokeWidth = 2.dp)
+            heart is Heart.Library -> Icon(
+                when (heart.membership) {
+                    LibraryMembership.ADDED -> YoinSymbols.LibraryAdded
+                    LibraryMembership.PENDING -> YoinSymbols.Refresh
+                    else -> YoinSymbols.LibraryAdd
+                },
+                null, Modifier.size(18.dp), tint = tint,
+            )
+            else -> Icon(if (on) YoinSymbols.FavoriteFilled else YoinSymbols.Favorite, null, Modifier.size(18.dp), tint = tint)
         }
     }
 }

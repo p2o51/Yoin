@@ -148,5 +148,16 @@ class SubsonicLibrary(
 
     override fun coverUrl(coverRef: String?, sizePx: Int): String? = coverRef?.let { client.coverArtUrl(it, sizePx) }
 
+    // Android SubsonicMusicSource.writeActions: setRating 0–5, star / unstar through the song id.
+    override val heart = HeartKind.FAVORITE
+
+    override suspend fun setRating(songId: String, stars: Int) = io { client.setRating(songId, stars.coerceIn(0, 5)) }
+
+    override suspend fun setStarred(track: TrackItem, starred: Boolean) = io {
+        if (starred) client.star(track.track.id, null, null) else client.unstar(track.track.id, null, null)
+    }
+
+    override suspend fun isStarred(track: TrackItem): Boolean? = io { client.getSong(track.track.id) }?.starred
+
     override fun close() = client.close()
 }
