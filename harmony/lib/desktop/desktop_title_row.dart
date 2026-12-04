@@ -186,7 +186,11 @@ class DesktopRoundKey extends StatelessWidget {
     this.shortcut,
     this.quiet = false,
     this.dense = false,
+    this.iconSize = DesktopShellTokens.toolIconSize,
   });
+
+  /// The glyph's size (the bar's Focus key is a little smaller, as on the Mac).
+  final double iconSize;
 
   final IconData icon;
   final String label;
@@ -211,7 +215,7 @@ class DesktopRoundKey extends StatelessWidget {
       onPressed: enabled ? onTap : null,
       tooltip: shortcut == null ? label : '$label  ·  $shortcut',
       isSelected: selected,
-      iconSize: DesktopShellTokens.toolIconSize,
+      iconSize: iconSize,
       constraints: const BoxConstraints.tightFor(
         width: DesktopShellTokens.toolSize,
         height: DesktopShellTokens.toolSize,

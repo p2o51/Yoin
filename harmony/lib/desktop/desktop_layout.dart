@@ -138,11 +138,40 @@ double? desktopSearchWidth(double rowWidth) {
   return width >= DesktopShellTokens.searchMinWidth ? width : null;
 }
 
-/// The bar's centre (Now Playing's keys and the wave): a third of the window, kept readable.
-double desktopBarCentreWidth(double windowWidth) => (windowWidth * DesktopShellTokens.barCentreFraction).clamp(
-  DesktopShellTokens.barCentreMin,
-  DesktopShellTokens.barCentreMax,
-);
+/// The playback bar's measures ([desktopBarLayout]).
+typedef DesktopBarLayout = ({double waveWidth, bool volumeSlider, double titleWidth});
+
+/// The playback bar in a window of [windowWidth] (bar v3e, prototype dkBar3, as the Mac and Android): the
+/// wave is 20 % of the window, 200–340; the title and artist take what is left, up to
+/// [DesktopShellTokens.barTitleMax], and the volume slider gives way when they would keep less than
+/// [DesktopShellTokens.barTitleMin]. [tools]: the round keys on the right (3, or 4 with Devices).
+DesktopBarLayout desktopBarLayout(double windowWidth, {required int tools}) {
+  final wave = (windowWidth * DesktopShellTokens.barWaveFraction).clamp(
+    DesktopShellTokens.barWaveMin,
+    DesktopShellTokens.barWaveMax,
+  );
+  double titleRoom(bool slider) =>
+      windowWidth -
+      DesktopShellTokens.gap * 2 -
+      desktopBarFixedWidth(wave, slider: slider, tools: tools) -
+      DesktopShellTokens.barSpacerMin;
+  final slider = titleRoom(true) >= DesktopShellTokens.barTitleMin;
+  return (
+    waveWidth: wave,
+    volumeSlider: slider,
+    titleWidth: titleRoom(slider).clamp(0.0, DesktopShellTokens.barTitleMax),
+  );
+}
+
+/// Everything in the bar but the title block and the spacer, with [tools] round keys on the right.
+double desktopBarFixedWidth(double wave, {required bool slider, required int tools}) =>
+    DesktopShellTokens.barStartPadding +
+    wave +
+    DesktopShellTokens.barTransportExtra +
+    (slider ? DesktopShellTokens.barVolumeWithSlider : DesktopShellTokens.barVolumeKey) +
+    DesktopShellTokens.toolSize * tools +
+    DesktopShellTokens.barSongFixed +
+    DesktopShellTokens.barEndPadding;
 
 /// What the bar takes from the window's bottom (with its gaps).
 const double desktopShellBarReserve = DesktopShellTokens.barHeight + DesktopShellTokens.gap * 2;
@@ -160,22 +189,6 @@ double desktopScrapbookWidth(double pageWidth) => math.max(
     pageWidth - DesktopShellTokens.albumListMinWidth,
   ),
 );
-
-/// Whether letting go of the held heart writes [draft]: only after a drag that changed the score, and
-/// only when the pointer came up on its own (not cancelled). A hold let go where it started writes nothing.
-bool shouldCommitHeldRating({
-  required bool lifted,
-  required bool moved,
-  required double? stored,
-  required double draft,
-}) => lifted && moved && draft != stored;
-
-/// The held heart's score after the pointer moved [dy] (down positive) from where the hold began at
-/// [start]: [DesktopShellTokens.ratingDragPerPoint] per point, 0–10 in tenths.
-double heldRatingAt(double start, double dy) {
-  final value = (start - dy / DesktopShellTokens.ratingDragPerPoint).clamp(0.0, 10.0);
-  return (value * 10).round() / 10;
-}
 
 /// True inside the desktop shell: pages read it to take their desktop form (Home's header, the album
 /// page) and the detail column steps aside (the stage is the page).

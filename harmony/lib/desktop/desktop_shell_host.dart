@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:yoin_symbols/yoin_symbols.dart';
 
 import '../data/model/model.dart';
+import '../detail/detail_routes.dart';
 import '../home/home_account_switcher.dart';
 import '../home/home_actions.dart';
 import '../home/home_bubble_tips.dart' show HomeBubbleTip;
@@ -504,11 +505,19 @@ class _Bar extends ConsumerWidget {
         noteOpen: controls.panelOpen && controls.page == NowPlayingDetailPage.note,
       ),
       actions: DesktopBarActions(
-        onOpenPanel: () => controls.panelOpen ? controls.panelOpen = false : controls.openPanel(),
+        onTogglePanel: () => controls.panelOpen ? controls.panelOpen = false : controls.openPanel(),
         onFocus: controls.toggleFocus,
         onQueue: onQueue,
         onDevices: onDevices,
         onNote: controls.writeNote,
+        // The title and artist: the song's album, on the stage (out of Focus first).
+        onOpenAlbum: (playing) {
+          final albumId = playing.track.albumId;
+          final navigator = appNavigatorKey.currentContext;
+          if (albumId == null || navigator == null) return;
+          controls.focusOpen = false;
+          unawaited(DetailRoutes.openAlbum(navigator, albumId));
+        },
       ),
     );
   }

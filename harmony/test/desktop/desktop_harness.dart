@@ -308,3 +308,32 @@ BuildContext desktopNavigatorContext() => appNavigatorKey.currentContext!;
 
 /// Unawaited futures a test starts on purpose.
 void fire(Future<void> f) => unawaited(f);
+
+/// The window's strip [fromTop] above its bottom edge (the bar and what rises over the page), at [pixelRatio].
+Future<void> captureDesktopBottom(
+  WidgetTester tester,
+  GlobalKey boundary,
+  String name, {
+  double fromTop = 340,
+  double pixelRatio = 1.5,
+}) async {
+  if (desktopScreenshotDir.isEmpty) return;
+  final render = boundary.currentContext!.findRenderObject()! as RenderRepaintBoundary;
+  final size = render.size;
+  final part = Rect.fromLTRB(0, size.height - fromTop, size.width, size.height);
+  await tester.runAsync(() async {
+    final whole = await render.toImage(pixelRatio: pixelRatio);
+    final recorder = ui.PictureRecorder();
+    final src = Rect.fromLTWH(
+      part.left * pixelRatio,
+      part.top * pixelRatio,
+      part.width * pixelRatio,
+      part.height * pixelRatio,
+    );
+    Canvas(recorder).drawImageRect(whole, src, Offset.zero & src.size, Paint());
+    final image = await recorder.endRecording().toImage(src.width.round(), src.height.round());
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    Directory(desktopScreenshotDir).createSync(recursive: true);
+    File('$desktopScreenshotDir/$name.png').writeAsBytesSync(bytes!.buffer.asUint8List());
+  });
+}

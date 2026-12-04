@@ -92,31 +92,24 @@ void main() {
       expect(desktopScrapbookWidth(500), DesktopShellTokens.scrapbookFloor);
     });
 
-    test('should_keepBarCentreReadable_when_windowResizes', () {
-      expect(desktopBarCentreWidth(960), DesktopShellTokens.barCentreMin);
-      expect(desktopBarCentreWidth(1280), closeTo(435.2, 0.01));
-      expect(desktopBarCentreWidth(2560), DesktopShellTokens.barCentreMax);
-    });
-  });
-
-  group('held heart', () {
-    test('should_writeNothing_when_heldWithoutDrag', () {
-      expect(shouldCommitHeldRating(lifted: true, moved: false, stored: null, draft: 0), isFalse);
-      expect(shouldCommitHeldRating(lifted: true, moved: false, stored: 7, draft: 7), isFalse);
-    });
-
-    test('should_writeOnce_when_draggedToNewScore', () {
-      expect(shouldCommitHeldRating(lifted: true, moved: true, stored: null, draft: 5), isTrue);
-      expect(shouldCommitHeldRating(lifted: true, moved: true, stored: 5, draft: 5), isFalse);
-      expect(shouldCommitHeldRating(lifted: false, moved: true, stored: null, draft: 5), isFalse);
-    });
-
-    test('should_followPointerInTenths_when_dragged', () {
-      expect(heldRatingAt(0, -80), 5.0);
-      expect(heldRatingAt(7, 16), 6.0);
-      expect(heldRatingAt(9, -100), 10.0);
-      expect(heldRatingAt(1, 100), 0.0);
-      expect(heldRatingAt(0, -17), 1.1);
+    test('should_sizeTheBarsWaveAndTitle_when_windowResizes', () {
+      // The wave: 20 % of the window, 200–340.
+      expect(desktopBarLayout(960, tools: 4).waveWidth, DesktopShellTokens.barWaveMin);
+      expect(desktopBarLayout(1280, tools: 4).waveWidth, closeTo(256, 0.01));
+      expect(desktopBarLayout(2560, tools: 4).waveWidth, DesktopShellTokens.barWaveMax);
+      // 1280: the slider and a full title.
+      final wide = desktopBarLayout(1280, tools: 4);
+      expect(wide.volumeSlider, isTrue);
+      expect(wide.titleWidth, DesktopShellTokens.barTitleMax);
+      // 1000: the slider stays while the title keeps its least.
+      final mid = desktopBarLayout(1000, tools: 4);
+      expect(mid.volumeSlider, isTrue);
+      expect(mid.titleWidth, greaterThanOrEqualTo(DesktopShellTokens.barTitleMin));
+      // The narrowest shell (960) still keeps both; narrower, the slider gives way first.
+      expect(desktopBarLayout(960, tools: 4).volumeSlider, isTrue);
+      final narrow = desktopBarLayout(900, tools: 4);
+      expect(narrow.volumeSlider, isFalse);
+      expect(narrow.titleWidth, greaterThan(DesktopShellTokens.barTitleMin));
     });
   });
 

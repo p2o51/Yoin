@@ -25,11 +25,24 @@ class DesktopStrings {
   String get searchPlaceholder => _zh ? '搜索歌曲、专辑、笔记' : 'Search songs, albums, notes'; // desktop_search_placeholder
   String get focus => _zh ? '聚焦' : 'Focus'; // desktop_focus
   String get exitFocus => _zh ? '退出聚焦' : 'Exit Focus'; // desktop_exit_focus
-  String get holdToRate => _zh ? '按住评分' : 'Press and hold to rate'; // desktop_hold_to_rate
   String get closeScrapbook => _zh ? '关闭剪贴簿' : 'Close scrapbook'; // desktop_close_scrapbook
   String get volume => _zh ? '音量' : 'Volume'; // desktop_volume (HarmonyOS first; not in Android yet)
   String get mute => _zh ? '静音' : 'Mute'; // desktop_mute (HarmonyOS first)
   String get unmute => _zh ? '取消静音' : 'Unmute'; // desktop_unmute (HarmonyOS first)
+  // The playback bar, bar v3e (owner 2026-12-04): the heart likes on a click and rates on a long-press.
+  String get likeHold => _zh ? '喜欢 · 长按评分' : 'Like · long-press to rate'; // desktop_bar_like_hold
+  String get unlikeHold => _zh ? '取消喜欢 · 长按评分' : 'Unlike · long-press to rate'; // desktop_bar_unlike_hold
+  String barScore(String score) =>
+      _zh ? '你的评分 $score · 长按 ♥ 评分或清除' : 'Your score $score · long-press ♥ to rate or clear'; // desktop_bar_score
+  String get barNotRated => _zh ? '未评分 · 长按 ♥ 评分或清除' : 'Not rated · long-press ♥ to rate or clear'; // desktop_bar_not_rated
+  String get ringHint =>
+      _zh ? '长按爱心，再向上拖进评分条' : 'Long-press the heart, then drag up into the bar to rate'; // desktop_bar_ring_hint
+  String get panelOpen => _zh ? '打开歌词、关于和笔记' : 'Open lyrics, About and Note'; // desktop_bar_panel_open
+  String get panelClose => _zh ? '关闭歌词、关于和笔记' : 'Close lyrics, About and Note'; // desktop_bar_panel_close
+  String get rateDragUp => _zh ? '向上拖动评分' : 'Drag up to rate'; // desktop_rate_drag_up
+  String get rateRelease => _zh ? '松手评分' : 'Release to rate'; // desktop_rate_release
+  String get rateReleaseClear => _zh ? '松手清除' : 'Release to clear'; // desktop_rate_release_clear
+  String snackRated(String score, String title) => _zh ? '已评 $score · $title' : 'Rated $score · $title'; // desktop_snack_rated
   String get albumHint => _zh
       ? '单击歌曲查看剪贴簿 · 双击播放 · 右键查看更多'
       : 'Click a song for its scrapbook · double-click to play · right-click for more'; // desktop_album_hint
@@ -42,9 +55,11 @@ class DesktopStrings {
   String get keyboardShortcuts => _zh ? '键盘快捷键' : 'Keyboard shortcuts'; // home_tip_keyboard_shortcuts_title
   String get settings => _zh ? '设置' : 'Settings'; // shortcut_settings
   String get nowPlaying => _zh ? '正在播放' : 'Now Playing'; // shortcut_now_playing
-  String get like => _zh ? '喜欢' : 'Like'; // shortcut_like
   String rated(String score) => _zh ? '评分 $score / 10' : 'Rated $score out of 10'; // cmp_rating_state
   String get unrated => _zh ? '未评分' : 'Not rated'; // cmp_rating_state_unrated
+  String get clearRating => _zh ? '清除评分' : 'Clear rating'; // cmp_rating_clear
+  String get ratingCleared => _zh ? '已清除评分' : 'Rating cleared'; // np_rating_cleared
+  String get nothingPlaying => _zh ? '未在播放' : 'Nothing playing'; // np_empty_nothing_playing
   String get queue => _zh ? '队列' : 'Queue'; // np_pill_queue
   String get devices => _zh ? '设备' : 'Devices'; // np_pill_devices
   String get writeNote => _zh ? '写笔记' : 'Write a note'; // cmp_note_write_bar_cd

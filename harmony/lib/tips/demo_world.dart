@@ -314,7 +314,7 @@ class DemoPlaybackController extends PlaybackController {
   NowPlayingState build() => initial;
 
   @override
-  void showMessage(String text, {String? actionLabel, VoidCallback? onAction, bool long = false}) {}
+  void showMessage(String text, {String? actionLabel, VoidCallback? onAction, bool long = false, Duration? duration}) {}
 
   @override
   Future<void> playTracks(

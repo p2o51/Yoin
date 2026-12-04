@@ -893,7 +893,10 @@ class _PlaybackSnackbarHostState extends ConsumerState<PlaybackSnackbarHost> {
     setState(
       () => _shown.add(_ShownSnackbar(++_seq, message, actionLabel: text?.actionLabel, onAction: text?.onAction)),
     );
-    _timer = Timer((text?.long ?? false) ? snackbarLongDuration : snackbarShortDuration, _dismissCurrent);
+    _timer = Timer(
+      text?.duration ?? ((text?.long ?? false) ? snackbarLongDuration : snackbarShortDuration),
+      _dismissCurrent,
+    );
   }
 
   void _dismissCurrent() {

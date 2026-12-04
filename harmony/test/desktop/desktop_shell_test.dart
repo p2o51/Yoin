@@ -9,7 +9,6 @@ import 'package:yoin/desktop/desktop_shell_frame.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/detail/album_desktop_page.dart';
 import 'package:yoin/detail/detail_routes.dart';
-import 'package:yoin/nowplaying/now_playing_view_model.dart';
 import 'package:yoin/shell/shell_screen.dart';
 import 'package:yoin/shell/yoin_bottom_bar.dart';
 import 'package:yoin/theme/tokens.dart';
@@ -19,8 +18,6 @@ import 'desktop_harness.dart';
 
 DesktopShellControls _controls(WidgetTester tester) =>
     tester.widget<DesktopShellHost>(find.byType(DesktopShellHost)).controls;
-
-double? _rating(DesktopApp app) => (app.container.read(nowPlayingViewModelProvider) as NowPlayingContent).rating;
 
 /// The bar's own alpha (the frame's Opacity right above it).
 double _barAlpha(WidgetTester tester) => tester
@@ -104,37 +101,6 @@ void main() {
   });
 
   group('the bar', () {
-    testWidgets('should_writeNothing_when_heartHeldWithoutDrag', (tester) async {
-      final app = await pumpDesktopApp(tester);
-      expect(_rating(app), isNull);
-      final heart = tester.getCenter(find.byKey(const ValueKey('desktop-heart')));
-      final gesture = await tester.startGesture(heart);
-      await tester.pump(const Duration(milliseconds: 700));
-      expect(find.byKey(const ValueKey('desktop-held-rating')), findsOneWidget, reason: 'the rating bar stands up');
-      await gesture.up();
-      await desktopFrames(tester, 20);
-      expect(find.byKey(const ValueKey('desktop-held-rating')), findsNothing);
-      expect(_rating(app), isNull, reason: 'a hold let go where it started writes nothing');
-      expect(app.player.calls.where((c) => c == 'toggleFavorite'), isEmpty, reason: 'a hold is not a like');
-      await finishDesktopApp(tester, app);
-    });
-
-    testWidgets('should_writeOnceOnRelease_when_heartHeldAndDragged', (tester) async {
-      final app = await pumpDesktopApp(tester);
-      final heart = tester.getCenter(find.byKey(const ValueKey('desktop-heart')));
-      final gesture = await tester.startGesture(heart);
-      await tester.pump(const Duration(milliseconds: 700));
-      for (var i = 0; i < 8; i++) {
-        await gesture.moveBy(const Offset(0, -10));
-        await tester.pump(const Duration(milliseconds: 16));
-      }
-      expect(_rating(app), isNull, reason: 'a draft while dragging');
-      await gesture.up();
-      await desktopFrames(tester, 10);
-      expect(_rating(app), 5.0);
-      await finishDesktopApp(tester, app);
-    });
-
     testWidgets('should_like_when_heartClicked', (tester) async {
       final app = await pumpDesktopApp(tester);
       await tester.tap(find.byKey(const ValueKey('desktop-heart')));
@@ -176,7 +142,7 @@ void main() {
       final app = await pumpDesktopApp(tester);
       final key = find.byKey(const ValueKey('desktop-bar-play-mode'));
       final colors = Theme.of(tester.element(key)).colorScheme;
-      expect(tester.getSize(key), const Size.square(40), reason: 'a 40 hit box');
+      expect(tester.getSize(key), const Size.square(DesktopShellTokens.barPlayMode), reason: 'the bar\'s 32 box');
       expect(
         find.descendant(
           of: key,
@@ -226,23 +192,48 @@ void main() {
       await finishDesktopApp(tester, app);
     });
 
-    testWidgets('should_orderTheEndGroup_when_laidOut', (tester) async {
+    testWidgets('should_putControlsLeftAndTheSongRight_when_laidOut', (tester) async {
       final app = await pumpDesktopApp(tester);
       double x(Finder f) => tester.getCenter(f).dx;
+      // Left: the play key and NEXT, the play-mode key at the row's end, PREVIOUS under PLAY, the volume.
+      final play = x(find.byKey(const ValueKey('desktop-bar-play')));
+      final next = x(find.byKey(const ValueKey('desktop-bar-next')));
       final mode = x(find.byKey(const ValueKey('desktop-bar-play-mode')));
       final volume = x(find.byKey(const ValueKey('desktop-bar-mute')));
-      final note = x(find.byTooltip('Write a note  ·  Ctrl N'));
-      final queue = x(find.byTooltip('Queue'));
+      expect([play, next, mode, volume], orderedEquals([play, next, mode, volume]..sort()));
+      expect(
+        tester.getCenter(find.byKey(const ValueKey('desktop-bar-previous'))).dy,
+        greaterThan(tester.getCenter(find.byKey(const ValueKey('desktop-bar-play'))).dy),
+        reason: 'PREVIOUS sits under the play key',
+      );
+      // Right, from the window's edge in: the cover (and its arrow), the title, the ring over the heart,
+      // Note, Devices, Queue, Focus.
       final focus = x(find.byTooltip('Focus  ·  Ctrl L'));
-      expect([mode, volume, note, queue, focus], orderedEquals([mode, volume, note, queue, focus]..sort()));
+      final queue = x(find.byTooltip('Queue'));
+      final devices = x(find.byTooltip('Devices'));
+      final note = x(find.byTooltip('Write a note  ·  Ctrl N'));
+      final heart = x(find.byKey(const ValueKey('desktop-heart')));
+      final title = x(find.byKey(const ValueKey('desktop-bar-title')));
+      final cover = x(find.byKey(const ValueKey('desktop-bar-cover')));
+      expect(
+        [volume, focus, queue, devices, note, heart, title, cover],
+        orderedEquals([volume, focus, queue, devices, note, heart, title, cover]..sort()),
+      );
+      final ring = tester.getRect(find.byKey(const ValueKey('desktop-bar-ring')));
+      final heartRect = tester.getRect(find.byKey(const ValueKey('desktop-heart')));
+      expect(ring.size, heartRect.size, reason: 'the ring and the heart are the same size');
+      expect(ring.center.dx, heartRect.center.dx);
+      expect(heartRect.top - ring.bottom, DesktopShellTokens.ringGap, reason: 'the ring stands above the heart');
+      final bar = tester.getRect(find.byType(DesktopPlayerBar));
+      expect(bar.right - tester.getRect(find.byKey(const ValueKey('desktop-bar-cover'))).right, DesktopShellTokens.barEndPadding);
       await finishDesktopApp(tester, app);
     });
 
-    testWidgets('should_dropTheVolumeSlider_when_windowNarrow', (tester) async {
+    testWidgets('should_fitEverything_when_windowIsTheNarrowestShell', (tester) async {
       final app = await pumpDesktopApp(tester, size: const Size(960, 640));
       expect(find.byType(DesktopPlayerBar), findsOneWidget);
-      expect(find.byKey(const ValueKey('desktop-bar-volume')), findsNothing);
       expect(find.byKey(const ValueKey('desktop-bar-mute')), findsOneWidget);
+      expect(find.byKey(const ValueKey('desktop-bar-title')), findsOneWidget);
       expect(tester.takeException(), isNull, reason: 'no overflow at the narrowest shell');
       await finishDesktopApp(tester, app);
     });
