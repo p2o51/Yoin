@@ -36,6 +36,24 @@ Background: `docs/mac-compose-spike.md`.
   A mode change mid-song calls `yoin_player_end_after_current`: AVQueuePlayer drops the items after the
   current one and MusicKit removes the later queue entries, so the song plays on and the next one comes
   from the new order (no gapless hand-over at that one transition).
+- Queue edits (`playNext`, `addToQueue`, `removeAt`, `move`, `clearQueued`, `skipToIndex`; rules in
+  `PlayQueue.kt`, parity in `docs/mac-ui.md`): the JVM queue changes first, then the loaded segment in place through
+  `yoin_player_insert` / `yoin_player_remove` / `yoin_player_move` (engine indexes, always after the current item), so
+  the playing song never stops or jumps. A song for the other engine landing inside the segment cuts the segment there
+  (`remove` of the rest; the next segment loads at the cut); edits behind the current item only narrow the segment;
+  repeat one keeps its one-track segment. Engines:
+  - **AVQueuePlayer** (all native): the URL list changes, then the items after the current one are lined up again —
+    an item already enqueued for its place stays (with what it preloaded), missing ones are made with
+    `insert(_:after:)`, the rest `remove(_:)`d. `swift test` (`Tests/YoinMacPlayerTests`) checks this on silent WAVs,
+    never played.
+  - **MusicKit** (native where macOS allows; checked against the macOS 27.2 SDK's `ApplicationMusicPlayer.Queue`):
+    insert right after the current entry = `queue.insert(_:position: .afterCurrentEntry)`, at the end = `.tail`,
+    elsewhere = `queue.entries.insert(contentsOf:at:)` (`Entries` is a RangeReplaceableCollection on macOS 14+);
+    remove = `entries.remove(at:)`; move = remove the entry + insert a new `Queue.Entry` for the same song (an entry
+    isn't re-inserted). Edits run in order after the queue is prepared; skips wait for them. **Fallback:** if MusicKit
+    throws or its entries don't come out as asked, the engine ends after the current entry (as for a play-mode change)
+    and sends `cut` (event 5); the song plays on and the JVM loads what follows from its own queue at the song's end —
+    no gap or jump in the song, only no gapless hand-over there. Not exercised against a real Apple Music queue yet.
 - Volume: `setVolume` sets AVQueuePlayer's volume. ApplicationMusicPlayer has no volume API on macOS;
   Apple Music follows the system output volume.
 - MusicKit has no "queue finished" signal; the engine infers it (playback stopped by itself within
@@ -62,7 +80,8 @@ M75T74PTC4 **as `com.gpo.yoin.mac`**. Unsigned runs (`gradle run`) use `-Pyoin.m
 
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
-./gradlew :desktopApp:test                                   # JVM routing/state tests (fake native layer)
+./gradlew :desktopApp:test                                   # JVM routing/state/queue tests (fake native layer)
+(cd mac/YoinMacPlayer && swift test)                         # AVQueuePlayer queue edits on silent WAVs (never played)
 ./gradlew :desktopApp:run -Pyoin.musickitToken=worker        # builds the dylib (swift build -c release) and runs
 ./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=$HOME/.gradle/jdks/temurin-25/Contents/Home
 # → desktopApp/build/compose/binaries/main/app/Yoin.app, dylib in Contents/app/resources,

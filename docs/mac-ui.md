@@ -54,7 +54,11 @@ edithome,addapple`, `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of 
 account id; the token pair stays in memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes
 the bar's hold-to-rate, pointer in the bar at 8.6 / on the clear button, for screenshots),
 `yoin.dev.marks=rate:<0–10>,clear,heart,wait:<ms>` (after play and route, on the playing song, through the
-same calls as the bar's heart and hold-to-rate: checks the write-back against the mock).
+same calls as the bar's heart and hold-to-rate: checks the write-back against the mock),
+`yoin.dev.queue=next:<albumId>:<track#>,add:…,nextalbum:<albumId>,addalbum:…,remove:<i>,move:<from>:<to>,clear,
+skip:<i>,seek:<sec>,mode:<PlayMode>,open,hover:<i>,wait:<ms>` (queue edits through the menus' and the card's calls;
+each step prints the queue to stderr; with the real player, `YOIN_AV_DEBUG=1` makes AVQueuePlayer print its own
+queue — song ids only — after each edit).
 
 ## Layout
 
@@ -65,10 +69,11 @@ same calls as the bar's heart and hold-to-rate: checks the write-back against th
 | Rail | `shell/LibraryRail.kt` | covers with memory marks, playing bar; ⌘B expands (filters, titles, scores) |
 | Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating: click the heart = like; hold it 0.32 s (it never moves) and a rated song's ring morphs in place into the clear button (circle → rounded square in an error tint with a bin; under the pointer it swells into the red 9-sided cookie) while the rating bar rises above it; drag up into the bar = live score ("Release to rate"), release on the clear button = clear with Undo in the snackbar for 5 s, anywhere else = cancel. An unrated song's ring stays a ring. Mode and volume persist in settings |
 | Panel | `shell/RightPanel.kt` | Lyrics / About / Note only |
+| Queue card | `shell/QueuePanel.kt` | over the bar's right end (the bar's Queue key): Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics; bar and leave key fade after 4 s idle |
 | Pages | `pages/` | Home (Activities — the newest card takes the wide slot, 3 : 2, the second widening to its title —, Jump Back In, Recently Added, Memories deck, Rediscover, Playlists; Edit Home order/visibility), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
 | Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⌘,, Esc, ? (AWT key dispatch) |
-| Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu, album / playlist / artist menu |
+| Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue …), album / playlist / artist menu (… Play next / Add to queue for all its songs) |
 
 **Title bar.** On the JetBrains Runtime the native title bar is made 52 dp tall (`jbr-api`
 `CustomTitleBar`) so macOS centres the traffic lights on the row; empty parts of the row pass presses
@@ -131,6 +136,27 @@ committed) or an **iOS-type client for `com.gpo.yoin.mac`** used through GoogleS
 (custom URL scheme in the app's Info.plist), and add it to the consent screen's test users / verification.
 Then: refresh token in the Keychain, the read-only first pull and backup as on iOS, and Settings › Cloud sync.
 
+## Queue editing (parity with Android, 2026-12-04)
+
+Android's rules come from `Media3QueueController` (`addItemsToQueue`, `moveQueueItem`, `removeQueueItem`,
+`clearUserQueue`, `skipToQueueItem`), `AppleMusicMedia3Player` and `ui/component/QueueSheet.kt`. The Mac keeps the
+queue on the JVM (`player/PlayQueue.kt`, the source of truth; both players use it) and edits the native queue in
+place, so the song that plays never stops or jumps (`docs/mac-player.md`, "Queue edits").
+
+| Android | Mac |
+|---|---|
+| **Play next** (track menu; album / playlist / artist menu for all its songs): right after the current song; several in a row → the last one added plays first; snackbar "N songs will play next" | the same (`YoinApp.playNext`, `DesktopPlayer.playNext`), same snackbar |
+| **Add to queue**: after the user-added songs that follow the current one ("Next in queue"), before the rest of the album / playlist; snackbar "Added N songs to the queue". Apple Music on Android can only append there (MusicKit for Android: after current or at the end) | the same for every source — MusicKit on macOS can insert anywhere in its entries, so Apple Music follows the Subsonic rule |
+| Nothing playing: the songs go into the idle player, nothing starts | the same: they become the queue, paused; Play starts them |
+| **Queue sheet**: Now playing · Next in queue (Clear) · Next from: album / Next up; played songs hidden | the queue card: Now playing · Next in queue (Clear) · Next up (the Mac doesn't track "playing from" yet, so no album name) |
+| **Remove**: swipe a row left; any song but the current one | hover ✕, right-click → Remove from queue, or Delete / ⌫ over the row; not the current song |
+| **Move**: drag a row's handle within its part (queued or the rest); Media3 `moveMediaItem(from, to)` | drag the row (hover shows the handle) within its part; same semantics |
+| **Clear** (Next in queue): removes every user-added song still to play | the same (`clearQueued`) |
+| **Tap a song**: plays it from its start | click a row (or right-click → Play) |
+| **Shuffle**: Media3 inserts added songs at random points of its shuffle order; no reordering while shuffled ("Shuffle is on: turn it off to reorder songs."), removing works | the Mac's queue *is* the play order while shuffled, so Play next plays next and Add to queue lands after Next in queue; added songs join the unshuffled order right after the song they follow, so turning shuffle off keeps them there; no reordering while shuffled (same hint), removing works |
+| Apple Music: remove only, no reordering (MusicKit for Android) | Apple Music can be reordered too (MusicKit's entries on macOS) |
+| Spotify: read only | Spotify doesn't play on the Mac yet |
+
 ## Apple Music queue: "Prepare queue failed with unexpected start item"
 
 `ApplicationMusicPlayer.Queue(for:startingAt:)` + `prepareToPlay()` fails with
@@ -147,6 +173,7 @@ longer rows (`AppleMusicMapper.song`).
 ## Not done yet
 
 Cloud sync of scores with Android (needs a Google client for the desktop app — "Scores and hearts" above);
-album-page scrapbook lacks Ask / About cards and to-dos; Spotify (its heart, sign-in, playback); queue editing ("play next" re-hands
-the queue to the player at the same second — a native insert needs MusicKit `queue.insert` and an
-AVQueuePlayer insert behind a new C call); localisation beyond en / zh; notarization.
+album-page scrapbook lacks Ask / About cards and to-dos; Spotify (its heart, sign-in, playback); the queue card's
+"Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
+the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the
+AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization.
