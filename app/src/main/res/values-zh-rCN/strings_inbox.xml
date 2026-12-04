@@ -33,7 +33,6 @@
     <string name="inbox_sheet_scan">扫描专辑条码</string>
     <string name="inbox_sheet_scan_hint">CD 或黑胶唱片条码</string>
     <string name="inbox_sheet_add">加入收件箱</string>
-    <string name="inbox_sheet_barcode_hint">对准专辑的条形码</string>
     <string name="inbox_sheet_barcode_found">由条形码匹配</string>
     <string name="inbox_sheet_added">已在收件箱</string>
     <!-- Draft -->

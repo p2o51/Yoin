@@ -35,7 +35,6 @@
     <string name="inbox_sheet_scan">Scan album barcode</string>
     <string name="inbox_sheet_scan_hint">CD or vinyl barcode</string>
     <string name="inbox_sheet_add">Add to Inbox</string>
-    <string name="inbox_sheet_barcode_hint">Point at the album\'s barcode</string>
     <string name="inbox_sheet_barcode_found">Matched by barcode</string>
     <string name="inbox_sheet_added">In your Inbox</string>
     <!-- Draft: a barcode nothing was found for, and the way to try another. -->
