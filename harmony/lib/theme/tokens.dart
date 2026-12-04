@@ -1957,10 +1957,11 @@ abstract final class DesktopShellTokens {
   static const double barTimeMinWidth = 40;
   static const double barTimeGap = 8;
 
-  /// The end group: Now Playing's play-mode key at this height, the volume (speaker key + slim slider),
-  /// then the tools; the gap after the play mode and after the volume.
-  static const double barPlayMode = 32;
-  static const double barPlayModeIcon = 18;
+  /// The end group: the play-mode key in its plain form (a bare glyph in a 40 hit box, a primary dot
+  /// under it when lit), the volume (speaker key + slim slider), then the tools; the gap after the play
+  /// mode and after the volume.
+  static const double barPlayMode = 40;
+  static const double barPlayModeIcon = 22;
   static const double barVolumeSlider = 96;
   static const double barVolumeTrack = 4;
   static const double barVolumeThumb = 6;

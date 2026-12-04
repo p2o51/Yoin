@@ -19,6 +19,7 @@ import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
 import '../ui/shapes/cookie_unit.dart';
 import 'desktop_layout.dart';
+import 'desktop_shell_frame.dart' show DesktopShellColors;
 import 'desktop_strings.dart';
 import 'desktop_title_row.dart';
 
@@ -86,7 +87,8 @@ class DesktopVolume extends Notifier<double> {
 ///   dragging up or down sets the score and letting go writes it once, as Now Playing's bar does.
 /// - **Centre**: PREVIOUS (a bare glyph) · PLAY | PAUSE (a short pill) · NEXT (a bare glyph), over
 ///   Now Playing's wave with the elapsed time before it and the song's length after it.
-/// - **End**: Now Playing's play-mode key (list loop → shuffle → repeat one; hold to split), the volume
+/// - **End**: Now Playing's play-mode key in its plain form (a bare glyph, primary with a dot under it
+///   when not list loop; list loop → shuffle → repeat one; hold to split), the volume
 ///   (speaker key + slim slider; the slider steps out first when the end runs short), then Note (write at
 ///   this second), Queue, Devices (where the service has them) and Focus.
 ///
@@ -805,6 +807,8 @@ class _Tools extends ConsumerWidget {
                   iconSize: DesktopShellTokens.barPlayModeIcon,
                   mode: state?.playMode ?? PlayMode.defaultMode,
                   onSetPlayMode: vm.setPlayMode,
+                  plain: true,
+                  plainGround: DesktopShellColors.of(Theme.of(context).colorScheme).room,
                 ),
               ),
             ),

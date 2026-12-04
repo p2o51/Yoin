@@ -718,6 +718,9 @@ const double _playModeGlyphInset = 10;
 /// Below this much split the second symbol sits exactly under the first: one is drawn.
 const double _playModeSplitShownFrom = 0.02;
 
+/// The plain play-mode key's lit dot (Spotify's): its diameter.
+const double playModePlainDot = 4;
+
 /// The play-mode pill when split: two segments of 0.8 × the control size (playModeNaturalWidth).
 double playModeNaturalWidth(double controlSize) => controlSize * 1.6 + _playModeSegmentGap;
 
@@ -793,7 +796,18 @@ class PlayModeButton extends StatefulWidget {
     this.onShowedSplit,
     this.nowMs,
     this.glowBounds,
+    this.plain = false,
+    this.plainGround,
   });
+
+  /// The desktop bar's form (owner 2026-12-04, as on the Mac): bare glyphs, no circle or segments
+  /// behind them. A lit glyph (any mode but list loop; split, its axis off the default) is primary with
+  /// a [playModePlainDot] dot centred under it; an unlit one is onSurfaceVariant. Same cycle, same hold
+  /// to split. Now Playing keeps the filled form.
+  final bool plain;
+
+  /// What a plain key sits on, for the repeat-off slash's gap (null: no gap).
+  final Color? plainGround;
 
   /// Where the key sits (reported by its host), for the action light a change fires.
   final GlobalRectProbe? glowBounds;
@@ -986,12 +1000,35 @@ class PlayModeButtonState extends State<PlayModeButton> with TickerProviderState
         final inner = math.max(0.0, h * _playModeInnerCornerRatio * f);
         final glyphSplit = math.min(widget.iconSize, (splitW - _playModeSegmentGap) / 2 - _playModeGlyphInset);
         final glyph = widget.iconSize + (glyphSplit - widget.iconSize) * f.clamp(0.0, 1.0);
-        Color container(double lit) => Color.lerp(colors.tertiaryContainer, colors.primary, lit.clamp(0.0, 1.0))!;
-        Color content(double lit) => Color.lerp(colors.onTertiaryContainer, colors.onPrimary, lit.clamp(0.0, 1.0))!;
+        final plain = widget.plain;
+        Color container(double lit) =>
+            plain ? Colors.transparent : Color.lerp(colors.tertiaryContainer, colors.primary, lit.clamp(0.0, 1.0))!;
+        Color content(double lit) => plain
+            ? Color.lerp(colors.onSurfaceVariant, colors.primary, lit.clamp(0.0, 1.0))!
+            : Color.lerp(colors.onTertiaryContainer, colors.onPrimary, lit.clamp(0.0, 1.0))!;
         final leftBg = container(_leftLit.value);
         final rightBg = container(_rightLit.value);
         final leftFg = content(_leftLit.value);
         final rightFg = content(_rightLit.value);
+        final leftHalo = plain ? (widget.plainGround ?? Colors.transparent) : leftBg;
+        final rightHalo = plain ? (widget.plainGround ?? Colors.transparent) : rightBg;
+        // Plain: the lit dot under a glyph, between the glyph's foot and the key's.
+        final dotTop = math.min(h - playModePlainDot, (h + glyph) / 2 + (h - glyph) / 4 - playModePlainDot / 2);
+        Widget dot(String side, double centre, double alpha) => Positioned(
+          key: ValueKey(('play-mode-dot', side)),
+          left: centre - playModePlainDot / 2,
+          top: dotTop,
+          child: IgnorePointer(
+            child: Opacity(
+              opacity: alpha.clamp(0.0, 1.0),
+              child: Container(
+                width: playModePlainDot,
+                height: playModePlainDot,
+                decoration: BoxDecoration(color: colors.primary, shape: BoxShape.circle),
+              ),
+            ),
+          ),
+        );
         final leftRadius = BorderRadius.horizontal(left: Radius.circular(outer), right: Radius.circular(inner));
         final rightRadius = BorderRadius.horizontal(left: Radius.circular(inner), right: Radius.circular(outer));
         final centre = width / 2;
@@ -1041,7 +1078,7 @@ class PlayModeButtonState extends State<PlayModeButton> with TickerProviderState
                     symbol: leftSymbol,
                     size: glyph,
                     color: leftFg,
-                    halo: leftBg,
+                    halo: leftHalo,
                     slash: slash * (1 - f).clamp(0.0, 1.0),
                   ),
                 ),
@@ -1055,11 +1092,15 @@ class PlayModeButtonState extends State<PlayModeButton> with TickerProviderState
                       symbol: rightSymbol,
                       size: glyph,
                       color: rightFg,
-                      halo: rightBg,
+                      halo: rightHalo,
                       slash: slash * f.clamp(0.0, 1.0),
                     ),
                   ),
                 ),
+              if (plain) ...[
+                dot('start', leftCentre, _leftLit.value),
+                if (showRight) dot('end', rightCentre, _rightLit.value * f.clamp(0.0, 1.0)),
+              ],
               if (!_split)
                 Positioned.fill(
                   child: Semantics(

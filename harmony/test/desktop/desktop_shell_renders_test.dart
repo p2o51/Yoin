@@ -1,7 +1,7 @@
 // Renders of the HarmonyOS desktop shell (Android DesktopShellRenders): Home, the album page with its
 // scrapbook open on a clicked song, the Lyrics / About / Note panel, and Focus, at 1280 × 800 and
-// 1440 × 900, light and dark, with the app's fonts; the playback bar on its own (bar-*), also at the
-// narrowest shell, 960 × 640, where the volume slider steps out. Off by default:
+// 1440 × 900, light and dark, with the app's fonts; the playback bar on its own (bar-*), and at 960 × 640
+// (the volume slider steps out) and 1280 × 800 in list loop and in shuffle (bar-only-*). Off by default:
 //
 //   flutter test test/desktop/desktop_shell_renders_test.dart \
 //     --dart-define=YOIN_SCREENSHOT_DIR=/some/dir [--dart-define=YOIN_CJK_FONT_DIR=~/Library/Fonts]
@@ -10,6 +10,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:yoin/desktop/desktop_player_bar.dart';
 import 'package:yoin/desktop/desktop_shell_host.dart';
 import 'package:yoin/detail/detail_routes.dart';
+import 'package:yoin/playback/play_mode.dart';
 import 'package:yoin/playback/playhead.dart';
 
 import 'desktop_harness.dart';
@@ -71,12 +72,21 @@ void main() {
     }
   }
 
-  for (final brightness in Brightness.values) {
-    testWidgets('desktop bar 960x640-${brightness.name}', skip: desktopScreenshotDir.isEmpty, (tester) async {
-      final app = await pumpDesktopApp(tester, size: const Size(960, 640), brightness: brightness, frames: 80);
-      await seekForRender(tester, app);
-      await captureDesktopPart(tester, app.boundary, find.byType(DesktopPlayerBar), 'bar-960x640-${brightness.name}');
-      await finishDesktopApp(tester, app);
-    });
+  // The bar alone in list loop (the play-mode glyph quiet) and in shuffle (primary, the dot under it), at the
+  // narrowest shell (no volume slider) and at 1280.
+  for (final size in const [Size(960, 640), Size(1280, 800)]) {
+    for (final brightness in Brightness.values) {
+      final tag = '${size.width.toInt()}x${size.height.toInt()}-${brightness.name}';
+      testWidgets('desktop bar $tag', skip: desktopScreenshotDir.isEmpty, (tester) async {
+        final app = await pumpDesktopApp(tester, size: size, brightness: brightness, frames: 80);
+        await seekForRender(tester, app);
+        final bar = find.byType(DesktopPlayerBar);
+        await captureDesktopPart(tester, app.boundary, bar, 'bar-only-$tag-loop');
+        fire(app.player.setMode(PlayMode.shuffle));
+        await desktopFrames(tester, 40);
+        await captureDesktopPart(tester, app.boundary, bar, 'bar-only-$tag-shuffle');
+        await finishDesktopApp(tester, app);
+      });
+    }
   }
 }

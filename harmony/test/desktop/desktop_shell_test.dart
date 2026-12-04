@@ -172,6 +172,42 @@ void main() {
       await finishDesktopApp(tester, app);
     });
 
+    testWidgets('should_showABareGlyphLitWithADot_when_modeLeavesListLoop', (tester) async {
+      final app = await pumpDesktopApp(tester);
+      final key = find.byKey(const ValueKey('desktop-bar-play-mode'));
+      final colors = Theme.of(tester.element(key)).colorScheme;
+      expect(tester.getSize(key), const Size.square(40), reason: 'a 40 hit box');
+      expect(
+        find.descendant(
+          of: key,
+          matching: find.byWidgetPredicate(
+            (w) =>
+                w is DecoratedBox &&
+                w.decoration is BoxDecoration &&
+                (w.decoration as BoxDecoration).borderRadius != null &&
+                (w.decoration as BoxDecoration).color != Colors.transparent,
+          ),
+        ),
+        findsNothing,
+        reason: 'no circle or segments behind the glyph',
+      );
+      double dotAlpha() => tester
+          .widget<Opacity>(
+            find.descendant(of: find.byKey(const ValueKey(('play-mode-dot', 'start'))), matching: find.byType(Opacity)),
+          )
+          .opacity;
+      Color glyph() => tester.widget<Icon>(find.descendant(of: key, matching: find.byType(Icon))).color!;
+      expect(dotAlpha(), 0, reason: 'list loop: no dot');
+      expect(glyph(), isSameColorAs(colors.onSurfaceVariant));
+      expect(find.descendant(of: key, matching: find.bySemanticsLabel('Play mode')), findsOneWidget);
+
+      await tester.tap(key);
+      await desktopFrames(tester, 40);
+      expect(dotAlpha(), closeTo(1, 0.01), reason: 'shuffle: the dot');
+      expect(glyph(), isSameColorAs(colors.primary));
+      await finishDesktopApp(tester, app);
+    });
+
     testWidgets('should_setTheLocalVolume_when_sliderMovedOrMuted', (tester) async {
       final app = await pumpDesktopApp(tester);
       double volume() => app.container.read(desktopVolumeProvider);
