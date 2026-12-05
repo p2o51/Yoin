@@ -73,12 +73,13 @@ object FocusInkParams {
     const val LyricCutGap = 16.0
     const val LyricCutFade = 40.0
 
-    // Fixed in the prototype's code (not knobs).
-    /** The scroll's ease-out: 0.75 s, cubic. */
-    const val ScrollSec = 0.75
+    // Fixed in the prototype's code (not knobs); the owner's aesthetic (round 5, "viscous, damp: the lyric
+    // scroll is slower") stretches both: prototype 0.75 s / 0.9 s.
+    /** The scroll's ease-out: 1.1 s, cubic. */
+    const val ScrollSec = 1.1
 
-    /** The leaving line's own, gentler glide: 0.9 s, quadratic. */
-    const val LeaveGlideSec = 0.9
+    /** The leaving line's own, gentler glide: 1.3 s, quadratic. */
+    const val LeaveGlideSec = 1.3
     const val SwapAt = 0.45
 
     /**

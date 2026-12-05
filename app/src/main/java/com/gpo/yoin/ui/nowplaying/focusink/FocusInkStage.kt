@@ -128,9 +128,14 @@ class FocusInkHost {
     /** 0..1: how much of the transport shows (1 awake, 0 at ease): the ink lyrics stay clear of it by this much. */
     var controlsShown = 1f
 
-    /** Root px rects (left, top, right, bottom) of the app's title block and transport over the pool; NaN = none. */
-    val titleRect = FloatArray(4) { Float.NaN }
-    val transportRect = FloatArray(4) { Float.NaN }
+    /**
+     * The pool's paper tone (the far end from the app's text colours: deep in the dark theme, near-white
+     * in the light one): the app's texts over the pool carry a soft halo in it (rememberFocusTextHalo).
+     */
+    var textHalo by mutableStateOf(Color.Unspecified)
+
+    /** Where the stage stands the album's spine (stage dp, x y w h), or null: the layout draws it there in focus. */
+    var spine by mutableStateOf<FloatArray?>(null)
 
     /** 0..1: how much of the cover the stage draws (the layout fades its own cover by this). */
     var coverOwned by mutableFloatStateOf(0f)
@@ -436,7 +441,8 @@ private fun FocusInkLayers(
                 val u = state.compositeUniforms
                 // the base everywhere; the cover only over its rect; each line only over its own quad
                 drawRect(baseBrush)
-                val cr = u["uCovR"]
+                // the cover's rect grown past its dissolving edges: its dye runs on into the pool
+                val cr = u["uCovX"] ?: u["uCovR"]
                 if (u["uCovOn"]?.get(0) == 1f && cr != null) {
                     val left = cr[0].coerceAtLeast(0f)
                     val top = cr[1].coerceAtLeast(0f)
@@ -1006,6 +1012,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         }
         if (poolSeed == null) poolSeed = focusPoolSeed(a.key)
         val target = a.palette(dark)
+        val halo = Color(target.paper.toArgb())
+        if (host.textHalo != halo) host.textHalo = halo
         val sh = shown
         if (sh == null || shownDark != dark) {
             shown = FocusInkShown(target)
@@ -1033,6 +1041,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             appCoverBottomDp = (coverRoot?.bottom ?: 0f) / densityPx,
         )
         val full = geo.coverFull
+        val sp = geo.spine
+        if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
         val layout = geo.layout
         val frame = geo.frame
         val rest = handoff.restCover ?: appCover ?: full
@@ -1097,7 +1107,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (nowNanos - lastDraw < gap && !(poolDue && !drawNow)) return false
         val controlsShown = host.controlsShown
         val sig = signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 +
-            controlsShown.toBits() + 7L * host.titleRect[1].toBits() + 13L * host.transportRect[1].toBits()
+            controlsShown.toBits()
         if (sig == lastSig && !poolDue) return false
 
         val coverA = (if (change.on) oldArt else a) ?: a
@@ -1122,8 +1132,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             melt = tr.melt,
             lyricsAlpha = tr.lyricsAlpha,
             controlsShown = controlsShown,
-            titleRect = stageRect(host.titleRect, origin, densityPx, titleRectDp),
-            transportRect = stageRect(host.transportRect, origin, densityPx, transportRectDp),
         )
         focusInkUniforms(input, uniforms)
         val old = oldArt ?: a
@@ -1187,19 +1195,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     }
 
     /** A cheap fingerprint of everything that changes the composite. */
-    private val titleRectDp = FloatArray(4)
-    private val transportRectDp = FloatArray(4)
-
-    /** A root-px rect (l t r b) as stage dp (x y w h) in [out]; null when not reported. */
-    private fun stageRect(r: FloatArray, origin: Offset, densityPx: Float, out: FloatArray): FloatArray? {
-        if (r[0].isNaN() || r[2] <= r[0]) return null
-        out[0] = (r[0] - origin.x) / densityPx
-        out[1] = (r[1] - origin.y) / densityPx
-        out[2] = (r[2] - r[0]) / densityPx
-        out[3] = (r[3] - r[1]) / densityPx
-        return out
-    }
-
     private fun signature(
         ft: Double,
         songAt: Double,

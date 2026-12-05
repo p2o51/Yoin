@@ -53,7 +53,19 @@ class FocusInkRenderDumpTest {
             Scene("lime", false, owner, 11.2, "phone-controls", controlsShown = 1f),
             Scene("black", true, owner, 9.6, "exit"),
             Scene("black", false, owner, 9.6, "exit"),
-            Scene("lime", true, owner, 11.2, "phone-controls-guard", controlsShown = 1f),
+            // round 5b: the owner's St. Vincent frame (cover cropped from the device screenshot) and a light
+            // cover, early (t 1 s) and settled (t 10 s), phone / near-square / two columns
+        ) + listOf(1.0, 10.0).flatMap { t ->
+            listOf(true, false).flatMap { dark ->
+                listOf(
+                    Scene("stvincent", dark, owner, t, "phone", controlsShown = 1f),
+                    Scene("stvincent", dark, owner, t, "square-673x800", w = 673f, h = 800f, controlsShown = 1f),
+                    Scene("stvincent", dark, owner, t, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
+                )
+            }
+        } + listOf(
+            Scene("lime", false, owner, 10.0, "square-673x800", w = 673f, h = 800f, controlsShown = 1f),
+            Scene("lime", false, owner, 10.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
         )
         for (s in scenes) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })
     }
@@ -171,9 +183,6 @@ class FocusInkRenderDumpTest {
             poolMix = 1f, poolScale = poolPx / density, layout = geo.layout,
             reveal = tr.reveal, coverCorner = tr.cornerPx, melt = tr.melt, lyricsAlpha = tr.lyricsAlpha,
             controlsShown = s.controlsShown,
-            // the phone's title block and transport (as the prototype's phone has them)
-            titleRect = if (s.w == 412f) floatArrayOf(28f, 813f, 356f, 64f) else null,
-            transportRect = if (s.w == 412f) floatArrayOf(16f, 694f, 380f, 110f) else null,
         )
         val u = focusInkUniforms(input)
         fun tile(argb: IntArray, n: Int, name: String) =
@@ -185,7 +194,7 @@ class FocusInkRenderDumpTest {
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
             """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
-                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}]}""",
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"density":$density}""",
         )
     }
 

@@ -112,7 +112,7 @@ The fix:
 
 - **Ready at rest.** The stage is composed whenever the layout can show it, and its single frame loop never restarts. At rest it prepares the song (the cover and its palette, the lyric layout, the glyph atlas, one pool texture), then sleeps until focus moves or the song changes. Once prepared it sets `armed`, and the layout hands its own lyric list over on the very first frame of focus, before the app's focus pose can show. Round 3: in the previous build the loop was relaunched when focus started, which let about 100 ms of the app's own pose through.
 - **The chrome follows the stage.** The top bar, the rating column and the Queue / Write pills step away on whichever is further in, the app's focus or the stage's, so on exit they don't pop back while the stage is still full-bleed. With the stage armed, the pills simply fade instead of dissolving into dots over the pool.
-- **Its own progress.** The stage runs on its own progress `e` (`FocusInkHandoff`). It follows the *direction* of the app's focus spring on a slower, critically damped spring (ω = 8 rad/s, settling in about 0.6 s). It is velocity-continuous, so a reversal mid-way turns round from where it is, and exiting is entering in reverse.
+- **Its own progress.** The stage runs on its own progress `e` (`FocusInkHandoff`). It follows the *direction* of the app's focus spring on a slower, critically damped spring (ω = 6.5 rad/s since round 5b, settling in about 0.75 s; it was 8 rad/s / 0.6 s). It is velocity-continuous, so a reversal mid-way turns round from where it is, and exiting is entering in reverse.
 - **Latched endpoints.** The stage takes the app cover's rect while the app is at rest, and the app list's top while it is in focus. The app's in-between poses never drive what is drawn.
 - **Hand-over** (`focusHandover`):
   - From the first frame of entering, the stage draws and owns the cover, so the app's cover is hidden.
@@ -168,13 +168,43 @@ Before/after stills: `focus-v15-android/type-before-after/`.
 
 **Dark covers.** The exit soak's pale pigment was lu + .3 (grey smoke over a black cover). Over near-black (`dimU`, lu < .06 → .32), the lift goes to .05 (dark theme) or lu + .1 (light theme), and the tide-line rim dries sooner (from ex .30 instead of .54). Over a mid-grey pool the soak is unchanged; it is the prototype's look.
 
-**The app's texts over bright ink.** Under the title block and the transport (reported rects, 20 dp feather), the pool keeps its distance from the text's lightness. In the dark theme, ink brighter than .34 luminance is pulled down to .34. In the light theme, ink darker than .62 is lifted to .68. The transport's guard goes with the controls. Single column only; the two columns' title sits by the cover.
+**The app's texts over bright ink.** Round 5 darkened the pool under the title block and the transport. On a device it showed as a visible rectangle, which the owner read as a UI panel, so it is gone (round 5b, below).
 
-**Square cover sides.** The side dissolves are 1.45× the bottom's depth (two columns 1.3×), and they wander along their length (bays and spits, its own noise along y) instead of a straight gradient. The cover was not enlarged to 70 % of the width: on a 673 × 800 window that would take the lyrics' room.
+**Square cover sides.** Superseded by round 5b: the near-square window now puts the cover top-left, and every dissolving edge is reworked.
 
 **Landscape.** The multi-line list stays. Beyond the third line, lines keep fading into the pool by distance (tone .30 → .78 over four more lines). The window's top edge fades (gone 64 dp above its top, over 56 dp), and its bottom edge uses the same cut. In Focus at ease the status bar hides with the controls, taking the tablet's app handle (the white bar at the top centre) with it. The frame pads by the bars' stable insets (`systemBarsIgnoringVisibility`), so nothing moves.
 
 Before/after renders (old shaders vs new, same uniforms): `focus-v15-android/round5/`.
+
+## Round 5b (owner feedback on da3b70baf, and the Focus aesthetic)
+
+**The aesthetic (owner, 51).** Focus is ink dyed into tracing paper (硫酸纸), and non-waterproof ink that has got wet. The cover is soaked; the whole UI is viscous, sticky and damp (the lyric scroll is slower); you are so focused you can hear small water sounds. It is a feeling to convey, not a set of rules. Art and beauty come first, and readability is secondary. Choices that follow from it:
+- no scrims or boxes behind text — at most a faint, wet halo;
+- edges bleed like wet ink, never a straight gradient or a line;
+- heavier damping and slower easing.
+
+**Title and time stamps.** There is no shape behind them any more. The pool-side guard is removed (shader, uniforms, reported rects). Instead, the app's title, artist and time stamps carry a faint halo hugging the glyphs, in the pool's paper tone: deep in the dark theme, near-white in the light one. It is a Compose `Shadow` (blur 8 dp on the title, 5 dp on the small lines, 55 % alpha) and fades in with the stage (`rememberFocusTextHalo`). Over a pool that already contrasts it is invisible. No WCAG target is enforced; the owner put art first.
+
+**The cover's edges: ink in water.** The dissolving edges (bottom on the phone; right and bottom on the near-square and two-column layouts) were rebuilt:
+- **A moving edge.** The boundary is domain-warped by three octaves of noise, each riding the last (≈150 / 58 / 21 dp, up to ±60 dp). It drifts on the pool's clock, so the edge moves slowly.
+- **No end to the cover.** The fade runs from one dissolve-depth inside the cover to half a depth past its rect. Past the rect the cover's blurred edge colours carry on as dye (the cover pass now covers `uCovX`, the rect grown past those edges). The cover blurs toward its edge, so the pool reads as the cover continuing rather than a mask over it.
+- **Wet paper.** Fine tendrils ride the warp, and a faint, broken tide mark sits where the front dried. The margin stays slightly translucent to the pool.
+- **No lines.** The pass fades out 40 dp before its reach whatever the noise did, and alpha is continuous across the rect's edge. A hairline seam there read as a drawn line in the first render.
+
+At rest the cover is still exactly the app's rounded card. During the transition the profile takes over with the melt. The previous straight "slab" sides and the bottom line came from a linear gradient across a fixed-width band, clamped hard at the rect.
+
+**Layouts (owner).**
+- **Near-square and portrait-tablet windows:** the cover sits top-left, with the album's spine (书脊, the app's `NowPlayingSpine`: one fact at a time, two lines if they fit) on the pool to its right. The ink lyrics run below, so a few fewer lines show. This applies wherever the window is wider than the capped cover by at least the spine's room (48 + 2 × 20 dp); otherwise the cover stays centred.
+- **Two columns:** cover | spine | lyrics. The cover gives the spine its room (side ≤ lyric column − 24 − 88 dp). The title stays bottom-left.
+- The spine is the app's own composable, placed where the stage puts it (`FocusInkHost.spine`). It fades in over the stage's last 40 %.
+
+**Readability holds off the phone.** The pool's lightness zone and its calm band behind the lines are measured from the cover's rect. In two columns that read as a straight dark band down the cover's right edge, which is what the owner saw. Off the phone they now apply at 20 % (`uReadK`); the phone keeps the prototype's.
+
+**Viscous motion.** The lyric scroll eases over 1.1 s (prototype 0.75), the leaving line glides over 1.3 s (0.9), and the stage's hand-off spring is ω 6.5 (8). Everything still runs at the display's rate.
+
+**Not verified on a device:** the look of the new edges, the spine in focus, the halo, and the cost of the cover pass. The cover pass now covers a larger area and reads about six more noise samples near the edges.
+
+Renders (round 5 vs round 5b; same frames; St. Vincent cover cropped from the device screenshot, and the lime cover; phone, 673 × 800 and 1280 × 800; t 1 s and 10 s; light and dark): `focus-v15-android/round5b/*-pair.jpg`. The spine is drawn into the renders as an approximation, because the harness runs only the shaders. The title halo comparison (PIL emulation of the Compose shadow) is `title-halo-stvincent-phone.jpg`.
 
 ## The edge dots (波点)
 

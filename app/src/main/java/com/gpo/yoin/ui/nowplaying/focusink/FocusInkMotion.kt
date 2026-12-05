@@ -633,8 +633,8 @@ class FocusInkHandoff {
     }
 
     private companion object {
-        /** rad/s: settles (to 1 %) in about 0.6 s. */
-        const val HandoffOmega = 8f
+        /** rad/s: settles (to 1 %) in about 0.75 s — heavier than round 4's 8 (the owner's "viscous"). */
+        const val HandoffOmega = 6.5f
     }
 }
 

@@ -1,8 +1,9 @@
 package com.gpo.yoin.ui.nowplaying
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.graphics.Shadow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
-import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.gpo.yoin.ui.component.shownAlbumName
@@ -657,6 +658,7 @@ fun NowPlayingScreen(
                     host = focusInkHost,
                 )
                 FocusBandOverlayLayer(focusBandOverlay, active = { focusInkHost.poolActive })
+                FocusInkSpine(focusInkHost, uiState, aboutUiState)
               }
             }
             when (uiState) {
@@ -2388,7 +2390,6 @@ private fun CompactPlayingContent(
                         alpha = compactProgress,
                         modifier = Modifier.onGloballyPositioned { c ->
                             focusInkHost?.controlsTop = c.positionInRoot().y
-                            focusInkHost?.transportRect?.let { c.boundsInRoot().writeTo(it) }
                         },
                     ) {
                         TickingPlaybackControls(
@@ -2436,10 +2437,7 @@ private fun CompactPlayingContent(
                         oneLine = budget.heroOneLine,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding)
-                            .onGloballyPositioned { c ->
-                                focusInkHost?.titleTop = c.positionInRoot().y
-                                focusInkHost?.titleRect?.let { c.boundsInRoot().writeTo(it) }
-                            },
+                            .onGloballyPositioned { c -> focusInkHost?.titleTop = c.positionInRoot().y },
                     )
 
                     StageHeightSlot(
@@ -2879,9 +2877,6 @@ private fun TwoColumnPlayingContent(
             // the right column's lyrics never meet the transport (it sits under the cover): the cut is
             // only the column's soft bottom edge
             focusInkHost.controlsShown = 1f
-            // the single column's text rects don't apply here (the two columns' title sits by the cover)
-            focusInkHost.titleRect.fill(Float.NaN)
-            focusInkHost.transportRect.fill(Float.NaN)
         }
     }
     DisposableEffect(focusInkHost) {
@@ -5067,10 +5062,12 @@ internal fun CompactBottomHero(
             val artistStyle = MaterialTheme.typography.titleMedium.copy(
                 fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.9f,
             )
+            val smallHalo = rememberFocusTextHalo(FocusHaloSmallBlur)
+            val titleHalo = rememberFocusTextHalo(FocusHaloTitleBlur)
             val artistText: @Composable (Modifier) -> Unit = { textModifier ->
                 Text(
                     text = state.artist,
-                    style = artistStyle,
+                    style = artistStyle.withHalo(smallHalo),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -5138,7 +5135,7 @@ internal fun CompactBottomHero(
                         NowPlayingMarqueeTitle(
                             text = state.songTitle,
                             explicit = state.isExplicit,
-                            style = MaterialTheme.typography.displaySmall,
+                            style = MaterialTheme.typography.displaySmall.withHalo(titleHalo),
                             color = MaterialTheme.colorScheme.onSurface,
                             stretchScale = titleStretchScale,
                             overflowStretchScale = titlePlayingStretchScale,
@@ -5184,7 +5181,7 @@ internal fun CompactBottomHero(
                         NowPlayingMarqueeTitle(
                             text = state.songTitle,
                             explicit = state.isExplicit,
-                            style = MaterialTheme.typography.displaySmall,
+                            style = MaterialTheme.typography.displaySmall.withHalo(titleHalo),
                             color = MaterialTheme.colorScheme.onSurface,
                             stretchScale = titleStretchScale,
                             overflowStretchScale = titlePlayingStretchScale,
@@ -6142,6 +6139,67 @@ private val FocusLyricsEndFade = 48.dp
 /** Focus at ease: this long without a touch, the transport steps away. */
 private const val FocusIdleMs = 4_000L
 
+/**
+ * Focus v15: the app's texts over the pool (title, artist, time stamps) keep their contrast with a soft
+ * halo in the pool's paper tone hugging the glyphs — deep in the dark theme, near-white in the light one
+ * — instead of a darkened box under them (owner, round 5: the box read as a UI panel). Over a pool that
+ * already contrasts the halo is invisible (dark on dark, light on light); over bright ink in the dark
+ * theme (or deep ink in the light one) it is the paper the letters stand on. Null outside Focus v15.
+ */
+@Composable
+internal fun rememberFocusTextHalo(blur: Dp): Shadow? {
+    val host = LocalFocusInkHost.current ?: return null
+    val on by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > FocusHaloFrom } }
+    val shown by animateFloatAsState(
+        targetValue = if (on) 1f else 0f,
+        animationSpec = tween(durationMillis = FocusHaloFadeMs),
+        label = "focusTextHalo",
+    )
+    val color = host.textHalo
+    if (shown <= 0.001f || color == Color.Unspecified) return null
+    val blurPx = with(LocalDensity.current) { blur.toPx() }
+    return Shadow(color = color.copy(alpha = FocusHaloAlpha * shown), offset = Offset.Zero, blurRadius = blurPx)
+}
+
+/** [style] with the Focus halo, if any. */
+internal fun TextStyle.withHalo(halo: Shadow?): TextStyle = if (halo == null) this else copy(shadow = halo)
+
+private const val FocusHaloFrom = 0.5f
+internal val FocusHaloSmallBlur = 5.dp
+internal val FocusHaloTitleBlur = 8.dp
+private const val FocusHaloFadeMs = 400
+private const val FocusHaloAlpha = 0.55f
+
+/**
+ * Focus v15's spine (owner, round 5): on near-square, portrait-tablet and two-column windows the album's
+ * spine (书脊, [NowPlayingSpine]) stands on the pool beside the top-left cover, where the stage puts it
+ * ([FocusInkHost.spine]); it comes in with the stage's last stretch and leaves first.
+ */
+@Composable
+private fun FocusInkSpine(host: FocusInkHost, state: NowPlayingUiState.Playing, aboutUiState: AboutUiState) {
+    val rect = host.spine ?: return
+    // composed only while the stage is up (it is the stage's; at rest the layout has its own)
+    val up by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > 0.001f } }
+    if (!up) return
+    val items = rememberNowPlayingSpineItems(state, aboutUiState)
+    if (items.isEmpty()) return
+    NowPlayingSpine(
+        items = items,
+        songKey = state.songId,
+        length = rect[3].dp,
+        thickness = rect[2].dp,
+        modifier = Modifier
+            .offset(x = rect[0].dp, y = rect[1].dp)
+            .size(width = rect[2].dp, height = rect[3].dp)
+            .graphicsLayer {
+                val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
+                alpha = if (host.poolActive) p * p * (3f - 2f * p) else 0f
+            },
+    )
+}
+
+private const val FocusSpineFrom = 0.6f
+
 /** The system bars' insets whether they show or not: Focus at ease hides the status bar without moving the frame. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
@@ -6162,14 +6220,6 @@ private fun FocusStatusBarsHidden(hidden: Boolean) {
             if (hidden) controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
         }
     }
-}
-
-/** l t r b into [out] (a plain array the Focus stage reads per frame). */
-private fun androidx.compose.ui.geometry.Rect.writeTo(out: FloatArray) {
-    out[0] = left
-    out[1] = top
-    out[2] = right
-    out[3] = bottom
 }
 
 /** Entering Focus by tapping the cover: the controls leave with the entry (Rebecca's review, YOI-31). */

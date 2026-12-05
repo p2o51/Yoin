@@ -51,9 +51,9 @@ class FocusInkLineContinuityTest {
                     val b = now[i] ?: continue
                     for (j in 0 until 4) {
                         val travel = abs((to[i]?.box?.get(j) ?: b.box[j]) - (from[i]?.box?.get(j) ?: a.box[j]))
-                        // the fastest a cubic ease-out over 0.75 s moves (3 × travel / 0.75 s), or the leaving line's
+                        // the fastest a cubic ease-out over ScrollSec moves (3 × travel / ScrollSec), or the leaving line's
                         // quadratic over 0.9 s (2 × travel / 0.9 s), in one 120 Hz frame — plus the snap of a line coming to rest
-                        val limitPx = (3f * travel / 0.75f * dt.toFloat() * 1.05f) * density + 1.2f
+                        val limitPx = (3f * travel / FocusInkParams.ScrollSec.toFloat() * dt.toFloat() * 1.05f) * density + 1.2f
                         val stepPx = abs(b.box[j] - a.box[j]) * density
                         assertTrue("line $i box[$j] jumps ${"%.2f".format(stepPx)} px (limit ${"%.2f".format(limitPx)}) at t=${"%.3f".format(t)}", stepPx <= limitPx)
                     }

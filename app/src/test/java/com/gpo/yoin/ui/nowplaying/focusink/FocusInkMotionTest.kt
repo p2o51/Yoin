@@ -34,7 +34,7 @@ class FocusInkMotionTest {
 
     @Test
     fun should_restTheJustSungLineAtTheWindowTop_when_theScrollHasSettled() {
-        val lines = at(5 * 4.6 + 1.0)
+        val lines = at(5 * 4.6 + FocusInkParams.ScrollSec + 0.1)
         val sung = lines.first { it.rel == -1 }
         val current = lines.first { it.rel == 0 }
         assertEquals(495f, sung.y, 0.01f)

@@ -61,6 +61,12 @@ data class FocusInkLayout(
     val dir: Float,
     /** The side edges' dissolve depth, × the bottom's (wider where a side runs into the pool). */
     val sideFeather: Float = 1f,
+    /**
+     * How much of the pool's readability holds apply (its lightness zone and the calm band behind the
+     * lines). The phone keeps the prototype's; elsewhere the owner put art first (round 5: the zone,
+     * measured from the cover's rect, read as a straight dark band down the cover's right edge).
+     */
+    val readable: Float = 1f,
 ) {
     companion object {
         /** The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise. */
@@ -143,13 +149,6 @@ class FocusInkFrameInput(
      * ([FocusInkParams.LyricCutGap] / [FocusInkParams.LyricCutFade]), and run on into it once it hides.
      */
     val controlsShown: Float = 0f,
-    /**
-     * The app's texts over the pool (dp, x y w h; w ≤ 0 = none): the title block and the transport (its
-     * time stamps). The pool keeps its distance in lightness from them ([FocusInkShaders] textGuard);
-     * the transport's guard goes with [controlsShown].
-     */
-    val titleRect: FloatArray? = null,
-    val transportRect: FloatArray? = null,
 )
 
 /**
@@ -225,6 +224,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     val lay = input.layout
     pool.f2("uZone", (c[1] + c[3] * 0.86f) * px, c[3] * 0.26f * px)
     pool.f1("uLay", if (lay.general) 1f else 0f)
+    pool.f1("uReadK", lay.readable)
     pool.f3("uCalmX", lay.calmX[0] * px, lay.calmX[1] * px, 90 * px)
     val fr = input.frame
     pool.f3("uCalm", (fr.winTop + 18) * px, (fr.winTop + 170) * px, 72 * px)
@@ -296,15 +296,12 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     } else {
         comp.f2("uLyrTop", -1e6f, 0f)
     }
-    val tr0 = input.titleRect
-    val tr1 = input.transportRect
-    if (tr0 != null && tr0[2] > 0f) comp.f4("uTextR0", tr0[0] * dn, tr0[1] * dn, tr0[2] * dn, tr0[3] * dn) else comp.f4("uTextR0", 0f, 0f, 0f, 0f)
-    if (tr1 != null && tr1[2] > 0f) comp.f4("uTextR1", tr1[0] * dn, tr1[1] * dn, tr1[2] * dn, tr1[3] * dn) else comp.f4("uTextR1", 0f, 0f, 0f, 0f)
-    comp.f2("uTextG", input.lyricsAlpha, input.lyricsAlpha * input.controlsShown.coerceIn(0f, 1f))
     val cutY = (input.frame.row1 - FocusInkParams.LyricCutGap.toFloat()) * dn
     comp.f3("uLyrCut", cutY, FocusInkParams.LyricCutFade.toFloat() * dn, input.controlsShown.coerceIn(0f, 1f))
     comp.f1("uCovOn", if (input.coverOn) 1f else 0f)
     comp.f4("uCovR", c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
+    val covX = focusCoverReach(c, lay, (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat(), input.melt)
+    comp.f4("uCovX", covX[0] * dn, covX[1] * dn, covX[2] * dn, covX[3] * dn)
     comp.f2("uCovSizeA", input.coverSizeA.first, input.coverSizeA.second)
     comp.f2("uCovSizeB", input.coverSizeB.first, input.coverSizeB.second)
     comp.f1("uFB", (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat())
@@ -426,10 +423,56 @@ fun focusLyricCut(yDp: Float, frame: FocusLyricFrame, controlsShown: Float): Flo
 const val LyricTopFadeGap = 64f
 const val LyricTopFade = 56f
 
+/**
+ * The cover pass's reach (dp, x y w h): the cover's rect grown past each dissolving edge by half that
+ * edge's dissolve depth plus the warp's widest swing, where its dye runs on into the pool (once it melts).
+ */
+fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float, melt: Float): FloatArray {
+    if (melt <= 0.002f) return cover.copyOf()
+    val bottom = 0.5f * fadeDepth * cover[3] + CoverWarpReach
+    val side = 0.5f * fadeDepth * cover[3] * layout.sideFeather + CoverWarpReach
+    val l = if (layout.edges[0] > 0.5f) side else 0f
+    val r = if (layout.edges[2] > 0.5f) side else 0f
+    val b = if (layout.edges[3] > 0.5f) bottom else 0f
+    return floatArrayOf(cover[0] - l, cover[1], cover[2] + l + r, cover[3] + b)
+}
+
+/**
+ * Past the profile's own reach (½ a dissolve): the edge warp's widest swing, ½ × (76 + 18 + 6) × its
+ * strength (≤ 1.2) = 60 dp, plus room for the noise and tendrils and the pass's last 40 dp fade-out.
+ */
+const val CoverWarpReach = 66f + 60f
+
+/** Off the phone, the pool's readability holds at this share (art first, owner round 5). */
+const val ArtFirstReadable = 0.2f
+
 const val CappedSideFeather = 1.45f
 const val WideSideFeather = 1.3f
 
-data class FocusStageGeometry(val coverFull: FloatArray, val layout: FocusInkLayout, val frame: FocusLyricFrame)
+/**
+ * [spine]: where the album's spine (书脊, the app's NowPlayingSpine) stands on the pool beside the cover
+ * (dp, x y w h), or null where the layout has none.
+ */
+data class FocusStageGeometry(
+    val coverFull: FloatArray,
+    val layout: FocusInkLayout,
+    val frame: FocusLyricFrame,
+    val spine: FloatArray? = null,
+)
+
+/** The spine's band (two lines of labelLarge and their gap) and its clearance from the cover and the lyrics. */
+const val FocusSpineWidth = 48f
+const val FocusSpineGap = 20f
+
+/** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
+const val FocusSpineMinWindow = 600f
+
+/** The spine runs down the cover's side, clear of the status bar and short of the cover's dissolving foot. */
+private fun spineBeside(x: Float, side: Float): FloatArray? {
+    val top = 44f
+    val len = side - top - 40f
+    return if (len < 120f) null else floatArrayOf(x, top, FocusSpineWidth, len)
+}
 
 /**
  * The layouts, after the prototype's screens:
@@ -455,9 +498,13 @@ fun focusStageGeometry(
 ): FocusStageGeometry {
     val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
     if (twoColumn && !lyricLeftDp.isNaN()) {
-        val side = kotlin.math.min(kotlin.math.max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
+        // owner (round 5): cover | spine | lyrics — the spine stands between the cover and the lyric column
+        val spineRoom = FocusSpineWidth + 2 * FocusSpineGap
+        val side = kotlin.math.min(kotlin.math.max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f - spineRoom).coerceAtLeast(120f)
         val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
+        val spineX = side + (lyricLeftDp - side - FocusSpineWidth) / 2f
         return FocusStageGeometry(
+            spine = if (lyricLeftDp - side >= spineRoom) spineBeside(spineX, side) else null,
             coverFull = floatArrayOf(0f, 0f, side, side),
             layout = FocusInkLayout(
                 edges = floatArrayOf(0f, 0f, 1f, 1f),
@@ -468,6 +515,7 @@ fun focusStageGeometry(
                 pivotDp = floatArrayOf(lyricLeftDp - 20f, heightDp * 0.54f),
                 dir = -1f,
                 sideFeather = WideSideFeather,
+                readable = ArtFirstReadable,
             ),
             frame = FocusLyricFrame(
                 winTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f,
@@ -482,7 +530,23 @@ fun focusStageGeometry(
     }
     val side = kotlin.math.min(widthDp, heightDp * 0.5f)
     val capped = side < widthDp - 1f
-    val layout = if (capped) {
+    // owner (round 5): near-square and portrait-tablet windows put the cover top-left with the spine on
+    // its right (the lyrics below, a few lines fewer is fine) — where the spine has the room; else centred
+    // (Medium widths and up: a short phone keeps the centred cover)
+    val withSpine = capped && widthDp >= FocusSpineMinWindow && widthDp - side >= FocusSpineWidth + 2 * FocusSpineGap
+    val layout = if (withSpine) {
+        FocusInkLayout(
+            edges = floatArrayOf(0f, 0f, 1f, 1f),
+            far = floatArrayOf(1f, 1f, 0f, 0f),
+            patternScale = scale,
+            general = true,
+            calmX = floatArrayOf(-1e5f, 1e5f),
+            pivotDp = floatArrayOf(widthDp * 0.65f, heightDp * 0.7f),
+            dir = 1f,
+            sideFeather = WideSideFeather,
+            readable = ArtFirstReadable,
+        )
+    } else if (capped) {
         FocusInkLayout(
             edges = floatArrayOf(1f, 0f, 1f, 1f),
             far = floatArrayOf(0f, 1f, 0f, 0f),
@@ -492,6 +556,7 @@ fun focusStageGeometry(
             pivotDp = floatArrayOf(widthDp * 0.65f, heightDp * 0.7f),
             dir = 1f,
             sideFeather = CappedSideFeather,
+            readable = ArtFirstReadable,
         )
     } else {
         FocusInkLayout.phone(widthDp, heightDp)
@@ -503,8 +568,9 @@ fun focusStageGeometry(
         kotlin.math.max(lyricsTopDp + 14f, side + 24f)
     }
     return FocusStageGeometry(
-        coverFull = floatArrayOf((widthDp - side) / 2f, 0f, side, side),
+        coverFull = floatArrayOf(if (withSpine) 0f else (widthDp - side) / 2f, 0f, side, side),
         layout = layout,
+        spine = if (withSpine) spineBeside(side + FocusSpineGap, side) else null,
         frame = FocusLyricFrame(
             winTop = winTop,
             winBottom = if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp,

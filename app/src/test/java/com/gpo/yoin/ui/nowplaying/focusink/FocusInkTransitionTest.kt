@@ -44,18 +44,26 @@ class FocusInkTransitionTest {
         assertTrue(phone.coverFull.contentEquals(floatArrayOf(0f, 0f, 412f, 412f)))
         assertEquals(495f, phone.frame.winTop, 0.5f)
         assertTrue(phone.layout.edges.contentEquals(floatArrayOf(0f, 0f, 0f, 1f)))
-        // an unfolded Fold: the cover is capped at half the height, centred, its sides dissolve
+        assertEquals(null, phone.spine)
+        // an unfolded Fold: the cover is capped at half the height, top-left, the spine on its right
+        // (owner, round 5); its right and bottom edges dissolve
         val square = focusStageGeometry(690f, 840f, false, 24f, 642f, 640f, 760f, Float.NaN, Float.NaN, 0f, 0f)
         assertEquals(420f, square.coverFull[2], 0f)
-        assertEquals((690f - 420f) / 2f, square.coverFull[0], 0f)
-        assertTrue(square.layout.edges[0] == 1f && square.layout.edges[2] == 1f)
+        assertEquals(0f, square.coverFull[0], 0f)
+        assertTrue(square.layout.edges.contentEquals(floatArrayOf(0f, 0f, 1f, 1f)))
+        val spine = square.spine!!
+        assertTrue("spine right of the cover", spine[0] >= 420f + FocusSpineGap - 0.5f && spine[0] + spine[2] <= 690f)
+        assertTrue("spine along the cover", spine[1] >= 0f && spine[1] + spine[3] <= 420f)
         assertTrue(square.frame.row1 - square.frame.winTop >= 150f)
     }
 
     @Test
     fun should_putTheCoverTopLeftAndTheLyricsRight_inTwoColumns() {
         val g = focusStageGeometry(1280f, 800f, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
-        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 600f, 600f)))
+        // cover | spine | lyrics (owner, round 5): the cover gives the spine its room
+        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 612f, 612f)) || g.coverFull[2] <= 724f - 24f - 88f)
+        val spine = g.spine!!
+        assertTrue(spine[0] >= g.coverFull[2] + FocusSpineGap - 0.5f && spine[0] + spine[2] <= 724f - FocusSpineGap + 0.5f)
         assertEquals(724f, g.frame.lyricX, 0f)
         assertEquals(-1f, g.layout.dir, 0f)
         assertTrue(g.layout.general)
