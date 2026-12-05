@@ -235,6 +235,7 @@ import com.gpo.yoin.ui.theme.YoinMotionRole
 import com.gpo.yoin.ui.theme.YoinMotionSpeed
 import com.gpo.yoin.ui.theme.YoinTheme
 import com.gpo.yoin.ui.theme.withTabularFigures
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
@@ -441,6 +442,8 @@ fun NowPlayingScreen(
     val transportSignal = remember { NowPlayingTransportSignal() }
     // Focus v15 (focusink/FocusInkStage): the phone column tells it where the transport sits.
     val focusInkHost = remember { FocusInkHost() }
+    // The edge dots (EdgeDotBand) keep their short reminder over the v15 pool.
+    val focusBandOverlay = remember { FocusBandOverlay() }
 
     // Action lights (ActionGlow.kt) for the actions decided up here; the
     // controls (heart, rating, play mode, wave bar) fire their own.
@@ -610,8 +613,15 @@ fun NowPlayingScreen(
                     transportSignal = transportSignal,
                     coverField = LocalCoverField.current,
                     // Focus = the immersive stage (tap the cover); read in draw.
-                    // Under an opaque Focus v15 pool the old field has nothing to show.
-                    focusProgress = { if (focusInkHost.coverOwned >= 0.999f) 0f else stageProgress?.immersive ?: 0f },
+                    focusProgress = { stageProgress?.immersive ?: 0f },
+                    // Focus v15 paints the room: the old field steps aside, the dots move above the pool,
+                    // and once the pool covers the screen the room underneath isn't drawn at all.
+                    focusPoolOwned = { focusInkHost.poolActive },
+                    focusPoolOpaque = {
+                        val p = stageProgress
+                        focusInkHost.poolActive && p != null && p.immersive * (1f - p.detail) >= 0.995f
+                    },
+                    bandOverlay = focusBandOverlay,
                     darkRoom = darkRoom,
                     lightRoom = lightRoom,
                     songProgress = {
@@ -625,6 +635,8 @@ fun NowPlayingScreen(
                 ),
         ) {
             if (uiState is NowPlayingUiState.Playing) {
+              // The stage shrinks in place with the rest on a predictive-back preview.
+              Box(Modifier.fillMaxSize().backPreviewTransform(backPreview)) {
                 FocusInkStage(
                     songId = uiState.songId,
                     coverUrl = uiState.coverArtUrl,
@@ -640,6 +652,8 @@ fun NowPlayingScreen(
                     coverRoot = { transportSignal.focusCoverRoot },
                     host = focusInkHost,
                 )
+                FocusBandOverlayLayer(focusBandOverlay, active = { focusInkHost.poolActive })
+              }
             }
             when (uiState) {
                 is NowPlayingUiState.Idle -> IdleContent()
@@ -1603,9 +1617,21 @@ private fun CompactPlayingContent(
         // Focus v15 (FocusInkStage) is the phone's: the plain column with its lyric list, not the
         // enlarged one (tablets, the Fold's inner screen) nor the short window's compact focus.
         val focusInkHost = LocalFocusInkHost.current
-        val focusInkEligible = focusInkHost != null && focusOffered && focusKeepsList && !budget.compactFocus &&
-            column == null && maxWidth < FocusInkMaxWidth
-        SideEffect { focusInkHost?.eligible = focusInkEligible }
+        val focusInkEligible = focusInkHost != null && focusOffered && focusKeepsList && !budget.compactFocus
+        // Where the ink lyrics run: the focus column's text column (static per window, so the
+        // stage never re-lays its lines mid-transition), lined up with the app's own list.
+        val inkColumnLeft = ((maxWidth - budget.focusStageWidth) / 2 + horizontalPadding).value
+        val inkColumnWidth = (budget.focusStageWidth - horizontalPadding * 2).value
+        SideEffect {
+            if (focusInkHost != null) {
+                focusInkHost.eligible = focusInkEligible
+                focusInkHost.twoColumn = false
+                val c = focusInkHost.lyricColumn
+                if (c.first != inkColumnLeft || c.second != inkColumnWidth) {
+                    focusInkHost.lyricColumn = inkColumnLeft to inkColumnWidth
+                }
+            }
+        }
         DisposableEffect(focusInkHost) {
             // another layout takes over (rotation, a wider window): it shows the earlier focus
             onDispose { focusInkHost?.eligible = false }
@@ -2141,10 +2167,13 @@ private fun CompactPlayingContent(
                             beyondViewportPageCount = 1,
                             // The one-line row is not a pager page: swipe only
                             // once the lyric page has expanded.
+                            // (Focus v15 lines its ink lyrics up with this page's top.)
                             userScrollEnabled = stageMode != NowPlayingStageMode.Immersive &&
                                 !(lyricOneLine && stageMode == NowPlayingStageMode.Compact) &&
                                 !lyricsSelection.active,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .onGloballyPositioned { c -> focusInkHost?.lyricsTop = c.positionInRoot().y },
                         ) { page ->
                             val pageModifier = Modifier
                                 .fillMaxSize()
@@ -2815,6 +2844,18 @@ private fun TwoColumnPlayingContent(
     // Focus is always offered (layout v4), except on the hinge; the retreating layers read its
     // progress in the draw phase.
     val focusOffered = form != TwoColumnForm.Hinge
+    // Focus v15 in two columns: cover top-left running into the pool, ink lyrics in the right column.
+    val focusInkHost = LocalFocusInkHost.current
+    SideEffect {
+        if (focusInkHost != null) {
+            focusInkHost.eligible = focusOffered
+            focusInkHost.twoColumn = true
+        }
+    }
+    DisposableEffect(focusInkHost) {
+        onDispose { focusInkHost?.eligible = false }
+    }
+    val inkDensity = LocalDensity.current.density
     LaunchedEffect(focusOffered, stageMode) {
         if (!focusOffered && stageMode == NowPlayingStageMode.Immersive) {
             onStageModeChange(NowPlayingStageMode.Compact)
@@ -2843,6 +2884,8 @@ private fun TwoColumnPlayingContent(
             interactionSource = coverInteraction,
             menu = coverMenu,
             modifier = coverModifier
+                // Focus v15 draws its own cover over this one's place.
+                .graphicsLayer { alpha = 1f - (focusInkHost?.coverOwned ?: 0f) }
                 .nowPlayingCoverGestures(
                     interactionSource = coverInteraction,
                     menu = coverMenu,
@@ -3057,7 +3100,29 @@ private fun TwoColumnPlayingContent(
                     // Inset by what the edgeFade masks, so the fade lands in the gap.
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(horizontal = pageInset),
+                        .padding(horizontal = pageInset)
+                        .then(
+                            if (page == NowPlayingDetailPage.Lyrics.ordinal && focusInkHost != null) {
+                                Modifier
+                                    // Focus v15 draws the lyrics here as ink (the list stays for TalkBack).
+                                    .graphicsLayer { alpha = 1f - focusInkHost.lyricsOwned }
+                                    .onGloballyPositioned { c ->
+                                        val p = c.positionInRoot()
+                                        focusInkHost.lyricsTop = p.y
+                                        focusInkHost.lyricsBottom = p.y + c.size.height
+                                        focusInkHost.controlsTop = p.y + c.size.height
+                                        val left = p.x / inkDensity
+                                        val width = c.size.width / inkDensity
+                                        val old = focusInkHost.lyricColumn
+                                        // only real moves: the stage re-lays its lines when this changes
+                                        if (old.first.isNaN() || abs(old.first - left) > 2f || abs(old.second - width) > 2f) {
+                                            focusInkHost.lyricColumn = left to width
+                                        }
+                                    }
+                            } else {
+                                Modifier
+                            },
+                        ),
                 )
             }
         }
@@ -4827,9 +4892,6 @@ private fun TickingPlaybackControls(
 
 /** Focus v15's stage, for the phone column to report where its transport sits (FocusInkStage). */
 internal val LocalFocusInkHost = staticCompositionLocalOf<FocusInkHost?> { null }
-
-/** Wider columns than a phone's keep the earlier focus. */
-private val FocusInkMaxWidth = 600.dp
 
 @Composable
 private fun StageHeightSlot(

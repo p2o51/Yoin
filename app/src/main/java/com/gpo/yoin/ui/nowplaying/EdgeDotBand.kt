@@ -1,5 +1,12 @@
 package com.gpo.yoin.ui.nowplaying
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.State
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
@@ -31,9 +38,11 @@ import kotlin.math.sin
  *  - tinted by the cover's main colours by angle, very slowly rotating, over a
  *    faint wash of the same colours;
  *  - an entrance, not a fixture: it bursts out from the cover's side when focus
- *    opens (≈0.2 s to widest, dots a little bigger), settles within a second,
- *    recedes from 2 s and is gone at 8 s ("7~9 秒左右完全消失"); a song change
- *    in focus bursts it again, with a sweep from the left;
+ *    opens (≈0.2 s to widest, dots a little bigger), recedes from 1.2 s and is
+ *    gone at 3 s — a reminder, not a decoration (owner 2026-12-05, Focus v15:
+ *    「波点还是可以保留的，就是作为一个提醒…大概两三秒就行」; it was 2 s / 8 s);
+ *    a song change in focus bursts it again, with a sweep from the left. Over
+ *    the v15 pool it is drawn by [FocusBandOverlayLayer], above the pool;
  *  - each new lyric line sends one soft swell out from the lyrics; pausing
  *    slows the waves and lets the band settle thinner.
  *
@@ -351,8 +360,8 @@ private const val BandDotRadius = 1.2f
 private const val BandSegments = 12
 private const val BurstRiseS = 0.22f
 private const val BurstDecay = 3.2f
-private const val BandRecedeS = 2f
-internal const val BandGoneS = 8f
+private const val BandRecedeS = 1.2f
+internal const val BandGoneS = 3f
 private const val PausedWaveRate = 0.2f
 
 private const val TapPitch = 4.6f
@@ -361,3 +370,53 @@ private const val TapDotRadius = 1.7f
 
 /** The tap dots' life. */
 internal const val TapDotsMs = 1050
+
+/**
+ * The edge dots' hand-off over Focus v15's pool: the background (which owns the band's state and
+ * clock) publishes how to paint the band; [FocusBandOverlayLayer], above the pool, paints it.
+ */
+@Stable
+class FocusBandOverlay {
+    /** The background's clock: the overlay redraws when it ticks. */
+    internal var clock: State<Float>? = null
+
+    /** Paints the band now, or null when there is nothing left of it (plain field: written in the background's draw). */
+    internal var paint: (DrawScope.() -> Unit)? = null
+}
+
+/** Publishes the band to [overlay] while it is alive (its cover and lyrics anchors from [signal]). */
+internal fun publishBand(
+    overlay: FocusBandOverlay?,
+    band: EdgeBandState,
+    nowMs: Float,
+    focus: Float,
+    field: CoverField?,
+    signal: NowPlayingTransportSignal?,
+    originRoot: Offset,
+    draw: DrawScope.(Pair<Rect, Offset?>) -> Unit,
+) {
+    if (overlay == null) return
+    if (field == null || focus <= 0.001f || !band.alive(nowMs)) {
+        overlay.paint = null
+        return
+    }
+    overlay.paint = {
+        val cover = signal?.focusCoverRoot?.translate(-originRoot)
+            ?: Rect(center = Offset(size.width * 0.5f, size.height * 0.33f), radius = size.width * 0.3f)
+        val lyrics = signal?.lyricsSurface?.boundsRoot?.takeIf { !it.isEmpty }?.translate(-originRoot)?.center
+        draw(cover to lyrics)
+    }
+}
+
+/** The edge dots over Focus v15's pool (drawn only while the pool is up: [active]). */
+@Composable
+fun FocusBandOverlayLayer(overlay: FocusBandOverlay, active: () -> Boolean) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .drawBehind {
+                overlay.clock?.value
+                if (active()) overlay.paint?.invoke(this)
+            },
+    )
+}

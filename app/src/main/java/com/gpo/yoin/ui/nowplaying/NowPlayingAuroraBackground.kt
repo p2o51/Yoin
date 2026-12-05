@@ -426,6 +426,9 @@ fun Modifier.nowPlayingAuroraBackground(
     journeyFromRight: Boolean = true,
     keyHintActive: Boolean = false,
     lyricColor: Color = Color.Unspecified,
+    focusPoolOwned: () -> Boolean = { false },
+    focusPoolOpaque: () -> Boolean = { false },
+    bandOverlay: FocusBandOverlay? = null,
 ): Modifier {
     val baseBottom = background
     val isDark = background.luminance() < 0.5f
@@ -461,6 +464,7 @@ fun Modifier.nowPlayingAuroraBackground(
     // One clock for the two things that drift: per frame while Gemini
     // thinks, ≤30 fps for the slow focus field. Continuous across restarts.
     val clock = remember { mutableFloatStateOf(0f) }
+    SideEffect { bandOverlay?.clock = clock }
     val edgeBand = remember { EdgeBandState() }
     val clockLive = auroraVisible || focusShown
     LaunchedEffect(clockLive, auroraVisible) {
@@ -790,6 +794,27 @@ fun Modifier.nowPlayingAuroraBackground(
             if (w <= 0f || h <= 0f) return@drawBehind
             val blend = if (isDark) BlendMode.Screen else BlendMode.SrcOver
             val t = clock.floatValue
+            // Focus v15's pool covers the whole screen: nothing under it shows, so nothing is drawn
+            // (the edge dots still go to the overlay above the pool).
+            val poolOwned = focusPoolOwned()
+            if (poolOwned && focusPoolOpaque()) {
+                val fs = fieldShown
+                publishBand(bandOverlay, edgeBand, t, latestFocus(), fs, transportSignal, originRoot) {
+                    drawEdgeBand(
+                        state = edgeBand,
+                        dots = bandDots,
+                        nowMs = t,
+                        focus = latestFocus().coerceIn(0f, 1f),
+                        playing = bandPlaying,
+                        cover = it.first,
+                        lyrics = it.second,
+                        palette = fs?.palette ?: return@publishBand,
+                        primary = primary,
+                        dark = isDark,
+                    )
+                }
+                return@drawBehind
+            }
 
             // The room: base, the neighbours at the edges, then this
             // cover's aura (sliding in on a song change), under the veil,
@@ -850,43 +875,61 @@ fun Modifier.nowPlayingAuroraBackground(
             if (field != null && f > 0.001f) {
                 val cover = transportSignal?.focusCoverRoot?.translate(-originRoot)
                     ?: Rect(center = Offset(w * 0.5f, h * 0.33f), radius = w * 0.3f)
-                val journeyK = journey.step(latestSongProgress(), latestJourneyFromRight, t)
-                fun rawPointsOf(source: CoverField, room: RoomPalette?) = focusFieldPoints(
-                    field = source,
-                    dark = isDark,
-                    width = w,
-                    height = h,
-                    coverCenterX = cover.center.x,
-                    coverCenterY = cover.center.y,
-                    coverSize = min(cover.width, cover.height).coerceAtLeast(w * 0.3f),
-                    spread = smoothstep(f),
-                    timeMs = t,
-                    room = room,
-                )
-                fun pointsOf(source: CoverField, room: RoomPalette?): List<FieldPoint> {
-                    val base = rawPointsOf(source, room)
-                    if (journeyK <= 0.001f) return base
-                    val toward = rawPointsOf(source.journeyed(), room?.journeyed())
-                    return journeyFieldColors(base, toward, w, journeyK, journey.fromRight)
+                if (!poolOwned) {
+                    val journeyK = journey.step(latestSongProgress(), latestJourneyFromRight, t)
+                    fun rawPointsOf(source: CoverField, room: RoomPalette?) = focusFieldPoints(
+                        field = source,
+                        dark = isDark,
+                        width = w,
+                        height = h,
+                        coverCenterX = cover.center.x,
+                        coverCenterY = cover.center.y,
+                        coverSize = min(cover.width, cover.height).coerceAtLeast(w * 0.3f),
+                        spread = smoothstep(f),
+                        timeMs = t,
+                        room = room,
+                    )
+                    fun pointsOf(source: CoverField, room: RoomPalette?): List<FieldPoint> {
+                        val base = rawPointsOf(source, room)
+                        if (journeyK <= 0.001f) return base
+                        val toward = rawPointsOf(source.journeyed(), room?.journeyed())
+                        return journeyFieldColors(base, toward, w, journeyK, journey.fromRight)
+                    }
+                    val incoming = pointsOf(field, roomShown)
+                    val outgoing = fieldFrom
+                    val fade = fieldFade.value
+                    val mixed = if (outgoing != null && fade < 1f) {
+                        crossFieldColors(pointsOf(outgoing, roomFrom ?: roomShown), incoming, fade, crossFromRight, w)
+                    } else {
+                        incoming
+                    }
+                    val points = if (!isDark && lyricColor.isSpecified) mixed.readableUnder(lyricColor.toArgb()) else mixed
+                    val image = focusCanvas.render(points, baseBottom.toArgb(), w, h)
+                    drawImage(
+                        image = image,
+                        srcSize = IntSize(image.width, image.height),
+                        dstSize = IntSize(w.roundToInt(), h.roundToInt()),
+                        alpha = if (iosRoom) min(min(1f, f * 1.25f), fieldIn) else min(1f, f * 1.25f),
+                        filterQuality = FilterQuality.Low,
+                    )
                 }
-                val incoming = pointsOf(field, roomShown)
-                val outgoing = fieldFrom
-                val fade = fieldFade.value
-                val mixed = if (outgoing != null && fade < 1f) {
-                    crossFieldColors(pointsOf(outgoing, roomFrom ?: roomShown), incoming, fade, crossFromRight, w)
-                } else {
-                    incoming
-                }
-                val points = if (!isDark && lyricColor.isSpecified) mixed.readableUnder(lyricColor.toArgb()) else mixed
-                val image = focusCanvas.render(points, baseBottom.toArgb(), w, h)
-                drawImage(
-                    image = image,
-                    srcSize = IntSize(image.width, image.height),
-                    dstSize = IntSize(w.roundToInt(), h.roundToInt()),
-                    alpha = if (iosRoom) min(min(1f, f * 1.25f), fieldIn) else min(1f, f * 1.25f),
-                    filterQuality = FilterQuality.Low,
-                )
-                if (edgeBand.alive(t)) {
+                if (poolOwned) {
+                    // the v15 pool is above this: the dots go to the overlay over it
+                    publishBand(bandOverlay, edgeBand, t, f, field, transportSignal, originRoot) {
+                        drawEdgeBand(
+                            state = edgeBand,
+                            dots = bandDots,
+                            nowMs = t,
+                            focus = f,
+                            playing = bandPlaying,
+                            cover = it.first,
+                            lyrics = it.second,
+                            palette = field.palette,
+                            primary = primary,
+                            dark = isDark,
+                        )
+                    }
+                } else if (edgeBand.alive(t)) {
                     drawEdgeBand(
                         state = edgeBand,
                         dots = bandDots,
