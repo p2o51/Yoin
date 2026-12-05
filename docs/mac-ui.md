@@ -37,7 +37,8 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"  
 #   PopupsUiTest the popup system (placement / flip, playlist popover flows, menu submenu + keyboard, ⇧⌘D, confirm
 #   dialog, toasts), PopupShotsUiTest every surface light + dark; all write PNGs to -Pyoin.shots=<dir>
 #   (default desktopApp/build/ui-shots)
-# Packaged + signed (Apple Music's consent on this Mac belongs to the Developer ID signature):
+# Packaged + signed, unhardened (Apple Music's consent on this Mac belongs to the Developer ID signature);
+# the notarizable DMG is scripts/mac/release-dmg.sh ("Release DMG" below):
 YOIN_SIGN_IDENTITY=<Developer ID SHA-1> ./gradlew :desktopApp:signMacApp \
   -Pyoin.jpackageJdk=$HOME/.gradle/jdks/jbrsdk-25/Contents/Home              # JBR SDK 25 (has jpackage)
 ```
@@ -566,7 +567,7 @@ longer rows (`AppleMusicMapper.song`).
   source licenses keys. The numbers come from `yoin-build.properties` (Gradle `generateBuildInfo`: 0.8.0, the commit
   count as the build, `-Pyoin.buildNumber` overrides). **Bundle version**: jpackage refuses a version starting with 0,
   so the app is built as `packageVersion` 1.0.0 and `patchMacInfoPlist` writes `CFBundleShortVersionString` 0.8.0 and
-  `CFBundleVersion` before `signMacApp` signs (the DMG path is WP8's).
+  `CFBundleVersion` before `signMacApp` signs; the DMG path (`scripts/mac/release-dmg.sh`) uses the same task.
 - **Open-source licenses** (`about/OssCatalog.kt`, the licenses window: components down the left, the chosen one's
   copyright, licenses, Maven modules with versions and every license text in full, selectable). From the dependency
   graph: Gradle `generateOssModules` walks `runtimeClasspath`, reads each module's POM `<licenses>` and writes
@@ -623,6 +624,67 @@ heart's actions, and Tab focusing a named control. **Not verified**: a real Voic
 accessibility bridge is limited; the semantics are in place but VoiceOver wasn't run); pages beyond the bar weren't
 audited control by control (rows with text are read by their text).
 
+## Release DMG: signed, notarizable (Mac 0.8 WP8, 2026-12-05)
+
+```bash
+scripts/mac/release-dmg.sh                 # build, sign, pre-flight, notarize + staple (with the profile), DMG
+scripts/mac/release-dmg.sh --skip-build    # sign what desktopApp/build/compose/binaries/main/app/Yoin.app holds
+scripts/mac/release-dmg.sh --no-notarize   # stop before submitting; --out DIR, --copy-to DIR (see the header)
+```
+
+- **Output**: `<main checkout>/release/mac/Yoin-<version>-<commit>.dmg` (`release/` is git-ignored; a linked worktree
+  writes to the main checkout's), plus `<name>.preflight.txt` and, once notarized, `<name>.notary-app.json` /
+  `<name>.notary-dmg.json` (Apple's logs). Without the keychain profile the DMG is `…-unnotarized.dmg` and the script
+  exits 2: Gatekeeper blocks it on other Macs, so don't hand it out. `-dirty` is added to the commit when tracked
+  files differ from it. The script prints the SHA-256.
+- **Steps**: `:desktopApp:patchMacInfoPlist` (the same `createDistributable` + `CFBundleShortVersionString` 0.8.0 /
+  `CFBundleVersion` = commit count as the zip path; JBR SDK 25 as `yoin.jpackageJdk`, Android Studio's JBR runs Gradle)
+  → a copy in `desktopApp/build/mac-release/stage` → sign inside out with the **Developer ID Application** identity
+  of team M75T74PTC4 (by SHA-1; `YOIN_SIGN_IDENTITY` overrides), every signature `--options runtime --timestamp`:
+  1. Mach-O files **inside jars**, found with `file` (not by name): today only JNA's
+     `com/sun/jna/darwin-aarch64/` and `darwin-x86-64/libjnidispatch.jnilib`; extracted, signed and written back at
+     the same path, so JNA extracts a signed copy to `~/Library/Caches/JNA/temp` as before. Skiko's dylib is already
+     outside its jar (`Contents/app`, `skiko.library.path`).
+  2. Every loose Mach-O: skiko, `resources/libYoinMacPlayer.dylib`, the runtime's 30 dylibs and `jspawnhelper`.
+  3. The runtime bundle (`Contents/runtime`), then the app with `mac/entitlements.plist`.
+  4. `codesign --verify --deep --strict --verbose=2`, `spctl -a -t exec -vv` ("Unnotarized Developer ID" until
+     stapled).
+- **Pre-flight** (what Apple's notary checks, run locally first): `codesign -dv --verbose=4` on the bundle and every
+  Mach-O in it and in its jars (read back from the repacked jars); each must be Developer ID, team M75T74PTC4,
+  hardened (`flags=…(runtime)`) and carry a secure `Timestamp=`. Any miss stops the run before anything is submitted.
+  Today: 36 Mach-O, 0 problems.
+- **Notarization** only through the owner's keychain profile: `xcrun notarytool submit … --keychain-profile
+  yoin-notary --wait`. The owner creates it once, `xcrun notarytool store-credentials yoin-notary --apple-id <Apple
+  ID> --team-id M75T74PTC4` with an app-specific password; the script never sees the credentials and checks for the
+  profile with `notarytool history`. The zipped app is submitted and stapled first (so a copy dragged out of the DMG
+  passes Gatekeeper offline), then the DMG is built from it, signed, submitted and stapled; `stapler validate` and
+  `spctl -a -t open --context context:primary-signature -vv` close the run. A rejection prints the log's issues and
+  stops.
+- **DMG**: `hdiutil` UDZO (HFS+), volume **"Yoin 0.8.0"**, `Yoin.app` + an `Applications` link, no background yet;
+  signed with the Developer ID (timestamped). ~75 MB.
+- **Entitlements** (`mac/entitlements.plist`, on the launcher only; the libraries carry none). Each was tried:
+  - `com.apple.security.cs.allow-jit` — **kept**. HotSpot writes its compiled code to MAP_JIT memory; without it the
+    hardened app dies at launch (SIGTRAP in the JVM's startup, checked).
+  - `allow-unsigned-executable-memory` — **not needed**: Apple-silicon HotSpot uses MAP_JIT, and JNA's callbacks
+    (libffi trampolines) ran without it (a JNA `qsort` callback inside the hardened app, see "Checked").
+  - `disable-library-validation` — **not needed**: everything the process loads from the bundle, and JNA's extracted
+    `libjnidispatch`, is signed by the same team; Apple's frameworks are platform binaries.
+  - `network.client` — not added: it is an App Sandbox key and Yoin isn't sandboxed (no effect).
+  - `device.audio-input` — not added: Yoin only plays; output needs no entitlement.
+  - `automation.apple-events` — not added: Yoin sends no Apple Events (Spotify, Finder, System Settings and the
+    browser are opened through `open` / `Desktop.browse`, i.e. Launch Services).
+  - MusicKit needs none (the spike played under the hardened runtime with only the JIT keys,
+    `docs/mac-compose-spike.md`); `NSAppleMusicUsageDescription` is in Info.plist.
+- **Checked** (2026-12-05, this Mac, before notarization): the pipeline end to end without the profile (it isn't
+  created yet); verify `valid on disk` / `satisfies its Designated Requirement`; `spctl` rejected as "Unnotarized
+  Developer ID" (expected); the mounted DMG holds `Yoin.app` (verifies `--deep --strict`) and the link. The signed,
+  hardened app launched with an empty data dir: window drawn (skiko), `libYoinMacPlayer.dylib` and JNA's
+  `libjnidispatch` loaded under library validation; with a test agent (`JAVA_TOOL_OPTIONS=-javaagent:…`) a child
+  process started through `jspawnhelper` and a JNA callback ran. Same app signed without `allow-jit`: crash at launch.
+- **Not done**: notarization itself (needs the profile); the WP8 acceptance on a second account or VM with the
+  quarantine flag; the Apple Music consent prompt after re-signing; `yoin://` and Google's redirect into the
+  notarized app; a DMG background; Intel (the app is arm64 only). `signMacApp` stays the quick, unhardened dev path.
+
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, Home
@@ -630,5 +692,6 @@ layout, translations, song About, playlist backups — carried, not shown; "Clou
 album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
 "Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the
-AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization; a VoiceOver pass and
+AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization (the pipeline is ready, the owner's `notarytool` profile isn't: "Release
+DMG"); a VoiceOver pass and
 the app menu's zh in the packaged app (WP7 / WP9 above).

@@ -163,5 +163,6 @@ AVQueuePlayer's FLAC → MP3 move, end-of-queue, and Now Playing with artwork.
   handlers on macOS is unverified. What Control Center actually displays was not captured
   (the readback is from our own MPNowPlayingInfoCenter).
 - Apple Music volume is the system volume; no ReplayGain; no sample-accurate gapless for streams.
-- The `.app` is not hardened/notarized (fine for a local dev build; a shipped build needs the
-  Developer ID + hardened runtime path from the spike, plus notarization).
+- `signMacApp`'s `.app` is not hardened/notarized (fine for a local dev build); the release build is
+  `scripts/mac/release-dmg.sh` (Developer ID, hardened runtime, `allow-jit`, notarization; `docs/mac-ui.md`
+  "Release DMG").

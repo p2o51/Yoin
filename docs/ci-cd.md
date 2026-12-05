@@ -104,10 +104,17 @@ Before signing off any `0.x.y` release across platforms, complete the mandatory 
 
 ### 2a. macOS desktop app (`desktopApp/`)
 
-Not released yet (aimed at `0.8.0`). Today: `./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=<JDK with jpackage>`
-builds `Yoin.app` signed with the Developer ID but not notarized ([`docs/mac-ui.md`](mac-ui.md), "Run"). The
-notarized DMG pipeline (hardened runtime, entitlements, signing the native libraries inside the JNA and skiko jars,
-`notarytool` + `stapler`, the 0.x version workaround for jpackage) is still to come.
+Not released yet (aimed at `0.8.0`). The release build is `scripts/mac/release-dmg.sh`
+([`docs/mac-ui.md`](mac-ui.md), "Release DMG"): the app image with Info.plist at 0.8.0 (jpackage refuses 0.x, so
+`patchMacInfoPlist` writes it), every Mach-O signed inside out with the Developer ID, hardened runtime and a secure
+timestamp (including JNA's natives inside its jar), `mac/entitlements.plist` (`allow-jit` only), a local pre-flight
+of every signature, then `notarytool submit --keychain-profile yoin-notary --wait` + `stapler` for the app and for
+the DMG (volume "Yoin 0.8.0", Applications link). Output: `release/mac/Yoin-<version>-<commit>.dmg` with the
+notary logs. **Owner, once:** `xcrun notarytool store-credentials yoin-notary --apple-id <Apple ID> --team-id
+M75T74PTC4` (app-specific password; it stays in the login Keychain). Without the profile the script stops before
+submitting, writes `…-unnotarized.dmg` and exits 2. Not in CI (needs the Developer ID key and the profile on the
+Mac). `./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=<JDK with jpackage>` stays the quick dev build (signed,
+not hardened or notarized).
 
 ### 3. HarmonyOS (`harmony/`)
 
