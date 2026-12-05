@@ -105,7 +105,7 @@ compose.desktop {
             "yoin.macPlayerLib", "yoin.musickitBridge", "yoin.musickitToken", "yoin.musickitSelfTest",
             "yoin.testSongId", "yoin.playerSelfTest", "yoin.playerSelfTestUrls",
             // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
-            "yoin.desktop.dataDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
+            "yoin.desktop.dataDir", "yoin.desktop.logDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
             "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
             "yoin.dev.marks", "yoin.dev.queue", "yoin.dev.popup",
             // Spotify against a fake server (scripts/mac/mock_spotify_desktop.py): its bases, and a sign-in at launch.

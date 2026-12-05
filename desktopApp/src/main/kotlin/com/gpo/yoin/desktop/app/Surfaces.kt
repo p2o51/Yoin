@@ -89,8 +89,10 @@ data class Snack(
     val onAction: (() -> Unit)? = null,
     val coverUrl: String? = null,
     val id: Long = System.nanoTime(),
+    /** How long it shows; null = the usual 4 s (6 s with an action). */
+    val holdMs: Long? = null,
 ) {
-    val showMs: Long get() = if (action != null) 6_000L else 4_000L
+    val showMs: Long get() = holdMs ?: if (action != null) 6_000L else 4_000L
 }
 
 /** A first-run rich tip, anchored to what it explains (a ring on it). */

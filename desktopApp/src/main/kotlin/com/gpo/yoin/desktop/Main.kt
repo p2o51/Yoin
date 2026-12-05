@@ -13,12 +13,16 @@ import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
+import com.gpo.yoin.desktop.app.SingleInstance
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.KeychainSecretStore
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.image.rememberCoverSeed
 import com.gpo.yoin.desktop.musickit.AppleMusicTokens
 import com.gpo.yoin.desktop.player.FakeDesktopPlayer
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.already_running_body
+import com.gpo.yoin.desktop.res.already_running_title
 import com.gpo.yoin.desktop.player.RoutingDesktopPlayer
 import com.gpo.yoin.desktop.player.createDesktopPlayer
 import com.gpo.yoin.desktop.spotify.SpotifyAuthConfig
@@ -35,8 +39,28 @@ import java.awt.Dimension
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import kotlin.system.exitProcess
+import org.jetbrains.compose.resources.getString
 
 fun main() {
+    // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
+    com.gpo.yoin.desktop.app.CrashLog.install()
+    // One Yoin per data dir: a second launch brings the first to the front (or says it's running) and quits.
+    val storeFile = LocalStore.defaultFile()
+    var bringToFront: () -> Unit = {}
+    val instance = when (val o = SingleInstance.acquire(storeFile.parent) { bringToFront() }) {
+        is SingleInstance.Outcome.Primary -> o.instance
+        SingleInstance.Outcome.HandedOff -> {
+            com.gpo.yoin.desktop.app.CrashLog.info("instance", "already running: brought the other window to the front")
+            exitProcess(0)
+        }
+        SingleInstance.Outcome.Refused -> {
+            com.gpo.yoin.desktop.app.CrashLog.warn("instance", "already running and not answering: quit")
+            alreadyRunning()
+            exitProcess(1)
+        }
+    }
     // Headless MusicKit check from inside the packaged app: -Dyoin.musickitSelfTest=<catalog song id>.
     com.gpo.yoin.desktop.musickit.AppleMusicBridge.setting("yoin.musickitSelfTest")?.let { songId ->
         Thread { com.gpo.yoin.desktop.musickit.AppleMusicBridge.selfTest(songId) }.start()
@@ -51,17 +75,17 @@ fun main() {
     } else {
         createDesktopPlayer() ?: FakeDesktopPlayer(scope = CoroutineScope(SupervisorJob() + Dispatchers.Default))
     }
-    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default + com.gpo.yoin.desktop.app.CrashLog.coroutineHandler)
     // Spotify plays in the Spotify app or on a Connect speaker; Yoin drives it (SpotifyConnectPlayer).
     var appRef: YoinApp? = null
     val spotify = SpotifyConnectPlayer(appScope, visible = { appRef?.windowVisible != false })
-    val store = LocalStore(LocalStore.defaultFile())
+    val store = LocalStore(storeFile)
     val secrets = if (com.gpo.yoin.desktop.app.DevHooks.usesMemorySecrets) com.gpo.yoin.desktop.data.InMemorySecretStore() else KeychainSecretStore()
     // Cloud sync with Android (Google Drive appDataFolder); off until the user turns it on in Settings.
     val cloudSync = com.gpo.yoin.desktop.sync.MacCloudSync(
         store = store,
         secrets = secrets,
-        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + com.gpo.yoin.desktop.app.CrashLog.coroutineHandler),
         // Against a fake Google (development) the sign-in page is followed here instead of in a browser.
         openUrl = { url -> if (com.gpo.yoin.desktop.sync.GoogleAuthConfig.isFake) followFakeGoogle(url) { appRef?.handleOpenUri(it) } else openInBrowser(url) },
         syncDir = com.gpo.yoin.desktop.sync.MacCloudSync.defaultSyncDir(),
@@ -77,15 +101,22 @@ fun main() {
         launchSpotify = ::launchSpotifyApp,
         openSoundSettings = ::openSoundSettings,
         cloudSync = cloudSync,
+        revealFile = ::revealInFinder,
     )
     appRef = app
+    bringToFront = { app.bringToFront() }
     // yoin://auth/spotify/callback and Google's com.googleusercontent.apps.…:/oauthredirect come back here
     // (CFBundleURLTypes in the app's Info.plist).
     runCatching {
         val desktop = java.awt.Desktop.getDesktop()
         if (desktop.isSupported(java.awt.Desktop.Action.APP_OPEN_URI)) desktop.setOpenURIHandler { e -> app.handleOpenUri(e.uri.toString()) }
     }
-    Runtime.getRuntime().addShutdownHook(Thread { app.store.flush() })
+    Runtime.getRuntime().addShutdownHook(
+        Thread {
+            app.store.flush()
+            instance.close()
+        },
+    )
     cloudSync.start()
     com.gpo.yoin.desktop.app.DevHooks.start(app)
     shell(app)
@@ -105,6 +136,21 @@ private fun followFakeGoogle(url: String, handle: (String) -> Unit) {
             if (location != null) handle(location)
         }.onFailure { System.err.println("yoin.google: fake sign-in page failed: ${it.message}") }
     }.start()
+}
+
+/** Another Yoin holds the data dir and didn't answer: say so (a dialog; stderr when there is no screen). */
+private fun alreadyRunning() {
+    val (title, text) = runBlocking { getString(Res.string.already_running_title) to getString(Res.string.already_running_body) }
+    if (java.awt.GraphicsEnvironment.isHeadless()) {
+        System.err.println("$title $text")
+        return
+    }
+    runCatching { javax.swing.JOptionPane.showMessageDialog(null, text, title, javax.swing.JOptionPane.INFORMATION_MESSAGE) }
+}
+
+/** Shows [path] selected in a Finder window (the store notice's Show in Finder) — only from that click. */
+private fun revealInFinder(path: java.nio.file.Path) {
+    runCatching { ProcessBuilder("/usr/bin/open", "-R", path.toString()).start() }
 }
 
 /** Spotify's sign-in page in the default browser. */
@@ -152,6 +198,19 @@ private fun shell(app: YoinApp) = application {
         window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
         window.minimumSize = Dimension(ShellLayout.MIN_WINDOW_W.toInt(), ShellLayout.MIN_WINDOW_H.toInt())
         val bridge = remember { TitleBarBridge(window) }
+        // A second launch of Yoin brings this window to the front (SingleInstance).
+        DisposableEffect(Unit) {
+            app.bringToFront = {
+                javax.swing.SwingUtilities.invokeLater {
+                    state.isMinimized = false
+                    window.isVisible = true
+                    window.toFront()
+                    window.requestFocus()
+                    runCatching { java.awt.Desktop.getDesktop().requestForeground(true) }
+                }
+            }
+            onDispose { app.bringToFront = {} }
+        }
         // Cloud sync's triggers (Android: the app coming to the foreground / going to the background).
         DisposableEffect(Unit) {
             val focus = object : java.awt.event.WindowAdapter() {

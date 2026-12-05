@@ -9,6 +9,7 @@ import com.gpo.yoin.desktop.data.AppleMusicLibrary
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.LocalStore
+import com.gpo.yoin.desktop.data.StoreOpen
 import com.gpo.yoin.desktop.data.MarkConnection
 import com.gpo.yoin.desktop.data.MarkEvent
 import com.gpo.yoin.desktop.data.TrackMarks
@@ -51,6 +52,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
+import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.async
@@ -58,6 +60,11 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.store_read_only
+import com.gpo.yoin.desktop.res.store_reset
+import com.gpo.yoin.desktop.res.store_restored
+import com.gpo.yoin.desktop.res.store_save_failed
+import com.gpo.yoin.desktop.res.store_show_file
 import com.gpo.yoin.desktop.res.heart_remove_failed
 import com.gpo.yoin.desktop.res.heart_save_failed
 import com.gpo.yoin.desktop.res.library_add_failed
@@ -137,7 +144,13 @@ class YoinApp(
     private val spotifyApiBase: String = SpotifyAuthConfig.apiBase(),
     /** Cloud sync with Android over Google Drive ([com.gpo.yoin.desktop.sync.MacCloudSync]); null in tests that don't need it. */
     val cloudSync: com.gpo.yoin.desktop.sync.MacCloudSync? = null,
+    /** Shows a file selected in Finder (the store notice's Show in Finder) — only on that click. */
+    private val revealFile: (java.nio.file.Path) -> Unit = {},
 ) {
+    /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
+    @Volatile
+    var bringToFront: () -> Unit = {}
+
     /** Spotify Connect, when the player routes to it ([RoutingDesktopPlayer]); null in tests that use a plain player. */
     val spotifyPlayer: SpotifyConnectPlayer? get() = (player as? RoutingDesktopPlayer)?.spotify
 
@@ -194,8 +207,8 @@ class YoinApp(
     /** The newest toast, if any. */
     val snack: Snack? get() = toasts.lastOrNull()
 
-    fun showSnack(text: String, action: String? = null, coverUrl: String? = null, onAction: (() -> Unit)? = null) {
-        toasts += Snack(text, action, onAction, coverUrl)
+    fun showSnack(text: String, action: String? = null, coverUrl: String? = null, holdMs: Long? = null, onAction: (() -> Unit)? = null) {
+        toasts += Snack(text, action, onAction, coverUrl, holdMs = holdMs)
         while (toasts.size > MAX_TOASTS) toasts.removeAt(0)
     }
 
@@ -266,6 +279,7 @@ class YoinApp(
             player.setPlayMode(runCatching { PlayMode.valueOf(st.playMode) }.getOrDefault(PlayMode.REPEAT_ALL))
             player.setVolume(st.volume.coerceIn(0f, 1f))
         }
+        storeNotices()
         connectActiveAccount()
         spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
         // Each new current track: a recent play, and its lyrics.
@@ -653,6 +667,33 @@ class YoinApp(
         }
     }
 
+    /**
+     * The store's trouble, as toasts that don't block: a damaged store.json recovered from a backup (or started empty,
+     * or left untouched and read-only), and a save that failed (once per failure, not per retry).
+     */
+    private fun storeNotices() {
+        (store.opened as? StoreOpen.Recovered)?.let { r ->
+            scope.launch {
+                val text = getString(
+                    when {
+                        r.corruptCopy == null -> Res.string.store_read_only
+                        r.backup != null -> Res.string.store_restored
+                        else -> Res.string.store_reset
+                    },
+                )
+                val file = r.corruptCopy
+                if (file != null) {
+                    showSnack(text, action = getString(Res.string.store_show_file), holdMs = NOTICE_MS) { revealFile(file) }
+                } else {
+                    showSnack(text, holdMs = NOTICE_MS)
+                }
+            }
+        }
+        store.saveError.map { it != null }.distinctUntilChanged().onEach { failing ->
+            if (failing && !store.readOnly) showSnack(getString(Res.string.store_save_failed), holdMs = NOTICE_MS)
+        }.launchIn(scope)
+    }
+
     private fun markMessage(event: MarkEvent) {
         scope.launch {
             val text = org.jetbrains.compose.resources.getString(
@@ -874,6 +915,9 @@ class YoinApp(
 
     companion object {
         const val MAX_TOASTS = 3
+
+        /** How long the store's notices stay (longer than a toast: they explain something that happened to data). */
+        const val NOTICE_MS = 12_000L
     }
 
     fun shutdown() {

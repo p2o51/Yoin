@@ -21,7 +21,8 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
    (on this Mac or elsewhere) or on a Connect speaker — Yoin is the remote ("Spotify" below). Needs Premium.
 6. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, plays, settings).
    Scores also go to the server and hearts are the server's own, as on Android ("Scores and hearts"
-   below). ? shows the keyboard shortcuts.
+   below). ? shows the keyboard shortcuts. Rolling backups sit next to it (`store.json.bak.1`–`3`); errors go to
+   `~/Library/Logs/Yoin Desktop/yoin.log`, with tokens removed ("Data safety, one instance, error log").
 7. Cloud sync with Android: Settings → Cloud sync → **Turn on with Google** — the browser signs in (Drive's hidden
    app folder only) and comes back to Yoin; scores and notes then sync with the phone ("Cloud sync with Android").
 
@@ -182,9 +183,48 @@ an Undo of an add removes every copy of the song (its API removes by URI).
 - `data/LocalStore.kt`: one owner-only JSON file under Application Support — settings, notes, scores
   (`localRatings`, Android's `local_ratings` rows), album scores, recent plays (no stream or cover URLs:
   they carry Subsonic auth).
+  Durability below ("Data safety, one instance, error log").
 - `data/TrackMarks.kt`: scores and hearts written back as on Android (next section).
 - Lyrics: the server's own first, then `:shared` `LyricsRegistry`.
 - Memories (Home deck) are computed from recent plays, scores and notes (`data/HomeFeed.kt`).
+
+## Data safety, one instance, error log (Mac 0.8 WP2, 2026-12-05)
+
+Notes and scores are the user's own writing and now sync with the phone, so a bad file must never wipe them.
+
+- **Atomic writes** (`data/AtomicFiles.kt`): `store.json` (and cloud sync's `sync/yoin-sync.json`) are written to a
+  `.tmp` file beside them, fsynced, renamed over the old file in one step, then the directory is fsynced. A crash or a
+  full disk mid-write leaves the previous file whole; a leftover `.tmp` is deleted at the next launch.
+- **Rolling backups**: `store.json.bak.1` (newest) … `.bak.3`. The file on disk is copied there before the first
+  write of each run and then at most once an hour, and only if it still reads, so one bad write can't reach every backup.
+- **Unreadable store.json** (bad JSON, cut off, empty, not UTF-8): never replaced by an empty store. It is moved to
+  `store.json.corrupt-<yyyyMMdd-HHmmss>` and kept; the newest backup that reads is loaded and written back as
+  `store.json`. A toast says so for 12 s with **Show in Finder** (selects the kept file). No backup reads: the store
+  starts empty and the toast says the file was kept. The file can't be moved aside either (permissions): nothing is
+  saved this run, so it is never overwritten, and the toast says changes won't be saved.
+- **Save failures** are reported, not swallowed: `LocalStore.saveError` and one toast ("Couldn't save your changes.
+  Yoin will keep trying.") when saving starts failing; the write is retried after 2 s, 4 s … up to every minute until it
+  lands or a newer change replaces it. Cloud sync doesn't write its sync file while the store isn't on disk.
+- **One Yoin per data dir** (`app/SingleInstance.kt`): an OS file lock on `instance.lock` in the data dir (released
+  however the process ends). A second launch asks the first over the Unix socket `instance.sock` (or a short one in the
+  temp dir when the data dir's path is too long) to bring its window to the front, then quits; if the first doesn't
+  answer, the second shows "Yoin is already open" and quits. Another `-Pyoin.desktop.dataDir` is another instance.
+- **Error log** (`app/CrashLog.kt`): `~/Library/Logs/Yoin Desktop/yoin.log` (Console.app → Log Reports), owner-only,
+  1 MB then `yoin.log.1`, `.2`. It gets uncaught exceptions on any thread (default handler), failures in the app's
+  coroutine scopes, store and sync trouble, and a copy of the app's own stderr lines. Every line is redacted first
+  (`LogRedactor`): Subsonic `u`/`t`/`s`/`p`/`apiKey`, OAuth parameters and JSON fields (tokens, `code`,
+  `code_verifier`, `client_secret`, `key`), `Authorization` / `Bearer` values, JWTs (Apple Music tokens, Google id
+  tokens), Google `ya29.` / `1//` tokens. `-Pyoin.desktop.logDir=<dir>` moves it (development).
+
+Tests: `LocalStoreDurabilityTest` (corrupt, cut-off and empty file, leftover temp file, no readable backup, damaged
+backup skipped, three backups newest first, once per hour, failed save reported and the old file kept, read-only when
+the file can't be set aside), `SingleInstanceTest` (a second JVM process: hand-off, no answer → refused, lock freed when
+the first quits; long data-dir paths), `CrashLogTest` (redaction of every token kind, rolling, an uncaught exception's
+stack trace redacted), `StoreNoticeTest` (the toasts), `PopupShotsUiTest.storeRecoveredNotice` (PNG, light and dark).
+
+**Verified** (2026-12-05, this Mac): `./gradlew :desktopApp:test` — 251 tests, all green (228 before + 23). The real app
+(`gradle run`, silent player, a scratch data and log dir): a second launch of the same command quit in 0.2 s and logged
+the hand-off; quitting the first removed the socket.
 
 ## Scores and hearts (parity with Android, 2026-12-04)
 

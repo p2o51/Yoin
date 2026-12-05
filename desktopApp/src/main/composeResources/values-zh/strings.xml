@@ -455,4 +455,12 @@
     <plurals name="playlist_songs">
         <item quantity="other">%1$d 首</item>
     </plurals>
+    <!-- Data safety (LocalStore, SingleInstance) -->
+    <string name="store_restored">评分和笔记文件无法读取。Yoin 已载入最近的备份，并保留了损坏的文件。</string>
+    <string name="store_reset">评分和笔记文件无法读取，也没有备份。Yoin 保留了损坏的文件，并从空白开始。</string>
+    <string name="store_read_only">评分和笔记文件无法读取。Yoin 没有改动它，这次的更改不会保存。</string>
+    <string name="store_save_failed">无法保存你的更改，Yoin 会继续重试。</string>
+    <string name="store_show_file">在访达中显示</string>
+    <string name="already_running_title">Yoin 已经打开</string>
+    <string name="already_running_body">另一个 Yoin 正在使用你的资料库，但没有响应。请先退出它，再重新打开 Yoin。</string>
 </resources>

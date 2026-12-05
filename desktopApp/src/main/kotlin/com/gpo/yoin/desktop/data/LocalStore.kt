@@ -8,15 +8,18 @@ import java.nio.file.Paths
 import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.util.UUID
+import kotlin.time.Duration
+import kotlin.time.Duration.Companion.hours
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.debounce
-import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
@@ -242,43 +245,163 @@ data class StoreData(
     }
 }
 
+/** What [LocalStore] found when it opened its file. */
+sealed interface StoreOpen {
+    /** No file yet (first run), or a store kept in memory only. */
+    data object Fresh : StoreOpen
+
+    /** The file read as usual. */
+    data object Loaded : StoreOpen
+
+    /**
+     * The file couldn't be read ([reason]: the error's type, never its content). It was moved to [corruptCopy] and
+     * kept; [backup] is the rolling backup loaded instead, or null when none could be read (the store started
+     * empty). When the file couldn't be moved aside either ([corruptCopy] null) the store doesn't save at all
+     * ([LocalStore.readOnly]), so the unreadable file is never replaced.
+     */
+    data class Recovered(val corruptCopy: Path?, val backup: Path?, val reason: String) : StoreOpen
+}
+
 /**
  * The desktop app's local store: one JSON file (owner-only permissions) under Application Support,
  * written a moment after each change. Small on purpose; Room / sync come with the shared data layer.
+ *
+ * Durability (Mac 0.8 WP2):
+ * - Each write goes to a temp file beside the store, is fsynced, then renamed over `store.json`, so a crash or a
+ *   full disk mid-write leaves the previous file whole.
+ * - Rolling backups `store.json.bak.1` (newest) … `.bak.[backups]`: the file on disk is copied there before the
+ *   first write of each run and then at most once per [backupInterval] — a bad write can't reach all of them at once.
+ * - An unreadable `store.json` is never replaced by an empty store: it is moved to `store.json.corrupt-<time>` and the
+ *   newest readable backup is loaded ([opened]; the app shows a notice).
+ * - A failed write is reported in [saveError] (the app shows a toast) and retried, never swallowed.
  */
 @OptIn(FlowPreview::class)
-class LocalStore(private val file: Path?, scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)) {
+class LocalStore(
+    private val file: Path?,
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val backups: Int = 3,
+    private val backupInterval: Duration = 1.hours,
+    private val clock: () -> Long = System::currentTimeMillis,
+) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true; prettyPrint = false }
+
+    /** What opening the file found; set once, before [data] is first read. */
+    var opened: StoreOpen = StoreOpen.Fresh
+        private set
+
+    /** True when the store can't be saved at all: its file was unreadable and couldn't be set aside. */
+    var readOnly: Boolean = false
+        private set
+
     private val _data = MutableStateFlow(load())
     val data: StateFlow<StoreData> = _data.asStateFlow()
 
+    private val _saveError = MutableStateFlow<String?>(null)
+
+    /** The last write's failure (the error's type and message, no store content); null once a write succeeds. */
+    val saveError: StateFlow<String?> = _saveError.asStateFlow()
+
+    /** When the last rolling backup was taken in this run; null = none yet (the first write takes one). */
+    private var lastBackupAt: Long? = null
+
     init {
         if (file != null) {
-            _data.drop(1).debounce(400).onEach { save(it) }.launchIn(scope)
+            // A failed write is retried (2 s, 4 s … 1 min) until it lands or a newer change replaces it. Everything but
+            // the value just read is written (not drop(1): a change made before this collector starts would be lost).
+            val loaded = _data.value
+            _data.filter { it !== loaded }.debounce(400).onEach { d ->
+                var wait = 2_000L
+                while (!save(d)) {
+                    delay(wait)
+                    if (_data.value !== d) break
+                    wait = (wait * 2).coerceAtMost(60_000L)
+                }
+            }.launchIn(scope)
+            // A recovered store is written straight away, so store.json is whole again.
+            if (opened is StoreOpen.Recovered && !readOnly) save(_data.value)
         }
     }
 
     fun update(block: (StoreData) -> StoreData) = _data.update { block(it).migrated() }
 
-    fun flush() = save(_data.value)
+    /** Writes the store now; false when the write failed (also reported in [saveError]). */
+    fun flush(): Boolean = save(_data.value)
 
-    private fun load(): StoreData = (
-        runCatching {
-            file?.takeIf { Files.exists(it) }?.let { json.decodeFromString(StoreData.serializer(), Files.readString(it)) }
-        }.getOrNull() ?: StoreData()
-        ).migrated()
+    private fun decode(path: Path): StoreData = json.decodeFromString(StoreData.serializer(), Files.readString(path))
+
+    private fun load(): StoreData {
+        val f = file ?: return StoreData().migrated()
+        // A temp file left by a write that never finished: store.json is still the last whole write.
+        runCatching { Files.deleteIfExists(tmpFile(f)) }
+        if (!Files.exists(f)) return StoreData().migrated()
+        val failure = try {
+            return decode(f).migrated().also { opened = StoreOpen.Loaded }
+        } catch (e: Exception) {
+            e
+        }
+        val reason = failure::class.java.simpleName
+        val stamp = java.time.LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        val corrupt = runCatching {
+            var target = f.resolveSibling("${f.fileName}.corrupt-$stamp")
+            var n = 1
+            while (Files.exists(target)) target = f.resolveSibling("${f.fileName}.corrupt-$stamp-${n++}")
+            Files.move(f, target, StandardCopyOption.ATOMIC_MOVE)
+            target
+        }.getOrNull()
+        if (corrupt == null) readOnly = true
+        val restored = backupFiles(f).firstNotNullOfOrNull { b ->
+            runCatching { b to decode(b) }.getOrNull()
+        }
+        opened = StoreOpen.Recovered(corrupt, restored?.first, reason)
+        com.gpo.yoin.desktop.app.CrashLog.warn(
+            "store",
+            "store.json unreadable ($reason); kept as ${corrupt?.fileName ?: "<not moved: read-only>"}; " +
+                "loaded ${restored?.first?.fileName ?: "an empty store"}",
+        )
+        return (restored?.second ?: StoreData()).migrated()
+    }
 
     @Synchronized
-    private fun save(d: StoreData) {
-        val f = file ?: return
-        runCatching {
+    private fun save(d: StoreData): Boolean {
+        val f = file ?: return true
+        if (readOnly) {
+            _saveError.value = "read-only: ${f.fileName} could not be set aside"
+            return false
+        }
+        return try {
             Files.createDirectories(f.parent)
-            val tmp = f.resolveSibling(f.fileName.toString() + ".tmp")
-            Files.writeString(tmp, json.encodeToString(StoreData.serializer(), d))
-            runCatching { Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------")) }
-            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            val now = clock()
+            val last = lastBackupAt
+            if (last == null || now - last >= backupInterval.inWholeMilliseconds) {
+                rotateBackups(f)
+                lastBackupAt = now
+            }
+            AtomicFiles.write(f, json.encodeToString(StoreData.serializer(), d).toByteArray(Charsets.UTF_8), tmpFile(f))
+            _saveError.value = null
+            true
+        } catch (e: Exception) {
+            val message = "${e::class.java.simpleName}: ${e.message}"
+            if (_saveError.value == null) com.gpo.yoin.desktop.app.CrashLog.warn("store", "save failed: $message")
+            _saveError.value = message
+            false
         }
     }
+
+    /** `.bak.N-1` → `.bak.N` …, then the store file on disk → `.bak.1` — only if it still reads (a bad file never pushes a good backup out). */
+    private fun rotateBackups(f: Path) {
+        if (backups <= 0 || !Files.exists(f)) return
+        if (runCatching { decode(f) }.isFailure) return
+        val list = backupFiles(f)
+        for (i in list.size - 1 downTo 1) {
+            if (Files.exists(list[i - 1])) Files.move(list[i - 1], list[i], StandardCopyOption.REPLACE_EXISTING)
+        }
+        Files.copy(f, list[0], StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.COPY_ATTRIBUTES)
+        runCatching { Files.setPosixFilePermissions(list[0], PosixFilePermissions.fromString("rw-------")) }
+    }
+
+    private fun backupFiles(f: Path): List<Path> = (1..backups).map { f.resolveSibling("${f.fileName}.bak.$it") }
+
+    private fun tmpFile(f: Path): Path = f.resolveSibling("${f.fileName}.tmp")
 
     // ---- small helpers the UI calls ----
 

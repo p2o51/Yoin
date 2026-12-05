@@ -42,6 +42,9 @@ import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.RichTipSpec
 import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.store_restored
+import com.gpo.yoin.desktop.res.store_show_file
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.data.FakeSubsonicServer
@@ -306,6 +309,17 @@ class PopupShotsUiTest {
         app.showSnack("Score cleared · 灯塔", "Undo", tracks[2].track.coverUrl) {}
         frames(400)
         app.showSnack("Added to Night drive and 1 more", "Undo") {}
+        frames(1500)
+    }
+
+    /** Mac 0.8 WP2: the notice after a damaged store.json was set aside and the last backup loaded. */
+    @Test
+    fun storeRecoveredNotice() = shot("store-recovered") { app, _, _ ->
+        val (text, action) = kotlinx.coroutines.runBlocking {
+            org.jetbrains.compose.resources.getString(Res.string.store_restored) to
+                org.jetbrains.compose.resources.getString(Res.string.store_show_file)
+        }
+        app.showSnack(text, action, holdMs = YoinApp.NOTICE_MS) {}
         frames(1500)
     }
 

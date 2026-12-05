@@ -20,7 +20,6 @@ import com.gpo.yoin.shared.sync.SyncKinds
 import com.gpo.yoin.shared.sync.SyncFormat
 import java.nio.file.Files
 import java.nio.file.Path
-import java.nio.file.StandardCopyOption
 import java.nio.file.attribute.PosixFilePermissions
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -257,17 +256,14 @@ class MacCloudSync(
      */
     @Synchronized
     private fun persist() {
-        store.flush()
+        // The store didn't reach the disk: the sync file stays as it was (it would record applies the store lacks).
+        if (!store.flush()) return
         if (!syncStore.isDirty) return
         val f = file ?: return syncStore.markClean()
         runCatching {
-            Files.createDirectories(f.parent)
-            val tmp = f.resolveSibling(f.fileName.toString() + ".tmp")
-            Files.writeString(tmp, syncStore.snapshotJson())
-            runCatching { Files.setPosixFilePermissions(tmp, PosixFilePermissions.fromString("rw-------")) }
-            Files.move(tmp, f, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            com.gpo.yoin.desktop.data.AtomicFiles.write(f, syncStore.snapshotJson().toByteArray(Charsets.UTF_8))
             syncStore.markClean()
-        }
+        }.onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("sync", "sync file not written: ${it::class.java.simpleName}: ${it.message}") }
     }
 
     companion object {

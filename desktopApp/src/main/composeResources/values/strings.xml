@@ -466,4 +466,12 @@
         <item quantity="one">%1$d song</item>
         <item quantity="other">%1$d songs</item>
     </plurals>
+    <!-- Data safety (LocalStore, SingleInstance) -->
+    <string name="store_restored">Your scores and notes file couldn't be read. Yoin loaded the last backup and kept the damaged file.</string>
+    <string name="store_reset">Your scores and notes file couldn't be read and there was no backup. Yoin kept the damaged file and started fresh.</string>
+    <string name="store_read_only">Your scores and notes file couldn't be read. Yoin left it untouched and won't save changes this time.</string>
+    <string name="store_save_failed">Couldn't save your changes. Yoin will keep trying.</string>
+    <string name="store_show_file">Show in Finder</string>
+    <string name="already_running_title">Yoin is already open</string>
+    <string name="already_running_body">Another Yoin window is using your library and isn't responding. Quit it, then open Yoin again.</string>
 </resources>
