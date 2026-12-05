@@ -185,19 +185,20 @@ if [ "$NOTARIZE" = 1 ]; then
   if xcrun notarytool history --keychain-profile "$PROFILE" >/dev/null 2>&1; then HAVE_PROFILE=1; fi
 fi
 
-notarize() { # <file> <log json>: submit, wait, save the log; fails unless Accepted
+json_field() { /usr/bin/python3 -I -c 'import json,sys; v=json.load(sys.stdin).get(sys.argv[1]); print("" if v is None else v)' "$1"; }
+notarize() { # <file> <log json>: submit, wait, save Apple's log; fails unless Accepted
   local result id status
-  result="$(xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait --output-format json)"
-  id="$(plutil -extract id raw -o - - <<< "$result")"
-  status="$(plutil -extract status raw -o - - <<< "$result")"
+  result="$(xcrun notarytool submit "$1" --keychain-profile "$PROFILE" --wait --output-format json)" || true
+  id="$(json_field id <<< "$result" 2>/dev/null || true)"
+  status="$(json_field status <<< "$result" 2>/dev/null || true)"
+  [ -n "$id" ] || { echo "$result" >&2; die "notarytool submit of $(basename "$1") failed"; }
   xcrun notarytool log "$id" --keychain-profile "$PROFILE" "$2" >/dev/null 2>&1 || true
   echo "  submission $id: $status (log: $2)"
-  if [ "$status" != Accepted ]; then
-    [ -f "$2" ] && plutil -p "$2" | sed -n '/issues/,$p' | head -60
-    die "notarization of $(basename "$1") was $status"
-  fi
-  # Accepted can still list warnings.
-  [ -f "$2" ] && plutil -extract issues raw -o - "$2" >/dev/null 2>&1 && plutil -p "$2" | sed -n '/issues/,$p' | head -40 || true
+  # Issues (errors, and warnings an Accepted submission can still carry), one per line.
+  [ -f "$2" ] && /usr/bin/python3 -I -c 'import json,sys
+for i in json.load(open(sys.argv[1])).get("issues") or []:
+    print("  %s: %s (%s)" % (i.get("severity"), i.get("message"), i.get("path")))' "$2" || true
+  [ "$status" = Accepted ] || die "notarization of $(basename "$1") was ${status:-unknown}: fix the issues above and run again"
 }
 
 if [ "$HAVE_PROFILE" = 1 ]; then
