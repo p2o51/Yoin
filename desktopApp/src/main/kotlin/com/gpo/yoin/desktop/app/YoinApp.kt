@@ -223,6 +223,9 @@ class YoinApp(
 
     val nav = Navigator()
 
+    /** Inbox entries being looked for in the account in use (Mac 0.8 WP17). */
+    val inboxSearchingIds: MutableSet<String> = androidx.compose.runtime.mutableStateSetOf()
+
     /** Memories' pool, deck and page (Mac 0.8 WP16). */
     val memories = MemoriesState(this)
 
@@ -599,6 +602,14 @@ class YoinApp(
     }
 
     fun open(item: com.gpo.yoin.desktop.data.LibraryItem) {
+        // Library's Recents counts what was opened here (Android `LibraryRecents`).
+        if (item.kind != com.gpo.yoin.desktop.data.ItemKind.SONG) {
+            val now = clock()
+            store.update { d ->
+                val opens = d.libraryOpens + (item.key to now)
+                d.copy(libraryOpens = if (opens.size > 300) opens.entries.sortedByDescending { it.value }.take(300).associate { it.key to it.value } else opens)
+            }
+        }
         when (item.kind) {
             com.gpo.yoin.desktop.data.ItemKind.ALBUM -> nav.go(Route.Album(item.id, item.source))
             com.gpo.yoin.desktop.data.ItemKind.PLAYLIST -> nav.go(Route.Playlist(item.id, item.source))

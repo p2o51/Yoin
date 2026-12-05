@@ -46,6 +46,7 @@ data class SpotifyTrack(
     @SerialName("disc_number") val discNumber: Int? = null,
     val type: String? = null,
     @SerialName("is_local") val isLocal: Boolean = false,
+    val explicit: Boolean? = null,
 )
 
 @Serializable

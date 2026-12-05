@@ -1,5 +1,14 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.res.*
+import com.gpo.yoin.desktop.shell.Chip
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Box
 import com.gpo.yoin.desktop.shell.menuTargetRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +99,17 @@ import com.gpo.yoin.symbols.YoinSymbols
 import kotlinx.coroutines.delay
 import org.jetbrains.compose.resources.stringResource
 
+object ArtistTags {
+    const val FOLLOW = "artist.follow"
+    fun filter(f: com.gpo.yoin.shared.release.ReleaseKindFilter) = "artist.filter.${f.name}"
+}
+
+/**
+ * An artist (Android `ArtistDetailScreen`): the head with Follow / Favorite where the service has it (Spotify: Follow /
+ * Following, Your Library; Subsonic: Favorite / Favorited, a star; Apple Music: none — Android `Capability.FAVORITES`),
+ * top songs, and the discography newest first with Android's kind filter (All / Albums / Singles & EPs / Compilations,
+ * :shared `ReleaseKindFilter`, offered when two kinds or more are there).
+ */
 @Composable
 fun ArtistPage(app: YoinApp, route: Route.Artist) {
     val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
@@ -100,6 +120,13 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
         is Load.Failed -> FailedState(load.error, retry)
         is Load.Ready -> {
             val a = load.value
+            val lib = app.library.value
+            var filter by remember(route.id) { mutableStateOf(com.gpo.yoin.shared.release.ReleaseKindFilter.All) }
+            val releases = remember(a.albums) {
+                a.albums.sortedWith(compareByDescending<LibraryItem> { it.releaseDate ?: it.year?.toString() ?: "" }.thenBy { it.title.lowercase() })
+            }
+            val offered = remember(releases) { com.gpo.yoin.shared.release.YoinReleaseMarks.offeredFilters(releases.mapNotNull { it.releaseKind }) }
+            val shown = releases.filter { com.gpo.yoin.shared.release.YoinReleaseMarks.filterAccepts(filter, it.releaseKind) }
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 32.dp, top = 16.dp, bottom = 32.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
@@ -110,6 +137,10 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                         Text(a.artist.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.displaySmall.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
                         Text(stringResource(Res.string.n_albums, a.albums.size), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    if (lib != null && lib.favoriteItems && lib.source == route.source) {
+                        ArtistFollowKey(app, a.artist)
+                        Spacer(Modifier.width(12.dp))
+                    }
                     PlayButton(stringResource(Res.string.album_play)) {
                         if (a.topTracks.isNotEmpty()) app.play(a.topTracks) else a.albums.firstOrNull()?.let { app.open(it) }
                     }
@@ -118,8 +149,76 @@ fun ArtistPage(app: YoinApp, route: Route.Artist) {
                     SectionTitle(stringResource(Res.string.artist_top), Modifier.padding(top = 28.dp, start = 12.dp, bottom = 8.dp))
                     SongRows(app, a.topTracks.take(10))
                 }
-                SectionTitle(stringResource(Res.string.artist_albums), Modifier.padding(top = 28.dp, start = 12.dp, bottom = 12.dp))
-                CoverGrid(app, a.albums, Modifier.padding(start = 12.dp))
+                Row(Modifier.padding(top = 28.dp, start = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    SectionTitle(stringResource(Res.string.artist_discography), Modifier.weight(1f))
+                    if (offered.isNotEmpty()) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            offered.forEach { f ->
+                                Box(Modifier.testTag(ArtistTags.filter(f))) {
+                                    Chip(
+                                        stringResource(
+                                            when (f) {
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.All -> Res.string.artist_filter_all
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.Albums -> Res.string.artist_filter_albums
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.SinglesAndEps -> Res.string.artist_filter_singles
+                                                com.gpo.yoin.shared.release.ReleaseKindFilter.Compilations -> Res.string.artist_filter_compilations
+                                            },
+                                        ),
+                                        filter == f,
+                                    ) { filter = f }
+                                }
+                            }
+                        }
+                    }
+                }
+                CoverGrid(app, shown, Modifier.padding(start = 12.dp))
+            }
+        }
+    }
+}
+
+/**
+ * Follow / Favorite (Android `ArtistFollowStar` with its label on a wide hero): the star, filled once on; optimistic, put
+ * back with a toast when the service refuses. The state is the service's when it can tell (Spotify), else the artist's star.
+ */
+@Composable
+private fun ArtistFollowKey(app: YoinApp, artist: LibraryItem) {
+    val lib = app.library.value ?: return
+    var on by remember(artist.key) { mutableStateOf(artist.starred) }
+    LaunchedEffect(artist.key) { runCatching { lib.isFavorite(ItemKind.ARTIST, artist.id) }.getOrNull()?.let { on = it } }
+    val spotify = artist.source == com.gpo.yoin.desktop.player.DesktopSource.SPOTIFY_CONNECT
+    val label = stringResource(
+        when {
+            spotify && on -> Res.string.artist_following
+            spotify -> Res.string.artist_follow
+            on -> Res.string.artist_favorited
+            else -> Res.string.artist_favorite
+        },
+    )
+    val failed = stringResource(Res.string.artist_follow_failed)
+    // Android's pop on a change (1.25 on, 1.15 off), back on the spatial spring.
+    val pop = remember { androidx.compose.animation.core.Animatable(1f) }
+    var changed by remember { mutableStateOf(0) }
+    LaunchedEffect(changed) {
+        if (changed == 0) return@LaunchedEffect
+        pop.animateTo(if (on) 1.25f else 1.15f, com.gpo.yoin.desktop.ported.theme.YoinMotion.fastSpatialSpring())
+        pop.animateTo(1f, com.gpo.yoin.desktop.ported.theme.YoinMotion.spatialSpring())
+    }
+    val scale = pop.value
+    TonalPill(
+        label, if (on) YoinSymbols.StarFilled else YoinSymbols.Star,
+        Modifier.testTag(ArtistTags.FOLLOW).graphicsLayer { scaleX = scale; scaleY = scale },
+        container = if (on) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        content = if (on) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        val next = !on
+        on = next
+        changed++
+        app.launch {
+            val ok = runCatching { lib.setFavorite(ItemKind.ARTIST, artist.id, next) }.isSuccess
+            if (!ok) {
+                on = !next
+                app.showSnack(failed)
             }
         }
     }
@@ -133,14 +232,18 @@ fun CoverGrid(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modif
             Column(Modifier.width((size + 8).dp).itemGestures(app, a)) {
                 BackdropArtwork(a.coverUrl, a.kind, size = size.dp)
                 Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                Text(
-                    when (a.kind) {
-                        ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
-                        ItemKind.ALBUM -> listOfNotNull(a.year?.toString(), a.subtitle).joinToString(" · ")
-                        else -> a.subtitle.orEmpty()
-                    },
-                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        when (a.kind) {
+                            ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
+                            ItemKind.ALBUM -> listOfNotNull(a.year?.toString(), a.subtitle).joinToString(" · ")
+                            else -> a.subtitle.orEmpty()
+                        },
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    RowEndMarks(a, showKind = true)
+                }
             }
         }
     }
@@ -160,7 +263,13 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
             ) {
                 CoverImage(t.track.coverUrl, Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(highlight(t.track.title, query), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(highlight(t.track.title, query), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                        if (t.explicit) {
+                            Spacer(Modifier.width(6.dp))
+                            com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyMedium)
+                        }
+                    }
                     Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 t.track.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }

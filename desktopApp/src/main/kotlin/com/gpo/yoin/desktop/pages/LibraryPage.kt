@@ -64,7 +64,21 @@ import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
-import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.*
+import com.gpo.yoin.desktop.app.Anchors
+import com.gpo.yoin.desktop.data.itemKey
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.shell.RoundKey
+import com.gpo.yoin.desktop.shell.popAnchor
+import com.gpo.yoin.desktop.ported.component.BackdropArtwork
+import com.gpo.yoin.desktop.ported.component.ExplicitBadge
+import com.gpo.yoin.desktop.ported.component.ReleaseLabel
+import com.gpo.yoin.desktop.ported.component.coverKindTag
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.sp
+import org.jetbrains.compose.resources.pluralStringResource
 import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_all
 import com.gpo.yoin.desktop.res.filter_artists
@@ -73,8 +87,6 @@ import com.gpo.yoin.desktop.res.filter_playlists
 import com.gpo.yoin.desktop.res.filter_songs
 import com.gpo.yoin.desktop.res.library_empty
 import com.gpo.yoin.desktop.res.library_search
-import com.gpo.yoin.desktop.res.library_sort_az
-import com.gpo.yoin.desktop.res.library_sort_recent
 import com.gpo.yoin.desktop.res.library_title
 import com.gpo.yoin.desktop.shell.Chip
 import com.gpo.yoin.desktop.shell.FailedState
@@ -86,95 +98,164 @@ import com.gpo.yoin.desktop.shell.trackMenu
 import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
 
-enum class LibraryFilter { ALL, PLAYLISTS, ARTISTS, ALBUMS, SONGS, FAVORITES }
+enum class LibraryFilter { INBOX, ALL, PLAYLISTS, ARTISTS, ALBUMS, SONGS, FAVORITES }
 
-/**
- * The cells a filter shows over one collection (Android LibraryCollection: a chip is a filter over All,
- * cells keep their keys across filters). [recentFirst] orders by the last play, else A–Z.
- */
-fun libraryCells(c: LibraryContents, filter: LibraryFilter, query: String, recentFirst: Boolean): List<LibraryItem> {
-    val rank = c.recent.withIndex().associate { (i, it) -> it.key to i }
-    fun List<LibraryItem>.ordered() = if (recentFirst) sortedWith(compareBy({ rank[it.key] ?: Int.MAX_VALUE }, { it.title.lowercase() })) else sortedBy { it.title.lowercase() }
-    val base = when (filter) {
-        LibraryFilter.ALL -> (c.playlists + c.albums + c.artists).ordered()
-        LibraryFilter.PLAYLISTS -> c.playlists.ordered()
-        LibraryFilter.ARTISTS -> c.artists.sortedBy { it.title.lowercase() }
-        LibraryFilter.ALBUMS -> c.albums.ordered()
-        LibraryFilter.FAVORITES -> c.favorites.artists + c.favorites.albums
-        LibraryFilter.SONGS -> emptyList()
-    }
-    val q = query.trim()
-    return if (q.isEmpty()) base else base.filter { it.title.contains(q, true) || it.subtitle?.contains(q, true) == true }
+/** Test tags of the Library page. */
+object LibraryTags {
+    const val SORT = "library.sort"
+    const val LAYOUT = "library.layout"
+    const val GRID = "library.grid"
+    fun chip(f: LibraryFilter) = "library.chip.${f.name}"
+    fun cell(key: String) = "library.cell.$key"
 }
 
 /**
- * Library (prototype dkLibrary / Android LibraryCollection): one grid, chips as filters, a search field and the order.
- * The lists come from [com.gpo.yoin.desktop.app.LibraryFeed]: what was kept shows at once (this run's, or the snapshot
- * from the last launch) and is read again in the background only when stale; a first read shows the albums as they
- * arrive. Songs page on as the list nears its end.
+ * The cells a filter shows over one collection (Android LibraryCollection: a chip is a filter over All, cells keep their
+ * keys across filters), in [sort]'s order (Android `LibrarySorter`; the service's order without one).
+ */
+fun libraryCells(
+    c: LibraryContents,
+    filter: LibraryFilter,
+    query: String,
+    sort: LibrarySort?,
+    lastSeen: Map<String, Long> = emptyMap(),
+    ignoreArticles: Boolean = false,
+): List<LibraryItem> {
+    val base = when (filter) {
+        LibraryFilter.ALL -> c.playlists + c.albums + c.artists
+        LibraryFilter.PLAYLISTS -> c.playlists
+        LibraryFilter.ARTISTS -> c.artists
+        LibraryFilter.ALBUMS -> c.albums
+        LibraryFilter.FAVORITES -> c.favorites.artists + c.favorites.albums
+        LibraryFilter.SONGS, LibraryFilter.INBOX -> emptyList()
+    }
+    val q = query.trim()
+    val shown = if (q.isEmpty()) base else base.filter { it.title.contains(q, true) || it.subtitle?.contains(q, true) == true }
+    return if (sort == null) shown else LibrarySorting.sorted(shown, sort, lastSeen, ignoreArticles)
+}
+
+@Composable
+private fun filterLabel(f: LibraryFilter) = stringResource(
+    when (f) {
+        LibraryFilter.INBOX -> Res.string.inbox_tab
+        LibraryFilter.ALL -> Res.string.filter_all
+        LibraryFilter.PLAYLISTS -> Res.string.filter_playlists
+        LibraryFilter.ARTISTS -> Res.string.filter_artists
+        LibraryFilter.ALBUMS -> Res.string.filter_albums
+        LibraryFilter.SONGS -> Res.string.filter_songs
+        LibraryFilter.FAVORITES -> Res.string.filter_favorites
+    },
+)
+
+@Composable
+fun librarySortLabel(s: LibrarySort) = stringResource(
+    when (s) {
+        LibrarySort.Recents -> Res.string.library_sort_recents
+        LibrarySort.RecentlyAdded -> Res.string.library_sort_recently_added
+        LibrarySort.Alphabetical -> Res.string.library_sort_alphabetical
+        LibrarySort.Creator -> Res.string.library_sort_creator
+    },
+)
+
+/**
+ * Library (prototype dkLibrary / Android LibraryCollection): Inbox first, then the filter chips over one collection, a
+ * search field, Android's sort (Recents / Recently added / Alphabetical / Creator, per view and account) and the grid / list
+ * switch (one for every view). The lists come from [com.gpo.yoin.desktop.app.LibraryFeed]: what was kept shows at once (this
+ * run's, or the snapshot from the last launch) and is read again in the background only when stale; a first read shows the
+ * albums as they arrive. Songs page on as the list nears its end.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryPage(app: YoinApp) {
     LibraryBench.pageOpened()
     val view by app.libraryFeed.state.collectAsState()
+    val store by app.store.data.collectAsState()
     LaunchedEffect(app.libraryEpoch) { app.libraryFeed.open() }
-    val savedFilter = remember { app.store.data.value.settings.libraryFilter }
+    val savedFilter = remember { store.settings.libraryFilter }
     var filter by remember { mutableStateOf(runCatching { LibraryFilter.valueOf(savedFilter) }.getOrDefault(LibraryFilter.ALL)) }
     var query by remember { mutableStateOf("") }
-    var recentFirst by remember { mutableStateOf(true) }
+    val layout = runCatching { LibraryLayout.valueOf(store.settings.libraryLayout) }.getOrDefault(LibraryLayout.Grid)
+    val source = app.library.value?.source
+    val (albumsDated, playlistsDated) = LibrarySorting.dated(source)
+    val offered = LibrarySorting.options(filter, albumsDated, playlistsDated)
+    val sortKey = "${store.activeAccount?.id}/${filter.name}"
+    val sort = LibrarySorting.resolve(store.settings.librarySorts[sortKey], offered)
+    LibraryTip(app)
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.library_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold))
             Spacer(Modifier.width(20.dp))
-            Row(
-                Modifier.width(260.dp).height(40.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(YoinSymbols.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Box(Modifier.padding(start = 8.dp).weight(1f)) {
-                    if (query.isEmpty()) Text(stringResource(Res.string.library_search), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    BasicTextField(
-                        query, { query = it }, singleLine = true,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
-                        modifier = Modifier.fillMaxWidth().onFocusChanged { app.typing = it.isFocused },
-                    )
+            if (filter != LibraryFilter.INBOX) {
+                Row(
+                    Modifier.width(260.dp).height(40.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(YoinSymbols.Search, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Box(Modifier.padding(start = 8.dp).weight(1f)) {
+                        if (query.isEmpty()) Text(stringResource(Res.string.library_search), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        BasicTextField(
+                            query, { query = it }, singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = MaterialTheme.colorScheme.onSurface),
+                            cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                            modifier = Modifier.fillMaxWidth().onFocusChanged { app.typing = it.isFocused },
+                        )
+                    }
                 }
+                Spacer(Modifier.width(16.dp))
             }
-            Spacer(Modifier.width(16.dp))
             LibraryStatus(view, Modifier.weight(1f))
         }
-        Row(Modifier.padding(start = 32.dp, bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-            LibraryFilter.entries.forEach { f ->
-                Chip(
-                    stringResource(
-                        when (f) {
-                            LibraryFilter.ALL -> Res.string.filter_all
-                            LibraryFilter.PLAYLISTS -> Res.string.filter_playlists
-                            LibraryFilter.ARTISTS -> Res.string.filter_artists
-                            LibraryFilter.ALBUMS -> Res.string.filter_albums
-                            LibraryFilter.SONGS -> Res.string.filter_songs
-                            LibraryFilter.FAVORITES -> Res.string.filter_favorites
-                        },
-                    ),
-                    filter == f,
-                ) {
-                    filter = f
-                    app.store.settings { it.copy(libraryFilter = f.name) }
+        Row(Modifier.fillMaxWidth().padding(start = 32.dp, end = 24.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.popAnchor(app, Anchors.LIBRARY_CHIPS), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                LibraryFilter.entries.forEach { f ->
+                    Box(Modifier.testTag(LibraryTags.chip(f))) {
+                        Chip(filterLabel(f), filter == f) {
+                            filter = f
+                            app.store.settings { it.copy(libraryFilter = f.name) }
+                        }
+                    }
                 }
             }
-            Spacer(Modifier.width(12.dp))
-            Row(
-                Modifier.clip(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand).combinedClickable { recentFirst = !recentFirst }.padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(YoinSymbols.Sort, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(
-                    stringResource(if (recentFirst) Res.string.library_sort_recent else Res.string.library_sort_az),
-                    style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(start = 6.dp),
+            Spacer(Modifier.weight(1f))
+            if (filter != LibraryFilter.INBOX) {
+                // Android's sort row: the order (a menu of the view's options, the current one checked), then the layout switch.
+                if (offered.size >= 2 && sort != null) {
+                    val labels = LibrarySort.entries.associateWith { librarySortLabel(it) }
+                    val sortLabel = stringResource(Res.string.library_sort_action)
+                    Row(
+                        Modifier.popAnchor(app, Anchors.LIBRARY_SORT).testTag(LibraryTags.SORT).clip(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand)
+                            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = sortLabel) {
+                                app.openMenu(
+                                    com.gpo.yoin.desktop.shell.MenuSpec(
+                                        androidx.compose.ui.geometry.Offset.Zero, null,
+                                        listOf(offered.map { o ->
+                                            com.gpo.yoin.desktop.shell.MenuAction(null, labels.getValue(o), checked = o == sort) {
+                                                app.store.settings { it.copy(librarySorts = it.librarySorts + (sortKey to o.name)) }
+                                            }
+                                        }),
+                                        anchor = Anchors.LIBRARY_SORT, width = 220.dp,
+                                    ),
+                                )
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(YoinSymbols.Sort, null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(labels.getValue(sort), style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(start = 6.dp))
+                    }
+                }
+                val next = if (layout == LibraryLayout.Grid) LibraryLayout.List else LibraryLayout.Grid
+                RoundKey(
+                    if (layout == LibraryLayout.Grid) YoinSymbols.ViewList else YoinSymbols.ViewCards,
+                    stringResource(if (layout == LibraryLayout.Grid) Res.string.library_layout_show_list else Res.string.library_layout_show_grid),
+                    { app.store.settings { it.copy(libraryLayout = next.name) } },
+                    modifier = Modifier.testTag(LibraryTags.LAYOUT), size = 36.dp, iconSize = 20.dp,
                 )
             }
+        }
+        if (filter == LibraryFilter.INBOX) {
+            InboxPane(app)
+            return@Column
         }
         val c = view.contents
         when {
@@ -183,13 +264,18 @@ fun LibraryPage(app: YoinApp) {
             else -> {
                 // Sorted and filtered once per change (20,000 albums), not on every recomposition.
                 val hiddenPlaylists = app.hiddenPlaylists.toSet()
-                val cells = remember(c, filter, query, recentFirst, hiddenPlaylists) {
+                val lastSeen = remember(store.libraryOpens, store.plays, c.recent) {
+                    val plays = HashMap<String, Long>()
+                    store.plays.forEach { p -> p.track.albumId?.let { plays.merge(itemKey(p.track.source, ItemKind.ALBUM, it), p.playedAt, ::maxOf) } }
+                    LibrarySorting.lastSeen(store.libraryOpens, plays, c.recent)
+                }
+                val cells = remember(c, filter, query, sort, hiddenPlaylists, lastSeen) {
                     if (filter == LibraryFilter.SONGS) {
                         emptyList()
                     } else {
                         // A playlist being deleted here leaves at once (Mac 0.8 WP12; renames reach the kept list).
                         val kept = if (hiddenPlaylists.isEmpty()) c else c.copy(playlists = c.playlists.filterNot { it.id in hiddenPlaylists })
-                        libraryCells(kept, filter, query, recentFirst)
+                        libraryCells(kept, filter, query, sort, lastSeen, ignoreArticles = source == DesktopSource.SUBSONIC)
                     }
                 }
                 val songs = remember(c, filter, query) {
@@ -203,6 +289,8 @@ fun LibraryPage(app: YoinApp) {
                 val paging = filter == LibraryFilter.SONGS && query.isBlank()
                 CollectionGrid(
                     app, cells, songs,
+                    layout = layout,
+                    inAll = filter == LibraryFilter.ALL,
                     onNearEnd = if (paging && !view.songsEnd) ({ app.libraryFeed.loadMoreSongs() }) else null,
                     footer = when {
                         !paging -> null
@@ -216,6 +304,36 @@ fun LibraryPage(app: YoinApp) {
             }
         }
     }
+}
+
+/**
+ * Library's one-time tip (Mac tips, Android `HomeBubbleTip` LibraryCollection / Inbox): a card under the filter row with a
+ * ring on it — Inbox, Sort, List / grid; Got it or Esc closes it for good.
+ */
+@Composable
+private fun LibraryTip(app: YoinApp) {
+    val store by app.store.data.collectAsState()
+    val tip = com.gpo.yoin.desktop.app.RichTipSpec(
+        anchor = Anchors.LIBRARY_CHIPS,
+        eyebrow = stringResource(Res.string.tip_eyebrow),
+        title = stringResource(Res.string.tip_library_title),
+        rows = listOf(
+            stringResource(Res.string.tip_library_inbox) to stringResource(Res.string.tip_library_inbox_body),
+            stringResource(Res.string.tip_library_sort) to stringResource(Res.string.tip_library_sort_body),
+            stringResource(Res.string.tip_library_view) to stringResource(Res.string.tip_library_view_body),
+        ),
+        footer = stringResource(Res.string.tip_also_in),
+        gotIt = stringResource(Res.string.tip_got_it),
+        ringRows = 1,
+        onDismiss = { app.store.settings { it.copy(libraryTipShown = true) } },
+    )
+    LaunchedEffect(Unit) {
+        if (!store.settings.libraryTipShown) {
+            kotlinx.coroutines.delay(600)
+            if (app.tip == null) app.tip = tip
+        }
+    }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == Anchors.LIBRARY_CHIPS) app.tip = null } }
 }
 
 /** The quiet line beside the search field: updating, a failed update over the kept lists, or albums so far. */
@@ -243,6 +361,9 @@ private fun CollectionGrid(
     app: YoinApp,
     cells: List<LibraryItem>,
     songs: List<TrackItem>,
+    layout: LibraryLayout = LibraryLayout.Grid,
+    /** All mixes kinds: a list row says what each is ("EP · Kiri Ono"), Android's KindLine. */
+    inAll: Boolean = false,
     onNearEnd: (() -> Unit)? = null,
     footer: LibraryFooter? = null,
     benchKey: Any? = null,
@@ -268,27 +389,18 @@ private fun CollectionGrid(
         }
         return
     }
+    val list = layout == LibraryLayout.List
     LazyVerticalGrid(
-        GridCells.Adaptive(116.dp),
+        // Android: a list of 320-wide rows (one column on a phone), a grid of 116-wide cells.
+        if (list) GridCells.Adaptive(320.dp) else GridCells.Adaptive(116.dp),
         state = grid,
+        modifier = Modifier.testTag(LibraryTags.GRID),
         contentPadding = PaddingValues(start = 32.dp, end = 32.dp, bottom = 32.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
+        verticalArrangement = Arrangement.spacedBy(if (list) 12.dp else 16.dp),
     ) {
         items(cells, key = { it.key }) { a ->
-            Column(Modifier.animateItem().itemGestures(app, a)) {
-                CoverImage(
-                    a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
-                    if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
-                    fallbackIcon = when (a.kind) {
-                        ItemKind.ARTIST -> YoinSymbols.Artist
-                        ItemKind.PLAYLIST -> YoinSymbols.Playlist
-                        else -> YoinSymbols.Album
-                    },
-                )
-                Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
-                if (a.kind != ItemKind.ARTIST) Text(a.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
+            if (list) LibraryListRow(app, a, inAll, Modifier.animateItem()) else LibraryGridCell(app, a, Modifier.animateItem())
         }
         items(songs.size, key = { i -> "s:" + songs[i].key }, span = { GridItemSpan(maxLineSpan) }) { i ->
             val t = songs[i]
@@ -301,7 +413,7 @@ private fun CollectionGrid(
             ) {
                 CoverImage(t.track.coverUrl, Modifier.size(44.dp), YoinArtworkShapes.Thumb, requestSize = 88.dp)
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
-                    Text(t.track.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    TitleWithExplicit(t.track.title, t.explicit, MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold))
                     Text(listOfNotNull(t.track.artist, t.track.album).joinToString(" · "), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 t.track.durationMs?.let { Text(formatTrackDuration(it), style = MaterialTheme.typography.labelMedium.withTabularFigures(), color = MaterialTheme.colorScheme.onSurfaceVariant) }
@@ -321,6 +433,95 @@ private fun CollectionGrid(
                     }
                 }
             }
+        }
+    }
+}
+
+/** A title with the Explicit "E" after it (Android `ExplicitTitle`), one line. */
+@Composable
+fun TitleWithExplicit(title: String, explicit: Boolean, style: androidx.compose.ui.text.TextStyle, modifier: Modifier = Modifier, color: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.onSurface) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically) {
+        Text(title, color = color, style = style, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+        if (explicit) {
+            Spacer(Modifier.width(6.dp))
+            ExplicitBadge(style)
+        }
+    }
+}
+
+/** A grid cell: the cover, the title, and under it the artist with the kind (EP / Single) and the E as plain marks. */
+@Composable
+private fun LibraryGridCell(app: YoinApp, a: LibraryItem, modifier: Modifier) {
+    Column(modifier.testTag(LibraryTags.cell(a.key)).itemGestures(app, a)) {
+        CoverImage(
+            a.coverUrl, Modifier.fillMaxWidth().aspectRatioSquare(),
+            if (a.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Cover, requestSize = 240.dp,
+            fallbackIcon = when (a.kind) {
+                ItemKind.ARTIST -> YoinSymbols.Artist
+                ItemKind.PLAYLIST -> YoinSymbols.Playlist
+                else -> YoinSymbols.Album
+            },
+        )
+        Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp))
+        if (a.kind != ItemKind.ARTIST) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(a.subtitle.orEmpty(), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+                RowEndMarks(a, showKind = true)
+            }
+        }
+    }
+}
+
+/**
+ * A list row (Android `LibraryMorphCell` list form): the cover on its Yoin shape (56), the title, a subtitle per kind — in All
+ * "Kind · creator", else the artist / owner / album count — and the row's end marks (the kind outside All, the E).
+ */
+@Composable
+private fun LibraryListRow(app: YoinApp, a: LibraryItem, inAll: Boolean, modifier: Modifier) {
+    val v = MaterialTheme.colorScheme.onSurfaceVariant
+    Row(
+        modifier.fillMaxWidth().testTag(LibraryTags.cell(a.key)).clip(RoundedCornerShape(14.dp)).itemGestures(app, a).padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BackdropArtwork(a.coverUrl, a.kind, size = 56.dp)
+        Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+            Text(a.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            val kind = when (a.kind) {
+                ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
+                ItemKind.PLAYLIST -> stringResource(Res.string.kind_playlist)
+                else -> coverKindTag(a.releaseKind) ?: stringResource(Res.string.kind_album)
+            }
+            val line: String? = when {
+                a.kind == ItemKind.ARTIST && inAll -> kind
+                a.kind == ItemKind.ARTIST -> a.songCount?.takeIf { it > 0 }?.let { pluralStringResource(Res.plurals.library_artist_album_count, it, it) }
+                inAll -> null
+                a.kind == ItemKind.PLAYLIST -> listOfNotNull(a.subtitle, a.songCount?.let { stringResource(Res.string.n_songs, it) }).joinToString(" · ")
+                else -> a.subtitle
+            }
+            if (inAll && a.kind != ItemKind.ARTIST) {
+                // Android's KindLine: the kind, then the creator muted.
+                Row {
+                    Text(kind, style = MaterialTheme.typography.bodySmall, color = v, maxLines = 1)
+                    a.subtitle?.let { Text(" · $it", style = MaterialTheme.typography.bodySmall, color = v.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+            } else if (line != null) {
+                Text(line, style = MaterialTheme.typography.bodySmall, color = v, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        RowEndMarks(a, showKind = !inAll)
+    }
+}
+
+/** The row's end marks (Android `RowEndBadges`): the kind as plain text (an EP or a single), then the E. */
+@Composable
+fun RowEndMarks(a: LibraryItem, showKind: Boolean) {
+    val kind = if (showKind && a.kind == ItemKind.ALBUM) coverKindTag(a.releaseKind) else null
+    if (kind == null && !a.explicit) return
+    Row(Modifier.padding(start = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+        kind?.let { ReleaseLabel(listOf(it), Modifier.widthIn(max = 112.dp)) }
+        if (a.explicit) {
+            if (kind != null) Spacer(Modifier.width(6.dp))
+            ExplicitBadge(MaterialTheme.typography.labelSmall.copy(fontSize = 17.sp))
         }
     }
 }

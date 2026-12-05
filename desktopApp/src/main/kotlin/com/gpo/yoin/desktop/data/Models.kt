@@ -45,8 +45,21 @@ data class LibraryItem(
      * day-precise one takes part in 回响 / Echoes' anniversaries (Android `library_album_dates`).
      */
     val releaseDate: String? = null,
+    /** The service marks it Explicit (Android `Album.isExplicit`: OpenSubsonic `explicitStatus`, Apple Music `contentRating`). */
+    val explicit: Boolean = false,
 ) {
     val key: String get() = itemKey(source, kind, id)
+
+    /**
+     * Its release kind as the service gave it (never guessed), through :shared's rules: Subsonic `releaseTypes` (already
+     * read), Spotify `album_type` with a "single" of four or more songs an EP, Apple Music `isSingle` / `isCompilation` /
+     * the " - EP" / " - Single" suffix (read by the mapper).
+     */
+    val releaseKind: com.gpo.yoin.shared.release.ReleaseType?
+        get() = when (source) {
+            DesktopSource.SPOTIFY_CONNECT -> com.gpo.yoin.shared.release.YoinReleaseMarks.spotifyReleaseType(releaseType, songCount)
+            else -> com.gpo.yoin.shared.release.ReleaseType.entries.firstOrNull { it.name.equals(releaseType, ignoreCase = true) }
+        }
 }
 
 fun itemKey(source: DesktopSource, kind: ItemKind, id: String) = "${source.name.lowercase()}:${kind.name.lowercase()}:$id"
@@ -71,6 +84,8 @@ data class TrackItem(
     val bitDepth: Int? = null,
     val composer: String? = null,
     val addedAt: String? = null,
+    /** The service marks the song Explicit (OpenSubsonic `explicitStatus`, Spotify `explicit`, Apple Music `contentRating`). */
+    val explicit: Boolean = false,
 ) {
     val key: String get() = trackKey(track)
 }

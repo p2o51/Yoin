@@ -25,10 +25,12 @@ class PagesLogicTest {
             recent = listOf(item("b")), albums = listOf(item("a"), item("b")), artists = listOf(item("x", ItemKind.ARTIST)),
             playlists = listOf(item("p", ItemKind.PLAYLIST)), songs = emptyList(), favorites = SearchHits(),
         )
-        assertEquals(listOf("b", "a", "p", "x"), libraryCells(c, LibraryFilter.ALL, "", recentFirst = true).map { it.id })
-        assertEquals(listOf("a", "b"), libraryCells(c, LibraryFilter.ALBUMS, "", recentFirst = false).map { it.id })
-        assertEquals(listOf("p"), libraryCells(c, LibraryFilter.PLAYLISTS, "", true).map { it.id })
-        assertEquals(listOf("x"), libraryCells(c, LibraryFilter.ALL, "X", true).map { it.id })
+        val seen = LibrarySorting.lastSeen(emptyMap(), emptyMap(), c.recent)
+        assertEquals(listOf("b", "a", "p", "x"), libraryCells(c, LibraryFilter.ALL, "", LibrarySort.Recents, seen).map { it.id })
+        assertEquals(listOf("a", "b"), libraryCells(c, LibraryFilter.ALBUMS, "", LibrarySort.Alphabetical).map { it.id })
+        assertEquals(listOf("p"), libraryCells(c, LibraryFilter.PLAYLISTS, "", LibrarySort.Recents).map { it.id })
+        assertEquals(listOf("x"), libraryCells(c, LibraryFilter.ALL, "X", LibrarySort.Recents).map { it.id })
+        assertEquals(emptyList(), libraryCells(c, LibraryFilter.INBOX, "", null))
     }
 
     @Test

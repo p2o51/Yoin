@@ -154,7 +154,8 @@ class SpotifyLibrary(
         val known = likedAmong(tracks)
         val simple = a.simple()
         TrackCollection(
-            head = SpotifyMapper.album(simple)!!.copy(songCount = a.totalTracks ?: tracks.size),
+            // An album is explicit as soon as one of its songs is (Android: Spotify albums carry no flag of their own).
+            head = SpotifyMapper.album(simple)!!.copy(songCount = a.totalTracks ?: tracks.size, explicit = tracks.any { it.explicit == true }),
             tracks = tracks.mapNotNull { SpotifyMapper.track(it, album = simple, saved = known) },
             releaseDate = a.releaseDate,
             genre = a.genres.firstOrNull(),
@@ -221,6 +222,17 @@ class SpotifyLibrary(
             api.setSaved(uri, starred)
             savedDelta[SpotifyMapper.rawId(uri)] = starred
         }
+    }
+
+    // Artists and albums in Your Library (Android `setArtistFollowed` / `saveAlbum`: `PUT` / `DELETE /v1/me/library`).
+    override val favoriteItems: Boolean get() = true
+
+    override suspend fun setFavorite(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, on: Boolean) = guard {
+        writes.withLock { api.setSaved("spotify:${kind.name.lowercase().replace("song", "track")}:$id", on) }
+    }
+
+    override suspend fun isFavorite(kind: com.gpo.yoin.desktop.data.ItemKind, id: String): Boolean? = guard {
+        api.libraryContains(listOf("spotify:${kind.name.lowercase().replace("song", "track")}:$id")).firstOrNull()
     }
 
     override suspend fun isStarred(track: TrackItem): Boolean? = guard {

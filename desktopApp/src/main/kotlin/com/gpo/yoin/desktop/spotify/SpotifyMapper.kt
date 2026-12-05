@@ -45,6 +45,7 @@ object SpotifyMapper {
             year = album?.releaseDate?.take(4)?.toIntOrNull(),
             starred = t.id != null && t.id in saved,
             addedAt = addedAt,
+            explicit = t.explicit == true,
         )
     }
 

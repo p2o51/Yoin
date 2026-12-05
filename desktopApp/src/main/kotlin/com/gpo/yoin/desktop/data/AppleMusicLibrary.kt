@@ -22,6 +22,7 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonArray
@@ -67,6 +68,13 @@ object AppleMusicMapper {
             addedAt = at.str("dateAdded"),
             playedAt = at.str("lastPlayedDate"),
             releaseDate = at.str("releaseDate").takeIf { kind == ItemKind.ALBUM },
+            releaseType = if (kind == ItemKind.ALBUM) {
+                com.gpo.yoin.shared.release.YoinReleaseMarks.appleMusicReleaseType(
+                    at.str("name"), (at["isCompilation"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull,
+                    (at["isSingle"] as? kotlinx.serialization.json.JsonPrimitive)?.booleanOrNull,
+                )?.name?.lowercase()
+            } else null,
+            explicit = at.str("contentRating") == "explicit",
         )
     }
 
@@ -96,6 +104,7 @@ object AppleMusicMapper {
             genre = (at["genreNames"] as? JsonArray)?.firstOrNull()?.jsonPrimitive?.contentOrNull,
             composer = at.str("composerName"),
             format = if ((at["audioTraits"] as? JsonArray)?.any { it.jsonPrimitive.contentOrNull == "lossless" } == true) "ALAC" else "AAC",
+            explicit = at.str("contentRating") == "explicit",
         )
     }
 

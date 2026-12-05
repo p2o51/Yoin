@@ -59,6 +59,12 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
 
     val looks = ConcurrentHashMap<String, AlbumLook>()
 
+    /** Songs the server marks explicit (OpenSubsonic `explicitStatus`). */
+    val explicitSongs: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** The one artist every album belongs to (`ar-1`): its name, for getArtists / getArtist / search3. */
+    var artistName = "Artist"
+
     private fun albumJson(i: Int, withSongs: Boolean = false) = buildString {
         val look = looks[albumId(i)]
         val name = look?.name ?: "Album ${albumId(i)}"
@@ -69,7 +75,8 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
             append(""","song":[""")
             append((1..songsPerAlbum).joinToString(",") { n ->
                 val title = look?.songs?.getOrNull(n - 1) ?: "Song $n"
-                """{"id":"${albumId(i)}-$n","title":"$title","artist":"$artist","album":"$name","albumId":"${albumId(i)}","track":$n,"isDir":false,"duration":${180 + n * 17},"suffix":"flac","bitRate":980}"""
+                val explicit = if ("${albumId(i)}-$n" in explicitSongs) ""","explicitStatus":"explicit"""" else ""
+                """{"id":"${albumId(i)}-$n","title":"$title","artist":"$artist","album":"$name","albumId":"${albumId(i)}","track":$n,"isDir":false,"duration":${180 + n * 17},"suffix":"flac","bitRate":980$explicit}"""
             })
             append("]")
         }
@@ -101,8 +108,27 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
                 }
                 "getAlbum" -> id.removePrefix("al-").toIntOrNull()?.takeIf { it < albumCount }?.let { ok(""""album":${albumJson(it, withSongs = true)}""") } ?: failed()
                 "getSong" -> ok(""""song":${song(id)}""")
+                "getArtists" -> ok(""""artists":{"index":[{"name":"A","artist":[{"id":"ar-1","name":"$artistName","albumCount":$albumCount${if ("ar-1" in starred) ",\"starred\":\"2026-12-01T10:00:00Z\"" else ""}}]}]}""")
+                "getArtist" -> if (id == "ar-1") {
+                    ok(""""artist":{"id":"ar-1","name":"$artistName","albumCount":$albumCount${if ("ar-1" in starred) ",\"starred\":\"2026-12-01T10:00:00Z\"" else ""},"album":[${(0 until albumCount).joinToString(",") { albumJson(it) }}]}""")
+                } else failed()
+                "search3" -> {
+                    val q = params["query"].orEmpty().lowercase().split(' ').filter(String::isNotBlank)
+                    fun hit(text: String) = q.isNotEmpty() && q.all { text.lowercase().contains(it) }
+                    val albums = (0 until albumCount).filter { i -> hit((looks[albumId(i)]?.name ?: "Album ${albumId(i)}") + " " + (looks[albumId(i)]?.artist ?: "Artist")) }
+                    val songs = (0 until albumCount).flatMap { i ->
+                        val look = looks[albumId(i)]
+                        (1..songsPerAlbum).filter { n -> hit((look?.songs?.getOrNull(n - 1) ?: "Song $n") + " " + (look?.artist ?: "Artist")) }.map { n ->
+                            val title = look?.songs?.getOrNull(n - 1) ?: "Song $n"
+                            """{"id":"${albumId(i)}-$n","title":"$title","artist":"${look?.artist ?: "Artist"}","album":"${look?.name ?: "Album ${albumId(i)}"}","albumId":"${albumId(i)}","coverArt":"${albumId(i)}","isDir":false,"duration":200}"""
+                        }
+                    }
+                    ok(""""searchResult3":{"song":[${songs.joinToString(",")}],"album":[${albums.joinToString(",") { albumJson(it) }}]}""")
+                }
                 "star", "unstar", "setRating" -> {
                     val rating = params["rating"]?.toIntOrNull()
+                    // A song's id, or an album's / an artist's (Subsonic star / unstar albumId / artistId).
+                    val id = params["id"] ?: params["albumId"] ?: params["artistId"].orEmpty()
                     writes += Write(endpoint, id, rating)
                     if (failWrites) {
                         failed()

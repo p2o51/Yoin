@@ -328,11 +328,21 @@ private fun Header(
         // (artist · Album · year) in one size, then a quieter line of facts (YOI-43: one run of mixed sizes
         // and weights read as cramped).
         Column(Modifier.weight(1f).padding(start = 16.dp)) {
-            Text(
-                head.title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.Medium),
-                color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_TITLE).testTag(PageTags.TITLE),
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val titleStyle = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.Medium)
+                Text(
+                    // Apple Music's " - EP" / " - Single" isn't said twice: the kind is in the line below (Android `nameWithoutKindSuffix`).
+                    if (head.kind == ItemKind.ALBUM) com.gpo.yoin.shared.release.YoinReleaseMarks.nameWithoutKindSuffix(head.title, head.releaseKind) else head.title,
+                    style = titleStyle,
+                    color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false).popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_TITLE).testTag(PageTags.TITLE),
+                )
+                // The album's E (Android: after the title in the header).
+                if (head.explicit || (head.kind == ItemKind.ALBUM && c.tracks.any { it.explicit })) {
+                    Spacer(Modifier.width(10.dp))
+                    com.gpo.yoin.desktop.ported.component.ExplicitBadge(titleStyle)
+                }
+            }
             val line = MaterialTheme.typography.bodyLarge
             val dot = @Composable { Text("·", style = line, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp)) }
             Row(Modifier.padding(top = 2.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -346,7 +356,9 @@ private fun Header(
                     )
                     dot()
                 }
-                val kind = stringResource(if (head.kind == ItemKind.ALBUM) Res.string.kind_album else Res.string.kind_playlist)
+                // Android's header kind (`headerKind`: the real one, Album when unknown).
+                val kind = if (head.kind == ItemKind.ALBUM) com.gpo.yoin.desktop.ported.component.releaseKindLabel(com.gpo.yoin.shared.release.YoinReleaseMarks.headerKind(head.releaseKind))
+                else stringResource(Res.string.kind_playlist)
                 Text(kind, style = line.copy(fontWeight = FontWeight.Medium), color = MaterialTheme.colorScheme.primary, maxLines = 1)
                 head.year?.let {
                     dot()
@@ -484,6 +496,10 @@ private fun TrackList(
                             color = if (now) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
                             maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, false),
                         )
+                        if (t.explicit) {
+                            Spacer(Modifier.width(6.dp))
+                            com.gpo.yoin.desktop.ported.component.ExplicitBadge(MaterialTheme.typography.bodyLarge)
+                        }
                         if (store.notes[t.key].orEmpty().isNotEmpty()) {
                             Icon(YoinSymbols.Note, null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(start = 6.dp).size(14.dp))
                         }

@@ -112,7 +112,7 @@ queue — song ids only — after each edit).
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
-| Pages | `pages/` | Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Pages | `pages/` | Library (grid / list, Android's sorts, the Inbox: "Library extras"), Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
 | Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2 (Home / Library), ⌘3 / ⌘4 (Memories / All Memories), ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
 
@@ -940,6 +940,64 @@ store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/
   (the golden `album_title` / `memory_copy` / `memory_title` records land; a Mac title and a restore published as Android
   writes them; the AI lines relayed unchanged; a second device follows; LWW back), `MemoriesUiTest` (spread, card, diary, the
   title saved and restored, a dot; All Memories' views and a picked stretch; PNGs light / dark).
+
+## Library extras: list, sort, release marks, artists, Inbox (Mac 0.8 WP17, 2026-12-06)
+
+Android's Library (`ui/library/`: `LibrarySortRow`, `LibrarySort`, `LibraryLayoutStore`, `LibraryMorphCell`), release marks
+(`ui/component/ExplicitBadge.kt`, `ReleaseKind.kt`, :shared `YoinReleaseMarks`), artist page (`ArtistDetailScreen`) and
+Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pages/LibrarySort.kt`, `pages/InboxPane.kt`,
+`app/InboxActions.kt`, `data/Inbox.kt`, `ported/component/ReleaseMarks.kt`, `pages/ArtistSearchPages.kt`.
+
+- **Grid / list**: the key at the end of the filter row (ViewList while the grid shows, ViewCards while the list shows;
+  "Show as list" / "Show as grid"), one choice for every view and account (`settings.libraryLayout`, Android's
+  `yoin_library_layout`). The list is Android's: 320-wide rows, the cover on its Yoin shape (56), the title, a line per kind
+  — in All "Kind · creator" (the creator muted), else the artist / owner · songs / "N albums" — and the row's end marks.
+- **Sort** (Android `librarySortOptions` / `LibrarySorter`): a menu on the row's start key, the view's options with the
+  current one checked — All / Albums / Playlists: Recents, Recently added (where that kind has library dates: Subsonic and
+  Apple Music both, Spotify albums only), Alphabetical, Creator; Artists: Recents, Alphabetical; Songs, Favorites and Inbox
+  none. Kept per account and view (`settings.librarySorts`, "<account>/<view>"). Alphabetical by the locale's collation, a
+  leading article skipped on Subsonic; Recently added newest first (an artist as new as its newest album in All), undated
+  last; Recents = opened here (`StoreData.libraryOpens`, Android `LibraryRecents`), played here or in the service's
+  recently played, never seen last; Creator = artist / owner / the artist's own name.
+- **Release marks**: the Explicit E (a rounded square with the E knocked out, sized from the text by :shared's rules; "Explicit"
+  to VoiceOver) after song titles (Library's Songs, the album page's rows, search and top songs), after the album page's title,
+  and at a row's end; read from OpenSubsonic `explicitStatus`, Spotify `explicit` (an album is explicit when a song is) and Apple
+  Music `contentRating` (`LibraryItem.explicit` / `TrackItem.explicit`, kept in the library snapshot). An EP or a single wears
+  its kind as plain text (Android `coverKindTag`, 10 sp Medium at 78 %, never a chip) at the row's end (in the grid after the
+  artist); the album page's header names the real kind (Android `headerKind`) and drops Apple Music's " - EP" / " - Single".
+  Kinds are read, never guessed (`LibraryItem.releaseKind`: Subsonic `releaseTypes`, Spotify `album_type` with a four-song
+  "single" an EP, Apple Music `isSingle` / `isCompilation` / the suffix).
+- **Artist page**: the discography newest first with Android's kind filter (All / Albums / Singles & EPs / Compilations,
+  :shared `ReleaseKindFilter.offeredFor`: shown when two kinds or more are there; unknown kinds only in All), and Follow /
+  Favorite where the service has favorites (Android `Capability.FAVORITES`): Spotify "Follow" / "Following" (`PUT` / `DELETE
+  /v1/me/library?uris=spotify:artist:…`, the state from `/v1/me/library/contains`), Subsonic "Favorite" / "Favorited" (`star` /
+  `unstar` with `artistId`, the state from the artist's `starred`); Apple Music has none. Optimistic, with Android's pop; put
+  back with "Couldn't save the change" when refused. `MusicLibrary.setFavorite` / `isFavorite` / `favoriteItems`.
+- **Inbox** (收件箱), Library's first chip: a to-listen list of songs and albums, local to this Mac (never synced, as on
+  Android). Add to Inbox is a search field at the top (the account in use's songs and albums, Android's "+" sheet without the
+  barcode scan); a hit adds with Undo ("Added to your Inbox"), "In your Inbox" once listed; the same song again comes back to
+  the top (kind, title and artist folded). The free Inbox holds ten ("7/10"), the oldest leaving quietly for an eleventh
+  (Android `InboxCapacity`). Rows: the cover on its shape, the title, "artist · album" / "Album · artist", "Searched · 12 min
+  ago", and Add to Library where the account in use has the entry (Android's route: a song → Subsonic star / Spotify Liked
+  Songs / Apple Music library; an album → Spotify Your Library / Subsonic star / Apple Music every song), "In Library" after,
+  or a search again when not found; hover shows Archive (Android's swipe right): the free Inbox lets it go, Undo brings it back,
+  and the first archive shows Android's note. A click opens the album or plays the song; right-click has Add to Library and
+  Archive. An entry not yet looked for in the account in use is searched there once (Android `matchMissing`).
+- **Mac tip**: Library's one-time tip (the album page's rich tip, under the filter row with a ring on it): "One Library, three
+  ways in" — Inbox / Sort / List / grid. **Its words were written here, in Android's tip style, not by Argon: they need the
+  owner's review** (AGENTS.md "Tips Follow Every Feature").
+- **Choice chips** (also in this round): Settings' Streaming quality, Volume leveling, Translate into, Appearance and Library's
+  filters are Android's FilterChip — unselected outlined (outlineVariant, no fill), selected secondaryContainer with a leading
+  check — so the choice reads in the dark scheme too (it was two close fills).
+- **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); no fast scroller or its sections; the
+  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, share sheet, clipboard links,
+  per-account match panel or unlimited Inbox / archived section (the Mac finds entries in the account in use only); the
+  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); no Explicit on Spotify
+  library albums (their list carries no flag).
+- Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
+  the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
+  sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
+  PNGs light / dark).
 
 ## Not done yet
 

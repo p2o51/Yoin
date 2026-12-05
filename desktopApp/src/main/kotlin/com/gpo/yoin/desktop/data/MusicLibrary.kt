@@ -85,6 +85,17 @@ interface MusicLibrary {
     /** The service's own heart for a song now; null when it can't tell. */
     suspend fun isStarred(track: TrackItem): Boolean? = null
 
+    /**
+     * Follow / favorite an artist or an album (Android `Capability.FAVORITES`: Subsonic `star` with `artistId` / `albumId`,
+     * Spotify's Your Library `PUT` / `DELETE /v1/me/library?uris=`); Apple Music has none ([favoriteItems] false).
+     */
+    val favoriteItems: Boolean get() = false
+
+    suspend fun setFavorite(kind: ItemKind, id: String, on: Boolean): Unit = throw UnsupportedOperationException("No favorites on $source")
+
+    /** The service's state for an artist or album now; null when it can't tell (the item's own `starred` then). */
+    suspend fun isFavorite(kind: ItemKind, id: String): Boolean? = null
+
     /** Whether the song is in the user's library (Apple Music). */
     suspend fun libraryMembership(track: TrackItem): LibraryMembership = throw UnsupportedOperationException("No library on $source")
 

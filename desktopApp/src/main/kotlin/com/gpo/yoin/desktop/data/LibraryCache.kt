@@ -71,7 +71,7 @@ class LibraryCache(private val dir: Path?, private val clock: () -> Long = Syste
         return snap.albums.map { c ->
             LibraryItem(
                 c.id, c.kind, source, c.title, c.subtitle, null, c.coverRef, c.year, c.songCount, c.durationSec, c.artistId,
-                c.addedAt, c.playedAt, c.playCount, c.releaseType, c.starred, c.updatedAt, c.editable, c.releaseDate,
+                c.addedAt, c.playedAt, c.playCount, c.releaseType, c.starred, c.updatedAt, c.editable, c.releaseDate, c.explicit,
             )
         }
     }
@@ -119,16 +119,17 @@ internal data class CachedItem(
     val updatedAt: String? = null,
     val editable: Boolean = false,
     val releaseDate: String? = null,
+    val explicit: Boolean = false,
 ) {
     fun item(source: DesktopSource, lib: MusicLibrary) = LibraryItem(
         id, kind, source, title, subtitle, lib.coverUrl(coverRef, COVER_PX), coverRef, year, songCount, durationSec, artistId,
-        addedAt, playedAt, playCount, releaseType, starred, updatedAt, editable, releaseDate,
+        addedAt, playedAt, playCount, releaseType, starred, updatedAt, editable, releaseDate, explicit,
     )
 
     companion object {
         fun of(i: LibraryItem) = CachedItem(
             i.id, i.kind, i.title, i.subtitle, i.coverRef, i.year, i.songCount, i.durationSec, i.artistId, i.addedAt, i.playedAt,
-            i.playCount, i.releaseType, i.starred, i.updatedAt, i.editable, i.releaseDate,
+            i.playCount, i.releaseType, i.starred, i.updatedAt, i.editable, i.releaseDate, i.explicit,
         )
     }
 }
@@ -151,18 +152,20 @@ internal data class CachedSong(
     val suffix: String? = null,
     val contentType: String? = null,
     val bitRate: Int? = null,
+    val explicit: Boolean = false,
 ) {
     fun item(source: DesktopSource, lib: MusicLibrary) = TrackItem(
         track = lib.restoreTrack(
             DesktopTrack(id, source, title, artist, album, lib.coverUrl(coverRef, COVER_PX), durationMs, suffix = suffix, contentType = contentType, bitRateKbps = bitRate),
         ),
         number = number, disc = disc, albumId = albumId, artistId = artistId, coverRef = coverRef, year = year, starred = starred,
+        explicit = explicit,
     )
 
     companion object {
         fun of(t: TrackItem) = CachedSong(
             t.track.id, t.track.title, t.track.artist, t.track.album, t.track.durationMs, t.coverRef, t.number, t.disc,
-            t.albumId, t.artistId, t.year, t.starred, t.track.suffix, t.track.contentType, t.track.bitRateKbps,
+            t.albumId, t.artistId, t.year, t.starred, t.track.suffix, t.track.contentType, t.track.bitRateKbps, t.explicit,
         )
     }
 }

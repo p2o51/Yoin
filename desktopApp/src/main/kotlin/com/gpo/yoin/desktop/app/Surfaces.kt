@@ -27,6 +27,10 @@ object Anchors {
     const val ALBUM_REVIEW = "album.review"
     const val ALBUM_SCRAP_REVIEW = "album.scrap.review"
 
+    /** Library's sort key (its menu hangs under it) and the filter row (the one-time tip rings it). */
+    const val LIBRARY_SORT = "library.sort"
+    const val LIBRARY_CHIPS = "library.chips"
+
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
 }

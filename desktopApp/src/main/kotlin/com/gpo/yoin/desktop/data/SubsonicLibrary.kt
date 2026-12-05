@@ -25,6 +25,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
         year = a.year, songCount = a.songCount, durationSec = a.durationSec, artistId = a.artistId,
         addedAt = a.created, playedAt = a.played, playCount = a.playCount, releaseType = a.releaseType,
         starred = a.starred, releaseDate = a.releaseDate,
+        explicit = a.contentRating == com.gpo.yoin.shared.release.ContentRating.Explicit,
     )
 
     fun artist(a: ArtistInfo) = LibraryItem(
@@ -58,6 +59,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
         year = s.year, genre = s.genre, starred = s.starred, serverRating = s.userRating, playCount = s.playCount,
         format = s.suffix?.uppercase(), bitRate = s.bitRate, sampleRate = s.audio?.samplingRate,
         bitDepth = s.audio?.bitDepth, composer = s.composer, addedAt = s.created,
+        explicit = s.contentRating == com.gpo.yoin.shared.release.ContentRating.Explicit,
     )
 
     companion object {
@@ -175,6 +177,16 @@ class SubsonicLibrary(
     }
 
     override suspend fun isStarred(track: TrackItem): Boolean? = io { client.getSong(track.track.id) }?.starred
+
+    // Artist and album favorites (Android `SubsonicMusicSource.setFavorite` / `setArtistFollowed`: star with artistId / albumId).
+    override val favoriteItems: Boolean get() = true
+
+    override suspend fun setFavorite(kind: ItemKind, id: String, on: Boolean) = io {
+        val albumId = id.takeIf { kind == ItemKind.ALBUM }
+        val artistId = id.takeIf { kind == ItemKind.ARTIST }
+        val songId = id.takeIf { kind == ItemKind.SONG }
+        if (on) client.star(songId, albumId, artistId) else client.unstar(songId, albumId, artistId)
+    }
 
     // Playlists (Android `SubsonicMusicSource.addTracksToPlaylist` / `createPlaylist`).
     override val playlistWrites: Boolean get() = true

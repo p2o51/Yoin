@@ -130,6 +130,14 @@ data class Settings(
     val windowScreen: String? = null,
     /** All Memories' view (Android's `yoin_memory_ledger` / `view`): Timeline, Cards or List; Timeline by default. */
     val memoryLedgerView: String = "Timeline",
+    /** Library's layout (Android `yoin_library_layout`): "Grid" or "List", one for every view and account. */
+    val libraryLayout: String = "Grid",
+    /** Library's order per account and view (Android `yoin_library_sort`, key "<account>/<view>" → LibrarySort name). */
+    val librarySorts: Map<String, String> = emptyMap(),
+    /** Library's one-time tip (Inbox, sort, list / grid) was shown. */
+    val libraryTipShown: Boolean = false,
+    /** The free Inbox's archive note (archived entries aren't kept) was seen once. */
+    val inboxArchiveNoteSeen: Boolean = false,
 )
 
 /**
@@ -292,6 +300,10 @@ data class StoreData(
      * synced as `memory_copy` / `memory_title`; shown on the Mac, never written here ([MemoryCopyRecord]).
      */
     val memoryCopies: List<MemoryCopyRecord> = emptyList(),
+    /** The Inbox (Mac 0.8 WP17; Android `inbox_entries` + `inbox_matches`): local to this Mac, never synced. */
+    val inbox: List<InboxEntryRecord> = emptyList(),
+    /** When each library item was last opened here (item key → time; Library's Recents, Android `LibraryRecents`), newest 300. */
+    val libraryOpens: Map<String, Long> = emptyMap(),
 ) {
     fun albumMemoryTitle(accountId: String, provider: String, albumId: String): AlbumTitleRecord? =
         albumMemoryTitles.firstOrNull { it.accountId == accountId && it.provider == provider && it.albumId == albumId }
