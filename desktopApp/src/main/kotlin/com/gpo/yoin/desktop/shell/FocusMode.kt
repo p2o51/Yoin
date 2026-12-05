@@ -86,7 +86,8 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
         FocusBackdrop(s.isPlaying)
         val w = maxWidth.value
         val h = maxHeight.value
-        val lyrics = ly?.takeIf { it.first == item?.key }?.second?.lyrics?.takeIf { it.lines.isNotEmpty() }
+        val mine = ly?.takeIf { it.first == item?.key }?.second
+        val lyrics = mine?.lyrics?.takeIf { it.lines.isNotEmpty() }
         val margin = (0.06f * w).coerceIn(24f, 56f)
         if (item != null) {
             if (lyrics != null) {
@@ -111,6 +112,8 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                         fadeTop = (h * 0.16f).dp,
                         fadeBottom = (h * 0.2f).dp,
                         horizontalPadding = margin.dp,
+                        translations = mine?.translations.orEmpty(),
+                        showTranslation = app.showTranslation,
                     )
                 }
             } else {
@@ -119,8 +122,16 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
                 }
             }
         }
-        // The leave key, top right; it fades with the bar.
-        Box(Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp).graphicsLayer { alpha = chrome }) {
+        // The leave key, top right, with Translate before it when there are lyrics; they fade with the bar.
+        androidx.compose.foundation.layout.Row(
+            Modifier.align(Alignment.TopEnd).padding(top = 10.dp, end = 16.dp).graphicsLayer { alpha = chrome },
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+        ) {
+            if (lyrics != null) {
+                Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))) {
+                    TranslateKey(app, size = 44.dp, iconSize = 20.dp)
+                }
+            }
             Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.8f))) {
                 RoundKey(YoinSymbols.CloseFullscreen, stringResource(Res.string.focus_leave), { app.focusMode = false }, keys = "Esc", size = 44.dp, iconSize = 20.dp)
             }

@@ -29,6 +29,14 @@ import com.gpo.yoin.desktop.res.menu_add_to_playlist
 import com.gpo.yoin.desktop.res.menu_clear_score
 import com.gpo.yoin.desktop.res.menu_clear_album_scores
 import com.gpo.yoin.desktop.app.PlaylistTarget
+import com.gpo.yoin.desktop.app.Anchors
+import com.gpo.yoin.desktop.data.WebService
+import com.gpo.yoin.desktop.res.menu_copy_link
+import com.gpo.yoin.desktop.res.menu_open_spotify
+import com.gpo.yoin.desktop.res.menu_open_apple_music
+import com.gpo.yoin.desktop.res.menu_rename
+import com.gpo.yoin.desktop.res.menu_delete_playlist
+import com.gpo.yoin.desktop.res.menu_remove_from_playlist
 import com.gpo.yoin.symbols.YoinSymbols
 import java.awt.Toolkit
 import java.awt.datatransfer.StringSelection
@@ -50,6 +58,12 @@ class MenuLabels(
     val addToPlaylist: String,
     val clearScore: String,
     val clearAlbumScores: String,
+    val copyLink: String = "Copy link",
+    val openSpotify: String = "Open in Spotify",
+    val openAppleMusic: String = "Open in Apple Music",
+    val rename: String = "Rename…",
+    val deletePlaylist: String = "Delete playlist…",
+    val removeFromPlaylist: String = "Remove from playlist",
 )
 
 @Composable
@@ -62,6 +76,8 @@ fun menuLabels() = MenuLabels(
     stringResource(Res.string.menu_add_library),
     stringResource(Res.string.menu_add_to_queue), stringResource(Res.string.menu_remove_from_queue),
     stringResource(Res.string.menu_add_to_playlist), stringResource(Res.string.menu_clear_score), stringResource(Res.string.menu_clear_album_scores),
+    stringResource(Res.string.menu_copy_link), stringResource(Res.string.menu_open_spotify), stringResource(Res.string.menu_open_apple_music),
+    stringResource(Res.string.menu_rename), stringResource(Res.string.menu_delete_playlist), stringResource(Res.string.menu_remove_from_playlist),
 )
 
 /** The same labels outside composition (dev hooks). */
@@ -73,12 +89,19 @@ suspend fun menuLabelsNow(): MenuLabels {
         g(Res.string.menu_copy_title), g(Res.string.kind_album), g(Res.string.kind_playlist), g(Res.string.kind_artist), g(Res.string.menu_add_library),
         g(Res.string.menu_add_to_queue), g(Res.string.menu_remove_from_queue), g(Res.string.menu_add_to_playlist), g(Res.string.menu_clear_score),
         g(Res.string.menu_clear_album_scores),
+        g(Res.string.menu_copy_link), g(Res.string.menu_open_spotify), g(Res.string.menu_open_apple_music),
+        g(Res.string.menu_rename), g(Res.string.menu_delete_playlist), g(Res.string.menu_remove_from_playlist),
     )
 }
 
-private fun copy(text: String) = runCatching {
-    Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
+/** Open in Spotify / Apple Music for [service] (Android `openInLabel`), the Launch symbol. */
+private fun openInAction(l: MenuLabels, service: WebService?, onClick: () -> Unit): MenuAction? = when (service) {
+    WebService.SPOTIFY -> MenuAction(YoinSymbols.Launch, l.openSpotify, onClick = onClick)
+    WebService.APPLE_MUSIC -> MenuAction(YoinSymbols.Launch, l.openAppleMusic, onClick = onClick)
+    null -> null
 }
+
+private fun copy(text: String) = com.gpo.yoin.desktop.app.copyToClipboard(text)
 
 /**
  * The track menu (prototype dkMenu track): play / play next / add to queue (Android's track menu); Add to playlist ›
@@ -93,6 +116,9 @@ fun trackMenu(
     queue: List<TrackItem>,
     index: Int,
     onViewScrapbook: (() -> Unit)? = null,
+    /** The playlist page it was opened on: an editable one adds Remove from playlist (its row [playlistRow]). */
+    playlist: LibraryItem? = null,
+    playlistRow: Int = index,
 ): MenuSpec {
     val heart = app.heartOf(item)
     // The heart's item, as on Android: like / unlike where the service has favorites, add to the library on
@@ -127,8 +153,18 @@ fun trackMenu(
                 item.albumId?.let { id -> MenuAction(YoinSymbols.Album, l.goAlbum) { app.nav.go(Route.Album(id, t.source, t.id)) } },
                 item.artistId?.let { id -> MenuAction(YoinSymbols.Artist, l.goArtist) { app.nav.go(Route.Artist(id, t.source)) } },
                 MenuAction(YoinSymbols.Copy, l.copyTitle) { copy("${t.title} — ${t.artist}") },
+                // Android's Share for a song: its page or a server share, copied; Open in … its page on the service.
+                if (app.canCopyLink(ItemKind.SONG, t.id, t.source)) {
+                    MenuAction(YoinSymbols.Link, l.copyLink) { app.copyLink(ItemKind.SONG, t.id, t.source, "${t.title} — ${t.artist}") }
+                } else {
+                    null
+                },
+                openInAction(l, app.webService(ItemKind.SONG, t.id, t.source)) { app.openIn(ItemKind.SONG, t.id, t.source) },
             ),
             listOfNotNull(
+                playlist?.takeIf { it.editable }?.let { p ->
+                    MenuAction(YoinSymbols.Delete, l.removeFromPlaylist, destructive = true) { app.removeFromPlaylist(p, playlistRow, item) }
+                },
                 if (app.ratingOf(item) != null) MenuAction(YoinSymbols.Delete, l.clearScore, destructive = true) { app.clearScore(item) } else null,
             ),
         ).filter { it.isNotEmpty() },
@@ -141,7 +177,18 @@ fun trackMenu(
  * playlist › (all its songs, Android's detail menu); go to artist, copy; an album's Clear album scores… alone in the
  * destructive last group (a confirm dialog: it spans many songs and devices).
  */
-fun itemMenu(app: YoinApp, l: MenuLabels, at: Offset, item: LibraryItem, scope: CoroutineScope): MenuSpec {
+fun itemMenu(
+    app: YoinApp,
+    l: MenuLabels,
+    at: Offset,
+    item0: LibraryItem,
+    scope: CoroutineScope,
+    /** A control the menu drops from (the page's ⋯); null = at the pointer. */
+    anchor: String? = null,
+    /** Opened on the item's own page (Rename's popover then hangs under the page title). */
+    onItsPage: Boolean = false,
+): MenuSpec {
+    val item = app.shownPlaylist(item0)
     val kindLabel = when (item.kind) {
         ItemKind.ALBUM -> l.album
         ItemKind.PLAYLIST -> l.playlist
@@ -175,11 +222,37 @@ fun itemMenu(app: YoinApp, l: MenuLabels, at: Offset, item: LibraryItem, scope: 
                     MenuAction(YoinSymbols.Artist, l.goArtist) { app.nav.go(Route.Artist(id, item.source)) }
                 },
                 MenuAction(YoinSymbols.Copy, l.copyTitle) { copy(item.title) },
+                if (app.canCopyLink(item.kind, item.id, item.source)) {
+                    MenuAction(YoinSymbols.Link, l.copyLink) { app.copyLink(item.kind, item.id, item.source, shareTitle(item)) }
+                } else {
+                    null
+                },
+                openInAction(l, app.webService(item.kind, item.id, item.source)) { app.openIn(item.kind, item.id, item.source) },
+            ),
+            // A playlist of the user's own (Android's overflow: Rename, Delete).
+            listOfNotNull(
+                if (item.kind == ItemKind.PLAYLIST && item.editable) {
+                    MenuAction(YoinSymbols.Edit, l.rename) {
+                        val where = if (onItsPage) Anchors.PAGE_TITLE else Anchors.MENU_POINT.also { app.anchors[it] = androidx.compose.ui.geometry.Rect(at, androidx.compose.ui.geometry.Size(1f, 1f)) }
+                        app.requestRenamePlaylist(item, where)
+                    }
+                } else {
+                    null
+                },
             ),
             listOfNotNull(
                 if (item.kind == ItemKind.ALBUM) MenuAction(YoinSymbols.Delete, l.clearAlbumScores, destructive = true) { app.requestClearAlbumScores(item) } else null,
+                if (item.kind == ItemKind.PLAYLIST && item.editable) MenuAction(YoinSymbols.Delete, l.deletePlaylist, destructive = true) { app.requestDeletePlaylist(item) } else null,
             ),
         ).filter { it.isNotEmpty() },
         target = item.key,
+        anchor = anchor,
     )
 }
+
+/**
+ * What Share names it (Android's share titles): an album "album – artist" (detail_share_album_title), a playlist or an
+ * artist its name.
+ */
+fun shareTitle(item: LibraryItem): String =
+    if (item.kind == ItemKind.ALBUM && !item.subtitle.isNullOrBlank()) "${item.title} – ${item.subtitle}" else item.title

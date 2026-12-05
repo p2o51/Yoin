@@ -111,6 +111,11 @@ class LibraryFeed(
     /** Reload (Settings): read everything again now. */
     fun reload() = open(force = true)
 
+    /** A playlist renamed or deleted here: the kept list changes at once (the next read brings the service's own). */
+    fun editPlaylists(transform: (List<LibraryItem>) -> List<LibraryItem>) {
+        _state.update { v -> v.contents?.let { c -> v.copy(contents = c.copy(playlists = transform(c.playlists))) } ?: v }
+    }
+
     private fun refresh(id: String, lib: MusicLibrary) {
         val gen = generation
         _state.update { it.copy(refreshing = true, error = null) }

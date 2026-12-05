@@ -99,16 +99,17 @@ internal data class CachedItem(
     val releaseType: String? = null,
     val starred: Boolean = false,
     val updatedAt: String? = null,
+    val editable: Boolean = false,
 ) {
     fun item(source: DesktopSource, lib: MusicLibrary) = LibraryItem(
         id, kind, source, title, subtitle, lib.coverUrl(coverRef, COVER_PX), coverRef, year, songCount, durationSec, artistId,
-        addedAt, playedAt, playCount, releaseType, starred, updatedAt,
+        addedAt, playedAt, playCount, releaseType, starred, updatedAt, editable,
     )
 
     companion object {
         fun of(i: LibraryItem) = CachedItem(
             i.id, i.kind, i.title, i.subtitle, i.coverRef, i.year, i.songCount, i.durationSec, i.artistId, i.addedAt, i.playedAt,
-            i.playCount, i.releaseType, i.starred, i.updatedAt,
+            i.playCount, i.releaseType, i.starred, i.updatedAt, i.editable,
         )
     }
 }

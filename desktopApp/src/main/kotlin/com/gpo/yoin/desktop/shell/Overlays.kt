@@ -92,6 +92,7 @@ import com.gpo.yoin.desktop.res.sc_seek
 import com.gpo.yoin.desktop.res.sc_sheet
 import com.gpo.yoin.desktop.res.sc_window
 import com.gpo.yoin.desktop.res.sc_volume
+import com.gpo.yoin.desktop.res.sc_translate
 import com.gpo.yoin.desktop.res.kc_space
 import com.gpo.yoin.desktop.res.kc_click
 import com.gpo.yoin.desktop.res.kc_double_click
@@ -205,6 +206,7 @@ private fun ShortcutsSheet(app: YoinApp) {
         Res.string.sc_playback to listOf(
             Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD← $CMD→"),
             Shortcut(Res.string.sc_like, "$CMD D"), Shortcut(Res.string.sc_add_to_playlist, "⇧ $CMD D"), Shortcut(Res.string.sc_note, "$CMD N"),
+            Shortcut(Res.string.sc_translate, "$CMD T"),
             Shortcut(Res.string.sc_volume, "$CMD↑ $CMD↓"),
         ),
         Res.string.sc_window to listOf(

@@ -126,6 +126,7 @@ import com.gpo.yoin.desktop.res.n_minutes
 import com.gpo.yoin.desktop.res.n_plays
 import com.gpo.yoin.desktop.res.n_tracks
 import com.gpo.yoin.desktop.res.nav_back
+import com.gpo.yoin.desktop.res.page_more
 import com.gpo.yoin.desktop.res.note_save
 import com.gpo.yoin.desktop.res.scrap_album_note
 import com.gpo.yoin.desktop.res.scrap_close
@@ -161,14 +162,50 @@ fun AlbumPage(app: YoinApp, route: Route.Album) {
 
 @Composable
 fun PlaylistPage(app: YoinApp, route: Route.Playlist) {
-    val (load, retry) = rememberLoad(app.libraryEpoch, app.playlistsEpoch, route.id) {
+    val (load, retry) = rememberLoad(app.libraryEpoch, route.id) {
         app.library.value?.playlist(route.id) ?: throw IllegalStateException("no library")
+    }
+    // A playlist write (here or from the popover) reads it again quietly: the page stays, the rows change in place
+    // (Android's page re-reads after a removal); the rows hidden at once come back only if the read still has them.
+    var fresh by remember(load) { mutableStateOf<TrackCollection?>(null) }
+    val firstEpoch = remember(load) { app.playlistsEpoch }
+    LaunchedEffect(load, app.playlistsEpoch) {
+        if (load !is Load.Ready || app.playlistsEpoch == firstEpoch) return@LaunchedEffect
+        val again = runCatching { app.library.value?.playlist(route.id) }.getOrNull() ?: return@LaunchedEffect
+        fresh = again
+        app.hiddenPlaylistRows.remove(route.id)
     }
     when (load) {
         Load.Loading -> LoadingState()
         is Load.Failed -> FailedState(load.error, retry)
-        is Load.Ready -> CollectionPage(app, load.value, focusTrackId = null)
+        is Load.Ready -> {
+            val c = fresh ?: load.value
+            val hidden = app.hiddenPlaylistRows[route.id].orEmpty()
+            val shown = c.copy(
+                head = app.shownPlaylist(c.head),
+                tracks = if (hidden.isEmpty()) c.tracks else c.tracks.filterIndexed { i, _ -> i !in hidden },
+            )
+            CollectionPage(app, shown, focusTrackId = null, rowIndex = { t -> rowIndexIn(c, hidden, t) })
+        }
     }
+}
+
+/** The row's index in the playlist as read ([c]), for a shown list with [hidden] rows taken out. */
+private fun rowIndexIn(c: TrackCollection, hidden: Set<Int>, shownIndex: Int): Int {
+    var seen = -1
+    for (i in c.tracks.indices) {
+        if (i in hidden) continue
+        seen++
+        if (seen == shownIndex) return i
+    }
+    return shownIndex
+}
+
+/** Test tags of the album / playlist page header. */
+object PageTags {
+    const val TITLE = "page.title"
+    const val MORE = "page.more"
+    fun row(i: Int) = "page.row.$i"
 }
 
 /** The album's score: the mean of its rated songs (Memories' album rule), null when none is rated. */
@@ -182,7 +219,7 @@ fun albumScore(tracks: List<TrackItem>, ratings: Map<String, Float>): Float? =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: String?) {
+private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: String?, rowIndex: (Int) -> Int = { it }) {
     val store by app.store.data.collectAsState()
     val playing by app.playback.collectAsState()
     val head = c.head
@@ -227,6 +264,7 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
                     onSelect = { t -> selected = t.key; if (isAlbum) scrapOpen = true },
                     labels = labels,
                     onViewScrapbook = { t -> selected = t.key; scrapOpen = true },
+                    rowIndex = rowIndex,
                     modifier = Modifier.weight(if (scrapOpen && side) 0.44f else 1f),
                 )
             }
@@ -259,7 +297,7 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
             CoverImage(
                 head.coverUrl,
                 Modifier.size(76.dp).popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_COVER).menuTargetRing(app, head.key, YoinArtworkShapes.Thumb)
-                    .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, head, scope) },
+                    .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, head, scope, onItsPage = true) },
                 YoinArtworkShapes.Thumb, requestSize = 152.dp,
             )
         }
@@ -270,6 +308,7 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
             Text(
                 head.title, style = MaterialTheme.typography.headlineMedium.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.Medium),
                 color = MaterialTheme.colorScheme.primary, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_TITLE).testTag(PageTags.TITLE),
             )
             val line = MaterialTheme.typography.bodyLarge
             val dot = @Composable { Text("·", style = line, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 8.dp)) }
@@ -309,6 +348,23 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
             RoundKey(YoinSymbols.Note, stringResource(if (scrapOpen) Res.string.scrap_close else Res.string.scrap_open), onToggleScrap, selected = scrapOpen)
             Spacer(Modifier.width(8.dp))
         }
+        // ⋯ (Android's detail ▾ / overflow): the album / playlist menu under the key — Copy link, Open in …, and a
+        // playlist of the user's own Rename… / Delete playlist….
+        run {
+            val labels = menuLabels()
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            RoundKey(
+                YoinSymbols.MoreHorizontal, stringResource(Res.string.page_more),
+                {
+                    val anchorRect = app.anchors[com.gpo.yoin.desktop.app.Anchors.PAGE_MORE]
+                    val at = anchorRect?.bottomRight ?: androidx.compose.ui.geometry.Offset.Zero
+                    app.openMenu(itemMenu(app, labels, at, head, scope, anchor = com.gpo.yoin.desktop.app.Anchors.PAGE_MORE, onItsPage = true))
+                },
+                modifier = Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.PAGE_MORE).testTag(PageTags.MORE),
+                selected = app.menu?.anchor == com.gpo.yoin.desktop.app.Anchors.PAGE_MORE,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
         PlayButton(stringResource(Res.string.album_play)) { app.play(c.tracks, 0, c.playContext()) }
         Spacer(Modifier.width(8.dp))
         Box(Modifier.clip(CircleShape).background(MaterialTheme.colorScheme.secondaryContainer)) {
@@ -344,12 +400,14 @@ private fun TrackList(
     onSelect: (TrackItem) -> Unit,
     labels: com.gpo.yoin.desktop.shell.MenuLabels,
     onViewScrapbook: (TrackItem) -> Unit,
+    rowIndex: (Int) -> Int = { it },
     modifier: Modifier,
 ) {
     val isAlbum = c.head.kind == ItemKind.ALBUM
     val hearts by app.marks.hearts.collectAsState()
     LazyColumn(modifier.fillMaxHeight(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 24.dp)) {
-        itemsIndexed(c.tracks, key = { _, t -> t.key }) { i, t ->
+        // A playlist may list a song twice: its rows are keyed by place too.
+        itemsIndexed(c.tracks, key = { i, t -> if (isAlbum) t.key else "${rowIndex(i)}:${t.key}" }) { i, t ->
             val source = remember { MutableInteractionSource() }
             val hovered by source.collectIsHoveredAsState()
             val now = t.track.id == playingId
@@ -365,11 +423,16 @@ private fun TrackList(
             val heart = app.marks.heartOf(t, hearts)
             val score = store.ratings[t.key]
             Row(
-                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg)
+                Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg).testTag(PageTags.row(i))
                     .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
                     .menuTargetRing(app, t.key, RoundedCornerShape(12.dp))
                     .then(if (i == 0) Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) else Modifier)
-                    .contextMenu({ app.dismissTip(); app.openMenu(it) }) { at -> trackMenu(app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null) }
+                    .contextMenu({ app.dismissTip(); app.openMenu(it) }) { at ->
+                        trackMenu(
+                            app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null,
+                            playlist = c.head.takeIf { !isAlbum }, playlistRow = rowIndex(i),
+                        )
+                    }
                     .combinedClickable(source, null, onDoubleClick = { app.dismissTip(); app.play(c.tracks, i, c.playContext()) }) { app.dismissTip(); onSelect(t) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,

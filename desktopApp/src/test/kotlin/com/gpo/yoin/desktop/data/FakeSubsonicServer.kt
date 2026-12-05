@@ -29,6 +29,15 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     @Volatile
     var failWrites = false
 
+    /** `createShare` calls' id lists, in order. */
+    val shareCalls = CopyOnWriteArrayList<List<String>>()
+
+    /** `createShare` refuses (Subsonic error 50) for these ids (a playlist the server won't share), or for everything. */
+    val shareRefusedIds: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    @Volatile
+    var sharesOff = false
+
     /** Albums `getAlbumList2` lists ("al-0000"…, newest first for type=newest), each with [songsPerAlbum] songs. */
     @Volatile
     var albumCount = 0
@@ -108,15 +117,25 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
                 "updatePlaylist" -> {
                     val id = params["playlistId"].orEmpty()
                     val removed = all("songIndexToRemove").map { it.toInt() }
-                    playlistWrites += PlaylistWrite("updatePlaylist", id, null, all("songIdToAdd"), removed)
+                    playlistWrites += PlaylistWrite("updatePlaylist", id, params["name"], all("songIdToAdd"), removed)
                     val p = playlists[id]
                     when {
                         failWrites || p == null -> failed()
                         else -> {
                             removed.sortedDescending().forEach { i -> if (i in p.songs.indices) p.songs.removeAt(i) }
                             p.songs += all("songIdToAdd")
+                            params["name"]?.takeIf { it.isNotBlank() }?.let { playlists[id] = p.copy(name = it) }
                             ok("")
                         }
+                    }
+                }
+                "createShare" -> {
+                    val ids = all("id")
+                    shareCalls += ids
+                    if (sharesOff || ids.any { it in shareRefusedIds }) {
+                        """{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":50,"message":"Sharing is not enabled"}}}"""
+                    } else {
+                        ok(""""shares":{"share":[{"id":"sh-${shareCalls.size}","url":"$url/share/${shareCalls.size}","description":"${params["description"].orEmpty()}","username":"demo","created":"2026-12-05T10:00:00Z","visitCount":0}]}""")
                     }
                 }
                 "deletePlaylist" -> {

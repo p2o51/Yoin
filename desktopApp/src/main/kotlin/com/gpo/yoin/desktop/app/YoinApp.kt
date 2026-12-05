@@ -41,7 +41,6 @@ import com.gpo.yoin.desktop.spotify.SpotifyLibrary
 import com.gpo.yoin.desktop.spotify.SpotifySignIn
 import com.gpo.yoin.desktop.spotify.SpotifyTokens
 import com.gpo.yoin.desktop.spotify.SpotifyTransport
-import com.gpo.yoin.shared.data.lyrics.LyricsRegistry
 import com.gpo.yoin.shared.data.subsonic.SubsonicClient
 import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
@@ -80,6 +79,24 @@ import com.gpo.yoin.desktop.res.playlist_liked_songs
 import com.gpo.yoin.desktop.res.playlist_removed_from
 import com.gpo.yoin.desktop.res.playlist_removed_from_more
 import com.gpo.yoin.desktop.res.playlist_undone
+import com.gpo.yoin.desktop.res.playlist_song_count
+import com.gpo.yoin.desktop.res.link_copied
+import com.gpo.yoin.desktop.res.link_failed
+import com.gpo.yoin.desktop.res.playlist_renamed
+import com.gpo.yoin.desktop.res.playlist_rename_failed
+import com.gpo.yoin.desktop.res.playlist_delete_title
+import com.gpo.yoin.desktop.res.playlist_delete_body
+import com.gpo.yoin.desktop.res.playlist_delete
+import com.gpo.yoin.desktop.res.playlist_deleted
+import com.gpo.yoin.desktop.res.playlist_delete_failed
+import com.gpo.yoin.desktop.res.playlist_remove_failed
+import com.gpo.yoin.desktop.res.lyrics_translated
+import com.gpo.yoin.desktop.res.lyrics_translation_available
+import com.gpo.yoin.desktop.res.lyrics_switch
+import com.gpo.yoin.desktop.res.lyrics_translated_from
+import com.gpo.yoin.desktop.res.lyrics_already_language
+import com.gpo.yoin.desktop.res.lyrics_no_translation
+import com.gpo.yoin.desktop.res.lyrics_translation_failed
 import com.gpo.yoin.desktop.res.playlist_updated_n
 import com.gpo.yoin.desktop.res.snack_undo
 import com.gpo.yoin.desktop.res.note_deleted
@@ -168,6 +185,12 @@ class YoinApp(
     private val revealFile: (java.nio.file.Path) -> Unit = {},
     /** Library's kept lists (memory + a snapshot per account on disk; null dir = memory only, as in tests). */
     libraryCache: com.gpo.yoin.desktop.data.LibraryCache = com.gpo.yoin.desktop.data.LibraryCache(null),
+    /** The lyrics providers (:shared's registry; tests pass a fake that never reaches the network). */
+    lyricsProviders: com.gpo.yoin.desktop.data.LyricsProviders? = null,
+    /** Opens a service's page (Open in Spotify / Apple Music) — only on that click; Main opens the app when it can. */
+    private val openExternal: (String) -> Unit = {},
+    /** Puts text on the clipboard (Copy link); tests read it back. */
+    private val copyText: (String) -> Unit = ::copyToClipboard,
 ) {
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile
@@ -302,12 +325,25 @@ class YoinApp(
     /** Rich rows for the queue the player holds (the player only knows [DesktopTrack]). */
     private val queueItems = HashMap<String, TrackItem>()
 
-    private val lyricsRegistry by lazy { LyricsRegistry() }
+    private val lyricsProviders: com.gpo.yoin.desktop.data.LyricsProviders by lazy {
+        lyricsProviders ?: com.gpo.yoin.desktop.data.RegistryLyricsProviders()
+    }
     private val lyricsCache = HashMap<String, TrackLyrics>()
     private val _lyrics = MutableStateFlow<Pair<String, TrackLyrics?>?>(null)
 
     /** (track key, lyrics or null while loading) for the playing track. */
     val lyrics: StateFlow<Pair<String, TrackLyrics?>?> = _lyrics.asStateFlow()
+
+    /**
+     * Whether the lyrics show their translation under each line (Android `showLyricsTranslation`): off at every song
+     * change; Translate turns it on once it has one, then flips it.
+     */
+    var showTranslation by mutableStateOf(false)
+
+    /** Translate is fetching (the key's symbol turns while it does; a second press waits). */
+    var translating by mutableStateOf(false)
+        private set
+
 
     /**
      * Play reporting to the Subsonic server (Android's scrobbling): "now playing" as a song starts, the play once it
@@ -336,6 +372,8 @@ class YoinApp(
         player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)
         // Each new current track: a recent play, and its lyrics.
         player.state.map { it.current }.distinctUntilChanged().onEach { t ->
+            // Android resets the translation on every song change: each song starts with its lines alone.
+            showTranslation = false
             if (t != null) {
                 val item = itemFor(t)
                 store.recordPlay(PlayRecord(item.snapshot(), store.data.value.activeAccount?.id))
@@ -731,6 +769,200 @@ class YoinApp(
         }
     }
 
+    // ------------------------------------------------- links and playlist editing (Mac 0.8 WP12)
+
+    /** The connected library, when [source] is its service. */
+    private fun libraryOf(source: com.gpo.yoin.desktop.player.DesktopSource): MusicLibrary? = library.value?.takeIf { it.source == source }
+
+    /** Where Open in … goes for it (Spotify, Apple Music), or null (Android `openInLabel`). */
+    fun webService(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource): com.gpo.yoin.desktop.data.WebService? =
+        libraryOf(source)?.webService(kind, id)
+
+    /** Whether Copy link has a link to copy: the service's page, or a share the server makes (Subsonic). */
+    fun canCopyLink(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource): Boolean =
+        libraryOf(source)?.let { it.webService(kind, id) != null || it.canShareLink(kind) } == true
+
+    /** A Copy link under way (Android ignores a second tap while a share link is being made). */
+    @Volatile
+    private var linking = false
+
+    /**
+     * Copy link (Android's Share, as the Mac's clipboard): the service's page (Spotify, Apple Music), or a share made on
+     * the server, named [title] (Subsonic `createShare`; each copy makes a new one). "Link copied"; when the server
+     * refuses, the name is copied instead with Android's notice.
+     */
+    fun copyLink(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource, title: String) {
+        val lib = libraryOf(source) ?: return
+        if (linking) return
+        linking = true
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
+            try {
+                val page = if (lib.webService(kind, id) != null) runCatching { lib.webUrl(kind, id) }.getOrNull() else null
+                val link = page ?: if (lib.canShareLink(kind)) {
+                    try {
+                        lib.createShareLink(kind, id, title)
+                    } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        CrashLog.warn("share", "createShare failed: ${e::class.java.simpleName}")
+                        null
+                    }
+                } else {
+                    null
+                }
+                if (link != null) {
+                    copyText(link)
+                    showSnack(s(Res.string.link_copied))
+                } else {
+                    copyText(title)
+                    showSnack(s(Res.string.link_failed))
+                }
+            } finally {
+                linking = false
+            }
+        }
+    }
+
+    /** Open in Spotify / Apple Music: the item's page on the service (the app when it's there). */
+    fun openIn(kind: com.gpo.yoin.desktop.data.ItemKind, id: String, source: com.gpo.yoin.desktop.player.DesktopSource) {
+        val lib = libraryOf(source) ?: return
+        scope.launch {
+            val url = runCatching { lib.webUrl(kind, id) }.getOrNull() ?: return@launch
+            openExternal(url)
+        }
+    }
+
+    /** Titles renamed this session (the page shows the new name at once; Android's optimistic rename). */
+    val renamedPlaylists = androidx.compose.runtime.mutableStateMapOf<String, String>()
+
+    /** Playlists being deleted or deleted: hidden from the lists at once (Android `PlaylistDeletions`). */
+    val hiddenPlaylists = androidx.compose.runtime.mutableStateListOf<String>()
+
+    /** Rows taken out of a playlist page and not yet read back (playlist id → row indexes), hidden at once. */
+    val hiddenPlaylistRows = androidx.compose.runtime.mutableStateMapOf<String, Set<Int>>()
+
+    /** [item] as shown now (its new name while a rename is in). */
+    fun shownPlaylist(item: LibraryItem): LibraryItem = renamedPlaylists[item.id]?.let { item.copy(title = it) } ?: item
+
+    /** Rename… (the playlist menu, the page's ⋯): the popover with the name field, under the page title or the menu. */
+    fun requestRenamePlaylist(item: LibraryItem, anchor: String = Anchors.PAGE_TITLE) {
+        if (!item.editable) return
+        menu = null
+        popover = Popover.RenamePlaylist(shownPlaylist(item), anchor)
+    }
+
+    /**
+     * Android `PlaylistDetailViewModel.rename`: the new name shows at once; "Renamed" when the service took it, else the
+     * old name comes back with "Couldn't rename playlist". Dropped when the account changed meanwhile.
+     */
+    fun renamePlaylist(item: LibraryItem, name: String) {
+        val newName = name.trim()
+        val before = shownPlaylist(item).title
+        if (newName.isEmpty() || newName == before) return
+        val lib = libraryOf(item.source) ?: return
+        val hadOverride = renamedPlaylists[item.id]
+        renamedPlaylists[item.id] = newName
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
+            val ok = runCatching { lib.renamePlaylist(item.id, newName) }.isSuccess
+            if (library.value !== lib) return@launch
+            if (ok) {
+                libraryFeed.editPlaylists { list -> list.map { if (it.id == item.id) it.copy(title = newName) else it } }
+                playlistsEpoch++
+                showSnack(s(Res.string.playlist_renamed))
+            } else {
+                if (hadOverride != null) renamedPlaylists[item.id] = hadOverride else renamedPlaylists.remove(item.id)
+                showSnack(s(Res.string.playlist_rename_failed))
+            }
+        }
+    }
+
+    /** Delete playlist… : Android's confirm (“Delete playlist?”, the name, Delete in the error colour), then [deletePlaylist]. */
+    fun requestDeletePlaylist(item: LibraryItem) {
+        if (!item.editable) return
+        val shown = shownPlaylist(item)
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource, vararg a: Any) = org.jetbrains.compose.resources.getString(r, *a)
+            dialog = ConfirmSpec(
+                title = s(Res.string.playlist_delete_title),
+                body = s(Res.string.playlist_delete_body, shown.title),
+                confirm = s(Res.string.playlist_delete),
+                cancel = s(Res.string.dialog_cancel),
+                icon = com.gpo.yoin.symbols.YoinSymbols.Delete,
+                objectTitle = shown.title,
+                objectSubtitle = shown.songCount?.let { s(Res.string.playlist_song_count, it) },
+                objectCover = shown.coverUrl,
+                onConfirm = { deletePlaylist(item) },
+            )
+        }
+    }
+
+    /**
+     * Android `PlaylistDeletions`: the page closes at once and the playlist leaves the lists while the request runs;
+     * "Playlist deleted", or it comes back with "Couldn't delete playlist". Spotify unfollows it (Android's delete).
+     */
+    fun deletePlaylist(item: LibraryItem) {
+        val lib = libraryOf(item.source) ?: return
+        (nav.current as? Route.Playlist)?.takeIf { it.id == item.id }?.let { if (!nav.back()) nav.root(Route.Library) }
+        if (item.id !in hiddenPlaylists) hiddenPlaylists += item.id
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource) = org.jetbrains.compose.resources.getString(r)
+            val ok = runCatching { lib.deletePlaylist(item.id) }.isSuccess
+            if (library.value !== lib) return@launch
+            if (ok) {
+                libraryFeed.editPlaylists { list -> list.filterNot { it.id == item.id } }
+                playlistsEpoch++
+                showSnack(s(Res.string.playlist_deleted))
+            } else {
+                hiddenPlaylists -= item.id
+                showSnack(s(Res.string.playlist_delete_failed))
+            }
+        }
+    }
+
+    /**
+     * Remove from playlist (the playlist page's track menu, Android's TrackMenu row): the row leaves at once, the page
+     * reads the playlist again; "Removed from <playlist>" with Undo (the song goes back where it was), or the row comes
+     * back with "Couldn't remove track". Keyed by row, so one copy of a song listed twice goes.
+     */
+    fun removeFromPlaylist(playlist: LibraryItem, index: Int, item: TrackItem) {
+        val lib = libraryOf(playlist.source) ?: return
+        if (!playlist.editable) return
+        hiddenPlaylistRows[playlist.id] = hiddenPlaylistRows[playlist.id].orEmpty() + index
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource, vararg a: Any) = org.jetbrains.compose.resources.getString(r, *a)
+            val position = try {
+                lib.removePlaylistRow(playlist.id, index, item.track.id)
+            } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            if (library.value !== lib) return@launch
+            if (position == null) {
+                hiddenPlaylistRows[playlist.id] = hiddenPlaylistRows[playlist.id].orEmpty() - index
+                showSnack(s(Res.string.playlist_remove_failed))
+                return@launch
+            }
+            playlistsEpoch++
+            val title = shownPlaylist(playlist).title
+            val text = s(Res.string.playlist_removed_from, title)
+            if (position < 0) {
+                showSnack(text, coverUrl = item.track.coverUrl)
+                return@launch
+            }
+            showSnack(text, s(Res.string.snack_undo), item.track.coverUrl) {
+                scope.launch {
+                    val back = runCatching { lib.restorePlaylistRow(playlist.id, item.track.id, position) }.isSuccess
+                    if (library.value !== lib) return@launch
+                    playlistsEpoch++
+                    showSnack(if (back) s(Res.string.playlist_undone) else s(Res.string.playlist_couldnt_add_to, title))
+                }
+            }
+        }
+    }
+
     /** The track menu's Clear score: cleared at once, Undo in the toast (no dialog: a toast can undo it). */
     fun clearScore(item: TrackItem) {
         val prev = ratingOf(item) ?: return
@@ -1073,14 +1305,90 @@ class YoinApp(
             } else {
                 val hit = runCatching {
                     withContext(Dispatchers.IO) {
-                        lyricsRegistry.autoFetch(item.track.title, item.track.artist, item.track.durationMs)
+                        lyricsProviders.autoFetch(item.track.title, item.track.artist, item.track.durationMs)
                     }
                 }.getOrNull()
-                TrackLyrics(hit?.lyrics, hit?.providerName)
+                TrackLyrics(hit?.lyrics, hit?.providerName, hit?.providerSongId)
             }
             lyricsCache[key] = found
             if (_lyrics.value?.first == key) _lyrics.value = key to found
         }
+    }
+
+    // ------------------------------------------------------- lyric translations (Mac 0.8 WP11)
+
+    /** Settings › Lyrics › Translate lyrics into: the stored choice, else the app language's default. */
+    val translationLanguage: String
+        get() = store.data.value.settings.translationLanguage?.let(com.gpo.yoin.desktop.data.TranslationLanguages::normalize)
+            ?: com.gpo.yoin.desktop.data.TranslationLanguages.defaultFor(java.util.Locale.getDefault())
+
+    fun setTranslationLanguage(language: String) {
+        store.settings { it.copy(translationLanguage = com.gpo.yoin.desktop.data.TranslationLanguages.normalize(language)) }
+    }
+
+    /** The playing song's lyrics, when they are in. */
+    private fun currentLyrics(): Pair<String, TrackLyrics>? {
+        val key = player.state.value.current?.let(::trackKey) ?: return null
+        return _lyrics.value?.takeIf { it.first == key }?.second?.let { key to it }
+    }
+
+    /** Translate can run: lyrics with lines, nothing fetching. */
+    val canTranslate: Boolean get() = !translating && currentLyrics()?.second?.lyrics?.lines?.isNotEmpty() == true
+
+    /** The playing song's lyrics have their translation in (Translate only shows / hides it). */
+    val lyricsTranslated: Boolean get() = currentLyrics()?.second?.hasTranslation == true
+
+    /**
+     * The lyrics' Translate key, ⌘T and View › Translate Lyrics (Android `NowPlayingLyricsController.translateLyrics`):
+     * with a translation already in, it shows / hides it; otherwise it asks the provider for one, then shows it with
+     * "Lyrics translated", offers another provider's lyrics + translation in a toast (Switch), or says why there is none.
+     */
+    fun translateLyrics() {
+        val (key, current) = currentLyrics() ?: return
+        if (current.lyrics?.lines.isNullOrEmpty() || translating) return
+        if (current.hasTranslation) {
+            showTranslation = !showTranslation
+            return
+        }
+        val t = player.state.value.current ?: return
+        val target = translationLanguage
+        translating = true
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource, vararg a: Any) = org.jetbrains.compose.resources.getString(r, *a)
+            val outcome = try {
+                withContext(Dispatchers.IO) { com.gpo.yoin.desktop.data.LyricTranslator.translate(lyricsProviders, current, t.title, t.artist, target) }
+            } finally {
+                translating = false
+            }
+            if (player.state.value.current?.let(::trackKey) != key) return@launch
+            when (outcome) {
+                is com.gpo.yoin.desktop.data.TranslationOutcome.Translated -> {
+                    applyTranslated(key, TrackLyrics(outcome.lyrics, outcome.provider, outcome.providerSongId, outcome.translations))
+                    showSnack(s(Res.string.lyrics_translated))
+                }
+                is com.gpo.yoin.desktop.data.TranslationOutcome.SwitchOffered -> {
+                    val offered = TrackLyrics(outcome.lyrics, outcome.provider, outcome.providerSongId, outcome.translations)
+                    val name = s(providerName(outcome.provider))
+                    // Android's snackbar is SnackbarDuration.Long (10 s): the offer waits for a decision.
+                    showSnack(s(Res.string.lyrics_translation_available, name), s(Res.string.lyrics_switch), holdMs = 10_000L) {
+                        if (player.state.value.current?.let(::trackKey) == key) {
+                            applyTranslated(key, offered)
+                            scope.launch { showSnack(s(Res.string.lyrics_translated_from, name)) }
+                        }
+                    }
+                }
+                is com.gpo.yoin.desktop.data.TranslationOutcome.AlreadyTarget -> showSnack(s(Res.string.lyrics_already_language, s(languageName(outcome.language))))
+                is com.gpo.yoin.desktop.data.TranslationOutcome.Unavailable -> showSnack(s(Res.string.lyrics_no_translation, s(languageName(outcome.language))))
+                com.gpo.yoin.desktop.data.TranslationOutcome.Failed -> showSnack(s(Res.string.lyrics_translation_failed))
+            }
+        }
+    }
+
+    /** The song's lyrics become [lyrics] (the provider's, with their translations) and the translation shows. */
+    private fun applyTranslated(key: String, lyrics: TrackLyrics) {
+        lyricsCache[key] = lyrics
+        _lyrics.value = key to lyrics
+        showTranslation = true
     }
 
     companion object {

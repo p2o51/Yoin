@@ -14,6 +14,7 @@ import com.gpo.yoin.desktop.res.mb_edit
 import com.gpo.yoin.desktop.res.mb_expand_rail
 import com.gpo.yoin.desktop.res.mb_file
 import com.gpo.yoin.desktop.res.mb_focus
+import com.gpo.yoin.desktop.res.mb_translate_lyrics
 import com.gpo.yoin.desktop.res.mb_forward
 import com.gpo.yoin.desktop.res.mb_help
 import com.gpo.yoin.desktop.res.mb_help_site
@@ -192,6 +193,10 @@ object MacMenus {
                         action = main { app.togglePanel() },
                     ),
                     MenuCommand("view.focus", Res.string.mb_focus, MenuKey(KeyEvent.VK_L), checked = app.focusMode, action = main { app.focusMode = !app.focusMode }),
+                    MenuCommand(
+                        "view.translate", Res.string.mb_translate_lyrics, MenuKey(KeyEvent.VK_T),
+                        enabled = app.canTranslate || app.lyricsTranslated, checked = app.showTranslation, action = app::translateLyrics,
+                    ),
                 ),
             ),
             TopMenu(

@@ -17,6 +17,13 @@ object Anchors {
     const val AVATAR = "top.avatar"
     const val ALBUM_ROWS = "album.rows"
     const val ALBUM_COVER = "album.cover"
+
+    /** A playlist page's title (Rename's popover hangs under it) and the page's ⋯ key. */
+    const val PAGE_TITLE = "page.title"
+    const val PAGE_MORE = "page.more"
+
+    /** Where a context menu was opened (a popover started from it hangs there). */
+    const val MENU_POINT = "menu.point"
 }
 
 /**
@@ -40,6 +47,9 @@ sealed interface Popover {
 
     /** Play on: this Mac with its volume, Spotify Connect, the AirPlay hand-off. */
     data class Devices(override val anchor: String = Anchors.DEVICES) : Popover
+
+    /** Rename playlist (Android's RenamePlaylistDialog): a name field, Cancel / Rename. */
+    data class RenamePlaylist(val playlist: com.gpo.yoin.desktop.data.LibraryItem, override val anchor: String = Anchors.PAGE_TITLE) : Popover
 }
 
 /**

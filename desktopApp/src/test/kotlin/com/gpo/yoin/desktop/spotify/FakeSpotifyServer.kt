@@ -65,6 +65,9 @@ class FakeSpotifyServer : AutoCloseable {
     private fun playlistJson(id: String, p: Playlist) =
         """{"id":"$id","name":"${p.name}","uri":"spotify:playlist:$id","images":[],"owner":{"id":"${p.owner}"},"items":{"items":[],"total":${p.items.size}}}"""
 
+    private fun playlistItemsJson(pl: Playlist) =
+        """{"items":[${pl.items.joinToString(",") { """{"added_at":"2026-12-01T10:00:00Z","item":${trackJson(it.substringAfterLast(':'))}}""" }}],"total":${pl.items.size}}"""
+
     /** Albums: id → track ids. */
     val albums = mapOf(
         "alb1" to (1..4).map { "t1$it" },
@@ -163,16 +166,43 @@ class FakeSpotifyServer : AutoCloseable {
             p.startsWith("playlists/") && p.endsWith("/items") && m == "POST" -> {
                 val pl = playlists[p.split('/')[1]] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
                 if (pl.owner != "user1") return send(ex, 403, """{"error":{"status":403,"message":"Forbidden"}}""")
-                pl.items += kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["uris"]!!.jsonArray.map { it.jsonPrimitive.content }
+                val o = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject
+                val uris = o["uris"]!!.jsonArray.map { it.jsonPrimitive.content }
+                val at = o["position"]?.jsonPrimitive?.content?.toInt()
+                if (at != null) pl.items.addAll(at.coerceIn(0, pl.items.size), uris) else pl.items += uris
                 send(ex, 201, """{"snapshot_id":"s${pl.items.size}"}""")
             }
             p.startsWith("playlists/") && p.endsWith("/items") && m == "DELETE" -> {
                 val pl = playlists[p.split('/')[1]] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
                 if (pl.owner != "user1") return send(ex, 403, """{"error":{"status":403,"message":"Forbidden"}}""")
-                val gone = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["items"]!!.jsonArray
-                    .map { it.jsonObject["uri"]!!.jsonPrimitive.content }.toSet()
-                pl.items.removeAll { it in gone }
+                val gone = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["items"]!!.jsonArray.map { it.jsonObject }
+                // With positions only those copies go (each must hold that uri), else every copy of each uri.
+                val positioned = gone.flatMap { g -> g["positions"]?.jsonArray?.map { g["uri"]!!.jsonPrimitive.content to it.jsonPrimitive.content.toInt() }.orEmpty() }
+                if (positioned.isNotEmpty()) {
+                    if (positioned.any { (u, i) -> pl.items.getOrNull(i) != u }) return send(ex, 400, """{"error":{"status":400,"message":"Invalid position"}}""")
+                    positioned.map { it.second }.sortedDescending().forEach { pl.items.removeAt(it) }
+                } else {
+                    val uris = gone.map { it["uri"]!!.jsonPrimitive.content }.toSet()
+                    pl.items.removeAll { it in uris }
+                }
                 send(ex, 200, """{"snapshot_id":"s${pl.items.size}"}""")
+            }
+            p.startsWith("playlists/") && p.count { it == '/' } == 1 && m == "PUT" -> {
+                val id = p.split('/')[1]
+                val pl = playlists[id] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
+                if (pl.owner != "user1") return send(ex, 403, """{"error":{"status":403,"message":"Forbidden"}}""")
+                val name = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["name"]!!.jsonPrimitive.content
+                playlists[id] = pl.copy(name = name)
+                send(ex, 200, "")
+            }
+            p.startsWith("playlists/") && p.endsWith("/items") && m == "GET" -> {
+                val pl = playlists[p.split('/')[1]] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
+                send(ex, 200, playlistItemsJson(pl))
+            }
+            p.startsWith("playlists/") && p.count { it == '/' } == 1 && m == "GET" -> {
+                val id = p.split('/')[1]
+                val pl = playlists[id] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
+                send(ex, 200, """{"id":"$id","name":"${pl.name}","uri":"spotify:playlist:$id","images":[],"owner":{"id":"${pl.owner}"},"snapshot_id":"s${pl.items.size}","items":${playlistItemsJson(pl)}}""")
             }
             p.startsWith("albums/") && p.endsWith("/tracks") -> {
                 val id = p.split('/')[1]

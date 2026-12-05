@@ -324,6 +324,31 @@ class AppleMusicLibrary(
 
     override suspend fun lyrics(track: TrackItem): Lyrics? = null
 
+    // ---- links (Android `AppleMusicMetadataCache.webUrl`): music.apple.com/<storefront>/<kind>/<id> for catalog ids
+    // (digits, or a curated `pl.` playlist); library ids (l. / p. / i.) have no public page.
+
+    override fun webService(kind: ItemKind, id: String): WebService? {
+        val catalog = (id.isNotEmpty() && id.all(Char::isDigit)) || (kind == ItemKind.PLAYLIST && id.startsWith("pl."))
+        return WebService.APPLE_MUSIC.takeIf { catalog }
+    }
+
+    /**
+     * The page on music.apple.com in the user's storefront (null when it can't be read, as Android). A song is
+     * `/song/<id>` (Android writes `/track/<id>`, which music.apple.com doesn't serve).
+     */
+    override suspend fun webUrl(kind: ItemKind, id: String): String? {
+        webService(kind, id) ?: return null
+        val shop = try {
+            sf()
+        } catch (e: kotlin.coroutines.cancellation.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return null
+        }
+        val path = if (kind == ItemKind.SONG) "song" else kind.webPath()
+        return "https://music.apple.com/$shop/$path/$id"
+    }
+
     override fun coverUrl(coverRef: String?, sizePx: Int): String? =
         coverRef?.replace("{w}", "$sizePx")?.replace("{h}", "$sizePx")?.replace("{f}", "jpg")
 

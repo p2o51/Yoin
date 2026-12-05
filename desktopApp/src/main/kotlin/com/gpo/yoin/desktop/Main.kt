@@ -123,6 +123,7 @@ fun main() {
         openSoundSettings = ::openSoundSettings,
         cloudSync = cloudSync,
         revealFile = ::revealInFinder,
+        openExternal = ::openServicePage,
         // Library's lists and covers are kept in the cache folder: a launch shows the last library at once.
         libraryCache = com.gpo.yoin.desktop.data.LibraryCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
     )
@@ -181,6 +182,26 @@ private fun revealInFinder(path: java.nio.file.Path) {
 private fun openInBrowser(url: String) {
     runCatching { java.awt.Desktop.getDesktop().browse(java.net.URI(url)) }
         .onFailure { ProcessBuilder("/usr/bin/open", url).start() }
+}
+
+/**
+ * Open in Spotify / Apple Music (Android's ACTION_VIEW on the page's link, which the service's app takes): an
+ * open.spotify.com page goes to the Spotify app as its `spotify:` URI when the app is installed, else to the browser;
+ * a music.apple.com page goes to the browser, which hands it to Music. Against the fake Spotify server nothing opens.
+ */
+private fun openServicePage(url: String) {
+    if (SpotifyAuthConfig.isFake && url.startsWith("https://open.spotify.com/")) {
+        System.err.println("yoin.spotify: fake server — would open $url")
+        return
+    }
+    val spotify = Regex("^https://open\\.spotify\\.com/(album|artist|playlist|track)/([A-Za-z0-9]+)").find(url)
+    Thread {
+        val viaApp = spotify != null && runCatching {
+            ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client", "spotify:${spotify.groupValues[1]}:${spotify.groupValues[2]}")
+                .redirectErrorStream(true).start().waitFor() == 0
+        }.getOrDefault(false)
+        if (!viaApp) openInBrowser(url)
+    }.start()
 }
 
 /**

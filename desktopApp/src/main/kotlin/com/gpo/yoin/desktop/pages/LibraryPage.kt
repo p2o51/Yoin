@@ -182,8 +182,15 @@ fun LibraryPage(app: YoinApp) {
             c == null -> LoadingState()
             else -> {
                 // Sorted and filtered once per change (20,000 albums), not on every recomposition.
-                val cells = remember(c, filter, query, recentFirst) {
-                    if (filter == LibraryFilter.SONGS) emptyList() else libraryCells(c, filter, query, recentFirst)
+                val hiddenPlaylists = app.hiddenPlaylists.toSet()
+                val cells = remember(c, filter, query, recentFirst, hiddenPlaylists) {
+                    if (filter == LibraryFilter.SONGS) {
+                        emptyList()
+                    } else {
+                        // A playlist being deleted here leaves at once (Mac 0.8 WP12; renames reach the kept list).
+                        val kept = if (hiddenPlaylists.isEmpty()) c else c.copy(playlists = c.playlists.filterNot { it.id in hiddenPlaylists })
+                        libraryCells(kept, filter, query, recentFirst)
+                    }
                 }
                 val songs = remember(c, filter, query) {
                     val base = when (filter) {

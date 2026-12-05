@@ -35,6 +35,11 @@ data class LibraryItem(
     val starred: Boolean = false,
     /** ISO-8601 of the last change (a playlist's Subsonic `changed`), when the service tells. */
     val updatedAt: String? = null,
+    /**
+     * A playlist the signed-in user may rename, delete and take songs out of (Android `Playlist.canWrite`: Subsonic not
+     * read-only and theirs, Spotify their own; never Apple Music).
+     */
+    val editable: Boolean = false,
 ) {
     val key: String get() = itemKey(source, kind, id)
 }
@@ -115,5 +120,16 @@ fun TrackItem.snapshot() = TrackSnapshot(
     albumId = albumId, artistId = artistId, coverRef = coverRef, durationMs = track.durationMs,
 )
 
-/** Lyrics for the playing track, with where they came from. */
-data class TrackLyrics(val lyrics: Lyrics?, val provider: String?)
+/**
+ * Lyrics for the playing track, with where they came from ([provider] "server", "qq", "netease", "huawei", "lrclib";
+ * [providerSongId] the provider's own id, for its translation) and, once Translate found one, each line's translation
+ * by index into [lyrics]' lines (Android `LyricLine.translation`; lines the source left untranslated are absent).
+ */
+data class TrackLyrics(
+    val lyrics: Lyrics?,
+    val provider: String?,
+    val providerSongId: String? = null,
+    val translations: Map<Int, String> = emptyMap(),
+) {
+    val hasTranslation: Boolean get() = translations.values.any { it.isNotBlank() }
+}

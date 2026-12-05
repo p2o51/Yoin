@@ -94,7 +94,8 @@ suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
 @Composable
 fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
     val (load, _) = rememberLoad(app.libraryEpoch) { loadShelf(app) }
-    val items = (load as? Load.Ready)?.value.orEmpty()
+    // A playlist deleted here leaves at once; one renamed shows its new name (Mac 0.8 WP12).
+    val items = (load as? Load.Ready)?.value.orEmpty().filterNot { it.kind == ItemKind.PLAYLIST && it.id in app.hiddenPlaylists }.map(app::shownPlaylist)
     val store by app.store.data.collectAsState()
     val playing by app.playback.collectAsState()
     val playingAlbum = playing.current?.let { app.itemFor(it).albumId }

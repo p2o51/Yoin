@@ -106,6 +106,38 @@ class SpotifyApi(
         }
     }
 
+    /** `PUT /v1/playlists/{id}` `{"name"}` (Android `renamePlaylist`). */
+    suspend fun renamePlaylist(playlistId: String, name: String) {
+        val body = buildJsonObject { put("name", name) }
+        transport.call("PUT", url("playlists/${enc(playlistId)}"), body.toString())
+    }
+
+    /**
+     * `DELETE /v1/playlists/{id}/items` with `{"items": [{"uri", "positions": [n]}], "snapshot_id"}` (Android
+     * `removeTracksFromPlaylist` with a row's position): only the copy at [position]. Returns the new snapshot id.
+     */
+    suspend fun removeAt(playlistId: String, uri: String, position: Int, snapshotId: String?): String? {
+        val body = buildJsonObject {
+            put("items", buildJsonArray { add(buildJsonObject { put("uri", uri); put("positions", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(position)) }) }) })
+            snapshotId?.let { put("snapshot_id", it) }
+        }
+        return snapshotOf(transport.call("DELETE", url("playlists/${enc(playlistId)}/items"), body.toString()).body)
+    }
+
+    /** `POST /v1/playlists/{id}/items` `{"uris": [uri], "position"}`: one song back where it was (the Undo of [removeAt]). */
+    suspend fun insertAt(playlistId: String, uri: String, position: Int): String? {
+        val body = buildJsonObject {
+            put("uris", buildJsonArray { add(kotlinx.serialization.json.JsonPrimitive(uri)) })
+            put("position", position)
+        }
+        return snapshotOf(transport.call("POST", url("playlists/${enc(playlistId)}/items"), body.toString()).body)
+    }
+
+    private fun snapshotOf(body: String): String? = runCatching {
+        (JSON.parseToJsonElement(body) as? kotlinx.serialization.json.JsonObject)?.get("snapshot_id")
+            ?.let { (it as? kotlinx.serialization.json.JsonPrimitive)?.content }
+    }.getOrNull()
+
     /** `POST /v1/me/playlists` `{"name", "public": false}` (Android `createPlaylist`); the new playlist. */
     suspend fun createPlaylist(name: String): SpotifyPlaylist {
         val body = buildJsonObject {

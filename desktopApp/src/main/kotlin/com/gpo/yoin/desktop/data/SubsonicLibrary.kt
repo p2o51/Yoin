@@ -38,6 +38,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
         id = p.id, kind = ItemKind.PLAYLIST, source = DesktopSource.SUBSONIC, title = p.name,
         subtitle = p.owner, coverUrl = urls.cover(p.coverArtId, COVER_PX), coverRef = p.coverArtId,
         songCount = p.songCount, durationSec = p.durationSec, addedAt = p.created, updatedAt = p.changed,
+        editable = p.canWrite,
     )
 
     fun song(s: SongInfo) = TrackItem(
@@ -214,6 +215,74 @@ class SubsonicLibrary(
     }
 
     override suspend fun deletePlaylist(playlistId: String) = io { client.deletePlaylist(playlistId) }
+
+    /** Android `renamePlaylist`: `updatePlaylist` with the new name (the comment left as it is). */
+    override suspend fun renamePlaylist(playlistId: String, name: String) =
+        io { client.updatePlaylist(playlistId, name, null, null, emptyList(), emptyList()) }
+
+    /**
+     * Android `removeTracksFromPlaylist`: the index from the playlist as the server holds it now (`updatePlaylist`
+     * checks nothing), the copy of [songId] nearest the page's row; already gone → nothing sent.
+     */
+    override suspend fun removePlaylistRow(playlistId: String, index: Int, songId: String): Int {
+        val current = io { client.getPlaylist(playlistId) }?.entries.orEmpty().map { it.id }
+        val at = nearestIndexOf(current, songId, index)
+        if (at < 0) return -1
+        io { client.updatePlaylist(playlistId, null, null, null, emptyList(), listOf(at)) }
+        return at
+    }
+
+    /**
+     * Undo: Subsonic only appends, so the songs from [position] on are taken off and put back after [songId] in one
+     * `updatePlaylist` (servers remove before they add, Navidrome included); past the end it is a plain append.
+     */
+    override suspend fun restorePlaylistRow(playlistId: String, songId: String, position: Int) {
+        val current = io { client.getPlaylist(playlistId) }?.entries.orEmpty().map { it.id }
+        if (position >= current.size) {
+            io { client.updatePlaylist(playlistId, null, null, null, listOf(songId), emptyList()) }
+            return
+        }
+        val tail = current.drop(position)
+        io { client.updatePlaylist(playlistId, null, null, null, listOf(songId) + tail, (position until current.size).toList()) }
+    }
+
+    // ---- links (Android `SubsonicMusicSource.createShareLink`): no public page; a share made on the server
+
+    /** A server that refused for good (sharing off, no permission, no createShare): not asked again this session. */
+    @Volatile
+    private var sharesRefused = false
+
+    override fun canShareLink(kind: ItemKind): Boolean = !sharesRefused && kind != ItemKind.ARTIST
+
+    /**
+     * `createShare` for the song / album / playlist (a playlist the server won't take is shared as its songs). Each call
+     * makes a new share on the server, so it runs only on Copy link. A Subsonic error or HTTP 400 / 404 / 405 / 501
+     * marks shares refused; a network failure or a 5xx doesn't.
+     */
+    override suspend fun createShareLink(kind: ItemKind, id: String, description: String?): String {
+        if (!canShareLink(kind)) throw LibraryException(LibraryException.Reason.NOT_AVAILABLE, "shares refused")
+        try {
+            return try {
+                client.createShare(listOf(id), description)
+            } catch (refused: SubsonicException) {
+                if (kind != ItemKind.PLAYLIST || refused.kind == SubsonicErrorKind.NETWORK || refused.kind == SubsonicErrorKind.HTTP) throw refused
+                val songIds = client.getPlaylist(id)?.entries.orEmpty().map { it.id }
+                if (songIds.isEmpty()) throw refused
+                client.createShare(songIds, description)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SubsonicException) {
+            if (isPermanentShareRefusal(e)) sharesRefused = true
+            throw LibraryException(LibraryException.Reason.NOT_AVAILABLE, e.message ?: "createShare failed", e)
+        }
+    }
+
+    private fun isPermanentShareRefusal(e: SubsonicException): Boolean = when (e.kind) {
+        SubsonicErrorKind.NETWORK -> false
+        SubsonicErrorKind.HTTP -> e.httpStatus in setOf(400, 404, 405, 501)
+        else -> true
+    }
 
     /**
      * Play reporting (Android `SubsonicApi.scrobble`): [submission] false = "now playing", true = a play heard at

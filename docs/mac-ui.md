@@ -685,10 +685,74 @@ scripts/mac/release-dmg.sh --no-notarize   # stop before submitting; --out DIR, 
   quarantine flag; the Apple Music consent prompt after re-signing; `yoin://` and Google's redirect into the
   notarized app; a DMG background; Intel (the app is arm64 only). `signMacApp` stays the quick, unhardened dev path.
 
+## Lyric translations (Mac 0.8 WP11, 2026-12-05)
+
+Android's Translate (`NowPlayingLyricsController.translateLyrics` + `LyricsRepository.translateLyricsWithProvider`)
+without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
+
+- **Key**: 文A (Yoin Symbols' animated translate painter, turning while it fetches, lit while shown) in the right
+  panel's header on the Lyrics tab and next to Focus's leave key; ⌘T; View › Translate Lyrics (checked while shown);
+  ? sheet. Enabled once there are lyrics.
+- **Flow** (Android's): a translation already in → show / hide. Else, with a Chinese translation language: Chinese
+  lyrics already → "Lyrics already appear to be …"; the current provider (QQ / NetEase / Huawei) asked for its own
+  translation by the song id the lyrics came with (`:shared LyricsRegistry.fetchTranslation`, aligned by timestamp in
+  `LyricTranslations`) → "Lyrics translated"; none → the next automatic provider that has one is offered in a 10 s toast
+  ("NetEase translation is available" · Switch: lyrics and translation replaced, "Lyrics translated from NetEase").
+  Server or LRCLIB lyrics, or a non-Chinese language (Android's AI path) → "No <language> translation for these
+  lyrics"; every provider failing → "Couldn't reach the lyrics services". Off at every song change (Android resets it
+  too); a translation stays with the song for the session (Android also caches it in Room — the Mac doesn't persist it).
+- **Display** (Android `LyricsFullscreenPane.LyricRow`): a second line under each translated line, 0.68 of its size
+  (bodyLarge under headlineSmall), Medium on the current line / Normal elsewhere, the line's colour at 82 % / 70 %,
+  4 dp above; lines without one show none. It unrolls (expand from the top + half-height slide, damping 0.92 /
+  stiffness 170, fade 120; Reduce motion: no slide) in a wave from the current line (32 ms a row, ≤ 18 rows) while the
+  current line is kept seated every frame until the rows settle. Panel and Focus.
+- **Settings › Lyrics › Translate lyrics into**: Android's eight languages (`GeminiConfig.SUPPORTED_TARGET_LANGUAGES`).
+  Default: the app language's (zh → Simplified / Traditional Chinese, else English). **Deviation**: Android defaults to
+  English for everyone and sends non-Chinese targets to AI; the Mac has no AI, so for zh the default is the language it
+  can serve. Not synced yet (the phone's `translation_language` setting is still carried, not applied).
+- Tests: `LyricTranslationTest` (outcomes, Android's Chinese-text rule, the toggle, the switch offer),
+  `LyricsLinksUiTest` (panel / Focus PNGs, Settings).
+- **Not done** (rest of WP11): lyrics search / apply sheet, select and copy lines.
+
+## Links and playlist editing (Mac 0.8 WP12, 2026-12-05)
+
+- **Copy link** (Android's Share, as the clipboard; `YoinApp.copyLink`) in the track menu and the album / playlist /
+  artist menu: the service's page — Spotify `https://open.spotify.com/<album|artist|playlist|track>/<id>`, Apple Music
+  `https://music.apple.com/<storefront>/<album|artist|playlist|song>/<id>` for catalog ids only (digits or a `pl.`
+  playlist; library ids have no page) — or on Subsonic a `createShare` link named like Android's share title ("Song —
+  Artist", "Album – Artist", the playlist's name); a playlist the server won't share by id goes as its songs; a refusal
+  (Subsonic error, HTTP 400 / 404 / 405 / 501) stops asking for the session and copies the name with Android's notice;
+  no artists on Subsonic. "Link copied". **Deviation**: Android writes Apple Music songs as `/track/<id>`, which
+  music.apple.com doesn't serve; the Mac writes `/song/<id>`. Android has no Yoin link format of its own (the
+  `:shared/openin` parser is for links coming in), so none is made here.
+- **Open in Spotify / Apple Music** (Android `openInLabel`, Launch symbol) where there is such a page: Spotify opens
+  in the Spotify app as its `spotify:` URI when it's installed, else the browser; Apple Music pages go to the browser,
+  which hands them to Music. Against the fake Spotify server nothing opens.
+- **Playlist editing** (Android `PlaylistDetailViewModel` / `PlaylistDeletions` / TrackMenu), for playlists the user
+  may edit (`LibraryItem.editable`: Subsonic not read-only and theirs, Spotify their own; never Apple Music): the page's
+  new ⋯ key (and the cover's / Library's right-click menu) has **Rename…** — an anchored popover under the title with
+  the name selected, Rename only when the trimmed name changed, ↩ / Esc; the new name shows at once, "Renamed", or the
+  old name back with "Couldn't rename playlist" (Subsonic `updatePlaylist` name, Spotify `PUT /v1/playlists/{id}`) —
+  and **Delete playlist…** — the confirm dialog ("Delete playlist?", "“X” will be removed from your library.",
+  Delete); the page closes and the playlist leaves Library / Home / the rail at once, "Playlist deleted" or it comes
+  back with "Couldn't delete playlist" (Spotify unfollows, as Android). A song's menu on its playlist page has
+  **Remove from playlist** (by row: one copy of a song listed twice goes; Subsonic the copy nearest the row in the
+  playlist as the server holds it now, Spotify by raw position with the page's `snapshot_id`); the row leaves at once,
+  the page reads the playlist again in place, "Removed from X" with **Undo** (Mac addition: Android has no Undo here),
+  which puts the song back at its position (Spotify `POST …/items` with `position`; Subsonic one `updatePlaylist` that
+  takes the tail off and adds the song + tail back, relying on removals before additions, as Navidrome does). No
+  reordering: Android has none.
+- Mocks: `mock_subsonic_desktop.py` renames with `updatePlaylist` `name` and answers `createShare` (`/share/<n>`;
+  `--no-shares` refuses); the test `FakeSpotifyServer` takes rename, position removals / inserts and playlist reads.
+- Tests: `PlaylistEditsTest` (editable, rename, row remove + Undo, shares and refusal, Spotify / Apple Music URLs),
+  `LyricsLinksUiTest` (⋯ menu, Copy link, Rename popover, Remove + Undo, delete dialog; PNGs light / dark).
+- **Not done** (rest of WP12): save / remove an album in the library (Spotify, Apple Music); the Share elsewhere panel
+  (song.link); Open in Yoin / incoming links.
+
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, Home
-layout, translations, song About, playlist backups — carried, not shown; "Cloud sync with Android");
+layout, AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
 album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
 "Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the

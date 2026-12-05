@@ -118,6 +118,36 @@ interface MusicLibrary {
     /** Deletes (Spotify: unfollows) a playlist the user made: the Undo of a playlist just created. */
     suspend fun deletePlaylist(playlistId: String): Unit = throw UnsupportedOperationException("No playlist writes on $source")
 
+    // ---- playlist editing (Mac 0.8 WP12; Android PlaylistDetailViewModel rename / delete / remove, `canWrite` playlists)
+
+    /** Renames a playlist the user may edit ([LibraryItem.editable]); Subsonic `updatePlaylist` name, Spotify `PUT`. */
+    suspend fun renamePlaylist(playlistId: String, name: String): Unit = throw UnsupportedOperationException("No playlist writes on $source")
+
+    /**
+     * Takes the song at row [index] of the playlist page out (the copy of [songId] nearest that row, as Android) and
+     * returns the position it had in the playlist as the service keeps it, for [restorePlaylistRow] (-1: it was gone
+     * already, nothing to undo).
+     */
+    suspend fun removePlaylistRow(playlistId: String, index: Int, songId: String): Int = throw UnsupportedOperationException("No playlist writes on $source")
+
+    /** Puts [songId] back at [position] (what [removePlaylistRow] returned): the toast's Undo. */
+    suspend fun restorePlaylistRow(playlistId: String, songId: String, position: Int): Unit = throw UnsupportedOperationException("No playlist writes on $source")
+
+    // ---- links (Mac 0.8 WP12; Android MusicMetadata.webUrl / createShareLink)
+
+    /** The service whose public page [id] has ([webUrl]): Spotify or Apple Music; null without one (Subsonic, library-only ids). */
+    fun webService(kind: ItemKind, id: String): WebService? = null
+
+    /** The public page of a song / album / artist / playlist on the service ([webService]); null without one. */
+    suspend fun webUrl(kind: ItemKind, id: String): String? = null
+
+    /** Whether a share link can be made on the server for it ([createShareLink]: Subsonic, not artists, not refused). */
+    fun canShareLink(kind: ItemKind): Boolean = false
+
+    /** A public link made on the server (Subsonic `createShare`, named [description]); throws when it refuses. */
+    suspend fun createShareLink(kind: ItemKind, id: String, description: String?): String =
+        throw UnsupportedOperationException("No share links on $source")
+
     /** Whether [songId] is in the playlist [playlistId] now (the playlist popover's checks). */
     suspend fun playlistContains(playlistId: String, songId: String): Boolean = playlist(playlistId).tracks.any { it.track.id == songId }
 
@@ -145,6 +175,26 @@ interface SongPager {
             }
         }
     }
+}
+
+/** Where Open in … goes (Android `openInLabel`: open.spotify.com / music.apple.com links). */
+enum class WebService { SPOTIFY, APPLE_MUSIC }
+
+/** Android `WebLinkKind.path` for the services' URLs. */
+fun ItemKind.webPath(): String = when (this) {
+    ItemKind.ALBUM -> "album"
+    ItemKind.ARTIST -> "artist"
+    ItemKind.PLAYLIST -> "playlist"
+    ItemKind.SONG -> "track"
+}
+
+/**
+ * The index in [ids] of the copy of [songId] nearest [index] (Android `playlistIndexNearest`: the page's row and the
+ * playlist as the server holds it now may differ); -1 when it isn't there.
+ */
+fun nearestIndexOf(ids: List<String>, songId: String, index: Int): Int {
+    if (ids.getOrNull(index) == songId) return index
+    return ids.indices.filter { ids[it] == songId }.minByOrNull { kotlin.math.abs(it - index) } ?: -1
 }
 
 /** The playlist was created, the songs didn't go in. */

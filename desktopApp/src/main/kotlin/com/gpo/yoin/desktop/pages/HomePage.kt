@@ -214,7 +214,7 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
                 HomeBlock.RECENTLY_ADDED -> RecentlyAdded(app, d.newest, width)
                 HomeBlock.MEMORIES -> MemoriesDeck(app, memories, width)
                 HomeBlock.REDISCOVER -> Rediscover(app, redis, width)
-                HomeBlock.PLAYLISTS -> Shelf(app, d.playlists)
+                HomeBlock.PLAYLISTS -> Shelf(app, d.playlists.filterNot { it.id in app.hiddenPlaylists }.map(app::shownPlaylist))
             }
         }
     }

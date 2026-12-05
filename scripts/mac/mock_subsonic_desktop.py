@@ -14,6 +14,9 @@ out by position, `createPlaylist` (name, songId repeated) makes a new one owned 
 one of the user's; all are recorded with `--record` and refused with `--fail-writes`. A write moves the playlist's
 `changed` to now, so the app's "Recently updated" order follows.
 One playlist ("Shared by Mika") belongs to someone else, so the app's picker must leave it out.
+`updatePlaylist` with `name` renames (removals run before additions, as Navidrome does), and `createShare` (id,
+repeated; description) answers a made-up share URL on this server (`/share/<n>`; recorded too; refused with
+`--fail-writes` or `--no-shares`, as a server with sharing off).
 
 Hearts and ratings are kept like a real server's: `star` / `unstar` / `setRating` change what every song
 reply carries (`starred`, `userRating`) and `getStarred2`. `--record <file>` appends each write as one JSON
@@ -222,6 +225,7 @@ def live_all(songs):
 # was last changed (id -> ISO time), and one playlist owned by another user.
 PLAYLIST_ENTRIES = {}
 LONG_PLAYLISTS = {}  # playlist id -> how many songs it keeps (default 24)
+SHARES = []  # createShare calls' id lists, in order
 PLAYLIST_CHANGED = {"pl-rain": iso(0.2), "pl-focus": iso(1), "pl-late": iso(3), "pl-sunday": iso(9), "pl-harbor": iso(40)}
 OTHER_OWNER = {"pl-shared": "mika"}
 PLAYLISTS.append(("pl-shared", "Shared by Mika", ["al-soda", "al-dream"]))
@@ -337,7 +341,7 @@ def lrc_lines(lines, dur):
     step = dur * 1000 // (len(lines) + 2)
     return [{"start": (i + 1) * step, "value": l} for i, l in enumerate(lines)]
 
-def handler(password, media, record=None, fail_writes=False, delay_ms=0):
+def handler(password, media, record=None, fail_writes=False, delay_ms=0, no_shares=False):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -538,6 +542,10 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0):
                             if 0 <= i < len(ids):
                                 ids.pop(i)
                         ids.extend(songs)
+                        new_name = (p.get("name") or "").strip()
+                        if new_name:
+                            i = next(k for k, x in enumerate(PLAYLISTS) if x[0] == pid)
+                            PLAYLISTS[i] = (pid, new_name) + tuple(PLAYLISTS[i][2:])
                         PLAYLIST_CHANGED[pid] = now_iso()
                     return self.send_json({})
                 name = p.get("name", "").strip()
@@ -549,6 +557,24 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0):
                     PLAYLIST_ENTRIES[pid] = list(songs)
                     PLAYLIST_CHANGED[pid] = now_iso()
                 return self.send_json({"playlist": playlist_json(PLAYLISTS[-1], True)})
+            if ep == "createShare":
+                ids = parse_qs(q.query).get("id", [])
+                entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "ids": ids,
+                         "description": p.get("description"), "refused": fail_writes or no_shares}
+                if record:
+                    with STATE_LOCK, open(record, "a") as f:
+                        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                if fail_writes or no_shares:
+                    return self.fail(50, "Sharing is not enabled")
+                if not ids:
+                    return self.fail(10, "Missing id")
+                with STATE_LOCK:
+                    SHARES.append(ids)
+                    n = len(SHARES)
+                host = self.headers.get("Host", "127.0.0.1")
+                return self.send_json({"shares": {"share": [{"id": f"sh-{n}", "url": f"http://{host}/share/{n}",
+                                                             "description": p.get("description", ""), "username": "demo",
+                                                             "created": now_iso(), "visitCount": 0}]}})
             if ep in ("scrobble", "reportPlayback"):
                 if record:
                     entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("id") or p.get("mediaId"),
@@ -575,6 +601,7 @@ def main():
     ap.add_argument("--quiet", action="store_true", help="don't print each request")
     ap.add_argument("--odd-formats", action="store_true", help="add an album with Opus / Ogg songs and a song whose stream fails")
     ap.add_argument("--silent", action="store_true", help="every stream is digital silence (for runs with the real player)")
+    ap.add_argument("--no-shares", action="store_true", help="refuse createShare (a server with sharing off)")
     a = ap.parse_args()
     global QUIET, SILENT
     QUIET = a.quiet
@@ -587,7 +614,7 @@ def main():
         print(f"scaled library: {len(ALBUMS)} albums, {len(ALL_SONGS)} songs, {len(ARTISTS)} artists, {len(PLAYLISTS)} playlists "
               f"({time.time() - t0:.1f} s)", flush=True)
     make_media(a.media)
-    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media, a.record, a.fail_writes, a.delay))
+    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media, a.record, a.fail_writes, a.delay, a.no_shares))
     print(f"mock navidrome on http://{a.bind}:{a.port} (user {USER})", flush=True)
     srv.serve_forever()
 

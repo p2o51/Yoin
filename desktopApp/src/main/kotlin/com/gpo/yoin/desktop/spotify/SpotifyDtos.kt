@@ -73,6 +73,8 @@ data class SpotifyPlaylist(
     val description: String? = null,
     val images: List<SpotifyImage> = emptyList(),
     val owner: SpotifyOwner? = null,
+    /** The playlist's version (writes by position name it, as Android's page does). */
+    @SerialName("snapshot_id") val snapshotId: String? = null,
     /** The entries; `tracks` before the February 2026 migration (still sent, deprecated). */
     @SerialName("items") val itemsPage: SpotifyPage<SpotifyPlaylistItem>? = null,
     val tracks: SpotifyPage<SpotifyPlaylistItem>? = null,

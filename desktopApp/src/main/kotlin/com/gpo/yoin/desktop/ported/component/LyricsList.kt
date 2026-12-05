@@ -4,11 +4,20 @@
  * Changes: no Focus halftone dots, no held-last-line stretch, no track-handover crossfade; the list
  * seats the current line's centre at [anchor] of its height (measured, so the line sits there whatever the
  * padding or the line's height) with a spring scroll, both edges fade ([edgeFade], as Android's list); a
- * click seeks to a line.
+ * click seeks to a line. Translations (Mac 0.8 WP11) as Android's LyricsFullscreenPane.LyricRow: a second, smaller line
+ * under each translated line (bodyLarge under headlineSmall ≈ 0.68 of the line's size; Medium on the current line,
+ * Normal elsewhere; the line's colour at 82 % / 70 %; 4 dp above), unrolling in a wave from the current line
+ * (32 ms a row, at most 18 rows) while the current line stays seated.
  */
 package com.gpo.yoin.desktop.ported.component
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import kotlinx.coroutines.delay
+import androidx.compose.ui.unit.isSpecified
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -67,6 +76,10 @@ fun LyricsList(
     fadeTop: Dp = 40.dp,
     fadeBottom: Dp = 56.dp,
     horizontalPadding: Dp = 0.dp,
+    /** Each line's translation by index into [lines] (absent: none). */
+    translations: Map<Int, String> = emptyMap(),
+    /** Show the translations (Android `showTranslation`). */
+    showTranslation: Boolean = false,
 ) {
     val state = rememberLazyListState()
     BoxWithConstraints(modifier.edgeFade(fadeTop, fadeBottom)) {
@@ -75,6 +88,8 @@ fun LyricsList(
         LaunchedEffect(currentIndex, lines) {
             if (currentIndex < 0) return@LaunchedEffect
             snapshotFlow { state.layoutInfo.viewportSize.height }.first { it > 0 }
+            // Scroll on a frame, never inside the layout pass that reported the size.
+            androidx.compose.runtime.withFrameNanos { }
             fun miss(): Float? {
                 val info = state.layoutInfo
                 val it = info.visibleItemsInfo.firstOrNull { it.index == currentIndex } ?: return null
@@ -93,13 +108,33 @@ fun LyricsList(
             }
             seated.value = true
         }
+        // Translations unrolling or folding change the rows' heights for a while: keep the current line seated
+        // every frame until they settle (Android re-pins the focus line until the row sizes settle).
+        LaunchedEffect(showTranslation) {
+            if (!seated.value || currentIndex < 0) return@LaunchedEffect
+            val until = System.nanoTime() + 1_600_000_000L
+            while (System.nanoTime() < until) {
+                androidx.compose.runtime.withFrameNanos { }
+                val info = state.layoutInfo
+                val row = info.visibleItemsInfo.firstOrNull { it.index == currentIndex } ?: continue
+                val d = row.offset - info.viewportStartOffset + row.size / 2f - info.viewportSize.height * anchor
+                if (abs(d) > 0.5f) state.scrollBy(d)
+            }
+        }
         val rounded = googleSansFlexRounded()
+        // Where the wave starts: the current line, or the first one on screen.
+        val origin = if (currentIndex >= 0) currentIndex else state.firstVisibleItemIndex
         LazyColumn(
             state = state, modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(start = horizontalPadding, end = horizontalPadding, top = h * anchor, bottom = h * (1f - anchor)),
         ) {
             itemsIndexed(lines) { i, line ->
-                LyricRow(line, i, currentIndex, onSeek, lineStyle, rounded, activeColor, restColor, linePadding)
+                val translation = translations[i]?.takeIf { it.isNotBlank() }
+                LyricRow(
+                    line, i, currentIndex, onSeek, lineStyle, rounded, activeColor, restColor, linePadding,
+                    translation = translation, showTranslation = showTranslation && translation != null,
+                    waveDelayMs = minOf(abs(i - origin), 18) * 32L,
+                )
             }
         }
     }
@@ -116,6 +151,9 @@ private fun LyricRow(
     activeColor: Color,
     restColor: Color,
     linePadding: Dp,
+    translation: String? = null,
+    showTranslation: Boolean = false,
+    waveDelayMs: Long = 0L,
 ) {
     val active = i == currentIndex
     val distance = if (currentIndex < 0) 3 else abs(i - currentIndex)
@@ -145,16 +183,44 @@ private fun LyricRow(
                 },
             ),
     ) {
-        Text(
-            line.text.ifBlank { "♪" },
-            style = style,
-            color = color,
-            modifier = Modifier.fillMaxWidth().padding(vertical = linePadding).graphicsLayer {
+        Column(
+            Modifier.fillMaxWidth().padding(vertical = linePadding).graphicsLayer {
                 this.alpha = alpha
                 scaleX = scale
                 scaleY = scale
                 transformOrigin = TransformOrigin(0f, 0.5f)
             },
-        )
+        ) {
+            Text(line.text.ifBlank { "♪" }, style = style, color = color, modifier = Modifier.fillMaxWidth())
+            // A row composed while translations show starts open; a toggle reaches it after its wave delay.
+            var shown by remember { mutableStateOf(showTranslation) }
+            LaunchedEffect(showTranslation) {
+                if (shown != showTranslation) {
+                    delay(waveDelayMs)
+                    shown = showTranslation
+                }
+            }
+            var lastText by remember { mutableStateOf(translation) }
+            if (translation != null) lastText = translation
+            AnimatedVisibility(shown && lastText != null, enter = YoinMotion.translationEnter(), exit = YoinMotion.translationExit()) {
+                Text(
+                    lastText.orEmpty(),
+                    style = lineStyle.copy(
+                        fontSize = lineStyle.fontSize.takeIf { it.isSpecified }?.times(TRANSLATION_SCALE) ?: lineStyle.fontSize,
+                        lineHeight = lineStyle.lineHeight.takeIf { it.isSpecified }?.times(TRANSLATION_SCALE) ?: lineStyle.lineHeight,
+                        fontWeight = if (active) FontWeight.Medium else FontWeight.Normal,
+                    ),
+                    color = color.copy(alpha = if (active) 0.82f else 0.7f),
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp).testTag(LyricsTags.TRANSLATION),
+                )
+            }
+        }
     }
+}
+
+/** A translation's size against its line's (Android: bodyLarge 16 under headlineSmall 24 ≈ 0.67). */
+private const val TRANSLATION_SCALE = 0.68f
+
+object LyricsTags {
+    const val TRANSLATION = "lyrics.translation"
 }

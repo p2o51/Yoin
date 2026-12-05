@@ -109,6 +109,11 @@ data class Settings(
      */
     val streamQuality: String = "original",
     /**
+     * Settings › Lyrics › Translate lyrics into (Android's translation language, [TranslationLanguages.ALL]); null = the
+     * default for the app's language ([TranslationLanguages.defaultFor]).
+     */
+    val translationLanguage: String? = null,
+    /**
      * The main window's frame per display ([com.gpo.yoin.desktop.app.WindowFrames.screenId] → frame) and the display it
      * was last on: the window opens where it was left, on that display.
      */

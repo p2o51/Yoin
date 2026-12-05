@@ -104,6 +104,7 @@ import com.gpo.yoin.desktop.res.about_track
 import com.gpo.yoin.desktop.res.about_year
 import com.gpo.yoin.desktop.res.lyrics_loading
 import com.gpo.yoin.desktop.res.lyrics_none
+import com.gpo.yoin.desktop.res.lyrics_translate
 import com.gpo.yoin.desktop.res.note_empty
 import com.gpo.yoin.desktop.res.note_placeholder
 import com.gpo.yoin.desktop.res.note_save
@@ -142,6 +143,15 @@ fun RightPanel(app: YoinApp, width: Float, modifier: Modifier = Modifier) {
                         app.panelTab == tab,
                     ) { app.selectTab(tab) }
                 }
+            }
+            // Translate (Android's lyrics action bar key): on the Lyrics tab once there are lyrics.
+            val ly by app.lyrics.collectAsState()
+            val hasLines = item != null && ly?.takeIf { it.first == item.key }?.second?.lyrics?.lines?.isNotEmpty() == true
+            androidx.compose.animation.AnimatedVisibility(
+                app.panelTab == PanelTab.LYRICS && hasLines,
+                enter = fadeIn(YoinMotion.defaultEffectsSpec()), exit = fadeOut(YoinMotion.fastEffectsSpec()),
+            ) {
+                TranslateKey(app, size = 36.dp, iconSize = 20.dp)
             }
             RoundKey(YoinSymbols.Close, stringResource(Res.string.panel_close), { app.togglePanel() }, keys = "$CMD ⇧ P", size = 36.dp, iconSize = 20.dp)
         }
@@ -204,8 +214,31 @@ fun LyricsTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
             fadeTop = 36.dp,
             fadeBottom = 72.dp,
             horizontalPadding = 20.dp,
+            translations = mine?.translations.orEmpty(),
+            showTranslation = app.showTranslation,
         )
     }
+}
+
+/**
+ * The lyrics' Translate key (Android's LyricsActionBar Translate): 文A, turning while a translation is fetched, lit while
+ * one shows; ⌘T.
+ */
+@Composable
+fun TranslateKey(app: YoinApp, size: androidx.compose.ui.unit.Dp = 40.dp, iconSize: androidx.compose.ui.unit.Dp = 22.dp, tipAbove: Boolean = false) {
+    RoundKey(
+        com.gpo.yoin.symbols.rememberTranslateSymbolPainter(app.translating),
+        stringResource(Res.string.lyrics_translate),
+        { app.translateLyrics() },
+        modifier = Modifier.testTag(LyricsKeyTags.TRANSLATE),
+        keys = "$CMD T",
+        selected = app.showTranslation,
+        size = size, iconSize = iconSize, tipAbove = tipAbove,
+    )
+}
+
+object LyricsKeyTags {
+    const val TRANSLATE = "lyrics.translateKey"
 }
 
 @Composable

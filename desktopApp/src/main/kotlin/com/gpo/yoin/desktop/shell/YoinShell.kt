@@ -180,6 +180,8 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             VK.VK_LEFT -> if (app.typing) false else done { app.player.previous() }
             VK.VK_RIGHT -> if (app.typing) false else done { app.player.next() }
             VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
+            // ⌘T: the lyrics' Translate (fetch, then show / hide).
+            VK.VK_T -> if (current != null) done { app.translateLyrics() } else false
             // ⇧⌘D: Add to playlist… for the playing song (the keyboard twin of holding the heart).
             VK.VK_D -> when {
                 current == null -> false

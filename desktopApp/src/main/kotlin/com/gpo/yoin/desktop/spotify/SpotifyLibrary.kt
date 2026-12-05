@@ -8,6 +8,7 @@ import com.gpo.yoin.desktop.data.MusicLibrary
 import com.gpo.yoin.desktop.data.SearchHits
 import com.gpo.yoin.desktop.data.TrackCollection
 import com.gpo.yoin.desktop.data.TrackItem
+import com.gpo.yoin.desktop.data.webPath
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.shared.data.model.Lyrics
 import java.util.concurrent.ConcurrentHashMap
@@ -43,6 +44,9 @@ class SpotifyLibrary(
 
     /** Playlist id → for each visible row, its raw offset in the playlist (local files and episodes skipped). */
     private val playlistOffsets = ConcurrentHashMap<String, List<Int>>()
+
+    /** Playlist id → its snapshot id when its page was read (Android passes the page's snapshot with a removal). */
+    private val playlistSnapshots = ConcurrentHashMap<String, String>()
 
     /** The raw offset of visible row [index] of [playlistId], if the page was read (for a position start). */
     fun playlistOffset(playlistId: String, index: Int): Int? = playlistOffsets[playlistId]?.getOrNull(index)
@@ -115,7 +119,19 @@ class SpotifyLibrary(
         out.values.toList()
     }
 
-    override suspend fun playlists() = guard { playlists.get().sortedBy { it.name.lowercase() }.map(SpotifyMapper::playlist) }
+    override suspend fun playlists() = guard {
+        val myId = myIdOrNull()
+        playlists.get().sortedBy { it.name.lowercase() }.map { p -> SpotifyMapper.playlist(p).copy(editable = myId != null && p.owner?.id == myId) }
+    }
+
+    /** The signed-in user's id; null when it can't be read (then nothing is editable). */
+    private suspend fun myIdOrNull(): String? = try {
+        me.get().id
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        null
+    }
 
     /** Library › Songs on Spotify: Liked Songs, newest first. */
     override suspend fun songs(count: Int) = guard {
@@ -159,7 +175,12 @@ class SpotifyLibrary(
         val known = likedAmong(items.mapNotNull { it.playable })
         val rows = items.withIndex().mapNotNull { (offset, it) -> it.playable?.let { t -> SpotifyMapper.track(t, saved = known, addedAt = it.addedAt) }?.let { offset to it } }
         playlistOffsets[id] = rows.map { it.first }
-        TrackCollection(head = SpotifyMapper.playlist(p).copy(songCount = rows.size), tracks = rows.map { it.second })
+        p.snapshotId?.let { playlistSnapshots[id] = it }
+        val myId = myIdOrNull()
+        TrackCollection(
+            head = SpotifyMapper.playlist(p).copy(songCount = rows.size, editable = myId != null && p.owner?.id == myId),
+            tracks = rows.map { it.second },
+        )
     }
 
     override suspend fun artist(id: String): ArtistPage = guard {
@@ -218,8 +239,43 @@ class SpotifyLibrary(
 
     override suspend fun writablePlaylists() = guard {
         val myId = me.get().id
-        playlists.get().filter { it.owner?.id == myId }.sortedBy { it.name.lowercase() }.map(SpotifyMapper::playlist)
+        playlists.get().filter { it.owner?.id == myId }.sortedBy { it.name.lowercase() }.map { SpotifyMapper.playlist(it).copy(editable = true) }
     }
+
+    /** `PUT /v1/playlists/{id}` (Android `renamePlaylist`). */
+    override suspend fun renamePlaylist(playlistId: String, name: String) = guard {
+        api.renamePlaylist(playlistId, name)
+        playlists.clear()
+    }
+
+    /**
+     * Row [index] → its raw offset in the playlist (local files and episodes count there; Android
+     * `playlistTrackOffsetsById`), removed by position with the page's snapshot id: only that copy goes.
+     */
+    override suspend fun removePlaylistRow(playlistId: String, index: Int, songId: String): Int = guard {
+        val position = playlistOffset(playlistId, index) ?: index
+        val uri = if (songId.startsWith("spotify:")) songId else "spotify:track:$songId"
+        api.removeAt(playlistId, uri, position, playlistSnapshots[playlistId])
+        playlistOffsets.remove(playlistId)
+        playlistSnapshots.remove(playlistId)
+        playlists.clear()
+        position
+    }
+
+    override suspend fun restorePlaylistRow(playlistId: String, songId: String, position: Int) = guard {
+        api.insertAt(playlistId, if (songId.startsWith("spotify:")) songId else "spotify:track:$songId", position)
+        playlistOffsets.remove(playlistId)
+        playlistSnapshots.remove(playlistId)
+        playlists.clear()
+    }
+
+    // ---- links (Android `SpotifyMusicSource.webUrl`: open.spotify.com/<kind>/<id> for any non-blank Spotify id)
+
+    override fun webService(kind: com.gpo.yoin.desktop.data.ItemKind, id: String) =
+        com.gpo.yoin.desktop.data.WebService.SPOTIFY.takeIf { SpotifyMapper.rawId(id).isNotBlank() }
+
+    override suspend fun webUrl(kind: com.gpo.yoin.desktop.data.ItemKind, id: String): String? =
+        webService(kind, id)?.let { "https://open.spotify.com/${kind.webPath()}/${SpotifyMapper.rawId(id)}" }
 
     override suspend fun addToPlaylist(playlistId: String, songIds: List<String>) = guard {
         if (songIds.isEmpty()) return@guard

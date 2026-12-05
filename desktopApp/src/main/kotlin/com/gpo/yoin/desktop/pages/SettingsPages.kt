@@ -80,6 +80,9 @@ import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.settings_theme
 import com.gpo.yoin.desktop.res.settings_playback
 import com.gpo.yoin.desktop.res.settings_stream_quality
+import com.gpo.yoin.desktop.res.settings_lyrics
+import com.gpo.yoin.desktop.res.settings_translation_language
+import com.gpo.yoin.desktop.res.settings_translation_note
 import com.gpo.yoin.desktop.res.settings_stream_quality_kbps
 import com.gpo.yoin.desktop.res.settings_stream_quality_note
 import com.gpo.yoin.desktop.res.settings_stream_quality_original
@@ -216,6 +219,10 @@ fun SettingsPage(app: YoinApp) {
             StreamQualitySetting(app, store.settings.streamQuality)
 
             Spacer(Modifier.height(16.dp))
+            SectionTitle(stringResource(Res.string.settings_lyrics))
+            TranslationLanguageSetting(app, app.translationLanguage)
+
+            Spacer(Modifier.height(16.dp))
             SectionTitle(stringResource(Res.string.settings_theme))
             val mode = runCatching { ThemeMode.valueOf(store.settings.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -243,9 +250,36 @@ fun SettingsPage(app: YoinApp) {
     }
 }
 
-/** Test tags of Settings › Streaming quality. */
+/** Test tags of Settings › Streaming quality and Lyrics. */
 object SettingsTags {
     fun quality(key: String) = "settings.quality.$key"
+    fun language(name: String) = "settings.translationLanguage.$name"
+}
+
+/**
+ * Settings › Lyrics › Translate lyrics into (Android's translation language, the same eight): what Translate (⌘T) asks
+ * for. The Mac serves the Chinese ones from the lyrics providers; the note says so.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun TranslationLanguageSetting(app: YoinApp, current: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(Res.string.settings_translation_language), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.widthIn(max = 640.dp),
+        ) {
+            com.gpo.yoin.desktop.data.TranslationLanguages.ALL.forEach { lang ->
+                Box(Modifier.testTag(SettingsTags.language(lang))) {
+                    Chip(stringResource(com.gpo.yoin.desktop.app.languageName(lang)), current == lang) { app.setTranslationLanguage(lang) }
+                }
+            }
+        }
+        Text(
+            stringResource(Res.string.settings_translation_note), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
+        )
+    }
 }
 
 /**
