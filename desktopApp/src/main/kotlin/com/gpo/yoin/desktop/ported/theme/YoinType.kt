@@ -1,0 +1,85 @@
+/*
+ * Ported from app/src/main/java/com/gpo/yoin/ui/theme/Type.kt (Android).
+ * Changes: R.font → Compose Resources (Res.font), so the families are @Composable getters; the
+ * Samsung CJK-weight wrapper (yoinFont) is not needed on the JVM. To be deduplicated into a shared UI
+ * module later.
+ */
+package com.gpo.yoin.desktop.ported.theme
+
+import androidx.compose.material3.Typography
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.google_sans_flex_400
+import com.gpo.yoin.desktop.res.google_sans_flex_500
+import com.gpo.yoin.desktop.res.google_sans_flex_600
+import com.gpo.yoin.desktop.res.google_sans_flex_700
+import com.gpo.yoin.desktop.res.google_sans_flex_variable
+import com.gpo.yoin.shared.tokens.YoinTokens
+import org.jetbrains.compose.resources.Font
+
+/** Google Sans Flex, the app's one face (Android Type.kt GoogleSansFlex). */
+@Composable
+fun googleSansFlex(): FontFamily {
+    val f400 = Font(Res.font.google_sans_flex_400, FontWeight.Normal)
+    val f500 = Font(Res.font.google_sans_flex_500, FontWeight.Medium)
+    val f600 = Font(Res.font.google_sans_flex_600, FontWeight.SemiBold)
+    val f700 = Font(Res.font.google_sans_flex_700, FontWeight.Bold)
+    return remember(f400, f500, f600, f700) { FontFamily(f400, f500, f600, f700) }
+}
+
+/**
+ * Rounded cuts from the variable font (ROND 100), reserved for the lyric current line and Home titles
+ * (Android GoogleSansFlexRounded).
+ */
+@Composable
+fun googleSansFlexRounded(): FontFamily {
+    val medium = roundedFont(YoinTokens.Typography.roundedMedium)
+    val semi = roundedFont(YoinTokens.Typography.roundedSemiBold)
+    return remember(medium, semi) { FontFamily(medium, semi) }
+}
+
+@Composable
+private fun roundedFont(axes: YoinTokens.Typography.Axes) = Font(
+    Res.font.google_sans_flex_variable,
+    FontWeight(axes.weight),
+    variationSettings = FontVariation.Settings(
+        FontVariation.weight(axes.weight),
+        FontVariation.Setting("ROND", axes.round.toFloat()),
+    ),
+)
+
+private val defaultTypography = Typography()
+
+/**
+ * MD3 type scale on Google Sans Flex, tracking 0 except a hair on the two smallest labels (Android
+ * YoinTypography: half the content is CJK, where positive tracking scatters glyphs).
+ */
+@Composable
+fun yoinTypography(): Typography {
+    val gsf = googleSansFlex()
+    return remember(gsf) {
+        fun TextStyle.g(track: Float = 0f) = copy(fontFamily = gsf, letterSpacing = track.sp)
+        with(defaultTypography) {
+            Typography(
+                displayLarge = displayLarge.g(), displayMedium = displayMedium.g(), displaySmall = displaySmall.g(),
+                headlineLarge = headlineLarge.g(), headlineMedium = headlineMedium.g(), headlineSmall = headlineSmall.g(),
+                titleLarge = titleLarge.g(), titleMedium = titleMedium.g(), titleSmall = titleSmall.g(),
+                bodyLarge = bodyLarge.g(), bodyMedium = bodyMedium.g(), bodySmall = bodySmall.g(),
+                labelLarge = labelLarge.g(), labelMedium = labelMedium.g(0.1f), labelSmall = labelSmall.g(0.1f),
+            )
+        }
+    }
+}
+
+/** Tabular figures for times and scores (Android TypographyExtensions.withTabularFigures). */
+fun TextStyle.withTabularFigures(): TextStyle = copy(fontFeatureSettings = "tnum")
+
+/** Centred variant, for numbers in round slots. */
+fun TextStyle.centred(): TextStyle = copy(textAlign = TextAlign.Center)

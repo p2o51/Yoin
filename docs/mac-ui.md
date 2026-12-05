@@ -1,0 +1,1010 @@
+# Mac UI (Compose desktop)
+
+The macOS app's interface in `:desktopApp`, built to the desktop shell spec of 2026-12-03 (prototype
+V1 "Tinted rooms" plus the owner's changes): one integrated top row, the library rail, one main page,
+the optional Lyrics / About / Note panel, the bottom bar, and whole-window Focus. Playback is the
+Swift player (`docs/mac-player.md`); this page is the UI and its data.
+
+## First run (the zipped Yoin.app)
+
+1. Unzip and move `Yoin.app` to Applications (or run it from anywhere).
+2. It is signed with the Developer ID (`com.gpo.yoin.mac`, team M75T74PTC4) but **not notarized**: the
+   first time, right-click (or Control-click) `Yoin.app` → **Open** → **Open**. After that it opens normally.
+3. Apple Music: Settings → **Add Apple Music**. macOS may ask once for access to Apple Music / media;
+   allow it. The library, recently played and catalog search then load over the Apple Music API with
+   MusicKit's tokens, and songs play through MusicKit (volume = the system volume).
+4. Navidrome / Subsonic: Settings (⌘,) → **Add Navidrome / Subsonic** → server URL, user, password. Only
+   the Subsonic token pair is kept, in the login Keychain (item "com.gpo.yoin.desktop").
+5. Spotify: Settings → **Add Spotify** → paste the Client ID of **your own** Spotify app (developer.spotify.com; Yoin
+   ships none, as on Android) whose redirect URIs include `yoin://auth/spotify/callback` → **Continue with Spotify**.
+   The browser signs in and comes back to Yoin; the tokens go to the login Keychain. Audio plays in the Spotify app
+   (on this Mac or elsewhere) or on a Connect speaker — Yoin is the remote ("Spotify" below). Needs Premium.
+6. Data lives in `~/Library/Application Support/Yoin Desktop/store.json` (notes, scores, plays, settings).
+   Scores also go to the server and hearts are the server's own, as on Android ("Scores and hearts"
+   below). ? shows the keyboard shortcuts. Rolling backups sit next to it (`store.json.bak.1`–`3`); errors go to
+   `~/Library/Logs/Yoin Desktop/yoin.log`, with tokens removed ("Data safety, one instance, error log").
+7. Cloud sync with Android: Settings → Cloud sync → **Turn on with Google** — the browser signs in (Drive's hidden
+   app folder only) and comes back to Yoin; scores and notes then sync with the phone ("Cloud sync with Android").
+
+## Run
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # a JBR: see "Title bar"
+./gradlew :desktopApp:run                       # real player when libYoinMacPlayer loads
+./gradlew :desktopApp:test                      # layout rules, mapping, Home feed, store, player, bar and popup UI tests
+#   BottomBarUiTest drives the bar with the mouse (ring hold: rate, clear + Undo, in-place release cancels, cancel,
+#   unrated, click hint; heart: like, hold → the Add to playlist popover: toggle + Done, New playlist; panel),
+#   PopupsUiTest the popup system (placement / flip, playlist popover flows, menu submenu + keyboard, ⇧⌘D, confirm
+#   dialog, toasts), PopupShotsUiTest every surface light + dark; all write PNGs to -Pyoin.shots=<dir>
+#   (default desktopApp/build/ui-shots)
+# Packaged + signed, unhardened (Apple Music's consent on this Mac belongs to the Developer ID signature);
+# the notarizable DMG is scripts/mac/release-dmg.sh ("Release DMG" below):
+YOIN_SIGN_IDENTITY=<Developer ID SHA-1> ./gradlew :desktopApp:signMacApp \
+  -Pyoin.jpackageJdk=$HOME/.gradle/jdks/jbrsdk-25/Contents/Home              # JBR SDK 25 (has jpackage)
+```
+
+Development against made-up data (never a real server): `scripts/mac/mock_subsonic_desktop.py`
+serves 15 albums / 6 artists / 5 playlists with generated covers and a few synced lyrics; sign in with
+`http://127.0.0.1:4534`, user `demo` and the password given to the script. It keeps stars and ratings
+like a server (`star` / `unstar` / `setRating` change every song reply and `getStarred2`), and takes playlist
+writes (`updatePlaylist` songIdToAdd / songIndexToRemove, `createPlaylist`, `deletePlaylist`; a write moves the
+playlist's `changed` to now; one playlist, "Shared by Mika", belongs to another user);
+`--record <file>` appends each write as a JSON line (and each `scrobble` / `reportPlayback` call), `--fail-writes` refuses them.
+`--odd-formats` adds an album "Odd Formats" (`al-odd`): an Opus and an Ogg Vorbis song (their `stream` sends the Ogg
+file unless asked for `format=mp3`, which sends the MP3 as a transcode would, without byte ranges), a song whose
+stream is a 404, and a FLAC; `--silent` makes every generated stream digital silence (`silence.*`) for runs with the
+real player. `--scale N` adds N made-up albums
+(about five songs each: `--scale 20000` ≈ 20,000 albums / 100,000 songs / 2,000 artists / 207 playlists, one of 450
+songs) sharing 48 generated covers, for large-library checks; `--delay <ms>` answers every API call that much later
+(a server across a network); `--quiet` stops the request log.
+
+```bash
+python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
+./gradlew :desktopApp:run -Pyoin.desktop.dataDir=/tmp/yoin-ui -Pyoin.fakePlayer=1 \
+  -Pyoin.dev.demoMarks=1 "-Pyoin.dev.signin=http://127.0.0.1:4534|demo|<throwaway>" \
+  -Pyoin.dev.play=album:al-yehang:0:36 -Pyoin.dev.route=album:al-harbor:al-harbor-t2
+```
+
+Spotify, against a fake server only (`scripts/mac/mock_spotify_desktop.py`: the same made-up catalogue as Spotify
+JSON, PKCE checked, a Connect player that is only a clock; `--free` = 403 PREMIUM_REQUIRED, `--no-device`,
+`--rate-limit N`, `--record <file>`). `yoin.spotify.apiBase` / `authBase` point the app at it; `yoin.dev.spotify=<any
+client id>` signs in at launch through the real PKCE flow (the hook follows the authorize URL instead of a browser
+and hands the redirect to the same handler macOS calls for `yoin://`; tokens in memory only); Open Spotify posts the
+fake's `/_dev/open-spotify` (adds this Mac's "Spotify app" device) instead of opening the real app:
+
+```bash
+python3 scripts/mac/mock_spotify_desktop.py --port 4535 --media /tmp/yoin-mock
+./gradlew :desktopApp:run -Pyoin.desktop.dataDir=/tmp/yoin-spotify -Pyoin.fakePlayer=1 \
+  -Pyoin.spotify.apiBase=http://127.0.0.1:4535 -Pyoin.spotify.authBase=http://127.0.0.1:4535 \
+  -Pyoin.dev.spotify=fake-client -Pyoin.dev.route=album:al-harbor \
+  "-Pyoin.dev.spotifySteps=play:album:al-harbor:1,wait:2000,mode:shuffle,vol:40,next,devices"
+```
+
+Dev switches (`app/DevHooks.kt`; also env vars for a packaged app, `yoin.dev.route` → `YOIN_DEV_ROUTE`):
+`yoin.desktop.dataDir`, `yoin.fakePlayer`, `yoin.windowWidth/Height`, `yoin.dev.theme=LIGHT|DARK`,
+`yoin.dev.play=album:<id>[:<index>[:<sec>]]`, `yoin.dev.route=home,library,album:<id>[:<trackId>],
+artist:<id>,playlist:<id>,search:<text>,memories[:<memory key>],ledger,settings,signin,focus,panel:lyrics|about|note,rail,shortcuts,
+edithome,addapple,about,licenses[:<component id>]`, `yoin.dev.reduceMotion=1|0` (overrides macOS's Reduce motion), `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs),
+`yoin.dev.signin=<url>|<user>|<password>` (signs in to the mock server at launch, under the last run's
+account id; the token pair stays in memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes
+the score ring's hold, pointer in the bar at 8.6 / back on the ring = the clear button, for screenshots),
+`yoin.dev.marks=rate:<0–10>,clear,heart,playlist,addto:<playlist id>,newlist:<name>,wait:<ms>` (after play and
+route, on the playing song, through the same calls as the bar's ring, heart and the playlist picker: checks the
+write-back against the mock),
+`yoin.dev.popup=playlist[:<query>][:<id>+<id>…],menu:track:<row>[:sub],menu:album[:sub],account,devices,queue,
+confirm:album|signout,toast,tip,close,wait:<ms>` (after play and route: opens the popup system's surfaces through the
+shell's own calls, for screenshots; without `tip` the album's first-run tip is marked seen),
+`yoin.dev.queue=next:<albumId>:<track#>,add:…,nextalbum:<albumId>,addalbum:…,remove:<i>,move:<from>:<to>,clear,
+skip:<i>,seek:<sec>,mode:<PlayMode>,open,hover:<i>,wait:<ms>` (queue edits through the menus' and the card's calls;
+each step prints the queue to stderr; with the real player, `YOIN_AV_DEBUG=1` makes AVQueuePlayer print its own
+queue — song ids only — after each edit).
+
+## Layout
+
+| Piece | File | Notes |
+|---|---|---|
+| Window rules | `shell/ShellLayout.kt` | pure, unit-tested: min window 960 × 620; main ≥ 560; as the window narrows the expanded rail collapses, then the panel narrows (360 → 312), then closes; search field → compact → round key; greeting hides < 1120 |
+| Top row | `shell/TitleRow.kt`, `shell/TitleBar.kt` | traffic lights + back/forward, Home + search centred, greeting + shortcuts + settings + avatar (account menu with Edit Home) |
+| Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp collapsed, 48 dp expanded; artists a clean circle); hover (or a press) morphs the shape into the Triangle token on the expressive fast spatial spring and back on exit (Android's press morph, `ported/component/PressShapeMorph.kt`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail, collapsed or expanded (the collapsed rail's tooltip has it); ⌘B expands (filters, titles) |
+| Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating (YOI-43): hold the **score ring** 0.32 s (it never moves) and the rating bar rises above it; for a rated song the ring morphs in place into the clear button (circle → rounded square in an error tint with a bin). Drag up into the bar = live score ("Release to rate"); release there = rate. Leave the ring and come back onto it and it swells into the red 9-sided cookie ("Release to clear"): release = clear with Undo in the snackbar for 5 s. A hold released in place without leaving the ring cancels (a stray slow click never wipes a score), as does a release anywhere else; an unrated song's ring has nothing to clear. A click on the ring only says how ("Long-press the ring, then drag up into the bar to rate"). The **heart**: click = like (unchanged); hold 0.45 s = **Add to playlist** (Android's Now Playing heart, `onLongClick = onAddCurrentToPlaylist`), the release then does nothing; where the account can't add to playlists (Apple Music's library key, as Android) a hold does nothing and never likes. Mode and volume persist in settings |
+| Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`ported/component/EdgeFade.kt`) |
+| Add to playlist | `shell/PlaylistPopover.kt` | a popover ("Popup system" below) from the heart's long press, ⇧⌘D and the menus' Add to playlist › submenu: search, New playlist (inline, or `New playlist "query"`), Saved in (Liked Songs) / Recently updated, multi-toggle, Cancel / Done, Undo toast. Playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time, most recently changed first |
+| Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
+| Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
+| Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
+| Pages | `pages/` | Library (grid / list, Android's sorts, the Inbox: "Library extras"), Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2 (Home / Library), ⌘3 / ⌘4 (Memories / All Memories), ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
+| Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
+
+**First acceptance pass (YOI-43, 2026-12-05).** Ring hold rates / heart hold adds to a playlist (above); side-panel
+lyrics larger with soft edges; rail: no tinted selection box, no "no score yet" disc on every cover (the old corner
+disc was the Home memory mark — filled for a scored album, dashed for none — which read as noise on the rail); Focus
+lyrics centred on the cover instead of near the bottom (the old seating added the list's 40 % padding to a negative
+scroll offset, putting the current line at ~82 % of the height); album header and footer re-spaced. Before / after
+captures from the real app against the mock and the UI tests' PNGs were taken on this Mac. Playlist writes:
+Subsonic `updatePlaylist` / `createPlaylist` (created empty, then the song added, as Android), Spotify `POST
+/v1/playlists/{id}/items` / `POST /v1/me/playlists` (private) — the Spotify ones only against the fake server.
+
+**Rail, round 2 (YOI-43, 2026-12-05).** The owner: no score on the rail at all, keep it minimal, and the Yoin shape under each cover; the shape turns into the triangle on hover, as the phone's does on press. `RailArtworkUiTest` checks the morph by pixels (Bun at rest, Triangle hovered, back on exit) and writes rest / mid-morph / morphed PNGs.
+
+**Title bar.** On the JetBrains Runtime the native title bar is made 52 dp tall (`jbr-api`
+`CustomTitleBar`) so macOS centres the traffic lights on the row; empty parts of the row pass presses
+to the system (drag, double-click zoom). The packaged app must be built with a JBR SDK for this; on
+another JDK the system title bar stays and the row moves the window itself.
+
+**Ported components** (`ported/`, each file names its Android source): type and shapes, backdrop
+artwork (entity shapes + cover tones), wave progress, rating column bar, score cookie, lyrics list,
+About receipt, scrapbook stickies / tickets / notes clippings, Focus backdrop. To be deduplicated
+into a shared UI module. Icons are Yoin Symbols compiled from the sibling `../yoin-symbols` checkout.
+
+## Popup system (2026-12-05)
+
+Built to the owner-approved prototype `artifacts/mac-popups/index.html` (scenes + spec panel), with both open
+proposals taken: "Add to playlist ›" in the track and album / playlist menus, and ⇧⌘D = Add to playlist… for the
+playing song (in the ? sheet). Colours are the live cover-seeded scheme (`YoinDesktopTheme`), radii
+`YoinShapeTokens`, motion `YoinMotion` (YoinTokens.Motion). Nothing on the Mac is a bottom sheet.
+
+| Surface | Code | Look and behaviour |
+|---|---|---|
+| Primitive | `shell/Popups.kt`, `shell/Placement.kt` | `AnchoredSurface`: placed next to an anchor (window px; bar keys, the avatar, the album rows register with `Modifier.popAnchor`) by `placePopup` — bar popovers rise 8 above the bar room's top edge centred on their key, "below" flips above, a submenu goes right and flips left, a menu's corner sits at the pointer and flips left / up; clamped 8 from the window, between the top row and the bar band. Opens 0.94 → 1 on the fast spatial spring (alpha on default effects) with `transformOrigin` at the anchor; closes at 0.97 with a fast-effects fade (`Presence` keeps it on screen while it leaves). No scrim: a transparent catcher takes a press outside (menus close, popovers commit). Surface: surfaceContainer (light) / surfaceContainerHigh (dark), 1 px outlineVariant hairline (45 / 55 %), the spec's elevation 3 as CSS box shadows drawn with a Skia blur (`boxShadow`). The anchor stays lit (bar key secondaryContainer, the heart a primary halo, a right-clicked row / cover a 1.5 dp primary ring, the avatar a ring). Keys: the open surface registers a `KeyLayer`; `handleShortcut` (AWT dispatch) hands the topmost one ↑ ↓ ← → Home End ↩ ⌘↩ Space Esc Tab and letters before any shortcut — Esc closes menu → popover → dialog → overlay → tip, then Focus, then goes back. Focus goes back to the anchor on close |
+| Add to playlist | `shell/PlaylistPopover.kt` | 360 wide, radius 20, rows 56 (44 covers, radius 12). Header + ✕; the search field (36, focused at once: typing filters, the match marked, "N found"); New playlist (inline name field; with a query `New playlist "query"`, "Creates it with this song in it"); Saved in (Liked Songs = the heart, one song on a favourites service); Recently updated (Subsonic `changed`; "Playlists" when the service has no times); multi-toggle — the circle morphs into the primary 12-sided cookie (`Morph(Circle, Cookie12Sided)`) on the fast spatial spring, check spinning in, a tertiary dot on a pending change; the list fades under the footer (`edgeFade`); footer "Click to toggle · several at once" / "N changes · ⌘↩", Cancel, Done sliding in (width, default spatial) on the first change. Keys: ↓ ↑ wrap, ↩ (Space off the field) toggles the highlighted row, ⌘↩ = Done, Esc clears the query first, then cancels; a click outside commits. Commit: adds, removals (a checked playlist unticked), new playlists (created then filled, as Android), Liked Songs; one toast ("Added to X" / "… and N more" / "Removed from X" / "Updated N playlists") with Undo: removes the last copy it added, adds back what it removed, deletes (Spotify: unfollows) a playlist it made, flips the heart back. Max list 420 (300 as the submenu); for an album / playlist the popover adds all its songs (no checks, no Liked row) |
+| Menu | `shell/ContextMenu.kt`, `shell/Menus.kt` | 248 wide (account menu 264), radius 16, padding 6, 32 rows (radius 10), 18 icons, chords right-aligned; head with the cover; groups split by hairlines; the destructive item alone in the last group in error ink (errorContainer when lit). One highlight (hover and keys): ↑ ↓ wrap, Home / End, ↩ chooses, → opens the submenu, ← closes it, a letter jumps to the next item starting with it, Esc closes. The Add to playlist › submenu cascades 6 to the right, its search field level with the row, after 120 ms of hover (or →); it stays open while the pointer heads for it (safe triangle). Opening a menu closes a popover (one transient surface at a time), except a queue row's menu over the queue |
+| Account menu | `shell/TitleRow.kt` (`accountMenu`) | the same Menu below the avatar, end-aligned: the accounts (avatar, check on the active one), Add account, Edit Home, Settings ⌘, |
+| Devices | `shell/Popovers.kt` | "Play on" popover on the Devices key, 360: single choice, applied on click; the current device (secondaryContainer, primary glyph, equalizer while playing) with its volume inline (16 dp pill); Spotify Connect devices below on a Spotify account (refresh key, Open Spotify only on its click); AirPlay & Bluetooth → "Choose in macOS…" opens Sound settings (only on that click) |
+| Queue | `shell/Popovers.kt`, `shell/QueuePanel.kt` | the queue card's content in a 380-wide popover on the Queue key, up to the window − top row − bar band − 16; the list fades at the bottom |
+| Confirm dialog | `shell/ConfirmDialog.kt` | centred, 400, radius 28, surfaceContainerHigh on a 32 % scrim over everything that does not dismiss it; the red 9-sided cookie, title, body, the object it acts on; "Esc cancel", Cancel (tonal, focused at start) and the error button. Tab / ← → move focus, ↩ / Space press it, Esc cancels; 0.9 → 1 on default spatial. Used for Clear album scores… (loads the album's songs; none rated → a toast), Sign out (Settings; it had no confirm) and cloud sync's Start fresh (was inline) |
+| Large dialogs | `shell/Overlays.kt` (`LargeDialogCard`), `SpotifySheets.kt`, `CloudSyncSheet.kt` | Edit Home (520, a close key), Add Spotify (520), Cloud sync (560): radius 28, padding 24, surfaceContainerHigh with its groups on surfaceContainerHighest; same scrim and motion as the dialog; the close key or Esc — the scrim doesn't close them |
+| ? sheet | `shell/Overlays.kt` | "Keyboard & mouse", 800 wide, three columns of 32 rows with key caps, type-to-filter (non-matches dim to 30 %, the match marked), "Menus and popovers: ↑ ↓ move · → open submenu · ↵ choose · type to search"; Esc, ? or a scrim click closes it |
+| Toasts | `shell/Toasts.kt` | bottom-left, x 16, 12 above the bar band (over the rail, clear of the bar's popovers); up to 3 stack, newest at the bottom, older ones at 0.96 and tinted; inverseSurface, radius 14, optional 32 cover, the action in inversePrimary, ✕; 4 s (6 s with an action), paused while hovered, time left as a 2 dp hairline; rise on default spatial |
+| Tooltip | `shell/Common.kt` (`Tip`) | inverseSurface, radius 8, label + each key as a cap; after 450 ms, at once within 600 ms of the last one; a short rise and fade; gone on leave, press or scroll |
+| First-run tip | `shell/RichTip.kt`, `pages/AlbumPage.kt` | the album list's one-time usage tip (was a snackbar): a 320 card under the first three rows with a primary ring on them — "Tip", "Songs answer three ways", Click / Double-click / Right-click, "Also in ?", Got it; Got it, Esc or using a gesture on a row closes it for good |
+
+Data for the popover (`data/MusicLibrary.kt`): `createPlaylist` returns the new id; `removeFromPlaylist` (Subsonic:
+indexes read from `getPlaylist` as the server holds it now, every copy or the last one, as Android; Spotify:
+`DELETE /v1/playlists/{id}/items` `{"items":[{"uri"}]}`), `deletePlaylist` (Subsonic `deletePlaylist`; Spotify unfollow =
+`DELETE /v1/me/library?uris=spotify:playlist:…`), `playlistContains` (the checks; Subsonic `getPlaylist`, others the
+playlist's songs), `LibraryItem.updatedAt` (Subsonic `changed`).
+
+**Verified** (2026-12-05, this Mac): `./gradlew :desktopApp:test` — 228 tests, all green (197 before + `PlacementTest`
+7, `PopupsUiTest` 12, `PopupShotsUiTest` 12; `BottomBarUiTest` / `QueueCardUiTest` moved to the popovers). The real app
+(`gradle run`, silent player) against `mock_subsonic_desktop.py` only, every surface opened with `yoin.dev.popup`,
+light and dark. Before / after captures and side-by-sides with the prototype: the run's scratchpad `mac-popups-impl/`.
+
+**Not like the prototype, and why.** Liked Songs' row says "Pinned" instead of a song count (counting Liked Songs means
+reading the whole list on Spotify); Spotify playlists have no update time, so their section is "Playlists" in the
+service's order; the menus keep "Copy title" (no song links on the Mac yet) and View in scrapbook; a submenu's search
+field sits level with its row (the prototype's 58 offset) rather than the spec text's "8 above"; under macOS's Reduce
+motion (read since WP7) surfaces fade in without growing; the first-run tip has no "1 of 2" (there is one
+tip); ↵ stands for the return key in menus (macOS draws ↩ alone as the colour emoji); new playlists are staged and made
+on Done like every other change in the popover; Undo of a removal adds the song back at the playlist's end; on Spotify
+an Undo of an add removes every copy of the song (its API removes by URI).
+
+## Data
+
+- `data/SubsonicLibrary.kt` over `:shared`'s `SubsonicClient`; sign-in pings with the password and
+  keeps only the token pair, in the login Keychain (`data/Secrets.kt`, `security -i` on stdin).
+- `data/AppleMusicLibrary.kt`: REST (`/v1/me/library/*`, `/v1/me/recent/played`, catalog search and
+  albums) with `AppleMusicTokens` from the player library.
+- `spotify/SpotifyLibrary.kt` over the Web API (`spotify/SpotifyApi.kt`); the tokens (`SpotifyTokens`, with the Client ID
+  they belong to) in the login Keychain under the account id, written back on every refresh; the Client ID itself in
+  settings (`spotifyClientId`, a public identifier).
+- `data/LocalStore.kt`: one owner-only JSON file under Application Support — settings, notes, scores
+  (`localRatings`, Android's `local_ratings` rows), album scores, recent plays (no stream or cover URLs:
+  they carry Subsonic auth).
+  Durability below ("Data safety, one instance, error log").
+- `data/TrackMarks.kt`: scores and hearts written back as on Android (next section).
+- Lyrics: the server's own first, then `:shared` `LyricsRegistry`.
+- Memories and All Memories (Mac 0.8 WP16): Android's album Memories and memory ledger over the store (`data/memories/`), "Memories and All Memories" below.
+- Home's layout per account (`StoreData.homeLayouts`, Android's `home_layout` document) and 回响 / Echoes' inputs (`data/MacEchoes.kt`, `data/Rediscover.kt`): "Home: Echoes, Recently Played, the phone's layout".
+
+## Data safety, one instance, error log (Mac 0.8 WP2, 2026-12-05)
+
+Notes and scores are the user's own writing and now sync with the phone, so a bad file must never wipe them.
+
+- **Atomic writes** (`data/AtomicFiles.kt`): `store.json` (and cloud sync's `sync/yoin-sync.json`) are written to a
+  `.tmp` file beside them, fsynced, renamed over the old file in one step, then the directory is fsynced. A crash or a
+  full disk mid-write leaves the previous file whole; a leftover `.tmp` is deleted at the next launch.
+- **Rolling backups**: `store.json.bak.1` (newest) … `.bak.3`. The file on disk is copied there before the first
+  write of each run and then at most once an hour, and only if it still reads, so one bad write can't reach every backup.
+- **Unreadable store.json** (bad JSON, cut off, empty, not UTF-8): never replaced by an empty store. It is moved to
+  `store.json.corrupt-<yyyyMMdd-HHmmss>` and kept; the newest backup that reads is loaded and written back as
+  `store.json`. A toast says so for 12 s with **Show in Finder** (selects the kept file). No backup reads: the store
+  starts empty and the toast says the file was kept. The file can't be moved aside either (permissions): nothing is
+  saved this run, so it is never overwritten, and the toast says changes won't be saved.
+- **Save failures** are reported, not swallowed: `LocalStore.saveError` and one toast ("Couldn't save your changes.
+  Yoin will keep trying.") when saving starts failing; the write is retried after 2 s, 4 s … up to every minute until it
+  lands or a newer change replaces it. Cloud sync doesn't write its sync file while the store isn't on disk.
+- **One Yoin per data dir** (`app/SingleInstance.kt`): an OS file lock on `instance.lock` in the data dir (released
+  however the process ends). A second launch asks the first over the Unix socket `instance.sock` (or a short one in the
+  temp dir when the data dir's path is too long) to bring its window to the front, then quits; if the first doesn't
+  answer, the second shows "Yoin is already open" and quits. Another `-Pyoin.desktop.dataDir` is another instance.
+- **Error log** (`app/CrashLog.kt`): `~/Library/Logs/Yoin Desktop/yoin.log` (Console.app → Log Reports), owner-only,
+  1 MB then `yoin.log.1`, `.2`. It gets uncaught exceptions on any thread (default handler), failures in the app's
+  coroutine scopes, store and sync trouble, and a copy of the app's own stderr lines. Every line is redacted first
+  (`LogRedactor`): Subsonic `u`/`t`/`s`/`p`/`apiKey`, OAuth parameters and JSON fields (tokens, `code`,
+  `code_verifier`, `client_secret`, `key`), `Authorization` / `Bearer` values, JWTs (Apple Music tokens, Google id
+  tokens), Google `ya29.` / `1//` tokens. `-Pyoin.desktop.logDir=<dir>` moves it (development).
+
+Tests: `LocalStoreDurabilityTest` (corrupt, cut-off and empty file, leftover temp file, no readable backup, damaged
+backup skipped, three backups newest first, once per hour, failed save reported and the old file kept, read-only when
+the file can't be set aside), `SingleInstanceTest` (a second JVM process: hand-off, no answer → refused, lock freed when
+the first quits; long data-dir paths), `CrashLogTest` (redaction of every token kind, rolling, an uncaught exception's
+stack trace redacted), `StoreNoticeTest` (the toasts), `PopupShotsUiTest.storeRecoveredNotice` (PNG, light and dark).
+
+**Verified** (2026-12-05, this Mac): `./gradlew :desktopApp:test` — 251 tests, all green (228 before + 23). The real app
+(`gradle run`, silent player, a scratch data and log dir): a second launch of the same command quit in 0.2 s and logged
+the hand-off; quitting the first removed the socket.
+
+## Note edit and delete (Mac 0.8 WP3, 2026-12-05)
+
+Notes are the listener's own writing and sync with the phone, so the Mac can fix or remove them as Android can.
+
+- **Where.** The Note panel: right-click a note, or the ⋯ key that shows on hover → **Edit** / **Align to <second>**
+  (when its song is playing) / **Delete**; a double-click also opens it. The album scrapbook: a click on a sticky opens
+  it in place; right-click a sticky or a line of a song's notes clipping for the same menu.
+- **The note card** (Android `NoteEditCard`, `shell/NoteEditing.kt`): the second, the words, a rule, then Delete,
+  Align to now (the playhead's second, live; only for the playing song) and Done. ⌘↩ = Done, Esc puts it away
+  unchanged (Android's card has no Cancel either). Blank words + Done delete the note, with Undo.
+- **Android's rules** (`NotesAndMemoriesRepository`): an edit trims the words and sets `updatedAt` to the clock (the
+  record's version time in cloud sync, so the edit reaches the phone and wins over older copies); Align to now changes
+  only `positionMs`; a delete removes the row and cloud sync publishes a **tombstone** (`del: true`, no payload) for
+  `song_note` / `album_note`; Undo re-inserts the same note (same id, `createdAt`) stamped
+  `updatedAt = max(now, updatedAt + 1)` (Android `restoreNote`), so it beats a tombstone already in the cloud.
+  Code: `LocalStore.editNote` / `deleteNote` / `restoreNote` and the album twins, `YoinApp.editNote` /
+  `deleteNote` / `alignNoteToNow` (toast "Note deleted" / "Album note deleted" + Undo).
+- **Mentions** (`[@Title](yoin:…)` links written on Android) read as "@Title" chips everywhere a note shows (Note
+  panel, stickies, clippings; `ported/component/NoteMarkupText.kt`, a port of Android's `NoteEditorDisplay`, with
+  light Markdown: bold, italic, headings, bullets, to-dos). In the note card the field edits the stored text through
+  that display: a mention is one chip the caret steps over, and every edit passes `:shared`
+  `NoteEditorText.reconcile`, so a Backspace at a chip takes the whole link and typing never lands inside one — the
+  link reaches the phone byte for byte. Not on the Mac yet: writing new mentions (the @ popup), the formatting row,
+  tapping a mention to open it, "Mentioned in".
+- Dev: `-Pyoin.dev.notes=edit:<n>,delete:<n>,align:<n>,sticky:<albumId>:<n>,unsticky:<albumId>:<n>,undo,close,wait:<ms>`
+  (after play and route; the playing song's n-th note by second). `yoin.dev.demoMarks` now seeds one note with a
+  mention.
+
+Tests: `NoteEditsTest` (trim + clock, unchanged edit writes nothing, Align to now, blank deletes, Undo stamped newer,
+album notes), `MacCloudSyncTest.should_carryTheMacsNoteEditsDeletesAndUndoToThePhone_asAndroidWritesThem` (the
+Mac's file carries Android's `song_note` record with `ts` = `updatedAt` and the mention byte for byte, a tombstone for
+the deleted sticky, the phone takes the edit, loses the sticky, gets it back after Undo), `NoteEditUiTest` (menu →
+Edit → Done, double-click / Esc / ⌘↩, Align to now, Delete → Undo, emptied → deleted, Backspace takes a whole mention;
+PNGs light and dark).
+
+## Complete libraries, cache, large libraries (Mac 0.8 WP4, 2026-12-05)
+
+- **Subsonic**: Library reads every album (`getAlbumList2` 500 a page until the server runs out; the 2,000 cap is
+  gone). **Songs** is Android's Songs filter, not 100 random songs: the newest albums' songs, album by album, ten albums
+  a page, three opened at once, paged on as the list nears its end (`data/NewestAlbumSongsPager.kt`, a port of
+  Android's pager with its re-read / broken-album rules).
+- **Apple Music**: library albums, artists, playlists and songs follow Apple's `next` past 100 (100 a page);
+  album and playlist pages follow the tracks relationship's `next` (`/v1/me/library/playlists/{id}/tracks?offset=100`),
+  so a 450-song playlist has 450 rows. A `next` is followed only on the same resource. Reads are retried as Apple asks:
+  a 429 after its `Retry-After` (≤ 30 s, else 0.5 / 1 / 2 s), a 5xx after 0.5 / 1 / 2 s, a 401 once with the tokens
+  asked for again; then the error shows as before.
+- **Library cache** (`app/LibraryFeed.kt`, `data/LibraryCache.kt`): opening Library no longer reloads the whole
+  library. Per account, the lists are kept in memory and as a JSON snapshot
+  (`~/Library/Caches/Yoin Desktop/library-<account>.json`; `<data dir>/cache` with `yoin.desktop.dataDir`,
+  `-Pyoin.desktop.cacheDir` to move it): what was kept shows at once, and is read again in the background only when it
+  came from disk (each launch) or is older than 10 minutes — "Updating…" beside the search field meanwhile, "Couldn't
+  update. This is your library as last saved." if that fails. Settings › Reload reads it now. A first read with
+  nothing kept shows the albums as their pages arrive ("12,500 albums so far…"). The snapshot holds no URL: Subsonic's
+  cover and stream URLs carry the account's token, so they are rebuilt by the account's library; it keeps the Songs
+  view's first 300 songs. Signing out deletes it. The sorted / filtered cells are computed once per change, not per
+  recomposition.
+- **Covers**: kept on disk too (`…/Caches/Yoin Desktop/covers`, files named by a hash of the URL without Subsonic's
+  auth parameters, trimmed to 400 MB least recently used first, at launch), and decoded covers in memory are bounded by
+  pixel bytes (192 MB) instead of a count.
+- **Measured** (2026-12-05, this Mac, `gradle run`, silent player, `mock_subsonic_desktop.py --scale 20000 --delay 25`:
+  20,015 albums, 99,937 songs, 2,006 artists, 207 playlists; `-Pyoin.dev.libraryBench=1,quit`, which times Library from
+  its first composition, then scrolls the grid at 2,400 dp/s for 8 s and 8,000 dp/s for 4 s timing every frame):
+
+  | | first lists shown | whole library read | frames 2,400 dp/s | frames 8,000 dp/s | heap after GC | process RSS |
+  |---|---|---|---|---|---|---|
+  | All, nothing kept (first launch) | 0.39 s (first page) | 1.75 s | 60 fps, p99 18.0 ms, max 34.6 ms, 3 > 25 ms | p99 17.6 ms, max 33.7 ms | 48 MB | 879 MB |
+  | All, from the snapshot (next launch) | 0.39 s (snapshot, 5.5 MB) | 1.83 s (revalidated) | p99 17.9 ms, max 32.9 ms | p99 18.0 ms, max 34.8 ms | 73 MB | 1,084 MB |
+  | Songs, paging while scrolling | 0.33 s | 1.96 s | p99 19.3 ms, max 25.6 ms; 829 songs paged in during the run | p99 17.9 ms | 57 MB | 828 MB |
+
+  Without `--delay` the whole read took 0.25 s. Before this package the same mock showed 2,000 albums at most, Songs
+  was 100 random songs, and every visit to Library read everything again.
+- Not here yet: Library sorts beyond Recents / A–Z, a list view and fast scroller; Spotify's lists are read whole once
+  a session (as before; Spotify pages internally).
+
+Tests: `LibraryPagingTest` (2,600 Subsonic albums in 500s; the Songs pager's pages and each song once; a broken album
+fails one read then is left out; Apple Music 250 albums / 230 artists / 120 playlists / 250 songs over `next`; a
+450-song playlist; 429 / 503 / one 401 retried, two 401s = sign in again, 5xx past the retries fails; `next` only on
+the same resource; the snapshot without URLs or tokens, shown at once next launch, covers rebuilt, read again because
+it came from disk, not read again while fresh, Reload, sign-out deletes it; a first read shows albums as they come and
+Songs pages on demand).
+
+## Scores and hearts (parity with Android, 2026-12-04)
+
+Android's rules (`FavoritesAndRatingsRepository`, `NowPlayingTrackActionsController`, the sources'
+`MusicWriteActions`) and what the Mac does:
+
+| Service | Rate (0–10) | Clear rating | Like / heart | Unlike |
+|---|---|---|---|---|
+| **Subsonic / Navidrome** — Android | stored at once in `local_ratings` (per profile + provider + song, owed to the server), then `setRating` with round(score / 2) stars, 0–5; pushes one at a time, a push overtaken by a newer score skipped; the server's yes clears the debt only while the row still holds that score; owed scores are resent at start-up | the row stays with rating null (so the clear syncs) and `setRating 0` removes the server's | `star?id=` (song id); the heart follows once the server took it; failure: "Couldn't save to favorites" | `unstar?id=`; "Couldn't remove from favorites" |
+| Subsonic — **Mac** | the same (`TrackMarks`, `LocalStore.localRatings`, `TrackRatingScale` in `:shared`); owed scores resent when an account connects | the same | the same; the heart reads the song's `starred`, and `getSong` again when it starts playing | the same |
+| **Apple Music** — Android | stored in `local_ratings` only: Apple Music has no rating API (`setRating` unsupported, the row stays owed) | the same, local | no heart: Now Playing shows the library button — `POST /v1/me/library?ids[songs]=<catalog id>` (202), then polls `/v1/catalog/{sf}/songs/{id}/library` (0, 0.5, 1, 2, 4 s) for Added / Pending; a library song is Added | nothing (the button only adds; Added is final) |
+| Apple Music — **Mac** | the same (song ids as Android's: catalog id, or `library:<id>`) | the same | the heart key becomes the library button (add / in library / pending glyphs, still holds to rate); same calls and polling; album rows and the menu likewise | nothing |
+| **Spotify** — Android | `local_ratings` only (no rating API) | local | save to Your Library (`PUT /v1/me/library`), optimistic with the saved-tracks mirror | `DELETE /v1/me/library` |
+| Spotify — **Mac** | the same: `local_ratings` only (`SpotifyLibrary.setRating` unsupported, the row stays owed and local) | local | the same calls (`PUT /v1/me/library?uris=spotify:track:…`), optimistic, put back if Spotify refuses; the heart reads Liked Songs as the song starts (`/v1/me/library/contains`), album / playlist rows from one `contains` read | `DELETE /v1/me/library` |
+
+Scores sync across devices through **cloud sync** (Google Drive appDataFolder, kind `track_rating`, per
+account, last writer wins); hearts don't sync — they are the service's own state, so the phone and the Mac
+agree through the server. Scores the Mac kept before this change (`ratings` in store.json) move under the
+song's account and are not sent to the server (they were given as Mac-only); hearts from before (`likes`)
+are kept in the file but no longer shown — the server's stars are.
+
+Not the same yet: Android shows a song's score from a linked album copy when it has none (album links);
+Android's album rows flip the heart at once (optimistic), the Mac's when the server answers; Android
+seeds an Apple Music album's library state when it loads, the Mac checks it when a song plays or on add.
+
+Scores and notes reach Android through **Cloud sync** (next section).
+
+## Cloud sync with Android (Google Drive, 2026-12-04)
+
+The Mac joins the same Google Drive appDataFolder as Android and iOS (Google Cloud project `yoin-510700`), with the
+same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` on the JVM, Android's file layout
+(`yoin-state-<device id>.json.gz`, artifacts shards, reset / purge / migrated markers), merge and conflict rules
+(`docs/cloud-sync.md`). Code: `sync/GoogleAuth.kt`, `sync/MacSyncDomain.kt`, `sync/MacCloudSync.kt`,
+`shell/CloudSyncSheet.kt` (Settings › Cloud sync), `Main.kt` (URL handler, window focus triggers).
+
+| What | Android | Mac |
+|---|---|---|
+| Song scores (`track_rating`) | `local_ratings`, per account, last writer wins, a clear is a value | the same rows (`LocalStore.localRatings`); a score from another device lands `needsSync = false` (not pushed to the server again, as Android) |
+| Song notes (`song_note`) | per account, id kept, LWW with a live edit beating a concurrent delete, deletes as tombstones | the same; Mac notes now carry their account, title, artist, `updatedAt` (`Note`); notes from before get their service's account once (`StoreData.migrated`) |
+| Album notes (`album_note`) | the scrapbook's notes, same rules | the same (album scrapbook stickies; playlist scrapbooks stay on the Mac) |
+| `setting` | translation language, Spotify Client ID, scroll edge | only the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here); the others are skipped and carried |
+| `account` descriptors | published per bound account | the same (`AccountDescriptorSyncAdapter`) |
+| album About (`album_about`) | synced | **kept, read only**: every language, shown on the scrapbook, relayed as the phone wrote it ("Navidrome playback and the scrapbook About") |
+| Home layout (`home_layout`) | per account, the layout document as an opaque `sectionsJson`, LWW, Restore default deletes the row | **the same** (`HomeLayoutSyncAdapter` over `StoreData.homeLayouts`): the phone's document kept byte for byte, the Mac's edits written by Android's codec and persist rule; sections the Mac doesn't draw keep their place and switch |
+| Album scores and reviews (`album_rating`, `album_review`) | one `album_ratings` row per account + album, two kinds over it (each writes only its own field), LWW for the score, the review KEEP_BOTH_TEXT (concurrent edits keep both texts); a cleared score (0) or review (null) is a value, never a delete | **the same** (Mac 0.8 WP14: `StoreData.albumRatings`, :shared `AlbumRatingSyncAdapter` / `AlbumReviewSyncAdapter` over `MacSyncDomain`); written on the album page's Rate and comment, shown on the page, the scrapbook, Home's Jump Back In marks, 回响 / Echoes and Rediscover |
+| Memory titles (`album_title`) | `album_memory_titles`, per account, LWW, a restore of Yoin's title deletes the row (a tombstone) | **the same** (Mac 0.8 WP16: `StoreData.albumMemoryTitles`, :shared `AlbumTitleSyncAdapter` over `MacSyncDomain`); written in Memories' title editor, shown on the card, the diary, Home's deck and All Memories |
+| Memory copy and AI titles (`memory_copy`, `memory_title`) | `memory_copy_cache`, per account, two kinds over one row (the Gemini narration + its key; the AI title), LWW, never deleted | **kept and shown, never written** (Mac 0.8 WP16: `StoreData.memoryCopies`, :shared `MemoryCopySyncAdapter` / `MemoryTitleSyncAdapter`): the AI title stands under your own; the narration speaks in the diary when its key is today's brief, as on Android; the Mac relays the phone's versions unchanged |
+| translations, song About, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| hearts | not synced (the service's state) | the same |
+
+Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
+the user id (`/v1/me`, kept as the account's `username`), Apple Music only after **Start syncing** (or **Link to …**
+an Apple Music account already in Drive), as Android. Paused / removed-from-cloud accounts get Android's actions.
+
+**Sign-in.** The iOS-type OAuth client "Yoin Mac" (client id `747031130557-jc008vcot35888b7aj057fptkhd8lnkt`, bundle
+`com.gpo.yoin.mac`, no secret) through a plain Authorization Code + PKCE flow in Kotlin (what GoogleSignIn does
+underneath; no SDK): **Turn on with Google** opens Google's consent page in the browser with scope
+`drive.appdata` only; Google redirects to `com.googleusercontent.apps.747031130557-jc008vcot35888b7aj057fptkhd8lnkt:/oauthredirect`,
+a URL scheme the app registers in Info.plist next to `yoin`, and macOS hands it to the app (AWT open-URI handler);
+state checked, code swapped at `oauth2.googleapis.com/token`, the granted scopes checked ("Google didn't allow Drive
+access." if Drive was unticked). The refresh token goes to the login Keychain (service `com.gpo.yoin.desktop`, account
+`google-drive-sync`); access tokens stay in memory, refreshed a minute before expiry and after a 401 (Drive retries
+once), a rotated refresh token is kept; a revoked one (`invalid_grant`) is forgotten and the sheet shows "Signed out of
+Google" + **Sign in**. `CloudSyncCore` checks each new token's Drive `permissionId` against the account sync was
+turned on with, so a cycle never writes into another Google account's Drive.
+
+**When it syncs** (Android's triggers): the window coming forward (≤ once a minute), 8 s after a score / note /
+account / Spotify Client ID change, the window losing focus with changes waiting, **Sync now**. **Turn off on this
+device** keeps everything (this Mac's data, its sync copy, the Drive, the Google sign-in: turning on again needs no
+browser); **Sign out** also forgets the Google sign-in. Not on the Mac: "Delete cloud data", removing another device,
+"Remove from cloud", backup export / import, Memories transfer, switching to iCloud (the JVM app has no CloudKit).
+
+**First sync on a Mac** (as iOS): read-only — every peer file is read and mapped into the Mac's store, and the whole
+appDataFolder is backed up to `~/Library/Application Support/Yoin Desktop/sync-backups/<date>/` before anything is
+written; only then (next cycle) does the Mac write its **own** files. It never edits or deletes Android's files. On
+that first join each record goes to whichever side changed it last (the row's `updatedAt` vs the cloud version's
+time); rows only one side has are kept by both. Scores from the old Mac-only format (`ratings` in store.json, no
+time kept) carry the oldest possible time (`StoreData.LEGACY_SCORE_TIME` = 0), and those an earlier build had stamped
+with the moment it moved them (one batch, not owed to a server) are set back to it once (`legacyScoresRestamped`):
+wherever the phone or the cloud has a score for the same song, that score wins; songs only the Mac scored still
+upload. Notes keep their own creation time and ids, so a Mac note never replaces a phone note. The sync copy and bookkeeping: `…/Yoin Desktop/sync/yoin-sync.json`
+(owner-only); the store file is always written before it, so an apply is never recorded before its row is on disk.
+
+**Run against fakes only** (never Google): `scripts/mac/mock_google_oauth.py` (authorize / token with PKCE) +
+`iosApp/tools/sync/fake_drive.py` (appDataFolder; `--seed` loads Android-written files). A fake Google keeps its tokens
+in memory and its sign-in page is followed without a browser; `yoin.dev.syncSteps` drives the sheet's calls
+(`on, syncnow, off, signout, start:<account id>, sheet, close, wait:<ms>`; refused against the real Google):
+
+```bash
+python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
+python3 iosApp/tools/sync/fake_drive.py --port 8765 --token x --seed <android-files.json> --state /tmp/yoin-drive
+python3 scripts/mac/mock_google_oauth.py --port 4536 --access-token x
+./gradlew :desktopApp:run -Pyoin.desktop.dataDir=/tmp/yoin-sync -Pyoin.fakePlayer=1 \
+  "-Pyoin.dev.signin=http://127.0.0.1:4534|demo|<throwaway>" \
+  -Pyoin.google.authBase=http://127.0.0.1:4536 -Pyoin.google.driveBase=http://127.0.0.1:8765 \
+  -Pyoin.dev.route=settings "-Pyoin.dev.syncSteps=wait:1500,on,wait:2000,syncnow,sheet"
+```
+
+**Verified** (2026-12-04, this Mac): `./gradlew :desktopApp:test` — `GoogleAuthTest` (authorize URL, redirect parsing,
+sign-in through a fake Google, state mismatch, Drive unticked, cancel, refresh on expiry and after a 401, rotated and
+revoked refresh tokens, offline), `MacCloudSyncTest` against a fake Drive (Android's golden files from
+`iosApp/YoinTests/Fixtures/sync-golden.json` merged read-only first, backed up, then the Mac's own file published with
+Android's kinds carried byte-for-byte and Android's files untouched; LWW on first join and after; concurrent pending
+edits both ways; clears; notes and album notes both ways with edits and a delete; the Spotify Client ID bootstrap;
+Apple Music only after Start syncing; token refresh mid-sync; revoked → Sign in; turn off / sign out keep data;
+restart), `MacSyncDomainTest` (id mapping, old notes' accounts, read-back), `CloudSyncSheetUiTest` (off → browser →
+on with Android's data → Sync now → Start syncing → Sign out; revoked → Sign in; PNGs). The real app (`gradle run`)
+against the three fakes only: turn on, read-only pull, backup, two-way publish, a "Pixel Tablet" seed's scores and
+notes on the album page and in the Note panel, the Mac's newer demo scores winning the join.
+
+**Not verified with a real Google account** (nothing here signed in to Google or touched a real Drive): Google's
+consent page for the "Yoin Mac" client and its redirect reaching the packaged app (the browser asks to open Yoin;
+another app claiming the same scheme would take it); whether Google returns a refresh token on every consent for this
+client (the Mac keeps the previous one if not); Android and the Mac seeing each other in the owner's real Drive.
+
+## Queue editing (parity with Android, 2026-12-04)
+
+Android's rules come from `Media3QueueController` (`addItemsToQueue`, `moveQueueItem`, `removeQueueItem`,
+`clearUserQueue`, `skipToQueueItem`), `AppleMusicMedia3Player` and `ui/component/QueueSheet.kt`. The Mac keeps the
+queue on the JVM (`player/PlayQueue.kt`, the source of truth; both players use it) and edits the native queue in
+place, so the song that plays never stops or jumps (`docs/mac-player.md`, "Queue edits").
+
+| Android | Mac |
+|---|---|
+| **Play next** (track menu; album / playlist / artist menu for all its songs): right after the current song; several in a row → the last one added plays first; snackbar "N songs will play next" | the same (`YoinApp.playNext`, `DesktopPlayer.playNext`), same snackbar |
+| **Add to queue**: after the user-added songs that follow the current one ("Next in queue"), before the rest of the album / playlist; snackbar "Added N songs to the queue". Apple Music on Android can only append there (MusicKit for Android: after current or at the end) | the same for every source — MusicKit on macOS can insert anywhere in its entries, so Apple Music follows the Subsonic rule |
+| Nothing playing: the songs go into the idle player, nothing starts | the same: they become the queue, paused; Play starts them |
+| **Queue sheet**: Now playing · Next in queue (Clear) · Next from: album / Next up; played songs hidden | the queue card: Now playing · Next in queue (Clear) · Next up (the Mac doesn't track "playing from" yet, so no album name) |
+| **Remove**: swipe a row left; any song but the current one | hover ✕, right-click → Remove from queue, or Delete / ⌫ over the row; not the current song |
+| **Move**: drag a row's handle within its part (queued or the rest); Media3 `moveMediaItem(from, to)` | drag the row (hover shows the handle) within its part; same semantics |
+| **Clear** (Next in queue): removes every user-added song still to play | the same (`clearQueued`) |
+| **Tap a song**: plays it from its start | click a row (or right-click → Play) |
+| **Shuffle**: Media3 inserts added songs at random points of its shuffle order; no reordering while shuffled ("Shuffle is on: turn it off to reorder songs."), removing works | the Mac's queue *is* the play order while shuffled, so Play next plays next and Add to queue lands after Next in queue; added songs join the unshuffled order right after the song they follow, so turning shuffle off keeps them there; no reordering while shuffled (same hint), removing works |
+| Apple Music: remove only, no reordering (MusicKit for Android) | Apple Music can be reordered too (MusicKit's entries on macOS) |
+| Spotify: Play next and Add to queue both append to Spotify's queue (App Remote `queue(uri)`: after earlier additions, before the rest); the sheet is read only | the same (`POST /me/player/queue?uri=`); the queue card shows Spotify's queue read only (no ✕, drag or Clear); a click restarts the album / playlist at that row (Android `restartAt`) |
+
+## Spotify (Connect remote, parity with Android, 2026-12-04)
+
+Yoin is the UI, the library and the remote; the audio plays in the Spotify app (this Mac's or another's) or on any
+Spotify Connect speaker, driven through the Web API's player endpoints. Code: `spotify/` (`SpotifyAuth.kt`,
+`SpotifyHttp.kt`, `SpotifyApi.kt`, `SpotifyLibrary.kt`, `SpotifyConnectPlayer.kt`, `SpotifyStartPlan.kt`,
+`SpotifyQueueMirror.kt`, each naming its Android source), `player/RoutingDesktopPlayer.kt`, `shell/SpotifySheets.kt`.
+Android's code stays in `app/` (it depends on OkHttp / Room / App Remote); the Mac ports the pure parts.
+
+| Android | Mac |
+|---|---|
+| Account: the user's own Client ID (Settings › Spotify, `spotifyClientIdFlow`; none built in), PKCE, redirect `yoin://auth/spotify/callback`, Android's scope list; tokens encrypted per profile | the same Client ID rule, PKCE, redirect and scopes; the **Add Spotify** sheet (Android's intro rows and copy, the redirect URI with a copy key); the browser signs in and macOS hands `yoin://…` back (`CFBundleURLTypes` in Info.plist, AWT `setOpenURIHandler`); state checked; tokens in the login Keychain, the Client ID in settings |
+| Refresh: coalesced, rotated refresh token saved; `invalid_grant` → profile needs reconnecting | the same (`SpotifyTransport`); the account shows "Sign in again" in Settings, snackbar "Spotify access expired. Reconnect in Settings." |
+| Library: saved albums, playlists, followed + library artists, Liked Songs, album / playlist / artist pages, search; Development Mode's 403 on others' playlists opens the page without songs; in-memory single-flight caches + Room mirror | the same calls and rules; in-memory caches for the session (no persistent mirror; Settings › Reload library drops them) |
+| Start: `PUT /me/player/play` with the album / playlist / Liked Songs (`spotify:collection:tracks`) context at the song's URI (a playlist's proven raw offset), else the plain list (100-song window, 20 back); then the saved play mode | the same plan (`spotifyStartAttempts`, `startWindow`); then shuffle / repeat from Yoin's mode, only the setting that differs |
+| Target: the device playing elsewhere, else this phone's Spotify (App Remote) | the device picked in Devices, else the active one, else the Spotify app on this Mac (Connect device named after the Mac); with devices but none of those: "Pick a Spotify device to play on." + Devices; with none: "Can't reach Spotify. Open it, come back, and this song plays." + **Open Spotify** (`open -b com.spotify.client`, only on that click), then the waiting start plays on the first device that appears (30 s) |
+| Pause / resume / next / previous / seek / shuffle / repeat / volume through App Remote or Connect | Connect: `/me/player/pause|play|next|previous|seek|shuffle|repeat|volume` on the active device; Previous past 3 s restarts the song (the Mac's own rule); volume sent 150 ms after the slider settles (the device's volume, not saved as the Mac's) |
+| Following: App Remote's `PlayerState`; `GET /me/player` every 2 s while driving another device | `GET /me/player` ≈ 1 s while the window is visible and playing, 3 s paused, 6 s with nothing active, 10 s minimised; a 429's Retry-After holds every request; a read that overlaps a command is dropped; a song outside Yoin's list adopts Spotify's queue (`GET /me/player/queue`) |
+| Devices sheet: Spotify Connect devices, transfer | the bar's Devices card on a Spotify account: `/me/player/devices` (this Mac's marked, the active one checked), click = `PUT /me/player {device_ids, play}`; the Devices key's tooltip names the device playing |
+| Premium: "Spotify Premium is required for in-app playback." | the same text on 403 PREMIUM_REQUIRED (no second start attempted); Settings shows "Premium required" for a free plan (`/me` product) |
+| Busy (429): "Spotify is busy right now. Try again in a moment." | the same |
+
+**Verified** (2026-12-04, this Mac): `./gradlew :desktopApp:test` — `SpotifyAuthTest` (PKCE vector, authorize URL,
+callback parsing, sign-in through a fake accounts server, state mismatch, declined, coalesced + rotated refresh, 401
+retry, revoked, 429 gate), `SpotifyConnectPlayerTest` (album context + offset + device + mode, context → list fallback,
+every transport command, mode mapping, debounced volume, queue additions, following / adopting, 429 Retry-After,
+device transfer, Premium, no device → Open Spotify → start, pick a device, queue-row restart), `SpotifyLibraryTest`
+(album mapping, optimistic Liked Songs heart and its rollback, local-only score), `SpotifySheetsUiTest` (add sheet
+through the browser and the callback; device picker list, transfer, Open Spotify only on click; PNGs). The real app
+(`gradle run`, the silent local player) against `mock_spotify_desktop.py` only: sign-in, Home / Library / album pages,
+play from an album, shuffle, volume, next, heart, Devices, a read-only queue with additions, Premium required, pick a
+device, Open Spotify (the fake's stand-in) then the waiting start, Settings.
+
+**Not verified with a real Spotify account** (nothing here signed in to Spotify, drove the Spotify app or played
+audio): Spotify's real answers and timings (how fast `GET /me/player` reflects a command; relinked songs; Development
+Mode limits on another user's app); the Mac Spotify app's Connect device name matching the computer name; volume on
+devices that refuse it; `yoin://` reaching this app when another app on the Mac claims the scheme too (the iPad build
+of Yoin registers `yoin` as well — macOS picks one); the browser hand-off from the packaged, signed app. The owner's
+Spotify app must list `yoin://auth/spotify/callback` among its redirect URIs (Android and iOS use the same one).
+
+## Apple Music queue: "Prepare queue failed with unexpected start item"
+
+`ApplicationMusicPlayer.Queue(for:startingAt:)` + `prepareToPlay()` fails with
+MPMusicPlayerControllerErrorDomain 6 for some albums and playlists (every song of BREAK EVEN - EP,
+Detour, MAMIHLAPINATAPAI, J-Pop Now on this Mac, macOS 27.2) although every catalog id resolves, is
+unique and has play parameters; the same queue without a start item prepares fine, and the same album
+sometimes succeeds on a later try. MusicKit doesn't match the start item against the entries it built.
+`MusicKitEngine.prepareQueue` now falls back to queueing all songs without a start item and moving
+`queue.currentEntry` to it (or, if MusicKit dropped entries, starting the queue at the start item and
+reloading when the user goes back past it). `YOIN_MK_NO_START_ITEM=1` forces the fallback,
+`YOIN_MK_DEBUG=1` logs the queue. Album / playlist tracks that aren't songs (music videos) are no
+longer rows (`AppleMusicMapper.song`).
+
+## Navidrome playback and the scrapbook About (Mac 0.8 WP5, WP6)
+
+- **Settings › Playback › Streaming quality**: Original / 320 / 192 / 128 kbps chips (Android's choices without Auto)
+  and a note on what they do; the rules are in `docs/mac-player.md` ("Stream quality"). Ogg / Opus / APE / WMA… play
+  as MP3 transcodes.
+- **A song that can't be played** is skipped with a toast ("Couldn't play “…”. Skipped to the next song."); three in
+  a row stop with one ("Couldn't play 3 songs in a row, so playback stopped."). **A dropped stream** shows "Connection
+  lost. “…” carries on from here when it's back." and resumes where it was.
+- **Plays reach the server** (`scrobble`), so the phone's Home shows what the Mac played.
+- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs.
+- **The phone's album About on the scrapbook**, read only (no AI on the Mac): cloud sync now keeps `album_about`
+  (`MacAlbumAboutSyncAdapter`: :shared's `AlbumAboutSyncAdapter` per language over the store's `albumAbouts`; every
+  language kept, never rewritten — the Mac relays the phone's versions as they are; the language shown is the one
+  the phone wrote last). Under the scrapbook title: "Released <date>" and Android's credits line (the service's label
+  first, then producer · mastering · recorded … from the phone, :shared `YoinAlbumAbout`); after the stickies, in
+  Android's place and forms: the tertiary About card (✦ About, four lines, Read all — opening it in place shows the
+  whole paragraph, the questions asked on the phone and where it came from), the newest question as the card when
+  there's no paragraph, or the dashed ✦ circle (its tooltip says to generate it again on the phone) when the AI knew
+  nothing. Dark themes with a bright tertiary container get a deep card with light ink (Android `albumAboutRoles`).
+- **Checked**: `MacPlayerRobustnessTest` (stream URLs per quality and format; skip, three in a row, a song ahead;
+  reconnect with back-off, pause while reconnecting, a stall; gapless mode changes), `MacScrobblerTest`,
+  `MacCloudSyncTest.should_showThePhonesAlbumAbout_readOnly_andRelayItUnchanged` (Android-format records from a seeded
+  Drive file), `AlbumAboutViewTest`, `PlaybackAboutUiTest` (the setting's click reaching the next stream URL, the skip
+  toast from the player's own error path, the About card and Read all; PNGs light and dark), `swift test`. The real
+  app (`gradle run`, the real AVQueuePlayer at volume 0 against `mock_subsonic_desktop.py --odd-formats --silent
+  --record`, 2026-12-05): the Opus song streamed as `format=mp3&maxBitRate=320` and played; shuffle and back mid-song
+  rewrote the queue in place (`YOIN_AV_DEBUG`: "replace from 1", no reload); `scrobble` submission=false at the
+  start and submission=true at 95 s of the 190 s song in the record; the 404 song was skipped to the next.
+- **Not verified**: a real network drop or sleep / wake (the reconnect path ran in tests only); a real Navidrome's
+  transcodes and seeking inside one; Apple Music's editorial notes on the Mac's card (not read yet).
+
+## Mac basics: menu bar, About, licenses, window (Mac 0.8 WP7, 2026-12-05)
+
+- **Menu bar** (`app/MacMenus.kt` builds it from the app's state, `shell/MacMenuBar.kt` draws it as macOS's own bar
+  through Swing's screen menu bar). The app menu is macOS's: **About Yoin**, **Settings… ⌘,** (`java.awt.Desktop`'s
+  about / preferences handlers), Services, **Hide Yoin ⌘H**, Hide Others, Show All, **Quit Yoin ⌘Q** (the quit handler
+  flushes the store and stops the player). Then:
+  - **File**: Close Window ⌘W.
+  - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A — a click sends the chord to the focused field.
+  - **View**: Home ⌘1, Library ⌘2, Search ⌘F, Back ⌘[, Forward ⌘], Expand / Collapse Sidebar ⌘B, Show / Hide Lyrics,
+    About and Note ⇧⌘P, Focus ⌘L (checked).
+  - **Playback**: Play / Pause (Space; the label follows the player), Next Song ⌘→, Previous Song ⌘←, Shuffle (checked),
+    Repeat › Off / All / One (the phone's modes: shuffle always loops, so Off is greyed while shuffled), Increase /
+    Decrease Volume ⌘↑ ⌘↓ (tenths), Mute, Like ⌘D (checked when liked), Add to Playlist… ⇧⌘D, Write a Note at This
+    Second ⌘N; disabled with nothing playing.
+  - **Window**: Minimize ⌘M, Zoom, Yoin ⌘0 (the main window, checked while shown), Bring All to Front.
+  - **Help**: Yoin Help (the docs site, only on that click), Keyboard Shortcuts (the ? sheet), Open-Source Licenses, Show
+    Error Log in Finder (selects `yoin.log`; "Report a problem").
+  - Keys: while a Yoin window is key, every key goes to Java first and `handleShortcut` takes it, so each key equivalent
+    in the bar is also one of the window's shortcuts (`MacMenusTest` checks every one; ⌘W ⌘M ⌘0 ⌘↑ ⌘↓ are new). A menu
+    item reached through its key does nothing itself; a click runs it, reading the command afresh. The About and
+    licenses windows take ⌘W ⌘M ⌘0 ⌘, and the playback chords; ⌘C / ⌘A stay with their selectable text. The ? sheet
+    lists ⌘↑ ⌘↓, ⌘, and ⌘W.
+  - **Dock**: the icon's menu has Play / Pause, Next Song, Previous Song. A bar is also installed as macOS's default
+    (`Desktop.setDefaultMenuBar`), so with the main window closed Playback and Window › Yoin still work.
+- **Closing the window keeps the music playing** (the owner's default, as Music.app): the red button or ⌘W hides the
+  main window and flushes the store; Yoin stays in the Dock and plays on; clicking the Dock icon (`AppReopenedListener`),
+  Window › Yoin ⌘0 or a second launch brings the window back; ⌘Q quits. While hidden the Spotify state isn't polled.
+- **Window frame per display** (`app/WindowFrames.kt`, `Settings.windowFrames` / `windowScreen`): the size and place are
+  kept for the display the window settles on (keyed by the display's bounds, 0.6 s after a move or resize, not while
+  zoomed or minimised); at launch the last display's frame if it's connected, else one saved for a connected display,
+  else 1440 × 900 centred; always clamped into the display's usable area (below the menu bar, above the Dock) and the
+  960 × 620 minimum. A dev size (`yoin.windowWidth/Height`) wins and isn't kept.
+- **About window** (`about/AboutWindows.kt`, a window of its own: it opens with the main one closed): the app's mark,
+  Yoin, **Version 0.8.0 (build)** and the commit, what Yoin is, Open-source licenses, Website / Source code (open only on a
+  click), the copyright and Apache 2.0, the Java runtime it runs on. Settings shows the version with About Yoin / Open-
+  source licenses keys. The numbers come from `yoin-build.properties` (Gradle `generateBuildInfo`: 0.8.0, the commit
+  count as the build, `-Pyoin.buildNumber` overrides). **Bundle version**: jpackage refuses a version starting with 0,
+  so the app is built as `packageVersion` 1.0.0 and `patchMacInfoPlist` writes `CFBundleShortVersionString` 0.8.0 and
+  `CFBundleVersion` before `signMacApp` signs; the DMG path (`scripts/mac/release-dmg.sh`) uses the same task.
+- **Open-source licenses** (`about/OssCatalog.kt`, the licenses window: components down the left, the chosen one's
+  copyright, licenses, Maven modules with versions and every license text in full, selectable). From the dependency
+  graph: Gradle `generateOssModules` walks `runtimeClasspath`, reads each module's POM `<licenses>` and writes
+  `oss/modules.tsv` (142 modules now); a module without a license it knows fails the build. `OssCatalog` groups them
+  (Compose Multiplatform, Jetpack / AndroidX, Skiko, Kotlin, kotlinx, JetBrains annotations, Ktor, OkHttp + Okio, JNA, JBR
+  API, JSpecify, SLF4J) and adds what isn't a Maven module: the **Java runtime** (GPL 2.0 with the Classpath Exception;
+  every notice in its own `legal/` folder, which the jlinked runtime keeps — FreeType, HarfBuzz, libpng, zlib, ICU…),
+  **inside skiko's native library** Skia (BSD 3) and what Skia builds in (Expat, HarfBuzz, ICU, libjpeg-turbo, libpng,
+  libwebp, zlib, Wuffs, PIEX, DNG SDK — read from the shipped dylib's strings), **libffi** inside JNA, the **Public Suffix
+  List** inside OkHttp (MPL 2.0), **Google Sans Flex** (OFL 1.1), **Yoin Symbols** (MIT), and the code `:shared` ports
+  (Material Color Utilities, AndroidX Palette; Apache 2.0). The texts are in `desktopApp/src/main/resources/licenses/`
+  (the projects' own license files). No Material Symbols / icons are bundled (every icon is Yoin Symbols). The Swift
+  player is Yoin's own and links only Apple's frameworks. `OssCatalogTest` checks every module is named and every text
+  is there.
+- **Reduce motion** (`theme/ReduceMotion.kt`, Swift `yoin_reduce_motion`): macOS's setting, read when a window comes
+  forward and every 5 s, honoured where Android's reduced profile is: spatial springs settle as the effects springs of
+  the same speed (no overshoot), pages, Focus, popovers, dialogs, tooltips and toasts fade without growing or rising,
+  and Focus's aurora and dot waves stand still. `ReduceMotionTest`.
+- **Checked** (2026-12-05, this Mac): `MacMenusTest`, `WindowFramesTest`, `OssCatalogTest`, `ReduceMotionTest`,
+  `AboutWindowsUiTest` (PNGs), `swift test` (`AccessibilityTests`). The real app (`gradle run`, the silent fake player,
+  the mock server), driven through macOS accessibility (no pointer): every menu opened and captured in en and zh; ⌘W
+  hid the window, the app stayed up with Playback still saying Pause, a Dock click brought it back; Settings… from the
+  app menu; Quit Yoin quit; the next launch reopened at the saved frame; About and the licenses window light and dark.
+- **Not done**: the app menu's own items are AWT's and stay English in a zh run, under `gradle run` and in the packaged
+  app alike (the packaged JBR 25 also says "Preferences…" where `gradle run`'s JBR 21 says "Settings…"; only "Quit and
+  Keep Windows" comes in Chinese) — localizing them needs the bundle's lproj / a custom app menu (WP8 or later); no Dock icon artwork yet (the
+  About window shows the iOS app icon); `gradle run`'s Dock tile says "java"; Edit's menu clicks forward the chord to the
+  focused field and weren't tried with a real field; the Help menu has no search field (AWT).
+
+## Accessibility and localization (Mac 0.8 WP9, 2026-12-05)
+
+Checklist and findings (VoiceOver = what Compose desktop hands macOS's accessibility; keyboard = Tab / ⇧Tab):
+
+| Area | Before | Now |
+|---|---|---|
+| Icon-only keys (`RoundKey`, the bar's keys, play key) | named through their icon, no role | named, Button role, a focus ring (`focusRing`: 2 dp primary) |
+| Bar cover + arrow (panel toggle) | no name (a picture and an arrow) | "Open / Close lyrics, About and Note", Button, focus ring |
+| Score ring | named, gesture only | an adjustable 0–10 in tenths (VoiceOver can rate without the hold), read as "Score 8.6", Clear score as an action |
+| Heart | named, gesture only | Button with a click action; Add to playlist as its long-press action |
+| Volume, song position | no semantics | sliders ("Volume" 64 %, "Song position" 1:00 / 4:07) that VoiceOver can set |
+| Rail covers (collapsed: covers only) | no name | "Title, Artist / Playlist / Artist", selected when open, "Playing", Play as an action, focus ring |
+| Chips (Library filters, Appearance, Streaming quality) | text only | Tab role with selected state, focus ring |
+| Panel tabs (Lyrics / About / Note) | text only | Tab role, selected |
+| Album rows' heart, toast ✕, note Send, the scrapbook's dashed sticky | no name | named ("Like" / "Add to Apple Music library", "Close", "Save", "Stick an album note") |
+| Home cards (`hoverCard`) | text | Button role, focus ring |
+| Focus order | composition order | top row → rail → page → panel → bar (composition order); popovers, menus and dialogs keep their own keys (`KeyLayer`) |
+| Strings | key sets equal by eye | `StringResourcesTest`: en and zh have the same keys, no empty text or plural item, the same placeholders |
+| Hard-coded words | the ? sheet's key caps (Space, Click, Double-click, Right-click, Hold ◯ / ♥, Hover, Move) and the play key's tooltip were English in zh | localized (`kc_*`); what stays literal is names (Spotify, MusicKit, license names and texts, Esc / ⌘ caps) |
+
+zh copy follows `docs/i18n/zh-glossary.md` (资料库, 首页, 播放列表, 剪贴簿…); the menu bar uses macOS's own zh words
+(文件 / 编辑 / 显示 / 窗口 / 帮助, 拷贝, 前置全部窗口). Android ships en and zh-CN only, so there is no ja. `AccessibilityUiTest`
+checks every clickable control in the bar has a name, the ring / volume / position adjust from accessibility, the
+heart's actions, and Tab focusing a named control. **Not verified**: a real VoiceOver pass (Compose desktop's macOS
+accessibility bridge is limited; the semantics are in place but VoiceOver wasn't run); pages beyond the bar weren't
+audited control by control (rows with text are read by their text).
+
+## Release DMG: signed, notarizable (Mac 0.8 WP8, 2026-12-05)
+
+```bash
+scripts/mac/release-dmg.sh                 # build, sign, pre-flight, notarize + staple (with the profile), DMG
+scripts/mac/release-dmg.sh --skip-build    # sign what desktopApp/build/compose/binaries/main/app/Yoin.app holds
+scripts/mac/release-dmg.sh --no-notarize   # stop before submitting; --out DIR, --copy-to DIR (see the header)
+```
+
+- **Output**: `<main checkout>/release/mac/Yoin-<version>-<commit>.dmg` (`release/` is git-ignored; a linked worktree
+  writes to the main checkout's), plus `<name>.preflight.txt` and, once notarized, `<name>.notary-app.json` /
+  `<name>.notary-dmg.json` (Apple's logs). Without the keychain profile the DMG is `…-unnotarized.dmg` and the script
+  exits 2: Gatekeeper blocks it on other Macs, so don't hand it out. `-dirty` is added to the commit when tracked
+  files differ from it. The script prints the SHA-256.
+- **Steps**: `:desktopApp:patchMacInfoPlist` (the same `createDistributable` + `CFBundleShortVersionString` 0.8.0 /
+  `CFBundleVersion` = commit count as the zip path; JBR SDK 25 as `yoin.jpackageJdk`, Android Studio's JBR runs Gradle)
+  → a copy in `desktopApp/build/mac-release/stage` → sign inside out with the **Developer ID Application** identity
+  of team M75T74PTC4 (by SHA-1; `YOIN_SIGN_IDENTITY` overrides), every signature `--options runtime --timestamp`:
+  1. Mach-O files **inside jars**, found with `file` (not by name): today only JNA's
+     `com/sun/jna/darwin-aarch64/` and `darwin-x86-64/libjnidispatch.jnilib`; extracted, signed and written back at
+     the same path, so JNA extracts a signed copy to `~/Library/Caches/JNA/temp` as before. Skiko's dylib is already
+     outside its jar (`Contents/app`, `skiko.library.path`).
+  2. Every loose Mach-O: skiko, `resources/libYoinMacPlayer.dylib`, the runtime's 30 dylibs and `jspawnhelper`.
+  3. The runtime bundle (`Contents/runtime`), then the app with `mac/entitlements.plist`.
+  4. `codesign --verify --deep --strict --verbose=2`, `spctl -a -t exec -vv` ("Unnotarized Developer ID" until
+     stapled).
+- **Pre-flight** (what Apple's notary checks, run locally first): `codesign -dv --verbose=4` on the bundle and every
+  Mach-O in it and in its jars (read back from the repacked jars); each must be Developer ID, team M75T74PTC4,
+  hardened (`flags=…(runtime)`) and carry a secure `Timestamp=`. Any miss stops the run before anything is submitted.
+  Today: 36 Mach-O, 0 problems.
+- **Notarization** only through the owner's keychain profile: `xcrun notarytool submit … --keychain-profile
+  yoin-notary --wait`. The owner creates it once, `xcrun notarytool store-credentials yoin-notary --apple-id <Apple
+  ID> --team-id M75T74PTC4` with an app-specific password; the script never sees the credentials and checks for the
+  profile with `notarytool history`. The zipped app is submitted and stapled first (so a copy dragged out of the DMG
+  passes Gatekeeper offline), then the DMG is built from it, signed, submitted and stapled; `stapler validate` and
+  `spctl -a -t open --context context:primary-signature -vv` close the run. A rejection prints the log's issues and
+  stops.
+- **DMG**: `hdiutil` UDZO (HFS+), volume **"Yoin 0.8.0"**, `Yoin.app` + an `Applications` link, no background yet;
+  signed with the Developer ID (timestamped). ~75 MB.
+- **Entitlements** (`mac/entitlements.plist`, on the launcher only; the libraries carry none). Each was tried:
+  - `com.apple.security.cs.allow-jit` — **kept**. HotSpot writes its compiled code to MAP_JIT memory; without it the
+    hardened app dies at launch (SIGTRAP in the JVM's startup, checked).
+  - `allow-unsigned-executable-memory` — **not needed**: Apple-silicon HotSpot uses MAP_JIT, and JNA's callbacks
+    (libffi trampolines) ran without it (a JNA `qsort` callback inside the hardened app, see "Checked").
+  - `disable-library-validation` — **not needed**: everything the process loads from the bundle, and JNA's extracted
+    `libjnidispatch`, is signed by the same team; Apple's frameworks are platform binaries.
+  - `network.client` — not added: it is an App Sandbox key and Yoin isn't sandboxed (no effect).
+  - `device.audio-input` — not added: Yoin only plays; output needs no entitlement.
+  - `automation.apple-events` — not added: Yoin sends no Apple Events (Spotify, Finder, System Settings and the
+    browser are opened through `open` / `Desktop.browse`, i.e. Launch Services).
+  - MusicKit needs none (the spike played under the hardened runtime with only the JIT keys,
+    `docs/mac-compose-spike.md`); `NSAppleMusicUsageDescription` is in Info.plist.
+- **Checked** (2026-12-05, this Mac, before notarization): the pipeline end to end without the profile (it isn't
+  created yet); verify `valid on disk` / `satisfies its Designated Requirement`; `spctl` rejected as "Unnotarized
+  Developer ID" (expected); the mounted DMG holds `Yoin.app` (verifies `--deep --strict`) and the link. The signed,
+  hardened app launched with an empty data dir: window drawn (skiko), `libYoinMacPlayer.dylib` and JNA's
+  `libjnidispatch` loaded under library validation; with a test agent (`JAVA_TOOL_OPTIONS=-javaagent:…`) a child
+  process started through `jspawnhelper` and a JNA callback ran. Same app signed without `allow-jit`: crash at launch.
+- **Not done**: notarization itself (needs the profile); the WP8 acceptance on a second account or VM with the
+  quarantine flag; the Apple Music consent prompt after re-signing; `yoin://` and Google's redirect into the
+  notarized app; a DMG background; Intel (the app is arm64 only). `signMacApp` stays the quick, unhardened dev path.
+
+## Lyric translations (Mac 0.8 WP11, 2026-12-05)
+
+Android's Translate (`NowPlayingLyricsController.translateLyrics` + `LyricsRepository.translateLyricsWithProvider`)
+without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
+
+- **Key**: 文A (Yoin Symbols' animated translate painter, turning while it fetches, lit while shown) in the right
+  panel's header on the Lyrics tab and next to Focus's leave key; ⌘T; View › Translate Lyrics (checked while shown);
+  ? sheet. Enabled once there are lyrics.
+- **Flow** (Android's): a translation already in → show / hide. Else, with a Chinese translation language: Chinese
+  lyrics already → "Lyrics already appear to be …"; the current provider (QQ / NetEase / Huawei) asked for its own
+  translation by the song id the lyrics came with (`:shared LyricsRegistry.fetchTranslation`, aligned by timestamp in
+  `LyricTranslations`) → "Lyrics translated"; none → the next automatic provider that has one is offered in a 10 s toast
+  ("NetEase translation is available" · Switch: lyrics and translation replaced, "Lyrics translated from NetEase").
+  Server or LRCLIB lyrics, or a non-Chinese language (Android's AI path) → "No <language> translation for these
+  lyrics"; every provider failing → "Couldn't reach the lyrics services". Off at every song change (Android resets it
+  too); a translation stays with the song for the session (Android also caches it in Room — the Mac doesn't persist it).
+- **Display** (Android `LyricsFullscreenPane.LyricRow`): a second line under each translated line, 0.68 of its size
+  (bodyLarge under headlineSmall), Medium on the current line / Normal elsewhere, the line's colour at 82 % / 70 %,
+  4 dp above; lines without one show none. It unrolls (expand from the top + half-height slide, damping 0.92 /
+  stiffness 170, fade 120; Reduce motion: no slide) in a wave from the current line (32 ms a row, ≤ 18 rows) while the
+  current line is kept seated every frame until the rows settle. Panel and Focus.
+- **Settings › Lyrics › Translate lyrics into**: Android's eight languages (`GeminiConfig.SUPPORTED_TARGET_LANGUAGES`).
+  Default: the app language's (zh → Simplified / Traditional Chinese, else English). **Deviation**: Android defaults to
+  English for everyone and sends non-Chinese targets to AI; the Mac has no AI, so for zh the default is the language it
+  can serve. Not synced yet (the phone's `translation_language` setting is still carried, not applied).
+- Tests: `LyricTranslationTest` (outcomes, Android's Chinese-text rule, the toggle, the switch offer),
+  `LyricsLinksUiTest` (panel / Focus PNGs, Settings).
+- **Not done** (rest of WP11): lyrics search / apply sheet, select and copy lines.
+
+## Links and playlist editing (Mac 0.8 WP12, 2026-12-05)
+
+- **Copy link** (Android's Share, as the clipboard; `YoinApp.copyLink`) in the track menu and the album / playlist /
+  artist menu: the service's page — Spotify `https://open.spotify.com/<album|artist|playlist|track>/<id>`, Apple Music
+  `https://music.apple.com/<storefront>/<album|artist|playlist|song>/<id>` for catalog ids only (digits or a `pl.`
+  playlist; library ids have no page) — or on Subsonic a `createShare` link named like Android's share title ("Song —
+  Artist", "Album – Artist", the playlist's name); a playlist the server won't share by id goes as its songs; a refusal
+  (Subsonic error, HTTP 400 / 404 / 405 / 501) stops asking for the session and copies the name with Android's notice;
+  no artists on Subsonic. "Link copied". **Deviation**: Android writes Apple Music songs as `/track/<id>`, which
+  music.apple.com doesn't serve; the Mac writes `/song/<id>`. Android has no Yoin link format of its own (the
+  `:shared/openin` parser is for links coming in), so none is made here.
+- **Open in Spotify / Apple Music** (Android `openInLabel`, Launch symbol) where there is such a page: Spotify opens
+  in the Spotify app as its `spotify:` URI when it's installed, else the browser; Apple Music pages go to the browser,
+  which hands them to Music. Against the fake Spotify server nothing opens.
+- **Playlist editing** (Android `PlaylistDetailViewModel` / `PlaylistDeletions` / TrackMenu), for playlists the user
+  may edit (`LibraryItem.editable`: Subsonic not read-only and theirs, Spotify their own; never Apple Music): the page's
+  new ⋯ key (and the cover's / Library's right-click menu) has **Rename…** — an anchored popover under the title with
+  the name selected, Rename only when the trimmed name changed, ↩ / Esc; the new name shows at once, "Renamed", or the
+  old name back with "Couldn't rename playlist" (Subsonic `updatePlaylist` name, Spotify `PUT /v1/playlists/{id}`) —
+  and **Delete playlist…** — the confirm dialog ("Delete playlist?", "“X” will be removed from your library.",
+  Delete); the page closes and the playlist leaves Library / Home / the rail at once, "Playlist deleted" or it comes
+  back with "Couldn't delete playlist" (Spotify unfollows, as Android). A song's menu on its playlist page has
+  **Remove from playlist** (by row: one copy of a song listed twice goes; Subsonic the copy nearest the row in the
+  playlist as the server holds it now, Spotify by raw position with the page's `snapshot_id`); the row leaves at once,
+  the page reads the playlist again in place, "Removed from X" with **Undo** (Mac addition: Android has no Undo here),
+  which puts the song back at its position (Spotify `POST …/items` with `position`; Subsonic one `updatePlaylist` that
+  takes the tail off and adds the song + tail back, relying on removals before additions, as Navidrome does). No
+  reordering: Android has none.
+- Mocks: `mock_subsonic_desktop.py` renames with `updatePlaylist` `name` and answers `createShare` (`/share/<n>`;
+  `--no-shares` refuses); the test `FakeSpotifyServer` takes rename, position removals / inserts and playlist reads.
+- Tests: `PlaylistEditsTest` (editable, rename, row remove + Undo, shares and refusal, Spotify / Apple Music URLs),
+  `LyricsLinksUiTest` (⋯ menu, Copy link, Rename popover, Remove + Undo, delete dialog; PNGs light / dark).
+- **Not done** (rest of WP12): save / remove an album in the library (Spotify, Apple Music); the Share elsewhere panel
+  (song.link); Open in Yoin / incoming links.
+
+## Home: Echoes, Recently Played, the phone's layout (Mac 0.8 WP13, 2026-12-05)
+
+- **The phone's layout.** Home's sections, order and switches are Android's own model (`:shared` `HomeLayout`, the same
+  10-section catalog, `reconcile`, `forTwoColumn`, `moved` / `withEnabled` / `reset`, `homeEditStep`,
+  `homePersistAction`), kept **per account** in `StoreData.homeLayouts` as Android's document (`HomeLayoutCodec`,
+  `{"version":1,"sections":[…],"wide":{"pairs":[…]}}`) and synced as `home_layout` (`HomeLayoutSyncAdapter`; the cloud
+  sync table above). A document from the phone is kept exactly as written: a newer build's sections, row presets,
+  halves, units and keys ride along through a Mac edit. The Mac keeps its desktop composition (`pages/HomePage.kt`):
+  the account's layout at Home's width (`forTwoColumn`: a never-customized layout shows Android's large-screen default
+  in two columns), then the sections the Mac draws that have something today (Android's per-section `hasContent`),
+  then the rows `homeFeedRows` makes of the layout's pairs (Activities | Jump Back In by default). All Memories' slot
+  shows the Mac's Memories deck; Lyric Cards (Gemini Nano), Made For You and On Your Other Accounts aren't drawn on the
+  Mac (their place and switch still sync; Edit Home says "Shows on your phone").
+- **Edit Home** (`shell/Overlays.kt`): On Home (the shown sections in order, ↑ ↓, a switch) and Hidden (a switch brings
+  one back to its place), each with Android's supporting line; Restore default (Android's reset at Home's width: no
+  row, which syncs as a delete — a layout holding a newer build's sections keeps them, as on Android). Edits are
+  Android's edit steps at Home's width (two columns remember the pairs they show), written stamped now.
+- **Migration**: the Mac's old one-for-all order (`Settings.homeBlocks`) becomes each account's layout once (its blocks
+  in its order, in the slots they hold by default), stamped 0 so the phone's layout wins the first sync; an untouched
+  Mac writes nothing.
+- **回响 / Echoes** in Rediscover's slot (id `rediscover`), replacing the Mac's old "N months away" shelf:
+  `data/MacEchoes.kt` turns the Mac's rows into `:shared` `YoinEchoes` inputs (song notes, album notes — the phone's
+  synced ones too — and track scores as writings, every account that still exists, the active one first; library albums
+  with a day-precise release date as releases: the active account's Library lists (Home reads them again when they are
+  missing or older than 10 min, Library's rule; `LibraryItem.releaseDate` from Subsonic `releaseDate` / Spotify
+  `release_date` / Apple Music `releaseDate`, kept in the library snapshot) and the other accounts' snapshots; this
+  Mac's plays summed per album and day as listened days), each time a date in the Mac's zone. :shared decides
+  everything else (Feb 29, ranking, the score merged into the same day's note, Home's cards / row split and mode).
+  `pages/HomeEchoes.kt` draws Android's four layouts: **Cards** — each written echo a big card (cover-tinted container,
+  the cover on its shape: Bun for an album, Circle for a song, the score cookie on the shape's band; eyebrow, title,
+  byline, the words as a pull quote with every page as tall as the longest (≤ 4 lines), footer "Note · 2024", Open album
+  in the cover's tone), stacked under a 480 column, cover-left from it; several page sideways (dots and ‹ › by the
+  title with today's date, or a horizontal scroll) — then "Also today" and the row; **Row** (anniversaries, listened
+  days, scores on their own); **Fallback** — Rediscover's picks (`data/Rediscover.kt`, Android's `RediscoverSelection`
+  rules: rated or written about and not played here for 90 days, scored first, note cards for albums written about
+  but never played here every third place, songs whose album is on the shelf left off, Recently Added's albums left
+  out) with "N months away" / "N notes" on the band; **Hidden**. Tiles carry their label on the shape's band by
+  `:shared` `YoinReleaseMarks.coverBand`. Clicks as Android: a writing opens its album's scrapbook (a song's note with
+  the song in view: `Route.Album(…, focusTrackId, scrapbook = true)`), an anniversary or listened day the album, a
+  Rediscover song plays, an album opens; another account's writing opens All Memories (since WP16, as the phone). Double-click plays the album, right-click is its menu.
+- **Recently Played** (`HomeFeed.recentlyPlayed`, Android `spliceRecentlyPlayed`): the service's recently played
+  albums (Subsonic `getAlbumList2 type=recent`, Spotify's recently played tracks' albums, Apple Music `recent/played`),
+  once each, without the albums Activities shows as album cards; a cover shelf.
+- **Differs from Android**: (until WP14 album scores and reviews didn't echo or score Rediscover picks; they do now,
+  see the WP14 section); a writing's album
+  is known when this Mac played the song (or for an album note); plays are this Mac's, the newest 600; the empty day's
+  "next anniversary" isn't shown (Android's Home doesn't either); no midnight precompute (computed on Home); no drag,
+  sizes or pairing edits in Edit Home (the phone's are kept). Edit Home's rows drag to reorder since WP14.
+- Tests: `HomeLayoutsTest` (Android's document, restore default, per account, a phone document's unknown parts kept
+  through a Mac edit, the two-column default, the migration), `MacEchoesTest` (the words Android shows, the score merge,
+  Feb 29, fallback / hidden, release dates), `RediscoverTest`, `HomeFeedTest` (Recently Played), `MacCloudSyncTest`
+  (`home_layout` round trip with an Android-format record: kept byte for byte, the Mac's edit published as Android
+  writes it, taken by another device, reset and the delete), `HomeEchoesUiTest` (Home in the phone's order, the cards,
+  pager and clicks, the fallback row, Edit Home writing the document; PNGs light / dark).
+
+## Album score and review (Mac 0.8 WP14, 2026-12-06)
+
+Your own score and comment for an album, Android's album rating UX (`AlbumDetailScreen` `AlbumScoreEmblem` /
+`AlbumHeroComment`, `AlbumDetailComponents` `AlbumRateSheet` / `AlbumReviewField`, `AlbumScrapbookPage`
+`ReviewClipping` / `BlankReview`), with its rules and copy. Code: `shell/AlbumRating.kt`, `data/AlbumRatings.kt`,
+`LocalStore.setAlbumRating` / `setAlbumReview`, `ported/component/RatingBar.kt` (`RatingSliderHorizontal`).
+
+- **The score on the album page** (the header, before the scrapbook key): Android's `albumScore()` — your album score
+  (the cookie in the primary container), else the rated songs' average (the secondary container, with "2/6 rated"
+  beside it), else the dashed mould. A click (tooltip "Rate and comment") opens **Rate and comment**.
+- **Rate and comment**: Android's rate sheet as an anchored popover under the score (nothing on the Mac is a bottom
+  sheet): "Rate" and the album's name, the score emblem (the Mac's 12-sided cookie stands in for Android's groove
+  emblem; it lifts and leans while the bar is held and settles with a stamp on release), Now Playing's rating bar lying
+  down (Android `RatingSlider` `Orientation.Horizontal`: 0–10 in tenths, the number inside at the end, two-toned along
+  the fill; the score is saved when the bar is let go; the start is 0, which clears the album's score, as on Android),
+  then one review field that grows from a capsule (28) into a card (20) once focused or written, placeholder "Review",
+  the note field's look (mentions as chips, edits through `NoteEditorText.reconcile`), and under it, once there are
+  words, "Short comment  12 / 360" or "Review  412" (Android's count: plain words through `NoteMarkup.plainText`, code
+  points; `NeoDbShortCommentMax` 360). Done (⌘↩), Esc and a click outside close it; the words are saved on any close
+  when they changed (Android saves the draft when the sheet closes).
+- **Rules** (Android `NotesAndMemoriesRepository.setAlbumRating` / `setAlbumReview`): one row per account + album holds
+  both; a score is clamped to 0–10 and stamps `updatedAt`; 0 keeps the row (so the clear syncs and the review stays);
+  the review is trimmed, blank = none, `reviewUpdatedAt` = now for new words, kept for the same words, null once
+  cleared. Ids as Android keys them (Apple Music library albums `library:<id>`). Scores stay local (no server takes an
+  album score; Android pushes them only to NeoDB).
+- **Where it shows**: your review as one line under the header's facts (a click edits it); on the scrapbook beside the
+  cover a clipping in the primary container with the day it was written ("Just now", "2 days ago"…), or a pen in a
+  dashed circle ("Write a comment") — both, and the cover's score, open Rate and comment there; Home's Jump Back In marks
+  and the rail's tooltip show your score over the songs' average (`StoreData.shownAlbumScore`).
+- **回响 / Echoes and Rediscover**: as Android's ledger (`buildMemoryLedger`): a score echoes on the day it was given
+  ("Rated · 9.2"), a review on the day it was written (a "Review" card with the words); an album nothing names (not in a
+  library list, never played here) is left out. Rediscover reads your score before the songs' average (past the 60 %
+  gate), counts a review as writing, and an album you scored or reviewed but never played here can come back as a
+  note card.
+- **Sync**: `album_rating` and `album_review` both ways in Android's exact records (the cloud sync table above).
+- **Edit Home drag** (a WP13 leftover): the ⠿ handle now drags a shown section (the row lifts with a shadow, neighbours
+  make way on the spatial spring, 68-pt rows); the drop is Android's move at Home's width, the same edit as ↑ ↓. Hidden
+  sections' handles are dimmed (they have no place to move to until shown).
+- **Not on the Mac**: NeoDB (its line in the sheet, pushing the score and review, "What others say"); the groove
+  emblem and its award ceremony with haptics (the cookie and a small stamp instead); a linked album copy's score
+  (album links); typing new @ mentions in the review (existing ones edit as chips); page 1's three-line comment (one
+  line in the desktop header).
+- Tests: `AlbumRatingsTest` (Android's store rules, ids, the shown score, the count, Echoes writings, Rediscover),
+  `MacCloudSyncTest.should_syncAlbumScoresAndReviewsWithThePhone_inAndroidsFormat` (the golden Android records land on
+  the Mac; the Mac's score / review published as Android writes them, Android's own versions relayed; a second device
+  takes them; clears as values), `AlbumRatingUiTest` (the average, Rate and comment, the bar's release, the count,
+  Done, the header, clearing; the scrapbook's pen and clipping; PNGs light / dark), `HomeEchoesUiTest` (Edit Home drag).
+
+## Volume leveling (Mac 0.8 WP15, 2026-12-06)
+
+- **Settings › Playback › Volume leveling** under Streaming quality: **Off / By track / By album** (Android's and iOS's
+  words: 关 / 按曲目 / 按专辑), one choice, By album by default (owner 2026-11-04, Android and iOS), kept as
+  `settings.volumeLeveling` (Android's keys `off` / `track` / `album`), applied at once — to the song playing and the
+  preloaded ones too. A note says what it covers (Navidrome / Subsonic songs with ReplayGain tags; untagged songs play
+  as they are). Android shows it only for accounts with ReplayGain; the Mac shows it always (it only ever acts on
+  Subsonic songs).
+- **The gain** (`player/ReplayGain.kt`, ported from Android `player/ReplayGain.kt` + `data/model/ReplayGain.kt`): the
+  song's OpenSubsonic `replayGain` (:shared `SongAudio`, now on `DesktopTrack.replayGain`), "0 dB and no peak" read as no
+  tag; By track = the track gain, By album = the album gain else the track's; +4 dB pre-amp; lowered so the song's peak
+  (the track's, else the album's) stays at full scale; untagged and Off = unity.
+- **Where it applies**: the Swift AV engine (`ReplayGain.swift`, iOS's AVAudioMix method; docs/mac-player.md): each
+  item's audio mix from a table the JVM sends per song id (`MacPlayerNative.setGains` → `yoin_player_set_gains`). Local
+  and streamed Subsonic files, transcodes included (as Android). Not Apple Music or Spotify: Android levels neither
+  (their services do).
+- **Differs from Android**: AVAudioMix can't raise a song (volume ≤ 1, iOS's limit too), so a gain above 0 dB (a quiet
+  master, often only after the +4 dB pre-amp) plays at full scale where Android's audio processor would boost it up to
+  the peak. Not here: iOS's Spatial audio switch, a ReplayGain debug line, Android's tip for the setting.
+- Tests: `ReplayGainTest` (Android's vectors: sources, pre-amp, peak guard, untagged / Off, the server's zeros, the Mac
+  cap; the table sent at load, for added songs and when the setting changes, not resent unchanged; kept across
+  launches), `PlaybackAboutUiTest.volumeLevelingSetting` (the chips reach the store and the playing song's gain; PNGs
+  light / dark), `swift test` `ReplayGainTests` (the table's parsing and cap, each queued item's AVAudioMix volume, a new
+  table reaching the items already enqueued, no mix for unity).
+
+## Memories and All Memories (Mac 0.8 WP16, 2026-12-06)
+
+Android's Memories (`ui/memories/`: `MemoriesScreen`, `MemoriesDeckCoordinator`, `MemoryEntryResolver`, `MemoryCardFace`,
+`MemoryTitleEditor`, `MemoryDiary`) and All Memories (`ui/memories/ledger/`, `data/memory/MemoryLedger*.kt`, `MemoryGrid.kt`)
+on the Mac, with Android's rules and words. Code: `data/memories/` (`MemoryCopy.kt` and `MemoryLedgerViews.kt` are
+Android's copy, ledger views and wall ported verbatim; `MacMemories.kt` the candidates, pool, deal and cards over the
+store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/MemoriesPage.kt`, `pages/MemoryLedgerPage.kt`.
+
+- **Which albums** (Android `AlbumMemoryCandidateBuilder`): per account (the one in use 48, each other 24), seeded in
+  Android's order — album score / review rows, album notes, then the albums of noted or scored songs and of plays —
+  an album is a Memory when written about (60 % of its songs scored, a review, or two notes) and it has four songs or more
+  (unknown counts don't block); the pool best first (reviewed, coverage, notes, the latest play). Every account that works
+  counts; another account's Memory is read only, and opening its album asks first ("Switch to …?", Android's notice) and
+  switches.
+- **Memories** (⌘3, View › Memories, Home's deck): a deck of six dealt at random from the pool (Android `MEMORY_DECK_SIZE`),
+  the focused card first when opened from Home; the dots (each in its album's colour) and ‹ › move through it, and past
+  either end a new deck of the ones not shown is dealt (Android's pull past the last card). The **card**: the cover with the
+  score seal on its corner (your album score, else the songs' average with "Avg.", else the dashed mould with "Unrated"
+  — the Mac's 12-sided cookie, as the album page, in place of Android's groove emblem), the title (yours, else the phone's AI
+  title, both in the serif; else the album's name), the album, artist · year, the excerpt (Android `MemoryExcerpt`: whole
+  sentences of your review, else a song note in album order, else the shortest; the first that fits five lines, signed
+  "Your review · Jul 26" / "Your note · Night Ferry 0:52"; never cut), Diary (with the notes' count) and Go to album, and
+  "From <account>". The **diary**: your review under its date, or Yoin's words while there's none — the phone's Gemini
+  narration when its key (`narration-v2:<brief hash>`) is today's brief, else Android's template (`MemoryVoice`, in the
+  language you write in) — then album notes, the songs you scored or wrote on in album order with their notes by anchor (a
+  click plays from there), and the foot: plays and days since you first heard it here. A main column of 900 or more shows
+  card and diary side by side (Android's spread); narrower, Diary turns the card to the diary. "Last heard" in the top
+  bar; All Memories beside the deck keys.
+- **The title editor** (Android `MemoryTitleEditor`): a click on the title (your own account's Memory) edits it in place in
+  the same type, seeded with the shown title (empty, with Yoin's / the album's name as the placeholder, when the album's
+  name stands in); one line, 80 characters; Restore AI title (your title over the phone's), Cancel, Save; Return saves, Esc
+  cancels. Saving the same words writes nothing; an emptied field restores Yoin's title. Store rules are Android's
+  `AlbumMemoryTitleStore`: trimmed, `updatedAt` = the edit, a restore deletes the row (synced as `album_title`, a delete).
+- **All Memories** (⌘4, View › All Memories, Home's All Memories card, another account's 回响 writing): Android's ledger
+  page — "All Memories", the four figures (albums, written, characters, songs scored), the wall (a cell a month, a week or a
+  day as you write more; cells coloured from their albums' covers, split on the diagonal; a click shows that stretch only,
+  its chip clears it), then Timeline (months newest first, quiet months folded into one line, an album's card with its
+  memory title, score, review and scored songs, song notes and unnamed scores as small cards), Cards or List (sorted by
+  Recent, Highest score or Name; the view is kept in settings), "From <account>" when two accounts have memories, and
+  "Kept since …". Entries are every account's song notes, scored songs, album notes, album scores, reviews and titles, the
+  phone's synced ones too (`MacMemoryLedger`, Android's ids and kinds); an album opens its page (another account's after
+  the notice).
+- **Home**: All Memories' slot (now named so in Edit Home, with Android's supporting line) shows the Memories deck — the
+  pool's best five, fanned; the top card opens Memories on it — and Android's All Memories card (the count of memories
+  written, or of scores, over the wall), which opens All Memories.
+- **Sync**: your titles both ways, the phone's AI titles and narrations kept and relayed (the cloud sync table above).
+- **Differs from Android**: the Mac learns a song's album from its own plays (no song → album table), so a note or score on a
+  song this Mac never played counts toward its album only once the album's songs are loaded (the account in use; another
+  account's albums aren't loaded, Android reads their disk cache); no Groove award ceremony, emblem rings or haptics; the
+  diary doesn't write reviews (the album page's Rate and comment does) and has no NeoDB line or "What others say"; no
+  gestures (pull to deal, swipe up to Home) — keys and dots instead; no AI (titles and narrations come from the phone);
+  the wall's month cells are six to a row; the timeline is one column.
+- Tests: `MemoriesTest` (eligibility and seeds, the pool's order and the deal, the card — title precedence, score kinds,
+  excerpts, the diary rows —, the phone's narration only on today's key, the title editor's outcomes and store rules, the
+  ledger's entries / items / timeline / wall), `MacCloudSyncTest.should_syncMemoryTitlesAndThePhonesMemoryCopy_inAndroidsFormat`
+  (the golden `album_title` / `memory_copy` / `memory_title` records land; a Mac title and a restore published as Android
+  writes them; the AI lines relayed unchanged; a second device follows; LWW back), `MemoriesUiTest` (spread, card, diary, the
+  title saved and restored, a dot; All Memories' views and a picked stretch; PNGs light / dark).
+
+## Library extras: list, sort, release marks, artists, Inbox (Mac 0.8 WP17, 2026-12-06)
+
+Android's Library (`ui/library/`: `LibrarySortRow`, `LibrarySort`, `LibraryLayoutStore`, `LibraryMorphCell`), release marks
+(`ui/component/ExplicitBadge.kt`, `ReleaseKind.kt`, :shared `YoinReleaseMarks`), artist page (`ArtistDetailScreen`) and
+Inbox (`ui/inbox/`, `data/inbox/`) on the Mac. Code: `pages/LibraryPage.kt`, `pages/LibrarySort.kt`, `pages/InboxPane.kt`,
+`app/InboxActions.kt`, `data/Inbox.kt`, `ported/component/ReleaseMarks.kt`, `pages/ArtistSearchPages.kt`.
+
+- **Grid / list**: the key at the end of the filter row (ViewList while the grid shows, ViewCards while the list shows;
+  "Show as list" / "Show as grid"), one choice for every view and account (`settings.libraryLayout`, Android's
+  `yoin_library_layout`). The list is Android's: 320-wide rows, the cover on its Yoin shape (56), the title, a line per kind
+  — in All "Kind · creator" (the creator muted), else the artist / owner · songs / "N albums" — and the row's end marks.
+- **Sort** (Android `librarySortOptions` / `LibrarySorter`): a menu on the row's start key, the view's options with the
+  current one checked — All / Albums / Playlists: Recents, Recently added (where that kind has library dates: Subsonic and
+  Apple Music both, Spotify albums only), Alphabetical, Creator; Artists: Recents, Alphabetical; Songs, Favorites and Inbox
+  none. Kept per account and view (`settings.librarySorts`, "<account>/<view>"). Alphabetical by the locale's collation, a
+  leading article skipped on Subsonic; Recently added newest first (an artist as new as its newest album in All), undated
+  last; Recents = opened here (`StoreData.libraryOpens`, Android `LibraryRecents`), played here or in the service's
+  recently played, never seen last; Creator = artist / owner / the artist's own name.
+- **Release marks**: the Explicit E (a rounded square with the E knocked out, sized from the text by :shared's rules; "Explicit"
+  to VoiceOver) after song titles (Library's Songs, the album page's rows, search and top songs), after the album page's title,
+  and at a row's end; read from OpenSubsonic `explicitStatus`, Spotify `explicit` (an album is explicit when a song is) and Apple
+  Music `contentRating` (`LibraryItem.explicit` / `TrackItem.explicit`, kept in the library snapshot). An EP or a single wears
+  its kind as plain text (Android `coverKindTag`, 10 sp Medium at 78 %, never a chip) at the row's end (in the grid after the
+  artist); the album page's header names the real kind (Android `headerKind`) and drops Apple Music's " - EP" / " - Single".
+  Kinds are read, never guessed (`LibraryItem.releaseKind`: Subsonic `releaseTypes`, Spotify `album_type` with a four-song
+  "single" an EP, Apple Music `isSingle` / `isCompilation` / the suffix).
+- **Artist page**: the discography newest first with Android's kind filter (All / Albums / Singles & EPs / Compilations,
+  :shared `ReleaseKindFilter.offeredFor`: shown when two kinds or more are there; unknown kinds only in All), and Follow /
+  Favorite where the service has favorites (Android `Capability.FAVORITES`): Spotify "Follow" / "Following" (`PUT` / `DELETE
+  /v1/me/library?uris=spotify:artist:…`, the state from `/v1/me/library/contains`), Subsonic "Favorite" / "Favorited" (`star` /
+  `unstar` with `artistId`, the state from the artist's `starred`); Apple Music has none. Optimistic, with Android's pop; put
+  back with "Couldn't save the change" when refused. `MusicLibrary.setFavorite` / `isFavorite` / `favoriteItems`.
+- **Inbox** (收件箱), Library's first chip: a to-listen list of songs and albums, local to this Mac (never synced, as on
+  Android). Add to Inbox is a search field at the top (the account in use's songs and albums, Android's "+" sheet without the
+  barcode scan); a hit adds with Undo ("Added to your Inbox"), "In your Inbox" once listed; the same song again comes back to
+  the top (kind, title and artist folded). The free Inbox holds ten ("7/10"), the oldest leaving quietly for an eleventh
+  (Android `InboxCapacity`). Rows: the cover on its shape, the title, "artist · album" / "Album · artist", "Searched · 12 min
+  ago", and Add to Library where the account in use has the entry (Android's route: a song → Subsonic star / Spotify Liked
+  Songs / Apple Music library; an album → Spotify Your Library / Subsonic star / Apple Music every song), "In Library" after,
+  or a search again when not found; hover shows Archive (Android's swipe right): the free Inbox lets it go, Undo brings it back,
+  and the first archive shows Android's note. A click opens the album or plays the song; right-click has Add to Library and
+  Archive. An entry not yet looked for in the account in use is searched there once (Android `matchMissing`).
+- **Mac tip**: Library's one-time tip (the album page's rich tip, under the filter row with a ring on it): "One Library, three
+  ways in" — Inbox / Sort / List / grid. **Its words were written here, in Android's tip style, not by Argon: they need the
+  owner's review** (AGENTS.md "Tips Follow Every Feature").
+- **Choice chips** (also in this round): Settings' Streaming quality, Volume leveling, Translate into, Appearance and Library's
+  filters are Android's FilterChip — unselected outlined (outlineVariant, no fill), selected secondaryContainer with a leading
+  check — so the choice reads in the dark scheme too (it was two close fills).
+- **Differs from Android**: no grid ⇄ list cell morph (the cells animate into place); no fast scroller or its sections; the
+  grid's marks sit after the artist instead of on a cover band; the Inbox has no barcode scan, share sheet, clipboard links,
+  per-account match panel or unlimited Inbox / archived section (the Mac finds entries in the account in use only); the
+  artist page shows every release (no "Show all", Latest tag or explicit / clean twin collapse); no Explicit on Spotify
+  library albums (their list carries no flag).
+- Tests: `LibraryExtrasTest` (sort options per view and service, the stored choice's fallback, each order, release kinds,
+  the kind filter, the Inbox's dedupe / roll-off / Undo), `PagesLogicTest`, `LibraryExtrasUiTest` (the tip, grid, list, the
+  sort menu, the Inbox from search to Add to Library and Archive with Undo, the artist filter and Favorite, Settings' chips;
+  PNGs light / dark).
+
+## Not done yet
+
+Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
+album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
+"Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
+the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the
+AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization (the pipeline is ready, the owner's `notarytool` profile isn't: "Release
+DMG"); a VoiceOver pass and
+the app menu's zh in the packaged app (WP7 / WP9 above).

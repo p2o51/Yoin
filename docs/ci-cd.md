@@ -6,12 +6,12 @@ Yoin uses GitHub Actions for continuous integration and release automation.
 
 | Workflow | File | Trigger | What it does |
 | --- | --- | --- | --- |
-| **CI** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | push to `main`, every PR, manual | ktlint, unit tests, Android Lint, assemble debug APK |
+| **CI** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | push to `main`, every PR, manual | ktlint, unit tests, Android Lint, assemble debug APK, desktop (macOS) tests |
 | **Release** | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | tag `v*`, manual | build signed AAB + APK, create a GitHub Release, optional Google Play internal-track upload |
 
 ### CI jobs
 
-CI runs four jobs in parallel and a final **`CI gate`** job that aggregates them.
+CI runs five jobs in parallel and a final **`CI gate`** job that aggregates them.
 The gate is the single status check enforced by branch protection, so individual
 jobs can be renamed or added without reconfiguring the protected branch.
 
@@ -19,6 +19,17 @@ jobs can be renamed or added without reconfiguring the protected branch.
 - **Unit tests** — `./gradlew test` (app JVM/Robolectric tests + the playground module)
 - **Android Lint** — `./gradlew :app:lintDebug`, gated against `app/lint-baseline.xml`
 - **Assemble debug APK** — `./gradlew assembleDebug` (APK uploaded as a build artifact)
+- **Desktop (macOS) tests** — `./gradlew :desktopApp:test :shared:jvmTest` on `macos-latest` with JDK 21: the Mac
+  desktop app's unit and Compose UI tests (offscreen scenes; their PNGs are uploaded with the reports) and
+  `:shared`'s common tests on its `jvm()` target. No MusicKit AARs and no Swift build (the tests use the JVM fakes of
+  the Swift player), so it also runs on fork PRs. Its own heap settings (3 GB Gradle, 2 GB Kotlin, 2 workers) for the
+  7 GB runner, written inline because `gradle-ci-memory` reads Linux's `nproc` / `free`.
+
+The Android jobs (and the Release workflow) pass **`-Pyoin.desktop=false`**, which leaves `:desktopApp` out of
+`settings.gradle.kts`: they don't configure Compose Desktop, download skiko or need the JDK 21 toolchain, and
+`./gradlew test` there stays the Android set. (`./gradlew test` never ran `:shared`'s tests: a KMP module has no
+`test` task. `:shared:jvmTest` runs in the desktop job; `:shared:testAndroidHostTest` is not in CI.) Locally,
+without the flag, `:desktopApp` is part of the build as before.
 
 Reports (ktlint, test, lint) and the debug APK are uploaded as artifacts on every run.
 
@@ -90,6 +101,20 @@ Before signing off any `0.x.y` release across platforms, complete the mandatory 
 
 1. On the iOS line (`claude/project-thread-2amedi` until merged into `main`), update `MARKETING_VERSION` and `CURRENT_PROJECT_VERSION` in `iosApp/project.yml` and regenerate the Xcode project (`cd iosApp && xcodegen generate`).
 2. Build the Release `:shared` framework (`./gradlew :shared:assembleYoinSharedReleaseXCFramework`), archive the `Yoin` scheme in Xcode (**Product → Archive**), and distribute via **TestFlight** (covering iPhone, iPad, and iPad-on-Mac multiplatform builds).
+
+### 2a. macOS desktop app (`desktopApp/`)
+
+Not released yet (aimed at `0.8.0`). The release build is `scripts/mac/release-dmg.sh`
+([`docs/mac-ui.md`](mac-ui.md), "Release DMG"): the app image with Info.plist at 0.8.0 (jpackage refuses 0.x, so
+`patchMacInfoPlist` writes it), every Mach-O signed inside out with the Developer ID, hardened runtime and a secure
+timestamp (including JNA's natives inside its jar), `mac/entitlements.plist` (`allow-jit` only), a local pre-flight
+of every signature, then `notarytool submit --keychain-profile yoin-notary --wait` + `stapler` for the app and for
+the DMG (volume "Yoin 0.8.0", Applications link). Output: `release/mac/Yoin-<version>-<commit>.dmg` with the
+notary logs. **Owner, once:** `xcrun notarytool store-credentials yoin-notary --apple-id <Apple ID> --team-id
+M75T74PTC4` (app-specific password; it stays in the login Keychain). Without the profile the script stops before
+submitting, writes `…-unnotarized.dmg` and exits 2. Not in CI (needs the Developer ID key and the profile on the
+Mac). `./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=<JDK with jpackage>` stays the quick dev build (signed,
+not hardened or notarized).
 
 ### 3. HarmonyOS (`harmony/`)
 

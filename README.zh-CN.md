@@ -77,6 +77,11 @@
 - **存储、同步与端侧 AI**：Keychain 凭证加密存储、`GoogleSignIn` `9.2.0`（与 Android 互通的 `drive.appdata` 云同步）与 Apple iCloud（CloudKit 私有库，支持四步校验迁移）、Apple Intelligence / Foundation Models（端侧歌词卡片生成）
 - **小组件与实时活动**：WidgetKit 与 ActivityKit（`YoinWidgets`）
 
+### macOS 桌面版（`desktopApp/`，开发中）
+
+- **界面与运行时**：Compose Multiplatform 桌面版 + Material 3，运行在 JDK 21（JetBrains Runtime）上，通过 `jvm()` 目标使用 `:shared`
+- **播放**：Swift 播放库（`mac/YoinMacPlayer`：MusicKit、`AVQueuePlayer`、正在播放与媒体键），经 JNA 调用；Spotify 以 Connect 遥控方式播放
+
 ### 鸿蒙（`harmony/`）
 
 - **界面与运行时**：Flutter for OpenHarmony（`3.41.10-ohos`，Dart `3.11.5`）、DevEco Studio API 26
@@ -108,6 +113,7 @@ flowchart TD
 
 - **Android (`0.6.4`)**：正在 Google Play 封闭测试（需 Android 8.0+），前往 [yoin.gojyuplus.com/zh/](https://yoin.gojyuplus.com/zh/) 约两分钟即可加入。
 - **iOS 与 iPadOS (`0.6.4`)**：TestFlight 测试中，支持 iPhone、iPad 与 Mac，已具备多账号播放、唱歌模式、在 Yoin 中打开、脏标「E」与 EP 筛选、Memories 全文搜索、三页签分享图片、专辑「关于」与发行日期、首页原地编辑与 iPad 双栏布局、Apple Intelligence 歌词卡片及与 Android 互通的 iCloud / Google Drive 同步。
+- **macOS (`desktopApp/`)**：原生 Mac 版正在开发中（Navidrome / Subsonic、Apple Music、Spotify Connect，以及与 Android 互通的云同步）；正式推出前，可通过 TestFlight 在 Apple 芯片 Mac 上使用 iPad 版。
 - **鸿蒙 (`harmony/`)**：原生鸿蒙版本正在开发中，适配鸿蒙手机与二合一 PC。
 
 ## 构建

@@ -66,3 +66,4 @@ iosApp/Config/Spotify.local.xcconfig
 
 # Python bytecode (scripts/)
 __pycache__/
+/desktopApp/build
