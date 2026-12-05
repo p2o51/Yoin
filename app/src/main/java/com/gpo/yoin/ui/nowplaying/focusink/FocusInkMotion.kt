@@ -128,7 +128,24 @@ data class FocusLineState(
     /** R3 flat: how far the ink takes the field's colour (distance hierarchy). */
     val tone: Float,
     val pos: Float,
+    /** The line is between two places (a scroll, its exit glide, its entry): not snapped to device pixels. */
+    val moving: Boolean = false,
 )
+
+/**
+ * R3's tone by distance [d] from the line after the current one, as the prototype's steps (.05 up to
+ * one line away, .09 at two, .30 from three) but joined linearly between them so a line moving past a
+ * step doesn't pop; faded out as the line becomes current ([cur]).
+ */
+fun focusTone(d: Float, cur: Float): Float {
+    val t = when {
+        d <= 1f -> 0.05f
+        d <= 2f -> 0.05f + (0.09f - 0.05f) * (d - 1f)
+        d <= 3f -> 0.09f + (0.30f - 0.09f) * (d - 2f)
+        else -> 0.30f
+    }
+    return t * (1f - cur.coerceIn(0f, 1f))
+}
 
 /** A leaving line's swell in the pool (`uStir`), in dp. */
 data class FocusStir(
@@ -299,13 +316,14 @@ fun focusLineStates(
         }
         val yc = y + hdp(i) * sc.toFloat() / 2
         val pos = (i - (idx - 1 + e)).toFloat()
-        val d = abs(pos - 1)
-        val tone = if (cur > 0.5) 0f else if (d <= 1.5f) 0.05f else if (d <= 2.5f) 0.09f else 0.3f
+        val tone = focusTone(abs(pos - 1), cur.toFloat())
+        val moving = e < 1.0 || (rel == -2 && into < FocusInkParams.LeaveGlideSec) || enP > 0 || ya.isNaN() != yb.isNaN()
         if (y > frame.winBottom + 10) continue
         out += FocusLineState(
             index = i, rel = rel, cur = cur.toFloat(), scale = sc.toFloat(), y = y, yCenter = yc,
             soak = soak.toFloat(), start = start.toFloat(), entry = enP.toFloat(), opacityIn = opIn.toFloat(),
             advX = advX.toFloat(), advY = advY.toFloat(), exitOn = exitOn, trackEntry = trEn, tone = tone, pos = pos,
+            moving = moving && !reducedMotion,
         )
     }
     return out
@@ -336,12 +354,18 @@ fun focusStirs(
     }
 }
 
-/** R3's line box (dp, screen): the glyph block padded by [FocusInkParams.Pad], snapped to device px. */
+/**
+ * R3's line box (dp, screen): the glyph block padded by [FocusInkParams.Pad]. A line at rest sits on
+ * whole device pixels (crisp, like normal text); a moving one is not snapped, so it glides without
+ * one-pixel steps.
+ */
 fun focusLineBox(line: FocusLineState, metric: FocusLineMetric, frame: FocusLyricFrame, density: Float): FloatArray {
     val pad = FocusInkParams.Pad.toFloat()
     val s = line.scale
-    val bx = ((frame.lyricX - pad * s) * density).roundToInt() / density
-    val by = ((line.yCenter - metric.heightDp * s / 2 - pad * s) * density).roundToInt() / density
+    val x = frame.lyricX - pad * s
+    val y = line.yCenter - metric.heightDp * s / 2 - pad * s
+    val bx = if (line.moving) x else (x * density).roundToInt() / density
+    val by = if (line.moving) y else (y * density).roundToInt() / density
     return floatArrayOf(bx, by, (frame.lyricWidth + 2 * pad) * s, (metric.heightDp + 2 * pad) * s)
 }
 

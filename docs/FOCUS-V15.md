@@ -36,7 +36,7 @@ Code: `app/src/main/java/com/gpo/yoin/ui/nowplaying/focusink/`.
 | Paper | rough .5, gran .4 (× .24), grain .042 light / .055 dark |
 | Pool | chroma 1.5 (+.1 dark), calm .45, bleedSoft 1.2, coverStill .9, stillLow 1, lmin .835, darkL .36, light mean .872 (+.06 mono), spill 1, the ink band edge .09, chroma caps .17 / .19, dark yellow→green and orange→red hue push |
 | Cover edge | fB .30 × per-track depth, edgeFlow .7 (with flow 1.7 as its clock), edgeTen .6, edgeVar .8, edgeHard 0, pigment 0, scrim .55 over 72 dp (darken if the cover's top luminance < .42) |
-| Lyrics | 27 / 22 dp (bold 700 / regular 480), line height 1.24, gap 13 dp, x 28 dp, glyph pad 30 dp, R3 tones (0 / .05 / .09 / .30 by distance), scroll 0.75 s cubic ease-out, leaving line 0.9 s quadratic glide |
+| Lyrics | type = the original Focus list's (round 4): 25.6 sp GSF Rounded SemiBold / 22.4 sp GSF Normal, line height 1.5 (the prototype's 27 / 22 dp at 700 / 480, 1.24 is replaced); gap 13 dp, glyph pad 30 dp, R3 tones (0 / .05 / .09 / .30 by distance, joined linearly), scroll 0.75 s cubic ease-out, leaving line 0.9 s quadratic glide |
 | Top exit | exitDur 2.2 s, exitDrift 88 dp, stir 2.75, stirSize 1.9, stirCover .55, zone 110 dp, pale ink (`ink` 浅) |
 | Bottom entry | enDur 1.1 s, enDrift 74 dp, emerge +9 dp |
 | Track change | trDur 1.3 s (swap at .45, ×.35 if another skip arrives), trLinger 8 s, trRaw .6, trWave 1.2, trPal .5 s, trSpin .35 |
@@ -134,6 +134,28 @@ The fix:
 The app's controls and title keep their own focus motion. On a predictive-back preview the stage and the dots shrink in place with the rest of the stage (`backPreviewTransform`).
 
 Frame strips (stage progress e = 0, .15, .3, .45, .6, .75, .9, 1): `focus-v15-android/side-by-side/transition-enter-strip.jpg` and `…-exit-strip.jpg`.
+
+## Lyric type and line motion (round 4)
+
+**Type.** The owner asked to switch to 「我们原本那个 focus 里面的那个字体」. The ink lyrics now use exactly the app's original Focus lyric list type, instead of the prototype's GSF 700 / 480 at 27 / 22 dp with line height 1.24, which read heavy:
+- **Current line:** `bodyLarge` × `FocusLyricScale` (25.6 sp) in `GoogleSansFlexRounded` SemiBold (`wght` 600, `ROND` 100).
+- **Other lines:** `bodyMedium` × 1.6 (22.4 sp) in `GoogleSansFlex` Normal.
+- **Rows:** the current line's line height (24 / 16 = 1.5); tracking 0.
+
+The faces are resolved through Compose's font resolver from the app's own font families. CJK therefore comes from the same system-CJK fallback, at the same weight, as the old list. The sizes are sp, so they follow the font scale. `FocusInkLineContinuityTest` pins the sizes to the app's `Typography`. One difference from the old list: a line keeps one wrap (laid out at the current line's size) in both roles.
+
+**Line motion** (「位移的时候，起点和终点中间的动画老是对不上」). The positions and the scale were already continuous: one 0.75 s ease for both, with the old pose at the change and the new pose when settled. What didn't match was what each line was drawn from:
+1. **Two renders that disagreed.** A line is cross-faded between two renders — the current style at the current size and the rest style at the rest size. In Latin the two weights have different advances, so glyphs sat at different x in the two renders and the hand-over read as a slide or double image. Now both renders place every grapheme on the same origins, the mean of the two styles' advances. Each is within about 1.5 % of its own spacing; CJK is exact. They also share baselines, taken from the current style's metrics. Joined scripts (Arabic, Indic, Thai) are drawn whole.
+2. **Stretched slots.** Each slot's texture rect included rounding slack (`ceil` + 2 px), which stretched the two renders differently, a 1–2 px vertical mismatch. Rects are now exactly the content box.
+3. **Tone steps.** R3's tone jumped (.05 → .09 → .30) as a line crossed a distance step mid-move. It now runs linearly between the same settled values.
+4. **Pixel snapping.** Lines snapped to whole device pixels every frame, so moving lines stepped by a pixel. Only lines at rest snap now.
+
+`FocusInkLineContinuityTest` checks all of this:
+- It steps a real-timestamp song (uneven lines, two-row wraps) at 120 Hz through several changes.
+- Every line's box stays within its ease's own velocity bound in every frame, scale and tone never step, and the frames either side of a change are identical.
+- Settled lines sit on whole pixels, two-row lines keep their rows, and both renders map every point of a line to the same place.
+
+Before/after stills: `focus-v15-android/type-before-after/`.
 
 ## The edge dots (波点)
 

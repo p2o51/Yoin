@@ -66,12 +66,18 @@ class FocusInkRenderDumpTest {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
 
+    /**
+     * The original Focus lyric faces (round 4): the current line GSF Rounded SemiBold (wght 600, ROND 100 —
+     * AWT can't set axes, so FOCUS_INK_FONT_CURRENT points at a static instance of it), the rest GSF 400;
+     * CJK in PingFang (Semibold / Regular) standing in for the device's system CJK font.
+     */
     private fun fontFor(text: String, bold: Boolean, sizePx: Float): Font {
         val cjk = text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
         return if (cjk) {
-            Font("PingFang SC", if (bold) Font.BOLD else Font.PLAIN, 1).deriveFont(sizePx)
+            Font(if (bold) "PingFang SC Semibold" else "PingFang SC", Font.PLAIN, 1).deriveFont(sizePx)
         } else {
-            Font.createFont(Font.TRUETYPE_FONT, File(if (bold) "src/main/res/font/google_sans_flex_700.ttf" else "src/main/res/font/google_sans_flex_500.ttf")).deriveFont(sizePx)
+            val current = System.getenv("FOCUS_INK_FONT_CURRENT") ?: "src/main/res/font/google_sans_flex_600.ttf"
+            Font.createFont(Font.TRUETYPE_FONT, File(if (bold) current else "src/main/res/font/google_sans_flex_400.ttf")).deriveFont(sizePx)
         }
     }
 
@@ -102,7 +108,8 @@ class FocusInkRenderDumpTest {
         fun smallOf(p: FocusInkPalette) = BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, 32, 32, p.small, 0, 32) }
         ImageIO.write(smallOf(palA), "png", File(dir, "smallB.png"))
         val probe = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB).createGraphics()
-        val measure = FocusTextMeasure { text -> probe.getFontMetrics(fontFor(text, true, 27f * 100)).stringWidth(text) / 100f }
+        val fsA = FocusInkParams.FsActive.toFloat()
+        val measure = FocusTextMeasure { text -> probe.getFontMetrics(fontFor(text, true, fsA * 100)).stringWidth(text) / 100f }
         // the stage's own geometry for this window (the app's positions as the prototype's phone has them)
         val geo = if (s.twoColumn) {
             focusStageGeometry(s.w, s.h, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
@@ -112,7 +119,7 @@ class FocusInkRenderDumpTest {
             focusStageGeometry(s.w, s.h, false, 24f, s.w - 48f, s.h - 200f, s.h - 80f, Float.NaN, Float.NaN, 0f, 0f)
         }
         val frame = geo.frame
-        val layouts = focusLayoutLines(s.lines, frame.lyricWidth, 27f, measure)
+        val layouts = focusLayoutLines(s.lines, frame.lyricWidth, fsA, measure)
         val clock = object : FocusSongClock {
             override val lineCount = layouts.size
             override fun startSec(i: Int) = i * 4.6
@@ -124,7 +131,7 @@ class FocusInkRenderDumpTest {
         val idx = clock.lineAt(songT)
         val regular = (lines.minOf { it.index })..(lines.maxOf { it.index })
         val bold = focusBoldWindow(idx, clock.lineCount)
-        val (regImg, regSlots) = atlas(layouts, regular, 22f / 27f, false, frame.lyricWidth)
+        val (regImg, regSlots) = atlas(layouts, regular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
         val (boldImg, boldSlots) = atlas(layouts, bold, 1f, true, frame.lyricWidth)
         ImageIO.write(regImg, "png", File(dir, "atlasR.png"))
         ImageIO.write(boldImg, "png", File(dir, "atlasB.png"))
@@ -186,18 +193,33 @@ class FocusInkRenderDumpTest {
         g.color = java.awt.Color.WHITE
         val slots = HashMap<Int, FloatArray>()
         var y = 0
-        val lh = 27f * 1.24f
+        val fsA = FocusInkParams.FsActive.toFloat()
+        val lh = fsA * FocusInkParams.LineHeight.toFloat()
         for (i in range) {
             val h = heights.getValue(i)
             layouts[i].rows.forEachIndexed { r, row ->
                 if (row.isEmpty()) return@forEachIndexed
-                val f = fontFor(row, bold, 27f * k)
-                g.font = f
-                val fm = g.fontMetrics
-                val mid = y + (pad + (r + 0.5f) * lh + 27f * 0.02f) * k
-                g.drawString(row, pad * k, mid + (fm.ascent - fm.descent) / 2f)
+                // baselines and glyph origins from the current style, as the device's atlas
+                val cur = fontFor(row, true, fsA * k)
+                val fm = g.getFontMetrics(cur)
+                val baseline = y + (pad + (r + 0.5f) * lh + fsA * 0.02f) * k + (fm.ascent - fm.descent) / 2f
+                g.font = fontFor(row, bold, fsA * k)
+                // both styles on the mean of their advances, as the device's atlas
+                val fmRest = g.getFontMetrics(fontFor(row, false, fsA * k))
+                var x = pad * k
+                var c = 0
+                while (c < row.length) {
+                    val n = Character.charCount(row.codePointAt(c))
+                    val glyph = row.substring(c, c + n)
+                    g.drawString(glyph, x, baseline)
+                    val frc = g.fontRenderContext
+                    val wCur = fm.font.getStringBounds(glyph, frc).width
+                    val wRest = fmRest.font.getStringBounds(glyph, frc).width
+                    x += ((wCur + wRest) / 2).toFloat()
+                    c += n
+                }
             }
-            slots[i] = floatArrayOf(0f, y.toFloat(), slotW.toFloat(), h.toFloat())
+            slots[i] = focusAtlasContentRect(y.toFloat(), k, lyricWidth, layouts[i].metric.heightDp)
             y += h
         }
         val w = mask.width

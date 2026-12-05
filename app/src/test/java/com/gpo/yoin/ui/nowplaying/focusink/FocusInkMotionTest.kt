@@ -42,7 +42,8 @@ class FocusInkMotionTest {
         assertEquals(1f, current.scale, 1e-6f)
         assertEquals(0f, sung.cur, 1e-6f)
         // the current line sits a rest line + gap under the window top
-        assertEquals(495f + 27f * 1.24f * (22f / 27f) + 13f, current.y, 0.01f)
+        val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
+        assertEquals(495f + 27f * 1.24f * sR + 13f, current.y, 0.01f)
     }
 
     @Test

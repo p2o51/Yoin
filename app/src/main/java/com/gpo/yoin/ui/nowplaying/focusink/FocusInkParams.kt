@@ -74,10 +74,15 @@ object FocusInkParams {
     const val LeaveGlideSec = 0.9
     const val SwapAt = 0.45
 
-    /** Lyric layout on the 412 × 915 phone (dp): sizes, gap, line height, glyph padding. */
-    const val FsActive = 27.0
-    const val FsRest = 22.0
-    const val LineHeight = 1.24
+    /**
+     * Lyric type: the app's original Focus lyric list (owner 2026-12-05, round 4: 「换成我们原本那个 focus
+     * 里面的那个字体」) — the current line bodyLarge (16 sp / 24 sp) and the rest bodyMedium (14 sp), both ×
+     * FocusLyricScale (1.6), in sp (they follow the font scale); faces in FocusInkStage. Rows share the
+     * current line's line height (24 / 16). The prototype's were 27 / 22 dp at 700 / 480, line height 1.24.
+     */
+    const val FsActive = 25.6
+    const val FsRest = 22.4
+    const val LineHeight = 1.5
     const val Gap = 13.0
     const val Pad = 30.0
     const val LyricX = 28.0

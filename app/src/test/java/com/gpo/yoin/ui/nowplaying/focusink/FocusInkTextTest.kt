@@ -29,7 +29,7 @@ class FocusInkTextTest {
     fun should_measureTheBlock_when_laidOut() {
         val laid = focusLayoutLines(listOf("one two three", "x"), 80f, 27f, mono)
         assertEquals(2, laid[0].rows.size)
-        assertEquals(2 * 27f * 1.24f, laid[0].metric.heightDp, 1e-4f)
+        assertEquals(2 * 27f * FocusInkParams.LineHeight.toFloat(), laid[0].metric.heightDp, 1e-4f)
         assertEquals(1, laid[1].rows.size)
         assertEquals(10f, laid[1].metric.widthDp, 0f)
     }

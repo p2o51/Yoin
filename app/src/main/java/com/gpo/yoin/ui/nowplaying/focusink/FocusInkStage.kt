@@ -12,6 +12,7 @@ import android.graphics.RenderEffect
 import android.graphics.RenderNode
 import android.graphics.RuntimeShader
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.hardware.HardwareBuffer
 import android.media.Image
 import android.media.ImageReader
@@ -57,7 +58,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.core.graphics.createBitmap
 import androidx.core.graphics.scale
@@ -68,16 +71,18 @@ import coil3.request.allowHardware
 import coil3.toBitmap
 import com.gpo.yoin.ui.component.SystemBarIconsOverride
 import com.gpo.yoin.ui.nowplaying.LyricLine
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import com.gpo.yoin.ui.theme.GoogleSansFlex
+import com.gpo.yoin.ui.theme.GoogleSansFlexRounded
 import java.util.ArrayDeque
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /*
  * Focus v15 on Android (owner's prototype yoin-focus-v15.html, docs/FOCUS-V15.md): the cover laid
@@ -235,9 +240,19 @@ fun FocusInkStage(
     val perf = remember { FocusInkPerf.create() }
     val state = remember { FocusInkStageState(perf, tier) }
     val scope = rememberCoroutineScope()
-    val activeSizeDp = (FocusInkParams.FsActive * density.fontScale.coerceAtMost(1.3f)).toFloat()
-    val builder = remember(context, density.density, activeSizeDp) {
-        FocusInkAtlasBuilder(context, density.density, activeSizeDp)
+    // The original Focus lyric type: the current line in GoogleSansFlexRounded SemiBold, the rest in
+    // GoogleSansFlex Normal, resolved the way the app's own list resolves them (CJK falls back to the
+    // system CJK font at that weight), at the list's sp sizes (they follow the font scale).
+    val activeSizeDp = (FocusInkParams.FsActive * density.fontScale).toFloat()
+    val fonts = LocalFontFamilyResolver.current
+    val currentFace = remember(fonts) {
+        fonts.resolve(GoogleSansFlexRounded, FontWeight.SemiBold).value as? Typeface ?: Typeface.DEFAULT_BOLD
+    }
+    val restFace = remember(fonts) {
+        fonts.resolve(GoogleSansFlex, FontWeight.Normal).value as? Typeface ?: Typeface.DEFAULT
+    }
+    val builder = remember(currentFace, restFace, density.density, activeSizeDp) {
+        FocusInkAtlasBuilder(currentFace, restFace, density.density, activeSizeDp)
     }
     val screenWidthDp = LocalWindowInfo.current.containerSize.width / density.density
     val column = host.lyricColumn
@@ -321,7 +336,7 @@ fun FocusInkStage(
                         val a0 = System.nanoTime()
                         Trace.beginSection("FocusInk.atlas")
                         try {
-                            runCatching { builder.build(layouts, widthDp, regular, bold, null).toHardware() }
+                            runCatching { builder.build(layouts, widthDp, regular, bold).toHardware() }
                                 .onFailure {
                                     Log.w(TAG, "focus atlas", it)
                                     state.atlasFailed = true
