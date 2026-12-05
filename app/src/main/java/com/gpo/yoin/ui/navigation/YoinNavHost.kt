@@ -461,6 +461,7 @@ internal fun YoinNavHost(
                                     onWidgetDetailConsumed = onWidgetDetailConsumed,
                                     nav3DetailEnabled = nav3DetailEnabled,
                                     isShellTop = isShellTop,
+                                    coveredAtRest = shellCovered && topPageSettled,
                                     onNavigateToSettings = { focusSection ->
                                         context.startActivity(SettingsActivity.intent(context, focusSection))
                                     },
@@ -630,6 +631,8 @@ private fun YoinShell(
     onWidgetDetailConsumed: (WidgetDetailRequest) -> Boolean,
     nav3DetailEnabled: Boolean,
     isShellTop: Boolean,
+    // An in-window page has fully arrived over the shell: nothing of the shell is seen.
+    coveredAtRest: Boolean,
     onNavigateToSettings: (focusSection: String?) -> Unit,
     onNavigateToAlbum: (String, String?) -> Unit,
     onNavigateToArtist: (String, String?) -> Unit,
@@ -932,6 +935,12 @@ private fun YoinShell(
     // Its back revealing this window is the unseen moment: the page still
     // covers it all on that first frame, its bar resting on this one's spot.
     LifecycleEventEffect(Lifecycle.Event.ON_STOP) { barScrollHide.showUnseen() }
+    // The same for an in-window page (Zoom / Slide): once it has fully arrived, the bar comes back
+    // unseen under it, so its back gesture reveals the shell's one bar already in place — not
+    // nothing, then the bar popping in when the page is gone (device QA 2026-12-05).
+    LaunchedEffect(coveredAtRest) {
+        if (coveredAtRest) barScrollHide.showUnseen()
+    }
     LaunchedEffect(barScrollHide) {
         experienceSessionStore.windowBeneathRevealed.collect(barScrollHide::onWindowRevealed)
     }
