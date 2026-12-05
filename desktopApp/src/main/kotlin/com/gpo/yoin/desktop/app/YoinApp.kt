@@ -3,6 +3,7 @@ package com.gpo.yoin.desktop.app
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.gpo.yoin.desktop.data.provider
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.data.AppleMusicLibrary
@@ -1117,6 +1118,31 @@ class YoinApp(
         if (text.isBlank()) return
         val account = store.data.value.accountFor(album.source)
         store.addAlbumNote(album.key, Note(text = text.trim(), accountId = account?.id, title = album.title, artist = album.subtitle))
+    }
+
+    // ------------------------------------------------------------- album score and review (Mac 0.8 WP14)
+
+    /** The album open in Rate and comment (the popover under the album page's score), or null. */
+    var ratingAlbum by mutableStateOf<com.gpo.yoin.desktop.data.LibraryItem?>(null)
+
+    /** Your score / review row for [album] (its service's account), or null. */
+    fun albumRatingOf(album: com.gpo.yoin.desktop.data.LibraryItem): com.gpo.yoin.desktop.data.AlbumRatingRecord? =
+        store.data.value.albumRatingOf(album.source, album.id)
+
+    /**
+     * Your score for [album] (Android `AlbumDetailViewModel.setUserRating`): 0..10 in 0.1 steps, 0 clears it; kept
+     * under the album's service's account and synced with the phone (`album_rating`). Never sent to a server (Android
+     * keeps album scores local; NeoDB isn't on the Mac).
+     */
+    fun setAlbumRating(album: com.gpo.yoin.desktop.data.LibraryItem, rating: Float) {
+        val account = store.data.value.accountFor(album.source) ?: return
+        store.setAlbumRating(account.id, album.source.provider(), com.gpo.yoin.desktop.data.androidAlbumId(album.source, album.id), rating, clock())
+    }
+
+    /** Your review of [album] (Android `setAlbumReview`, when Rate and comment closes with changed words): blank = none. */
+    fun setAlbumReview(album: com.gpo.yoin.desktop.data.LibraryItem, review: String?) {
+        val account = store.data.value.accountFor(album.source) ?: return
+        store.setAlbumReview(account.id, album.source.provider(), com.gpo.yoin.desktop.data.androidAlbumId(album.source, album.id), review, clock())
     }
 
     /** The note open in an editor: one at a time, in one place ([editingIn]) even when both show it. */

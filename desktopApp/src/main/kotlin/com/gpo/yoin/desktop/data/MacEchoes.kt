@@ -25,9 +25,10 @@ import java.util.Locale
  * zone here. The rules (Feb 29, ranking, the listened-day fallback, Home's cards / row split) are :shared's
  * [YoinEchoes], unchanged. Keys are Android's `profileId|provider|albumId`, with the Mac's own ids.
  *
- * What the Mac has that Android has more of: album scores and reviews aren't kept on the Mac yet (WP14), so they never
- * echo here; plays are this Mac's (the newest [StoreData.MAX_PLAYS]); a writing's album is known when this Mac played
- * the song (or for an album note).
+ * Album scores and reviews (Mac 0.8 WP14: the album page's Rate and comment, the phone's synced ones too) echo as
+ * Android's ledger has them: a score on the day it was given, a review on the day it was written. What the Mac has
+ * less of: plays are this Mac's (the newest [StoreData.MAX_PLAYS]); a writing's album is known when this Mac played
+ * the song (or for an album note, score or review, when the library or a play names the album).
  */
 object MacEchoes {
 
@@ -124,6 +125,28 @@ object MacEchoes {
                     score = null,
                     positionMs = null,
                 )
+            }
+        }
+        // Android `buildMemoryLedger`: an album row gives a score (rating > 0, at its updatedAt) and a review (at its
+        // reviewUpdatedAt, else updatedAt) as two writings; an album it can't name is left out.
+        d.albumRatings.forEach { r ->
+            if (r.accountId !in counted) return@forEach
+            val source = sourceOfProvider(r.provider) ?: return@forEach
+            val albumId = macAlbumId(source, r.albumId)
+            val item = libraryAlbums[source to albumId]
+            val play = albumPlays[source to albumId]
+            val name = item?.title ?: play?.album ?: return@forEach
+            val base = "${r.accountId}|${r.provider}|$albumId"
+            fun writing(id: String, kind: EchoWritingKind, at: Long, text: String?, score: Float?) = EchoWriting(
+                id = id, kind = kind, date = at.toEchoDate(zone), at = at,
+                albumKey = ledgerAlbumKey(r.accountId, r.provider, albumId),
+                albumName = name, artist = item?.subtitle ?: play?.artist, coverKey = item?.coverRef ?: play?.coverRef,
+                songKey = null, trackTitle = null, text = text, score = score, positionMs = null,
+            )
+            if (r.rating > 0f && r.updatedAt > 0L) writings += writing("album-rating:$base", EchoWritingKind.AlbumRating, r.updatedAt, null, r.rating)
+            r.words?.let { words ->
+                val at = r.reviewUpdatedAt ?: r.updatedAt
+                if (at > 0L) writings += writing("review:$base", EchoWritingKind.Review, at, words, null)
             }
         }
         d.localRatings.forEach { r ->

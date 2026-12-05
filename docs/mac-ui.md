@@ -112,7 +112,7 @@ queue — song ids only — after each edit).
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
-| Pages | `pages/` | Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Pages | `pages/` | Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
 | Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
 
@@ -359,7 +359,8 @@ same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` o
 | `account` descriptors | published per bound account | the same (`AccountDescriptorSyncAdapter`) |
 | album About (`album_about`) | synced | **kept, read only**: every language, shown on the scrapbook, relayed as the phone wrote it ("Navidrome playback and the scrapbook About") |
 | Home layout (`home_layout`) | per account, the layout document as an opaque `sectionsJson`, LWW, Restore default deletes the row | **the same** (`HomeLayoutSyncAdapter` over `StoreData.homeLayouts`): the phone's document kept byte for byte, the Mac's edits written by Android's codec and persist rule; sections the Mac doesn't draw keep their place and switch |
-| album ratings / reviews, translations, song About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| Album scores and reviews (`album_rating`, `album_review`) | one `album_ratings` row per account + album, two kinds over it (each writes only its own field), LWW for the score, the review KEEP_BOTH_TEXT (concurrent edits keep both texts); a cleared score (0) or review (null) is a value, never a delete | **the same** (Mac 0.8 WP14: `StoreData.albumRatings`, :shared `AlbumRatingSyncAdapter` / `AlbumReviewSyncAdapter` over `MacSyncDomain`); written on the album page's Rate and comment, shown on the page, the scrapbook, Home's Jump Back In marks, 回响 / Echoes and Rediscover |
+| translations, song About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
 | hearts | not synced (the service's state) | the same |
 
 Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
@@ -795,11 +796,11 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
 - **Recently Played** (`HomeFeed.recentlyPlayed`, Android `spliceRecentlyPlayed`): the service's recently played
   albums (Subsonic `getAlbumList2 type=recent`, Spotify's recently played tracks' albums, Apple Music `recent/played`),
   once each, without the albums Activities shows as album cards; a cover shelf.
-- **Differs from Android**: album scores and reviews aren't on the Mac yet (WP14), so they don't echo or score
-  Rediscover picks (an album's score is its rated songs' average with Android's 60 % coverage gate); a writing's album
+- **Differs from Android**: (until WP14 album scores and reviews didn't echo or score Rediscover picks; they do now,
+  see the WP14 section); a writing's album
   is known when this Mac played the song (or for an album note); plays are this Mac's, the newest 600; the empty day's
   "next anniversary" isn't shown (Android's Home doesn't either); no midnight precompute (computed on Home); no drag,
-  sizes or pairing edits in Edit Home (the phone's are kept).
+  sizes or pairing edits in Edit Home (the phone's are kept). Edit Home's rows drag to reorder since WP14.
 - Tests: `HomeLayoutsTest` (Android's document, restore default, per account, a phone document's unknown parts kept
   through a Mac edit, the two-column default, the migration), `MacEchoesTest` (the words Android shows, the score merge,
   Feb 29, fallback / hidden, release dates), `RediscoverTest`, `HomeFeedTest` (Recently Played), `MacCloudSyncTest`
@@ -807,9 +808,57 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   writes it, taken by another device, reset and the delete), `HomeEchoesUiTest` (Home in the phone's order, the cards,
   pager and clicks, the fallback row, Edit Home writing the document; PNGs light / dark).
 
+## Album score and review (Mac 0.8 WP14, 2026-12-06)
+
+Your own score and comment for an album, Android's album rating UX (`AlbumDetailScreen` `AlbumScoreEmblem` /
+`AlbumHeroComment`, `AlbumDetailComponents` `AlbumRateSheet` / `AlbumReviewField`, `AlbumScrapbookPage`
+`ReviewClipping` / `BlankReview`), with its rules and copy. Code: `shell/AlbumRating.kt`, `data/AlbumRatings.kt`,
+`LocalStore.setAlbumRating` / `setAlbumReview`, `ported/component/RatingBar.kt` (`RatingSliderHorizontal`).
+
+- **The score on the album page** (the header, before the scrapbook key): Android's `albumScore()` — your album score
+  (the cookie in the primary container), else the rated songs' average (the secondary container, with "2/6 rated"
+  beside it), else the dashed mould. A click (tooltip "Rate and comment") opens **Rate and comment**.
+- **Rate and comment**: Android's rate sheet as an anchored popover under the score (nothing on the Mac is a bottom
+  sheet): "Rate" and the album's name, the score emblem (the Mac's 12-sided cookie stands in for Android's groove
+  emblem; it lifts and leans while the bar is held and settles with a stamp on release), Now Playing's rating bar lying
+  down (Android `RatingSlider` `Orientation.Horizontal`: 0–10 in tenths, the number inside at the end, two-toned along
+  the fill; the score is saved when the bar is let go; the start is 0, which clears the album's score, as on Android),
+  then one review field that grows from a capsule (28) into a card (20) once focused or written, placeholder "Review",
+  the note field's look (mentions as chips, edits through `NoteEditorText.reconcile`), and under it, once there are
+  words, "Short comment  12 / 360" or "Review  412" (Android's count: plain words through `NoteMarkup.plainText`, code
+  points; `NeoDbShortCommentMax` 360). Done (⌘↩), Esc and a click outside close it; the words are saved on any close
+  when they changed (Android saves the draft when the sheet closes).
+- **Rules** (Android `NotesAndMemoriesRepository.setAlbumRating` / `setAlbumReview`): one row per account + album holds
+  both; a score is clamped to 0–10 and stamps `updatedAt`; 0 keeps the row (so the clear syncs and the review stays);
+  the review is trimmed, blank = none, `reviewUpdatedAt` = now for new words, kept for the same words, null once
+  cleared. Ids as Android keys them (Apple Music library albums `library:<id>`). Scores stay local (no server takes an
+  album score; Android pushes them only to NeoDB).
+- **Where it shows**: your review as one line under the header's facts (a click edits it); on the scrapbook beside the
+  cover a clipping in the primary container with the day it was written ("Just now", "2 days ago"…), or a pen in a
+  dashed circle ("Write a comment") — both, and the cover's score, open Rate and comment there; Home's Jump Back In marks
+  and the rail's tooltip show your score over the songs' average (`StoreData.shownAlbumScore`).
+- **回响 / Echoes and Rediscover**: as Android's ledger (`buildMemoryLedger`): a score echoes on the day it was given
+  ("Rated · 9.2"), a review on the day it was written (a "Review" card with the words); an album nothing names (not in a
+  library list, never played here) is left out. Rediscover reads your score before the songs' average (past the 60 %
+  gate), counts a review as writing, and an album you scored or reviewed but never played here can come back as a
+  note card.
+- **Sync**: `album_rating` and `album_review` both ways in Android's exact records (the cloud sync table above).
+- **Edit Home drag** (a WP13 leftover): the ⠿ handle now drags a shown section (the row lifts with a shadow, neighbours
+  make way on the spatial spring, 68-pt rows); the drop is Android's move at Home's width, the same edit as ↑ ↓. Hidden
+  sections' handles are dimmed (they have no place to move to until shown).
+- **Not on the Mac**: NeoDB (its line in the sheet, pushing the score and review, "What others say"); the groove
+  emblem and its award ceremony with haptics (the cookie and a small stamp instead); a linked album copy's score
+  (album links); typing new @ mentions in the review (existing ones edit as chips); page 1's three-line comment (one
+  line in the desktop header).
+- Tests: `AlbumRatingsTest` (Android's store rules, ids, the shown score, the count, Echoes writings, Rediscover),
+  `MacCloudSyncTest.should_syncAlbumScoresAndReviewsWithThePhone_inAndroidsFormat` (the golden Android records land on
+  the Mac; the Mac's score / review published as Android writes them, Android's own versions relayed; a second device
+  takes them; clears as values), `AlbumRatingUiTest` (the average, Rate and comment, the bar's release, the count,
+  Done, the header, clearing; the scrapbook's pen and clipping; PNGs light / dark), `HomeEchoesUiTest` (Edit Home drag).
+
 ## Not done yet
 
-Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
+Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
 album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
 "Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the

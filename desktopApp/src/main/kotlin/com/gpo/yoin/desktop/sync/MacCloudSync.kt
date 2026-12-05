@@ -12,6 +12,8 @@ import com.gpo.yoin.shared.sync.SyncStore
 import com.gpo.yoin.shared.sync.SyncTransportException
 import com.gpo.yoin.shared.sync.adapters.AccountDescriptorSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.AlbumNoteSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.AlbumRatingSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.AlbumReviewSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.HomeLayoutSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.SettingsSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.SongNoteSyncAdapter
@@ -47,8 +49,8 @@ import kotlinx.coroutines.launch
  *
  * Like iOS, a new device's first pull is read-only: nothing is written to Drive until every file of the other devices
  * has been read, mapped into this Mac's store and the whole folder backed up under [backupDir]. Only the kinds the
- * Mac keeps get adapters (scores, song and album notes, the Spotify Client ID, account descriptors, each account's Home
- * layout, and the phone's album About to show read only); every other kind is carried unchanged.
+ * Mac keeps get adapters (scores, song and album notes, album scores and reviews, the Spotify Client ID, account
+ * descriptors, each account's Home layout, and the phone's album About to show read only); every other kind is carried unchanged.
  */
 class MacCloudSync(
     private val store: LocalStore,
@@ -111,8 +113,9 @@ class MacCloudSync(
     fun start() {
         if (started) return
         started = true
-        // Scores, notes, Home layouts, accounts and the Spotify Client ID changing on this Mac: capture and upload 8 s later.
-        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.accounts, d.homeLayouts) }
+        // Scores, notes, Home layouts, album scores / reviews, accounts and the Spotify Client ID changing on this Mac:
+        // capture and upload 8 s later.
+        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.accounts, d.homeLayouts, d.albumRatings) }
             .distinctUntilChanged().drop(1)
             .onEach { localChanged() }
             .launchIn(scope)
@@ -249,6 +252,9 @@ class MacCloudSync(
         MacAlbumAboutSyncAdapter(store, domain),
         // Each account's Home sections, order and switches (Edit Home), both ways.
         HomeLayoutSyncAdapter(domain),
+        // Your album scores and reviews (the album page's Rate and comment), both ways: two kinds over one row.
+        AlbumRatingSyncAdapter(domain),
+        AlbumReviewSyncAdapter(domain),
     )
 
     private val file: Path? get() = syncDir?.resolve("yoin-sync.json")

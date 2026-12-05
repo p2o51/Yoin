@@ -49,6 +49,10 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -156,6 +160,96 @@ fun RatingSlider(
     )
 }
 
+/**
+ * The lying rating bar (Android `RatingSlider` with `Orientation.Horizontal`, the album's Rate and comment): the same
+ * track, capsule fill and two-tone number, filling from the start; a press or a drag along it sets the score in 0.1
+ * steps ([onChange] as it moves), [onInteraction] is true while held and false on release — where the caller commits.
+ * Unrated ([rating] null): empty, no number. Accessibility: an adjustable 0–10 in tenths (each change also commits).
+ */
+@Composable
+fun RatingSliderHorizontal(
+    rating: Float?,
+    onChange: (Float) -> Unit,
+    onInteraction: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    thickness: Dp = ColumnBarThickness,
+    labelStyle: TextStyle = MaterialTheme.typography.titleLarge,
+    trackColor: Color = MaterialTheme.colorScheme.surfaceVariant,
+    fillColor: Color = MaterialTheme.colorScheme.primary,
+) {
+    var widthPx by remember { mutableIntStateOf(1) }
+    val change by rememberUpdatedState(onChange)
+    val interaction by rememberUpdatedState(onInteraction)
+    val fraction = animateFloatAsState(ratingFillFraction(rating), YoinMotion.spatialSpring())
+    val label = ratingLabel(rating)
+    val last = remember { mutableStateOf("") }
+    SideEffect { if (label != null) last.value = label }
+    val labelAlpha by animateFloatAsState(if (label != null) 1f else 0f, YoinMotion.defaultEffectsSpec())
+    fun at(x: Float): Float = ((x / widthPx).coerceIn(0f, 1f) * 100).roundToInt() / 10f
+    Box(
+        modifier.fillMaxWidth().height(thickness).clip(YoinShapeTokens.Full).background(trackColor)
+            .onSizeChanged { widthPx = it.width.coerceAtLeast(1) }
+            .semantics {
+                progressBarRangeInfo = ProgressBarRangeInfo((rating ?: 0f).coerceIn(0f, 10f), 0f..10f, steps = 99)
+                setProgress { v ->
+                    val snapped = (v.coerceIn(0f, 10f) * 10f).roundToInt() / 10f
+                    interaction(true)
+                    change(snapped)
+                    interaction(false)
+                    true
+                }
+            }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    interaction(true)
+                    try {
+                        change(at(down.position.x))
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                            change(at(c.position.x))
+                            c.consume()
+                            if (!c.pressed) break
+                        }
+                    } finally {
+                        interaction(false)
+                    }
+                }
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        val f = { fraction.value }
+        Box(Modifier.matchParentSize().drawBehind { fillOutlineAlong(f())?.let { drawOutline(it, fillColor) } })
+        val track = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = labelAlpha)
+        val onFill = MaterialTheme.colorScheme.onPrimary.copy(alpha = labelAlpha)
+        @Composable
+        fun number(c: Color) = Text(
+            label ?: last.value, style = labelStyle.withTabularFigures(), color = c, maxLines = 1, softWrap = false,
+            textAlign = TextAlign.End, modifier = Modifier.widthIn(min = 36.dp),
+        )
+        // The number at the end, onSurfaceVariant over the track and onPrimary where the fill runs under it (split
+        // along the fill's own edge, as the standing bar's).
+        Box(Modifier.matchParentSize().padding(end = 12.dp), contentAlignment = Alignment.CenterEnd) { number(track) }
+        Box(
+            Modifier.matchParentSize().drawWithContent {
+                val outline = fillOutlineAlong(f()) ?: return@drawWithContent
+                clipPath(Path().apply { addOutline(outline) }) { this@drawWithContent.drawContent() }
+            }.padding(end = 12.dp),
+            contentAlignment = Alignment.CenterEnd,
+        ) { number(onFill) }
+    }
+}
+
+/** The lying bar's fill: a capsule from the start to [fraction] of the width. */
+private fun DrawScope.fillOutlineAlong(fraction: Float): Outline? {
+    val f = fraction.coerceIn(0f, 1f)
+    if (f <= 0f) return null
+    val fill = Size(size.width * f, size.height)
+    return YoinShapeTokens.Full.createOutline(fill, layoutDirection, this)
+}
+
 @Composable
 private fun BoxScope.ColumnBarLabel(
     fraction: () -> Float,
@@ -208,11 +302,12 @@ private fun DrawScope.fillOutline(fraction: Float): Outline? {
 
 /**
  * The score cookie (prototype dkScoreCookie): a 12-sided cookie in the primary container with the score;
- * an unrated song shows a dashed ring instead.
+ * an unrated song shows a dashed ring instead. [average]: the score is the album's song average, not one given
+ * (Android's emblem kinds Album / Average): the secondary container, so the two read apart.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-fun ScoreCookie(score: Float?, modifier: Modifier = Modifier, size: Dp = 32.dp) {
+fun ScoreCookie(score: Float?, modifier: Modifier = Modifier, size: Dp = 32.dp, average: Boolean = false) {
     val shape = MaterialShapes.Cookie12Sided.toShape()
     if (score == null) {
         Box(
@@ -230,8 +325,9 @@ fun ScoreCookie(score: Float?, modifier: Modifier = Modifier, size: Dp = 32.dp) 
         )
         return
     }
+    val c = MaterialTheme.colorScheme
     Box(
-        modifier.width(size).height(size).clip(shape).background(MaterialTheme.colorScheme.primaryContainer),
+        modifier.width(size).height(size).clip(shape).background(if (average) c.secondaryContainer else c.primaryContainer),
         contentAlignment = Alignment.Center,
     ) {
         Text(
@@ -240,7 +336,7 @@ fun ScoreCookie(score: Float?, modifier: Modifier = Modifier, size: Dp = 32.dp) 
                 fontWeight = FontWeight.SemiBold,
                 fontSize = (size.value * 0.34f).sp,
             ),
-            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            color = if (average) c.onSecondaryContainer else c.onPrimaryContainer,
         )
     }
 }

@@ -144,6 +144,13 @@ import com.gpo.yoin.desktop.shell.contextMenu
 import com.gpo.yoin.desktop.shell.menuLabels
 import com.gpo.yoin.desktop.shell.rememberLoad
 import com.gpo.yoin.desktop.shell.trackMenu
+import com.gpo.yoin.desktop.shell.AlbumReviewLine
+import com.gpo.yoin.desktop.shell.AlbumScoreKey
+import com.gpo.yoin.desktop.shell.ScrapReview
+import com.gpo.yoin.desktop.shell.requestRateAlbum
+import com.gpo.yoin.desktop.data.AlbumRatingRecord
+import com.gpo.yoin.desktop.data.AlbumScore
+import com.gpo.yoin.desktop.data.AlbumScoreKind
 import com.gpo.yoin.shared.detail.ScrapbookTilt
 import com.gpo.yoin.symbols.YoinSymbols
 import org.jetbrains.compose.resources.stringResource
@@ -226,8 +233,14 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
     val isAlbum = head.kind == ItemKind.ALBUM
     var selected by remember(head.key) { mutableStateOf(focusTrackId?.let { id -> c.tracks.firstOrNull { it.track.id == id }?.key }) }
     var scrapOpen by remember(head.key) { mutableStateOf((focusTrackId != null || openScrapbook) && isAlbum) }
-    val score = albumScore(c.tracks, store.ratings)
-    LaunchedEffect(score, head.key) { if (isAlbum) app.store.setAlbumScore(head.key, score) }
+    // The songs' average (kept for Home and the rail) and, for an album, your own score and review (Mac 0.8 WP14):
+    // the page shows Android's albumScore() — yours, else the average with "N/M rated", else none.
+    val average = albumScore(c.tracks, store.ratings)
+    val ratedCount = c.tracks.count { store.ratings[it.key] != null }
+    LaunchedEffect(average, head.key) { if (isAlbum) app.store.setAlbumScore(head.key, average) }
+    val own = if (isAlbum) store.albumRatingOf(head.source, head.id) else null
+    val score = com.gpo.yoin.desktop.shell.albumScoreOf(own, average, ratedCount)
+    val rate = { anchor: String -> app.requestRateAlbum(head, average, ratedCount, c.tracks.size, anchor) }
     val mainW = LocalMainWidth.current
     val side = mainW >= ShellLayout.ALBUM_SIDE_BY_SIDE
     val labels = menuLabels()
@@ -255,7 +268,7 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
     }
     androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) app.tip = null } }
     Column(Modifier.fillMaxSize()) {
-        Header(app, c, score, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen })
+        Header(app, c, score, own, ratedCount, average, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen }, onRate = rate)
         Row(Modifier.weight(1f).fillMaxWidth()) {
             val listVisible = !(scrapOpen && !side)
             if (listVisible) {
@@ -274,14 +287,24 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
                 enter = expandHorizontally(YoinMotion.spatialSpring(), expandFrom = Alignment.Start) + fadeIn(YoinMotion.defaultEffectsSpec()),
                 exit = shrinkHorizontally(YoinMotion.spatialSpring(), shrinkTowards = Alignment.Start) + fadeOut(YoinMotion.fastEffectsSpec()),
             ) {
-                Scrapbook(app, c, store, playing.current?.id, selected, score) { scrapOpen = false }
+                Scrapbook(app, c, store, playing.current?.id, selected, score, own, onRate = rate) { scrapOpen = false }
             }
         }
     }
 }
 
 @Composable
-private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: Boolean, onToggleScrap: () -> Unit) {
+private fun Header(
+    app: YoinApp,
+    c: TrackCollection,
+    score: AlbumScore,
+    own: AlbumRatingRecord?,
+    ratedCount: Int,
+    average: Float?,
+    scrapOpen: Boolean,
+    onToggleScrap: () -> Unit,
+    onRate: (String) -> Unit,
+) {
     val head = c.head
     val minutes = c.tracks.sumOf { (it.track.durationMs ?: 0L) } / 60_000
     val store by app.store.data.collectAsState()
@@ -339,9 +362,16 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
                 facts, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f),
                 maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 2.dp),
             )
+            // Your review, one line (Android's page-1 comment); a click edits it in Rate and comment.
+            if (own?.words != null) AlbumReviewLine(app, own) { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_REVIEW) }
         }
-        if (score != null && roomy) {
-            ScoreCookie(score, size = 44.dp)
+        if (head.kind == ItemKind.ALBUM) {
+            // Your score, else the songs' average, else the empty mould: a click opens Rate and comment (Android's
+            // emblem on page 1 opens the rate sheet).
+            AlbumScoreKey(app, head, score, ratedCount, c.tracks.size, average)
+            Spacer(Modifier.width(12.dp))
+        } else if (score.shown != null && roomy) {
+            ScoreCookie(score.shown, size = 44.dp, average = true)
             Spacer(Modifier.width(12.dp))
         }
         if (head.kind == ItemKind.ALBUM) {
@@ -493,7 +523,9 @@ private fun Scrapbook(
     store: StoreData,
     playingId: String?,
     selected: String?,
-    albumScore: Float?,
+    albumScore: AlbumScore,
+    own: AlbumRatingRecord?,
+    onRate: (String) -> Unit,
     onClose: () -> Unit,
 ) {
     val colors = scrapbookColors()
@@ -527,13 +559,26 @@ private fun Scrapbook(
                 Row(verticalAlignment = Alignment.Top) {
                     Box {
                         CoverImage(c.head.coverUrl, Modifier.size(150.dp).scrapTilt(ScrapbookTilt.tilt(seed, "cover", ScrapbookTilt.COVER)), YoinArtworkShapes.Hero, requestSize = 300.dp)
-                        if (albumScore != null) ScoreCookie(albumScore, Modifier.align(Alignment.BottomEnd).offset(16.dp, 12.dp), size = 56.dp)
+                        // The score hangs off the cover's corner (Android's emblem there opens the rate sheet too).
+                        if (albumScore.shown != null) {
+                            ScoreCookie(
+                                albumScore.shown, Modifier.align(Alignment.BottomEnd).offset(16.dp, 12.dp)
+                                    .pointerHoverIcon(PointerIcon.Hand).clickable { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_SCRAP_REVIEW) },
+                                size = 56.dp, average = albumScore.kind == AlbumScoreKind.AVERAGE,
+                            )
+                        }
                     }
                     Column(Modifier.padding(start = 28.dp).weight(1f)) {
                         Text(stringResource(Res.string.scrap_title), style = MaterialTheme.typography.labelLarge, color = colors.muted)
                         Text(c.head.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
                         // Android's credits line under the title (label · producer · mastering · recorded …), the date first.
                         com.gpo.yoin.desktop.ported.component.AlbumCreditsBlock(about.credits, c.releaseDate, colors, Modifier.padding(top = 6.dp))
+                        // Your review beside the cover, or a pen to write it (Android's opening: cover + review).
+                        Box(Modifier.padding(top = 14.dp)) {
+                            ScrapReview(
+                                app, own, ScrapbookTilt.tilt(seed, if (own?.words != null) "review" else "ghost", ScrapbookTilt.CARD), colors,
+                            ) { onRate(com.gpo.yoin.desktop.app.Anchors.ALBUM_SCRAP_REVIEW) }
+                        }
                     }
                 }
             }

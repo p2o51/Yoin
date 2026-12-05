@@ -141,7 +141,8 @@ class MacCloudSyncTest {
         assertEquals("s-mac-only", macNote["trackId"]!!.jsonPrimitive.content)
         assertEquals("Only Here", macNote["title"]!!.jsonPrimitive.content)
         assertEquals("12000", macNote["positionMs"]!!.jsonPrimitive.content)
-        // Kinds the Mac has no adapter for travel in its file exactly as Android wrote them.
+        // Kinds the Mac has no adapter for travel in its file exactly as Android wrote them; album scores and reviews
+        // (kept since WP14) are applied and Android's versions relayed unchanged, so they read the same.
         val androidState = Json.parseToJsonElement(golden["files"]!!.jsonArray.first { it.jsonObject["fileKind"]!!.jsonPrimitive.content == "state" }.jsonObject["json"]!!.jsonPrimitive.content).jsonObject
         for (kind in listOf("album_rating", "album_review", "memory_title", "album_title", "setting")) {
             assertEquals(records(androidState, kind).toSet(), records(macState, kind).toSet(), kind)
@@ -434,6 +435,84 @@ class MacCloudSyncTest {
         assertEquals("true", records(google.stateOf(mac.deviceId), "home_layout").single()["del"]!!.jsonPrimitive.content)
         pixel.sync.syncNow()
         assertNull(pixel.store.data.value.homeLayouts["p1"])
+    }
+
+    /**
+     * Mac 0.8 WP14: the phone's album scores and reviews (Android's `album_rating` / `album_review` records, two kinds over
+     * one `album_ratings` row, from the golden files) reach the Mac's album page; the Mac's score and words go back in
+     * Android's format (same key, scope, fields), Android's own records relayed as written; another device takes them;
+     * a cleared score and review travel as values (rating 0, review null), never deletes.
+     */
+    @Test
+    fun should_syncAlbumScoresAndReviewsWithThePhone_inAndroidsFormat(): Unit = runBlocking {
+        val golden = Json.parseToJsonElement(Files.readString(Paths.get("../iosApp/YoinTests/Fixtures/sync-golden.json"))).jsonObject
+        val androidId = golden["deviceId"]!!.jsonPrimitive.content
+        val scope = golden["scope"]!!.jsonPrimitive.content
+        golden["files"]!!.jsonArray.map { it.jsonObject }.forEach { f ->
+            google.seed(f["name"]!!.jsonPrimitive.content, f["fileKind"]!!.jsonPrimitive.content, androidId, f["shard"]!!.jsonPrimitive.content.toInt(), f["json"]!!.jsonPrimitive.content)
+        }
+        val mac = Device("Mac", listOf(subsonic("subsonic-mac")), now = 1_800_000_000_000L)
+        mac.on()
+        fun row(d: Device, account: String, album: String) = d.store.data.value.albumRatingRow(account, "subsonic", album)
+        // The phone's: Harbor Lights scored and reviewed, Low Tide scored (its review cleared on the phone).
+        val harbor = row(mac, "subsonic-mac", "al-harbor")!!
+        assertEquals(8.7f, harbor.rating)
+        assertEquals(
+            "Written for the walk home along the water. Paper Lanterns and Night Ferry carry the record; the title track closes it like a door left open.",
+            harbor.review,
+        )
+        assertEquals(1_792_913_600_000L, harbor.reviewUpdatedAt)
+        assertEquals(7.9f, row(mac, "subsonic-mac", "al-lowtide")!!.rating)
+        assertNull(row(mac, "subsonic-mac", "al-lowtide")!!.review)
+        // What the album page shows.
+        assertEquals(8.7f, mac.store.data.value.albumRatingOf(com.gpo.yoin.desktop.player.DesktopSource.SUBSONIC, "al-harbor")?.score)
+
+        // On the Mac: a new album scored and reviewed, Harbor Lights scored again.
+        val t = 1_800_000_100_000L
+        mac.store.setAlbumRating("subsonic-mac", "subsonic", "al-new", 9.1f, now = t)
+        mac.store.setAlbumReview("subsonic-mac", "subsonic", "al-new", "Bought on the Mac, played all winter.", now = t)
+        mac.store.setAlbumRating("subsonic-mac", "subsonic", "al-harbor", 9.0f, now = t)
+        mac.sync.syncNow()
+        val state = google.stateOf(mac.deviceId)
+        val ratings = records(state, "album_rating").associateBy { it["id"]!!.jsonPrimitive.content }
+        val reviews = records(state, "album_review").associateBy { it["id"]!!.jsonPrimitive.content }
+        val newRating = ratings.getValue("subsonic\u001Fal-new")
+        assertEquals(scope, newRating["s"]!!.jsonPrimitive.content)
+        assertEquals("1", newRating["kv"]!!.jsonPrimitive.content)
+        assertEquals(mac.deviceId, newRating["d"]!!.jsonPrimitive.content)
+        assertEquals(t, newRating["ts"]!!.jsonPrimitive.content.toLong())
+        assertEquals(Json.parseToJsonElement("""{"albumId":"al-new","provider":"subsonic","rating":9.1}"""), newRating["v"])
+        assertEquals(
+            Json.parseToJsonElement("""{"albumId":"al-new","provider":"subsonic","review":"Bought on the Mac, played all winter."}"""),
+            reviews.getValue("subsonic\u001Fal-new")["v"],
+        )
+        assertEquals("9.0", ratings.getValue("subsonic\u001Fal-harbor")["v"]!!.jsonObject["rating"]!!.jsonPrimitive.content)
+        assertEquals(mac.deviceId, ratings.getValue("subsonic\u001Fal-harbor")["d"]!!.jsonPrimitive.content)
+        // Android's own versions travel unchanged: Low Tide's score and Harbor Lights' review.
+        assertEquals(androidId, ratings.getValue("subsonic\u001Fal-lowtide")["d"]!!.jsonPrimitive.content)
+        assertEquals(androidId, reviews.getValue("subsonic\u001Fal-harbor")["d"]!!.jsonPrimitive.content)
+
+        // Another device on the same account takes the Mac's.
+        val pixel = Device("Pixel", listOf(subsonic("p1")), now = 1_800_000_200_000L)
+        pixel.on()
+        assertEquals(9.1f, row(pixel, "p1", "al-new")!!.rating)
+        assertEquals("Bought on the Mac, played all winter.", row(pixel, "p1", "al-new")!!.review)
+        assertEquals(9.0f, row(pixel, "p1", "al-harbor")!!.rating)
+        assertEquals(harbor.review, row(pixel, "p1", "al-harbor")!!.review)
+
+        // Cleared on the Mac (the bar to its start, the words emptied): values on the wire, and the other device follows.
+        mac.store.setAlbumRating("subsonic-mac", "subsonic", "al-new", 0f, now = t + 1_000)
+        mac.store.setAlbumReview("subsonic-mac", "subsonic", "al-new", "", now = t + 1_000)
+        mac.sync.syncNow()
+        val cleared = records(google.stateOf(mac.deviceId), "album_rating").single { it["id"]!!.jsonPrimitive.content == "subsonic\u001Fal-new" }
+        assertEquals("false", cleared["del"]!!.jsonPrimitive.content)
+        assertEquals("0", cleared["v"]!!.jsonObject["rating"]!!.jsonPrimitive.content.removeSuffix(".0"))
+        val clearedReview = records(google.stateOf(mac.deviceId), "album_review").single { it["id"]!!.jsonPrimitive.content == "subsonic\u001Fal-new" }
+        assertEquals(kotlinx.serialization.json.JsonNull, clearedReview["v"]!!.jsonObject["review"])
+        pixel.sync.syncNow()
+        val gone = row(pixel, "p1", "al-new")
+        assertNull(gone?.score)
+        assertNull(gone?.words)
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.sync
 
 import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.AlbumRatingRecord
 import com.gpo.yoin.desktop.data.HomeLayoutRecord
 import com.gpo.yoin.desktop.data.LocalRating
 import com.gpo.yoin.desktop.data.LocalStore
@@ -49,8 +50,11 @@ import kotlinx.serialization.json.JsonObject
  *   writes [com.gpo.yoin.desktop.data.StoreData.albumAbouts] itself (the methods here stay empty).
  * - **Home layout** (`home_layout`, per account): [com.gpo.yoin.desktop.data.StoreData.homeLayouts], the document kept
  *   verbatim both ways; Restore default deletes the row (a delete on the wire), as on Android.
+ * - **album scores and reviews** (`album_rating`, `album_review`, per account; Mac 0.8 WP14): Android's `album_ratings`
+ *   rows as [com.gpo.yoin.desktop.data.StoreData.albumRatings], through :shared's AlbumRatingSyncAdapter and
+ *   AlbumReviewSyncAdapter (each writes only its own field of the shared row).
  *
- * Everything else (album ratings and reviews, translations, song About, Memory titles, album links, playlist
+ * Everything else (translations, song About, Memory titles, album links, playlist
  * backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so
  * nothing Android wrote is lost or rewritten. Their methods here are never called.
  *
@@ -206,12 +210,35 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
         return true
     }
 
+    // ------------------------------------------------------------------ album scores and reviews
+
+    override fun albumRatings(profileId: String): List<AlbumRatingRow> =
+        data.albumRatings.filter { it.accountId == profileId }.map { it.toRow() }
+
+    override fun albumRating(profileId: String, provider: String, albumId: String): AlbumRatingRow? =
+        data.albumRatingRow(profileId, provider, albumId)?.toRow()
+
+    /** A score or review from another device, as :shared's adapters wrote the row (both fields, the row's times). */
+    override fun putAlbumRating(profileId: String, row: AlbumRatingRow): Boolean {
+        val record = AlbumRatingRecord(
+            accountId = profileId, provider = row.provider, albumId = row.albumId, rating = row.rating.toFloat(),
+            review = row.review, reviewUpdatedAt = row.reviewUpdatedAt, updatedAt = row.updatedAt,
+        )
+        store.update { d -> d.copy(albumRatings = d.albumRatings.filterNot { it.sameAlbum(record) } + record) }
+        return true
+    }
+
+    override fun deleteAlbumRating(profileId: String, provider: String, albumId: String): Boolean {
+        store.update { d -> d.copy(albumRatings = d.albumRatings.filterNot { it.accountId == profileId && it.provider == provider && it.albumId == albumId }) }
+        return true
+    }
+
+    /** Float → Double through its decimal text, as the shared adapter reads it back (8.7f → 8.7). */
+    private fun AlbumRatingRecord.toRow() =
+        AlbumRatingRow(provider, albumId, rating.toString().toDouble(), review, reviewUpdatedAt, updatedAt)
+
     // ------------------------------------------------------------------ kinds the Mac doesn't keep (no adapter)
 
-    override fun albumRatings(profileId: String): List<AlbumRatingRow> = emptyList()
-    override fun albumRating(profileId: String, provider: String, albumId: String): AlbumRatingRow? = null
-    override fun putAlbumRating(profileId: String, row: AlbumRatingRow): Boolean = false
-    override fun deleteAlbumRating(profileId: String, provider: String, albumId: String): Boolean = false
     override fun albumTitles(profileId: String): List<AlbumTitleRow> = emptyList()
     override fun albumTitle(profileId: String, provider: String, albumId: String): AlbumTitleRow? = null
     override fun putAlbumTitle(profileId: String, row: AlbumTitleRow): Boolean = false

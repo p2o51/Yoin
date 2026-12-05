@@ -691,4 +691,15 @@
     <string name="edit_home_reset">恢复默认</string>
     <string name="edit_home_move_up">上移</string>
     <string name="edit_home_move_down">下移</string>
+    <!-- 专辑评分与评论（Mac 0.8 WP14；Android strings_detail.xml） -->
+    <string name="album_rate">评分</string>
+    <string name="album_rate_and_comment">评分与评论</string>
+    <string name="album_review_hint">评论</string>
+    <string name="album_short_comment">短评</string>
+    <string name="album_review">评论</string>
+    <string name="album_review_count">%1$d / %2$d</string>
+    <string name="album_edit_comment">编辑评论</string>
+    <string name="album_write_comment">写评论</string>
+    <string name="album_rated">已评 %1$d/%2$d</string>
+    <string name="edit_home_drag">拖动排序</string>
 </resources>

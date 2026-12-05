@@ -710,4 +710,15 @@
     <string name="edit_home_reset">Restore default</string>
     <string name="edit_home_move_up">Move up</string>
     <string name="edit_home_move_down">Move down</string>
+    <!-- Album score and review (Mac 0.8 WP14; Android strings_detail.xml) -->
+    <string name="album_rate">Rate</string>
+    <string name="album_rate_and_comment">Rate and comment</string>
+    <string name="album_review_hint">Review</string>
+    <string name="album_short_comment">Short comment</string>
+    <string name="album_review">Review</string>
+    <string name="album_review_count">%1$d / %2$d</string>
+    <string name="album_edit_comment">Edit comment</string>
+    <string name="album_write_comment">Write a comment</string>
+    <string name="album_rated">%1$d/%2$d rated</string>
+    <string name="edit_home_drag">Drag to reorder</string>
 </resources>

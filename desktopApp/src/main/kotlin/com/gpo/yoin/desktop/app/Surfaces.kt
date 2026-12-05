@@ -22,6 +22,11 @@ object Anchors {
     const val PAGE_TITLE = "page.title"
     const val PAGE_MORE = "page.more"
 
+    /** The album page's score (Rate and comment hangs under it) and the scrapbook's review piece. */
+    const val ALBUM_SCORE = "album.score"
+    const val ALBUM_REVIEW = "album.review"
+    const val ALBUM_SCRAP_REVIEW = "album.scrap.review"
+
     /** Where a context menu was opened (a popover started from it hangs there). */
     const val MENU_POINT = "menu.point"
 }
@@ -50,6 +55,20 @@ sealed interface Popover {
 
     /** Rename playlist (Android's RenamePlaylistDialog): a name field, Cancel / Rename. */
     data class RenamePlaylist(val playlist: com.gpo.yoin.desktop.data.LibraryItem, override val anchor: String = Anchors.PAGE_TITLE) : Popover
+
+    /**
+     * Rate and comment (Android's album rate sheet): your score on the lying rating bar and your review. [average] /
+     * [ratedCount] / [trackCount] are the album's song scores, for the emblem while the album has no score of its own.
+     */
+    data class RateAlbum(
+        val album: com.gpo.yoin.desktop.data.LibraryItem,
+        val average: Float? = null,
+        val ratedCount: Int = 0,
+        val trackCount: Int = 0,
+        override val anchor: String = Anchors.ALBUM_SCORE,
+        /** Dev screenshots: the review field focused at once. */
+        val focusReview: Boolean = false,
+    ) : Popover
 }
 
 /**

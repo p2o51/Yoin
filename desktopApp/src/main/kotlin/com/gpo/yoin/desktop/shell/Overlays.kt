@@ -6,6 +6,8 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +35,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -49,6 +53,8 @@ import androidx.compose.ui.input.pointer.PointerIcon
 import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.zIndex
+import kotlin.math.roundToInt
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -64,6 +70,7 @@ import com.gpo.yoin.desktop.res.action_close
 import com.gpo.yoin.desktop.res.done
 import com.gpo.yoin.desktop.res.edit_home
 import com.gpo.yoin.desktop.res.edit_home_body
+import com.gpo.yoin.desktop.res.edit_home_drag
 import com.gpo.yoin.desktop.res.home_activities
 import com.gpo.yoin.desktop.res.home_jump_back_in
 import com.gpo.yoin.desktop.res.home_memories
@@ -324,10 +331,27 @@ private fun markMatch(text: String, q: String): androidx.compose.ui.text.Annotat
     }
 }
 
+/** Every Edit Home row is this tall, so a drag reads its slot from its offset alone. */
+private val EditHomeRowHeight = 68.dp
+
+/** Edit Home's drag: the row held (its index among the shown sections), the slot it hovers, how far it moved. */
+private class EditHomeDrag {
+    var dragging by mutableIntStateOf(-1)
+    var target by mutableIntStateOf(-1)
+    var offset by mutableFloatStateOf(0f)
+
+    fun reset() {
+        dragging = -1
+        target = -1
+        offset = 0f
+    }
+}
+
 object EditHomeTags {
     const val RESET = "edithome.reset"
     const val LIST = "edithome.list"
     fun row(id: String) = "edithome.row.$id"
+    fun handle(id: String) = "edithome.handle.$id"
     fun up(id: String) = "edithome.up.$id"
     fun down(id: String) = "edithome.down.$id"
     fun switch(id: String) = "edithome.switch.$id"
@@ -375,15 +399,74 @@ private fun EditHomeSheet(app: YoinApp) {
     }
     val shown = layout.enabledSections
     val hidden = layout.hiddenSections
+    // Drag a shown section by its handle (Android's Edit Home: long-press to drag): neighbours make way on the spatial
+    // spring, the drop is Android's move (HomeLayout.moved at Home's width), the same edit as ↑ ↓.
+    val drag = remember { EditHomeDrag() }
+    val rowPx = with(androidx.compose.ui.platform.LocalDensity.current) { EditHomeRowHeight.toPx() }
+    val latestShown by androidx.compose.runtime.rememberUpdatedState(shown)
     @Composable
     fun row(section: HomeSection, index: Int?) {
-        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(EditHomeTags.row(section.id)), verticalAlignment = Alignment.CenterVertically) {
-            Icon(YoinSymbols.DragHandle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        val dragging = index != null && drag.dragging == index
+        val anyDrag = drag.dragging >= 0
+        val shift = when {
+            index == null || !anyDrag || dragging -> 0f
+            drag.dragging < index && index <= drag.target -> -rowPx
+            drag.target <= index && index < drag.dragging -> rowPx
+            else -> 0f
+        }
+        val shiftShown by androidx.compose.animation.core.animateFloatAsState(
+            shift, if (anyDrag) YoinMotion.spatialSpring() else androidx.compose.animation.core.snap(), label = "editHomeShift",
+        )
+        val lifted by androidx.compose.animation.core.animateFloatAsState(if (dragging) 1f else 0f, YoinMotion.spatialSpring(), label = "editHomeLift")
+        Row(
+            Modifier.fillMaxWidth().height(EditHomeRowHeight).testTag(EditHomeTags.row(section.id))
+                .zIndex(if (dragging) 1f else 0f)
+                .graphicsLayer {
+                    translationY = if (dragging) drag.offset else shiftShown
+                    shadowElevation = 6.dp.toPx() * lifted
+                    shape = RoundedCornerShape(12.dp)
+                    clip = lifted > 0f
+                }
+                .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = lifted), RoundedCornerShape(12.dp)),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val handle = if (index == null) Modifier else Modifier.testTag(EditHomeTags.handle(section.id))
+                .pointerHoverIcon(PointerIcon(java.awt.Cursor(java.awt.Cursor.MOVE_CURSOR)))
+                .pointerInput(section) {
+                    detectVerticalDragGestures(
+                        onDragStart = {
+                            drag.dragging = latestShown.indexOf(section)
+                            drag.target = drag.dragging
+                            drag.offset = 0f
+                        },
+                        onVerticalDrag = { change, dy ->
+                            change.consume()
+                            drag.offset += dy
+                            drag.target = (drag.dragging + (drag.offset / rowPx).roundToInt()).coerceIn(0, latestShown.lastIndex)
+                        },
+                        onDragEnd = {
+                            val from = drag.dragging
+                            val to = drag.target
+                            val moving = latestShown.getOrNull(from)
+                            drag.reset()
+                            if (moving != null && to >= 0 && to != from) app.editHome { it.moved(moving, to) }
+                        },
+                        onDragCancel = { drag.reset() },
+                    )
+                }
+            Tip(stringResource(Res.string.edit_home_drag), enabled = index != null && !anyDrag) {
+                Box(Modifier.size(32.dp).then(handle), contentAlignment = Alignment.Center) {
+                    Icon(
+                        YoinSymbols.DragHandle, null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (index == null) 0.38f else 1f),
+                    )
+                }
+            }
             Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
                 Text(stringResource(sectionTitle(section)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
                 val supporting = stringResource(sectionSupporting(section))
                 val line = if (section in HomeLayouts.DRAWN) supporting else supporting + " · " + stringResource(Res.string.edit_home_phone_only)
-                Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+                Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis)
             }
             if (index != null) {
                 RoundKey(

@@ -100,6 +100,7 @@ fun PopoverHost(app: YoinApp) {
                 is Popover.Queue -> QueuePopover(app, p, anchor, visible, onGone)
                 is Popover.Devices -> DevicesPopover(app, p, anchor, visible, onGone)
                 is Popover.RenamePlaylist -> RenamePlaylistPopover(app, p, anchor, visible, onGone)
+                is Popover.RateAlbum -> AlbumRatePopover(app, p, anchor, visible, onGone)
             }
         }
     }

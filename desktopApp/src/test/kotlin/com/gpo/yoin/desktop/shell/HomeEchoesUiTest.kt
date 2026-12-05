@@ -298,6 +298,22 @@ class HomeEchoesUiTest {
                 assertEquals(at("2026-12-05T12:00:00Z"), row.updatedAt)
                 val doc = HomeLayoutCodec.decode(row.sectionsJson)!!
                 assertEquals(listOf("recently_played", "rediscover"), doc.sections.take(2).map { it.id })
+                // Drag by the handle (Android's long-press drag): Recently Played two rows down — the same move as ↓ ↓.
+                val handle = EditHomeTags.handle(HomeSection.RecentlyPlayed.id)
+                onNodeWithTag(handle, useUnmergedTree = true).performMouseInput { moveTo(center); press() }
+                frames(100)
+                val step = 68f * SCALE / 8f
+                repeat(16) {
+                    onNodeWithTag(handle, useUnmergedTree = true).performMouseInput { moveBy(androidx.compose.ui.geometry.Offset(0f, step)) }
+                    frames(50)
+                }
+                frames(400)
+                shot("home-edit-drag-$mode", this)
+                onNodeWithTag(handle, useUnmergedTree = true).performMouseInput { release() }
+                frames(600)
+                val dragged = HomeLayouts.of(app.store.data.value, "nav").forTwoColumn(app.homeTwoColumns).enabledSections
+                assertEquals(2, dragged.indexOf(HomeSection.RecentlyPlayed), dragged.toString())
+                assertEquals(HomeSection.Rediscover, dragged.first())
                 // Recently Added back on: it returns to its place, and Home shows it.
                 // The list scrolls inside the dialog: Hidden is at its end (scrolling runs on the clock).
                 onNodeWithTag(EditHomeTags.LIST, useUnmergedTree = true)

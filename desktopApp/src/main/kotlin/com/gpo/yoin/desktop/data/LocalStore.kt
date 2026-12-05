@@ -149,6 +149,40 @@ data class AlbumAboutRecord(
     val id: List<String> get() = listOf(language, provider, albumId, kind, entryKey)
 }
 
+/**
+ * Your own score and review of an album — Android's `album_ratings` row (one row holds both), synced as `album_rating`
+ * (the score) and `album_review` (the words) by :shared's adapters. Keyed like a track score: the account, Android's
+ * provider token and Android's album id ([androidAlbumId]). [rating] 0 = no score (Android's album 0 is its clear);
+ * [review] null = none; [reviewUpdatedAt] is when the words were last written (null once cleared); [updatedAt] is the
+ * row's last change, shared by both fields as on Android.
+ */
+@Serializable
+data class AlbumRatingRecord(
+    val accountId: String,
+    val provider: String,
+    val albumId: String,
+    val rating: Float = 0f,
+    val review: String? = null,
+    val reviewUpdatedAt: Long? = null,
+    val updatedAt: Long,
+) {
+    /** The score when there is one (> 0). */
+    val score: Float? get() = rating.takeIf { it > 0f }
+
+    /** The words when there are any. */
+    val words: String? get() = review?.trim()?.takeIf(String::isNotEmpty)
+
+    fun sameAlbum(o: AlbumRatingRecord) = accountId == o.accountId && provider == o.provider && albumId == o.albumId
+}
+
+/** A Mac album id as Android keys it (Apple Music library ids as `library:<id>`, the others as they are). */
+fun androidAlbumId(source: DesktopSource, macId: String): String =
+    if (source == DesktopSource.APPLE_MUSIC) androidSongId(source, macId) else macId
+
+/** [androidAlbumId] back to the id the Mac opens the album by. */
+fun macAlbumId(source: DesktopSource, albumId: String): String =
+    if (source == DesktopSource.APPLE_MUSIC) macTrackId(source, albumId) else albumId
+
 @Serializable
 data class StoreData(
     val settings: Settings = Settings(),
@@ -196,8 +230,45 @@ data class StoreData(
      * layout ("never customized"); Restore default deletes it, which syncs as a delete.
      */
     val homeLayouts: Map<String, HomeLayoutRecord> = emptyMap(),
+    /**
+     * Your album scores and reviews (Android's `album_ratings`, Mac 0.8 WP14): one row per (account, provider, album),
+     * written on the album page's Rate and comment and synced with the phone ([AlbumRatingRecord]).
+     */
+    val albumRatings: List<AlbumRatingRecord> = emptyList(),
 ) {
     val activeAccount: Account? get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.firstOrNull()
+
+    fun albumRatingRow(accountId: String, provider: String, albumId: String): AlbumRatingRecord? =
+        albumRatings.firstOrNull { it.accountId == accountId && it.provider == provider && it.albumId == albumId }
+
+    /** The album's own score / review row for its service's account ([accountFor], as track scores), or null. */
+    fun albumRatingOf(source: DesktopSource, macAlbumId: String): AlbumRatingRecord? {
+        val account = accountFor(source) ?: return null
+        return albumRatingRow(account.id, source.provider(), androidAlbumId(source, macAlbumId))
+    }
+
+    /** Album item key → its score / review row, for each service's account ([accountFor]). */
+    val albumRatingsByKey: Map<String, AlbumRatingRecord> by lazy {
+        val accountByProvider = DesktopSource.entries.associate { it.provider() to accountFor(it)?.id }
+        buildMap {
+            albumRatings.forEach { r ->
+                if (r.accountId != accountByProvider[r.provider]) return@forEach
+                val source = sourceOfProvider(r.provider) ?: return@forEach
+                put(itemKey(source, ItemKind.ALBUM, macAlbumId(source, r.albumId)), r)
+            }
+        }
+    }
+
+    /**
+     * The score an album shows (Android `albumScore()`): your own album score when you gave one, else the mean of its
+     * rated songs as last seen on its page ([albumScores]); null when neither.
+     */
+    fun shownAlbumScore(albumKey: String): Float? = albumRatingsByKey[albumKey]?.score ?: albumScores[albumKey]
+
+    /** [shownAlbumScore] for every album that has one (Home's Jump Back In marks). */
+    val shownAlbumScores: Map<String, Float> by lazy {
+        albumScores + albumRatingsByKey.mapNotNull { (k, r) -> r.score?.let { k to it } }
+    }
 
     /**
      * The account a [source]'s songs are scored under: the active account when it is that service, else
@@ -597,6 +668,36 @@ class LocalStore(
     fun setAlbumScore(albumKey: String, score: Float?) = update {
         if (it.albumScores[albumKey] == score) it
         else it.copy(albumScores = if (score == null) it.albumScores - albumKey else it.albumScores + (albumKey to score))
+    }
+
+    /**
+     * Your album score (Android `NotesAndMemoriesRepository.setAlbumRating`): 0..10 in 0.1 steps, 0 clears it — the row
+     * stays with rating 0 (so the clear syncs, and the review on it stays); `updatedAt` = now.
+     */
+    fun setAlbumRating(accountId: String, provider: String, albumId: String, rating: Float, now: Long = clock()) = update { d ->
+        val existing = d.albumRatingRow(accountId, provider, albumId)
+        val row = (existing ?: AlbumRatingRecord(accountId, provider, albumId, updatedAt = now))
+            .copy(rating = rating.coerceIn(0f, 10f), updatedAt = now)
+        d.copy(albumRatings = d.albumRatings.filterNot { it.sameAlbum(row) } + row)
+    }
+
+    /**
+     * Your album review (Android `setAlbumReview`): trimmed, blank = none; `updatedAt` = now; `reviewUpdatedAt` = now
+     * for new words, kept for the same words, null once cleared.
+     */
+    fun setAlbumReview(accountId: String, provider: String, albumId: String, review: String?, now: Long = clock()) = update { d ->
+        val normalized = review?.trim()?.takeIf(String::isNotEmpty)
+        val existing = d.albumRatingRow(accountId, provider, albumId)
+        val row = (existing ?: AlbumRatingRecord(accountId, provider, albumId, updatedAt = now)).copy(
+            review = normalized,
+            updatedAt = now,
+            reviewUpdatedAt = when {
+                normalized == null -> null
+                normalized == existing?.review -> existing.reviewUpdatedAt ?: now
+                else -> now
+            },
+        )
+        d.copy(albumRatings = d.albumRatings.filterNot { it.sameAlbum(row) } + row)
     }
 
     fun settings(block: (Settings) -> Settings) = update { it.copy(settings = block(it.settings)) }

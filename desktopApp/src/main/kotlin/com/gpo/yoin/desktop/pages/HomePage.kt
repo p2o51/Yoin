@@ -295,7 +295,7 @@ private fun HomeContent(app: YoinApp, d: HomeData) {
     val w = mainW - 64f
     val half = if (two) (w - 32f) / 2 else w
     val activities = remember(store.plays, d) { HomeFeed.activities(store.plays, d.recent, d.playlists, { lib.coverUrl(it) }) }
-    val jbi = remember(d, store.albumScores, store.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.albumScores, store.albumNotes) }
+    val jbi = remember(d, store.albumScores, store.albumRatings, store.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.shownAlbumScores, store.albumNotes) }
     val memories = remember(store.plays, store.ratings, store.notes) { HomeFeed.memories(store.plays, store.ratings, store.notes) }
     val recentlyPlayed = remember(d, activities) { HomeFeed.recentlyPlayed(d.recent, activities) }
     val playlists = d.playlists.filterNot { it.id in app.hiddenPlaylists }.map(app::shownPlaylist)

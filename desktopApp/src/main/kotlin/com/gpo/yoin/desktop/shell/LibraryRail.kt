@@ -129,9 +129,9 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                 verticalArrangement = Arrangement.spacedBy(if (m.railExpanded) 2.dp else 8.dp),
             ) {
                 items(shown, key = { it.key }) { item ->
-                    // An album's score (the mean of its rated songs): the collapsed rail's tooltip only — the rail
-                    // itself shows no score, collapsed or expanded (YOI-43 round 2: "keep it minimal").
-                    val score = store.albumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
+                    // An album's score (yours, else the mean of its rated songs): the collapsed rail's tooltip only — the
+                    // rail itself shows no score, collapsed or expanded (YOI-43 round 2: "keep it minimal").
+                    val score = store.shownAlbumScore(item.key)?.takeIf { item.kind == ItemKind.ALBUM }
                     val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                     RailItem(
                         app, item, m.railExpanded, now, score,

@@ -9,9 +9,10 @@ import kotlin.math.roundToInt
  * about but never played here (the phone's synced notes, above all). Since 2026-11-30 (owner) they are no section of
  * their own: they fill 回响 / Echoes' row on a day with nothing from years past.
  *
- * The Mac's inputs ([MacRediscover]): no album ratings or reviews until WP14, so an album's score is its track average
- * (its rated songs over its track count, from the library's album list, with Android's 60 % gate); a song belongs to
- * an album when this Mac played it; plays are this Mac's, the newest [StoreData.MAX_PLAYS].
+ * The Mac's inputs ([MacRediscover]): an album's score is your album score (Mac 0.8 WP14, the phone's synced ones too),
+ * else its track average (its rated songs over its track count, from the library's album list, with Android's 60 %
+ * gate); a review counts as writing; a song belongs to an album when this Mac played it; plays are this Mac's, the
+ * newest [StoreData.MAX_PLAYS].
  */
 
 /** How long an album must go unplayed before it comes back: 90 days. */
@@ -314,7 +315,10 @@ object MacRediscover {
         val notedAlbums = d.albumNotes.filterKeys { it.startsWith(prefix) }.mapKeys { it.key.removePrefix(prefix) }
             .mapValues { (_, list) -> list.filter { (it.accountId ?: d.accountFor(source)?.id) == account.id && it.text.isNotBlank() } }
             .filterValues { it.isNotEmpty() }
-        val candidates = (albumSongs.keys + notedAlbums.keys).map { albumId ->
+        // Your album scores and reviews on this account (Android's candidates read `album_ratings` too).
+        val albumRows = d.albumRatings.filter { it.accountId == account.id && it.provider == source.provider() && (it.score != null || it.words != null) }
+            .associateBy { macAlbumId(source, it.albumId) }
+        val candidates = (albumSongs.keys + notedAlbums.keys + albumRows.keys).map { albumId ->
             val played = albumSongs[albumId].orEmpty()
             val trackIds = played.map { it.track.id }.toSet()
             val item = library[albumId]
@@ -323,7 +327,9 @@ object MacRediscover {
             val rated = trackIds.mapNotNull { ratings[trackKeyOf(source, it)] }
             val total = item?.songCount ?: 0
             val average = rated.takeIf { it.isNotEmpty() }?.average()?.toFloat()
-            val written = (noteRows.map { it.createdAt } + trackIds.mapNotNull { ratedAt[trackKeyOf(source, it)] }).maxOrNull()
+            val own = albumRows[albumId]
+            val ownAt = listOfNotNull(own?.updatedAt?.takeIf { own.score != null }, own?.reviewUpdatedAt?.takeIf { own.words != null })
+            val written = (noteRows.map { it.createdAt } + trackIds.mapNotNull { ratedAt[trackKeyOf(source, it)] } + ownAt).maxOrNull()
             val snap = played.firstOrNull()?.track
             RediscoverCandidate(
                 accountId = account.id, source = source, albumId = albumId,
@@ -334,6 +340,8 @@ object MacRediscover {
                 ratedTrackCount = rated.size,
                 ratingCoverage = if (total > 0) rated.size.toFloat() / total else 0f,
                 averageSongRating = average,
+                albumRating = own?.score,
+                hasAlbumReview = own?.words != null,
                 noteCount = noteRows.size,
                 lastWrittenAt = written,
                 lastPlayedFromHistoryAt = played.maxOfOrNull { it.playedAt },
