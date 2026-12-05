@@ -126,7 +126,7 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                     val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                     RailItem(
                         app, item, m.railExpanded, now, score,
-                        modifier = Modifier.animateItem().contextMenu({ app.menu = it }) { at -> itemMenu(app, labels, at, item, scope) },
+                        modifier = Modifier.animateItem().contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) },
                         onPlay = { scope.launch { app.playItem(item) } },
                     )
                 }

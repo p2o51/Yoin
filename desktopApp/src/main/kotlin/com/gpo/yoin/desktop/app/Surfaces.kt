@@ -1,0 +1,117 @@
+package com.gpo.yoin.desktop.app
+
+import androidx.compose.ui.graphics.vector.ImageVector
+import com.gpo.yoin.desktop.data.TrackItem
+
+/*
+ * The desktop popup system's state (spec: the mac-popups prototype of 2026-12-05). One transient surface at a time —
+ * a menu (with its one submenu) or a popover —, a confirm dialog, the large dialogs / ? sheet ([Overlay]), toasts and
+ * the first-run tip. The shell draws them all in one layer over the window ([com.gpo.yoin.desktop.shell.PopupLayer]).
+ */
+
+/** Anchors the shell registers (Modifier.popAnchor): bar keys, the avatar, the album list. */
+object Anchors {
+    const val HEART = "bar.heart"
+    const val QUEUE = "bar.queue"
+    const val DEVICES = "bar.devices"
+    const val AVATAR = "top.avatar"
+    const val ALBUM_ROWS = "album.rows"
+    const val ALBUM_COVER = "album.cover"
+}
+
+/**
+ * A popover: picking among things while the context stays visible, anchored to the control that opened it (which
+ * stays lit while it is open). [anchor] is an [Anchors] id.
+ */
+sealed interface Popover {
+    val anchor: String
+
+    /** Add to playlist (heart hold, ⇧⌘D): search, New playlist, Saved in / Recently updated, multi-toggle, Done. */
+    data class AddToPlaylist(
+        val target: PlaylistTarget,
+        override val anchor: String = Anchors.HEART,
+        /** Dev screenshots: a query typed and playlists toggled once the list is in. */
+        val presetQuery: String = "",
+        val presetToggles: List<String> = emptyList(),
+    ) : Popover
+
+    /** The queue, a tall popover on the bar's Queue key. */
+    data class Queue(override val anchor: String = Anchors.QUEUE) : Popover
+
+    /** Play on: this Mac with its volume, Spotify Connect, the AirPlay hand-off. */
+    data class Devices(override val anchor: String = Anchors.DEVICES) : Popover
+}
+
+/**
+ * What the playlist popover adds: one song ([single]: its playlists are checked, Liked Songs shows) or the songs of
+ * an album / playlist, loaded when the popover opens ([load]).
+ */
+data class PlaylistTarget(
+    val title: String,
+    val subtitle: String,
+    val coverUrl: String?,
+    val single: TrackItem?,
+    val load: suspend () -> List<TrackItem>,
+) {
+    companion object {
+        fun of(item: TrackItem) = PlaylistTarget(
+            item.track.title,
+            listOfNotNull(item.track.title, item.track.artist.ifBlank { null }).joinToString(" · "),
+            item.track.coverUrl, item, { listOf(item) },
+        )
+    }
+}
+
+/**
+ * A desktop confirm dialog (centred, 400 wide, scrim that doesn't dismiss): before an action that is destructive and
+ * can't be undone with a toast, or spans many items or devices. Focus starts on Cancel.
+ */
+data class ConfirmSpec(
+    val title: String,
+    val body: String,
+    val confirm: String,
+    val cancel: String,
+    val icon: ImageVector? = null,
+    /** The thing it acts on: cover, title, a line of facts. */
+    val objectTitle: String? = null,
+    val objectSubtitle: String? = null,
+    val objectCover: String? = null,
+    val onConfirm: () -> Unit,
+)
+
+/**
+ * A toast (feedback after an action, bottom-left over the rail): [action] (Undo) keeps it 6 s, a plain one 4 s; the
+ * timer pauses while hovered. [id] tells two equal messages apart.
+ */
+data class Snack(
+    val text: String,
+    val action: String? = null,
+    val onAction: (() -> Unit)? = null,
+    val coverUrl: String? = null,
+    val id: Long = System.nanoTime(),
+) {
+    val showMs: Long get() = if (action != null) 6_000L else 4_000L
+}
+
+/** A first-run rich tip, anchored to what it explains (a ring on it). */
+data class RichTipSpec(
+    val anchor: String,
+    val eyebrow: String,
+    val title: String,
+    val rows: List<Pair<String, String>>,
+    val footer: String,
+    val gotIt: String,
+    /** The ring's height when the anchor is only the first row (the tip rings the first rows). */
+    val ringRows: Int = 3,
+    val onDismiss: () -> Unit = {},
+)
+
+/** A key the open surface may take (from AWT's dispatch, before Compose; [com.gpo.yoin.desktop.shell.handleShortcut]). */
+enum class PopKey { UP, DOWN, LEFT, RIGHT, HOME, END, ENTER, CMD_ENTER, SPACE, ESCAPE, TAB, SHIFT_TAB, CHAR }
+
+data class KeyPress(val key: PopKey, val char: Char? = null)
+
+/** The topmost open surface's keyboard (menus, popovers, dialogs): true when it took the key. */
+fun interface KeyLayer {
+    fun onKey(k: KeyPress): Boolean
+}

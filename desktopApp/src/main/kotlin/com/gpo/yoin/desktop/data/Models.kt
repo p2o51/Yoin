@@ -33,6 +33,8 @@ data class LibraryItem(
     /** "album" / "ep" / "single" / "compilation" when known. */
     val releaseType: String? = null,
     val starred: Boolean = false,
+    /** ISO-8601 of the last change (a playlist's Subsonic `changed`), when the service tells. */
+    val updatedAt: String? = null,
 ) {
     val key: String get() = itemKey(source, kind, id)
 }

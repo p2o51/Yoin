@@ -75,6 +75,7 @@ fun main() {
         scope = appScope,
         openUrl = ::openInBrowser,
         launchSpotify = ::launchSpotifyApp,
+        openSoundSettings = ::openSoundSettings,
         cloudSync = cloudSync,
     )
     appRef = app
@@ -129,6 +130,11 @@ private fun launchSpotifyApp() {
         return
     }
     runCatching { ProcessBuilder("/usr/bin/open", "-b", "com.spotify.client").start() }
+}
+
+/** macOS's Sound settings (the Devices popover's AirPlay & Bluetooth hand-off) — only from that click. */
+private fun openSoundSettings() {
+    runCatching { ProcessBuilder("/usr/bin/open", "x-apple.systempreferences:com.apple.Sound-Settings.extension").start() }
 }
 
 private fun shell(app: YoinApp) = application {

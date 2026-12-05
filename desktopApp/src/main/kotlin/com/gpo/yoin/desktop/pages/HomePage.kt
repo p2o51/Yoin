@@ -252,7 +252,7 @@ fun Modifier.itemGestures(app: YoinApp, item: LibraryItem, source: MutableIntera
     val scope = rememberCoroutineScope()
     val labels = menuLabels()
     return this.pointerHoverIcon(PointerIcon.Hand)
-        .contextMenu({ app.menu = it }) { at -> itemMenu(app, labels, at, item, scope) }
+        .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, item, scope) }
         .combinedClickable(source, null, onDoubleClick = { scope.launch { app.playItem(item) } }) { app.open(item) }
 }
 

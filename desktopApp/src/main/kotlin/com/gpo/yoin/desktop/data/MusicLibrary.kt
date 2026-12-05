@@ -70,10 +70,23 @@ interface MusicLibrary {
     suspend fun addToPlaylist(playlistId: String, songIds: List<String>): Unit = throw UnsupportedOperationException("No playlist writes on $source")
 
     /**
-     * Creates a playlist named [name] holding [songIds]. Throws [PlaylistCreatedButNotFilled] when the playlist
-     * was made but the songs couldn't be added (Android's "Created X but couldn't add tracks").
+     * Creates a playlist named [name] holding [songIds] and returns its id. Throws [PlaylistCreatedButNotFilled] when
+     * the playlist was made but the songs couldn't be added (Android's "Created X but couldn't add tracks").
      */
-    suspend fun createPlaylist(name: String, songIds: List<String>): Unit = throw UnsupportedOperationException("No playlist writes on $source")
+    suspend fun createPlaylist(name: String, songIds: List<String>): String = throw UnsupportedOperationException("No playlist writes on $source")
+
+    /**
+     * Takes [songIds] out of the playlist [playlistId] (Android `removeTracksFromPlaylist`): every copy, or with
+     * [lastCopyOnly] only the last one (an Undo of an add that went to the end).
+     */
+    suspend fun removeFromPlaylist(playlistId: String, songIds: List<String>, lastCopyOnly: Boolean = false): Unit =
+        throw UnsupportedOperationException("No playlist writes on $source")
+
+    /** Deletes (Spotify: unfollows) a playlist the user made: the Undo of a playlist just created. */
+    suspend fun deletePlaylist(playlistId: String): Unit = throw UnsupportedOperationException("No playlist writes on $source")
+
+    /** Whether [songId] is in the playlist [playlistId] now (the playlist popover's checks). */
+    suspend fun playlistContains(playlistId: String, songId: String): Boolean = playlist(playlistId).tracks.any { it.track.id == songId }
 
     /** A cover URL for a persisted [LibraryItem.coverRef] / [TrackSnapshot.coverRef]. */
     fun coverUrl(coverRef: String?, sizePx: Int = 600): String?

@@ -71,6 +71,9 @@ import com.gpo.yoin.desktop.res.settings_player_fake
 import com.gpo.yoin.desktop.res.settings_player_real
 import com.gpo.yoin.desktop.res.settings_reload
 import com.gpo.yoin.desktop.res.settings_sign_out
+import com.gpo.yoin.desktop.res.signout_title
+import com.gpo.yoin.desktop.res.signout_body
+import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.settings_theme
 import com.gpo.yoin.desktop.res.settings_use
 import com.gpo.yoin.desktop.res.signin_button
@@ -140,7 +143,22 @@ fun SettingsPage(app: YoinApp) {
                     } else {
                         TextButton(onClick = { app.switchAccount(a.id) }) { Text(stringResource(Res.string.settings_use)) }
                     }
-                    OutlinedButton(onClick = { app.signOut(a.id) }) { Text(stringResource(Res.string.settings_sign_out)) }
+                    val signOutLabel = stringResource(Res.string.settings_sign_out)
+                    val signOutTitle = stringResource(Res.string.signout_title, a.label)
+                    val signOutBody = stringResource(Res.string.signout_body)
+                    val cancelLabel = stringResource(Res.string.dialog_cancel)
+                    OutlinedButton(
+                        onClick = {
+                            // Signing out spans the account's library and its sign-in: a confirm dialog (focus on Cancel).
+                            app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
+                                title = signOutTitle, body = signOutBody, confirm = signOutLabel, cancel = cancelLabel,
+                                icon = com.gpo.yoin.symbols.YoinSymbols.Logout, objectTitle = a.label,
+                                objectSubtitle = a.serverUrl ?: if (a.kind == AccountKind.SPOTIFY) "Spotify Connect" else "MusicKit",
+                                onConfirm = { app.signOut(a.id) },
+                            )
+                        },
+                        modifier = Modifier.testTag("settings.signout.${a.id}"),
+                    ) { Text(signOutLabel) }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {

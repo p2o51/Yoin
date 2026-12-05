@@ -37,7 +37,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
     fun playlist(p: PlaylistSummary) = LibraryItem(
         id = p.id, kind = ItemKind.PLAYLIST, source = DesktopSource.SUBSONIC, title = p.name,
         subtitle = p.owner, coverUrl = urls.cover(p.coverArtId, COVER_PX), coverRef = p.coverArtId,
-        songCount = p.songCount, durationSec = p.durationSec, addedAt = p.created,
+        songCount = p.songCount, durationSec = p.durationSec, addedAt = p.created, updatedAt = p.changed,
     )
 
     fun song(s: SongInfo) = TrackItem(
@@ -169,7 +169,7 @@ class SubsonicLibrary(
         io { client.updatePlaylist(playlistId, null, null, null, songIds, emptyList()) }
     }
 
-    override suspend fun createPlaylist(name: String, songIds: List<String>) {
+    override suspend fun createPlaylist(name: String, songIds: List<String>): String {
         // As Android: create it empty, then add (so "created but not filled" is told apart).
         val created = io { client.createPlaylist(name, null, emptyList()) }
             ?: io { client.getPlaylists() }.lastOrNull { it.name == name && it.canWrite }?.let { com.gpo.yoin.shared.data.model.PlaylistDetail(it, emptyList()) }
@@ -181,7 +181,27 @@ class SubsonicLibrary(
         } catch (e: Exception) {
             throw PlaylistCreatedButNotFilled(e)
         }
+        return created.summary.id
     }
+
+    override suspend fun removeFromPlaylist(playlistId: String, songIds: List<String>, lastCopyOnly: Boolean) {
+        if (songIds.isEmpty()) return
+        // As Android: indexes from the playlist as the server holds it now (updatePlaylist checks nothing).
+        val current = io { client.getPlaylist(playlistId) }?.entries.orEmpty().map { it.id }
+        val wanted = songIds.toSet()
+        val indexes = if (lastCopyOnly) {
+            wanted.mapNotNull { id -> current.lastIndexOf(id).takeIf { it >= 0 } }
+        } else {
+            current.indices.filter { current[it] in wanted }
+        }
+        if (indexes.isEmpty()) return
+        io { client.updatePlaylist(playlistId, null, null, null, emptyList(), indexes) }
+    }
+
+    override suspend fun deletePlaylist(playlistId: String) = io { client.deletePlaylist(playlistId) }
+
+    override suspend fun playlistContains(playlistId: String, songId: String): Boolean =
+        io { client.getPlaylist(playlistId) }?.entries.orEmpty().any { it.id == songId }
 
     override fun close() = client.close()
 }

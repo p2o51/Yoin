@@ -9,8 +9,10 @@ u / t / s.
     python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
     # sign in from the app with http://127.0.0.1:4534, user "demo", that password
 
-Playlists take writes too: `updatePlaylist` (songIdToAdd, repeated) appends, `createPlaylist` (name, songId
-repeated) makes a new one owned by the user; both are recorded with `--record` and refused with `--fail-writes`.
+Playlists take writes too: `updatePlaylist` (songIdToAdd, repeated) appends and songIndexToRemove (repeated) takes
+out by position, `createPlaylist` (name, songId repeated) makes a new one owned by the user, `deletePlaylist` deletes
+one of the user's; all are recorded with `--record` and refused with `--fail-writes`. A write moves the playlist's
+`changed` to now, so the app's "Recently updated" order follows.
 One playlist ("Shared by Mika") belongs to someone else, so the app's picker must leave it out.
 
 Hearts and ratings are kept like a real server's: `star` / `unstar` / `setRating` change what every song
@@ -81,6 +83,9 @@ LYRICS = {  # (album, track index) -> lines
 def iso(days):
     return None if days is None else (NOW - timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+def now_iso():
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
 def songs_of(al):
     aid, name, arid, year, cols, motif, titles, added, played, plays = al
     artist = dict(ARTISTS)[arid]
@@ -136,19 +141,28 @@ def live(song):
 def live_all(songs):
     return [live(x) for x in songs]
 
-# Playlist writes: songs appended to a playlist (id -> [song ids]); playlists the app created; one owned by another user.
-PLAYLIST_ADDED = {}
+# Playlist contents as the app's writes left them (id -> [song ids], filled from the albums on first use), when each
+# was last changed (id -> ISO time), and one playlist owned by another user.
+PLAYLIST_ENTRIES = {}
+PLAYLIST_CHANGED = {"pl-rain": iso(0.2), "pl-focus": iso(1), "pl-late": iso(3), "pl-sunday": iso(9), "pl-harbor": iso(40)}
 OTHER_OWNER = {"pl-shared": "mika"}
 PLAYLISTS.append(("pl-shared", "Shared by Mika", ["al-soda", "al-dream"]))
 
+def playlist_ids(p):
+    """The playlist's song ids now (call with STATE_LOCK held)."""
+    pid, name, albums = p
+    if pid not in PLAYLIST_ENTRIES:
+        PLAYLIST_ENTRIES[pid] = [s["id"] for aid in albums for s in songs_of(ALBUM_BY_ID[aid])][:24]
+    return PLAYLIST_ENTRIES[pid]
+
 def playlist_json(p, with_entries=False):
     pid, name, albums = p
-    entries = [s for aid in albums for s in songs_of(ALBUM_BY_ID[aid])][:24]
     by_id = {x["id"]: x for x in ALL_SONGS}
     with STATE_LOCK:
-        entries = entries + [by_id[i] for i in PLAYLIST_ADDED.get(pid, []) if i in by_id]
+        entries = [by_id[i] for i in playlist_ids(p) if i in by_id]
+        changed = PLAYLIST_CHANGED.get(pid, iso(2))
     d = {"id": pid, "name": name, "owner": OTHER_OWNER.get(pid, USER), "public": pid in OTHER_OWNER, "songCount": len(entries),
-         "duration": sum(s["duration"] for s in entries), "created": iso(30), "changed": iso(2),
+         "duration": sum(s["duration"] for s in entries), "created": iso(30), "changed": changed,
          "coverArt": albums[0] if albums else (entries[0]["coverArt"] if entries else pid)}
     if with_entries:
         d["entry"] = live_all(entries)
@@ -365,11 +379,12 @@ def handler(password, media, record=None, fail_writes=False):
                             if p.get(key):
                                 (target.add if add else target.discard)(p[key])
                 return self.send_json({})
-            if ep in ("updatePlaylist", "createPlaylist"):
+            if ep in ("updatePlaylist", "createPlaylist", "deletePlaylist"):
                 multi = parse_qs(q.query)
                 songs = multi.get("songIdToAdd" if ep == "updatePlaylist" else "songId", [])
-                entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("playlistId"),
-                         "name": p.get("name"), "songs": songs, "refused": fail_writes}
+                removed = [int(x) for x in multi.get("songIndexToRemove", [])]
+                entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("playlistId") or p.get("id"),
+                         "name": p.get("name"), "songs": songs, "removed": removed, "refused": fail_writes}
                 if record:
                     with STATE_LOCK, open(record, "a") as f:
                         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
@@ -378,22 +393,39 @@ def handler(password, media, record=None, fail_writes=False):
                 known = {x["id"] for x in ALL_SONGS}
                 if any(x not in known for x in songs):
                     return self.fail(70, "Song not found")
-                if ep == "updatePlaylist":
-                    pid = p.get("playlistId")
+                if ep == "deletePlaylist":
+                    pid = p.get("id")
                     if not any(x[0] == pid for x in PLAYLISTS):
                         return self.fail(70, "Playlist not found")
                     if pid in OTHER_OWNER:
                         return self.fail(50, "Not the playlist's owner")
                     with STATE_LOCK:
-                        PLAYLIST_ADDED.setdefault(pid, []).extend(songs)
+                        PLAYLISTS[:] = [x for x in PLAYLISTS if x[0] != pid]
+                        PLAYLIST_ENTRIES.pop(pid, None)
+                    return self.send_json({})
+                if ep == "updatePlaylist":
+                    pid = p.get("playlistId")
+                    pl = next((x for x in PLAYLISTS if x[0] == pid), None)
+                    if not pl:
+                        return self.fail(70, "Playlist not found")
+                    if pid in OTHER_OWNER:
+                        return self.fail(50, "Not the playlist's owner")
+                    with STATE_LOCK:
+                        ids = playlist_ids(pl)
+                        for i in sorted(set(removed), reverse=True):
+                            if 0 <= i < len(ids):
+                                ids.pop(i)
+                        ids.extend(songs)
+                        PLAYLIST_CHANGED[pid] = now_iso()
                     return self.send_json({})
                 name = p.get("name", "").strip()
                 if not name:
                     return self.fail(10, "Missing name")
                 with STATE_LOCK:
-                    pid = f"pl-new-{len(PLAYLISTS) + 1}"
+                    pid = f"pl-new-{int(time.time() * 1000) % 10_000_000}"
                     PLAYLISTS.append((pid, name, []))
-                    PLAYLIST_ADDED[pid] = list(songs)
+                    PLAYLIST_ENTRIES[pid] = list(songs)
+                    PLAYLIST_CHANGED[pid] = now_iso()
                 return self.send_json({"playlist": playlist_json(PLAYLISTS[-1], True)})
             if ep in ("scrobble", "reportPlayback"):
                 return self.send_json({})

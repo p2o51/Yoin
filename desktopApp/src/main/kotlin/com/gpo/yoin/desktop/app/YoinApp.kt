@@ -53,6 +53,7 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.coroutines.cancellation.CancellationException
@@ -66,6 +67,23 @@ import com.gpo.yoin.desktop.res.playlist_added_to
 import com.gpo.yoin.desktop.res.playlist_couldnt_add_to
 import com.gpo.yoin.desktop.res.playlist_couldnt_create
 import com.gpo.yoin.desktop.res.playlist_created_but_failed
+import com.gpo.yoin.desktop.res.playlist_added_to_more
+import com.gpo.yoin.desktop.res.playlist_couldnt_remove_from
+import com.gpo.yoin.desktop.res.playlist_liked_songs
+import com.gpo.yoin.desktop.res.playlist_removed_from
+import com.gpo.yoin.desktop.res.playlist_removed_from_more
+import com.gpo.yoin.desktop.res.playlist_undone
+import com.gpo.yoin.desktop.res.playlist_updated_n
+import com.gpo.yoin.desktop.res.snack_undo
+import com.gpo.yoin.desktop.res.snack_rating_restored
+import com.gpo.yoin.desktop.res.snack_score_cleared_title
+import com.gpo.yoin.desktop.res.album_scores_none
+import com.gpo.yoin.desktop.res.album_scores_facts
+import com.gpo.yoin.desktop.res.album_scores_clear_title
+import com.gpo.yoin.desktop.res.album_scores_clear_body
+import com.gpo.yoin.desktop.res.album_scores_clear_confirm
+import com.gpo.yoin.desktop.res.album_scores_cleared
+import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.queue_added
 import com.gpo.yoin.desktop.res.queue_play_next_count
 import com.gpo.yoin.desktop.res.spotify_busy
@@ -82,28 +100,18 @@ import com.gpo.yoin.desktop.res.settings
 enum class PanelTab { LYRICS, ABOUT, NOTE }
 
 /**
- * A message over the bottom bar (prototype dkSnack): [action] (Undo) keeps it up for 5 s, a plain one
- * for 2.6 s. [id] tells two equal messages apart, so a repeat restarts the timer.
+ * Centred surfaces over the whole window, on a scrim: the ? sheet (an overlay sheet: Esc, ? or a scrim click close it)
+ * and the large dialogs (Edit Home, Add Spotify, Cloud sync: the close key or Esc).
  */
-data class Snack(val text: String, val action: String? = null, val onAction: (() -> Unit)? = null, val id: Long = System.nanoTime()) {
-    val showMs: Long get() = if (action != null) 5_000L else 2_600L
-}
-
-/** Overlays over the whole window. */
 sealed interface Overlay {
     data object Shortcuts : Overlay
     data object EditHome : Overlay
-    data object Queue : Overlay
-    data object Devices : Overlay
 
     /** Add (or sign in again to) a Spotify account: Client ID + "Continue with Spotify" (Android's service setup). */
     data class AddSpotify(val reuseId: String? = null) : Overlay
 
     /** Settings › Cloud sync (Android's Cloud sync page): Google Drive sync with Android. */
     data object CloudSync : Overlay
-
-    /** Add [item] to a playlist (Android's AddToPlaylistSheet, from the heart's long press). */
-    data class AddToPlaylist(val item: TrackItem) : Overlay
 }
 
 /**
@@ -123,6 +131,8 @@ class YoinApp(
     private val openUrl: (String) -> Unit = {},
     /** Opens the Spotify app — only ever when the user clicks Open Spotify. */
     private val launchSpotify: () -> Unit = {},
+    /** Opens macOS's Sound settings (the Devices popover's AirPlay & Bluetooth hand-off) — only on that click. */
+    private val openSoundSettings: () -> Unit = {},
     private val spotifyAuthBase: String = SpotifyAuthConfig.authBase(),
     private val spotifyApiBase: String = SpotifyAuthConfig.apiBase(),
     /** Cloud sync with Android over Google Drive ([com.gpo.yoin.desktop.sync.MacCloudSync]); null in tests that don't need it. */
@@ -162,15 +172,62 @@ class YoinApp(
     var panelTab by mutableStateOf(runCatching { PanelTab.valueOf(store.data.value.settings.panelTab.uppercase()) }.getOrDefault(PanelTab.LYRICS))
         private set
     var focusMode by mutableStateOf(false)
+
+    /** The ? sheet or a large dialog. */
     var overlay by mutableStateOf<Overlay?>(null)
+
+    /** The context / account menu; opening one closes a popover (one transient surface at a time). */
     var menu by mutableStateOf<com.gpo.yoin.desktop.shell.MenuSpec?>(null)
 
-    /** The snackbar's message, if one shows ([showSnack]). */
-    var snack by mutableStateOf<Snack?>(null)
+    /** The open popover (Add to playlist, Queue, Devices); opening one closes the menu. */
+    var popover by mutableStateOf<Popover?>(null)
 
-    fun showSnack(text: String, action: String? = null, onAction: (() -> Unit)? = null) {
-        snack = Snack(text, action, onAction)
+    /** A confirm dialog over everything (clear album scores, sign out, cloud sync's start fresh). */
+    var dialog by mutableStateOf<ConfirmSpec?>(null)
+
+    /** The first-run tip, anchored to what it explains. */
+    var tip by mutableStateOf<RichTipSpec?>(null)
+
+    /** Toasts, oldest first; at most three show (newest at the bottom). */
+    val toasts = androidx.compose.runtime.mutableStateListOf<Snack>()
+
+    /** The newest toast, if any. */
+    val snack: Snack? get() = toasts.lastOrNull()
+
+    fun showSnack(text: String, action: String? = null, coverUrl: String? = null, onAction: (() -> Unit)? = null) {
+        toasts += Snack(text, action, onAction, coverUrl)
+        while (toasts.size > MAX_TOASTS) toasts.removeAt(0)
     }
+
+    fun dismissToast(id: Long) {
+        toasts.removeAll { it.id == id }
+    }
+
+    /** Opens [p], closing the menu (only one transient surface at a time); the same popover again closes it. */
+    fun togglePopover(p: Popover) {
+        menu = null
+        popover = if (popover?.let { it::class == p::class && it.anchor == p.anchor } == true) null else p
+    }
+
+    fun openMenu(spec: com.gpo.yoin.desktop.shell.MenuSpec) {
+        popover = null
+        menu = spec
+    }
+
+    /** Where the shell's anchors are now, in window pixels (bar keys, the avatar, the album list). */
+    val anchors = androidx.compose.runtime.mutableStateMapOf<String, androidx.compose.ui.geometry.Rect>()
+
+    /** The anchors' focus, so a closing surface gives focus back to the control that opened it. */
+    val anchorFocus = HashMap<String, androidx.compose.ui.focus.FocusRequester>()
+
+    /** The open surfaces' keyboards, topmost last ([com.gpo.yoin.desktop.shell.handleShortcut] asks the last first). */
+    val keyLayers = java.util.concurrent.CopyOnWriteArrayList<KeyLayer>()
+
+    /** Runs [block] on the app's scope (writes that outlive the surface that started them). */
+    fun launch(block: suspend CoroutineScope.() -> Unit) = scope.launch(block = block)
+
+    /** Opens macOS's Sound settings (only from the Devices popover's hand-off row). */
+    fun soundSettings() = openSoundSettings()
 
     /** The top row's search text; typing in it shows the Search page. */
     var searchQuery by mutableStateOf("")
@@ -329,6 +386,9 @@ class YoinApp(
         if (shuffle) play(tracks.shuffled()) else play(tracks, 0, from)
     }
 
+    /** An album's, playlist's or artist's songs (the menus' Add to playlist ›). */
+    suspend fun tracksFor(item: com.gpo.yoin.desktop.data.LibraryItem): List<TrackItem> = tracksOf(item)
+
     private suspend fun tracksOf(item: com.gpo.yoin.desktop.data.LibraryItem): List<TrackItem> {
         val lib = library.value ?: return emptyList()
         return runCatching {
@@ -415,55 +475,180 @@ class YoinApp(
     /** The library [item] belongs to, if it is the connected one. */
     private fun libraryFor(item: TrackItem): MusicLibrary? = library.value?.takeIf { it.source == item.track.source }
 
-    /** Whether the heart's long press can add [item] to a playlist (Subsonic, Spotify; not Apple Music, as Android). */
+    /** Whether [item] can go into playlists here (Subsonic, Spotify; not Apple Music, as Android). */
     fun canAddToPlaylist(item: TrackItem): Boolean = libraryFor(item)?.playlistWrites == true
 
-    /** The heart's long press: open the playlist picker for [item] (Android `requestAddCurrentToPlaylist`). */
-    fun requestAddToPlaylist(item: TrackItem) {
-        if (canAddToPlaylist(item)) overlay = Overlay.AddToPlaylist(item)
-    }
+    /** Whether the connected library's playlists take songs (the album / playlist menu's Add to playlist). */
+    val playlistWritesHere: Boolean get() = library.value?.playlistWrites == true
 
-    /** The playlists [item] can go into, fresh each time the picker opens (Android `fetchWritablePlaylists`). */
-    suspend fun writablePlaylists(item: TrackItem): List<LibraryItem> =
-        libraryFor(item)?.writablePlaylists().orEmpty()
-
-    /** Adds [item] to [playlist]; the snackbar says how it went (Android `addTargetsToExistingPlaylist`). */
-    fun addToPlaylist(item: TrackItem, playlist: LibraryItem) {
-        overlay = null
-        val lib = libraryFor(item) ?: return
-        scope.launch {
-            val ok = runCatching { lib.addToPlaylist(playlist.id, listOf(item.track.id)) }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.isSuccess
-            if (ok) playlistsEpoch++
-            showSnack(
-                org.jetbrains.compose.resources.getString(
-                    if (ok) Res.string.playlist_added_to else Res.string.playlist_couldnt_add_to, playlist.title,
-                ),
-            )
+    /**
+     * The heart's long press, ⇧⌘D and the track menu's submenu: the Add to playlist popover for [item]
+     * (Android `requestAddCurrentToPlaylist`), anchored to [anchor].
+     */
+    fun requestAddToPlaylist(item: TrackItem, anchor: String = Anchors.HEART) {
+        if (canAddToPlaylist(item)) {
+            menu = null
+            popover = Popover.AddToPlaylist(PlaylistTarget.of(item), anchor)
         }
     }
 
-    /** Creates a playlist named [name] holding [item] (Android `createPlaylistAndAddTargets`). */
-    fun createPlaylistWith(item: TrackItem, name: String) {
-        overlay = null
-        val trimmed = name.trim()
-        val lib = libraryFor(item) ?: return
-        if (trimmed.isEmpty()) return
+    /** The playlists the user may add to, most recently changed first when the service tells (Android `fetchWritablePlaylists`). */
+    suspend fun writablePlaylists(source: com.gpo.yoin.desktop.player.DesktopSource): List<LibraryItem> {
+        val lib = library.value?.takeIf { it.source == source } ?: return emptyList()
+        val all = lib.writablePlaylists()
+        return if (all.any { it.updatedAt != null }) all.sortedByDescending { it.updatedAt.orEmpty() } else all
+    }
+
+    suspend fun writablePlaylists(item: TrackItem): List<LibraryItem> = writablePlaylists(item.track.source)
+
+    /** The ids of [playlists] that hold [item] now (the popover's checks); read a few at a time, unknown ones left out. */
+    suspend fun playlistsHolding(item: TrackItem, playlists: List<LibraryItem>): Set<String> {
+        val lib = libraryFor(item) ?: return emptySet()
+        val gate = kotlinx.coroutines.sync.Semaphore(4)
+        return kotlinx.coroutines.coroutineScope {
+            playlists.map { p ->
+                async {
+                    gate.acquire()
+                    try {
+                        p.id.takeIf { runCatching { lib.playlistContains(p.id, item.track.id) }.getOrDefault(false) }
+                    } finally {
+                        gate.release()
+                    }
+                }
+            }.mapNotNull { it.await() }.toSet()
+        }
+    }
+
+    /** One staged change from the playlist popover. */
+    sealed interface PlaylistEdit {
+        data class Add(val playlist: LibraryItem) : PlaylistEdit
+        data class Remove(val playlist: LibraryItem) : PlaylistEdit
+        data class Create(val name: String) : PlaylistEdit
+    }
+
+    /**
+     * Commits the popover's staged changes for [items] (Done, ⌘↩ or a click outside it): adds, removals, new playlists
+     * (created, then filled, as Android) and Liked Songs ([like]: the heart's new state, null = unchanged). One toast
+     * says how it went, with Undo for what went through (removes what was added — the last copy —, adds back what was
+     * removed, deletes a playlist just made, flips the heart back).
+     */
+    fun commitPlaylistEdits(items: List<TrackItem>, edits: List<PlaylistEdit>, like: Boolean? = null, coverUrl: String? = null) {
+        val first = items.firstOrNull() ?: return
+        val lib = libraryFor(first) ?: return
+        val ids = items.map { it.track.id }
         scope.launch {
-            val failure = runCatching { lib.createPlaylist(trimmed, listOf(item.track.id)) }
-                .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it }.exceptionOrNull()
-            if (failure == null || failure is com.gpo.yoin.desktop.data.PlaylistCreatedButNotFilled) {
-                playlistsEpoch++
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource, vararg a: Any) = org.jetbrains.compose.resources.getString(r, *a)
+            val undo = mutableListOf<suspend () -> Unit>()
+            val added = mutableListOf<Pair<String, String?>>()
+            val removed = mutableListOf<Pair<String, String?>>()
+            var failure: String? = null
+            for (e in edits) {
+                val r = runCatching {
+                    when (e) {
+                        is PlaylistEdit.Add -> {
+                            lib.addToPlaylist(e.playlist.id, ids)
+                            added += e.playlist.title to e.playlist.coverUrl
+                            undo += { lib.removeFromPlaylist(e.playlist.id, ids, lastCopyOnly = true) }
+                        }
+                        is PlaylistEdit.Remove -> {
+                            lib.removeFromPlaylist(e.playlist.id, ids)
+                            removed += e.playlist.title to e.playlist.coverUrl
+                            undo += { lib.addToPlaylist(e.playlist.id, ids) }
+                        }
+                        is PlaylistEdit.Create -> {
+                            val id = lib.createPlaylist(e.name.trim(), ids)
+                            added += e.name.trim() to null
+                            undo += { lib.deletePlaylist(id) }
+                        }
+                    }
+                }
+                r.exceptionOrNull()?.let { t ->
+                    if (t is kotlinx.coroutines.CancellationException) throw t
+                    if (failure == null) {
+                        failure = when (e) {
+                            is PlaylistEdit.Add -> s(Res.string.playlist_couldnt_add_to, e.playlist.title)
+                            is PlaylistEdit.Remove -> s(Res.string.playlist_couldnt_remove_from, e.playlist.title)
+                            is PlaylistEdit.Create -> if (t is com.gpo.yoin.desktop.data.PlaylistCreatedButNotFilled) {
+                                s(Res.string.playlist_created_but_failed, e.name.trim())
+                            } else {
+                                s(Res.string.playlist_couldnt_create, e.name.trim())
+                            }
+                        }
+                    }
+                }
             }
-            showSnack(
-                org.jetbrains.compose.resources.getString(
-                    when (failure) {
-                        null -> Res.string.playlist_added_to
-                        is com.gpo.yoin.desktop.data.PlaylistCreatedButNotFilled -> Res.string.playlist_created_but_failed
-                        else -> Res.string.playlist_couldnt_create
-                    },
-                    trimmed,
-                ),
+            if (like != null && items.size == 1 && heartOf(first).on != like) {
+                marks.toggle(first)
+                val liked = s(Res.string.playlist_liked_songs)
+                if (like) added += liked to null else removed += liked to null
+                undo += { marks.toggle(first) }
+            }
+            if (added.isNotEmpty() || removed.isNotEmpty()) playlistsEpoch++
+            failure?.let { showSnack(it) }
+            val text = when {
+                added.isEmpty() && removed.isEmpty() -> null
+                removed.isEmpty() -> if (added.size == 1) s(Res.string.playlist_added_to, added[0].first) else s(Res.string.playlist_added_to_more, added[0].first, added.size - 1)
+                added.isEmpty() -> if (removed.size == 1) s(Res.string.playlist_removed_from, removed[0].first) else s(Res.string.playlist_removed_from_more, removed[0].first, removed.size - 1)
+                else -> s(Res.string.playlist_updated_n, added.size + removed.size)
+            } ?: return@launch
+            val undone = s(Res.string.playlist_undone)
+            showSnack(text, s(Res.string.snack_undo), coverUrl = (added + removed).firstNotNullOfOrNull { it.second } ?: coverUrl ?: first.track.coverUrl) {
+                scope.launch {
+                    undo.asReversed().forEach { u -> runCatching { u() }.onFailure { if (it is kotlinx.coroutines.CancellationException) throw it } }
+                    playlistsEpoch++
+                    showSnack(undone)
+                }
+            }
+        }
+    }
+
+    /** The track menu's Clear score: cleared at once, Undo in the toast (no dialog: a toast can undo it). */
+    fun clearScore(item: TrackItem) {
+        val prev = ratingOf(item) ?: return
+        rate(item, null)
+        scope.launch {
+            val g = org.jetbrains.compose.resources.getString(Res.string.snack_score_cleared_title, item.track.title)
+            val undo = org.jetbrains.compose.resources.getString(Res.string.snack_undo)
+            val restored = org.jetbrains.compose.resources.getString(Res.string.snack_rating_restored)
+            showSnack(g, undo, item.track.coverUrl) { rate(item, prev); showSnack(restored) }
+        }
+    }
+
+    /**
+     * The album menu's Clear album scores…: loads the songs, then a confirm dialog (it spans many songs and devices);
+     * confirmed, every song score goes back to unrated, with Undo in the toast.
+     */
+    fun requestClearAlbumScores(album: LibraryItem) {
+        scope.launch {
+            suspend fun s(r: org.jetbrains.compose.resources.StringResource, vararg a: Any) = org.jetbrains.compose.resources.getString(r, *a)
+            val tracks = tracksOf(album)
+            val rated = tracks.mapNotNull { t -> ratingOf(t)?.let { t to it } }
+            if (rated.isEmpty()) {
+                showSnack(s(Res.string.album_scores_none))
+                return@launch
+            }
+            val avg = rated.map { it.second }.average()
+            val facts = listOfNotNull(
+                album.subtitle,
+                s(Res.string.album_scores_facts, rated.size, tracks.size, com.gpo.yoin.desktop.ported.component.ratingLabel(avg.toFloat()).orEmpty()),
+            ).joinToString(" · ")
+            val n = rated.size
+            dialog = ConfirmSpec(
+                title = s(Res.string.album_scores_clear_title),
+                body = org.jetbrains.compose.resources.getPluralString(Res.plurals.album_scores_clear_body, n, n),
+                confirm = org.jetbrains.compose.resources.getPluralString(Res.plurals.album_scores_clear_confirm, n, n),
+                cancel = s(Res.string.dialog_cancel),
+                icon = com.gpo.yoin.symbols.YoinSymbols.Delete,
+                objectTitle = album.title, objectSubtitle = facts, objectCover = album.coverUrl,
+                onConfirm = {
+                    rated.forEach { (t, _) -> rate(t, null) }
+                    scope.launch {
+                        val text = org.jetbrains.compose.resources.getPluralString(Res.plurals.album_scores_cleared, n, n, album.title)
+                        showSnack(text, s(Res.string.snack_undo), album.coverUrl) {
+                            rated.forEach { (t, v) -> rate(t, v) }
+                        }
+                    }
+                },
             )
         }
     }
@@ -577,7 +762,7 @@ class YoinApp(
             when (event) {
                 SpotifyEvent.PREMIUM_REQUIRED -> showSnack(s(Res.string.spotify_premium_required))
                 SpotifyEvent.NO_DEVICE -> showSnack(s(Res.string.spotify_no_device), s(Res.string.spotify_open)) { openSpotify() }
-                SpotifyEvent.PICK_DEVICE -> showSnack(s(Res.string.spotify_pick_device), s(Res.string.bar_devices)) { overlay = Overlay.Devices }
+                SpotifyEvent.PICK_DEVICE -> showSnack(s(Res.string.spotify_pick_device), s(Res.string.bar_devices)) { togglePopover(Popover.Devices()) }
                 SpotifyEvent.BUSY -> showSnack(s(Res.string.spotify_busy))
                 SpotifyEvent.RECONNECT -> showSnack(s(Res.string.spotify_reconnect), s(Res.string.settings)) { nav.go(Route.Settings) }
                 SpotifyEvent.DEVICES_NEED_SCOPE -> showSnack(s(Res.string.spotify_devices_permission))
@@ -685,6 +870,10 @@ class YoinApp(
             lyricsCache[key] = found
             if (_lyrics.value?.first == key) _lyrics.value = key to found
         }
+    }
+
+    companion object {
+        const val MAX_TOASTS = 3
     }
 
     fun shutdown() {

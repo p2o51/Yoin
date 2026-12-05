@@ -64,6 +64,7 @@ import com.gpo.yoin.desktop.res.sync_copy_removed_body
 import com.gpo.yoin.desktop.res.sync_device_last_synced
 import com.gpo.yoin.desktop.res.sync_device_never
 import com.gpo.yoin.desktop.res.sync_fresh_body
+import com.gpo.yoin.desktop.res.sync_fresh_title
 import com.gpo.yoin.desktop.res.sync_from_device
 import com.gpo.yoin.desktop.res.sync_google_account
 import com.gpo.yoin.desktop.res.sync_keep_before
@@ -169,6 +170,7 @@ object CloudSyncTags {
     fun accountStatus(id: String) = "sync-account-status-$id"
     fun startSyncing(id: String) = "sync-start-$id"
     fun device(id: String) = "sync-device-$id"
+    fun startFresh(id: String) = "sync-fresh-$id"
 }
 
 /**
@@ -186,7 +188,8 @@ fun CloudSyncSheet(app: YoinApp, sync: MacCloudSync, maxHeight: Dp = 720.dp) {
     val scope = rememberCoroutineScope()
     val now = rememberNow()
     Surface(
-        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 12.dp,
+        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 12.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (com.gpo.yoin.desktop.theme.LocalYoinDark.current) 0.55f else 0.45f)),
         modifier = Modifier.width(560.dp).heightIn(max = maxHeight).testTag(CloudSyncTags.SHEET),
     ) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -205,7 +208,7 @@ fun CloudSyncSheet(app: YoinApp, sync: MacCloudSync, maxHeight: Dp = 720.dp) {
                 Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).animateContentSize(YoinMotion.spatialSpring()),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                if (!state.enabled) OffContent(state) else OnContent(state, working, now, sync)
+                if (!state.enabled) OffContent(state) else OnContent(app, state, working, now, sync)
             }
             if (!state.enabled) {
                 TurnOnRow(working, onTurnOn = { scope.launch { sync.turnOn() } }, onCancel = sync::cancelSignIn)
@@ -257,11 +260,11 @@ private fun TurnOnRow(working: Boolean, onTurnOn: () -> Unit, onCancel: () -> Un
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
-private fun ColumnScope.OnContent(state: CloudSyncState, working: Boolean, now: Long, sync: MacCloudSync) {
+private fun ColumnScope.OnContent(app: YoinApp, state: CloudSyncState, working: Boolean, now: Long, sync: MacCloudSync) {
     val scope = rememberCoroutineScope()
     // Where sync stands (Android's status line) and when it last ran.
     Column(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(16.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -309,7 +312,7 @@ private fun ColumnScope.OnContent(state: CloudSyncState, working: Boolean, now: 
 
     // The Google account.
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(YoinSymbols.Person, null, tint = MaterialTheme.colorScheme.primary)
@@ -325,7 +328,7 @@ private fun ColumnScope.OnContent(state: CloudSyncState, working: Boolean, now: 
 
     if (state.accounts.isNotEmpty()) {
         Group(Res.string.sync_section_accounts) {
-            state.accounts.forEach { row -> AccountRow(row, working, sync) }
+            state.accounts.forEach { row -> AccountRow(app, row, working, sync) }
         }
     }
     if (state.cloudOnlyAccounts.isNotEmpty()) {
@@ -350,7 +353,7 @@ private fun ColumnScope.OnContent(state: CloudSyncState, working: Boolean, now: 
     }
     WhatSyncs()
     Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(horizontal = 16.dp, vertical = 10.dp),
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
@@ -365,9 +368,12 @@ private fun ColumnScope.OnContent(state: CloudSyncState, working: Boolean, now: 
 
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-private fun AccountRow(row: SyncAccountRow, working: Boolean, sync: MacCloudSync) {
+private fun AccountRow(app: YoinApp, row: SyncAccountRow, working: Boolean, sync: MacCloudSync) {
     val scope = rememberCoroutineScope()
-    var confirmFresh by remember(row.localProfileId) { mutableStateOf(false) }
+    val freshTitle = stringResource(Res.string.sync_fresh_title)
+    val freshBody = stringResource(Res.string.sync_fresh_body, row.displayName)
+    val freshLabel = stringResource(Res.string.sync_start_fresh)
+    val cancelLabel = stringResource(Res.string.sync_cancel)
     val status = row.status
     Column(Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 8.dp).testTag(CloudSyncTags.account(row.localProfileId))) {
         Text(row.displayName, style = MaterialTheme.typography.bodyLarge, color = MaterialTheme.colorScheme.onSurface)
@@ -399,18 +405,22 @@ private fun AccountRow(row: SyncAccountRow, working: Boolean, sync: MacCloudSync
                 }
                 SyncAccountStatus.AccountChanged -> {
                     TextButton(onClick = { scope.launch { sync.keepAsBefore(row.localProfileId) } }, enabled = !working) { Text(stringResource(Res.string.sync_keep_before)) }
-                    TextButton(onClick = { confirmFresh = !confirmFresh }, enabled = !working) { Text(stringResource(Res.string.sync_start_fresh)) }
+                    TextButton(
+                        onClick = {
+                            app.dialog = com.gpo.yoin.desktop.app.ConfirmSpec(
+                                title = freshTitle, body = freshBody, confirm = freshLabel, cancel = cancelLabel,
+                                icon = YoinSymbols.Refresh,
+                                objectTitle = row.displayName,
+                                onConfirm = { scope.launch { sync.startFresh(row.localProfileId) } },
+                            )
+                        },
+                        enabled = !working,
+                        modifier = Modifier.testTag(CloudSyncTags.startFresh(row.localProfileId)),
+                    ) { Text(freshLabel) }
                 }
                 SyncAccountStatus.RemovedFromCloud ->
                     TextButton(onClick = { scope.launch { sync.resumeAccount(row.localProfileId) } }, enabled = !working) { Text(stringResource(Res.string.sync_resume)) }
                 else -> Unit
-            }
-        }
-        if (confirmFresh && status == SyncAccountStatus.AccountChanged) {
-            Text(stringResource(Res.string.sync_fresh_body, row.displayName), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilledTonalButton(onClick = { confirmFresh = false; scope.launch { sync.startFresh(row.localProfileId) } }, enabled = !working) { Text(stringResource(Res.string.sync_start_fresh)) }
-                TextButton(onClick = { confirmFresh = false }) { Text(stringResource(Res.string.sync_cancel)) }
             }
         }
     }
@@ -439,7 +449,7 @@ private fun WhatSyncs() {
 private fun Group(title: org.jetbrains.compose.resources.StringResource, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(stringResource(title), style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.onSurface)
-        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 6.dp), content = content)
+        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(vertical = 6.dp), content = content)
     }
 }
 

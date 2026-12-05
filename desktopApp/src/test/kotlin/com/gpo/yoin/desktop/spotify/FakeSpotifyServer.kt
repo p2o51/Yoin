@@ -166,6 +166,14 @@ class FakeSpotifyServer : AutoCloseable {
                 pl.items += kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["uris"]!!.jsonArray.map { it.jsonPrimitive.content }
                 send(ex, 201, """{"snapshot_id":"s${pl.items.size}"}""")
             }
+            p.startsWith("playlists/") && p.endsWith("/items") && m == "DELETE" -> {
+                val pl = playlists[p.split('/')[1]] ?: return send(ex, 404, """{"error":{"status":404,"message":"Not found"}}""")
+                if (pl.owner != "user1") return send(ex, 403, """{"error":{"status":403,"message":"Forbidden"}}""")
+                val gone = kotlinx.serialization.json.Json.parseToJsonElement(body).jsonObject["items"]!!.jsonArray
+                    .map { it.jsonObject["uri"]!!.jsonPrimitive.content }.toSet()
+                pl.items.removeAll { it in gone }
+                send(ex, 200, """{"snapshot_id":"s${pl.items.size}"}""")
+            }
             p.startsWith("albums/") && p.endsWith("/tracks") -> {
                 val id = p.split('/')[1]
                 send(ex, 200, """{"items":[${albums[id].orEmpty().joinToString(",") { trackJson(it) }}],"total":${albums[id].orEmpty().size}}""")

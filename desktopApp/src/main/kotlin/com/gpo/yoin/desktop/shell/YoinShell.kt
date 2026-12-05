@@ -32,6 +32,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Anchors
+import com.gpo.yoin.desktop.app.KeyPress
+import com.gpo.yoin.desktop.app.Overlay
+import com.gpo.yoin.desktop.app.PopKey
+import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.pages.AlbumPage
@@ -118,17 +123,40 @@ fun YoinShell(app: YoinApp) {
         ) {
             FocusMode(app, m)
         }
-        SnackHost(app, Modifier.align(Alignment.BottomCenter).padding(bottom = (ShellLayout.BAR_BAND + 12f).dp))
-        Overlays(app)
-        app.menu?.let { ContextMenuPopup(it) { app.menu = null } }
+        PopupLayer(app)
     }
+    }
+}
+
+/** The open surface's view of an AWT key (null: not one a surface takes). */
+fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
+    val cmd = e.isMetaDown
+    return when (e.keyCode) {
+        VK.VK_ENTER -> KeyPress(if (cmd) PopKey.CMD_ENTER else PopKey.ENTER)
+        else -> if (cmd || e.isControlDown || e.isAltDown) {
+            null
+        } else {
+            when (e.keyCode) {
+                VK.VK_UP -> KeyPress(PopKey.UP)
+                VK.VK_DOWN -> KeyPress(PopKey.DOWN)
+                VK.VK_LEFT -> KeyPress(PopKey.LEFT)
+                VK.VK_RIGHT -> KeyPress(PopKey.RIGHT)
+                VK.VK_HOME -> KeyPress(PopKey.HOME)
+                VK.VK_END -> KeyPress(PopKey.END)
+                VK.VK_SPACE -> KeyPress(PopKey.SPACE)
+                VK.VK_ESCAPE -> KeyPress(PopKey.ESCAPE)
+                VK.VK_TAB -> KeyPress(if (e.isShiftDown) PopKey.SHIFT_TAB else PopKey.TAB)
+                else -> e.keyChar.takeIf { it != java.awt.event.KeyEvent.CHAR_UNDEFINED && it.isLetterOrDigit() }?.let { KeyPress(PopKey.CHAR, it) }
+            }
+        }
     }
 }
 
 /**
  * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
- * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⌘, , Esc, ?, and Delete in the queue card. Space and the arrows type while a field has
- * focus.
+ * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘, , Esc, ?, and Delete in the queue.
+ * Space and the arrows type while a field has focus. The open surface (menu → popover → dialog → overlay, topmost
+ * first) takes its keys before any of these; Esc then leaves Focus, then goes back.
  * Taken from AWT's key dispatch (Main.kt), so they work whatever Compose node has focus.
  */
 fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
@@ -137,6 +165,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
     val shift = e.isShiftDown
     val current = app.playback.value.current
     fun done(block: () -> Unit): Boolean { block(); return true }
+    keyPressOf(e)?.let { k -> app.keyLayers.lastOrNull()?.let { layer -> if (layer.onKey(k)) return true } }
     if (cmd) {
         return when (e.keyCode) {
             VK.VK_F -> done { app.search(app.searchQuery); runCatching { app.searchFocus.requestFocus() } }
@@ -150,7 +179,12 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             VK.VK_LEFT -> if (app.typing) false else done { app.player.previous() }
             VK.VK_RIGHT -> if (app.typing) false else done { app.player.next() }
             VK.VK_N -> if (current != null) done { app.writeNoteNow() } else false
-            VK.VK_D -> if (current != null) done { app.toggleLike(app.itemFor(current)) } else false
+            // ⇧⌘D: Add to playlist… for the playing song (the keyboard twin of holding the heart).
+            VK.VK_D -> when {
+                current == null -> false
+                shift -> done { app.requestAddToPlaylist(app.itemFor(current), Anchors.HEART) }
+                else -> done { app.toggleLike(app.itemFor(current)) }
+            }
             VK.VK_COMMA -> done { app.nav.go(Route.Settings) }
             else -> false
         }
@@ -158,7 +192,10 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
     if (e.keyCode == VK.VK_ESCAPE) {
         return when {
             app.menu != null -> done { app.menu = null }
+            app.popover != null -> done { app.popover = null }
+            app.dialog != null -> done { app.dialog = null }
             app.overlay != null -> done { app.overlay = null }
+            app.tip != null -> done { app.dismissTip() }
             app.focusMode -> done { app.focusMode = false }
             app.typing -> false
             app.nav.canGoBack -> done { app.nav.back() }
@@ -166,8 +203,8 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
         }
     }
     if (app.typing) return false
-    // The queue card: Delete (⌫ or ⌦) takes out the song under the pointer.
-    if ((e.keyCode == VK.VK_BACK_SPACE || e.keyCode == VK.VK_DELETE) && app.overlay == com.gpo.yoin.desktop.app.Overlay.Queue) {
+    // The queue: Delete (⌫ or ⌦) takes out the song under the pointer.
+    if ((e.keyCode == VK.VK_BACK_SPACE || e.keyCode == VK.VK_DELETE) && app.popover is Popover.Queue) {
         val id = app.queueHover ?: return false
         return done { app.removeQueueEntry(id) }
     }
@@ -175,7 +212,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
         e.keyCode == VK.VK_SPACE -> done { app.togglePlay() }
         e.keyCode == VK.VK_LEFT -> done { app.seekBy(-5_000) }
         e.keyCode == VK.VK_RIGHT -> done { app.seekBy(5_000) }
-        e.keyCode == VK.VK_SLASH && shift -> done { app.overlay = com.gpo.yoin.desktop.app.Overlay.Shortcuts }
+        e.keyCode == VK.VK_SLASH && shift -> done { app.overlay = if (app.overlay == Overlay.Shortcuts) null else Overlay.Shortcuts }
         else -> false
     }
 }

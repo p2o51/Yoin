@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.menuTargetRing
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
@@ -244,8 +245,8 @@ private fun CollectionGrid(app: YoinApp, cells: List<LibraryItem>, songs: List<T
         items(songs.size, span = { GridItemSpan(maxLineSpan) }) { i ->
             val t = songs[i]
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pointerHoverIcon(PointerIcon.Hand)
-                    .contextMenu({ app.menu = it }) { at -> trackMenu(app, labels, at, t, songs, i) }
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).menuTargetRing(app, t.key, RoundedCornerShape(10.dp)).pointerHoverIcon(PointerIcon.Hand)
+                    .contextMenu({ app.openMenu(it) }) { at -> trackMenu(app, labels, at, t, songs, i) }
                     .combinedClickableCompat(onDouble = { app.play(songs, i, songsContext(songs)) }) { app.play(songs, i, songsContext(songs)) }
                     .padding(vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,

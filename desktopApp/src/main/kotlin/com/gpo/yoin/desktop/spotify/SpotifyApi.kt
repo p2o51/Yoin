@@ -96,6 +96,16 @@ class SpotifyApi(
         }
     }
 
+    /** `DELETE /v1/playlists/{id}/items` with `{"items": [{"uri"}]}` (Android `removeTracksFromPlaylist`, after the February 2026 rename). */
+    suspend fun removeFromPlaylist(playlistId: String, uris: List<String>) {
+        uris.chunked(100).forEach { batch ->
+            val body = buildJsonObject {
+                put("items", buildJsonArray { batch.forEach { u -> add(buildJsonObject { put("uri", u) }) } })
+            }
+            transport.call("DELETE", url("playlists/${enc(playlistId)}/items"), body.toString())
+        }
+    }
+
     /** `POST /v1/me/playlists` `{"name", "public": false}` (Android `createPlaylist`); the new playlist. */
     suspend fun createPlaylist(name: String): SpotifyPlaylist {
         val body = buildJsonObject {

@@ -30,10 +30,12 @@ Swift player (`docs/mac-player.md`); this page is the UI and its data.
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"   # a JBR: see "Title bar"
 ./gradlew :desktopApp:run                       # real player when libYoinMacPlayer loads
-./gradlew :desktopApp:test                      # layout rules, mapping, Home feed, store, player, bar UI tests
+./gradlew :desktopApp:test                      # layout rules, mapping, Home feed, store, player, bar and popup UI tests
 #   BottomBarUiTest drives the bar with the mouse (ring hold: rate, clear + Undo, in-place release cancels, cancel,
-#   unrated, click hint; heart: like, hold → playlist picker add / create; panel) and
-#   writes PNGs of each state to -Pyoin.shots=<dir> (default desktopApp/build/ui-shots)
+#   unrated, click hint; heart: like, hold → the Add to playlist popover: toggle + Done, New playlist; panel),
+#   PopupsUiTest the popup system (placement / flip, playlist popover flows, menu submenu + keyboard, ⇧⌘D, confirm
+#   dialog, toasts), PopupShotsUiTest every surface light + dark; all write PNGs to -Pyoin.shots=<dir>
+#   (default desktopApp/build/ui-shots)
 # Packaged + signed (Apple Music's consent on this Mac belongs to the Developer ID signature):
 YOIN_SIGN_IDENTITY=<Developer ID SHA-1> ./gradlew :desktopApp:signMacApp \
   -Pyoin.jpackageJdk=$HOME/.gradle/jdks/jbrsdk-25/Contents/Home              # JBR SDK 25 (has jpackage)
@@ -43,7 +45,8 @@ Development against made-up data (never a real server): `scripts/mac/mock_subson
 serves 15 albums / 6 artists / 5 playlists with generated covers and a few synced lyrics; sign in with
 `http://127.0.0.1:4534`, user `demo` and the password given to the script. It keeps stars and ratings
 like a server (`star` / `unstar` / `setRating` change every song reply and `getStarred2`), and takes playlist
-writes (`updatePlaylist` songIdToAdd, `createPlaylist`; one playlist, "Shared by Mika", belongs to another user);
+writes (`updatePlaylist` songIdToAdd / songIndexToRemove, `createPlaylist`, `deletePlaylist`; a write moves the
+playlist's `changed` to now; one playlist, "Shared by Mika", belongs to another user);
 `--record <file>` appends each write as a JSON line, `--fail-writes` refuses them.
 
 ```bash
@@ -79,6 +82,9 @@ the score ring's hold, pointer in the bar at 8.6 / back on the ring = the clear 
 `yoin.dev.marks=rate:<0–10>,clear,heart,playlist,addto:<playlist id>,newlist:<name>,wait:<ms>` (after play and
 route, on the playing song, through the same calls as the bar's ring, heart and the playlist picker: checks the
 write-back against the mock),
+`yoin.dev.popup=playlist[:<query>][:<id>+<id>…],menu:track:<row>[:sub],menu:album[:sub],account,devices,queue,
+confirm:album|signout,toast,tip,close,wait:<ms>` (after play and route: opens the popup system's surfaces through the
+shell's own calls, for screenshots; without `tip` the album's first-run tip is marked seen),
 `yoin.dev.queue=next:<albumId>:<track#>,add:…,nextalbum:<albumId>,addalbum:…,remove:<i>,move:<from>:<to>,clear,
 skip:<i>,seek:<sec>,mode:<PlayMode>,open,hover:<i>,wait:<ms>` (queue edits through the menus' and the card's calls;
 each step prints the queue to stderr; with the real player, `YOIN_AV_DEBUG=1` makes AVQueuePlayer print its own
@@ -93,13 +99,13 @@ queue — song ids only — after each edit).
 | Rail | `shell/LibraryRail.kt` | covers, each on its entity's Yoin shape as on Home (`BackdropArtwork`, Android `WidgetBackdropArtwork`: album → Bun, playlist → Ghostish, tinted from the cover; the cover at 72 % in the bottom-end corner; 56 dp collapsed, 48 dp expanded; artists a clean circle); hover (or a press) morphs the shape into the Triangle token on the expressive fast spatial spring and back on exit (Android's press morph, `ported/component/PressShapeMorph.kt`); the open page's entry marked only by the accent bar 4 dp in from the rail's edge (no box behind it), the playing record (when not the open one) by a short tick there; no score on the rail, collapsed or expanded (the collapsed rail's tooltip has it); ⌘B expands (filters, titles) |
 | Bottom bar | `shell/BottomBar.kt`, `shell/RateHold.kt` | Bar v3e (owner 2026-12-04, YOI-18; prototype `desktop.js` dkBar3): a 72 dp room framed 8 dp in from the window's sides and bottom, a little taller than its 56 dp cover. Left: Now Playing's two rows — the play key (a pill while playing, a circle while paused, width on the spatial spring) and plain Next, the play-mode key at the row's end (Yoin's one key where the prototype draws shuffle + repeat: the player's modes are the phone's), over plain Previous · position · wave (20 % of the window, 200–340) · length; then speaker + slim volume slider. Right: Focus · Queue · Devices (not for Apple Music) · Note, the score ring stacked above a round-backed heart, title / artist right-aligned, the cover and an arrow (left while the panel is closed, right once open) that toggle the panel. Rating (YOI-43): hold the **score ring** 0.32 s (it never moves) and the rating bar rises above it; for a rated song the ring morphs in place into the clear button (circle → rounded square in an error tint with a bin). Drag up into the bar = live score ("Release to rate"); release there = rate. Leave the ring and come back onto it and it swells into the red 9-sided cookie ("Release to clear"): release = clear with Undo in the snackbar for 5 s. A hold released in place without leaving the ring cancels (a stray slow click never wipes a score), as does a release anywhere else; an unrated song's ring has nothing to clear. A click on the ring only says how ("Long-press the ring, then drag up into the bar to rate"). The **heart**: click = like (unchanged); hold 0.45 s = **Add to playlist** (Android's Now Playing heart, `onLongClick = onAddCurrentToPlaylist`), the release then does nothing; where the account can't add to playlists (Apple Music's library key, as Android) a hold does nothing and never likes. Mode and volume persist in settings |
 | Panel | `shell/RightPanel.kt` | Lyrics / About / Note only; lyrics at 21 / 29 sp (a size up from the phone's list), the current line's centre seated at 42 % of the panel, top and bottom edges fading (`ported/component/EdgeFade.kt`) |
-| Playlist picker | `shell/PlaylistPicker.kt` | the heart's long press (Android `AddToPlaylistSheet`): the song, "Create new playlist…" (a name field in place, Enter creates), the playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time; a click adds and closes, the snackbar says "Added to X" / "Couldn't add to X" / "Created X but couldn't add tracks" |
-| Queue card | `shell/QueuePanel.kt` | over the bar's right end (the bar's Queue key): Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
+| Add to playlist | `shell/PlaylistPopover.kt` | a popover ("Popup system" below) from the heart's long press, ⇧⌘D and the menus' Add to playlist › submenu: search, New playlist (inline, or `New playlist "query"`), Saved in (Liked Songs) / Recently updated, multi-toggle, Cancel / Done, Undo toast. Playlists the user may add to (Subsonic `canWrite`; Spotify `owner.id == me`), read fresh each time, most recently changed first |
+| Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
 | Pages | `pages/` | Home (Activities — the newest card takes the wide slot, 3 : 2, the second widening to its title —, Jump Back In, Recently Added, Memories deck, Rediscover, Playlists; Edit Home order/visibility), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
-| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⌘,, Esc, ? (AWT key dispatch) |
-| Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue …), album / playlist / artist menu (… Play next / Add to queue for all its songs) |
+| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
+| Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
 
 **First acceptance pass (YOI-43, 2026-12-05).** Ring hold rates / heart hold adds to a playlist (above); side-panel
 lyrics larger with soft edges; rail: no tinted selection box, no "no score yet" disc on every cover (the old corner
@@ -121,6 +127,48 @@ another JDK the system title bar stays and the row moves the window itself.
 artwork (entity shapes + cover tones), wave progress, rating column bar, score cookie, lyrics list,
 About receipt, scrapbook stickies / tickets / notes clippings, Focus backdrop. To be deduplicated
 into a shared UI module. Icons are Yoin Symbols compiled from the sibling `../yoin-symbols` checkout.
+
+## Popup system (2026-12-05)
+
+Built to the owner-approved prototype `artifacts/mac-popups/index.html` (scenes + spec panel), with both open
+proposals taken: "Add to playlist ›" in the track and album / playlist menus, and ⇧⌘D = Add to playlist… for the
+playing song (in the ? sheet). Colours are the live cover-seeded scheme (`YoinDesktopTheme`), radii
+`YoinShapeTokens`, motion `YoinMotion` (YoinTokens.Motion). Nothing on the Mac is a bottom sheet.
+
+| Surface | Code | Look and behaviour |
+|---|---|---|
+| Primitive | `shell/Popups.kt`, `shell/Placement.kt` | `AnchoredSurface`: placed next to an anchor (window px; bar keys, the avatar, the album rows register with `Modifier.popAnchor`) by `placePopup` — bar popovers rise 8 above the bar room's top edge centred on their key, "below" flips above, a submenu goes right and flips left, a menu's corner sits at the pointer and flips left / up; clamped 8 from the window, between the top row and the bar band. Opens 0.94 → 1 on the fast spatial spring (alpha on default effects) with `transformOrigin` at the anchor; closes at 0.97 with a fast-effects fade (`Presence` keeps it on screen while it leaves). No scrim: a transparent catcher takes a press outside (menus close, popovers commit). Surface: surfaceContainer (light) / surfaceContainerHigh (dark), 1 px outlineVariant hairline (45 / 55 %), the spec's elevation 3 as CSS box shadows drawn with a Skia blur (`boxShadow`). The anchor stays lit (bar key secondaryContainer, the heart a primary halo, a right-clicked row / cover a 1.5 dp primary ring, the avatar a ring). Keys: the open surface registers a `KeyLayer`; `handleShortcut` (AWT dispatch) hands the topmost one ↑ ↓ ← → Home End ↩ ⌘↩ Space Esc Tab and letters before any shortcut — Esc closes menu → popover → dialog → overlay → tip, then Focus, then goes back. Focus goes back to the anchor on close |
+| Add to playlist | `shell/PlaylistPopover.kt` | 360 wide, radius 20, rows 56 (44 covers, radius 12). Header + ✕; the search field (36, focused at once: typing filters, the match marked, "N found"); New playlist (inline name field; with a query `New playlist "query"`, "Creates it with this song in it"); Saved in (Liked Songs = the heart, one song on a favourites service); Recently updated (Subsonic `changed`; "Playlists" when the service has no times); multi-toggle — the circle morphs into the primary 12-sided cookie (`Morph(Circle, Cookie12Sided)`) on the fast spatial spring, check spinning in, a tertiary dot on a pending change; the list fades under the footer (`edgeFade`); footer "Click to toggle · several at once" / "N changes · ⌘↩", Cancel, Done sliding in (width, default spatial) on the first change. Keys: ↓ ↑ wrap, ↩ (Space off the field) toggles the highlighted row, ⌘↩ = Done, Esc clears the query first, then cancels; a click outside commits. Commit: adds, removals (a checked playlist unticked), new playlists (created then filled, as Android), Liked Songs; one toast ("Added to X" / "… and N more" / "Removed from X" / "Updated N playlists") with Undo: removes the last copy it added, adds back what it removed, deletes (Spotify: unfollows) a playlist it made, flips the heart back. Max list 420 (300 as the submenu); for an album / playlist the popover adds all its songs (no checks, no Liked row) |
+| Menu | `shell/ContextMenu.kt`, `shell/Menus.kt` | 248 wide (account menu 264), radius 16, padding 6, 32 rows (radius 10), 18 icons, chords right-aligned; head with the cover; groups split by hairlines; the destructive item alone in the last group in error ink (errorContainer when lit). One highlight (hover and keys): ↑ ↓ wrap, Home / End, ↩ chooses, → opens the submenu, ← closes it, a letter jumps to the next item starting with it, Esc closes. The Add to playlist › submenu cascades 6 to the right, its search field level with the row, after 120 ms of hover (or →); it stays open while the pointer heads for it (safe triangle). Opening a menu closes a popover (one transient surface at a time), except a queue row's menu over the queue |
+| Account menu | `shell/TitleRow.kt` (`accountMenu`) | the same Menu below the avatar, end-aligned: the accounts (avatar, check on the active one), Add account, Edit Home, Settings ⌘, |
+| Devices | `shell/Popovers.kt` | "Play on" popover on the Devices key, 360: single choice, applied on click; the current device (secondaryContainer, primary glyph, equalizer while playing) with its volume inline (16 dp pill); Spotify Connect devices below on a Spotify account (refresh key, Open Spotify only on its click); AirPlay & Bluetooth → "Choose in macOS…" opens Sound settings (only on that click) |
+| Queue | `shell/Popovers.kt`, `shell/QueuePanel.kt` | the queue card's content in a 380-wide popover on the Queue key, up to the window − top row − bar band − 16; the list fades at the bottom |
+| Confirm dialog | `shell/ConfirmDialog.kt` | centred, 400, radius 28, surfaceContainerHigh on a 32 % scrim over everything that does not dismiss it; the red 9-sided cookie, title, body, the object it acts on; "Esc cancel", Cancel (tonal, focused at start) and the error button. Tab / ← → move focus, ↩ / Space press it, Esc cancels; 0.9 → 1 on default spatial. Used for Clear album scores… (loads the album's songs; none rated → a toast), Sign out (Settings; it had no confirm) and cloud sync's Start fresh (was inline) |
+| Large dialogs | `shell/Overlays.kt` (`LargeDialogCard`), `SpotifySheets.kt`, `CloudSyncSheet.kt` | Edit Home (480, gained a close key), Add Spotify (520), Cloud sync (560): radius 28, padding 24, surfaceContainerHigh with its groups on surfaceContainerHighest; same scrim and motion as the dialog; the close key or Esc — the scrim doesn't close them |
+| ? sheet | `shell/Overlays.kt` | "Keyboard & mouse", 800 wide, three columns of 32 rows with key caps, type-to-filter (non-matches dim to 30 %, the match marked), "Menus and popovers: ↑ ↓ move · → open submenu · ↵ choose · type to search"; Esc, ? or a scrim click closes it |
+| Toasts | `shell/Toasts.kt` | bottom-left, x 16, 12 above the bar band (over the rail, clear of the bar's popovers); up to 3 stack, newest at the bottom, older ones at 0.96 and tinted; inverseSurface, radius 14, optional 32 cover, the action in inversePrimary, ✕; 4 s (6 s with an action), paused while hovered, time left as a 2 dp hairline; rise on default spatial |
+| Tooltip | `shell/Common.kt` (`Tip`) | inverseSurface, radius 8, label + each key as a cap; after 450 ms, at once within 600 ms of the last one; a short rise and fade; gone on leave, press or scroll |
+| First-run tip | `shell/RichTip.kt`, `pages/AlbumPage.kt` | the album list's one-time usage tip (was a snackbar): a 320 card under the first three rows with a primary ring on them — "Tip", "Songs answer three ways", Click / Double-click / Right-click, "Also in ?", Got it; Got it, Esc or using a gesture on a row closes it for good |
+
+Data for the popover (`data/MusicLibrary.kt`): `createPlaylist` returns the new id; `removeFromPlaylist` (Subsonic:
+indexes read from `getPlaylist` as the server holds it now, every copy or the last one, as Android; Spotify:
+`DELETE /v1/playlists/{id}/items` `{"items":[{"uri"}]}`), `deletePlaylist` (Subsonic `deletePlaylist`; Spotify unfollow =
+`DELETE /v1/me/library?uris=spotify:playlist:…`), `playlistContains` (the checks; Subsonic `getPlaylist`, others the
+playlist's songs), `LibraryItem.updatedAt` (Subsonic `changed`).
+
+**Verified** (2026-12-05, this Mac): `./gradlew :desktopApp:test` — 228 tests, all green (197 before + `PlacementTest`
+7, `PopupsUiTest` 12, `PopupShotsUiTest` 12; `BottomBarUiTest` / `QueueCardUiTest` moved to the popovers). The real app
+(`gradle run`, silent player) against `mock_subsonic_desktop.py` only, every surface opened with `yoin.dev.popup`,
+light and dark. Before / after captures and side-by-sides with the prototype: the run's scratchpad `mac-popups-impl/`.
+
+**Not like the prototype, and why.** Liked Songs' row says "Pinned" instead of a song count (counting Liked Songs means
+reading the whole list on Spotify); Spotify playlists have no update time, so their section is "Playlists" in the
+service's order; the menus keep "Copy title" (no song links on the Mac yet) and View in scrapbook; a submenu's search
+field sits level with its row (the prototype's 58 offset) rather than the spec text's "8 above"; Reduce motion isn't
+read (the JVM has no API for it), so motion is never swapped for a fade; the first-run tip has no "1 of 2" (there is one
+tip); ↵ stands for the return key in menus (macOS draws ↩ alone as the colour emoji); new playlists are staged and made
+on Done like every other change in the popover; Undo of a removal adds the song back at the playlist's end; on Spotify
+an Undo of an add removes every copy of the song (its API removes by URI).
 
 ## Data
 

@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.shell.menuTargetRing
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -151,8 +152,8 @@ fun SongRows(app: YoinApp, songs: List<TrackItem>, query: String? = null) {
     Column {
         songs.forEachIndexed { i, t ->
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).pointerHoverIcon(PointerIcon.Hand)
-                    .contextMenu({ app.menu = it }) { at -> trackMenu(app, labels, at, t, songs, i) }
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp)).menuTargetRing(app, t.key, RoundedCornerShape(10.dp)).pointerHoverIcon(PointerIcon.Hand)
+                    .contextMenu({ app.openMenu(it) }) { at -> trackMenu(app, labels, at, t, songs, i) }
                     .combinedClickableCompat(onDouble = { app.play(songs, i) }) { app.play(songs, i) }
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,

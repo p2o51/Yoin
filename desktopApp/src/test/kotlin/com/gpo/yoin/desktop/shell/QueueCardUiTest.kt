@@ -94,7 +94,7 @@ class QueueCardUiTest {
         val store = LocalStore(null).apply { settings { it.copy(playMode = mode.name, panelOpen = false) } }
         val app = YoinApp(store, InMemorySecretStore(), NoTokens, player, CoroutineScope(Dropped))
         player.addToQueue(listOf(t("x", "Glass Orchard", "Velvet Rooms"), t("y", "Slow Tide", "Blue Hour"), t("z", "Soda Lights", "Soda")))
-        app.overlay = Overlay.Queue
+        app.popover = com.gpo.yoin.desktop.app.Popover.Queue()
         return Scene(app, player)
     }
 
@@ -107,8 +107,8 @@ class QueueCardUiTest {
         CompositionLocalProvider(LocalDensity provides Density(SCALE)) {
             YoinDesktopTheme(SEED, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
                 Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
-                    Box(Modifier.align(Alignment.BottomEnd).padding(16.dp)) { QueueCard(app) }
-                    app.menu?.let { ContextMenuPopup(it) { app.menu = null } }
+                    Box(Modifier.align(Alignment.BottomEnd).padding(16.dp).popSurface(com.gpo.yoin.desktop.ported.theme.YoinShapeTokens.LargeIncreased)) { QueueCard(app) }
+                    MenuHost(app)
                 }
             }
         }

@@ -86,7 +86,8 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.graphics.shapes.Morph
-import com.gpo.yoin.desktop.app.Overlay
+import com.gpo.yoin.desktop.app.Anchors
+import com.gpo.yoin.desktop.app.Popover
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Heart
@@ -212,14 +213,16 @@ fun BottomBar(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifie
             Spacer(Modifier.weight(1f).widthIn(min = 12.dp))
             RoundKey(YoinSymbols.OpenInFull, stringResource(Res.string.bar_focus), { app.focusMode = !app.focusMode }, keys = "$CMD L", tipAbove = true, size = ToolKey, iconSize = 20.dp)
             RoundKey(
-                YoinSymbols.Queue, stringResource(Res.string.bar_queue), { app.overlay = if (app.overlay == Overlay.Queue) null else Overlay.Queue },
-                selected = app.overlay == Overlay.Queue, tipAbove = true, size = ToolKey, iconSize = 22.dp,
+                YoinSymbols.Queue, stringResource(Res.string.bar_queue), { app.togglePopover(Popover.Queue()) },
+                selected = app.popover is Popover.Queue, tipAbove = true, size = ToolKey, iconSize = 22.dp,
+                modifier = Modifier.popAnchor(app, Anchors.QUEUE),
             )
             // Apple Music plays on this Mac only (prototype: no Devices key for an Apple Music account).
             if (store.activeAccount?.kind != com.gpo.yoin.desktop.data.AccountKind.APPLE_MUSIC) {
                 RoundKey(
-                    YoinSymbols.Devices, stringResource(Res.string.bar_devices) + (s.playingOn?.let { " · $it" } ?: ""), { app.overlay = if (app.overlay == Overlay.Devices) null else Overlay.Devices },
-                    selected = app.overlay == Overlay.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp,
+                    YoinSymbols.Devices, stringResource(Res.string.bar_devices) + (s.playingOn?.let { " · $it" } ?: ""), { app.togglePopover(Popover.Devices()) },
+                    selected = app.popover is Popover.Devices, tipAbove = true, size = ToolKey, iconSize = 22.dp,
+                    modifier = Modifier.popAnchor(app, Anchors.DEVICES),
                 )
             }
             RoundKey(
@@ -531,8 +534,10 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Hear
         onToggleLike = { app.toggleLike(currentItem) },
         onRingClick = { app.showSnack(ringHint) },
         onRelease = onRelease,
-        onHeartLongPress = if (app.canAddToPlaylist(item)) ({ app.requestAddToPlaylist(currentItem) }) else null,
+        onHeartLongPress = if (app.canAddToPlaylist(item)) ({ app.requestAddToPlaylist(currentItem, Anchors.HEART) }) else null,
         modifier = modifier,
+        heartLit = (app.popover as? Popover.AddToPlaylist)?.anchor == Anchors.HEART,
+        heartModifier = Modifier.popAnchor(app, Anchors.HEART),
     )
 }
 
@@ -555,6 +560,8 @@ fun RateStack(
     modifier: Modifier = Modifier,
     onRingClick: () -> Unit = {},
     onHeartLongPress: (() -> Unit)? = null,
+    heartLit: Boolean = false,
+    heartModifier: Modifier = Modifier,
 ) {
     val rated = score != null
     val armed by animateFloatAsState(if (hold.open && rated) 1f else 0f, YoinMotion.spatialSpring())
@@ -570,7 +577,7 @@ fun RateStack(
             ) {
                 HoldRing(score, hold, { armed }, { over }, onRingClick, onRelease)
             }
-            HeartKey(heart, onToggleLike, onHeartLongPress)
+            HeartKey(heart, onToggleLike, onHeartLongPress, heartLit, heartModifier)
         }
         // The rising bar and its label, anchored at the ring's top centre (they don't take room in the bar).
         if (shown > 0.01f) {
@@ -773,7 +780,7 @@ const val HEART_LONG_PRESS_MS = 450L
  * library / pending) and has no long press there either.
  */
 @Composable
-private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Unit)?) {
+private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Unit)?, lit: Boolean = false, modifier: Modifier = Modifier) {
     val liked = heart.on
     val c = MaterialTheme.colorScheme
     // Liked: the vivid tertiary (prototype --vivid: tertiary in dark, the bright tertiaryContainer in light).
@@ -814,9 +821,11 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Uni
             }
         },
     )
-    Tip(label, null, above = true) {
+    Tip(label, if (heart is Heart.Favorite) "$CMD D" else null, above = true) {
         Box(
-            Modifier.testTag(BarTags.HEART).size(RateGeometry.HEART.dp)
+            modifier.testTag(BarTags.HEART).size(RateGeometry.HEART.dp)
+                // While its popover is open the heart keeps a primary halo (the popover's anchor, no scrim).
+                .then(if (lit) Modifier.drawBehind { drawCircle(c.primary.copy(alpha = 0.55f), radius = size.minDimension / 2 + 3.dp.toPx()) } else Modifier)
                 .semantics { contentDescription = label }
                 .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
                 .pointerInput(Unit) {

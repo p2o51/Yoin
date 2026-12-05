@@ -318,7 +318,7 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
                         },
                 )
             }
-            Tip(stringResource(Res.string.note_save), "↩", above = true) {
+            Tip(stringResource(Res.string.note_save), RETURN_KEY, above = true) {
                 Box(
                     Modifier.size(36.dp).clip(YoinShapeTokens.Full).background(MaterialTheme.colorScheme.primary)
                         .pointerHoverIcon(PointerIcon.Hand).clickable(enabled = text.isNotBlank()) {

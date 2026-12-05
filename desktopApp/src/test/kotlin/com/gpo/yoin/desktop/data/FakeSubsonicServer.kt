@@ -8,8 +8,9 @@ import java.util.concurrent.ConcurrentHashMap
 
 /**
  * A Subsonic server on 127.0.0.1 for tests: it answers `ping`, `getSong`, `star`, `unstar`, `setRating`,
- * `getPlaylists`, `updatePlaylist` (songIdToAdd) and `createPlaylist` for any token, keeps the stars, ratings and
- * playlists it was given, and records every write ([writes], [playlistWrites]). [failWrites] makes the writes
+ * `getPlaylists`, `getPlaylist`, `updatePlaylist` (songIdToAdd, songIndexToRemove), `createPlaylist` and
+ * `deletePlaylist` for any token, keeps the stars, ratings and playlists it was given, and records every write
+ * ([writes], [playlistWrites]). [failWrites] makes the writes
  * answer Subsonic error 0, as a refusing server would. [playlists]: id → (name, owner, songs).
  */
 class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoCloseable {
@@ -19,8 +20,8 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     val ratings = ConcurrentHashMap<String, Int>()
     val writes = CopyOnWriteArrayList<Write>()
 
-    data class Playlist(val name: String, val owner: String, val songs: MutableList<String> = CopyOnWriteArrayList())
-    data class PlaylistWrite(val endpoint: String, val playlistId: String?, val name: String?, val songs: List<String>)
+    data class Playlist(val name: String, val owner: String, val songs: MutableList<String> = CopyOnWriteArrayList(), val changed: String? = null)
+    data class PlaylistWrite(val endpoint: String, val playlistId: String?, val name: String?, val songs: List<String>, val removedIndexes: List<Int> = emptyList())
 
     val playlists = java.util.concurrent.ConcurrentSkipListMap<String, Playlist>()
     val playlistWrites = CopyOnWriteArrayList<PlaylistWrite>()
@@ -59,14 +60,26 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
                     }
                 }
                 "getPlaylists" -> ok(""""playlists":{"playlist":[${playlists.entries.joinToString(",") { (id, p) -> playlistJson(id, p) }}]}""")
+                "getPlaylist" -> playlists[id]?.let { p ->
+                    ok(""""playlist":${playlistJson(id, p).dropLast(1)},"entry":[${p.songs.joinToString(",") { song(it) }}]}""")
+                } ?: failed()
                 "updatePlaylist" -> {
                     val id = params["playlistId"].orEmpty()
-                    playlistWrites += PlaylistWrite("updatePlaylist", id, null, all("songIdToAdd"))
+                    val removed = all("songIndexToRemove").map { it.toInt() }
+                    playlistWrites += PlaylistWrite("updatePlaylist", id, null, all("songIdToAdd"), removed)
                     val p = playlists[id]
                     when {
                         failWrites || p == null -> failed()
-                        else -> { p.songs += all("songIdToAdd"); ok("") }
+                        else -> {
+                            removed.sortedDescending().forEach { i -> if (i in p.songs.indices) p.songs.removeAt(i) }
+                            p.songs += all("songIdToAdd")
+                            ok("")
+                        }
                     }
+                }
+                "deletePlaylist" -> {
+                    playlistWrites += PlaylistWrite("deletePlaylist", id, null, emptyList())
+                    if (failWrites || playlists.remove(id) == null) failed() else ok("")
                 }
                 "createPlaylist" -> {
                     val name = params["name"].orEmpty()
@@ -98,7 +111,7 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     }
 
     private fun playlistJson(id: String, p: Playlist) =
-        """{"id":"$id","name":"${p.name}","owner":"${p.owner}","public":false,"songCount":${p.songs.size},"duration":0,"coverArt":"$id"}"""
+        """{"id":"$id","name":"${p.name}","owner":"${p.owner}","public":false,"songCount":${p.songs.size},"duration":0,"coverArt":"$id"${p.changed?.let { ",\"changed\":\"$it\"" } ?: ""}}"""
 
     private fun ok(extra: String) =
         """{"subsonic-response":{"status":"ok","version":"1.16.1"${if (extra.isEmpty()) "" else ",$extra"}}}"""

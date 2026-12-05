@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.shell
 
+import com.gpo.yoin.desktop.ported.component.edgeFade
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
@@ -126,12 +128,9 @@ fun QueueCard(app: YoinApp) {
     // Spotify plays its own queue: rows can be played, not removed, moved or cleared (Android: read only).
     val canMove = !s.playMode.shuffle && s.queueEditable
     val labels = menuLabels()
-    Surface(
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp,
-        modifier = Modifier.width(380.dp).testTag(QueueTags.CARD),
-    ) {
-        // The list runs to the card's rounded bottom (rows slip under its edge instead of being cut flat).
-        Column(Modifier.padding(top = 14.dp)) {
+    run {
+        // The list runs to the popover's rounded bottom (rows fade out under its edge instead of being cut flat).
+        Column(Modifier.width(380.dp).testTag(QueueTags.CARD).padding(top = 14.dp)) {
             Text(
                 stringResource(Res.string.queue_title), color = MaterialTheme.colorScheme.onSurface,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -152,7 +151,7 @@ fun QueueCard(app: YoinApp) {
             val queuedLabel = stringResource(Res.string.queue_queued)
             val nextLabel = stringResource(Res.string.queue_next_up)
             val clearLabel = stringResource(Res.string.queue_clear)
-            LazyColumn(Modifier.heightIn(max = 480.dp), contentPadding = PaddingValues(bottom = 14.dp)) {
+            LazyColumn(Modifier.weight(1f, fill = false).edgeFade(0.dp, 20.dp), contentPadding = PaddingValues(bottom = 14.dp)) {
                 sections.now?.let { now ->
                     item(key = "now-label") { SectionLabel(nowLabel) }
                     item(key = "now:${now.entryId}") {
@@ -379,14 +378,15 @@ private fun queueRowMenu(app: YoinApp, l: MenuLabels, at: androidx.compose.ui.ge
         at,
         MenuHeader(t.coverUrl, t.title, listOfNotNull(t.artist.ifBlank { null }, t.album).joinToString(" · ")),
         listOf(
+            listOf(MenuAction(YoinSymbols.PlayFilled, l.play, RETURN_KEY) { app.player.skipToIndex(row.index) }),
             listOfNotNull(
-                MenuAction(YoinSymbols.PlayFilled, l.play, "↩") { app.player.skipToIndex(row.index) },
-                if (canRemove) MenuAction(YoinSymbols.Delete, l.removeFromQueue, "⌫") { app.removeQueueEntry(row.entryId) } else null,
+                item.albumId?.let { id -> MenuAction(YoinSymbols.Album, l.goAlbum) { app.popover = null; app.nav.go(Route.Album(id, t.source, t.id)) } },
+                item.artistId?.let { id -> MenuAction(YoinSymbols.Artist, l.goArtist) { app.popover = null; app.nav.go(Route.Artist(id, t.source)) } },
             ),
             listOfNotNull(
-                item.albumId?.let { id -> MenuAction(YoinSymbols.Album, l.goAlbum) { app.overlay = null; app.nav.go(Route.Album(id, t.source, t.id)) } },
-                item.artistId?.let { id -> MenuAction(YoinSymbols.Artist, l.goArtist) { app.overlay = null; app.nav.go(Route.Artist(id, t.source)) } },
+                if (canRemove) MenuAction(YoinSymbols.Delete, l.removeFromQueue, "⌫", destructive = true) { app.removeQueueEntry(row.entryId) } else null,
             ),
         ).filter { it.isNotEmpty() },
+        target = "queue:${row.entryId}",
     )
 }

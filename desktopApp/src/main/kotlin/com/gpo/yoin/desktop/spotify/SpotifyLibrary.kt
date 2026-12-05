@@ -228,7 +228,7 @@ class SpotifyLibrary(
         playlists.clear()
     }
 
-    override suspend fun createPlaylist(name: String, songIds: List<String>) = guard {
+    override suspend fun createPlaylist(name: String, songIds: List<String>): String = guard {
         val created = api.createPlaylist(name)
         playlists.clear()
         try {
@@ -238,6 +238,21 @@ class SpotifyLibrary(
         } catch (e: Exception) {
             throw com.gpo.yoin.desktop.data.PlaylistCreatedButNotFilled(e)
         }
+        created.id
+    }
+
+    /** `DELETE /v1/playlists/{id}/items` by URI (Android `removeTracksFromPlaylist`): Spotify takes out every copy. */
+    override suspend fun removeFromPlaylist(playlistId: String, songIds: List<String>, lastCopyOnly: Boolean) = guard {
+        if (songIds.isEmpty()) return@guard
+        api.removeFromPlaylist(playlistId, songIds.map { if (it.startsWith("spotify:")) it else "spotify:track:$it" })
+        playlistOffsets.remove(playlistId)
+        playlists.clear()
+    }
+
+    /** Unfollows the playlist (Android `unfollowPlaylist`: `DELETE /v1/me/library?uris=spotify:playlist:…`). */
+    override suspend fun deletePlaylist(playlistId: String) = guard {
+        api.setSaved("spotify:playlist:$playlistId", false)
+        playlists.clear()
     }
 
     /** Spotify has no five-star rating (Android `setRating` → unsupported): scores stay in Yoin. */

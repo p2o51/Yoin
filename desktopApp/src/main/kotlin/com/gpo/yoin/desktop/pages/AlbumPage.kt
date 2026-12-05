@@ -88,7 +88,20 @@ import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
-import com.gpo.yoin.desktop.res.album_hint
+import com.gpo.yoin.desktop.res.tip_also_in
+import com.gpo.yoin.desktop.res.tip_album_title
+import com.gpo.yoin.desktop.res.tip_click
+import com.gpo.yoin.desktop.res.tip_click_body
+import com.gpo.yoin.desktop.res.tip_double
+import com.gpo.yoin.desktop.res.tip_double_body
+import com.gpo.yoin.desktop.res.tip_eyebrow
+import com.gpo.yoin.desktop.res.tip_got_it
+import com.gpo.yoin.desktop.res.tip_right
+import com.gpo.yoin.desktop.res.tip_right_body
+import com.gpo.yoin.desktop.shell.dismissTip
+import com.gpo.yoin.desktop.shell.menuTargetRing
+import com.gpo.yoin.desktop.shell.popAnchor
+import com.gpo.yoin.desktop.shell.itemMenu
 import com.gpo.yoin.desktop.res.album_last_played
 import com.gpo.yoin.desktop.res.album_play
 import com.gpo.yoin.desktop.res.album_shuffle
@@ -166,15 +179,29 @@ private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: Strin
     val mainW = LocalMainWidth.current
     val side = mainW >= ShellLayout.ALBUM_SIDE_BY_SIDE
     val labels = menuLabels()
-    // How the list works, once (YOI-43: it was a permanent line under the songs); the ? sheet keeps it.
-    val tip = stringResource(Res.string.album_hint)
+    // How the list works, once (YOI-43: it was a permanent line under the songs; then a one-time snackbar): a rich
+    // tip anchored under the first rows, a ring on them; Got it, Esc or using a gesture closes it. The ? sheet keeps it.
+    val tip = com.gpo.yoin.desktop.app.RichTipSpec(
+        anchor = com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS,
+        eyebrow = stringResource(Res.string.tip_eyebrow),
+        title = stringResource(Res.string.tip_album_title),
+        rows = listOf(
+            stringResource(Res.string.tip_click) to stringResource(Res.string.tip_click_body),
+            stringResource(Res.string.tip_double) to stringResource(Res.string.tip_double_body),
+            stringResource(Res.string.tip_right) to stringResource(Res.string.tip_right_body),
+        ),
+        footer = stringResource(Res.string.tip_also_in),
+        gotIt = stringResource(Res.string.tip_got_it),
+        ringRows = minOf(3, c.tracks.size),
+        onDismiss = { app.store.settings { it.copy(albumTipShown = true) } },
+    )
     LaunchedEffect(Unit) {
         if (!store.settings.albumTipShown && c.tracks.isNotEmpty()) {
             kotlinx.coroutines.delay(600)
-            app.showSnack(tip)
-            app.store.settings { it.copy(albumTipShown = true) }
+            if (app.tip == null) app.tip = tip
         }
     }
+    androidx.compose.runtime.DisposableEffect(Unit) { onDispose { if (app.tip?.anchor == com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) app.tip = null } }
     Column(Modifier.fillMaxSize()) {
         Header(app, c, score, scrapOpen && isAlbum, onToggleScrap = { scrapOpen = !scrapOpen })
         Row(Modifier.weight(1f).fillMaxWidth()) {
@@ -210,7 +237,17 @@ private fun Header(app: YoinApp, c: TrackCollection, score: Float?, scrapOpen: B
         RoundKey(YoinSymbols.Back, stringResource(Res.string.nav_back), { app.nav.back() }, keys = "Esc", size = 44.dp)
         Spacer(Modifier.width(12.dp))
         val roomy = LocalMainWidth.current >= 720f
-        if (roomy) CoverImage(head.coverUrl, Modifier.size(76.dp), YoinArtworkShapes.Thumb, requestSize = 152.dp)
+        if (roomy) {
+            val labels = menuLabels()
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            // Right-click the cover: the album / playlist menu (Add to playlist ›, Clear album scores…); it keeps a ring.
+            CoverImage(
+                head.coverUrl,
+                Modifier.size(76.dp).popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_COVER).menuTargetRing(app, head.key, YoinArtworkShapes.Thumb)
+                    .contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, head, scope) },
+                YoinArtworkShapes.Thumb, requestSize = 152.dp,
+            )
+        }
         // Android's album header (AlbumDetailScreen title cluster): the title, then one line of who and what
         // (artist · Album · year) in one size, then a quieter line of facts (YOI-43: one run of mixed sizes
         // and weights read as cramped).
@@ -315,8 +352,10 @@ private fun TrackList(
             Row(
                 Modifier.fillMaxWidth().height(52.dp).clip(RoundedCornerShape(12.dp)).background(bg)
                     .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-                    .contextMenu({ app.menu = it }) { at -> trackMenu(app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null) }
-                    .combinedClickable(source, null, onDoubleClick = { app.play(c.tracks, i, c.playContext()) }) { onSelect(t) }
+                    .menuTargetRing(app, t.key, RoundedCornerShape(12.dp))
+                    .then(if (i == 0) Modifier.popAnchor(app, com.gpo.yoin.desktop.app.Anchors.ALBUM_ROWS) else Modifier)
+                    .contextMenu({ app.dismissTip(); app.openMenu(it) }) { at -> trackMenu(app, labels, at, t, c.tracks, i, onViewScrapbook = if (isAlbum) ({ onViewScrapbook(t) }) else null) }
+                    .combinedClickable(source, null, onDoubleClick = { app.dismissTip(); app.play(c.tracks, i, c.playContext()) }) { app.dismissTip(); onSelect(t) }
                     .padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

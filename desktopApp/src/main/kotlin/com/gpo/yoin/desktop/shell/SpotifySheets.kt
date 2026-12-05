@@ -153,7 +153,8 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
         }
     }
     Surface(
-        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 12.dp,
+        shape = RoundedCornerShape(28.dp), color = MaterialTheme.colorScheme.surfaceContainerHigh, shadowElevation = 12.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (com.gpo.yoin.desktop.theme.LocalYoinDark.current) 0.55f else 0.45f)),
         modifier = Modifier.width(520.dp).testTag(SpotifyTags.SHEET),
     ) {
         Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -166,7 +167,7 @@ fun AddSpotifySheet(app: YoinApp, reuseId: String? = null) {
                 RoundKey(YoinSymbols.Close, stringResource(Res.string.done), { app.spotifySignIn.cancel(); app.overlay = null }, keys = "Esc")
             }
             Column(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHigh).padding(vertical = 6.dp),
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(MaterialTheme.colorScheme.surfaceContainerHighest).padding(vertical = 6.dp),
             ) {
                 IntroRow(YoinSymbols.Library, Res.string.spotify_intro_library_title, Res.string.spotify_intro_library_body)
                 IntroRow(YoinSymbols.FavoriteFilled, Res.string.spotify_intro_hearts_title, Res.string.spotify_intro_hearts_body)
@@ -235,101 +236,7 @@ private fun IntroRow(icon: ImageVector, title: org.jetbrains.compose.resources.S
     }
 }
 
-/**
- * The bar's Devices card on Spotify (Android's Now Playing devices sheet): Spotify Connect's devices from
- * `/me/player/devices`, the one playing marked; a click moves playback there (`PUT /me/player`). With none, Open
- * Spotify — the Spotify app opens only when this is clicked.
- */
-@Composable
-fun SpotifyDevicesCard(app: YoinApp, player: SpotifyConnectPlayer) {
-    val ui by player.devices.collectAsState()
-    val playback by player.state.collectAsState()
-    LaunchedEffect(Unit) { player.refreshDevices() }
-    Surface(
-        shape = RoundedCornerShape(24.dp), color = MaterialTheme.colorScheme.surfaceContainer, shadowElevation = 10.dp,
-        modifier = Modifier.width(340.dp).testTag(SpotifyTags.DEVICES),
-    ) {
-        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(stringResource(Res.string.devices_title), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold))
-                    Text(stringResource(Res.string.devices_spotify_subtitle), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                }
-                RoundKey(YoinSymbols.Refresh, stringResource(Res.string.devices_refresh), { player.refreshDevices() }, modifier = Modifier.testTag(SpotifyTags.REFRESH), size = 36.dp, iconSize = 18.dp)
-            }
-            ui.error?.let { e ->
-                Text(
-                    stringResource(
-                        when (e) {
-                            SpotifyEvent.DEVICES_NEED_SCOPE -> Res.string.spotify_devices_permission
-                            SpotifyEvent.BUSY -> Res.string.spotify_busy
-                            SpotifyEvent.RECONNECT -> Res.string.spotify_reconnect
-                            SpotifyEvent.PREMIUM_REQUIRED -> Res.string.spotify_premium_required
-                            else -> Res.string.spotify_unavailable
-                        },
-                    ),
-                    style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.error, modifier = Modifier.testTag(SpotifyTags.DEVICES_ERROR),
-                )
-            }
-            val active = player.activeDeviceId
-            ui.devices.forEach { d ->
-                DeviceRow(d, isThisMac = d.id == ui.thisMacId, current = d.isActive || d.id == active, playingHere = playback.isPlaying && (d.id == active || d.isActive)) {
-                    d.id?.let(player::chooseDevice)
-                }
-            }
-            if (ui.loaded && ui.devices.isEmpty() && ui.error == null) {
-                Text(stringResource(Res.string.devices_spotify_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.testTag(SpotifyTags.DEVICES_EMPTY))
-            }
-            if (ui.loaded && ui.devices.none { it.id == ui.thisMacId && ui.thisMacId != null }) {
-                FilledTonalButton(onClick = { app.openSpotify() }, modifier = Modifier.testTag(SpotifyTags.OPEN_SPOTIFY)) {
-                    Icon(YoinSymbols.Launch, null, Modifier.size(18.dp))
-                    Text(stringResource(Res.string.spotify_open), modifier = Modifier.padding(start = 8.dp))
-                }
-            }
-            Text(stringResource(Res.string.devices_spotify_note), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-@Composable
-private fun DeviceRow(d: SpotifyDevice, isThisMac: Boolean, current: Boolean, playingHere: Boolean, onClick: () -> Unit) {
-    val source = remember { MutableInteractionSource() }
-    val hovered by source.collectIsHoveredAsState()
-    val bg by animateColorAsState(
-        when {
-            current -> MaterialTheme.colorScheme.secondaryContainer
-            hovered -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f)
-            else -> Color.Transparent
-        },
-        YoinMotion.fastEffectsSpec(),
-    )
-    val fg = if (current) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface
-    Row(
-        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(bg)
-            .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-            .clickable(source, null, enabled = !d.isRestricted, onClick = onClick)
-            .testTag(SpotifyTags.device(d.id.orEmpty()))
-            .padding(12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(deviceIcon(d.type), null, tint = fg)
-        Column(Modifier.padding(start = 12.dp).weight(1f)) {
-            Text(d.name, style = MaterialTheme.typography.bodyLarge, color = fg, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (isThisMac || current) {
-                Text(
-                    listOfNotNull(
-                        if (isThisMac) stringResource(Res.string.devices_this_mac) else null,
-                        if (current) stringResource(Res.string.devices_current) else null,
-                    ).joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall, color = fg.copy(alpha = 0.72f),
-                )
-            }
-        }
-        if (current) Icon(if (playingHere) YoinSymbols.Equalizer else YoinSymbols.Check, null, tint = fg)
-    }
-}
-
-private fun deviceIcon(type: String): ImageVector = when (type.lowercase()) {
+internal fun deviceIcon(type: String): ImageVector = when (type.lowercase()) {
     "computer" -> YoinSymbols.Computer
     "smartphone" -> YoinSymbols.Smartphone
     "tablet" -> YoinSymbols.Tablet

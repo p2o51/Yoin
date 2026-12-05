@@ -1,6 +1,17 @@
 package com.gpo.yoin.desktop.app
 
 import com.gpo.yoin.desktop.data.Note
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.dialog_cancel
+import com.gpo.yoin.desktop.res.edit_home
+import com.gpo.yoin.desktop.res.playlist_added_to_more
+import com.gpo.yoin.desktop.res.settings
+import com.gpo.yoin.desktop.res.settings_add_account
+import com.gpo.yoin.desktop.res.settings_sign_out
+import com.gpo.yoin.desktop.res.signout_body
+import com.gpo.yoin.desktop.res.signout_title
+import com.gpo.yoin.desktop.res.snack_score_cleared_title
+import com.gpo.yoin.desktop.res.snack_undo
 import com.gpo.yoin.desktop.player.DesktopSource
 import com.gpo.yoin.desktop.player.PlayContext
 import kotlinx.coroutines.CoroutineScope
@@ -58,9 +69,12 @@ object DevHooks {
         val spotifyClient = setting("yoin.dev.spotify")?.takeIf { com.gpo.yoin.desktop.spotify.SpotifyAuthConfig.isFake }
         val spotifySteps = setting("yoin.dev.spotifySteps")
         val syncSteps = setting("yoin.dev.syncSteps")
+        val popupSteps = setting("yoin.dev.popup")
         if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null && queueSteps == null &&
-            spotifyClient == null && spotifySteps == null && syncSteps == null
+            spotifyClient == null && spotifySteps == null && syncSteps == null && popupSteps == null
         ) return
+        // Popup scenes start without the album's first-run tip unless they ask for it.
+        if (popupSteps != null && !popupSteps.split(",").contains("tip")) app.store.settings { it.copy(albumTipShown = true) }
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
         if (route != null) {
@@ -143,10 +157,11 @@ object DevHooks {
                     "heart" -> app.toggleLike(item)
                     // The heart's long press: the playlist picker; then add to <playlist id> / create <name>.
                     "playlist" -> app.requestAddToPlaylist(item)
+                    // Straight through the popover's commit: add to <playlist id> / create <name>.
                     "addto" -> a.getOrNull(1)?.let { id ->
-                        app.writablePlaylists(item).firstOrNull { it.id == id }?.let { app.addToPlaylist(item, it) }
+                        app.writablePlaylists(item).firstOrNull { it.id == id }?.let { app.commitPlaylistEdits(listOf(item), listOf(YoinApp.PlaylistEdit.Add(it))) }
                     }
-                    "newlist" -> a.getOrNull(1)?.let { app.createPlaylistWith(item, it) }
+                    "newlist" -> a.getOrNull(1)?.let { app.commitPlaylistEdits(listOf(item), listOf(YoinApp.PlaylistEdit.Create(it))) }
                     "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
                 }
                 System.err.println("yoin.dev.marks: $step on ${item.key}")
@@ -155,7 +170,76 @@ object DevHooks {
             queueSteps?.split(",")?.forEach { step -> queueStep(app, step) }
             spotifySteps?.split(",")?.forEach { step -> spotifyStep(app, step) }
             syncSteps?.split(",")?.forEach { step -> syncStep(app, step) }
+            popupSteps?.split(",")?.forEach { step -> popupStep(app, step) }
         }
+    }
+
+    /**
+     * -Pyoin.dev.popup=<steps> (after play and route): opens the popup system's surfaces for screenshots, through the
+     * same calls the shell makes — playlist[:<query>][:<id>+<id>…] (the heart's popover, a query typed / rows
+     * toggled), menu:track:<row>[:sub] (the track menu at that album row, its Add to playlist › submenu cascaded),
+     * menu:album[:sub] (the album cover's menu), account, devices, queue, confirm:album (Clear album scores…),
+     * confirm:signout, toast (two Undo toasts), tip (the album's first-run tip; leave it out to start without it),
+     * close, wait:<ms>.
+     */
+    private suspend fun popupStep(app: YoinApp, step: String) {
+        val a = step.split(":")
+        val current = app.playback.value.current?.let(app::itemFor)
+        suspend fun s(r: org.jetbrains.compose.resources.StringResource, vararg x: Any) = org.jetbrains.compose.resources.getString(r, *x)
+        val route = app.nav.current as? Route.Album
+        suspend fun album() = route?.let { r -> runCatching { app.library.value?.album(r.id) }.getOrNull() }
+        when (a[0]) {
+            "playlist" -> current?.let { item ->
+                app.menu = null
+                app.popover = Popover.AddToPlaylist(PlaylistTarget.of(item), Anchors.HEART, a.getOrElse(1) { "" }, a.getOrNull(2)?.split("+").orEmpty())
+            }
+            "menu" -> {
+                val l = com.gpo.yoin.desktop.shell.menuLabelsNow()
+                val c = album() ?: return
+                val sub = a.contains("sub")
+                if (a.getOrNull(1) == "album") {
+                    val cover = app.anchors[Anchors.ALBUM_COVER] ?: return
+                    val at = androidx.compose.ui.geometry.Offset(cover.left + cover.width * 0.7f, cover.top + cover.height * 0.6f)
+                    val spec = com.gpo.yoin.desktop.shell.itemMenu(app, l, at, c.head, CoroutineScope(Dispatchers.Swing))
+                    app.openMenu(spec.copy(openSubmenu = sub))
+                } else {
+                    val i = a.getOrNull(2)?.toIntOrNull() ?: 1
+                    val row0 = app.anchors[Anchors.ALBUM_ROWS] ?: return
+                    val t = c.tracks.getOrNull(i) ?: return
+                    val at = androidx.compose.ui.geometry.Offset(row0.left + row0.width * 0.24f, row0.top + row0.height * (i + 0.6f))
+                    app.openMenu(com.gpo.yoin.desktop.shell.trackMenu(app, l, at, t, c.tracks, i).copy(openSubmenu = sub))
+                }
+            }
+            "account" -> app.openMenu(
+                com.gpo.yoin.desktop.shell.accountMenu(
+                    app, s(Res.string.settings_add_account), s(Res.string.edit_home),
+                    s(Res.string.settings),
+                ),
+            )
+            "devices" -> app.togglePopover(Popover.Devices())
+            "queue" -> app.togglePopover(Popover.Queue())
+            "confirm" -> when (a.getOrNull(1)) {
+                "album" -> album()?.let { app.requestClearAlbumScores(it.head) }
+                "signout" -> app.store.data.value.activeAccount?.let { acc ->
+                    app.dialog = ConfirmSpec(
+                        s(Res.string.signout_title, acc.label), s(Res.string.signout_body),
+                        s(Res.string.settings_sign_out), s(Res.string.dialog_cancel),
+                        icon = com.gpo.yoin.symbols.YoinSymbols.Logout, objectTitle = acc.label, objectSubtitle = acc.serverUrl,
+                    ) { System.err.println("yoin.dev.popup: sign out confirmed (not done in a dev run)") }
+                }
+            }
+            "toast" -> {
+                val c = album()
+                app.showSnack(s(Res.string.snack_score_cleared_title, current?.track?.title ?: "—"), s(Res.string.snack_undo), current?.track?.coverUrl) {}
+                delay(500)
+                app.showSnack(s(Res.string.playlist_added_to_more, "Late Night Drive", 1), s(Res.string.snack_undo), c?.head?.coverUrl) {}
+            }
+            "tip" -> Unit
+            "close" -> { app.menu = null; app.popover = null; app.dialog = null; app.overlay = null }
+            "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
+        }
+        System.err.println("yoin.dev.popup: $step")
+        delay(150)
     }
 
     private suspend fun syncStep(app: YoinApp, step: String) {
@@ -234,12 +318,12 @@ object DevHooks {
             "add" -> runCatching { lib?.album(a[1])?.tracks?.getOrNull(a[2].toInt()) }.getOrNull()?.let { app.addToQueue(it) }
             "skip" -> app.player.skipToIndex(a[1].toInt())
             "heart" -> app.playback.value.current?.let { app.toggleLike(app.itemFor(it)) }
-            "devices" -> app.overlay = Overlay.Devices
+            "devices" -> app.togglePopover(Popover.Devices())
             "device" -> app.spotifyPlayer?.chooseDevice(a[1])
             "openspotify" -> app.openSpotify()
             "addsheet" -> app.overlay = Overlay.AddSpotify()
-            "queue" -> app.overlay = Overlay.Queue
-            "close" -> app.overlay = null
+            "queue" -> app.togglePopover(Popover.Queue())
+            "close" -> { app.overlay = null; app.popover = null }
             "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
         }
         delay(150)
@@ -267,7 +351,7 @@ object DevHooks {
             "skip" -> app.player.skipToIndex(a[1].toInt())
             "seek" -> app.player.seekTo(a[1].toLong() * 1000)
             "mode" -> app.player.setPlayMode(com.gpo.yoin.desktop.player.PlayMode.valueOf(a[1].uppercase()))
-            "open" -> app.overlay = Overlay.Queue
+            "open" -> app.togglePopover(Popover.Queue())
             "hover" -> app.playback.value.entryIds.getOrNull(a[1].toInt())?.let { app.queueHover = it }
             "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
         }

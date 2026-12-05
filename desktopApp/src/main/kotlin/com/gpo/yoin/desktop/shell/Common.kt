@@ -2,8 +2,6 @@ package com.gpo.yoin.desktop.shell
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
-import androidx.compose.foundation.TooltipArea
-import androidx.compose.foundation.TooltipPlacement
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
@@ -34,6 +32,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.draw.shadow
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
@@ -64,38 +65,114 @@ import org.jetbrains.compose.resources.stringResource
 /** "⌘" on the Mac for the chords the prototype wrote with Ctrl. */
 const val CMD = "⌘"
 
-/** A hover tooltip naming the control and its chord (prototype data-tip "Label|Keys"). */
-@OptIn(ExperimentalFoundationApi::class)
+/** The return key: ↵ (alone in a text run, ↩ falls back to the colour emoji font on macOS). */
+const val RETURN_KEY = "↵"
+
+/** When the last tooltip went away: within [TIP_WARM_MS] the next one shows at once (moving along a row of keys). */
+private object TipWarmth {
+    @Volatile
+    var hiddenAt = 0L
+}
+
+const val TIP_DELAY_MS = 450L
+const val TIP_WARM_MS = 600L
+
+/**
+ * A hover tooltip naming the control and its chord (prototype data-tip "Label|Keys", the popup spec's Tooltip):
+ * inverse surface, radius 8, the label and its keys as caps; after 450 ms of hover, at once within 600 ms of the last
+ * one; it fades in with a short rise and goes on leave, a press or a scroll. Never an action in it.
+ */
 @Composable
 fun Tip(label: String, keys: String? = null, above: Boolean = false, enabled: Boolean = true, content: @Composable () -> Unit) {
     // [enabled] = false keeps the same composition (a gesture under way on [content] isn't torn down) and shows nothing.
-    TooltipArea(
-        tooltip = {
-            if (enabled) Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.inverseSurface,
-                shadowElevation = 2.dp,
-            ) {
-                Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.inverseOnSurface)
-                    if (keys != null) {
-                        Text(
-                            keys, style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.inverseOnSurface.copy(alpha = 0.65f),
-                            modifier = Modifier.padding(start = 8.dp),
-                        )
+    var hovering by remember { mutableStateOf(false) }
+    var show by remember { mutableStateOf(false) }
+    LaunchedEffect(hovering, enabled) {
+        if (hovering && enabled) {
+            val warm = System.currentTimeMillis() - TipWarmth.hiddenAt < TIP_WARM_MS
+            if (!warm) kotlinx.coroutines.delay(TIP_DELAY_MS)
+            show = true
+        } else {
+            if (show) TipWarmth.hiddenAt = System.currentTimeMillis()
+            show = false
+        }
+    }
+    Box(
+        Modifier.pointerInput(Unit) {
+            awaitPointerEventScope {
+                while (true) {
+                    val e = awaitPointerEvent(androidx.compose.ui.input.pointer.PointerEventPass.Initial)
+                    when (e.type) {
+                        androidx.compose.ui.input.pointer.PointerEventType.Enter -> hovering = true
+                        androidx.compose.ui.input.pointer.PointerEventType.Exit -> hovering = false
+                        androidx.compose.ui.input.pointer.PointerEventType.Press,
+                        androidx.compose.ui.input.pointer.PointerEventType.Scroll,
+                        -> { hovering = false; show = false }
                     }
                 }
             }
         },
-        delayMillis = 450,
-        tooltipPlacement = TooltipPlacement.ComponentRect(
-            anchor = if (above) Alignment.TopCenter else Alignment.BottomCenter,
-            alignment = if (above) Alignment.TopCenter else Alignment.BottomCenter,
-            offset = DpOffset(0.dp, if (above) (-6).dp else 6.dp),
-        ),
-        content = content,
-    )
+    ) {
+        content()
+        if (show && enabled) {
+            val gap = with(androidx.compose.ui.platform.LocalDensity.current) { 6.dp.roundToPx() }
+            androidx.compose.ui.window.Popup(
+                popupPositionProvider = remember(above, gap) { TipPosition(above, gap) },
+                properties = androidx.compose.ui.window.PopupProperties(focusable = false),
+            ) { TipBubble(label, keys) }
+        }
+    }
+}
+
+private class TipPosition(val above: Boolean, val gap: Int) : androidx.compose.ui.window.PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: androidx.compose.ui.unit.IntRect,
+        windowSize: androidx.compose.ui.unit.IntSize,
+        layoutDirection: androidx.compose.ui.unit.LayoutDirection,
+        popupContentSize: androidx.compose.ui.unit.IntSize,
+    ): androidx.compose.ui.unit.IntOffset {
+        val x = (anchorBounds.center.x - popupContentSize.width / 2).coerceIn(4, (windowSize.width - popupContentSize.width - 4).coerceAtLeast(4))
+        val up = anchorBounds.top - gap - popupContentSize.height
+        val down = anchorBounds.bottom + gap
+        val y = if (above) (if (up >= 4) up else down) else (if (down + popupContentSize.height <= windowSize.height - 4) down else up)
+        return androidx.compose.ui.unit.IntOffset(x, y)
+    }
+}
+
+/** The tooltip itself: label, then each key as a small cap. */
+@Composable
+fun TipBubble(label: String, keys: String?) {
+    val c = MaterialTheme.colorScheme
+    val shown = remember { androidx.compose.animation.core.Animatable(0f) }
+    LaunchedEffect(Unit) { shown.animateTo(1f, YoinMotion.fastSpatialSpring()) }
+    Row(
+        Modifier.graphicsLayer {
+            alpha = shown.value.coerceIn(0f, 1f)
+            translationY = (1f - shown.value) * 4.dp.toPx()
+            val s = 0.96f + 0.04f * shown.value
+            scaleX = s
+            scaleY = s
+        }
+            .widthIn(max = 280.dp)
+            .shadow(2.dp, RoundedCornerShape(8.dp)).clip(RoundedCornerShape(8.dp)).background(c.inverseSurface)
+            .padding(start = 10.dp, end = 8.dp, top = 5.dp, bottom = 5.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, style = MaterialTheme.typography.labelMedium, color = c.inverseOnSurface)
+        if (!keys.isNullOrBlank()) {
+            Row(Modifier.padding(start = 8.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                keys.split(" ").filter { it.isNotBlank() }.forEach { k ->
+                    Box(
+                        Modifier.heightIn(min = 18.dp).widthIn(min = 18.dp).clip(RoundedCornerShape(5.dp))
+                            .background(c.inverseOnSurface.copy(alpha = 0.16f)).padding(horizontal = 5.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(k, style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold), color = c.inverseOnSurface)
+                    }
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -250,46 +327,5 @@ fun FailedState(error: Throwable, onRetry: () -> Unit, modifier: Modifier = Modi
             color = MaterialTheme.colorScheme.onSurface,
         )
         TextButton(onClick = onRetry) { Text(stringResource(Res.string.retry)) }
-    }
-}
-
-/**
- * The snackbar over the bottom bar (prototype .snack): inverse surface, the message and an optional
- * action (Undo); it rises in on the spatial spring and leaves after [com.gpo.yoin.desktop.app.Snack.showMs].
- */
-@Composable
-fun SnackHost(app: com.gpo.yoin.desktop.app.YoinApp, modifier: Modifier = Modifier) {
-    val snack = app.snack
-    androidx.compose.runtime.LaunchedEffect(snack?.id) {
-        if (snack != null) {
-            kotlinx.coroutines.delay(snack.showMs)
-            if (app.snack?.id == snack.id) app.snack = null
-        }
-    }
-    var last by remember { androidx.compose.runtime.mutableStateOf(snack) }
-    if (snack != null) last = snack
-    val shown by androidx.compose.animation.core.animateFloatAsState(if (snack != null) 1f else 0f, YoinMotion.spatialSpring())
-    val s = last ?: return
-    if (shown < 0.01f && snack == null) return
-    Box(
-        modifier.testTag("snack")
-            .graphicsLayer { alpha = shown.coerceIn(0f, 1f); translationY = (1f - shown) * 16.dp.toPx() }
-            .heightIn(min = 48.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.inverseSurface)
-            .padding(start = 18.dp, end = if (s.action != null) 8.dp else 18.dp),
-        contentAlignment = Alignment.CenterStart,
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(s.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.inverseOnSurface, maxLines = 1)
-            if (s.action != null) {
-                Box(
-                    Modifier.padding(start = 12.dp).clip(RoundedCornerShape(6.dp)).testTag("snack.action")
-                        .pointerHoverIcon(PointerIcon.Hand)
-                        .clickable(enabled = snack != null) { app.snack = null; s.onAction?.invoke() }
-                        .padding(horizontal = 10.dp, vertical = 8.dp),
-                ) {
-                    Text(s.action, style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.SemiBold), color = MaterialTheme.colorScheme.inversePrimary)
-                }
-            }
-        }
     }
 }

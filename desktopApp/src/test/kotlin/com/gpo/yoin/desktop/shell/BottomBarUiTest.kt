@@ -159,8 +159,7 @@ class BottomBarUiTest {
                         )
                         BottomBar(app, m)
                     }
-                    SnackHost(app, Modifier.align(Alignment.BottomCenter).padding(bottom = (ShellLayout.BAR_BAND + 12f).dp))
-                    Overlays(app)
+                    PopupLayer(app)
                 }
             }
         }
@@ -422,21 +421,25 @@ class BottomBarUiTest {
             val heartBefore = heart()
             onNodeWithTag(BarTags.HEART).performMouseInput { moveTo(center); press() }
             frames(HEART_LONG_PRESS_MS + 150)
-            assertTrue(sc.app.overlay is com.gpo.yoin.desktop.app.Overlay.AddToPlaylist, "the picker opened while held: ${sc.app.overlay}")
+            assertTrue(sc.app.popover is com.gpo.yoin.desktop.app.Popover.AddToPlaylist, "the playlist popover opened while held: ${sc.app.popover}")
             onNodeWithTag(BarTags.HEART).performMouseInput { release() }
             frames(300)
             assertSameRect(heartBefore, heart(), "the heart")
             assertEquals(Heart.Favorite(true), sc.app.heartOf(sc.item), "a long press doesn't unlike")
             assertTrue(subsonic.writes.isEmpty(), "no heart or score write: ${subsonic.writes}")
             assertTrue(!barShown(), "no rating bar from the heart")
-            eventually("the writable playlists listed") { runCatching { onNodeWithTag(PlaylistPickerTags.row("pl-late")).getBoundsInRoot() }.isSuccess }
-            assertTrue(runCatching { onNodeWithTag(PlaylistPickerTags.row("pl-shared")).getBoundsInRoot() }.isFailure, "someone else's playlist is left out")
+            eventually("the writable playlists listed") { runCatching { onNodeWithTag(PlaylistTags.row("pl-late")).getBoundsInRoot() }.isSuccess }
+            assertTrue(runCatching { onNodeWithTag(PlaylistTags.row("pl-shared")).getBoundsInRoot() }.isFailure, "someone else's playlist is left out")
             frames(400)
             shoot("picker-light-1280")
-            onNodeWithTag(PlaylistPickerTags.row("pl-late")).performMouseInput { click(center) }
+            // A click toggles (staged, nothing written yet); Done commits.
+            onNodeWithTag(PlaylistTags.row("pl-late")).performMouseInput { click(center) }
+            frames(400)
+            assertTrue(subsonic.playlistWrites.isEmpty(), "a toggle writes nothing until Done")
+            onNodeWithTag(PlaylistTags.DONE).performMouseInput { click(center) }
             eventually("added on the server") { subsonic.playlists["pl-late"]?.songs?.lastOrNull() == sc.item.track.id }
             eventually("the snack") { sc.app.snack?.text == "Added to Late Night Drive" }
-            assertTrue(sc.app.overlay == null, "the picker closed")
+            assertTrue(sc.app.popover == null, "the popover closed")
             assertEquals(listOf(FakeSubsonicServer.PlaylistWrite("updatePlaylist", "pl-late", null, listOf(sc.item.track.id))), subsonic.playlistWrites)
             frames(300)
             shoot("picker-added-snack-light-1280")
@@ -451,13 +454,16 @@ class BottomBarUiTest {
             frames(1500)
             sc.app.requestAddToPlaylist(sc.item)
             frames(600)
-            eventually("the empty list's hint") { runCatching { onNodeWithTag(PlaylistPickerTags.CREATE).getBoundsInRoot() }.isSuccess }
-            onNodeWithTag(PlaylistPickerTags.CREATE).performMouseInput { click(center) }
+            eventually("the New playlist row") { runCatching { onNodeWithTag(PlaylistTags.NEW).getBoundsInRoot() }.isSuccess }
+            onNodeWithTag(PlaylistTags.NEW).performMouseInput { click(center) }
             frames(400)
-            onNodeWithTag(PlaylistPickerTags.NAME).performTextInput("Mac picks")
+            onNodeWithTag(PlaylistTags.NAME).performTextInput("Mac picks")
             frames(300)
             shoot("picker-create-dark-1280")
-            onNodeWithTag(PlaylistPickerTags.CONFIRM).performMouseInput { click(center) }
+            runOnUiThread { handleShortcut(sc.app, java.awt.event.KeyEvent(java.awt.Canvas(), java.awt.event.KeyEvent.KEY_PRESSED, 0L, 0, java.awt.event.KeyEvent.VK_ENTER, '\n')) }
+            frames(400)
+            onNodeWithTag(PlaylistTags.created("Mac picks")).assertExists()
+            onNodeWithTag(PlaylistTags.DONE).performMouseInput { click(center) }
             eventually("created and filled") { subsonic.playlists.values.any { it.name == "Mac picks" && it.songs == listOf(sc.item.track.id) } }
             eventually("the snack") { sc.app.snack?.text == "Added to Mac picks" }
             assertEquals(listOf("createPlaylist", "updatePlaylist"), subsonic.playlistWrites.map { it.endpoint }, "created, then the song added (as Android)")

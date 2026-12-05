@@ -34,6 +34,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
@@ -48,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Anchors
 import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
@@ -210,44 +214,56 @@ private fun SearchBox(app: YoinApp, m: ShellLayout.Metrics) {
     }
 }
 
-/** The account's avatar (prototype dkAvatar: Gem for Navidrome, Ghostish for Apple Music) and its menu. */
-@OptIn(ExperimentalMaterial3ExpressiveApi::class)
+/**
+ * The account's avatar (prototype dkAvatar: Gem for Navidrome, Ghostish for Apple Music) and its menu — the popup
+ * system's Menu below it, end-aligned: the accounts (a check on the active one), then Add account, Edit Home, Settings.
+ */
 @Composable
 private fun AccountAvatar(app: YoinApp) {
-    var open by remember { mutableStateOf(false) }
     val data by app.store.data.collectAsState()
     val account = data.activeAccount
+    val addAccount = stringResource(Res.string.settings_add_account)
+    val editHome = stringResource(Res.string.edit_home)
+    val settings = stringResource(Res.string.settings)
+    val open = app.menu?.anchor == Anchors.AVATAR
     Box {
-        Tip(account?.label ?: stringResource(Res.string.settings_add_account)) {
-            Avatar(account, Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { open = true })
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }, shape = YoinShapeTokens.Large) {
-            data.accounts.forEach { a ->
-                DropdownMenuItem(
-                    text = { Text(a.label, fontWeight = if (a.id == account?.id) FontWeight.SemiBold else FontWeight.Normal) },
-                    leadingIcon = { Avatar(a, Modifier.size(28.dp)) },
-                    trailingIcon = { if (a.id == account?.id) Icon(YoinSymbols.Check, null) },
-                    onClick = { open = false; app.switchAccount(a.id) },
-                )
-            }
-            if (data.accounts.isNotEmpty()) HorizontalDivider()
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.settings_add_account)) },
-                leadingIcon = { Icon(YoinSymbols.Add, null) },
-                onClick = { open = false; app.nav.go(Route.SignIn) },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.edit_home)) },
-                leadingIcon = { Icon(YoinSymbols.Edit, null) },
-                onClick = { open = false; app.nav.root(Route.Home); app.overlay = Overlay.EditHome },
-            )
-            DropdownMenuItem(
-                text = { Text(stringResource(Res.string.settings)) },
-                leadingIcon = { Icon(YoinSymbols.Settings, null) },
-                onClick = { open = false; app.nav.go(Route.Settings) },
+        Tip(account?.label ?: addAccount) {
+            Avatar(
+                account,
+                Modifier.popAnchor(app, Anchors.AVATAR)
+                    .then(if (open) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape) else Modifier)
+                    .pointerHoverIcon(PointerIcon.Hand)
+                    .clickable {
+                        if (open) {
+                            app.menu = null
+                        } else {
+                            app.openMenu(accountMenu(app, addAccount, editHome, settings))
+                        }
+                    },
             )
         }
     }
+}
+
+/** The avatar's menu: the accounts (a check on the active one), then Add account, Edit Home, Settings. */
+fun accountMenu(app: YoinApp, addAccount: String, editHome: String, settings: String): MenuSpec {
+    val data = app.store.data.value
+    val account = data.activeAccount
+    return MenuSpec(
+        Offset.Zero, null,
+        listOf(
+            data.accounts.map { a ->
+                MenuAction(null, a.label, checked = a.id == account?.id, leading = { Avatar(a, Modifier.size(22.dp)) }) { app.switchAccount(a.id) }
+            },
+            listOf(
+                MenuAction(YoinSymbols.Add, addAccount) { app.nav.go(Route.SignIn) },
+                MenuAction(YoinSymbols.Edit, editHome) { app.nav.root(Route.Home); app.overlay = Overlay.EditHome },
+                MenuAction(YoinSymbols.Settings, settings, "$CMD ,") { app.nav.go(Route.Settings) },
+            ),
+        ).filter { it.isNotEmpty() },
+        anchor = Anchors.AVATAR,
+        width = 264.dp,
+    )
 }
 
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
