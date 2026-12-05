@@ -327,6 +327,16 @@ internal fun YoinNavHost(
                 }
             }
         }
+        // A card tapped while a page flies home (Home takes touches once a back is committed): the
+        // flying page lands now and its route goes, then the new page opens over Home alone.
+        val landFlightForOpen: () -> Unit = remember(zoomController) {
+            {
+                if (zoomController.finishFlightNow()) {
+                    pendingBackAfterFlight = false
+                    ZoomBackLog.d { "open during a flight: landed it first, top=${backStack.lastOrNull()}" }
+                }
+            }
+        }
         val currentZoomEnabled by rememberUpdatedState(zoomEnabled)
         val zoomKeyFor: (DetailPageKind, String) -> String? = remember(zoomController) {
             { kind, id -> if (currentZoomEnabled) zoomController.claim(kind, id) else null }
@@ -335,6 +345,7 @@ internal fun YoinNavHost(
         // artist page's release): the page zooms out of it. Every other push slides.
         val pushNav3Album: (String) -> Unit = remember(backStack) {
             { albumId ->
+                landFlightForOpen()
                 // The same page again right on top of itself (a double tap): nothing to open.
                 if ((backStack.lastOrNull() as? YoinRoute.Album)?.albumId != albumId) {
                     topPageSettled = false
@@ -347,6 +358,7 @@ internal fun YoinNavHost(
         }
         val pushNav3Artist: (String) -> Unit = remember(backStack) {
             { artistId ->
+                landFlightForOpen()
                 // The same page again right on top of itself (a double tap): nothing to open.
                 if ((backStack.lastOrNull() as? YoinRoute.Artist)?.artistId != artistId) {
                     topPageSettled = false
@@ -359,6 +371,7 @@ internal fun YoinNavHost(
         }
         val pushNav3Playlist: (String) -> Unit = remember(backStack) {
             { playlistId ->
+                landFlightForOpen()
                 // The same page again right on top of itself (a double tap): nothing to open.
                 if ((backStack.lastOrNull() as? YoinRoute.Playlist)?.playlistId != playlistId) {
                     topPageSettled = false
@@ -405,6 +418,7 @@ internal fun YoinNavHost(
         }
         val pushShellAlbum: (String) -> Unit = remember(backStack) {
             { albumId ->
+                landFlightForOpen()
                 if ((backStack.lastOrNull() as? YoinRoute.Album)?.albumId != albumId) {
                     topPageSettled = false
                     val id = nextRouteInstance++
@@ -415,6 +429,7 @@ internal fun YoinNavHost(
         }
         val pushShellArtist: (String) -> Unit = remember(backStack) {
             { artistId ->
+                landFlightForOpen()
                 if ((backStack.lastOrNull() as? YoinRoute.Artist)?.artistId != artistId) {
                     topPageSettled = false
                     val id = nextRouteInstance++
@@ -425,6 +440,7 @@ internal fun YoinNavHost(
         }
         val pushShellPlaylist: (String) -> Unit = remember(backStack) {
             { playlistId ->
+                landFlightForOpen()
                 if ((backStack.lastOrNull() as? YoinRoute.Playlist)?.playlistId != playlistId) {
                     topPageSettled = false
                     val id = nextRouteInstance++
@@ -470,6 +486,8 @@ internal fun YoinNavHost(
                 // A page going back to the shell: the shell's bar over it, from the gesture's first
                 // frame through the flight, so it is there all along (device QA 2026-12-05).
                 chromeOverPages = { if (backStack.size == 2) zoomController.shellChromeOverPages() else 0f },
+                // A page flying home: Home takes touches already (a second card opens at once).
+                takesInput = !shellCovered || (backStack.size == 2 && zoomController.flying != null),
                 slideOver = { zoomController.slideOverShell() },
                 shell = {
                     // At rest, always visible: the scope Home's Now Playing morph reads.
@@ -549,6 +567,7 @@ internal fun YoinNavHost(
                         topSettled = { topPageSettled && zoomController.flying == null },
                         chromeOverPages = { zoomController.shellChromeOverPages() },
                         slideOver = { zoomController.slideOverProgress() },
+                        topFlying = { zoomController.flying != null },
                     ),
                 )
             }

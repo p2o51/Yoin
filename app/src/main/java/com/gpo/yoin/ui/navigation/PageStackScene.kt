@@ -45,6 +45,8 @@ internal class PageStackHost(
     val chromeOverPages: () -> Float,
     /** How far in the sliding page on top is (DetailZoomController.slideOverProgress). */
     val slideOver: () -> Float = { 0f },
+    /** The top page flies home (a snapshot read): the page beneath takes touches already. */
+    val topFlying: () -> Boolean = { false },
 )
 
 /**
@@ -111,6 +113,8 @@ private fun <T : Any> PageStack(entries: List<NavEntry<T>>, host: PageStackHost)
                 StackedPage(
                     // Directly beneath the top: seen while the top page moves. Deeper: never.
                     depth = top - index,
+                    // The shell's placeholder entry: the shell (outside NavDisplay) guards itself.
+                    isPage = DetailZoomTransitions.pageKeyOf(entry) != null,
                     host = host,
                     mirror = mirror,
                 ) { entry.Content() }
@@ -146,11 +150,15 @@ private fun <T : Any> PageStack(entries: List<NavEntry<T>>, host: PageStackHost)
 @Composable
 private fun StackedPage(
     depth: Int,
+    isPage: Boolean,
     host: PageStackHost,
     mirror: ShellChromeMirror,
     content: @Composable () -> Unit,
 ) {
     val covered = depth > 0
+    // Covered pages take no touch and no accessibility focus — except the one a page flies home to
+    // (it answers at once). The shell's placeholder entry is guarded by the shell itself.
+    val blocked = isPage && covered && !(depth == 1 && host.topFlying())
     val currentDepth by rememberUpdatedState(depth)
     val windowCovered = LocalWindowCovered.current
     val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
@@ -172,7 +180,7 @@ private fun StackedPage(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+            .then(if (blocked) Modifier.clearAndSetSemantics {} else Modifier)
             .graphicsLayer {
                 // Directly beneath a page sliding over it: shifts toward the start edge with it.
                 translationX = if (currentDepth == 1) {
@@ -192,7 +200,7 @@ private fun StackedPage(
         ) {
             content()
         }
-        if (covered) {
+        if (blocked) {
             // Under a page, an empty spot of the page is not this page's: nothing reaches it.
             Spacer(
                 modifier = Modifier

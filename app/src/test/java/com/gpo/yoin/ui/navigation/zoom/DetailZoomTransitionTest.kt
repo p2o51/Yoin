@@ -75,6 +75,10 @@ import com.gpo.yoin.ui.detail.DetailPageKind
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.LocalWindowCovered
+import com.gpo.yoin.ui.component.LocalSeamBarField
+import com.gpo.yoin.ui.component.ProvideSeamBarField
+import com.gpo.yoin.ui.component.SeamBarField
+import com.gpo.yoin.ui.component.seamBarSource
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
@@ -131,6 +135,7 @@ class DetailZoomTransitionTest {
     private var homeDraws = 0
     private var homeSawCovered = false
     private var widthFraction by mutableStateOf(1f)
+    private var rootSeamField: SeamBarField? = null
 
     private val controller = DetailZoomController()
     private val backStack = mutableStateListOf<Route>(Shell)
@@ -235,6 +240,8 @@ class DetailZoomTransitionTest {
     }
 
     private fun open(key: DetailZoomKey) {
+        // As YoinNavHost: a page flying home lands at once when another opens.
+        if (controller.finishFlightNow()) pendingBack = false
         pageSettled = false
         val zoomKey = controller.claim(key.kind, key.id)
         val n = nextInstance++
@@ -249,6 +256,7 @@ class DetailZoomTransitionTest {
 
     /** A push with no card (a link on a page): slides. */
     private fun pushPlain(route: (Int) -> Route) {
+        if (controller.finishFlightNow()) pendingBack = false
         pageSettled = false
         backStack.add(route(nextInstance++))
     }
@@ -262,6 +270,9 @@ class DetailZoomTransitionTest {
     private fun setContent() {
         rule.setContent {
             YoinTheme(darkTheme = false) {
+                // As YoinActivityRoot: one seam field for the window (Home's bar feeds it).
+                ProvideSeamBarField {
+                rootSeamField = LocalSeamBarField.current
                 CompositionLocalProvider(
                     LocalDetailZoom provides controller,
                     LocalNavigationEventDispatcherOwner provides owner,
@@ -275,6 +286,7 @@ class DetailZoomTransitionTest {
                         pageSettled = { backStack.size > 2 || (pageSettled && controller.flying == null) },
                         chromeOverPages = { if (backStack.size == 2) controller.shellChromeOverPages() else 0f },
                         slideOver = { controller.slideOverShell() },
+                        takesInput = backStack.size == 1 || (backStack.size == 2 && controller.flying != null),
                         shell = { FakeHome(onOpen = ::open) },
                     ) {
                     val stack = remember {
@@ -283,6 +295,7 @@ class DetailZoomTransitionTest {
                                 topSettled = { pageSettled && controller.flying == null },
                                 chromeOverPages = { controller.shellChromeOverPages() },
                                 slideOver = { controller.slideOverProgress() },
+                                topFlying = { controller.flying != null },
                             ),
                         )
                     }
@@ -345,6 +358,7 @@ class DetailZoomTransitionTest {
                     }
                     }
                 }
+                }
             }
         }
         rule.waitForIdle()
@@ -401,6 +415,7 @@ class DetailZoomTransitionTest {
                 .padding(bottom = BarBottom)
                 .mirroredShellChrome()
                 .size(width = 360.dp, height = BarHeight)
+                .seamBarSource(RoundedCornerShape(32.dp), BarColor)
                 .clip(RoundedCornerShape(32.dp))
                 .background(BarColor),
         )
@@ -455,6 +470,22 @@ class DetailZoomTransitionTest {
 
     @Composable
     private fun FakeAlbumPage(onOpenArtist: () -> Unit = {}) {
+        Box(Modifier.fillMaxSize()) {
+            FakeAlbumBody(onOpenArtist)
+            // The page's own bar (DetailBottomBar): it reports to the page's seam field, never Home's.
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 16.dp)
+                    .size(width = 300.dp, height = 56.dp)
+                    .seamBarSource(RoundedCornerShape(28.dp), Color.DarkGray)
+                    .background(Color.DarkGray),
+            )
+        }
+    }
+
+    @Composable
+    private fun FakeAlbumBody(onOpenArtist: () -> Unit) {
         val hero = LocalDetailZoomHero.current
         Column(
             modifier = Modifier
@@ -1152,6 +1183,130 @@ class DetailZoomTransitionTest {
         assertTrue("Home shifts under a page sliding over it", controller.slideOverShell() in 0.01f..0.99f)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
+    }
+
+    // ── Taps around a back: Home answers at once, nothing glitches ─────────
+
+    /** Device QA 2026-12-05: the bottom row of Home's dots vanished and came back around a back. */
+    @Test
+    fun should_keepHomesSeamFieldOnHomesBar_through_anOpenAndABack() {
+        setContent()
+        val field = requireNotNull(rootSeamField)
+        val homeBar = field.bounds
+        assertTrue("Home's bar feeds the window's field", field.attached && !homeBar.isEmpty)
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        assertEquals("the page's bar never takes Home's field", homeBar, field.bounds)
+        rule.mainClock.autoAdvance = false
+        startGesture(0.5f)
+        rule.runOnUiThread { backInput.backCompleted() }
+        repeat(60) {
+            frame()
+            assertTrue("attached all along", field.attached)
+            assertEquals(homeBar, field.bounds)
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue(field.attached)
+        assertEquals(homeBar, field.bounds)
+        assertEquals("no fade out and back in", 1f, field.reveal, 0.001f)
+    }
+
+    /** Owner 2026-12-05 ("禁用手势的时间有一点久"): a card tapped while a page flies home opens at once. */
+    @Test
+    fun should_openTheSecondCardAtOnce_when_itIsTappedDuringTheFlight() {
+        setContent()
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        val first = backStack.last() as Album
+        rule.mainClock.autoAdvance = false
+        startGesture(0.4f)
+        rule.runOnUiThread { backInput.backCompleted() }
+        repeat(4) { frame() }
+        assertEquals("Flight", controller.lastDrawnPhase)
+        rule.onNodeWithTag("activities-al-2").performClick()
+        frame()
+        val second = backStack.last() as Album
+        assertEquals("one page on top: the new one", listOf(Shell, second), backStack.toList())
+        assertEquals("al-2", second.id)
+        val key = requireNotNull(second.zoomKey) { "the tapped card zooms" }
+        // The new page grows out of the card tapped, from its real bounds.
+        repeat(2) { frame() }
+        val card = requireNotNull(controller.source(key)?.rects()?.cover)
+        val hero = pageHeroOnScreen()
+        assertTrue("opens from card B (${hero.center} vs ${card.center})", (hero.center - card.center).getDistance() < card.width)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(1, pageDisposals[first.toString()])
+        assertEquals(listOf(Shell, second), backStack.toList())
+        // And back from it lands on its own card.
+        assertTrue(popAndWatch())
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    /** The arrow tapped while the page is still zooming open: it turns around into its card. */
+    @Test
+    fun should_turnAroundIntoTheCard_when_backIsPressedDuringTheOpen() {
+        setContent()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("activities-al-1").performClick()
+        repeat(5) { frame() }
+        val page = backStack.last() as Album
+        assertTrue(controller.lastDrawnProgress < 0.95f)
+        controller.lastDrawnFromCard = false
+        rule.runOnUiThread { popPage() }
+        var fromCard = false
+        repeat(50) {
+            frame()
+            if (controller.lastDrawnFromCard) fromCard = true
+            assertTrue("never two pages", backStack.size <= 2)
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue(fromCard)
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+        assertEquals(1, pageDisposals[page.toString()])
+    }
+
+    /** A open → back → B open → back within a second (arrow and gesture): one page at a time, each lands home. */
+    @Test
+    fun should_stayCoherent_when_openAndBackAlternateRapidly() {
+        setContent()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("activities-al-1").performClick()
+        repeat(10) { frame() }
+        val a = backStack.last() as Album
+        rule.runOnUiThread { popPage() }
+        repeat(5) { frame() }
+        rule.onNodeWithTag("activities-al-2").performClick()
+        repeat(2) { frame() }
+        val b = backStack.last() as Album
+        assertEquals(listOf(Shell, b), backStack.toList())
+        repeat(10) { frame() }
+        // B backed by the gesture, and C tapped during B's flight.
+        startGesture(0.3f)
+        rule.runOnUiThread { backInput.backCompleted() }
+        repeat(3) { frame() }
+        rule.onNodeWithTag("jbi-al-3").performClick()
+        repeat(2) { frame() }
+        val c = backStack.last() as Album
+        assertEquals(listOf(Shell, c), backStack.toList())
+        repeat(10) { frame() }
+        rule.runOnUiThread { popPage() }
+        repeat(60) {
+            frame()
+            assertTrue("never two pages", backStack.size <= 2)
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+        listOf(a, b, c).forEach {
+            assertEquals("$it composed once", 1, pageCompositions[it.toString()])
+            assertEquals("$it let go", 1, pageDisposals[it.toString()])
+        }
+        assertNull("nothing left flying", controller.flying)
+        assertFalse("every card shows itself", controller.isPresented(c.zoomKey!!))
+        assertFalse(controller.isPresented(b.zoomKey!!))
     }
 
     /** iOS「老是乱飞」: a card that left the screen while the finger was down is never flown to. */

@@ -48,6 +48,8 @@ internal fun ShellUnderPages(
     chromeOverPages: () -> Float = { 0f },
     // How far in a page sliding directly over the shell is: the shell shifts toward the start edge.
     slideOver: () -> Float = { 0f },
+    // Whether the shell takes touches: not under a page — except one flying home.
+    takesInput: Boolean = !covered,
     shell: @Composable () -> Unit,
     pages: @Composable () -> Unit,
 ) {
@@ -74,7 +76,7 @@ internal fun ShellUnderPages(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+                .then(if (!takesInput) Modifier.clearAndSetSemantics {} else Modifier)
                 .graphicsLayer {
                     translationX = -SlideParallax * size.width * slideOver() * if (rtl) -1f else 1f
                 }
@@ -93,7 +95,7 @@ internal fun ShellUnderPages(
             ) { shell() }
         }
         // Under a page, an empty spot of the page is not Home's: nothing reaches the shell.
-        if (covered) {
+        if (!takesInput) {
             Spacer(
                 modifier = Modifier
                     .fillMaxSize()

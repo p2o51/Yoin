@@ -333,6 +333,20 @@ internal class DetailZoomController(
     var flying by mutableStateOf<String?>(null)
         internal set
 
+    /** Lands the flying page at once (set by it while it flies). */
+    internal var finishFlight: (() -> Unit)? = null
+
+    /**
+     * A page opens while another flies home (Home takes touches as soon as the back is committed):
+     * the flying page lands now, in this call — its route is gone before the new page is pushed.
+     */
+    fun finishFlightNow(): Boolean {
+        val finish = finishFlight ?: return false
+        finishFlight = null
+        finish()
+        return true
+    }
+
     private var backChromeKey: String? = null
     private var backChrome by mutableStateOf<(() -> Float)?>(null)
 

@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Spacer
@@ -60,6 +61,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.toSize
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import com.gpo.yoin.ui.component.LocalSkipStagedReveal
+import com.gpo.yoin.ui.component.ProvideSeamBarField
 import com.gpo.yoin.ui.experience.LocalMotionProfile
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.experience.voteHighFrameRate
@@ -136,7 +138,10 @@ internal fun DetailZoomPage(zoomKey: String?, pageKey: String? = null, content: 
             content()
         } else {
             DetailSlidePage(controller, pageKey) {
-                CompositionLocalProvider(LocalDetailZoomPageScope provides pageKey, content = content)
+                // The page's own bar feeds its own seam field: Home's (the window's) stays Home's bar's.
+                ProvideSeamBarField {
+                    CompositionLocalProvider(LocalDetailZoomPageScope provides pageKey, content = content)
+                }
             }
         }
         return
@@ -160,10 +165,12 @@ internal fun DetailZoomPage(zoomKey: String?, pageKey: String? = null, content: 
     val spring: FiniteAnimationSpec<Float> = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard)
     val progress = transition.animateFloat(
         transitionSpec = {
-            if (controller.predictiveBack) {
-                tween(DetailZoomTokens.PredictiveDurationMs, easing = LinearEasing)
-            } else {
-                spring
+            when {
+                // Landed in its card: the pop that follows has nothing left to show — at once, so
+                // the page is gone (and Home takes touches) the moment it has landed.
+                state.backPhase == BackPhase.Landed -> snap()
+                controller.predictiveBack -> tween(DetailZoomTokens.PredictiveDurationMs, easing = LinearEasing)
+                else -> spring
             }
         },
         label = "detailZoom",
@@ -270,7 +277,18 @@ internal fun DetailZoomPage(zoomKey: String?, pageKey: String? = null, content: 
             ZoomBackLog.d {
                 "flight START key=$zoomKey toCard=$toCard start=${state.debugStart()} card=${ZoomBackLog.rect(state.debugCard())}"
             }
-            backScope.launch {
+            // Landed (once): the card shows itself, the page has nothing left to draw or to touch,
+            // and its route goes now.
+            val land = {
+                if (state.backPhase == BackPhase.Flight) {
+                    state.backPhase = BackPhase.Landed
+                    controller.setPresented(zoomKey, false)
+                    controller.flying = null
+                    controller.finishFlight = null
+                    controller.landed(zoomKey)
+                }
+            }
+            val flightJob = backScope.launch {
                 val startedAt = android.os.SystemClock.uptimeMillis()
                 try {
                     // The open's spring, from rest: it leaves the released pose gently (no jump frame).
@@ -283,13 +301,15 @@ internal fun DetailZoomPage(zoomKey: String?, pageKey: String? = null, content: 
                     }
                     throw cancel
                 } finally {
-                    // Landed: the card shows itself, the page has nothing left to draw or to touch,
-                    // and its route goes now.
-                    state.backPhase = BackPhase.Landed
-                    controller.setPresented(zoomKey, false)
-                    controller.flying = null
-                    controller.landed(zoomKey)
+                    land()
                 }
+            }
+            // Another page opened while this one flies home (a card tapped mid-flight): it lands at
+            // once, in this very call, so the new page opens over Home alone.
+            controller.finishFlight = {
+                ZoomBackLog.d { "flight FINISHED NOW key=$zoomKey u=%.3f (another page opens)".format(state.flight.value) }
+                land()
+                flightJob.cancel()
             }
         } else {
             ZoomBackLog.d { "settle (cancel) key=$zoomKey from=${state.lastPreviewEased}" }
@@ -337,7 +357,9 @@ internal fun DetailZoomPage(zoomKey: String?, pageKey: String? = null, content: 
             ) {
                 // Landed in its card after a committed gesture: NavDisplay still holds the entry
                 // for the rest of its seek — nothing of the page may draw or take a touch.
-                if (state.backPhase != BackPhase.Landed) content()
+                // Its own seam field: the page's bar never takes over Home's dots (device QA
+                // 2026-12-05: the bottom row of dots vanished, then came back, around a back).
+                if (state.backPhase != BackPhase.Landed) ProvideSeamBarField(content = content)
             }
             // The card's own picture, over the page while it is still (or again) card-sized.
             Spacer(
