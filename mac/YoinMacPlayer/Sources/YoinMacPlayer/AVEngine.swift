@@ -105,7 +105,7 @@ final class AVEngine {
         let gen = generation
         itemObservers[key] = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard item.status == .failed else { return }
-            let message = item.error.map { describe($0) } ?? "item failed"
+            let message = itemErrorMessage(item.error)
             onMain {
                 // The item's index now (queue edits move it).
                 guard let self, self.generation == gen, let at = self.indexOf[key] else { return }
@@ -139,7 +139,7 @@ final class AVEngine {
 
     private func itemFailed(_ item: AVPlayerItem?, _ error: Error?) {
         guard active, let item, let i = indexOf[ObjectIdentifier(item)] else { return }
-        emit(.error, ["\(Engine.av.rawValue)", "\(generation)", "\(i)", error.map { describe($0) } ?? "playback failed"])
+        emit(.error, ["\(Engine.av.rawValue)", "\(generation)", "\(i)", itemErrorMessage(error)])
     }
 
     func play() {

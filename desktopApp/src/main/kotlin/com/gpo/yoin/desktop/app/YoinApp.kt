@@ -105,6 +105,18 @@ import com.gpo.yoin.desktop.res.spotify_reconnect
 import com.gpo.yoin.desktop.res.spotify_unavailable
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.settings
+import com.gpo.yoin.desktop.res.playback_reconnecting
+import com.gpo.yoin.desktop.res.playback_skipped
+import com.gpo.yoin.desktop.res.playback_stopped
+import com.gpo.yoin.desktop.res.playback_stopped_one
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.player.MacScrobbler
+import com.gpo.yoin.desktop.player.PendingScrobble
+import com.gpo.yoin.desktop.player.PlayerNotice
+import com.gpo.yoin.desktop.player.ScrobbleRejectedException
+import com.gpo.yoin.desktop.player.ScrobbleTarget
+import com.gpo.yoin.shared.data.StreamQuality
+import com.gpo.yoin.shared.scrobble.ScrobbleSnapshot
 
 enum class PanelTab { LYRICS, ABOUT, NOTE }
 
@@ -287,14 +299,31 @@ class YoinApp(
     /** (track key, lyrics or null while loading) for the playing track. */
     val lyrics: StateFlow<Pair<String, TrackLyrics?>?> = _lyrics.asStateFlow()
 
+    /**
+     * Play reporting to the Subsonic server (Android's scrobbling): "now playing" as a song starts, the play once it
+     * counts; plays heard offline wait in the store and go later ([MacScrobbler]).
+     */
+    private val scrobbler = MacScrobbler(
+        scope,
+        loadPending = { store.data.value.pendingScrobbles },
+        savePending = { list -> store.update { it.copy(pendingScrobbles = list) } },
+        target = ::scrobbleTarget,
+        monotonicMs = { System.nanoTime() / 1_000_000 },
+        wallMs = System::currentTimeMillis,
+        log = { CrashLog.warn("scrobble", it) },
+    )
+
     init {
         store.data.value.settings.let { st ->
             player.setPlayMode(runCatching { PlayMode.valueOf(st.playMode) }.getOrDefault(PlayMode.REPEAT_ALL))
             player.setVolume(st.volume.coerceIn(0f, 1f))
+            player.setStreamQuality(StreamQuality.fromKey(st.streamQuality) ?: StreamQuality.Original)
         }
         storeNotices()
         connectActiveAccount()
         spotifyPlayer?.events?.onEach(::spotifyMessage)?.launchIn(scope)
+        player.notices.onEach(::playerNotice).launchIn(scope)
+        player.state.onEach { scrobbler.onState(scrobbleSnapshot(it)) }.launchIn(scope)
         // Each new current track: a recent play, and its lyrics.
         player.state.map { it.current }.distinctUntilChanged().onEach { t ->
             if (t != null) {
@@ -330,6 +359,61 @@ class YoinApp(
         val mode = player.state.value.playMode.next()
         player.setPlayMode(mode)
         store.settings { it.copy(playMode = mode.name) }
+    }
+
+    /** Settings › Streaming quality (Subsonic): kept, and used from the next song that loads. */
+    fun setStreamQuality(quality: StreamQuality) {
+        store.settings { it.copy(streamQuality = quality.key) }
+        player.setStreamQuality(quality)
+    }
+
+    val streamQuality: StreamQuality get() = StreamQuality.fromKey(store.data.value.settings.streamQuality) ?: StreamQuality.Original
+
+    /** The player's own notices as toasts: a song skipped after an error, playback stopped, a stream reconnecting. */
+    private fun playerNotice(notice: PlayerNotice) {
+        scope.launch {
+            when (notice) {
+                is PlayerNotice.Skipped -> showSnack(getString(Res.string.playback_skipped, notice.track.title), coverUrl = notice.track.coverUrl)
+                is PlayerNotice.Stopped -> showSnack(
+                    if (notice.failures > 1) getString(Res.string.playback_stopped, notice.failures)
+                    else getString(Res.string.playback_stopped_one, notice.track.title),
+                    coverUrl = notice.track.coverUrl,
+                )
+                is PlayerNotice.Reconnecting -> showSnack(getString(Res.string.playback_reconnecting, notice.track.title), coverUrl = notice.track.coverUrl)
+            }
+        }
+    }
+
+    /** What the Subsonic server should hear about now: the playing Subsonic song, under its service's account. */
+    private fun scrobbleSnapshot(s: DesktopPlaybackState): ScrobbleSnapshot? {
+        val track = s.current?.takeIf { it.source == DesktopSource.SUBSONIC } ?: return null
+        if ((player as? RoutingDesktopPlayer)?.onSpotify == true) return null
+        val account = store.data.value.accountFor(DesktopSource.SUBSONIC) ?: return null
+        val position = s.positionMs + if (s.isPlaying) (System.nanoTime() / 1_000_000 - s.positionSampledAtMs).coerceAtLeast(0) else 0
+        return ScrobbleSnapshot(
+            profileId = account.id,
+            songId = track.id,
+            playKey = "${s.entryId(s.index)}:${s.playSerial}",
+            // Only once the engine reports the song moving: a song that fails at once was never "now playing".
+            isPlaying = s.isPlaying && s.positionMs > 0,
+            positionMs = position,
+            durationMs = s.durationMs ?: track.durationMs ?: 0L,
+        )
+    }
+
+    /** The connected Subsonic account, for play reports; null when the active library isn't one. */
+    private fun scrobbleTarget(): ScrobbleTarget? {
+        val c = connected ?: return null
+        val lib = c.library as? SubsonicLibrary ?: return null
+        return object : ScrobbleTarget {
+            override val profileId = c.accountId
+            override suspend fun nowPlaying(songId: String) = lib.scrobble(songId, submission = false, timeMs = null)
+            override suspend fun submit(play: PendingScrobble) = try {
+                lib.scrobble(play.songId, submission = true, timeMs = play.timeMs)
+            } catch (e: com.gpo.yoin.desktop.data.LibraryException) {
+                if (e.reason == com.gpo.yoin.desktop.data.LibraryException.Reason.NOT_FOUND) throw ScrobbleRejectedException(e.message, e) else throw e
+            }
+        }
     }
 
     /** The bar's volume slider; [persist] once the drag ends. */
@@ -945,8 +1029,9 @@ class YoinApp(
         if (account != null && library != null) {
             val connection = MarkConnection(account.id, library)
             connected = connection
-            // Scores given while the server couldn't be reached go now (Android: at start-up).
+            // Scores given while the server couldn't be reached go now (Android: at start-up), and plays heard offline.
             scope.launch { marks.syncPendingRatings() }
+            scrobbler.flush()
         }
         libraryEpoch++
     }

@@ -1,10 +1,21 @@
 package com.gpo.yoin.desktop.player
 
+import com.gpo.yoin.shared.data.StreamQuality
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import kotlin.math.abs
 import kotlin.random.Random
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+
+/** A scheduled block that can still be called off. */
+fun interface Cancellable {
+    fun cancel()
+}
 
 /**
  * The Mac player: routes each track to a native engine by [DesktopSource] —
@@ -29,12 +40,21 @@ import kotlinx.coroutines.flow.asStateFlow
  * engine lands inside the segment) cuts the segment at that point instead: the engine plays up to it and the JVM
  * loads what follows from its queue. Edits behind the current track only narrow the segment.
  *
+ * Subsonic streams ([MacStreams]): each song's URL is built as it loads, at the chosen quality, transcoded when
+ * AVFoundation can't play the file. A song that can't be played is skipped with a notice ([PlayerNotice.Skipped]);
+ * after [MAX_FAILURES_IN_A_ROW] in a row the player stops ([PlayerNotice.Stopped]). A stream that drops (the
+ * network, the Mac waking) or stalls for [STALL_MS] isn't a broken song: the player waits ([DesktopPlaybackState.
+ * reconnecting]) and loads it again at its position, sooner first and then every [RETRY_DELAYS_MS] last, until it
+ * plays or the user does something else.
+ *
  * Thread-safe: public calls and native events serialize on one lock; native calls never block.
  */
 class MacDesktopPlayer(
     private val native: MacPlayerNative,
     private val clock: () -> Long = { System.nanoTime() / 1_000_000 },
     private val random: Random = Random.Default,
+    /** Runs a block after a delay on another thread (the reconnect retries); tests run it by hand. */
+    private val schedule: (delayMs: Long, block: () -> Unit) -> Cancellable = { d, b -> scheduleOnTimer(d, b) },
 ) : DesktopPlayer {
     private val lock = Any()
     private val _state = MutableStateFlow(DesktopPlaybackState())
@@ -65,6 +85,23 @@ class MacDesktopPlayer(
     private var finished = false
     private var released = false
     private var nowPlaying: NowPlayingSnapshot? = null
+    private var quality: StreamQuality = StreamQuality.Original
+    private val _notices = MutableSharedFlow<PlayerNotice>(extraBufferCapacity = 16)
+    override val notices: Flow<PlayerNotice> = _notices.asSharedFlow()
+
+    /** Songs in a row that couldn't be played. */
+    private var failures = 0
+
+    /** Entries ahead that failed while preloading (entry id → a network failure): handled once they're reached. */
+    private val failedAhead = HashMap<Long, Boolean>()
+    private var retry: Cancellable? = null
+    private var retryAttempt = 0
+
+    /** The stall watch: where the current song was last seen moving, and when. */
+    private var watchIndex = -1
+    private var watchPos = 0L
+    private var watchAt = 0L
+    private var watchPlaying = false
 
     private data class NowPlayingSnapshot(
         val index: Int,
@@ -83,7 +120,9 @@ class MacDesktopPlayer(
     // region DesktopPlayer
 
     override fun play(queue: List<DesktopTrack>, startIndex: Int, positionMs: Long) = locked {
+        failures = 0
         if (queue.isEmpty()) {
+            cancelRetry()
             stopEngine()
             pq = PlayQueue()
             _state.value = DesktopPlaybackState(playMode = mode, volume = volume)
@@ -99,8 +138,9 @@ class MacDesktopPlayer(
     override fun pause() = locked {
         val s = _state.value
         if (s.current == null) return@locked
+        if (s.reconnecting) cancelRetry() // resume loads the song again where it stopped
         segment?.let { native.pause(it.engine) }
-        setState { it.copy(isPlaying = false, positionMs = positionNow(), positionSampledAtMs = clock()) }
+        setState { it.copy(isPlaying = false, positionMs = positionNow(), positionSampledAtMs = clock(), reconnecting = false) }
         syncNowPlaying()
     }
 
@@ -110,7 +150,7 @@ class MacDesktopPlayer(
         val seg = segment
         when {
             finished -> load(s.index, 0, autoplay = true)
-            seg == null -> load(s.index, s.positionMs, autoplay = true)
+            seg == null || s.reconnecting -> load(s.index, s.positionMs, autoplay = true)
             else -> {
                 native.play(seg.engine)
                 setState { it.copy(isPlaying = true, positionSampledAtMs = clock(), error = null) }
@@ -152,7 +192,8 @@ class MacDesktopPlayer(
         if (s.current == null) return@locked
         val p = positionMs.coerceAtLeast(0).let { p -> s.durationMs?.let { p.coerceAtMost(it) } ?: p }
         val seg = segment
-        if (seg != null && !finished) native.seek(seg.engine, p)
+        if (seg != null && !finished && !s.reconnecting) native.seek(seg.engine, p)
+        watchIndex = -1
         setState { it.copy(positionMs = p, positionSampledAtMs = clock()) }
         syncNowPlaying()
     }
@@ -190,8 +231,13 @@ class MacDesktopPlayer(
         }
     }
 
+    override fun setStreamQuality(quality: StreamQuality) = locked {
+        this.quality = quality
+    }
+
     override fun release() = locked {
         if (released) return@locked
+        cancelRetry()
         stopEngine()
         native.clearNowPlaying()
         native.setRemoteCommandsEnabled(false)
@@ -281,7 +327,7 @@ class MacDesktopPlayer(
         val seg = segment ?: return
         if (finished || at > seg.end || at < seg.start) return
         if (!mode.repeatOne && !seg.sealed && tracks.all { engineFor(it) == seg.engine }) {
-            native.insert(seg.engine, at - seg.base, tracks.map(::itemFor))
+            native.insert(seg.engine, at - seg.base, tracks.map { itemFor(it) })
             segment = seg.copy(end = seg.end + tracks.size)
         } else if (at < seg.end) {
             native.remove(seg.engine, at - seg.base, seg.end - at)
@@ -315,8 +361,9 @@ class MacDesktopPlayer(
         val s = _state.value
         if (index !in s.queue.indices) return@locked
         val seg = segment
-        if (seg != null && !finished && index in seg.start until seg.end) {
+        if (seg != null && !finished && !s.reconnecting && index in seg.start until seg.end) {
             native.skipTo(seg.engine, index - seg.base)
+            watchIndex = -1
             setState {
                 it.copy(
                     index = index, isPlaying = true, positionMs = 0, positionSampledAtMs = clock(),
@@ -327,20 +374,24 @@ class MacDesktopPlayer(
         } else {
             load(index, 0, autoplay = true)
         }
+        if (index == s.index) setState { it.copy(playSerial = it.playSerial + 1) }
     }
 
-    private fun load(index: Int, positionMs: Long, autoplay: Boolean) {
+    private fun load(index: Int, positionMs: Long, autoplay: Boolean, reconnecting: Boolean = false) {
+        if (!reconnecting) cancelRetry()
         val queue = _state.value.queue
         val track = queue[index]
         generation++
         finished = false
+        failedAhead.clear()
+        watchIndex = -1
         val seg = segmentAround(queue, index, single = mode.repeatOne)
         if (seg == null) {
             stopEngine()
             setState {
                 it.copy(
                     index = index, isPlaying = false, positionMs = 0, positionSampledAtMs = clock(),
-                    durationMs = track.durationMs, error = unplayableReason(track),
+                    durationMs = track.durationMs, error = unplayableReason(track), reconnecting = false,
                 )
             }
             syncNowPlaying()
@@ -354,7 +405,7 @@ class MacDesktopPlayer(
         setState {
             it.copy(
                 index = index, isPlaying = autoplay, positionMs = positionMs, positionSampledAtMs = clock(),
-                durationMs = track.durationMs, error = null,
+                durationMs = track.durationMs, error = null, reconnecting = reconnecting,
             )
         }
         syncNowPlaying()
@@ -383,6 +434,24 @@ class MacDesktopPlayer(
                 val queue = _state.value.queue
                 val index = if (event.index >= 0) seg.base + event.index else _state.value.index
                 if (index !in queue.indices || index !in seg.start until seg.end) return@locked
+                // A song that failed while it was preloading, now reached: deal with it as the current one.
+                failedAhead.remove(pq.entries.getOrNull(index)?.id)?.let { network ->
+                    setState { it.copy(index = index) }
+                    failCurrent("item failed", network)
+                    return@locked
+                }
+                if (watchStalled(seg.engine, index, event.playing, event.positionMs)) {
+                    setState { it.copy(index = index) }
+                    reconnect(event.positionMs)
+                    return@locked
+                }
+                if (event.playing && event.positionMs >= PLAYED_MS && index == _state.value.index) {
+                    failures = 0
+                    if (_state.value.reconnecting && event.positionMs > _state.value.positionMs) {
+                        retryAttempt = 0
+                        setState { it.copy(reconnecting = false) }
+                    }
+                }
                 setState {
                     it.copy(
                         index = index,
@@ -398,10 +467,15 @@ class MacDesktopPlayer(
             is MacPlayerEvent.Ended -> {
                 val seg = current(event.engine, event.generation) ?: return@locked
                 val size = _state.value.queue.size
+                val before = _state.value.index
+                fun again(index: Int) {
+                    load(index, 0, autoplay = true)
+                    if (index == before) setState { it.copy(playSerial = it.playSerial + 1) }
+                }
                 when {
-                    mode.repeatOne -> load(seg.end - 1, 0, autoplay = true)
-                    seg.end < size -> load(seg.end, 0, autoplay = true)
-                    mode.loops && size > 0 -> load(0, 0, autoplay = true)
+                    mode.repeatOne -> again(seg.end - 1)
+                    seg.end < size -> again(seg.end)
+                    mode.loops && size > 0 -> again(0)
                     else -> {
                         finished = true
                         setState {
@@ -421,18 +495,104 @@ class MacDesktopPlayer(
             }
             is MacPlayerEvent.Error -> {
                 val seg = current(event.engine, event.generation) ?: return@locked
-                val failed = if (event.index >= 0) seg.base + event.index else -1
-                setState {
-                    it.copy(
-                        error = event.message,
-                        isPlaying = if (failed == it.index) false else it.isPlaying,
-                        positionMs = if (failed == it.index) positionNow() else it.positionMs,
-                        positionSampledAtMs = if (failed == it.index) clock() else it.positionSampledAtMs,
-                    )
+                if (finished) return@locked
+                val failed = if (event.index >= 0) seg.base + event.index else _state.value.index
+                if (failed != _state.value.index) {
+                    // A song ahead failed while it was preloading: dealt with when it's reached.
+                    pq.entries.getOrNull(failed)?.let { failedAhead[it.id] = event.network }
+                    return@locked
                 }
-                syncNowPlaying()
+                failCurrent(event.message, event.network)
             }
         }
+    }
+
+    /**
+     * The current song failed. A network failure waits and loads it again ([reconnect]); anything else skips to the
+     * next song with a notice, or stops after [MAX_FAILURES_IN_A_ROW] in a row (or with nothing left to play).
+     */
+    private fun failCurrent(message: String, network: Boolean) {
+        val s = _state.value
+        val track = s.current ?: return
+        if (network) {
+            reconnect(s.positionMs)
+            return
+        }
+        failures++
+        val next = when {
+            s.index + 1 < s.queue.size -> s.index + 1
+            mode.loops && s.queue.size > 1 -> 0
+            else -> -1
+        }
+        if (failures >= MAX_FAILURES_IN_A_ROW || next < 0) {
+            val count = failures
+            failures = 0
+            cancelRetry()
+            stopEngine()
+            setState {
+                it.copy(
+                    isPlaying = false, error = message, positionMs = 0, positionSampledAtMs = clock(), reconnecting = false,
+                )
+            }
+            syncNowPlaying()
+            _notices.tryEmit(PlayerNotice.Stopped(track, count))
+            return
+        }
+        _notices.tryEmit(PlayerNotice.Skipped(track))
+        load(next, 0, autoplay = true)
+    }
+
+    /**
+     * The stream of the current song dropped at [positionMs] (or stalled there): stop the engine, say so once, and load
+     * the song again at that point after a while — sooner first, then every [RETRY_DELAYS_MS] last — until it plays.
+     */
+    private fun reconnect(positionMs: Long) {
+        val s = _state.value
+        val track = s.current ?: return
+        val first = !s.reconnecting
+        stopEngine()
+        setState {
+            it.copy(isPlaying = false, positionMs = positionMs, positionSampledAtMs = clock(), reconnecting = true, error = null)
+        }
+        syncNowPlaying()
+        if (first) {
+            retryAttempt = 0
+            _notices.tryEmit(PlayerNotice.Reconnecting(track))
+        }
+        cancelRetry()
+        val delay = RETRY_DELAYS_MS[minOf(retryAttempt, RETRY_DELAYS_MS.lastIndex)]
+        retryAttempt++
+        val gen = generation
+        retry = schedule(delay) {
+            locked {
+                val now = _state.value
+                if (!released && generation == gen && now.reconnecting && now.current != null) {
+                    load(now.index, now.positionMs, autoplay = true, reconnecting = true)
+                }
+            }
+        }
+    }
+
+    private fun cancelRetry() {
+        retry?.cancel()
+        retry = null
+    }
+
+    /**
+     * The stall watch (AVQueuePlayer only; MusicKit streams on its own): true when the current song has been "playing"
+     * without moving for [STALL_MS] — waiting for data that a dead connection won't bring.
+     */
+    private fun watchStalled(engine: MacEngine, index: Int, playing: Boolean, positionMs: Long): Boolean {
+        val now = clock()
+        val still = playing && watchPlaying && index == watchIndex && abs(positionMs - watchPos) <= STALL_SLACK_MS
+        if (!still) {
+            watchIndex = index
+            watchPos = positionMs
+            watchAt = now
+            watchPlaying = playing
+            return false
+        }
+        return engine == MacEngine.AV && now - watchAt >= STALL_MS
     }
 
     /** The active segment, if [engine]/[generation] are the ones it was loaded with. */
@@ -496,6 +656,9 @@ class MacDesktopPlayer(
 
     private inline fun <T> locked(block: () -> T): T = synchronized(lock, block)
 
+    /** [track]'s engine item at the quality chosen now. */
+    private fun itemFor(track: DesktopTrack): String = Companion.itemFor(track, quality)
+
     internal companion object {
         const val RESTART_THRESHOLD_MS = 3_000L
         const val NOW_PLAYING_DRIFT_MS = 1_500L
@@ -511,10 +674,34 @@ class MacDesktopPlayer(
             DesktopSource.SPOTIFY_CONNECT -> null
         }
 
-        fun itemFor(track: DesktopTrack): String = when (engineFor(track)) {
+        /** What the engine gets for [track]: the Apple Music id, or the stream URL at [quality] ([MacStreams]). */
+        fun itemFor(track: DesktopTrack, quality: StreamQuality = StreamQuality.Original): String = when (engineFor(track)) {
             MacEngine.MUSIC_KIT -> track.id
-            MacEngine.AV -> track.streamUrl!!
+            MacEngine.AV -> MacStreams.streamUrl(track, quality)!!
             null -> error("unplayable")
+        }
+
+        /** Songs in a row that can't be played before the player stops (each one before is skipped with a notice). */
+        const val MAX_FAILURES_IN_A_ROW = 3
+
+        /** A song counts as playing (the run of failures ends, a reconnect is over) once it is this far in. */
+        const val PLAYED_MS = 1_000L
+
+        /** "Playing" without moving for this long is a stall (a dead connection), not buffering. */
+        const val STALL_MS = 15_000L
+        const val STALL_SLACK_MS = 250L
+
+        /** Waits before each attempt to load a dropped stream again; the last one repeats. */
+        val RETRY_DELAYS_MS = longArrayOf(2_000L, 4_000L, 8_000L, 15_000L, 30_000L)
+
+        private val timer by lazy {
+            Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "yoin-player-retry").apply { isDaemon = true } }
+        }
+
+        /** The app's scheduler: one daemon thread. */
+        fun scheduleOnTimer(delayMs: Long, block: () -> Unit): Cancellable {
+            val f = timer.schedule(block, delayMs, TimeUnit.MILLISECONDS)
+            return Cancellable { f.cancel(false) }
         }
 
         fun unplayableReason(track: DesktopTrack): String = when (track.source) {

@@ -28,7 +28,10 @@ sealed interface MacPlayerEvent {
     /** The engine played past the last item of its queue. */
     data class Ended(val engine: MacEngine, val generation: Long) : MacPlayerEvent
 
-    data class Error(val engine: MacEngine, val generation: Long, val index: Int, val message: String) : MacPlayerEvent
+    data class Error(val engine: MacEngine, val generation: Long, val index: Int, val message: String) : MacPlayerEvent {
+        /** The network failed (offline, connection lost, timed out, host unreachable), not the song itself. */
+        val network: Boolean get() = message.startsWith(NETWORK_PREFIX)
+    }
 
     /**
      * The engine could not make a queue edit and dropped the items after the current one instead (MusicKit
@@ -40,6 +43,9 @@ sealed interface MacPlayerEvent {
     data class Remote(val command: RemoteCommand, val positionMs: Long) : MacPlayerEvent
 
     companion object {
+        /** How the Swift side starts an error's message when the network failed (AVEngine `classify`). */
+        const val NETWORK_PREFIX = "network: "
+
         /** Parses the Swift side's (kind, tab-separated payload); null for anything malformed. */
         fun parse(kind: Int, payload: String?): MacPlayerEvent? = runCatching {
             val f = payload.orEmpty().split('\t')
@@ -101,6 +107,7 @@ interface MacPlayerNative {
 
     /** Moves item [from] so it ends at [to]. */
     fun move(engine: MacEngine, from: Int, to: Int)
+
 
     fun setNowPlaying(info: NowPlayingInfo)
     fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean)

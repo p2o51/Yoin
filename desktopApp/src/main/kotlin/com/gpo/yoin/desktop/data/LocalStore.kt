@@ -103,6 +103,11 @@ data class Settings(
     val spotifyClientId: String = "",
     /** The album page's one-time tip (click = scrapbook, double-click = play, right-click = menu) was shown. */
     val albumTipShown: Boolean = false,
+    /**
+     * Settings › Streaming quality for Navidrome / Subsonic ([com.gpo.yoin.shared.data.StreamQuality] key: "original",
+     * "320", "192", "128"; Android's choices). One choice: a Mac has no mobile data.
+     */
+    val streamQuality: String = "original",
 )
 
 @Serializable
@@ -139,6 +144,8 @@ data class StoreData(
      * they get [LEGACY_SCORE_TIME] instead; true once done (and for every store created since).
      */
     val legacyScoresRestamped: Boolean = false,
+    /** Plays the Subsonic server hasn't heard yet, oldest first ([com.gpo.yoin.desktop.player.MacScrobbler]). */
+    val pendingScrobbles: List<com.gpo.yoin.desktop.player.PendingScrobble> = emptyList(),
 ) {
     val activeAccount: Account? get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.firstOrNull()
 

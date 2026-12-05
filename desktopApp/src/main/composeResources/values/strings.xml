@@ -492,4 +492,13 @@
     <string name="library_update_failed">Couldn't update. This is your library as last saved.</string>
     <string name="library_albums_so_far">%1$s albums so far…</string>
     <string name="library_more_songs_failed">Couldn't load more songs. Click to try again.</string>
+    <string name="settings_playback">Playback</string>
+    <string name="settings_stream_quality">Streaming quality</string>
+    <string name="settings_stream_quality_original">Original</string>
+    <string name="settings_stream_quality_kbps">%1$d kbps</string>
+    <string name="settings_stream_quality_note">Navidrome and Subsonic. Original plays the file as it is; a rate asks the server for an MP3 at no more than that. Files the Mac can't play (Ogg, Opus, APE, WMA…) always come as MP3, at 320 kbps with Original. A new choice applies from the next song.</string>
+    <string name="playback_skipped">Couldn't play “%1$s”. Skipped to the next song.</string>
+    <string name="playback_stopped">Couldn't play %1$d songs in a row, so playback stopped.</string>
+    <string name="playback_stopped_one">Couldn't play “%1$s”.</string>
+    <string name="playback_reconnecting">Connection lost. “%1$s” carries on from here when it's back.</string>
 </resources>

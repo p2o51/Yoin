@@ -20,7 +20,7 @@ Background: `docs/mac-compose-spike.md`.
 ## Routing and queues
 
 - `APPLE_MUSIC` → MusicKit, by `DesktopTrack.id` (catalog ids are digits; library ids `i.…` go through
-  `MusicLibraryRequest`). `SUBSONIC` → AVQueuePlayer on `streamUrl` (FLAC/ALAC/AAC/MP3/WAV).
+  `MusicLibraryRequest`). `SUBSONIC` → AVQueuePlayer on `streamUrl` at the chosen quality ("Stream quality" below).
   `SPOTIFY_CONNECT` never reaches this player: `RoutingDesktopPlayer` sends a queue that starts with a Spotify song to
   `SpotifyConnectPlayer` (a Spotify Connect remote over the Web API; `docs/mac-ui.md`, "Spotify"), and pauses that one
   before this player starts something else.
@@ -56,6 +56,31 @@ Background: `docs/mac-compose-spike.md`.
     throws or its entries don't come out as asked, the engine ends after the current entry (as for a play-mode change)
     and sends `cut` (event 5); the song plays on and the JVM loads what follows from its own queue at the song's end —
     no gap or jump in the song, only no gapless hand-over there. Not exercised against a real Apple Music queue yet.
+- Stream quality (Mac 0.8 WP5, `player/MacStreams.kt`): Settings › Playback › Streaming quality is Android's list
+  without Auto (Original / 320 / 192 / 128 kbps; one choice — a Mac has no mobile data; stored as
+  `settings.streamQuality`). The rule is Android's `StreamDelivery.plan` (:shared `StreamQualityPolicy`: the file
+  when Original or when the file is already at or under the cap, else `format=mp3&maxBitRate=<cap>` plus
+  `estimateContentLength=true` when the file's bit rate is known) with one Mac rule on top: a file AVFoundation can't
+  play (anything but MP3 / AAC / ALAC / M4A / FLAC / WAV / AIFF / CAF / AC-3 by suffix or content type: Ogg Vorbis,
+  Opus, APE, WMA, WavPack, Musepack, DSD…) is always an MP3 transcode, at 320 kbps with Original. The URL is built
+  when a song loads on the engine, so a new choice applies from the next song that loads.
+- Errors (WP5): a song whose item fails is skipped — a toast says so (`PlayerNotice.Skipped`) and the next song loads
+  afresh; the third failure in a row stops (`PlayerNotice.Stopped`; Play tries the song again); a song that plays a
+  second ends the run. A song ahead that fails while preloading is skipped when it's reached. A failure the Swift side
+  classes as the network (`isNetworkError`: NSURLError offline / connection lost / timed out / can't reach the host,
+  POSIX ENETDOWN / ECONNREFUSED / …, at any depth of the underlying errors; the message then starts `network: `), or a
+  stream that is "playing" without moving for 15 s (a dead connection after sleep or a network change), isn't the
+  song's fault: the player stops the engine, shows "Connection lost…" once (`PlayerNotice.Reconnecting`,
+  `DesktopPlaybackState.reconnecting`) and loads the song again at its position after 2, 4, 8, 15, then every 30 s
+  until it plays (Pause stops trying; Play tries at once). Item errors reach the log and the JVM as domains, codes
+  and a description only — never the userInfo, which holds the stream URL and its auth.
+- Play reporting (WP5, `player/MacScrobbler.kt`, Android's `ScrobbleReporter` without OpenSubsonic `reportPlayback`):
+  `scrobble` submission=false once a Subsonic song is playing, submission=true with its start time once it counts by
+  :shared `ScrobbleRule` (over 30 s, half its length or 4 minutes listened, pauses and seeks not counted; a repeat is
+  a new play through `DesktopPlaybackState.playSerial`). Plays wait in the store (`pendingScrobbles`, up to 2,000)
+  until the server takes them — sent at once, again when an account connects — and go only to the account they were
+  heard on; a song the server no longer has is dropped. So the phone's server-driven Home (Jump Back In, recently
+  played, play counts) shows Mac listening. `MacScrobblerTest`.
 - Volume: `setVolume` sets AVQueuePlayer's volume. ApplicationMusicPlayer has no volume API on macOS;
   Apple Music follows the system output volume.
 - MusicKit has no "queue finished" signal; the engine infers it (playback stopped by itself within
@@ -83,7 +108,7 @@ M75T74PTC4 **as `com.gpo.yoin.mac`**. Unsigned runs (`gradle run`) use `-Pyoin.m
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew :desktopApp:test                                   # JVM routing/state/queue tests (fake native layer)
-(cd mac/YoinMacPlayer && swift test)                         # AVQueuePlayer queue edits on silent WAVs (never played)
+(cd mac/YoinMacPlayer && swift test)                         # AVQueuePlayer queue edits on silent WAVs (never played), error classes
 ./gradlew :desktopApp:run -Pyoin.musickitToken=worker        # builds the dylib (swift build -c release) and runs
 ./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=$HOME/.gradle/jdks/temurin-25/Contents/Home
 # → desktopApp/build/compose/binaries/main/app/Yoin.app, dylib in Contents/app/resources,
@@ -128,6 +153,5 @@ AVQueuePlayer's FLAC → MP3 move, end-of-queue, and Now Playing with artwork.
   handlers on macOS is unverified. What Control Center actually displays was not captured
   (the readback is from our own MPNowPlayingInfoCenter).
 - Apple Music volume is the system volume; no ReplayGain; no sample-accurate gapless for streams.
-- Errors on a stream item mark the state but don't skip on by themselves.
 - The `.app` is not hardened/notarized (fine for a local dev build; a shipped build needs the
   Developer ID + hardened runtime path from the spike, plus notarization).

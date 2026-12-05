@@ -82,6 +82,11 @@ class RoutingDesktopPlayer(val local: DesktopPlayer, val spotify: SpotifyConnect
     override fun clearQueued() = target.clearQueued()
     override fun skipToIndex(index: Int) = target.skipToIndex(index)
 
+    /** Subsonic streams play on this Mac's player only. */
+    override fun setStreamQuality(quality: com.gpo.yoin.shared.data.StreamQuality) = local.setStreamQuality(quality)
+
+    override val notices: kotlinx.coroutines.flow.Flow<PlayerNotice> get() = local.notices
+
     /** Spotify stopped being the account: back to this Mac's player. */
     fun leaveSpotify() {
         active.value = Backend.LOCAL

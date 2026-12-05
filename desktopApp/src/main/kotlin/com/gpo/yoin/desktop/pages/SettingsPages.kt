@@ -75,6 +75,11 @@ import com.gpo.yoin.desktop.res.signout_title
 import com.gpo.yoin.desktop.res.signout_body
 import com.gpo.yoin.desktop.res.dialog_cancel
 import com.gpo.yoin.desktop.res.settings_theme
+import com.gpo.yoin.desktop.res.settings_playback
+import com.gpo.yoin.desktop.res.settings_stream_quality
+import com.gpo.yoin.desktop.res.settings_stream_quality_kbps
+import com.gpo.yoin.desktop.res.settings_stream_quality_note
+import com.gpo.yoin.desktop.res.settings_stream_quality_original
 import com.gpo.yoin.desktop.res.settings_use
 import com.gpo.yoin.desktop.res.signin_button
 import com.gpo.yoin.desktop.res.signin_err_credentials
@@ -204,6 +209,10 @@ fun SettingsPage(app: YoinApp) {
             }
 
             Spacer(Modifier.height(16.dp))
+            SectionTitle(stringResource(Res.string.settings_playback))
+            StreamQualitySetting(app, store.settings.streamQuality)
+
+            Spacer(Modifier.height(16.dp))
             SectionTitle(stringResource(Res.string.settings_theme))
             val mode = runCatching { ThemeMode.valueOf(store.settings.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -218,6 +227,35 @@ fun SettingsPage(app: YoinApp) {
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
+    }
+}
+
+/** Test tags of Settings › Streaming quality. */
+object SettingsTags {
+    fun quality(key: String) = "settings.quality.$key"
+}
+
+/**
+ * Settings › Playback › Streaming quality (Android's Settings › Playback quality, one choice: a Mac has no mobile data):
+ * Original or a cap Android offers, for Navidrome / Subsonic songs ([com.gpo.yoin.desktop.player.MacStreams]).
+ */
+@Composable
+private fun StreamQualitySetting(app: YoinApp, current: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(Res.string.settings_stream_quality), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.gpo.yoin.desktop.player.MacStreams.choices.forEach { q ->
+                val label = q.maxBitRateKbps?.let { stringResource(Res.string.settings_stream_quality_kbps, it) }
+                    ?: stringResource(Res.string.settings_stream_quality_original)
+                Box(Modifier.testTag(SettingsTags.quality(q.key))) {
+                    Chip(label, current == q.key) { app.setStreamQuality(q) }
+                }
+            }
+        }
+        Text(
+            stringResource(Res.string.settings_stream_quality_note), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
+        )
     }
 }
 

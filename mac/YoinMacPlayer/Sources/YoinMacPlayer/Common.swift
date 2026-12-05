@@ -48,6 +48,45 @@ func describe(_ error: Error) -> String {
     "\(type(of: error)): \(error) | \(String(describing: (error as NSError).userInfo))"
 }
 
+/// NSURLError codes that mean the network (or the server's host) failed, not the stream itself.
+private let networkURLCodes: Set<Int> = [
+    NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut,
+    NSURLErrorCannotConnectToHost, NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed,
+    NSURLErrorInternationalRoamingOff, NSURLErrorDataNotAllowed, NSURLErrorCallIsActive,
+]
+
+/// POSIX codes under them: ENETDOWN, ENETUNREACH, ECONNRESET, ETIMEDOUT, ECONNREFUSED, EHOSTDOWN, EHOSTUNREACH.
+private let networkPOSIXCodes: Set<Int> = [50, 51, 54, 60, 61, 64, 65]
+
+/// Whether [error], or an error under it, is the network failing (offline, connection lost, timed out, host
+/// unreachable) rather than the song (not found, a format that can't be read).
+func isNetworkError(_ error: Error) -> Bool {
+    var current: NSError? = error as NSError
+    var depth = 0
+    while let e = current, depth < 8 {
+        if e.domain == NSURLErrorDomain, networkURLCodes.contains(e.code) { return true }
+        if e.domain == NSPOSIXErrorDomain, networkPOSIXCodes.contains(e.code) { return true }
+        current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+        depth += 1
+    }
+    return false
+}
+
+/// An item error as the JVM gets it (and the log shows): "network: <domain> <code>" for a network failure (the JVM
+/// waits and reloads the song; MacPlayerEvent.Error.network), else the error's and its underlying errors' domains and
+/// codes with the first description. Never the userInfo: it holds the failing URL, and stream URLs carry auth.
+func itemErrorMessage(_ error: Error?) -> String {
+    guard let error else { return "playback failed" }
+    var codes: [String] = []
+    var current: NSError? = error as NSError
+    while let e = current, codes.count < 4 {
+        codes.append("\(e.domain) \(e.code)")
+        current = e.userInfo[NSUnderlyingErrorKey] as? NSError
+    }
+    if isNetworkError(error) { return "network: " + codes.joined(separator: " < ") }
+    return codes.joined(separator: " < ") + ": " + (error as NSError).localizedDescription
+}
+
 /// Runs [body] on the main thread, in order with other calls (DispatchQueue.main is FIFO).
 func onMain(_ body: @escaping @MainActor () -> Void) {
     DispatchQueue.main.async { MainActor.assumeIsolated { body() } }

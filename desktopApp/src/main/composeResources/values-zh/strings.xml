@@ -481,4 +481,13 @@
     <string name="library_update_failed">无法更新，显示的是上次保存的资料库。</string>
     <string name="library_albums_so_far">已载入 %1$s 张专辑…</string>
     <string name="library_more_songs_failed">无法载入更多歌曲，点按重试。</string>
+    <string name="settings_playback">播放</string>
+    <string name="settings_stream_quality">播放音质</string>
+    <string name="settings_stream_quality_original">原始</string>
+    <string name="settings_stream_quality_kbps">%1$d kbps</string>
+    <string name="settings_stream_quality_note">用于 Navidrome 和 Subsonic。“原始”按文件原样播放；选一个码率，服务器会转成不超过该码率的 MP3。Mac 播不了的格式（Ogg、Opus、APE、WMA 等）总是转成 MP3，选“原始”时为 320 kbps。改动从下一首开始生效。</string>
+    <string name="playback_skipped">无法播放「%1$s」，已跳到下一首。</string>
+    <string name="playback_stopped">连续 %1$d 首无法播放，已停止播放。</string>
+    <string name="playback_stopped_one">无法播放「%1$s」。</string>
+    <string name="playback_reconnecting">网络断开了。恢复后「%1$s」会从这里接着播放。</string>
 </resources>

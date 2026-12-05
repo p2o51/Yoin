@@ -222,9 +222,17 @@ class MacDesktopPlayerTest {
     }
 
     @Test
-    fun errorForCurrentItemStopsPlayingState() {
+    fun errorForCurrentItemSkipsToTheNextSong() {
         player.play(mixed, 0)
         native.emit(MacPlayerEvent.Error(MacEngine.MUSIC_KIT, native.lastQueue.generation, 0, "boom"))
+        assertEquals(1, player.state.value.index)
+        assertTrue(player.state.value.isPlaying)
+    }
+
+    @Test
+    fun errorForTheLastSongStopsPlayingState() {
+        player.play(mixed, 6)
+        native.emit(MacPlayerEvent.Error(MacEngine.AV, native.lastQueue.generation, native.lastQueue.start, "boom"))
         assertEquals("boom", player.state.value.error)
         assertFalse(player.state.value.isPlaying)
     }

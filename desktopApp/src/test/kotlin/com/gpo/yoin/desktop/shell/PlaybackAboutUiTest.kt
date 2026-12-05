@@ -1,0 +1,212 @@
+package com.gpo.yoin.desktop.shell
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.toAwtImage
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.getOrNull
+import androidx.compose.ui.test.DesktopComposeUiTest
+import androidx.compose.ui.test.ExperimentalTestApi
+import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.isRoot
+import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performMouseInput
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.runDesktopComposeUiTest
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.YoinApp
+import com.gpo.yoin.desktop.data.Account
+import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.FakeSubsonicServer
+import com.gpo.yoin.desktop.data.InMemorySecretStore
+import com.gpo.yoin.desktop.data.LocalStore
+import com.gpo.yoin.desktop.data.SubsonicSecret
+import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
+import com.gpo.yoin.desktop.pages.SettingsPage
+import com.gpo.yoin.desktop.pages.SettingsTags
+import com.gpo.yoin.desktop.player.DesktopSource
+import com.gpo.yoin.desktop.player.DesktopTrack
+import com.gpo.yoin.desktop.player.FakeMacPlayerNative
+import com.gpo.yoin.desktop.player.MacDesktopPlayer
+import com.gpo.yoin.desktop.player.MacEngine
+import com.gpo.yoin.desktop.player.MacPlayerEvent
+import com.gpo.yoin.desktop.player.PlayMode
+import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
+import com.gpo.yoin.desktop.theme.ThemeMode
+import com.gpo.yoin.desktop.theme.YoinDesktopTheme
+import java.io.File
+import java.util.Locale
+import javax.imageio.ImageIO
+import kotlin.test.AfterTest
+import kotlin.test.BeforeTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/**
+ * Mac 0.8 WP5 in the real composables, light and dark, with PNGs: Settings › Streaming quality (a click reaches
+ * the store and the next stream URL), the toast when a song can't be played and the player skips on (the player's
+ * own error path over the fake native layer).
+ */
+@OptIn(ExperimentalTestApi::class)
+class PlaybackAboutUiTest {
+    private val shots = File(System.getProperty("yoin.shots") ?: "build/ui-shots").apply { mkdirs() }
+    private lateinit var subsonic: FakeSubsonicServer
+    private var savedLocale: Locale = Locale.getDefault()
+
+    @BeforeTest
+    fun setUp() {
+        Locale.setDefault(Locale.ENGLISH)
+        subsonic = FakeSubsonicServer()
+    }
+
+    @AfterTest
+    fun tearDown() {
+        subsonic.close()
+        Locale.setDefault(savedLocale)
+    }
+
+    private object NoTokens : AppleMusicTokenSource {
+        override suspend fun developerToken(): String? = null
+        override suspend fun userToken(): String? = null
+    }
+
+    private fun track(n: Int, title: String) = DesktopTrack(
+        "al-0000-$n", DesktopSource.SUBSONIC, title, "Kiri Ono", "Harbor Lights", null, 200_000L,
+        streamUrl = "http://nd/rest/stream?id=al-0000-$n&t=tok&s=salt", suffix = "flac", bitRateKbps = 980,
+    )
+
+    private fun app(native: FakeMacPlayerNative): YoinApp {
+        val store = LocalStore(null)
+        val secrets = InMemorySecretStore().apply { put("nav", SubsonicSecret("token", "salt").encode()) }
+        store.update {
+            it.copy(
+                accounts = listOf(Account("nav", AccountKind.SUBSONIC, "Navidrome · demo", subsonic.url, "demo")),
+                activeAccountId = "nav",
+            )
+        }
+        store.settings { it.copy(volume = 0f, playMode = PlayMode.REPEAT_ALL.name, albumTipShown = true) }
+        // The real Mac player over the fake native layer: nothing is ever played.
+        return YoinApp(store, secrets, NoTokens, MacDesktopPlayer(native))
+    }
+
+    @Composable
+    private fun Harness(app: YoinApp, dark: Boolean, bar: Boolean, page: @Composable () -> Unit) {
+        CompositionLocalProvider(LocalDensity provides Density(SCALE)) {
+            YoinDesktopTheme(SEED, if (dark) ThemeMode.DARK else ThemeMode.LIGHT) {
+                val m = ShellLayout.compute(W.toFloat(), false, false)
+                Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.surfaceContainer)) {
+                    Column(Modifier.fillMaxSize()) {
+                        Box(
+                            Modifier.weight(1f).fillMaxWidth().padding(8.dp).clip(YoinShapeTokens.ExtraLarge)
+                                .background(MaterialTheme.colorScheme.surfaceContainerLowest),
+                        ) {
+                            CompositionLocalProvider(LocalMainWidth provides (W - 16).toFloat()) { page() }
+                        }
+                        if (bar) BottomBar(app, m)
+                    }
+                    PopupLayer(app)
+                }
+            }
+        }
+    }
+
+    private fun shot(name: String, test: DesktopComposeUiTest) =
+        ImageIO.write(test.onAllNodes(isRoot()).onFirst().captureToImage().toAwtImage(), "png", File(shots, "$name.png"))
+
+    private fun DesktopComposeUiTest.frames(ms: Long = 600) {
+        var t = 0L
+        while (t < ms) {
+            mainClock.advanceTimeBy(50)
+            Thread.sleep(6)
+            t += 50
+        }
+    }
+
+    private fun DesktopComposeUiTest.until(what: String, ok: () -> Boolean) {
+        repeat(150) {
+            if (ok()) return
+            frames(50)
+            Thread.sleep(20)
+        }
+        assertTrue(ok(), what)
+    }
+
+    private fun DesktopComposeUiTest.exists(tag: String) = runCatching { onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode() }.isSuccess
+
+    private fun DesktopComposeUiTest.text(tag: String): String =
+        onNodeWithTag(tag, useUnmergedTree = true).fetchSemanticsNode().config.getOrNull(SemanticsProperties.Text).orEmpty().joinToString { it.text }
+
+    // ------------------------------------------------------------------ WP5
+
+    @Test
+    fun streamingQualitySetting() {
+        for (dark in listOf(false, true)) {
+            val native = FakeMacPlayerNative()
+            val app = app(native)
+            runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Harness(app, dark, bar = false) { SettingsPage(app) } }
+                frames(900)
+                val chip = onNodeWithTag(SettingsTags.quality("192"), useUnmergedTree = true)
+                chip.performScrollTo()
+                frames(300)
+                chip.performMouseInput { moveTo(center); press(); release() }
+                frames(600)
+                assertEquals("192", app.store.data.value.settings.streamQuality)
+                // The next song that loads asks the server for a 192 kbps MP3.
+                app.player.play(listOf(track(1, "Morning Static")))
+                val url = native.lastQueue.items.single()
+                assertTrue("maxBitRate=192&format=mp3&estimateContentLength=true" in url, url)
+                shot("playback-quality-${if (dark) "dark" else "light"}", this)
+            }
+        }
+    }
+
+    @Test
+    fun skipToastWhenASongCantBePlayed() {
+        for (dark in listOf(false, true)) {
+            val native = FakeMacPlayerNative()
+            val app = app(native)
+            runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+                mainClock.autoAdvance = false
+                setContent {
+                    Harness(app, dark, bar = true) {
+                        Text("Harbor Lights", style = MaterialTheme.typography.headlineMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(32.dp))
+                    }
+                }
+                frames(600)
+                app.player.play(listOf(track(1, "Morning Static"), track(2, "Night Ferry"), track(3, "Slow Tide")))
+                frames(300)
+                // The stream fails (a 404, a file the server can't read): the player skips on and says so.
+                native.emit(MacPlayerEvent.Error(MacEngine.AV, native.lastQueue.generation, 0, "NSURLErrorDomain -1100: not found"))
+                until("the skip toast") { exists(ToastTags.NEWEST) }
+                frames(900)
+                assertEquals("Night Ferry", app.playback.value.current?.title)
+                assertTrue(app.playback.value.isPlaying)
+                assertTrue(app.snack!!.text.contains("Morning Static") && app.snack!!.text.contains("Skipped"), app.snack!!.text)
+                shot("playback-skip-toast-${if (dark) "dark" else "light"}", this)
+            }
+        }
+    }
+
+    private companion object {
+        const val SCALE = 2f
+        const val W = 1440
+        const val H = 900
+        const val SEED = 0xFF6750A4.toInt()
+    }
+}

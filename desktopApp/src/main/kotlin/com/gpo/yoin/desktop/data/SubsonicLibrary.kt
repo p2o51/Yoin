@@ -50,6 +50,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
             coverUrl = s.coverArtId?.let { urls.cover(it, COVER_PX) },
             durationMs = s.durationSec?.let { it * 1000L },
             streamUrl = urls.stream(s.id),
+            suffix = s.suffix, contentType = s.contentType, bitRateKbps = s.bitRate?.takeIf { it > 0 },
         ),
         number = s.track, disc = s.disc, albumId = s.albumId, artistId = s.artistId, coverRef = s.coverArtId,
         year = s.year, genre = s.genre, starred = s.starred, serverRating = s.userRating, playCount = s.playCount,
@@ -213,6 +214,12 @@ class SubsonicLibrary(
     }
 
     override suspend fun deletePlaylist(playlistId: String) = io { client.deletePlaylist(playlistId) }
+
+    /**
+     * Play reporting (Android `SubsonicApi.scrobble`): [submission] false = "now playing", true = a play heard at
+     * [timeMs]. A song the server doesn't know throws [LibraryException] with [LibraryException.Reason.NOT_FOUND].
+     */
+    suspend fun scrobble(songId: String, submission: Boolean, timeMs: Long?) = io { client.scrobble(songId, submission, timeMs) }
 
     override suspend fun playlistContains(playlistId: String, songId: String): Boolean =
         io { client.getPlaylist(playlistId) }?.entries.orEmpty().any { it.id == songId }

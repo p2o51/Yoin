@@ -114,4 +114,33 @@ final class AVEngineQueueTests: XCTestCase {
         engine.move(from: 1, to: 3)
         XCTAssertEqual(names(engine.segmentURLs), names(Array(urls[0..<5])))
     }
+
+    // MARK: Errors: the network, or the song
+
+    func testNetworkErrorsAreToldApartFromBrokenSongs() {
+        let offline = NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)
+        let lost = NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: NSURLErrorDomain, code: NSURLErrorNetworkConnectionLost),
+        ])
+        let refused = NSError(domain: AVFoundationErrorDomain, code: -11800, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: NSPOSIXErrorDomain, code: 61),
+        ])
+        let notFound = NSError(domain: AVFoundationErrorDomain, code: -11850, userInfo: [
+            NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: -12938),
+        ])
+        let unreadable = NSError(domain: AVFoundationErrorDomain, code: -11828)
+        XCTAssertTrue(isNetworkError(offline))
+        XCTAssertTrue(isNetworkError(lost))
+        XCTAssertTrue(isNetworkError(refused))
+        XCTAssertFalse(isNetworkError(notFound))
+        XCTAssertFalse(isNetworkError(unreadable))
+        XCTAssertTrue(itemErrorMessage(lost).hasPrefix("network: "))
+        XCTAssertFalse(itemErrorMessage(notFound).hasPrefix("network: "))
+        let withURL = NSError(domain: NSURLErrorDomain, code: -1100, userInfo: [
+            NSURLErrorFailingURLStringErrorKey: "http://nd/rest/stream?u=demo&t=secret&s=salt&id=1",
+            NSUnderlyingErrorKey: NSError(domain: "CoreMediaErrorDomain", code: -12938),
+        ])
+        XCTAssertFalse(itemErrorMessage(withURL).contains("secret"), "a stream URL's auth never reaches the log")
+        XCTAssertTrue(itemErrorMessage(withURL).hasPrefix("NSURLErrorDomain -1100 < CoreMediaErrorDomain -12938"))
+    }
 }

@@ -19,6 +19,13 @@ Hearts and ratings are kept like a real server's: `star` / `unstar` / `setRating
 reply carries (`starred`, `userRating`) and `getStarred2`. `--record <file>` appends each write as one JSON
 line ({"at", "endpoint", "id", "albumId", "artistId", "rating"}) so a run can be checked afterwards;
 `--fail-writes` refuses every write (Subsonic error 0), as a server that won't take them.
+
+`--odd-formats` adds one album, "Odd Formats", for the Mac's playback checks: an Opus song and an Ogg Vorbis song
+(formats AVFoundation can't play: their `stream` sends an Ogg file unless the app asks for `format=mp3`, which sends
+the MP3 as a transcode would, without byte ranges), a song whose stream fails (404), and a FLAC song after them.
+`--silent` makes every generated stream digital silence (`silence.mp3` / `.ogg` / `.opus`) instead of the tone, for
+runs with the real player. `scrobble` and `reportPlayback` calls are recorded with `--record` too
+({"endpoint": "scrobble", "id", "submission", "time"}).
 """
 import argparse, hashlib, json, os, random, subprocess, sys, threading, time
 from datetime import datetime, timedelta, timezone
@@ -131,6 +138,21 @@ ALL_SONGS = []
 ALBUM_BY_ID = {}
 SONG_BY_ID = {}
 SORTED = {}  # getAlbumList2 orders, computed once
+
+# --odd-formats: song id -> (suffix, content type, bit rate); None = the stream fails (404).
+ODD_ALBUM = ("al-odd", "Odd Formats", "ar-neon", 2024, ("#20323A", "#5FB3A1", "#F2E3BC"), "rings",
+             ["Opus Song", "Vorbis Song", "Missing File", "Plain FLAC"], 2, None, 0)
+ODD_FORMATS = {"al-odd-t1": ("opus", "audio/ogg", 128), "al-odd-t2": ("ogg", "audio/ogg", 160), "al-odd-t3": None}
+SILENT = False
+
+def odd_formats():
+    ALBUMS.append(ODD_ALBUM)
+    index_library()
+    for sid, fmt in ODD_FORMATS.items():
+        song = SONG_BY_ID[sid]
+        if fmt is not None:
+            song["suffix"], song["contentType"], song["bitRate"] = fmt
+            song["size"] = song["duration"] * fmt[2] * 125
 
 def index_library():
     """(Re)builds the lookups after the library is made (and after --scale adds to it)."""
@@ -294,13 +316,22 @@ def make_media(folder):
             if not os.path.exists(p):
                 cols = tuple("#%02X%02X%02X" % (rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)) for _ in range(3))
                 make_cover(p, cols, MOTIFS[k % len(MOTIFS)], f"cv-{k}")
-    tone = os.path.join(folder, "tone.mp3")
-    if not os.path.exists(tone):
+    # The streams: a quiet tone, or digital silence with --silent (runs with the real player). Ogg / Opus copies for
+    # --odd-formats.
+    if SILENT:
+        src, files = "anullsrc=r=48000:cl=stereo", [("silence.mp3", ["-b:a", "96k"]), ("silence.ogg", ["-c:a", "vorbis", "-strict", "-2", "-ac", "2"]),
+                                                   ("silence.opus", ["-c:a", "libopus", "-b:a", "96k"])]
+    else:
+        src, files = "sine=frequency=330", [("tone.mp3", ["-af", "volume=0.05", "-b:a", "96k"]), ("tone.ogg", ["-af", "volume=0.05", "-c:a", "vorbis", "-strict", "-2", "-ac", "2"]),
+                                            ("tone.opus", ["-af", "volume=0.05", "-c:a", "libopus", "-b:a", "96k"])]
+    for name, args in files:
+        out = os.path.join(folder, name)
+        if os.path.exists(out):
+            continue
         try:
-            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "sine=frequency=330:duration=300",
-                            "-af", "volume=0.05", "-b:a", "96k", tone], check=True)
+            subprocess.run(["ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", src, "-t", "300", *args, out], check=True)
         except Exception as e:
-            print("no ffmpeg tone:", e, file=sys.stderr)
+            print(f"no ffmpeg {name}:", e, file=sys.stderr)
 
 def lrc_lines(lines, dur):
     step = dur * 1000 // (len(lines) + 2)
@@ -327,12 +358,12 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0):
             self.end_headers()
             self.wfile.write(data)
 
-        def send_file(self, path, mime):
+        def send_file(self, path, mime, ranges=True):
             if not os.path.exists(path):
                 self.send_response(404); self.end_headers(); return
             size = os.path.getsize(path)
             start, end = 0, size - 1
-            rng = self.headers.get("Range")
+            rng = self.headers.get("Range") if ranges else None
             if rng and rng.startswith("bytes="):
                 a, _, b = rng[6:].partition("-")
                 start = int(a) if a else 0
@@ -342,7 +373,8 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0):
             else:
                 self.send_response(200)
             self.send_header("Content-Type", mime)
-            self.send_header("Accept-Ranges", "bytes")
+            if ranges:
+                self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Length", str(end - start + 1))
             self.end_headers()
             with open(path, "rb") as f:
@@ -358,7 +390,8 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0):
             if p.get("u") != USER or p.get("t") != hashlib.md5((password + p.get("s", "")).encode()).hexdigest():
                 return self.fail(40, "Wrong username or password")
             if not QUIET:
-                sys.stdout.write(f"{time.strftime('%H:%M:%S')} {ep} {p.get('id', '')} {p.get('type', '')} {p.get('offset', '')}\n"); sys.stdout.flush()
+                sys.stdout.write(f"{time.strftime('%H:%M:%S')} {ep} {p.get('id', '')} {p.get('type', '')} {p.get('offset', '')}"
+                                 f"{' ' + p.get('format', '') + '@' + p.get('maxBitRate', '') if 'format' in p or 'maxBitRate' in p else ''}\n"); sys.stdout.flush()
             if delay_ms and ep != "getCoverArt":
                 time.sleep(delay_ms / 1000)
             if ep == "ping":
@@ -431,7 +464,17 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0):
             if ep == "getCoverArt":
                 return self.send_file(os.path.join(media, p.get("id", "") + ".png"), "image/png")
             if ep == "stream":
-                return self.send_file(os.path.join(media, "tone.mp3"), "audio/mpeg")
+                stem = "silence" if SILENT else "tone"
+                sid = p.get("id", "")
+                if sid in ODD_FORMATS and sid in SONG_BY_ID:
+                    fmt = ODD_FORMATS[sid]
+                    if fmt is None:
+                        self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers(); return
+                    if p.get("format", "raw") == "raw" and "maxBitRate" not in p:
+                        return self.send_file(os.path.join(media, f"{stem}.{fmt[0]}"), fmt[1])
+                    # A transcode: the MP3, streamed whole (no byte ranges), as Navidrome sends one.
+                    return self.send_file(os.path.join(media, f"{stem}.mp3"), "audio/mpeg", ranges=False)
+                return self.send_file(os.path.join(media, f"{stem}.mp3"), "audio/mpeg")
             if ep in ("star", "unstar", "setRating"):
                 entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("id"),
                          "albumId": p.get("albumId"), "artistId": p.get("artistId"),
@@ -507,6 +550,14 @@ def handler(password, media, record=None, fail_writes=False, delay_ms=0):
                     PLAYLIST_CHANGED[pid] = now_iso()
                 return self.send_json({"playlist": playlist_json(PLAYLISTS[-1], True)})
             if ep in ("scrobble", "reportPlayback"):
+                if record:
+                    entry = {"at": time.strftime("%Y-%m-%dT%H:%M:%S"), "endpoint": ep, "id": p.get("id") or p.get("mediaId"),
+                             "submission": p.get("submission"), "time": int(p["time"]) if "time" in p else None,
+                             "state": p.get("state")}
+                    with STATE_LOCK, open(record, "a") as f:
+                        f.write(json.dumps(entry, ensure_ascii=False) + "\n")
+                if ep == "scrobble" and p.get("id") not in SONG_BY_ID:
+                    return self.fail(70, "Song not found")
                 return self.send_json({})
             return self.fail(0, "Not in the mock: " + ep)
     return H
@@ -522,9 +573,14 @@ def main():
     ap.add_argument("--scale", type=int, default=0, help="add this many made-up albums (~5 songs each), for large-library checks")
     ap.add_argument("--delay", type=int, default=0, help="answer every API call (not covers) this many ms late, like a server across a network")
     ap.add_argument("--quiet", action="store_true", help="don't print each request")
+    ap.add_argument("--odd-formats", action="store_true", help="add an album with Opus / Ogg songs and a song whose stream fails")
+    ap.add_argument("--silent", action="store_true", help="every stream is digital silence (for runs with the real player)")
     a = ap.parse_args()
-    global QUIET
+    global QUIET, SILENT
     QUIET = a.quiet
+    SILENT = a.silent
+    if a.odd_formats:
+        odd_formats()
     if a.scale:
         t0 = time.time()
         scale_library(a.scale)

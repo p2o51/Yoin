@@ -127,16 +127,22 @@ internal data class CachedSong(
     val artistId: String? = null,
     val year: Int? = null,
     val starred: Boolean = false,
+    /** Subsonic: the file's suffix, type and bit rate (whether it's transcoded, [com.gpo.yoin.desktop.player.MacStreams]). */
+    val suffix: String? = null,
+    val contentType: String? = null,
+    val bitRate: Int? = null,
 ) {
     fun item(source: DesktopSource, lib: MusicLibrary) = TrackItem(
-        track = lib.restoreTrack(DesktopTrack(id, source, title, artist, album, lib.coverUrl(coverRef, COVER_PX), durationMs)),
+        track = lib.restoreTrack(
+            DesktopTrack(id, source, title, artist, album, lib.coverUrl(coverRef, COVER_PX), durationMs, suffix = suffix, contentType = contentType, bitRateKbps = bitRate),
+        ),
         number = number, disc = disc, albumId = albumId, artistId = artistId, coverRef = coverRef, year = year, starred = starred,
     )
 
     companion object {
         fun of(t: TrackItem) = CachedSong(
             t.track.id, t.track.title, t.track.artist, t.track.album, t.track.durationMs, t.coverRef, t.number, t.disc,
-            t.albumId, t.artistId, t.year, t.starred,
+            t.albumId, t.artistId, t.year, t.starred, t.track.suffix, t.track.contentType, t.track.bitRateKbps,
         )
     }
 }

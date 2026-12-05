@@ -14,9 +14,26 @@ data class DesktopTrack(
     val album: String? = null,
     val coverUrl: String? = null,
     val durationMs: Long? = null,
-    /** Subsonic: a ready stream URL (auth params included); null for other sources. */
+    /** Subsonic: a ready stream URL for the file as it is (auth params included); null for other sources. */
     val streamUrl: String? = null,
+    /** Subsonic: the file's suffix ("flac", "opus") and type, which decide whether AVFoundation plays it ([MacStreams]). */
+    val suffix: String? = null,
+    val contentType: String? = null,
+    /** Subsonic: the file's bit rate as the server lists it (kbps); null when unknown. */
+    val bitRateKbps: Int? = null,
 )
+
+/** What the player tells the user about by itself (a toast), apart from its state. */
+sealed interface PlayerNotice {
+    /** [track] couldn't be played and the player moved on to the next song. */
+    data class Skipped(val track: DesktopTrack) : PlayerNotice
+
+    /** [failures] songs in a row couldn't be played: the player stopped at [track]. */
+    data class Stopped(val track: DesktopTrack, val failures: Int) : PlayerNotice
+
+    /** The stream dropped (no network, the Mac woke up): the song carries on from where it was once it's back. */
+    data class Reconnecting(val track: DesktopTrack) : PlayerNotice
+}
 
 data class DesktopPlaybackState(
     val queue: List<DesktopTrack> = emptyList(),
@@ -41,6 +58,13 @@ data class DesktopPlaybackState(
     val queueEditable: Boolean = true,
     /** Spotify Connect: the device that plays (the Spotify app on this Mac or elsewhere, a speaker); null for this Mac's own player. */
     val playingOn: String? = null,
+    /**
+     * Counts plays of the current entry: bumped when the same entry starts again from its start (repeat one, a
+     * one-song queue looping, skipping to the song that plays), so play reporting counts a repeat as a new play.
+     */
+    val playSerial: Long = 0,
+    /** The stream dropped and the player is waiting to carry on from [positionMs] (it tries again by itself). */
+    val reconnecting: Boolean = false,
 ) {
     val current: DesktopTrack? get() = queue.getOrNull(index)
 
@@ -129,6 +153,15 @@ interface DesktopPlayer {
 
     /** Plays queue entry [index] from its start. */
     fun skipToIndex(index: Int)
+
+    /**
+     * Settings › Streaming quality for Subsonic songs ([MacStreams]); applies from the next song that loads.
+     * Players without streams of their own ignore it.
+     */
+    fun setStreamQuality(quality: com.gpo.yoin.shared.data.StreamQuality) {}
+
+    /** What the player says by itself (a song skipped after an error, a stream reconnecting). */
+    val notices: kotlinx.coroutines.flow.Flow<PlayerNotice> get() = kotlinx.coroutines.flow.emptyFlow()
 
     fun release()
 }
