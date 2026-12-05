@@ -135,6 +135,15 @@ class FocusInkHost {
     /** Where the stage stands the album's spine (stage dp, x y w h), or null: the layout draws it there in focus. */
     var spine by mutableStateOf<FloatArray?>(null)
 
+    /**
+     * Two columns: the stage's title block (stage dp: x, top under the cover, width, top at its rest
+     * place — the app's own title, under the controls), or null. It rises under the cover by [titleLift].
+     */
+    var titleBlock by mutableStateOf<FloatArray?>(null)
+
+    /** 0..1: how far the title block has risen under the cover (the controls stepping away at ease). */
+    var titleLift by mutableFloatStateOf(0f)
+
     /** 0..1: how much of the cover the stage draws (the layout fades its own cover by this). */
     var coverOwned by mutableFloatStateOf(0f)
 
@@ -1050,6 +1059,11 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val full = geo.coverFull
         val sp = geo.spine
         if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
+        val tb = geo.title?.let { t ->
+            val rest = dp(host.titleTop, origin.y)
+            floatArrayOf(t[0], t[1], t[2], if (rest.isNaN()) t[1] else maxOf(t[1], rest))
+        }
+        if (!(tb?.contentEquals(host.titleBlock) ?: (host.titleBlock == null))) host.titleBlock = tb
         val layout = geo.layout
         val frame = geo.frame
         val rest = handoff.restCover ?: appCover ?: full

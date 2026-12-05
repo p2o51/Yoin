@@ -144,6 +144,7 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
@@ -657,6 +658,7 @@ fun NowPlayingScreen(
                 )
                 FocusBandOverlayLayer(focusBandOverlay, active = { focusInkHost.poolActive })
                 FocusInkSpine(focusInkHost, uiState, aboutUiState)
+                FocusInkTitle(focusInkHost, uiState)
               }
             }
             when (uiState) {
@@ -2891,6 +2893,8 @@ private fun TwoColumnPlayingContent(
     val focus = if (focusOffered) resolvedStageProgress.immersive else 0f
     // Capped by the focus itself, so leaving focus at ease brings the buttons back with the cover.
     val atEase = minOf(focusIdleProgress, focus)
+    // Focus v15: the stage's title rises under the cover as the controls step away
+    SideEffect { focusInkHost?.titleLift = atEase }
     // Focus at ease hides the status bar with the controls (Rebecca's review, YOI-31): on a tablet it
     // carries the system's app handle, a white bar over the top of the cover. The frame pads by the
     // bars' stable insets ([stableSystemBars]), so nothing moves when it goes.
@@ -3402,7 +3406,14 @@ private fun TwoColumnPlayingContent(
                                     twoLines = budget.titleForm == DualPaneTitleForm.TwoLines,
                                     albumRoute = albumRoute,
                                     artistRoute = artistRoute,
-                                    modifier = Modifier.width(slotWidth),
+                                    modifier = Modifier
+                                        .width(slotWidth)
+                                        .onGloballyPositioned { c -> focusInkHost?.titleTop = c.positionInRoot().y }
+                                        // Focus v15 draws its own title (under the cover at ease, showing more)
+                                        .graphicsLayer {
+                                            val h = focusInkHost
+                                            alpha = if (h?.titleBlock != null && h.poolActive) 1f - h.stageProgress else 1f
+                                        },
                                 )
                             }
                             Spacer(modifier = Modifier.height(focusLift))
@@ -6190,6 +6201,78 @@ private fun FocusInkSpine(host: FocusInkHost, state: NowPlayingUiState.Playing, 
 }
 
 private const val FocusSpineFrom = 0.6f
+
+/**
+ * Focus v15's title in two columns (owner, round 6: "show under the cover, show more, a touch of the
+ * water-soaked look"): the song title larger, then artist · album · year, under the cover at ease and in
+ * the app title's own place under the controls while they show (one move, [FocusInkHost.titleLift]). The
+ * type is a touch wet: a faint, smooth bleed of the same ink behind the letters (a blurred copy, no grain).
+ */
+@Composable
+private fun FocusInkTitle(host: FocusInkHost, state: NowPlayingUiState.Playing) {
+    val rect = host.titleBlock ?: return
+    val up by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > 0.001f } }
+    if (!up) return
+    val scheme = MaterialTheme.colorScheme
+    val titleColor = host.textTitle.takeOrElse { scheme.onSurface }
+    val dimColor = host.textDim.takeOrElse { scheme.onSurfaceVariant }
+    val year = state.spineFacts?.year
+    val line = listOfNotNull(
+        state.artist.takeIf { it.isNotBlank() },
+        state.albumName.takeIf { it.isNotBlank() },
+        year?.toString(),
+    ).joinToString("  ·  ")
+    Column(
+        modifier = Modifier
+            .offset {
+                val y = rect[3] + (rect[1] - rect[3]) * host.titleLift
+                IntOffset((rect[0] - FocusWetPad.value).dp.roundToPx(), (y - FocusWetPad.value).dp.roundToPx())
+            }
+            .width(rect[2].dp + FocusWetPad * 2)
+            .graphicsLayer {
+                val p = ((host.stageProgress - FocusSpineFrom) / (1f - FocusSpineFrom)).coerceIn(0f, 1f)
+                alpha = p * p * (3f - 2f * p)
+            },
+    ) {
+        FocusWetText(state.songTitle, MaterialTheme.typography.displaySmall, titleColor)
+        FocusWetText(line, MaterialTheme.typography.titleMedium, dimColor)
+    }
+}
+
+/** One line of wet type: the letters over a faint, smooth bleed of themselves. */
+@Composable
+private fun FocusWetText(text: String, style: androidx.compose.ui.text.TextStyle, color: Color) {
+    if (text.isBlank()) return
+    Box {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier
+                .graphicsLayer {
+                    val r = FocusWetBlur.toPx()
+                    renderEffect = androidx.compose.ui.graphics.BlurEffect(r, r, androidx.compose.ui.graphics.TileMode.Decal)
+                    alpha = FocusWetAlpha
+                }
+                .padding(FocusWetPad),
+        )
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(FocusWetPad),
+        )
+    }
+}
+
+/** The wet bleed: its blur, its strength, and the room around the letters it may use (no edge cuts it). */
+private val FocusWetBlur = 1.6.dp
+private const val FocusWetAlpha = 0.45f
+private val FocusWetPad = 8.dp
 
 /** The system bars' insets whether they show or not: Focus at ease hides the status bar without moving the frame. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

@@ -70,6 +70,9 @@ class FocusInkRenderDumpTest {
             Scene("stvincent", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
             Scene("stvincent", false, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
             Scene("lime", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
+            // round 6c: the landscape flow over time (t 1 / 10 / 20 s)
+            Scene("stvincent", true, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
+            Scene("stvincent", false, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
             Scene("lime", false, owner, 10.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
         )
         for (s in scenes) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })
@@ -199,7 +202,7 @@ class FocusInkRenderDumpTest {
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
             """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
-                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"density":$density}""",
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"title":[${geo.title?.joinToString(",").orEmpty()}],"density":$density}""",
         )
     }
 

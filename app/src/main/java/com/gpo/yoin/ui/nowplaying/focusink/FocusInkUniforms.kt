@@ -72,6 +72,10 @@ data class FocusInkLayout(
     /** The pool's spill of the cover's edge colours: its front's wobble ×, its reach ×. */
     val bleedWobble: Float = 1f,
     val bleedReach: Float = 1f,
+    /** How far the pool's flow swirls the spilled cover colours ×. */
+    val bleedSwirl: Float = 1f,
+    /** How much the pool's ink tears the cover's dissolving edge (0: its own noise alone). */
+    val flowTear: Float = 0f,
 ) {
     companion object {
         /** The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise. */
@@ -277,7 +281,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         (c[2] + far * (fl[0] + fl[2])) * px,
         (c[3] + far * (fl[1] + fl[3])) * px,
     )
-    pool.f2("uBleedK", lay.bleedWobble, lay.bleedReach)
+    pool.f3("uBleedK", lay.bleedWobble, lay.bleedReach, lay.bleedSwirl)
     pool.f1("uFe", c[3] * 0.22f / FocusInkParams.PatternDp.toFloat() / lay.patternScale)
 
     val dn = input.density
@@ -293,6 +297,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f1("uQuality", input.quality)
     comp.f4("uEdgeM", lay.edges[0], lay.edges[1], lay.edges[2], lay.edges[3])
     comp.f1("uSideK", lay.sideFeather)
+    comp.f1("uFlowK", lay.flowTear)
     comp.f3("uReveal", input.reveal[0], input.reveal[1], input.reveal[2])
     comp.f2("uCovShape", input.coverCorner, input.melt)
     comp.f1("uLyrAlpha", input.lyricsAlpha)
@@ -435,7 +440,9 @@ const val LyricTopFade = 56f
  */
 fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float, melt: Float): FloatArray {
     if (melt <= 0.002f) return cover.copyOf()
-    val warp = CoverWarpReach * (cover[3] / 420f).coerceIn(1f, 1.5f)
+    val scale = (cover[3] / 420f).coerceIn(1f, 1.5f)
+    // the pool's tear (up to 60 dp, × the cover's scale) and the longer fade-out it needs at the reach
+    val warp = CoverWarpReach * scale + layout.flowTear * (60f * scale + 50f)
     val bottom = 0.5f * fadeDepth * cover[3] + warp
     val side = 0.5f * fadeDepth * cover[3] * layout.sideFeather + warp
     val l = if (layout.edges[0] > 0.5f) side else 0f
@@ -463,11 +470,15 @@ const val TwoColumnBottomFeather = 1.35f
 
 /**
  * The pool's own spill of the cover's edge colours ran parallel to the cover's right edge at a fixed
- * distance — with a black cover, the dark column the device check saw. Its front wobbles 2.4× as far and
- * reaches 0.7× as far in two columns.
+ * distance — with a black cover, the dark column the device check saw; and 51 (round 6) still saw a
+ * "region" with smoke around it. In two columns the spill is carried out by the flow instead: its front
+ * wobbles 3× as far and is broken into the flow's streaks, it reaches 1.4× as far, the flow swirls its
+ * colours 2.4× as far, and the pool's ink tears the cover's own edge ([TwoColumnFlowTear]).
  */
-const val TwoColumnBleedWobble = 2.4f
-const val TwoColumnBleedReach = 0.7f
+const val TwoColumnBleedWobble = 3f
+const val TwoColumnBleedReach = 1.4f
+const val TwoColumnBleedSwirl = 2.4f
+const val TwoColumnFlowTear = 1f
 
 const val CappedSideFeather = 1.45f
 const val WideSideFeather = 1.3f
@@ -481,6 +492,8 @@ data class FocusStageGeometry(
     val layout: FocusInkLayout,
     val frame: FocusLyricFrame,
     val spine: FloatArray? = null,
+    /** Two columns: where the stage's title block sits at ease, just under the cover (dp: x, top, width). */
+    val title: FloatArray? = null,
 )
 
 /** The spine's band (two lines of labelLarge and their gap) and its clearance from the cover and the lyrics. */
@@ -498,6 +511,10 @@ const val FocusTwoLinesDp = 150f
 
 /** From the big cover's foot to the window top (dp): the line just sung rests on the dissolve's tail. */
 const val FocusBigCoverLyricGap = 8f
+
+/** Two columns: the stage's title block, its left edge and its gap under the cover (dp). */
+const val FocusTitleX = 24f
+const val FocusTitleUnderCover = 18f
 
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f
@@ -540,6 +557,8 @@ fun focusStageGeometry(
         val spineX = side + (lyricLeftDp - side - FocusSpineWidth) / 2f
         return FocusStageGeometry(
             spine = if (lyricLeftDp - side >= spineRoom) spineBeside(spineX, side) else null,
+            // owner (round 6): the title shows under the cover — and shows more
+            title = floatArrayOf(FocusTitleX, side + FocusTitleUnderCover, side - FocusTitleX - 8f),
             coverFull = floatArrayOf(0f, 0f, side, side),
             layout = FocusInkLayout(
                 edges = floatArrayOf(0f, 0f, 1f, 1f),
@@ -554,6 +573,8 @@ fun focusStageGeometry(
                 bottomFeather = TwoColumnBottomFeather,
                 bleedWobble = TwoColumnBleedWobble,
                 bleedReach = TwoColumnBleedReach,
+                bleedSwirl = TwoColumnBleedSwirl,
+                flowTear = TwoColumnFlowTear,
             ),
             frame = FocusLyricFrame(
                 winTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f,

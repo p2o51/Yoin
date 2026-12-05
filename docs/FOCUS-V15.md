@@ -238,6 +238,25 @@ Phones under 600 dp keep the centred half-height cover and all upcoming lines; l
 
 Renders: `focus-v15-android/round6-square/square-controls-hidden.jpg` and `square-controls-shown.jpg`. The spine and the title are drawn in for the sketch.
 
+## Round 6c: landscape — the title under the cover, ink that leaves the cover (51)
+
+51: on the tablet, it should show under the cover and show more, with a touch of the water-soaked look; the smoke is nice, but its interaction with the background ink is weak, and you can still see a "region".
+
+**The title (my reading of "it").**
+- In two columns, Focus draws its own title block (`FocusInkTitle`). It shows the song title larger (`displaySmall`), then artist · album · year.
+- At ease it sits just under the cover. While the controls show, it sits in the app title's own place under them. It moves between the two in one viscous move that follows the controls (`FocusInkHost.titleLift`).
+- The app's own title block fades out as the stage comes in.
+- The type is "a touch wet": a faint, smooth bleed of the same ink behind each line — a blurred copy at 45 %, blur 1.6 dp, with room around it so nothing cuts it. There is no grain, no halo shape and no box.
+
+**The region.** In two columns, the ink now leaves the cover, carried by the pool:
+- **The pool's spill of the cover's colours** is broken into the flow's own streaks (the same fbm the pool moves with). Its front wobbles 3× as far, it reaches 1.4× as far, and the flow swirls its colours 2.4× as far (`uBleedK`). So the pool near the cover is made of the cover's ink, and it moves.
+- **The cover's dissolving edge is torn by the pool.** It is pushed along the pool's lightness slopes, read from the pool texture at three points (`uFlowK`), up to 60 dp × the cover's scale. The front follows the pool's structures and moves with them, not only with the edge's own noise.
+- **Cost:** the cover pass reads the pool texture three more times (×2 textures for the cross-fade) where the edge dissolves, and the cover pass covers a larger area. I couldn't measure this off a device; `FocusInkPerf` reports the composite's cost there. The pool shader gains one fbm2 term per pixel.
+
+The square, phone and portrait layouts keep their round 6b look (wobble, reach and swirl 1×, no tear).
+
+Renders: `focus-v15-android/round6c/landscape-flow.jpg` (St. Vincent, dark and light, t 1 / 10 / 20 s). The title block and the spine are drawn in for the sketch, emulating the wet bleed.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.

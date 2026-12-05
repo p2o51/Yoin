@@ -103,7 +103,7 @@ uniform vec3 uAccL;
 uniform vec3 uLm;
 uniform vec4 uBleed;
 uniform float uFe;
-uniform vec2 uBleedK;     // the cover-colour spill's front: wobble ×, reach × (two columns: wilder, shorter)
+uniform vec3 uBleedK;     // the cover-colour spill: its front's wobble ×, reach ×, how far the flow swirls its colours ×
 uniform shader uSmall;
 uniform shader uBand;
 uniform shader uSmallB;
@@ -231,7 +231,10 @@ half4 main(float2 fc) {
   float sdr = (length(max(dd, vec2(0.))) + min(max(dd.x, dd.y), 0.)) / unit;
   float bWave = (.13 * q.x + .09 * r.y + .065 * fbm2(p * 1.35 + uSeed, z * .5 + 2.3)) * uBleedSoft * uBleedK.x;
   float s2 = sdr + bWave - .5 * uPoolK.w * length(stirD);
-  vec2 suv = clamp(uv + (r - .1) * .35 * smoothstep(-.06, .12, sdr) + 1.4 * uPoolK.w * stirD, 0., 1.);
+  // where the spill is wild (two columns, owner round 6: "ink flowing from the cover out to everything"),
+  // the flow also carries it out in streaks: its front is the pool's own structure, moving with it
+  if (uBleedK.x > 1.) s2 += (fbm2(pr * 2.4 + 1.7 * q, z * .7 + 9.) - .1) * .16 * (uBleedK.x - 1.);
+  vec2 suv = clamp(uv + (r - .1) * .35 * uBleedK.z * smoothstep(-.06, .12, sdr) + 1.4 * uPoolK.w * stirD, 0., 1.);
   vec3 raw = smallAt(suv);
   vec3 band = bandAt(suv);
   float bSpan = mix(.25, .44, clamp(uBleedSoft * .65, 0., 1.)) * uBleedK.y;
@@ -311,6 +314,7 @@ uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade 
 uniform vec3 uLyrCut;     // px: where the lyrics are gone above the transport, fade length, how much (the controls' alpha)
 uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
+uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
 uniform float uSideK;     // the side edges' dissolve depth, × the bottom's
 uniform vec2 uScr;
 uniform float uPx;
@@ -428,6 +432,18 @@ vec4 coverPass(vec2 P, float gr) {
   vec2 q3 = vec2(vn(Ls / 21. + q2 * 1.6 + vec2(et * .12, 0.)), vn(Ls / 21. + q2 * 1.6 + vec2(17.3, -et * .1))) - .5;
   float wa = (.6 + .4 * clamp(uEdgeV.z, 0., 1.5)) * melt;
   vec2 Lw = L + (q1 * 76. + q2 * 18. + q3 * 6.) * wa * ws;
+  if (uFlowK > 0.) {
+    // the pool's own ink tears the edge: it is pushed along the field's lightness slopes, so the front
+    // follows the pool's structures and moves with them (round 6, two columns)
+    float hx = 18. * uPx;
+    float l0 = dot(fieldAt(P), vec3(.299, .587, .114));
+    float lx = dot(fieldAt(P + vec2(hx, 0.)), vec3(.299, .587, .114));
+    float ly = dot(fieldAt(P + vec2(0., hx)), vec3(.299, .587, .114));
+    vec2 tear = vec2(lx - l0, ly - l0) * 700.;
+    float tl = length(tear);
+    if (tl > 60. * ws) tear *= 60. * ws / tl;
+    Lw += tear * uFlowK * melt;
+  }
   float eB = 1e3;
   if (uEdgeM.w > .5) eB = min(eB, (H - Lw.y) / bD);
   if (uEdgeM.z > .5) eB = min(eB, (W - Lw.x) / sD);
@@ -455,14 +471,14 @@ vec4 coverPass(vec2 P, float gr) {
   } else {
     a = mix(1., a, melt) * mix(ra, 1., melt);
   }
-  // never a line where the pass's reach ends: the dye is gone 40 dp before it, whatever the noise did
+  // never a line where the pass's reach ends: the dye is gone well before it, whatever the noise did
   vec2 rx = (P - uCovX.xy) / uPx;
   vec2 rw = uCovX.zw / uPx;
   float toReach = 1e3;
   if (uEdgeM.x > .5) toReach = min(toReach, rx.x);
   if (uEdgeM.z > .5) toReach = min(toReach, rw.x - rx.x);
   if (uEdgeM.w > .5) toReach = min(toReach, rw.y - rx.y);
-  a *= smoothstep(0., 40., toReach);
+  a *= smoothstep(0., 40. + 50. * uFlowK, toReach);
   if (a < .002) return vec4(0.);
   // the colour: the cover, blurring toward the edge and past it (its edge colours carried out)
   float fb = (1. - clamp(eB, 0., 1.)) * melt;
@@ -689,8 +705,9 @@ uniform float uBleedSoft;
 uniform vec4 uEdgeM;
 uniform float uSideK;
 uniform vec4 uCovX;
+uniform float uFlowK;
 uniform vec2 uCovShape;
-""" + FN_COVER_SHARP + FN_COVER + """
+""" + FIELD_TEXTURE + FN_COVER_SHARP + FN_COVER + """
 half4 main(float2 fc) {
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   return half4(coverPass(fc, gr));
