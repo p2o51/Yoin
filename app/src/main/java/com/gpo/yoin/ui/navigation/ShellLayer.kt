@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import com.gpo.yoin.ui.navigation.zoom.ZoomBackLog
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.input.pointer.pointerInput
@@ -30,11 +32,19 @@ internal fun ShellUnderPages(
     pages: @Composable () -> Unit,
 ) {
     Box(modifier = Modifier.fillMaxSize()) {
+        val drawing = remember { booleanArrayOf(true) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
-                .drawWithContent { if (!(covered && pageSettled())) drawContent() },
+                .drawWithContent {
+                    val draw = !(covered && pageSettled())
+                    if (draw != drawing[0]) {
+                        drawing[0] = draw
+                        ZoomBackLog.d { "shell drawing=$draw (covered=$covered)" }
+                    }
+                    if (draw) drawContent()
+                },
         ) {
             shell()
         }
@@ -62,10 +72,12 @@ internal fun ShellUnderPages(
 @Composable
 internal fun ReportPageSettled(isTop: Boolean, onSettled: (Boolean) -> Unit) {
     val transition = LocalNavAnimatedContentScope.current.transition
+    // Both states are snapshot state, so this recomposes the moment the transition lands
+    // (current catches up with target). Transition.isRunning is not: reading it here left a
+    // finished page reported unsettled until something else recomposed it (device QA 2026-12-05).
     val settled = isTop &&
         transition.currentState == EnterExitState.Visible &&
-        transition.targetState == EnterExitState.Visible &&
-        !transition.isRunning
+        transition.targetState == EnterExitState.Visible
     val report by rememberUpdatedState(onSettled)
     SideEffect { if (isTop) report(settled) }
 }

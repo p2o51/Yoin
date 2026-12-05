@@ -406,6 +406,8 @@ class DetailZoomTransitionTest {
         rule.waitForIdle()
         val key = (backStack.last() as Album).zoomKey!!
         assertNotNull("Home's card stays registered under the page", controller.source(key)?.rects())
+        // Device QA 2026-12-05: the open's end must be reported (Home stops drawing, its bar resets under it).
+        assertTrue("the arrived page reports settled", pageSettled)
 
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { backStack.removeAt(backStack.lastIndex) }
@@ -419,8 +421,10 @@ class DetailZoomTransitionTest {
         // Again, through the predictive gesture (shrink, then the flight home).
         rule.onNodeWithTag("activities-al-1").performClick()
         rule.waitForIdle()
+        assertTrue(pageSettled)
         rule.mainClock.autoAdvance = false
         startGesture(0.5f)
+        assertFalse("from the gesture's start Home draws again", pageSettled)
         rule.runOnUiThread { backInput.backCompleted() }
         repeat(60) { frame() }
         rule.mainClock.autoAdvance = true

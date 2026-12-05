@@ -562,7 +562,10 @@ internal fun YoinNavHost(
                     // entry only holds its place, transparent and touch-through.
                     entry<YoinRoute.Shell> { Box(modifier = Modifier.fillMaxSize()) }
                     entry<YoinRoute.Album>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
-                        ReportPageSettled(isTop = topRoute == route) { topPageSettled = it }
+                        ReportPageSettled(isTop = topRoute == route) { settled ->
+                            if (topPageSettled != settled) ZoomBackLog.d { "top page settled=$settled ($route)" }
+                            topPageSettled = settled
+                        }
                         DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
                             Nav3AlbumDetailEntry(
                                 route = route,
@@ -577,7 +580,10 @@ internal fun YoinNavHost(
                         }
                     }
                     entry<YoinRoute.Artist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
-                        ReportPageSettled(isTop = topRoute == route) { topPageSettled = it }
+                        ReportPageSettled(isTop = topRoute == route) { settled ->
+                            if (topPageSettled != settled) ZoomBackLog.d { "top page settled=$settled ($route)" }
+                            topPageSettled = settled
+                        }
                         DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
                             Nav3ArtistDetailEntry(
                                 route = route,
@@ -592,7 +598,10 @@ internal fun YoinNavHost(
                         }
                     }
                     entry<YoinRoute.Playlist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
-                        ReportPageSettled(isTop = topRoute == route) { topPageSettled = it }
+                        ReportPageSettled(isTop = topRoute == route) { settled ->
+                            if (topPageSettled != settled) ZoomBackLog.d { "top page settled=$settled ($route)" }
+                            topPageSettled = settled
+                        }
                         DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
                             Nav3PlaylistDetailEntry(
                                 route = route,
@@ -938,8 +947,12 @@ private fun YoinShell(
     // The same for an in-window page (Zoom / Slide): once it has fully arrived, the bar comes back
     // unseen under it, so its back gesture reveals the shell's one bar already in place — not
     // nothing, then the bar popping in when the page is gone (device QA 2026-12-05).
-    LaunchedEffect(coveredAtRest) {
-        if (coveredAtRest) barScrollHide.showUnseen()
+    LaunchedEffect(coveredAtRest, isShellTop) {
+        ZoomBackLog.d { "shell isShellTop=$isShellTop coveredAtRest=$coveredAtRest barHide=${barScrollHide.fraction}" }
+        if (coveredAtRest) {
+            ZoomBackLog.d { "shell bar reset (showUnseen) under the page, was ${barScrollHide.fraction}" }
+            barScrollHide.showUnseen()
+        }
     }
     LaunchedEffect(barScrollHide) {
         experienceSessionStore.windowBeneathRevealed.collect(barScrollHide::onWindowRevealed)
@@ -947,7 +960,10 @@ private fun YoinShell(
     LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { barScrollHide.show() }
     LaunchedEffect(barScrollHide) {
         snapshotFlow { barScrollHide.fraction >= 0.5f }
-            .collect { experienceSessionStore.shellBarScrolledAway = it }
+            .collect {
+                ZoomBackLog.d { "shell bar scrolledAway=$it (fraction=${barScrollHide.fraction})" }
+                experienceSessionStore.shellBarScrolledAway = it
+            }
     }
     val barScrollHideEnabled = selectedSection == YoinSection.HOME &&
         homeSurface == HomeSurface.Feed &&
