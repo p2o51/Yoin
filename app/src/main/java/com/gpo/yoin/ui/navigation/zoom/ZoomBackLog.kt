@@ -31,6 +31,17 @@ internal object ZoomBackLog {
         Log.i(TAG, message())
     }
 
+    private val slots = HashMap<String, Long>()
+
+    /** As [tick], for a second per-frame site (its own throttle). */
+    fun tickSlot(slot: String, message: () -> String) {
+        if (!enabled()) return
+        val now = SystemClock.uptimeMillis()
+        if (now - (slots[slot] ?: Long.MIN_VALUE / 2) < TickMs) return
+        slots[slot] = now
+        Log.i(TAG, message())
+    }
+
     fun lastTickAtValue(): Long = lastTickAt
 
     fun markTick(now: Long) {

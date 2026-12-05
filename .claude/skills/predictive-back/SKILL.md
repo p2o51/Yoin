@@ -381,8 +381,11 @@ the route stays, NavDisplay returns its transition to the page, and the page
 flies home on its own coroutine (opaque; only the last 15% fades into the card's
 own picture), then pops itself (`onLanded`) — the flight never depends on how
 much of NavDisplay's transition is left. Landed, it composes nothing. Under the gesture the page's own
-bar bows out (`LocalDetailZoomChromeAlpha`): the shell's bar beneath is the ONE
-bar. The shell itself is composed once, OUTSIDE NavDisplay, under the pages
+bar bows out (`LocalDetailZoomChromeAlpha`) and the shell's bar is the ONE
+bar — drawn OVER the pages (`mirroredShellChrome` records it into a layer that
+`ShellUnderPages` draws again on top, alpha = 1 − the page's bar) from gesture
+start through the flight: beneath, the page shrunk to 0.9 still hides all of it
+but the inset strip (device QA 2026-12-05). The shell itself is composed once, OUTSIDE NavDisplay, under the pages
 (`ShellUnderPages`; NavDisplay's root entry is an empty placeholder): back
 reveals it exactly as left — never recomposed, so no cover / seam entrances.
 Covered, it takes no touch and no semantics, and once the top page has

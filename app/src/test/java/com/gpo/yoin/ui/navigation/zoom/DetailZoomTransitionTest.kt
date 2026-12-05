@@ -35,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.graphics.toPixelMap
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -57,6 +58,7 @@ import com.gpo.yoin.ui.detail.AlbumDetailUiState
 import com.gpo.yoin.ui.detail.AlbumSong
 import com.gpo.yoin.ui.navigation.ReportPageSettled
 import com.gpo.yoin.ui.navigation.ShellUnderPages
+import com.gpo.yoin.ui.navigation.mirroredShellChrome
 import androidx.compose.runtime.remember
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -218,6 +220,7 @@ class DetailZoomTransitionTest {
                     ShellUnderPages(
                         covered = backStack.size > 1,
                         pageSettled = { pageSettled },
+                        chromeOverPages = { controller.shellChromeOverPages() },
                         shell = { FakeHome(onOpen = ::open) },
                     ) {
                     NavDisplay(
@@ -296,6 +299,7 @@ class DetailZoomTransitionTest {
     private fun FakeHome(onOpen: (DetailZoomKey) -> Unit) {
         // Counts how many times Home is composed from scratch (it must be once per session).
         remember { homeCompositions++ }
+        Box(Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -317,6 +321,18 @@ class DetailZoomTransitionTest {
                 // The same album as in Activities: only the card tapped may fly.
                 if (showJumpBackIn) ZoomCard(DetailZoomSurface.HomeJumpBackIn, "al-1", "jbi-al-1", onOpen)
             }
+        }
+        // Home's floating bar, as the shell draws it: above the gesture-nav inset, mirrored over a
+        // page going back.
+        Box(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = BarBottom)
+                .mirroredShellChrome()
+                .size(width = 360.dp, height = BarHeight)
+                .clip(RoundedCornerShape(32.dp))
+                .background(BarColor),
+        )
         }
     }
 
@@ -468,6 +484,59 @@ class DetailZoomTransitionTest {
         assertTrue(sawFlight)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
+    }
+
+    /** Whether Home's bar shows at its top stretch — where the page shrunk to 0.9 still lies over it. */
+    private fun barShows(): Boolean {
+        val pixels = rule.onRoot().captureToImage().toPixelMap()
+        val density = rule.density.density
+        val x = pixels.width / 2
+        val y = pixels.height - ((BarBottom + BarHeight).value - 8f) * density
+        val color = pixels[x, y.toInt()]
+        return kotlin.math.abs(color.red - BarColor.red) < 0.08f &&
+            kotlin.math.abs(color.green - BarColor.green) < 0.08f &&
+            kotlin.math.abs(color.blue - BarColor.blue) < 0.08f
+    }
+
+    /**
+     * Device QA 2026-12-05: under the gesture Home's bar never showed — the page shrunk to 0.9 still
+     * lay over all of it but the inset strip beneath — and it appeared only once the page flew off.
+     * From the gesture's first stretch through the flight it shows, over the page; cancelled, it
+     * yields to the page's own bar again.
+     */
+    @Test
+    fun should_showHomesBarOverThePage_from_theGestureThroughTheFlight() {
+        setContent()
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        assertFalse("at rest the page covers Home's bar", barShows())
+        rule.mainClock.autoAdvance = false
+
+        startGesture(0.5f)
+        assertTrue("under the gesture Home's bar shows", barShows())
+        rule.runOnUiThread { backInput.backCancelled() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertFalse("cancelled: the page is back over the bar", barShows())
+
+        rule.mainClock.autoAdvance = false
+        startGesture(0.3f)
+        assertTrue("from the gesture's first stretch", barShows())
+        rule.runOnUiThread { backInput.backCompleted() }
+        var flightFrames = 0
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") {
+                flightFrames++
+                assertTrue("Home's bar through the flight", barShows())
+            }
+        }
+        assertTrue(flightFrames > 0)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+        assertTrue("landed: Home's own bar, where it was", barShows())
+        assertEquals("nothing over the pages once landed", 0f, controller.shellChromeOverPages(), 0f)
     }
 
     @Test
@@ -876,5 +945,8 @@ class DetailZoomTransitionTest {
         val SeedTitles = mapOf("al-1" to "LOVE ALL SERVE ALL", "al-2" to "Charm", "al-3" to "Short n' Sweet")
         const val SeedArtist = "Sabrina Carpenter"
         val CaptionBar = 32.dp
+        val BarBottom = 40.dp
+        val BarHeight = 64.dp
+        val BarColor = Color(0xFF00C853)
     }
 }

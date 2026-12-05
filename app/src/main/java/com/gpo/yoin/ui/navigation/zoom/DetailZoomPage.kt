@@ -174,6 +174,7 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
         ZoomBackLog.d { "page composed key=$zoomKey state@${System.identityHashCode(state)}" }
         onDispose {
             ZoomBackLog.d { "page DISPOSED key=$zoomKey state@${System.identityHashCode(state)} phase=${state.backPhase}" }
+            controller.endBackChrome(zoomKey)
         }
     }
     LaunchedEffect(state, transition.targetState, zooms) {
@@ -187,7 +188,10 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
         if (state.backPhase == BackPhase.Flight || state.backPhase == BackPhase.Landed) return@LaunchedEffect
         val predictive = zooms && !entering && !reduced && controller.predictiveBack && dispatcherOwner != null
         if (!predictive) {
-            if (state.backPhase == BackPhase.Gesture) state.backPhase = BackPhase.None
+            if (state.backPhase == BackPhase.Gesture) {
+                state.backPhase = BackPhase.None
+                controller.endBackChrome(zoomKey)
+            }
             return@LaunchedEffect
         }
         state.settleJob?.cancel()
@@ -196,6 +200,9 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
         state.gestureProgress = 0f
         state.backPhase = BackPhase.Gesture
         controller.beginGesture(zoomKey)
+        // From the first frame of the gesture the shell's bar draws over the page (under it, the
+        // page shrunk to 0.9 still covers all but a strip as tall as the inset beneath the bar).
+        controller.beginBackChrome(zoomKey, state.chromeAlpha)
         ZoomBackLog.d { "gesture START key=$zoomKey" }
         var loggedProgress = -1f
         try {
@@ -259,6 +266,7 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
             state.settleJob = backScope.launch {
                 state.settle.animateTo(0f, settleSpec)
                 state.backPhase = BackPhase.None
+                controller.endBackChrome(zoomKey)
                 controller.setPresented(zoomKey, !reduced)
             }
         }

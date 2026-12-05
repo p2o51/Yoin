@@ -309,6 +309,30 @@ internal class DetailZoomController(
     var flying by mutableStateOf<String?>(null)
         internal set
 
+    private var backChromeKey: String? = null
+    private var backChrome by mutableStateOf<(() -> Float)?>(null)
+
+    /**
+     * A page going back ([zoomKey], from gesture start until it is gone or springs back) hands its
+     * own bar's alpha here: the shell's bar draws over the pages with the rest, so the two cross
+     * where they sit and the shell's bar stays on top of the shrinking page and its flight.
+     */
+    internal fun beginBackChrome(zoomKey: String, pageChromeAlpha: () -> Float) {
+        backChromeKey = zoomKey
+        backChrome = pageChromeAlpha
+        ZoomBackLog.d { "shell bar over pages ON key=$zoomKey" }
+    }
+
+    internal fun endBackChrome(zoomKey: String) {
+        if (backChromeKey != zoomKey) return
+        backChromeKey = null
+        backChrome = null
+        ZoomBackLog.d { "shell bar over pages OFF key=$zoomKey" }
+    }
+
+    /** The alpha of the shell's bar drawn over the pages: 0 when no page is going back. A snapshot read. */
+    fun shellChromeOverPages(): Float = backChrome?.let { 1f - it() }?.coerceIn(0f, 1f) ?: 0f
+
     internal fun onTransition(zoomKey: String?, predictive: Boolean) {
         ZoomBackLog.d { "transitionSpec zoomKey=$zoomKey predictive=$predictive" }
         transitionKey = zoomKey

@@ -434,6 +434,9 @@ internal fun YoinNavHost(
                 // A page flying home keeps its route (and its settled transition) until it lands:
                 // the shell under it draws all the while.
                 pageSettled = { topPageSettled && zoomController.flying == null },
+                // A page going back: the shell's bar over it, from the gesture's first frame
+                // through the flight, so it is there all along (device QA 2026-12-05).
+                chromeOverPages = { zoomController.shellChromeOverPages() },
                 shell = {
                     // At rest, always visible: the scope Home's Now Playing morph reads.
                     AnimatedVisibility(visible = true, enter = EnterTransition.None, exit = ExitTransition.None) {
@@ -2138,6 +2141,10 @@ private fun YoinShell(
             val formIsEdge = form == ShellChromeForm.EdgeSplit
             // Edge capsules slide over their own edge — the cutout's.
             val edgeOut = if (edgeSplitSide == EdgeSplitSide.Right) 1 else -1
+            ZoomBackLog.d {
+                "shell bar gate form=$form showNowPlaying=$showNowPlaying panelOpen=${npPanel.panelOpen} " +
+                    "barEntered=$barEntered isShellTop=$isShellTop"
+            }
             OverlayChromeVisibility(
                 // Beside the side panel the group stays: the content it
                 // navigates is still usable (it folds to Home / Library).
@@ -2156,6 +2163,10 @@ private fun YoinShell(
                 },
             ) {
                 val bgAvScope = this
+                DisposableEffect(Unit) {
+                    ZoomBackLog.d { "shell bar composed" }
+                    onDispose { ZoomBackLog.d { "shell bar DISPOSED" } }
+                }
                 // The mini player's progress is the ONLY shell consumer of the
                 // 4Hz position tick. Derive it inside this chrome subtree so
                 // ticks recompose just this block — and stop entirely while Now
@@ -2199,6 +2210,9 @@ private fun YoinShell(
                     modifier = Modifier
                         .fillMaxSize()
                         .besideNowPlayingPanel(npPanel)
+                        // Drawn through a layer the pages' host can draw again over a page
+                        // going back (ShellUnderPages).
+                        .mirroredShellChrome()
                         .graphicsLayer {
                             // Couple the group to the Memories reveal so it
                             // slides/fades out together with the open gesture
@@ -2218,6 +2232,20 @@ private fun YoinShell(
                             } else {
                                 translationY = hide * 120.dp.toPx()
                             }
+                            if (!isShellTop) {
+                                ZoomBackLog.tickSlot("bar") {
+                                    "shell bar layer alpha=%.2f hide=%.2f memories=%.2f scroll=%.2f pane=%.2f size=%s".format(
+                                        alpha, hide, memoriesHide, scrollHide, paneState.openFraction.value, size,
+                                    )
+                                }
+                            }
+                        }
+                        .drawWithContent {
+                            // Diagnostics: is the bar drawn at all while a page is on top?
+                            if (!isShellTop) {
+                                ZoomBackLog.tickSlot("barDraw") { "shell bar DRAWN size=$size" }
+                            }
+                            drawContent()
                         },
                     contentAlignment = Alignment.BottomCenter,
                 ) {
