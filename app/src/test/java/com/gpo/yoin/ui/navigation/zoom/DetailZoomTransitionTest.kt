@@ -50,7 +50,9 @@ import androidx.navigationevent.NavigationEventDispatcherOwner
 import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.gpo.yoin.ui.detail.AlbumDetailScreen
 import com.gpo.yoin.ui.detail.AlbumDetailUiState
-import com.gpo.yoin.ui.detail.DETAIL_ZOOM_SEED_COVER_TAG
+import com.gpo.yoin.ui.detail.AlbumSong
+import com.gpo.yoin.ui.detail.seededFor
+import androidx.compose.ui.geometry.Rect
 import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.DetailPageKind
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
@@ -111,6 +113,34 @@ class DetailZoomTransitionTest {
     private var reduced by mutableStateOf(false)
 
     private var openCold = false
+    private var coldLoaded by mutableStateOf(false)
+    private var captionInset by mutableStateOf(0.dp)
+    private var lateCaption = false
+    private var coldHero: DetailZoomHero? = null
+
+    private fun coldContent(id: String) = AlbumDetailUiState.Content(
+        albumId = id,
+        albumName = SeedTitles.getValue(id),
+        artistName = SeedArtist,
+        artistId = null,
+        coverArtId = null,
+        coverArtUrl = null,
+        year = 2024,
+        songCount = 2,
+        totalDuration = 6 * 60,
+        songs = listOf(
+            AlbumSong("1", "Taste", SeedArtist, 1, 157, false),
+            AlbumSong("2", "Please Please Please", SeedArtist, 2, 186, false),
+        ),
+    )
+
+    /** The page's hero where it shows in the window (the zoom's transform included). */
+    private fun heroOnScreen(): Rect {
+        val hero = requireNotNull(coldHero) { "no zoom hero" }
+        val coordinates = requireNotNull(hero.coordinates) { "no hero laid out" }
+        val rect = requireNotNull(hero.localRect) { "no hero rect" }
+        return Rect(coordinates.localToWindow(rect.topLeft), coordinates.localToWindow(rect.bottomRight))
+    }
 
     private fun open(key: DetailZoomKey) {
         val zoomKey = controller.claim(key.kind, key.id)
@@ -142,9 +172,14 @@ class DetailZoomTransitionTest {
                             }
                             entry<ColdAlbum>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
                                 DetailZoomPage(zoomKey = route.zoomKey) {
+                                    coldHero = LocalDetailZoomHero.current
                                     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
                                         AlbumDetailScreen(
-                                            uiState = AlbumDetailUiState.Loading,
+                                            // A desktop window's caption bar, whose inset may land late.
+                                            modifier = Modifier.padding(top = captionInset),
+                                            // As Nav3AlbumDetailEntry: Loading under a zoom draws the card's seed.
+                                            uiState = (if (coldLoaded) coldContent(route.id) else AlbumDetailUiState.Loading)
+                                                .seededFor(route.id),
                                             onBackClick = {},
                                             onSongClick = {},
                                             onToggleStar = {},
@@ -326,16 +361,79 @@ class DetailZoomTransitionTest {
         rule.onNodeWithTag("jbi-al-3").performClick()
         repeat(4) { frame() }
 
-        // The zoom's first frames: the real album page in Loading shows the card's cover where its
-        // hero goes and the card's title in its header, and the zoom flies onto that cover.
+        // The zoom's first frames: the real album page, still loading, is drawn from the card's seed
+        // (its title in the header, its cover as the hero), and the zoom flies onto that hero.
         assertTrue(controller.lastDrawnProgress < 0.5f)
         assertTrue("flies from the card", controller.lastDrawnFromCard)
-        assertTrue("onto the seeded cover, not an empty page", controller.lastDrawnOnHero)
-        rule.onNodeWithTag(DETAIL_ZOOM_SEED_COVER_TAG, useUnmergedTree = true).assertExists()
+        assertTrue("onto the page's own hero, not an empty page", controller.lastDrawnOnHero)
+        assertTrue(requireNotNull(coldHero).coordinates?.isAttached == true)
         rule.onNodeWithText(SeedTitles.getValue("al-3"), useUnmergedTree = true).assertExists()
         rule.onNodeWithText(SeedArtist, useUnmergedTree = true).assertExists()
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
+    }
+
+    /**
+     * Device QA 2026-12-05 (owner: 「那个专辑莫名其妙会高一截」): the page landed and then slid into place.
+     * The data arrives mid-zoom; the hero where the zoom ends must be where it still is 300 ms later.
+     */
+    private fun assertLandsOnce() {
+        openCold = true
+        setContent()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("jbi-al-3").performClick()
+        var landed: Rect? = null
+        var zooming = false
+        // (progress, the hero where it shows, the card's cover) for every zoom frame after the data came.
+        val path = mutableListOf<Triple<Float, Rect, Rect>>()
+        val key = DetailZoomKey(DetailZoomSurface.HomeJumpBackIn, DetailPageKind.Album, "al-3").value
+        repeat(120) {
+            frame()
+            val t = controller.lastDrawnProgress
+            if (t < 1f) zooming = true
+            if (lateCaption && zooming && captionInset == 0.dp && t > 0.25f) captionInset = CaptionBar
+            if (zooming && !coldLoaded && t > 0.4f) {
+                coldLoaded = true
+                return@repeat
+            }
+            if (coldLoaded && t < 1f && landed == null) {
+                controller.source(key)?.rects()?.let { path += Triple(t, heroOnScreen(), it.cover) }
+            }
+            if (landed == null && coldLoaded && t >= 1f) landed = heroOnScreen()
+        }
+        val atRest = requireNotNull(landed) { "the zoom never finished" }
+        // Through the end of the zoom the hero rides the straight line from the card's cover to where it
+        // rests — it is never drawn somewhere else and then slid into place.
+        assertTrue("frames after the data arrived", path.isNotEmpty())
+        path.forEach { (t, shown, cover) ->
+            val expected = DetailZoomGeometry.lerpRect(cover, atRest, t)
+            assertEquals("left at t=$t", expected.left, shown.left, 2f)
+            assertEquals("top at t=$t", expected.top, shown.top, 2f)
+            assertEquals("width at t=$t", expected.width, shown.width, 2f)
+        }
+        repeat((300 / 16) + 1) { frame() }
+        val later = heroOnScreen()
+        assertEquals(atRest.left, later.left, 1f)
+        assertEquals(atRest.top, later.top, 1f)
+        assertEquals(atRest.width, later.width, 1f)
+        assertEquals(atRest.height, later.height, 1f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
+    @Test
+    fun should_landOnceWithNoSettle_when_theAlbumArrivesMidZoomOnATablet() = assertLandsOnce()
+
+    @Config(qualifiers = "w393dp-h852dp-notnight-xhdpi")
+    @Test
+    fun should_landOnceWithNoSettle_when_theAlbumArrivesMidZoomOnAPhone() = assertLandsOnce()
+
+    /** A freeform desktop window: its caption bar's inset arrives after the zoom has started. */
+    @Config(qualifiers = "w576dp-h900dp-notnight-xhdpi")
+    @Test
+    fun should_landOnceWithNoSettle_when_aCaptionBarInsetArrivesMidZoom() {
+        lateCaption = true
+        assertLandsOnce()
     }
 
     // ── Predictive back ─────────────────────────────────────────────────────
@@ -461,6 +559,8 @@ class DetailZoomTransitionTest {
         repeat(120) {
             frame()
             val t = controller.lastDrawnProgress
+            // The album's data arrives mid-zoom: the same page fills in where it is.
+            if (!coldLoaded && t in 0.4f..0.99f) coldLoaded = true
             val next = marks.firstOrNull()
             if (next != null && t >= next && t < 1f) {
                 marks.removeFirst()
@@ -484,5 +584,6 @@ class DetailZoomTransitionTest {
     private companion object {
         val SeedTitles = mapOf("al-1" to "LOVE ALL SERVE ALL", "al-2" to "Charm", "al-3" to "Short n' Sweet")
         const val SeedArtist = "Sabrina Carpenter"
+        val CaptionBar = 32.dp
     }
 }

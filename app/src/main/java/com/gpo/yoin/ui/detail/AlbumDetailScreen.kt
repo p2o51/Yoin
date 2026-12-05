@@ -270,13 +270,6 @@ fun AlbumDetailScreen(
                         .detailBackCollapseTransform(backCollapse)
                         .detailEnterIntroTransform(enterIntro),
                 ) {
-                    // Zoomed out of a card: its cover and title stay opaque under the
-                    // crossfade until the album has come up over them.
-                    DetailZoomSeedUnderlay(loading = uiState is AlbumDetailUiState.Loading) {
-                        Box(modifier = Modifier.fillMaxSize().detailChromeBand()) {
-                            AlbumLoadingState(intro = enterIntro, onBackClick = onBackClick, seedLayer = true)
-                        }
-                    }
                     AnimatedContent(
                         targetState = uiState,
                         transitionSpec = {
@@ -1519,7 +1512,7 @@ private fun AlbumHeroDetails(
         // height + overflow Visible), which reads better than a hard ellipsis cut.
         Text(
             text = if (content.songs.isEmpty()) {
-                buildAnnotatedString { append(content.albumName) }
+                buildAnnotatedString { if (!content.isSeed) append(content.albumName) }
             } else {
                 buildAlbumTrackTitles(
                     songs = content.songs,
@@ -2118,7 +2111,7 @@ private fun AlbumLandscapeOverview(
                     // exactly like portrait (overflow Visible, unbounded height).
                     Text(
                         text = if (content.songs.isEmpty()) {
-                            buildAnnotatedString { append(content.albumName) }
+                            buildAnnotatedString { if (!content.isSeed) append(content.albumName) }
                         } else {
                             buildAlbumTrackTitles(
                                 songs = content.songs,
@@ -2259,7 +2252,7 @@ private fun AlbumShortOverview(
                 // exactly like portrait (overflow Visible, unbounded height).
                 Text(
                     text = if (content.songs.isEmpty()) {
-                        buildAnnotatedString { append(content.albumName) }
+                        buildAnnotatedString { if (!content.isSeed) append(content.albumName) }
                     } else {
                         buildAlbumTrackTitles(
                             songs = content.songs,
@@ -2284,23 +2277,14 @@ private fun AlbumLoadingState(
     intro: DetailEnterIntroState,
     onBackClick: () -> Unit,
     modifier: Modifier = Modifier,
-    // Zoomed out of a card, the card's cover and title stand in until the album arrives: drawn
-    // by the copy under the crossfade (DetailZoomSeedUnderlay, true); the Loading branch's copy
-    // (false) keeps only the back button over it.
-    seedLayer: Boolean = false,
 ) {
-    val zoomSeed = detailZoomSeed()
-    val seed = zoomSeed.takeIf { seedLayer }
     Box(modifier = modifier.fillMaxSize()) {
-        if (zoomSeed == null) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                DetailLoadingIndicator(intro)
-            }
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            DetailLoadingIndicator(intro)
         }
         // Mirrors AlbumTopHeader's nav slot — same insets AND the invisible
         // title-cluster line heights that set the row height — so the
         // Loading → Content crossfade doesn't jump the back button.
-        Column {
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
@@ -2311,23 +2295,9 @@ private fun AlbumLoadingState(
             DetailBackButton(onClick = onBackClick)
             Spacer(modifier = Modifier.width(14.dp))
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = seed?.title.orEmpty(),
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = seed?.subtitle.orEmpty(),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                Text(text = "", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                Text(text = "", style = MaterialTheme.typography.bodyMedium, maxLines = 1)
             }
-        }
-        if (seed != null) DetailZoomSeedHero(seed, DetailPageKind.Album, showTitle = false)
         }
     }
 }

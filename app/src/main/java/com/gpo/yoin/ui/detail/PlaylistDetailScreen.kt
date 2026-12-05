@@ -512,7 +512,7 @@ fun PlaylistDetailScreen(
                                 // The header persists across Loading/Error/Content (it
                                 // carries the back affordance); only the body crossfades.
                                 PlaylistTopHeader(
-                                    playlistName = content?.playlistName ?: detailZoomSeed()?.title.orEmpty(),
+                                    playlistName = content?.playlistName.orEmpty(),
                                     owner = content?.owner,
                                     titleColor = titleColor,
                                     canWrite = content?.canWrite == true,
@@ -535,7 +535,7 @@ fun PlaylistDetailScreen(
                                     val showTwin by remember(useBar) { derivedStateOf { textProgress() > 0f } }
                                     if (showTwin) {
                                         PlaylistBarHeaderTwin(
-                                            playlistName = content?.playlistName ?: detailZoomSeed()?.title.orEmpty(),
+                                            playlistName = content?.playlistName.orEmpty(),
                                             owner = content?.owner,
                                             hasOverflow = hasOverflow,
                                             titleEndRoom = titleEndRoom,
@@ -553,15 +553,6 @@ fun PlaylistDetailScreen(
                                     }
                                 }
                             }
-                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                            // Zoomed out of a card: its cover stays opaque under the crossfade
-                            // until the playlist is up (the header carries its name).
-                            val seed = detailZoomSeed()
-                            if (seed != null) {
-                                DetailZoomSeedUnderlay(loading = uiState is PlaylistDetailUiState.Loading) {
-                                    DetailZoomSeedHero(seed, DetailPageKind.Playlist, showTitle = false)
-                                }
-                            }
                             AnimatedContent(
                                 targetState = uiState,
                                 transitionSpec = {
@@ -572,23 +563,22 @@ fun PlaylistDetailScreen(
                                 // (rename, remove-track) update in place, no re-fade.
                                 contentKey = { it::class },
                                 label = "playlistDetailState",
-                                modifier = Modifier.fillMaxSize(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .weight(1f),
                             ) { state ->
                                 if (state is PlaylistDetailUiState.Content) {
                                     DetailPerfVisibleEffect("playlist", state.playlistId)
                                 }
                                 when (state) {
                                     is PlaylistDetailUiState.Loading -> {
-                                        // Zoomed out of a card, the stand-in under the crossfade shows instead.
-                                        if (seed == null) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .navigationBarsPadding(),
-                                                contentAlignment = Alignment.Center,
-                                            ) {
-                                                DetailLoadingIndicator(enterIntro)
-                                            }
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .navigationBarsPadding(),
+                                            contentAlignment = Alignment.Center,
+                                        ) {
+                                            DetailLoadingIndicator(enterIntro)
                                         }
                                     }
 
@@ -617,7 +607,6 @@ fun PlaylistDetailScreen(
                                             stagedReveal = stagedReveal,
                                         )
                                 }
-                            }
                             }
                         }
                     }
@@ -1372,7 +1361,7 @@ private fun PlaylistHeroDetails(
                     .fillMaxWidth()
                     .wrapContentHeight(align = Alignment.Top, unbounded = true),
             )
-        } else {
+        } else if (!content.isSeed) {
             // Quiet empty state: the blank cassette over the line. The
             // always-armed bottom bar stays; Play just no-ops here.
             if (!content.tracksUnavailable) {
@@ -1442,7 +1431,7 @@ internal fun PlaylistTrackList(
                         .seamFade(),
                 )
             }
-        } else {
+        } else if (!content.isSeed) {
             item(key = "playlist-empty") {
                 Column(
                     modifier = Modifier

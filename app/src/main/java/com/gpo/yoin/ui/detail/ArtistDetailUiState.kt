@@ -8,6 +8,8 @@ sealed interface ArtistDetailUiState {
 
     data class Content(
         val artistId: String,
+        /** Not the artist yet: the tapped card's seed under a zoom (DetailZoomSeeding). */
+        val isSeed: Boolean = false,
         val artistName: String,
         /**
          * Resolved URL for the artist's own portrait (from the provider's

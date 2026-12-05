@@ -72,16 +72,11 @@ internal class DetailZoomHero(val seed: DetailZoomSeed?) {
         private set
     internal var localRect: Rect? = null
         private set
-    internal var seedCoordinates: LayoutCoordinates? = null
-        private set
 
     val anchor: Modifier = Modifier.onPlaced { placed ->
         coordinates = placed
         localRect = Rect(Offset.Zero, placed.size.toSize())
     }
-
-    /** The loading page's stand-in cover (DetailZoomSeedHero); the real hero wins once it is up. */
-    val seedAnchor: Modifier = Modifier.onPlaced { placed -> seedCoordinates = placed }
 
     fun reportCoordinates(placed: LayoutCoordinates) {
         coordinates = placed
@@ -198,10 +193,6 @@ internal class DetailZoomPageState(
     private var mode = Mode.Undecided
     private var lastSource: DetailZoomSourceRects? = null
     private var undecidedFrames = 0
-
-    // The hero the zoom flies to, held for the whole run: a loading page's stand-in cover
-    // handing over to the real hero mid-zoom crossfades in place instead of moving the page.
-    private var latchedAnchor: Rect? = null
     private var cachedT = Float.NaN
     private var cachedVersion = -1
     private var cachedFrame = DetailZoomFrame.Rest
@@ -231,7 +222,6 @@ internal class DetailZoomPageState(
             mode = Mode.Undecided
             undecidedFrames = 0
             lastSource = null
-            latchedAnchor = null
             return DetailZoomFrame.Rest
         }
         if (reduced) return DetailZoomGeometry.reducedFrame(t)
@@ -259,10 +249,11 @@ internal class DetailZoomPageState(
         val source = if (mode == Mode.Source) live ?: lastSource else null
         controller.lastDrawnFromCard = source != null
         return if (source != null) {
-            val anchor = latchedAnchor ?: heroRect(page)?.let { hero ->
-                DetailZoomGeometry.anchorFor(page, hero).also { latchedAnchor = it }
-            } ?: DetailZoomGeometry.anchorFor(page, null)
-            controller.lastDrawnOnHero = latchedAnchor != null
+            // The hero where it is laid out now, every frame: it is the page's own (a loading
+            // page draws the card's seed in its real layout), so this is where it will rest.
+            val heroNow = heroRect(page)
+            val anchor = DetailZoomGeometry.anchorFor(page, heroNow)
+            controller.lastDrawnOnHero = heroNow != null && anchor == heroNow
             DetailZoomGeometry.zoomFrame(
                 t = t,
                 page = page,
@@ -317,10 +308,8 @@ internal class DetailZoomPageState(
     /** The hero cover in window pixels, where it rests in the page (the zoom layer taken out). */
     private fun heroRect(page: Rect): Rect? {
         val pageInside = inner?.takeIf { it.isAttached } ?: return null
-        val real = hero.coordinates?.takeIf { it.isAttached }
-        val coordinates = real ?: hero.seedCoordinates?.takeIf { it.isAttached } ?: return null
-        val rect = (if (real != null) hero.localRect else null)
-            ?: Rect(Offset.Zero, coordinates.size.toSize())
+        val coordinates = hero.coordinates?.takeIf { it.isAttached } ?: return null
+        val rect = hero.localRect ?: return null
         val topLeft = pageInside.localPositionOf(coordinates, rect.topLeft)
         val bottomRight = pageInside.localPositionOf(coordinates, rect.bottomRight)
         return Rect(page.topLeft + topLeft, page.topLeft + bottomRight)

@@ -234,8 +234,9 @@ fun ArtistDetailScreen(
                         // The Album / Playlist compact header; persists across
                         // Loading/Error/Content (it carries the back affordance).
                         ArtistTopHeader(
-                            artistName = content?.artistName ?: detailZoomSeed()?.title.orEmpty(),
-                            activeSpan = content?.let { artistActiveSpan(it.albums) },
+                            artistName = content?.artistName.orEmpty(),
+                            // A seed keeps the span line (blank) so the header — and the portrait under it — keep their place.
+                            activeSpan = content?.let { if (it.isSeed) "" else artistActiveSpan(it.albums) },
                             titleColor = titleColor,
                             showIdentity = !heroCarriesIdentity,
                             showFollow = supportsFollow && !heroCarriesIdentity,
@@ -244,15 +245,6 @@ fun ArtistDetailScreen(
                             onBackClick = onBackClick,
                             onToggleFollow = onToggleFollow,
                         )
-                        Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
-                        // Zoomed out of a card: its portrait (and, where the hero carries the
-                        // name, its name) stay opaque under the crossfade until the artist is up.
-                        val seed = detailZoomSeed()
-                        if (seed != null) {
-                            DetailZoomSeedUnderlay(loading = uiState is ArtistDetailUiState.Loading) {
-                                DetailZoomSeedHero(seed, DetailPageKind.Artist, showTitle = heroCarriesIdentity)
-                            }
-                        }
                         AnimatedContent(
                             targetState = uiState,
                             transitionSpec = {
@@ -263,23 +255,21 @@ fun ArtistDetailScreen(
                             // layer arriving, follow toggles) don't re-trigger the fade.
                             contentKey = { it::class },
                             label = "artistDetailState",
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .weight(1f),
                         ) { state ->
                             if (state is ArtistDetailUiState.Content) DetailPerfVisibleEffect("artist", state.artistId)
                             when (state) {
-                                is ArtistDetailUiState.Loading -> {
-                                    // Zoomed out of a card, the stand-in under the crossfade shows instead.
-                                    if (seed == null) {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .navigationBarsPadding(),
-                                            contentAlignment = Alignment.Center,
-                                        ) {
-                                            DetailLoadingIndicator(enterIntro)
-                                        }
+                                is ArtistDetailUiState.Loading ->
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .navigationBarsPadding(),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        DetailLoadingIndicator(enterIntro)
                                     }
-                                }
 
                                 // No onBack: the persistent header carries it.
                                 is ArtistDetailUiState.Error ->
@@ -311,7 +301,6 @@ fun ArtistDetailScreen(
                                         },
                                     )
                             }
-                        }
                         }
                     }
                 }
@@ -615,7 +604,8 @@ private fun ArtistBody(
                                 .width(ArtistDesktopMostPlayedWidth),
                         )
                     }
-                    ArtistDiscography(
+                    // A seed has no releases yet: no "no releases" line while the artist loads.
+                    if (!content.isSeed) ArtistDiscography(
                         albums = content.albums,
                         accent = colors.accent,
                         onAlbumClick = onAlbumClick,
@@ -644,7 +634,7 @@ private fun ArtistBody(
                     }
                 }
 
-                ArtistDiscography(
+                if (!content.isSeed) ArtistDiscography(
                     albums = content.albums,
                     accent = colors.accent,
                     onAlbumClick = onAlbumClick,
