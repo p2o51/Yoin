@@ -3,30 +3,21 @@ package com.gpo.yoin.ui.navigation.zoom
 import android.os.SystemClock
 import android.util.Log
 import androidx.compose.ui.geometry.Rect
+import com.gpo.yoin.BuildConfig
 
 /**
- * Device diagnostics for the zoom's back gesture (tag `ZoomBack`), off unless enabled on the device:
- * `adb shell setprop log.tag.ZoomBack DEBUG`, then `adb logcat -s ZoomBack:D`. Works in release
- * builds (nothing strips android.util.Log here). The check is cached for a second, so a hot path
- * (the per-frame draw) pays one clock read.
+ * Device diagnostics for the zoom's back gesture (tag `ZoomBack`, Log.i): on in debug and
+ * releaseDebugSigned builds (BuildConfig.ZOOM_BACK_LOG), off in the store release —
+ * `adb logcat -s ZoomBack` reads them. (Log.isLoggable was false on the Android 17 test device even
+ * with `setprop log.tag.ZoomBack DEBUG`, so it is not consulted.) Per-frame lines are throttled.
  */
 internal object ZoomBackLog {
     const val TAG = "ZoomBack"
 
-    private var checkedAt = Long.MIN_VALUE
-    private var on = false
-
-    fun enabled(): Boolean {
-        val now = SystemClock.uptimeMillis()
-        if (now - checkedAt > RecheckMs || checkedAt == Long.MIN_VALUE) {
-            checkedAt = now
-            on = runCatching { Log.isLoggable(TAG, Log.DEBUG) }.getOrDefault(false)
-        }
-        return on
-    }
+    fun enabled(): Boolean = BuildConfig.ZOOM_BACK_LOG
 
     inline fun d(message: () -> String) {
-        if (enabled()) Log.d(TAG, message())
+        if (enabled()) Log.i(TAG, message())
     }
 
     private var lastTickAt = Long.MIN_VALUE
@@ -37,7 +28,7 @@ internal object ZoomBackLog {
         val now = SystemClock.uptimeMillis()
         if (now - lastTickAtValue() < TickMs) return
         markTick(now)
-        Log.d(TAG, message())
+        Log.i(TAG, message())
     }
 
     fun lastTickAtValue(): Long = lastTickAt
@@ -49,6 +40,5 @@ internal object ZoomBackLog {
     fun rect(r: Rect?): String =
         if (r == null) "null" else "[%.0f,%.0f %.0fx%.0f]".format(r.left, r.top, r.width, r.height)
 
-    private const val RecheckMs = 1_000L
     const val TickMs = 50L
 }
