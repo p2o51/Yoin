@@ -519,6 +519,15 @@ vec3 adaptCol(vec3 base, vec3 under) {
 """
 
     private const val FN_LINE = """
+// A line giving way (the transport cut, the window's top edge) dries rather than turns translucent:
+// a see-through glyph shows the paper's grain through its body — a stippled, grainy line on device
+// (round 6). Its coverage is thinned from the edges in, the body staying opaque, and only the last
+// stretch fades. o is premultiplied, k the give-way 0..1 (1 = whole).
+vec4 giveWay(vec4 o, float k) {
+  if (k >= .999 || o.a <= 0.) return o;
+  float a2 = clamp((o.a - (1. - k)) / max(k, .001), 0., 1.) * smoothstep(0., .25, k);
+  return o * (a2 / o.a);
+}
 vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4, vec4 C4) {
   float cur = A4.x;
   float tone = A4.y;
@@ -755,7 +764,7 @@ half4 main(float2 fc) {
   if (o.a <= 0.) return half4(0.);
   float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y);
   if (uLyrTop.y > 0.) cut *= smoothstep(uLyrTop.x, uLyrTop.x + uLyrTop.y, fc.y);
-  return half4(o * (uLyrAlpha * revealAt(fc) * cut));
+  return half4(giveWay(o, cut) * (uLyrAlpha * revealAt(fc)));
 }
 """
 
@@ -801,7 +810,7 @@ half4 main(float2 fc) {
       if (float(i) >= uLineCount) break;
       vec4 q = uLQuad[i];
       if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;
-      vec4 o = linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]) * (uLyrAlpha * rev * cut);
+      vec4 o = giveWay(linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]), cut) * (uLyrAlpha * rev);
       col = o.rgb + col * (1. - o.a);
       alpha = o.a + alpha * (1. - o.a);
     }

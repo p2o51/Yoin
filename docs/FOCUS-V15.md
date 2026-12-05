@@ -257,6 +257,10 @@ The square, phone and portrait layouts keep their round 6b look (wobble, reach a
 
 Renders: `focus-v15-android/round6c/landscape-flow.jpg` (St. Vincent, dark and light, t 1 / 10 / 20 s). The title block and the spine are drawn in for the sketch, emulating the wet bleed.
 
+## Round 6d: a line giving way stays clean
+
+On the square with the controls shown, the line clearing for them had a stippled, grainy edge. Its fade made the glyph translucent, and the paper's grain showed through its body. A line giving way, to the transport cut or to the two-column window's top edge, now dries instead (`giveWay`): its coverage thins from the edges in, the body stays opaque, and only the last stretch fades. The clearance is unchanged — nothing within 16 dp of the PAUSE row. Render: `focus-v15-android/round6d/cut-giveway.jpg`.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.
