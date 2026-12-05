@@ -157,7 +157,11 @@ class FocusInkAtlasBuilder(
         val sR = (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat()
         val reg = renderColumn(layouts, lyricWidthDp, regular, sR, restFace)
         val bld = if (bold.isEmpty()) null else renderColumn(layouts, lyricWidthDp, bold, 1f, currentFace)
-        return FocusInkAtlas(reg.first, bld?.first, reg.second, bld?.second.orEmpty(), regular, bold)
+        // the ranges it really holds (a column past MaxAtlasHeight stops early): a line it dropped is
+        // asked for again instead of silently never drawn
+        fun held(slots: Map<Int, FloatArray>?, asked: IntRange): IntRange =
+            if (slots.isNullOrEmpty()) asked else asked.first..(slots.keys.maxOrNull() ?: asked.last)
+        return FocusInkAtlas(reg.first, bld?.first, reg.second, bld?.second.orEmpty(), held(reg.second, regular), held(bld?.second, bold))
     }
 
     private fun renderColumn(

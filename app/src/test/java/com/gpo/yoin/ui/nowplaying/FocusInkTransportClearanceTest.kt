@@ -54,6 +54,12 @@ class FocusInkTransportClearanceTest {
     }
 
     @Test
+    @Config(qualifiers = "w800dp-h1280dp")
+    fun should_endTheInkLyricsAboveTheTransport_when_aTabletInPortraitShowsTheControls() {
+        check(800, 1280, NowPlayingPresentation.Enlarged, enlarged = true)
+    }
+
+    @Test
     @Config(qualifiers = "w411dp-h914dp")
     fun should_endTheInkLyricsAboveTheTransport_when_aPhoneShowsTheControls() {
         check(411, 914, NowPlayingPresentation.Phone, enlarged = false)

@@ -128,11 +128,9 @@ class FocusInkHost {
     /** 0..1: how much of the transport shows (1 awake, 0 at ease): the ink lyrics stay clear of it by this much. */
     var controlsShown = 1f
 
-    /**
-     * The pool's paper tone (the far end from the app's text colours: deep in the dark theme, near-white
-     * in the light one): the app's texts over the pool carry a soft halo in it (rememberFocusTextHalo).
-     */
-    var textHalo by mutableStateOf(Color.Unspecified)
+    /** The pool's own text tones (the palette's title and dim): the app's texts over the pool take them. */
+    var textTitle by mutableStateOf(Color.Unspecified)
+    var textDim by mutableStateOf(Color.Unspecified)
 
     /** Where the stage stands the album's spine (stage dp, x y w h), or null: the layout draws it there in focus. */
     var spine by mutableStateOf<FloatArray?>(null)
@@ -341,7 +339,11 @@ fun FocusInkStage(
         origin = origin,
         host = host,
         rebuildAtlas = { layouts, regular, bold ->
-            if (state.atlasJob?.isActive != true) {
+            val ask = Triple(layouts, regular, bold)
+            // one build at a time, and the same window not twice (a column too tall for one texture
+            // holds less than it was asked: asking again would only build the same again)
+            if (state.atlasJob?.isActive != true && ask != state.lastAtlasAsk) {
+                state.lastAtlasAsk = ask
                 val widthDp = state.lyricWidthDp
                 state.atlasJob = scope.launch {
                     val built = withContext(Dispatchers.Default) {
@@ -863,6 +865,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var atlasLayouts: List<FocusLineLayout>? = null
     var atlasJob: Job? = null
 
+    /** The last window asked of the atlas builder: the same ask isn't repeated while one is held back. */
+    var lastAtlasAsk: Triple<List<FocusLineLayout>, IntRange, IntRange>? = null
+
     /** The glyphs could not be drawn (logged): the app's own lyric list shows instead. */
     @Volatile var atlasFailed = false
 
@@ -1012,8 +1017,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         }
         if (poolSeed == null) poolSeed = focusPoolSeed(a.key)
         val target = a.palette(dark)
-        val halo = Color(target.paper.toArgb())
-        if (host.textHalo != halo) host.textHalo = halo
+        val tTitle = Color(target.title.toArgb())
+        val tDim = Color(target.dim.toArgb())
+        if (host.textTitle != tTitle) host.textTitle = tTitle
+        if (host.textDim != tDim) host.textDim = tDim
         val sh = shown
         if (sh == null || shownDark != dark) {
             shown = FocusInkShown(target)
@@ -1076,7 +1083,15 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             val win = focusAtlasWindow(lines, lyr.lineCount).let { it.first..min(lyr.lineCount - 1, it.last + 1) }
             val boldWin = focusBoldWindow(lyr.lineAt(songAt).coerceAtLeast(0), lyr.lineCount)
             val have = atlas?.takeIf { atlasLayouts === lyr.layouts }
-            if (have == null || !have.holds(win, boldWin)) rebuildAtlas(lyr.layouts, win, boldWin)
+            if (have == null || !have.holds(win, boldWin)) {
+                // device check (round 6): one rebuild per line change, each landing after the lines it was
+                // for had started — upcoming lines went missing for seconds on a tablet. Build well ahead
+                // instead, so a rebuild is rare and lands before its lines are needed.
+                val last = lyr.lineCount - 1
+                val askR = (win.first - AtlasBehind).coerceAtLeast(0)..(win.last + AtlasAhead).coerceAtMost(last)
+                val askB = boldWin.first..(boldWin.last + AtlasBoldAhead).coerceAtMost(last)
+                rebuildAtlas(lyr.layouts, askR, askB)
+            }
         }
 
         val periodNs = (1e9 / lvl.poolHz).toLong()
@@ -1323,3 +1338,8 @@ private const val TAG = "FocusInk"
 
 /** At rest, at most this many frames go into preparing a song before the loop sleeps. */
 private const val RestPrepareFrames = 90
+
+/** The atlas is built this many lines behind / ahead of what a frame needs (bold: ahead of its window). */
+private const val AtlasBehind = 2
+private const val AtlasAhead = 8
+private const val AtlasBoldAhead = 3

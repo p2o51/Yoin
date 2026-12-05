@@ -1,6 +1,4 @@
 package com.gpo.yoin.ui.nowplaying
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.graphics.Shadow
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
@@ -5062,13 +5060,13 @@ internal fun CompactBottomHero(
             val artistStyle = MaterialTheme.typography.titleMedium.copy(
                 fontSize = MaterialTheme.typography.titleMedium.fontSize * 0.9f,
             )
-            val smallHalo = rememberFocusTextHalo(FocusHaloSmallBlur)
-            val titleHalo = rememberFocusTextHalo(FocusHaloTitleBlur)
+            val artistColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
+            val titleColor = rememberFocusTextColor(MaterialTheme.colorScheme.onSurface, dim = false)
             val artistText: @Composable (Modifier) -> Unit = { textModifier ->
                 Text(
                     text = state.artist,
-                    style = artistStyle.withHalo(smallHalo),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = artistStyle,
+                    color = artistColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = textModifier.graphicsLayer {
@@ -5135,8 +5133,8 @@ internal fun CompactBottomHero(
                         NowPlayingMarqueeTitle(
                             text = state.songTitle,
                             explicit = state.isExplicit,
-                            style = MaterialTheme.typography.displaySmall.withHalo(titleHalo),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = titleColor,
                             stretchScale = titleStretchScale,
                             overflowStretchScale = titlePlayingStretchScale,
                         )
@@ -5181,8 +5179,8 @@ internal fun CompactBottomHero(
                         NowPlayingMarqueeTitle(
                             text = state.songTitle,
                             explicit = state.isExplicit,
-                            style = MaterialTheme.typography.displaySmall.withHalo(titleHalo),
-                            color = MaterialTheme.colorScheme.onSurface,
+                            style = MaterialTheme.typography.displaySmall,
+                            color = titleColor,
                             stretchScale = titleStretchScale,
                             overflowStretchScale = titlePlayingStretchScale,
                             modifier = Modifier.fillMaxWidth(),
@@ -6140,35 +6138,28 @@ private val FocusLyricsEndFade = 48.dp
 private const val FocusIdleMs = 4_000L
 
 /**
- * Focus v15: the app's texts over the pool (title, artist, time stamps) keep their contrast with a soft
- * halo in the pool's paper tone hugging the glyphs — deep in the dark theme, near-white in the light one
- * — instead of a darkened box under them (owner, round 5: the box read as a UI panel). Over a pool that
- * already contrasts the halo is invisible (dark on dark, light on light); over bright ink in the dark
- * theme (or deep ink in the light one) it is the paper the letters stand on. Null outside Focus v15.
+ * Focus v15: the app's texts over the pool (title, artist, time stamps) take the pool's own text tones
+ * (the palette's title / dim, made for the pool) as the stage comes in, and give them back as it goes.
+ * Round 5 tried a box under them (it read as a UI panel), round 5b a soft Shadow halo: on device the
+ * halo was cut straight by the hero's bounds and sat over the paper's grain, a stippled, dirty outline
+ * (round 6). Art first (owner): no halo, no box — the letters stay clean. Null outside Focus v15.
  */
 @Composable
-internal fun rememberFocusTextHalo(blur: Dp): Shadow? {
-    val host = LocalFocusInkHost.current ?: return null
-    val on by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > FocusHaloFrom } }
+internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
+    val host = LocalFocusInkHost.current ?: return base
+    val on by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > FocusToneFrom } }
     val shown by animateFloatAsState(
         targetValue = if (on) 1f else 0f,
-        animationSpec = tween(durationMillis = FocusHaloFadeMs),
-        label = "focusTextHalo",
+        animationSpec = tween(durationMillis = FocusToneFadeMs),
+        label = "focusTextTone",
     )
-    val color = host.textHalo
-    if (shown <= 0.001f || color == Color.Unspecified) return null
-    val blurPx = with(LocalDensity.current) { blur.toPx() }
-    return Shadow(color = color.copy(alpha = FocusHaloAlpha * shown), offset = Offset.Zero, blurRadius = blurPx)
+    val tone = if (dim) host.textDim else host.textTitle
+    if (shown <= 0.001f || tone == Color.Unspecified) return base
+    return androidx.compose.ui.graphics.lerp(base, tone, shown)
 }
 
-/** [style] with the Focus halo, if any. */
-internal fun TextStyle.withHalo(halo: Shadow?): TextStyle = if (halo == null) this else copy(shadow = halo)
-
-private const val FocusHaloFrom = 0.5f
-internal val FocusHaloSmallBlur = 5.dp
-internal val FocusHaloTitleBlur = 8.dp
-private const val FocusHaloFadeMs = 400
-private const val FocusHaloAlpha = 0.55f
+private const val FocusToneFrom = 0.5f
+private const val FocusToneFadeMs = 600
 
 /**
  * Focus v15's spine (owner, round 5): on near-square, portrait-tablet and two-column windows the album's

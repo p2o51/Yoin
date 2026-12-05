@@ -103,6 +103,7 @@ uniform vec3 uAccL;
 uniform vec3 uLm;
 uniform vec4 uBleed;
 uniform float uFe;
+uniform vec2 uBleedK;     // the cover-colour spill's front: wobble ×, reach × (two columns: wilder, shorter)
 uniform shader uSmall;
 uniform shader uBand;
 uniform shader uSmallB;
@@ -228,12 +229,12 @@ half4 main(float2 fc) {
   vec2 bc = uBleed.xy + uBleed.zw * .5;
   vec2 dd = abs(P - bc) - uBleed.zw * .5;
   float sdr = (length(max(dd, vec2(0.))) + min(max(dd.x, dd.y), 0.)) / unit;
-  float bWave = (.13 * q.x + .09 * r.y + .065 * fbm2(p * 1.35 + uSeed, z * .5 + 2.3)) * uBleedSoft;
+  float bWave = (.13 * q.x + .09 * r.y + .065 * fbm2(p * 1.35 + uSeed, z * .5 + 2.3)) * uBleedSoft * uBleedK.x;
   float s2 = sdr + bWave - .5 * uPoolK.w * length(stirD);
   vec2 suv = clamp(uv + (r - .1) * .35 * smoothstep(-.06, .12, sdr) + 1.4 * uPoolK.w * stirD, 0., 1.);
   vec3 raw = smallAt(suv);
   vec3 band = bandAt(suv);
-  float bSpan = mix(.25, .44, clamp(uBleedSoft * .65, 0., 1.));
+  float bSpan = mix(.25, .44, clamp(uBleedSoft * .65, 0., 1.)) * uBleedK.y;
   vec3 bleed = uDark > .5 ? mix(raw, band, smoothstep(-.65 * uFe, .14, s2)) : mix(raw, band, smoothstep(-.60 * uFe, .20, s2));
   vec3 bl = lin2lab(s2l(bleed));
   bl.yz *= mix(1., 1.25, smoothstep(-.12, .24, s2));
@@ -412,7 +413,9 @@ vec4 coverPass(vec2 P, float gr) {
   if (uEdgeM.z > .5) eB0 = min(eB0, (W - L.x) / sD);
   if (uEdgeM.x > .5) eB0 = min(eB0, L.x / sD);
   // well inside (past the widest the warped edge reaches) the cover is just the cover: no noise
-  if (outside < .5 && (eB0 > 1.3 + 66. / min(bD, sD) || melt < .002)) {
+  // a big cover's edge wanders further (its warp in proportion, from 420 dp up)
+  float ws = clamp(H / 420., 1., 1.5);
+  if (outside < .5 && (eB0 > 1.3 + 66. * ws / min(bD, sD) || melt < .002)) {
     vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
     c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
     return vec4((c0 + gr * uGrain) * ra, ra);
@@ -424,7 +427,7 @@ vec4 coverPass(vec2 P, float gr) {
   vec2 q2 = vec2(vn(Ls / 58. + q1 * 2.2 + vec2(-et * .09, et * .07)), vn(Ls / 58. + q1 * 2.2 + vec2(9.1, 3.7 + et * .08))) - .5;
   vec2 q3 = vec2(vn(Ls / 21. + q2 * 1.6 + vec2(et * .12, 0.)), vn(Ls / 21. + q2 * 1.6 + vec2(17.3, -et * .1))) - .5;
   float wa = (.6 + .4 * clamp(uEdgeV.z, 0., 1.5)) * melt;
-  vec2 Lw = L + (q1 * 76. + q2 * 18. + q3 * 6.) * wa;
+  vec2 Lw = L + (q1 * 76. + q2 * 18. + q3 * 6.) * wa * ws;
   float eB = 1e3;
   if (uEdgeM.w > .5) eB = min(eB, (H - Lw.y) / bD);
   if (uEdgeM.z > .5) eB = min(eB, (W - Lw.x) / sD);
@@ -603,7 +606,9 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
     return covA > .001 ? vec4(c1 * a1 + c2 * a2 * (1. - a1), aa) : vec4(resw - dstw * (1. - aa), aa);
   }
   if (a < .002) return vec4(0.);
-  vec3 col = mix(adaptCol(mix(uColR, uColA, cur), dstw), dstw, tone);
+  // adapted to the field without its grain: near the switch the grain flipped single pixels between the
+  // two inks (a stippled, glittering glyph on device, round 6)
+  vec3 col = mix(adaptCol(mix(uColR, uColA, cur), fld), dstw, tone);
   return vec4(col * a, a);
 }
 

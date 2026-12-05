@@ -67,6 +67,11 @@ data class FocusInkLayout(
      * measured from the cover's rect, read as a straight dark band down the cover's right edge).
      */
     val readable: Float = 1f,
+    /** The bottom edge's dissolve depth, × the edge shape's (the sides scale with it, × [sideFeather]). */
+    val bottomFeather: Float = 1f,
+    /** The pool's spill of the cover's edge colours: its front's wobble ×, its reach ×. */
+    val bleedWobble: Float = 1f,
+    val bleedReach: Float = 1f,
 ) {
     companion object {
         /** The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise. */
@@ -272,6 +277,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         (c[2] + far * (fl[0] + fl[2])) * px,
         (c[3] + far * (fl[1] + fl[3])) * px,
     )
+    pool.f2("uBleedK", lay.bleedWobble, lay.bleedReach)
     pool.f1("uFe", c[3] * 0.22f / FocusInkParams.PatternDp.toFloat() / lay.patternScale)
 
     val dn = input.density
@@ -300,11 +306,11 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f3("uLyrCut", cutY, FocusInkParams.LyricCutFade.toFloat() * dn, input.controlsShown.coerceIn(0f, 1f))
     comp.f1("uCovOn", if (input.coverOn) 1f else 0f)
     comp.f4("uCovR", c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
-    val covX = focusCoverReach(c, lay, (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat(), input.melt)
+    val covX = focusCoverReach(c, lay, (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat() * lay.bottomFeather, input.melt)
     comp.f4("uCovX", covX[0] * dn, covX[1] * dn, covX[2] * dn, covX[3] * dn)
     comp.f2("uCovSizeA", input.coverSizeA.first, input.coverSizeA.second)
     comp.f2("uCovSizeB", input.coverSizeB.first, input.coverSizeB.second)
-    comp.f1("uFB", (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat())
+    comp.f1("uFB", (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat() * lay.bottomFeather)
     comp.f1("uFBLyr", FocusInkParams.CoverFadeBottom.toFloat())
     comp.f4("uEdgeV", input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils * input.melt)
     comp.f2("uEdgeT", (input.fieldTime * FocusInkParams.Flow).toFloat(), FocusInkParams.EdgeFlow.toFloat())
@@ -429,8 +435,9 @@ const val LyricTopFade = 56f
  */
 fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float, melt: Float): FloatArray {
     if (melt <= 0.002f) return cover.copyOf()
-    val bottom = 0.5f * fadeDepth * cover[3] + CoverWarpReach
-    val side = 0.5f * fadeDepth * cover[3] * layout.sideFeather + CoverWarpReach
+    val warp = CoverWarpReach * (cover[3] / 420f).coerceIn(1f, 1.5f)
+    val bottom = 0.5f * fadeDepth * cover[3] + warp
+    val side = 0.5f * fadeDepth * cover[3] * layout.sideFeather + warp
     val l = if (layout.edges[0] > 0.5f) side else 0f
     val r = if (layout.edges[2] > 0.5f) side else 0f
     val b = if (layout.edges[3] > 0.5f) bottom else 0f
@@ -445,6 +452,22 @@ const val CoverWarpReach = 66f + 60f
 
 /** Off the phone, the pool's readability holds at this share (art first, owner round 5). */
 const val ArtFirstReadable = 0.2f
+
+/**
+ * Two columns (device check, round 6): the big landscape cover kept its black ground as a dark column
+ * between the picture and the dissolve. Its edges dissolve deeper — the right one from just past the
+ * picture — so the whole margin melts like the square's.
+ */
+const val TwoColumnSideFeather = 1.8f
+const val TwoColumnBottomFeather = 1.35f
+
+/**
+ * The pool's own spill of the cover's edge colours ran parallel to the cover's right edge at a fixed
+ * distance — with a black cover, the dark column the device check saw. Its front wobbles 2.4× as far and
+ * reaches 0.7× as far in two columns.
+ */
+const val TwoColumnBleedWobble = 2.4f
+const val TwoColumnBleedReach = 0.7f
 
 const val CappedSideFeather = 1.45f
 const val WideSideFeather = 1.3f
@@ -514,8 +537,11 @@ fun focusStageGeometry(
                 calmX = floatArrayOf(lyricLeftDp - 60f, widthDp),
                 pivotDp = floatArrayOf(lyricLeftDp - 20f, heightDp * 0.54f),
                 dir = -1f,
-                sideFeather = WideSideFeather,
+                sideFeather = TwoColumnSideFeather,
                 readable = ArtFirstReadable,
+                bottomFeather = TwoColumnBottomFeather,
+                bleedWobble = TwoColumnBleedWobble,
+                bleedReach = TwoColumnBleedReach,
             ),
             frame = FocusLyricFrame(
                 winTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f,

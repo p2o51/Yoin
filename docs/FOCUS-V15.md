@@ -183,7 +183,7 @@ Before/after renders (old shaders vs new, same uniforms): `focus-v15-android/rou
 - edges bleed like wet ink, never a straight gradient or a line;
 - heavier damping and slower easing.
 
-**Title and time stamps.** There is no shape behind them any more. The pool-side guard is removed (shader, uniforms, reported rects). Instead, the app's title, artist and time stamps carry a faint halo hugging the glyphs, in the pool's paper tone: deep in the dark theme, near-white in the light one. It is a Compose `Shadow` (blur 8 dp on the title, 5 dp on the small lines, 55 % alpha) and fades in with the stage (`rememberFocusTextHalo`). Over a pool that already contrasts it is invisible. No WCAG target is enforced; the owner put art first.
+**Title and time stamps.** (Round 6 replaced the halo described here; see below.) There is no shape behind them any more. The pool-side guard is removed (shader, uniforms, reported rects). Instead, the app's title, artist and time stamps carry a faint halo hugging the glyphs, in the pool's paper tone: deep in the dark theme, near-white in the light one. It is a Compose `Shadow` (blur 8 dp on the title, 5 dp on the small lines, 55 % alpha) and fades in with the stage (`rememberFocusTextHalo`). Over a pool that already contrasts it is invisible. No WCAG target is enforced; the owner put art first.
 
 **The cover's edges: ink in water.** The dissolving edges (bottom on the phone; right and bottom on the near-square and two-column layouts) were rebuilt:
 - **A moving edge.** The boundary is domain-warped by three octaves of noise, each riding the last (≈150 / 58 / 21 dp, up to ±60 dp). It drifts on the pool's clock, so the edge moves slowly.
@@ -205,6 +205,25 @@ At rest the cover is still exactly the app's rounded card. During the transition
 **Not verified on a device:** the look of the new edges, the spine in focus, the halo, and the cost of the cover pass. The cover pass now covers a larger area and reads about six more noise samples near the edges.
 
 Renders (round 5 vs round 5b; same frames; St. Vincent cover cropped from the device screenshot, and the lime cover; phone, 673 × 800 and 1280 × 800; t 1 s and 10 s; light and dark): `focus-v15-android/round5b/*-pair.jpg`. The spine is drawn into the renders as an approximation, because the harness runs only the shaders. The title halo comparison (PIL emulation of the Compose shadow) is `title-halo-stvincent-phone.jpg`.
+
+## Round 6 (device check of 51ca9ea6f on the Pixel Tablet)
+
+- **Landscape: a dark column right of the picture.** Two things kept the black cover's ground as a column:
+  - The cover's right edge dissolved over too narrow a margin for a 600 dp cover.
+  - The pool's own spill of the cover's edge colours ran parallel to that edge at a fixed distance.
+
+  In two columns the dissolve is now deeper: sides 1.8× and bottom 1.35× the edge shape's depth. The edge warp grows with the cover (×1–1.5 from 420 dp). The pool's spill front wobbles 2.4× as far and reaches 0.7× as far (`uBleedK`). The square's look is unchanged.
+- **Lyrics missing below the current line (portrait tablet).** The ink lyrics' geometry was right: a Robolectric run at 800 × 1280 lays out the next lines inside the window. What went missing was their glyphs:
+  - The atlas was rebuilt for every line change, only one line ahead of the frame.
+  - A tablet's atlas takes a while to draw, so each rebuild landed after the lines it was for had started. Upcoming lines, which have no slot until then, weren't drawn.
+
+  The atlas is now built 8 lines ahead and 2 behind (the bold one 3 ahead), so a rebuild is rare and lands early. It also records the range it really holds (a column taller than one texture stops early), and the same window is never asked for twice. Likely cause: on the device this has to be confirmed by `FocusInkPerf`'s atlas times. The transport cut was checked too: it follows `controlsShown` every frame and releases as soon as the controls start to hide (`FocusInkTransportClearanceTest` now also covers 800 × 1280).
+- **Grainy text.**
+  - The stippled lyric glyphs were the ink-adaptation switch: it read the field *with* the paper's grain, so near the switch single pixels flipped between the two inks. It now reads the grain-free field.
+  - The halo was cut straight at the hero's bounds and sat over the grain, which read as a stippled, dirty outline.
+  - So there is no halo: the title, artist and time stamps take the pool's own text tones (the palette's title / dim, made for this pool) as the stage comes in, and give them back as it leaves (`rememberFocusTextColor`).
+
+Renders (round 5b vs round 6, the same frames): `focus-v15-android/round6/*-pair.jpg`.
 
 ## The edge dots (波点)
 
