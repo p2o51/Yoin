@@ -7,6 +7,7 @@ plugins {
     alias(libs.plugins.kotlin.serialization)
     alias(libs.plugins.ksp)
     alias(libs.plugins.ktlint)
+    alias(libs.plugins.roborazzi)
     id("yoin.musickit-large-id")
     id("yoin.musickit-relro")
 }
@@ -394,6 +395,7 @@ dependencies {
     testImplementation(libs.coroutines.test)
     testImplementation(libs.androidx.test.core)
     testImplementation(libs.robolectric)
+    testImplementation(libs.roborazzi)
     testImplementation(libs.palette)
     // The desktop ONNX Runtime, test only: Sing's model parity test runs the exported model on it against Python
     // onnxruntime (LyraSingModelParityTest, skipped unless -PyoinSingModel is given). The app has no ONNX Runtime.
@@ -498,4 +500,44 @@ class JavaAgentArgument(
 
 tasks.withType<Test>().configureEach {
     jvmArgumentProviders.add(JavaAgentArgument(files(byteBuddyAgent)))
+}
+
+// Android render goldens (docs/TESTING.md, "Android Render Goldens"). GoldenTest-category tests draw a fixed
+// scene under Robolectric's native graphics and compare it with the PNG in src/test/goldens (Roborazzi).
+//   ./gradlew :app:recordGoldens   writes or rewrites the goldens
+//   ./gradlew :app:verifyGoldens   fails on any pixel that moved; diffs land in build/outputs/roborazzi
+// Only those two tasks (or Roborazzi's own record/verify/compare tasks and -Proborazzi.test.* flags) run the golden
+// tests, and then they run nothing else. Every other test run leaves them out, unless YOIN_RENDER_OUT asks for
+// the review renders some of them also write.
+roborazzi {
+    outputDir.set(file("src/test/goldens"))
+}
+
+val goldenCategory = "com.gpo.yoin.golden.GoldenTest"
+val goldenRun = gradle.startParameter.taskNames.any { it.endsWith("Goldens") || it.contains("Roborazzi") } ||
+    listOf("record", "verify", "compare", "verifyAndRecord").any {
+        providers.gradleProperty("roborazzi.test.$it").orNull == "true"
+    }
+val reviewRenders = providers.environmentVariable("YOIN_RENDER_OUT").isPresent
+
+tasks.withType<Test>().configureEach {
+    if (goldenRun) {
+        useJUnit { includeCategories(goldenCategory) }
+        // A screen that prints a date or a time prints it in one zone on every machine (Goldens.FixedNow).
+        systemProperty("user.timezone", "UTC")
+    } else if (!reviewRenders) {
+        useJUnit { excludeCategories(goldenCategory) }
+    }
+}
+
+tasks.register("recordGoldens") {
+    group = "verification"
+    description = "Records the Android render goldens into app/src/test/goldens."
+    dependsOn("recordRoborazziDebug")
+}
+
+tasks.register("verifyGoldens") {
+    group = "verification"
+    description = "Compares the Android render goldens with app/src/test/goldens; fails on any change."
+    dependsOn("verifyRoborazziDebug")
 }
