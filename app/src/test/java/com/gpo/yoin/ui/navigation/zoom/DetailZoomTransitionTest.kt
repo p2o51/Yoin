@@ -51,6 +51,8 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.gpo.yoin.ui.detail.AlbumDetailScreen
 import com.gpo.yoin.ui.detail.AlbumDetailUiState
 import com.gpo.yoin.ui.detail.AlbumSong
+import com.gpo.yoin.ui.navigation.back.BackMotionTokens
+import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.detail.seededFor
 import androidx.compose.ui.geometry.Rect
 import com.gpo.yoin.ui.detail.DetailHostMode
@@ -117,6 +119,34 @@ class DetailZoomTransitionTest {
     private var captionInset by mutableStateOf(0.dp)
     private var lateCaption = false
     private var coldHero: DetailZoomHero? = null
+    private var pageHero: DetailZoomHero? = null
+    private var homeInset by mutableStateOf(0.dp)
+
+    /** The fake album page's hero where it shows (the zoom's transform included). */
+    private fun pageHeroOnScreen(): Rect {
+        val hero = requireNotNull(pageHero) { "no zoom hero" }
+        val coordinates = requireNotNull(hero.coordinates) { "no hero laid out" }
+        val rect = requireNotNull(hero.localRect) { "no hero rect" }
+        return Rect(coordinates.localToWindow(rect.topLeft), coordinates.localToWindow(rect.bottomRight))
+    }
+
+    private val activitiesAl1 = DetailZoomKey(DetailZoomSurface.HomeActivities, DetailPageKind.Album, "al-1").value
+    private val jbiAl1 = DetailZoomKey(DetailZoomSurface.HomeJumpBackIn, DetailPageKind.Album, "al-1").value
+
+    private fun startGesture(progress: Float) {
+        rule.runOnUiThread {
+            backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
+            backInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress))
+        }
+        repeat(3) { frame() }
+    }
+
+    private fun moveGesture(progress: Float) {
+        rule.runOnUiThread {
+            backInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = progress))
+        }
+        repeat(2) { frame() }
+    }
 
     private fun coldContent(id: String) = AlbumDetailUiState.Content(
         albumId = id,
@@ -157,7 +187,17 @@ class DetailZoomTransitionTest {
                 ) {
                     NavDisplay(
                         backStack = backStack,
-                        onBack = { backStack.removeAt(backStack.lastIndex) },
+                        onBack = {
+                            // As YoinNavHost's popPage: the zoom page learns it was popped.
+                            controller.notePopped(
+                                when (val top = backStack.last()) {
+                                    is Album -> top.zoomKey
+                                    is ColdAlbum -> top.zoomKey
+                                    Shell -> null
+                                },
+                            )
+                            backStack.removeAt(backStack.lastIndex)
+                        },
                         transitionSpec = { with(DetailZoomTransitions) { push(controller, true) { fade() } } },
                         popTransitionSpec = {
                             with(DetailZoomTransitions) { pop(controller, true, predictive = false) { fade() } }
@@ -168,7 +208,10 @@ class DetailZoomTransitionTest {
                         entryProvider = entryProvider {
                             entry<Shell> { FakeHome(onOpen = ::open) }
                             entry<Album>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
-                                DetailZoomPage(zoomKey = route.zoomKey) { FakeAlbumPage() }
+                                DetailZoomPage(zoomKey = route.zoomKey) {
+                                    pageHero = LocalDetailZoomHero.current
+                                    FakeAlbumPage()
+                                }
                             }
                             entry<ColdAlbum>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
                                 DetailZoomPage(zoomKey = route.zoomKey) {
@@ -212,6 +255,8 @@ class DetailZoomTransitionTest {
             modifier = Modifier
                 .fillMaxSize()
                 .background(MaterialTheme.colorScheme.background)
+                // A desktop window's caption bar (or any inset) that lands while a gesture is down.
+                .padding(top = homeInset)
                 .padding(24.dp),
             verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
@@ -438,55 +483,141 @@ class DetailZoomTransitionTest {
 
     // ── Predictive back ─────────────────────────────────────────────────────
 
+    /**
+     * Owner, 2026-12-05: while the finger is down the page only shrinks in place (Material predictive
+     * back) — it never travels toward the card; the card is not consulted at all.
+     */
     @Test
-    fun should_trackTheFingerAndRestore_when_theBackGestureIsCancelled() {
+    fun should_onlyShrinkInPlace_while_theBackGestureIsDown() {
         setContent()
         rule.onNodeWithTag("activities-al-1").performClick()
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
+        val atRest = pageHeroOnScreen()
 
-        rule.runOnUiThread {
-            backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
-            backInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.5f))
+        startGesture(0.25f)
+        listOf(0.25f, 0.5f, 0.9f).forEach { p ->
+            moveGesture(p)
+            assertEquals("Gesture", controller.lastDrawnPhase)
+            assertFalse("no card while the finger is down (p=$p)", controller.lastDrawnFromCard)
+            val expected = 1f - (1f - BackMotionTokens.PopPageScaleTarget) * YoinMotion.backGestureEasing.transform(p)
+            assertEquals("scale at p=$p", expected, controller.lastDrawnScale, 0.01f)
+            // In place: the hero keeps its place on the page, only scaled (and nudged toward the edge).
+            val shown = pageHeroOnScreen()
+            assertEquals("hero size at p=$p", atRest.width * expected, shown.width, 1.5f)
+            assertTrue("never toward the card (p=$p)", kotlin.math.abs(shown.center.y - atRest.center.y) < atRest.height * 0.15f)
         }
-        repeat(3) { frame() }
-        rule.mainClock.autoAdvance = true
-        rule.waitForIdle()
-        // Linear while the finger is down: half the gesture, half the way into the card.
-        assertEquals(0.5f, controller.lastDrawnProgress, 0.06f)
-        assertTrue(controller.lastDrawnFromCard)
+        // The card stays in view under the shrinking page.
+        assertFalse(controller.isPresented(activitiesAl1))
 
         rule.runOnUiThread { backInput.backCancelled() }
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
-        assertEquals(1f, controller.lastDrawnProgress, 0f)
+        assertEquals("cancel springs back to full size", 1f, controller.lastDrawnScale, 0f)
         assertTrue("cancel keeps the page", backStack.last() is Album)
+        val restored = pageHeroOnScreen()
+        assertEquals(atRest.left, restored.left, 1f)
+        assertEquals(atRest.top, restored.top, 1f)
     }
 
+    /**
+     * Released: the flight into the card starts from exactly the shrunk pose (no jump frame), runs on
+     * its own clock, and lands on the card's cover.
+     */
     @Test
-    fun should_landInTheCard_when_theBackGestureCommits() {
+    fun should_flyFromTheShrunkPoseIntoTheCard_when_theBackGestureCommits() {
         setContent()
         rule.onNodeWithTag("activities-al-1").performClick()
         rule.waitForIdle()
         rule.mainClock.autoAdvance = false
 
-        rule.runOnUiThread {
-            backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
-            backInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0.3f))
-        }
-        repeat(3) { frame() }
+        startGesture(0.4f)
+        val released = pageHeroOnScreen()
         rule.runOnUiThread { backInput.backCompleted() }
-        var last = 1f
+        val path = mutableListOf(released)
+        var cover: Rect? = null
         repeat(60) {
             frame()
-            if (controller.lastDrawnProgress < 1f) {
-                assertTrue("the release only shrinks on", controller.lastDrawnProgress <= last + 1e-3f)
-                last = controller.lastDrawnProgress
+            if (controller.lastDrawnPhase == "Flight") {
+                path += pageHeroOnScreen()
+                cover = controller.source(activitiesAl1)?.rects()?.cover
+                assertTrue("flies to the card", controller.lastDrawnFromCard)
             }
         }
+        val card = requireNotNull(cover) { "never flew" }
+        val travel = kotlin.math.hypot(card.center.x - released.center.x, card.center.y - released.center.y)
+        // No jump: every frame moves only a slice of the way, the first one barely.
+        path.zipWithNext().forEachIndexed { index, (a, b) ->
+            val step = kotlin.math.hypot(b.center.x - a.center.x, b.center.y - a.center.y)
+            val limit = if (index == 0) 0.08f else 0.2f
+            assertTrue("frame $index jumps ${step}px of ${travel}px", step <= travel * limit + 1f)
+        }
+        // Lands on the card.
+        val landed = path.last()
+        assertEquals(card.left, landed.left, 3f)
+        assertEquals(card.top, landed.top, 3f)
+        assertEquals(card.width, landed.width, 3f)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertEquals(listOf<Route>(Shell), backStack.toList())
+        assertFalse("the card shows itself once landed", controller.isPresented(activitiesAl1))
+    }
+
+    /** iOS「老是乱飞」: a card that left the screen while the finger was down is never flown to. */
+    @Test
+    fun should_goDownInPlace_when_theCardLeftWhileTheFingerWasDown() {
+        setContent()
+        rule.onNodeWithTag("jbi-al-1").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+
+        startGesture(0.4f)
+        // Home refreshed under the gesture: that card is gone.
+        showJumpBackIn = false
+        repeat(3) { frame() }
+        rule.runOnUiThread { backInput.backCompleted() }
+        var flew = false
+        var sawFlight = false
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") {
+                sawFlight = true
+                flew = flew || controller.lastDrawnFromCard
+            }
+        }
+        assertTrue(sawFlight)
+        assertFalse("no card: never flies anywhere", flew)
+        assertNull(controller.source(jbiAl1))
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    /** The card measured at release, where it is NOW: an inset (a caption bar) moved it under the gesture. */
+    @Test
+    fun should_flyToWhereTheCardIsNow_when_anInsetMovedItUnderTheGesture() {
+        setContent()
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+
+        startGesture(0.3f)
+        val before = requireNotNull(controller.source(activitiesAl1)?.rects()).cover
+        homeInset = 48.dp
+        repeat(3) { frame() }
+        val now = requireNotNull(controller.source(activitiesAl1)?.rects()).cover
+        assertTrue("the card moved", now.top - before.top > 40f)
+        rule.runOnUiThread { backInput.backCompleted() }
+        var landed: Rect? = null
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") landed = pageHeroOnScreen()
+        }
+        val end = requireNotNull(landed)
+        assertEquals(now.top, end.top, 3f)
+        assertEquals(now.left, end.left, 3f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
     }
 
     @Test
@@ -527,22 +658,33 @@ class DetailZoomTransitionTest {
         }
         shot(dir, "open-100-t${fmt(controller.lastDrawnProgress)}")
 
-        // Predictive back: the finger at 25 / 50 / 75 %, then the release lands it in the card.
+        // Predictive back: the finger at 25 / 50 / 90 % only shrinks the page in place; released,
+        // it flies from there into the card (captured at 0 / 25 / 50 / 75 % of the flight).
         rule.runOnUiThread {
             backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
         }
         repeat(2) { frame() }
-        shot(dir, "back-00-t${fmt(controller.lastDrawnProgress)}")
-        listOf(0.25f, 0.5f, 0.75f).forEach { p ->
-            rule.runOnUiThread {
-                backInput.backProgressed(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = p))
-            }
-            repeat(2) { frame() }
-            shot(dir, "back-${pct(p)}-t${fmt(controller.lastDrawnProgress)}")
+        shot(dir, "back-gesture-000")
+        listOf(0.25f, 0.5f, 0.9f).forEach { p ->
+            moveGesture(p)
+            shot(dir, "back-gesture-${pct(p)}-scale${fmt(controller.lastDrawnScale)}")
         }
+        moveGesture(0.4f)
+        shot(dir, "back-gesture-040-released")
         rule.runOnUiThread { backInput.backCompleted() }
-        repeat(60) { frame() }
-        shot(dir, "back-100-landed")
+        val flightMarks = ArrayDeque(listOf(0f, 0.25f, 0.5f, 0.75f))
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") {
+                val u = 1f - controller.lastDrawnProgress
+                val next = flightMarks.firstOrNull()
+                if (next != null && u >= next) {
+                    flightMarks.removeFirst()
+                    shot(dir, "back-flight-${pct(next)}-u${fmt(u)}")
+                }
+            }
+        }
+        shot(dir, "back-flight-100-landed")
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
     }

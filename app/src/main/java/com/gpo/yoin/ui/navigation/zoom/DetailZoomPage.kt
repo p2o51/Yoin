@@ -1,6 +1,14 @@
 package com.gpo.yoin.ui.navigation.zoom
 
 import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.navigationevent.NavigationEvent
+import androidx.navigationevent.NavigationEventTransitionState
+import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
+import kotlinx.coroutines.flow.first
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
@@ -137,6 +145,55 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
     val entering = transition.targetState == EnterExitState.Visible
     SideEffect { state.entering = entering }
 
+    // The back gesture (Material predictive back): while the finger is down the page only shrinks
+    // in place; released, it flies into its card from that pose (or, the card gone, goes on down and
+    // fades); cancelled, it springs back. The gesture's state comes from the window's NavigationEvent
+    // dispatcher — the one NavDisplay seeks this transition with.
+    val dispatcherOwner = LocalNavigationEventDispatcherOwner.current
+    val settleSpec = YoinMotion.predictiveBackSettleSpring<Float>()
+    LaunchedEffect(state, transition.targetState, zooms) {
+        val predictive = zooms && !entering && !reduced && controller.predictiveBack && dispatcherOwner != null
+        if (!predictive) {
+            state.backPhase = BackPhase.None
+            return@LaunchedEffect
+        }
+        // Under a page that only shrinks in place the card stays where it is, in view.
+        controller.setPresented(zoomKey, false)
+        state.backPhase = BackPhase.Gesture
+        dispatcherOwner!!.navigationEventDispatcher.transitionState.first { gesture ->
+            if (gesture is NavigationEventTransitionState.InProgress) {
+                state.fromLeftEdge = gesture.latestEvent.swipeEdge == NavigationEvent.EDGE_LEFT
+            }
+            gesture is NavigationEventTransitionState.Idle
+        }
+        if (controller.consumePopped(zoomKey)) {
+            // Committed. Where is the card NOW (the shell has been composed, scrolled back and
+            // laid out since the gesture began)? Only a card on screen is flown to.
+            val toCard = state.beginFlight()
+            controller.setPresented(zoomKey, toCard)
+            // NavDisplay keeps this entry for the rest of its seek: fly within it.
+            val remainingMs = ((1f - state.releasedProgress) * DetailZoomTokens.PredictiveDurationMs).toInt()
+            // The open's spring, from rest: it leaves the released pose gently (no jump frame).
+            val spec = if (remainingMs >= DetailZoomTokens.CommitFlightMs + FlightSlackMs) {
+                spring
+            } else {
+                tween((remainingMs - FlightSlackMs).coerceAtLeast(1), easing = BackMotionTokens.EmphasizedEasing)
+            }
+            state.flight.snapTo(0f)
+            state.backPhase = BackPhase.Flight
+            state.flight.animateTo(1f, spec)
+            // Landed: the card shows itself; the page has nothing left to draw or to touch.
+            controller.setPresented(zoomKey, false)
+            state.backPhase = BackPhase.Landed
+        } else {
+            state.settle.snapTo(state.lastPreviewEased)
+            state.backPhase = BackPhase.Settle
+            state.settle.animateTo(0f, settleSpec)
+            state.backPhase = BackPhase.None
+            controller.setPresented(zoomKey, true)
+        }
+    }
+
     DisposableEffect(controller, zoomKey, reduced) {
         controller.attachPage(zoomKey)
         // The card hides while its page is up (the page draws the card's picture);
@@ -166,7 +223,9 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
                     .graphicsLayer { state.applyPage(this, progress.value) }
                     .onPlaced { state.inner = it },
             ) {
-                content()
+                // Landed in its card after a committed gesture: NavDisplay still holds the entry
+                // for the rest of its seek — nothing of the page may draw or take a touch.
+                if (state.backPhase != BackPhase.Landed) content()
             }
             // The card's own picture, over the page while it is still (or again) card-sized.
             Spacer(
@@ -188,6 +247,21 @@ internal class DetailZoomPageState(
     var entering: Boolean = true
     var density: Density? = null
 
+    var backPhase by mutableStateOf(BackPhase.None)
+    var fromLeftEdge: Boolean = true
+    val flight = Animatable(0f)
+    val settle = Animatable(0f)
+
+    /** The gesture's last progress (raw) and its eased preview, as drawn. */
+    var releasedProgress: Float = 0f
+        private set
+    var lastPreviewEased: Float = 0f
+        private set
+
+    private var flightStart: DetailZoomFrame = DetailZoomFrame.Rest
+    private var flightSource: DetailZoomSourceRects? = null
+    private var flightAnchor: Rect? = null
+
     private enum class Mode { Undecided, Source, Fallback }
 
     private var mode = Mode.Undecided
@@ -203,6 +277,11 @@ internal class DetailZoomPageState(
     fun frame(t: Float): DetailZoomFrame {
         // A snapshot read: a card reporting in redraws a page that is waiting for it.
         val version = controller.sourceVersion
+        val phase = backPhase
+        if (phase != BackPhase.None) {
+            cachedT = Float.NaN
+            return backFrame(phase, t)
+        }
         if (t == cachedT && version == cachedVersion) return cachedFrame
         cachedVersion = version
         val frame = computeFrame(t)
@@ -266,6 +345,65 @@ internal class DetailZoomPageState(
         }
     }
 
+    /** The back gesture's frames (see the LaunchedEffect in [DetailZoomPage]). */
+    private fun backFrame(phase: BackPhase, t: Float): DetailZoomFrame {
+        val page = pageRect() ?: return DetailZoomFrame.Rest
+        val endCorner = density?.run { BackMotionTokens.PopPageCornerRadius.toPx() } ?: 0f
+        val margin = density?.run { DetailZoomTokens.PreviewEdgeMargin.toPx() } ?: 0f
+        controller.lastDrawnFromCard = false
+        controller.lastDrawnOnHero = false
+        controller.lastDrawnPhase = phase.name
+        val frame = when (phase) {
+            BackPhase.Gesture -> {
+                // NavDisplay seeks the transition (linear) to the gesture's progress: 1 − t.
+                releasedProgress = (1f - t).coerceIn(0f, 1f)
+                lastPreviewEased = YoinMotion.backGestureEasing.transform(releasedProgress)
+                controller.lastDrawnProgress = 1f - releasedProgress
+                DetailZoomGeometry.previewFrame(lastPreviewEased, page, fromLeftEdge, endCorner, margin)
+            }
+            BackPhase.Settle -> DetailZoomGeometry.previewFrame(settle.value, page, fromLeftEdge, endCorner, margin)
+            BackPhase.Flight -> {
+                val u = flight.value
+                controller.lastDrawnProgress = 1f - u
+                // Follow the card if it moves under us (its list settling); keep its last place if it goes.
+                val live = controller.source(key)?.rects()?.takeIf { DetailZoomGeometry.sourceUsable(it) }
+                val source = flightSource?.let { live ?: it }
+                if (source != null) flightSource = source
+                val anchor = flightAnchor ?: DetailZoomGeometry.anchorFor(page, null)
+                val target = if (source != null) {
+                    DetailZoomGeometry.zoomFrame(0f, page, anchor, source, endCorner)
+                } else {
+                    DetailZoomGeometry.fallbackCommitTarget(flightStart, page)
+                }
+                controller.lastDrawnFromCard = source != null
+                DetailZoomGeometry.commitFrame(u, flightStart, target, page, anchor, source)
+            }
+            BackPhase.Landed -> DetailZoomFrame.Rest.copy(alpha = 0f)
+            BackPhase.None -> DetailZoomFrame.Rest
+        }
+        controller.lastDrawnScale = frame.scale
+        return frame
+    }
+
+    /**
+     * Released and committed: the flight starts from exactly the pose on screen. The card is
+     * measured NOW and flown to only if it is there and on screen enough; else the page goes on
+     * down where it is. Returns whether it flies into the card.
+     */
+    fun beginFlight(): Boolean {
+        val page = pageRect()
+        val endCorner = density?.run { BackMotionTokens.PopPageCornerRadius.toPx() } ?: 0f
+        val margin = density?.run { DetailZoomTokens.PreviewEdgeMargin.toPx() } ?: 0f
+        flightStart = if (page != null) {
+            DetailZoomGeometry.previewFrame(lastPreviewEased, page, fromLeftEdge, endCorner, margin)
+        } else {
+            DetailZoomFrame.Rest
+        }
+        flightSource = controller.source(key)?.rects()?.takeIf { DetailZoomGeometry.sourceUsable(it) }
+        flightAnchor = page?.let { DetailZoomGeometry.anchorFor(it, heroRect(it)) }
+        return flightSource != null
+    }
+
     fun applyPage(scope: GraphicsLayerScope, t: Float) {
         val f = frame(t)
         scope.transformOrigin = TransformOrigin(0f, 0f)
@@ -315,6 +453,12 @@ internal class DetailZoomPageState(
         return Rect(page.topLeft + topLeft, page.topLeft + bottomRight)
     }
 }
+
+/** Where a page is in the back gesture (Material predictive back, then the flight into its card). */
+internal enum class BackPhase { None, Gesture, Settle, Flight, Landed }
+
+/** A flight squeezed into what is left of NavDisplay's seek ends this much before it (a frame or two). */
+private const val FlightSlackMs = 34
 
 /** The zoom's clip: a rounded rect in the page layer's own pixels. */
 private class ZoomClipShape(private val rect: Rect, private val cornerPx: Float) : Shape {

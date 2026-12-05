@@ -296,6 +296,8 @@ internal fun YoinNavHost(
         val popPage: () -> Boolean = remember(backStack) {
             {
                 if (backStack.size > 1) {
+                    // A zoom page learns it was popped (a committed back gesture flies it home).
+                    zoomController.notePopped((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull)
                     backStack.removeLastOrNull()
                     true
                 } else {

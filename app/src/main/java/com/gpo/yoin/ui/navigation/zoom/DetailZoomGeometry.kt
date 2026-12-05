@@ -3,6 +3,7 @@ package com.gpo.yoin.ui.navigation.zoom
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.util.lerp
+import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 
 /**
  * Where the card a page zooms out of sits, in window pixels: the whole artwork
@@ -141,6 +142,105 @@ internal object DetailZoomGeometry {
             scrimAlpha = DetailZoomTokens.ScrimAlpha * p,
         )
     }
+
+    /**
+     * The back gesture, finger down: the page only shrinks where it is — Material's predictive
+     * back preview (the AOSP replica's pose: toward [BackMotionTokens.PopPageScaleTarget] with the
+     * screen's corner, a left-edge swipe parking its far edge [marginPx] from the screen's edge).
+     * No card involved: it never travels toward one while the finger can still cancel. [eased] is
+     * the gesture progress through `YoinMotion.backGestureEasing`.
+     */
+    fun previewFrame(eased: Float, page: Rect, fromLeftEdge: Boolean, endCornerPx: Float, marginPx: Float): DetailZoomFrame {
+        val e = eased.coerceIn(0f, 1f)
+        if (e <= 0f) return DetailZoomFrame.Rest
+        val scale = lerp(1f, BackMotionTokens.PopPageScaleTarget, e)
+        val center = Offset(page.width / 2f, page.height / 2f)
+        val shiftX = if (fromLeftEdge) {
+            (page.width * (1f - BackMotionTokens.PopPageScaleTarget) / 2f - marginPx).coerceAtLeast(0f) * e
+        } else {
+            0f
+        }
+        return DetailZoomFrame.Rest.copy(
+            scale = scale,
+            translation = center * (1f - scale) + Offset(shiftX, 0f),
+            clips = true,
+            clip = Rect(Offset.Zero, page.size),
+            clipCornerPx = endCornerPx * e / scale,
+            scrimAlpha = DetailZoomTokens.ScrimAlpha * (1f - e),
+        )
+    }
+
+    /**
+     * Released: from the shrunk page ([start], a [previewFrame]) into the card — the card's frame
+     * at the end of the zoom ([target] = `zoomFrame(0, …)`) — or, with no usable card, on down to
+     * nothing where it is ([fallbackTarget]). Both ends are plain scale + translate poses, so
+     * blending their parameters moves every point of the page (the hero included) on a straight
+     * line: the first frame is exactly the released pose, the last exactly the card. [u] 0 → 1.
+     */
+    fun commitFrame(
+        u: Float,
+        start: DetailZoomFrame,
+        target: DetailZoomFrame,
+        page: Rect,
+        anchor: Rect,
+        source: DetailZoomSourceRects?,
+    ): DetailZoomFrame {
+        val p = u.coerceIn(0f, 1f)
+        val scale = lerp(start.scale, target.scale, p)
+        val translation = lerpOffset(start.translation, target.translation, p)
+        val startClip = onScreen(start, start.clip.takeIf { start.clips } ?: Rect(Offset.Zero, page.size), page)
+        val targetClip = onScreen(target, target.clip.takeIf { target.clips } ?: Rect(Offset.Zero, page.size), page)
+        val clipOnScreen = lerpRect(startClip, targetClip, p)
+        val cornerOnScreen = lerp(start.clipCornerPx * start.scale, target.clipCornerPx * target.scale, p)
+        val clipLocal = Rect(
+            offset = (clipOnScreen.topLeft - page.topLeft - translation) / scale,
+            size = clipOnScreen.size / scale,
+        ).intersect(Rect(Offset.Zero, page.size))
+        val base = DetailZoomFrame.Rest.copy(
+            scale = scale,
+            translation = translation,
+            clips = true,
+            clip = clipLocal,
+            clipCornerPx = cornerOnScreen / scale,
+            scrimAlpha = lerp(start.scrimAlpha, 0f, p),
+        )
+        if (source == null) {
+            // No card: the shrunk page goes on down where it is and fades.
+            return base.copy(alpha = 1f - smoothStep(0f, 1f, p))
+        }
+        // The card's picture comes back over the last stretch, riding the hero onto the cover.
+        val heroNow = Rect(
+            offset = page.topLeft + (anchor.topLeft - page.topLeft) * scale + translation,
+            size = anchor.size * scale,
+        )
+        val snapshotScale = heroNow.width / source.cover.width
+        return base.copy(
+            alpha = 1f - smoothStep(1f - DetailZoomTokens.PageFadeInEnd, 1f, p),
+            snapshotAlpha = smoothStep(1f - DetailZoomTokens.SnapshotFadeEnd, 1f, p),
+            snapshotScale = snapshotScale,
+            snapshotOffset = (heroNow.topLeft - page.topLeft) -
+                (source.cover.topLeft - source.container.topLeft) * snapshotScale,
+            snapshotClip = clipOnScreen.translate(-page.left, -page.top),
+            snapshotClipCornerPx = cornerOnScreen,
+        )
+    }
+
+    /** [start] pushed on to [DetailZoomTokens.FallbackScale] of itself, about the page's middle. */
+    fun fallbackCommitTarget(start: DetailZoomFrame, page: Rect): DetailZoomFrame {
+        val scale = start.scale * DetailZoomTokens.FallbackScale
+        val center = Offset(page.width / 2f, page.height / 2f)
+        // Keep the page's middle where the released pose had it.
+        val centerNow = center * start.scale + start.translation
+        return start.copy(scale = scale, translation = centerNow - center * scale, alpha = 0f)
+    }
+
+    /** A page-local rect on screen (page pixels) under [frame]'s transform. */
+    private fun onScreen(frame: DetailZoomFrame, local: Rect, page: Rect): Rect = Rect(
+        offset = page.topLeft + local.topLeft * frame.scale + frame.translation,
+        size = local.size * frame.scale,
+    )
+
+    private fun lerpOffset(a: Offset, b: Offset, t: Float) = Offset(lerp(a.x, b.x, t), lerp(a.y, b.y, t))
 
     /** No card to grow from (or land in): the page grows out of its own middle and fades. */
     fun fallbackFrame(t: Float, page: Rect, endCornerPx: Float): DetailZoomFrame {

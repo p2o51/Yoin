@@ -366,11 +366,20 @@ stand down). Standard keeps Pattern B. Back is NavDisplay's: button / arrow /
 3-button back = `popTransitionSpec`, the gesture = `predictivePopTransitionSpec`
 seeked by the finger; nothing in the page registers a handler.
 
-The zoom (`ui/navigation/zoom/`) is ONE value per page — `DetailZoomPage`'s
-progress, an `animateFloat` on the entry's own `LocalNavAnimatedContentScope`
-transition, so NavDisplay drives push (spring), pop (the same spring) and the
-predictive seek (linear tween: progress p puts the page p of the way into the
-card; cancel seeks home; commit plays the rest) through the same frames. The
+The zoom (`ui/navigation/zoom/`): push and button / arrow pop are one value —
+`DetailZoomPage`'s progress, an `animateFloat` on the entry's own
+`LocalNavAnimatedContentScope` transition (spring both ways). The predictive
+gesture is NOT mapped onto the card zoom (owner 2026-12-05): finger down, the
+page only shrinks in place (`previewFrame`: the AOSP pose, 0.9 + screen corner,
+edge margin; the card stays visible); release + commit, it flies from exactly
+that pose into the card on the same spring (`commitFrame`; the card re-measured
+at commit, flown to only if on screen enough, else it goes on down and fades);
+cancel springs the pose home (`predictiveBackSettleSpring`). NavDisplay still
+seeks the transition (so the shell is composed and laid out under the gesture),
+over a long `PredictiveDurationMs` so the entry outlives the flight; the page
+reads the gesture from the window's NavigationEvent dispatcher and learns of the
+commit from `DetailZoomController.notePopped` (popPage). After landing it
+composes nothing for the rest of the seek. The
 ContentTransform for a zoom route is None/None: both pages stay composed and
 untransformed while the progress runs. Everything is read in layout / draw
 (`DetailZoomGeometry`, pure, `DetailZoomGeometryTest`).

@@ -35,5 +35,14 @@ sealed interface YoinRoute : NavKey {
     data class Playlist(val playlistId: String, val instanceId: Long = 0L, val zoomKey: String? = null) : YoinRoute
 }
 
+/** The card a detail route zooms out of and back into, when it has one. */
+internal val YoinRoute.zoomKeyOrNull: String?
+    get() = when (this) {
+        is YoinRoute.Album -> zoomKey
+        is YoinRoute.Artist -> zoomKey
+        is YoinRoute.Playlist -> zoomKey
+        YoinRoute.Shell -> null
+    }
+
 /** The two main content sections selectable via the Button Group. */
 enum class YoinSection { HOME, LIBRARY }

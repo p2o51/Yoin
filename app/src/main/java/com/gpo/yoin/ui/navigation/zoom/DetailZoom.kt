@@ -27,6 +27,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.ui.detail.DetailPageKind
+import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 
 /** The zoom's numbers, in one place (no magic numbers at the call sites). */
 internal object DetailZoomTokens {
@@ -55,11 +56,24 @@ internal object DetailZoomTokens {
     const val FallbackFadeEnd = 0.6f
 
     /**
-     * While the back gesture is down the page tracks the finger linearly: progress p puts it p of
-     * the way into the card. Nav3 seeks the transition over this duration, then plays the rest of it
-     * from the release point.
+     * The transition's length while the back gesture runs. The finger only previews (the page
+     * shrinks in place, DetailZoomGeometry.previewFrame); the flight into the card starts on release
+     * and runs on its own clock ([CommitFlightMs]). NavDisplay seeks the transition to the gesture's
+     * progress p and, on release, plays the rest of it over (1 − p) × this — the page entry lives that
+     * long, so this keeps it alive for the whole flight from any realistic release point (p ≤ 0.85).
+     * After the flight the page draws and composes nothing, so the rest is invisible and untouchable.
      */
-    const val PredictiveDurationMs = 450
+    const val PredictiveDurationMs = 3_000
+
+    /**
+     * Released: the shrunk page flies into its card on the open's spring (≈ this long to settle). With
+     * less of NavDisplay's seek left than that (a release past ~85 % of the gesture) it flies on an
+     * EMPHASIZED tween that fits instead.
+     */
+    val CommitFlightMs: Int = BackMotionTokens.PostCommitDurationMs
+
+    /** A left-edge swipe parks the shrunk page's far edge this far from the screen's edge (AOSP displayBoundsMargin). */
+    val PreviewEdgeMargin: Dp = 8.dp
 
     /** On a pop the card has this share of the way (from rest) to turn up before the page commits to a fade. */
     const val PopLatchProgress = 0.9f
@@ -189,6 +203,8 @@ internal class DetailZoomController(
     internal var lastDrawnProgress: Float = 1f
     internal var lastDrawnFromCard: Boolean = false
     internal var lastDrawnOnHero: Boolean = false
+    internal var lastDrawnPhase: String = "rest"
+    internal var lastDrawnScale: Float = 1f
 
     /**
      * A card was tapped: it is the zoom source if the page it opens is pushed now. [coverModel],
@@ -234,6 +250,7 @@ internal class DetailZoomController(
 
     internal fun detachPage(key: String) {
         presented.remove(key)
+        popped.remove(key)
         release(key)
         if (!holds.containsKey(key)) seeds.remove(key)
     }
@@ -254,6 +271,15 @@ internal class DetailZoomController(
     }
 
     internal fun source(key: String): DetailZoomSourceRecord? = sources[key]
+
+    private val popped = HashSet<String>()
+
+    /** The page with [zoomKey] was popped (NavDisplay's onBack: a button back or a committed gesture). */
+    fun notePopped(zoomKey: String?) {
+        if (zoomKey != null) popped += zoomKey
+    }
+
+    internal fun consumePopped(zoomKey: String): Boolean = popped.remove(zoomKey)
 
     internal fun onTransition(zoomKey: String?, predictive: Boolean) {
         transitionKey = zoomKey
