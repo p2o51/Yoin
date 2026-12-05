@@ -354,6 +354,88 @@ class MacCloudSyncTest {
         )
     }
 
+    /**
+     * Mac 0.8 WP13: the phone's Home layout (Android's `home_layout` record: the account's scope, key "layout", the
+     * document as an opaque `sectionsJson` string) reaches the Mac as written; the Mac's edit goes back in the same
+     * format, keeping what the Mac doesn't read; a second device takes it; Restore default is a delete everywhere.
+     */
+    @Test
+    fun should_syncTheHomeLayoutWithThePhone_inAndroidsFormat(): Unit = runBlocking {
+        val golden = Json.parseToJsonElement(Files.readString(Paths.get("../iosApp/YoinTests/Fixtures/sync-golden.json"))).jsonObject
+        val androidId = golden["deviceId"]!!.jsonPrimitive.content
+        val scope = golden["scope"]!!.jsonPrimitive.content
+        // The phone's layout as HomeLayoutStore writes it: 回响 first, Activities | Jump Back In paired, Recently Added
+        // hidden, plus a section and keys from a newer build the Mac doesn't know.
+        val phoneLayout = com.gpo.yoin.shared.home.HomeLayout.Default
+            .moved(com.gpo.yoin.shared.home.HomeSection.Rediscover, 0)
+            .withEnabled(com.gpo.yoin.shared.home.HomeSection.RecentlyAdded, false)
+        val phoneDoc = com.gpo.yoin.shared.home.HomeLayoutCodec.encodeElement(phoneLayout.toDocument()).let { doc ->
+            JsonObject(
+                doc + ("sections" to kotlinx.serialization.json.JsonArray(
+                    doc["sections"]!!.jsonArray + Json.parseToJsonElement("""{"id":"future_section","enabled":true,"config":{"size":"tall"}}"""),
+                )) + ("accent" to kotlinx.serialization.json.JsonPrimitive("warm")),
+            )
+        }.toString()
+        val layoutRecord = """{"k":"home_layout","kv":1,"s":"$scope","id":"layout","ts":1792990000000,"d":"$androidId","del":false,""" +
+            """"v":{"sectionsJson":${Json.encodeToString(kotlinx.serialization.serializer<String>(), phoneDoc)}}}"""
+        golden["files"]!!.jsonArray.map { it.jsonObject }.forEach { f ->
+            var json = f["json"]!!.jsonPrimitive.content
+            if (f["fileKind"]!!.jsonPrimitive.content == "state") {
+                val env = Json.parseToJsonElement(json).jsonObject
+                json = JsonObject(env + ("records" to kotlinx.serialization.json.JsonArray(env["records"]!!.jsonArray + Json.parseToJsonElement(layoutRecord)))).toString()
+            }
+            google.seed(f["name"]!!.jsonPrimitive.content, f["fileKind"]!!.jsonPrimitive.content, androidId, f["shard"]!!.jsonPrimitive.content.toInt(), json)
+        }
+
+        val mac = Device("Mac", listOf(subsonic("subsonic-mac")))
+        mac.on()
+        val kept = mac.store.data.value.homeLayouts.getValue("subsonic-mac")
+        assertEquals(phoneDoc, kept.sectionsJson, "kept exactly as the phone wrote it")
+        assertEquals(1_792_990_000_000L, kept.updatedAt)
+        val onMac = com.gpo.yoin.desktop.data.HomeLayouts.of(mac.store.data.value, "subsonic-mac")
+        assertEquals(com.gpo.yoin.shared.home.HomeSection.Rediscover, onMac.enabledSections.first())
+        assertFalse(com.gpo.yoin.shared.home.HomeSection.RecentlyAdded in onMac.enabledSections)
+
+        // Edit Home on the Mac: Recently Played to the top. Published as Android writes it.
+        val edited = com.gpo.yoin.desktop.data.HomeLayouts.edit(onMac, twoColumn = false) { it.moved(com.gpo.yoin.shared.home.HomeSection.RecentlyPlayed, 0) }!!
+        mac.store.putHomeLayout("subsonic-mac", edited)
+        mac.sync.syncNow()
+        val published = records(google.stateOf(mac.deviceId), "home_layout").single()
+        assertEquals(scope, published["s"]!!.jsonPrimitive.content)
+        assertEquals("layout", published["id"]!!.jsonPrimitive.content)
+        assertEquals(mac.deviceId, published["d"]!!.jsonPrimitive.content)
+        assertEquals("1", published["kv"]!!.jsonPrimitive.content)
+        val sent = published["v"]!!.jsonObject["sectionsJson"]!!.jsonPrimitive.content
+        val doc = com.gpo.yoin.shared.home.HomeLayoutCodec.decode(sent)!!
+        assertEquals(listOf("recently_played", "rediscover"), doc.sections.take(2).map { it.id })
+        assertTrue(doc.sections.any { it.id == "future_section" && it.config.toString() == """{"size":"tall"}""" }, "the newer build's section rides along")
+        assertEquals("warm", doc.extras!!["accent"]!!.jsonPrimitive.content)
+        assertEquals(false, doc.sections.first { it.id == "recently_added" }.enabled)
+
+        // Another device on the same account takes the Mac's layout.
+        val pixel = Device("Pixel", listOf(subsonic("p1")))
+        pixel.on()
+        assertEquals(sent, pixel.store.data.value.homeLayouts.getValue("p1").sectionsJson)
+
+        // Restore default on the Mac keeps the newer build's section (Android's rule: a reset keeps retained ids, so
+        // the row stays, at the default arrangement).
+        mac.store.putHomeLayout("subsonic-mac", com.gpo.yoin.desktop.data.HomeLayouts.reset(edited, twoColumn = false))
+        val reset = com.gpo.yoin.desktop.data.HomeLayouts.of(mac.store.data.value, "subsonic-mac")
+        assertTrue(reset.isDefault)
+        assertEquals(listOf("future_section"), reset.retained.map { it.id })
+        mac.sync.syncNow()
+        pixel.sync.syncNow()
+        assertTrue(com.gpo.yoin.desktop.data.HomeLayouts.of(pixel.store.data.value, "p1").isDefault)
+
+        // With nothing retained, the default deletes the row: a delete on the wire, and the other device's row goes.
+        mac.store.putHomeLayout("subsonic-mac", com.gpo.yoin.shared.home.HomeLayout.Default)
+        assertNull(mac.store.data.value.homeLayouts["subsonic-mac"])
+        mac.sync.syncNow()
+        assertEquals("true", records(google.stateOf(mac.deviceId), "home_layout").single()["del"]!!.jsonPrimitive.content)
+        pixel.sync.syncNow()
+        assertNull(pixel.store.data.value.homeLayouts["p1"])
+    }
+
     @Test
     fun should_carryTheMacsNoteEditsDeletesAndUndoToThePhone_asAndroidWritesThem(): Unit = runBlocking {
         val mention = com.gpo.yoin.shared.notes.NoteMarkup.serializeMention(

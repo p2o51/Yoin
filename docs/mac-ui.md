@@ -112,7 +112,7 @@ queue — song ids only — after each edit).
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
-| Pages | `pages/` | Home (Activities — the newest card takes the wide slot, 3 : 2, the second widening to its title —, Jump Back In, Recently Added, Memories deck, Rediscover, Playlists; Edit Home order/visibility), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Pages | `pages/` | Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
 | Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
 
@@ -153,7 +153,7 @@ playing song (in the ? sheet). Colours are the live cover-seeded scheme (`YoinDe
 | Devices | `shell/Popovers.kt` | "Play on" popover on the Devices key, 360: single choice, applied on click; the current device (secondaryContainer, primary glyph, equalizer while playing) with its volume inline (16 dp pill); Spotify Connect devices below on a Spotify account (refresh key, Open Spotify only on its click); AirPlay & Bluetooth → "Choose in macOS…" opens Sound settings (only on that click) |
 | Queue | `shell/Popovers.kt`, `shell/QueuePanel.kt` | the queue card's content in a 380-wide popover on the Queue key, up to the window − top row − bar band − 16; the list fades at the bottom |
 | Confirm dialog | `shell/ConfirmDialog.kt` | centred, 400, radius 28, surfaceContainerHigh on a 32 % scrim over everything that does not dismiss it; the red 9-sided cookie, title, body, the object it acts on; "Esc cancel", Cancel (tonal, focused at start) and the error button. Tab / ← → move focus, ↩ / Space press it, Esc cancels; 0.9 → 1 on default spatial. Used for Clear album scores… (loads the album's songs; none rated → a toast), Sign out (Settings; it had no confirm) and cloud sync's Start fresh (was inline) |
-| Large dialogs | `shell/Overlays.kt` (`LargeDialogCard`), `SpotifySheets.kt`, `CloudSyncSheet.kt` | Edit Home (480, gained a close key), Add Spotify (520), Cloud sync (560): radius 28, padding 24, surfaceContainerHigh with its groups on surfaceContainerHighest; same scrim and motion as the dialog; the close key or Esc — the scrim doesn't close them |
+| Large dialogs | `shell/Overlays.kt` (`LargeDialogCard`), `SpotifySheets.kt`, `CloudSyncSheet.kt` | Edit Home (520, a close key), Add Spotify (520), Cloud sync (560): radius 28, padding 24, surfaceContainerHigh with its groups on surfaceContainerHighest; same scrim and motion as the dialog; the close key or Esc — the scrim doesn't close them |
 | ? sheet | `shell/Overlays.kt` | "Keyboard & mouse", 800 wide, three columns of 32 rows with key caps, type-to-filter (non-matches dim to 30 %, the match marked), "Menus and popovers: ↑ ↓ move · → open submenu · ↵ choose · type to search"; Esc, ? or a scrim click closes it |
 | Toasts | `shell/Toasts.kt` | bottom-left, x 16, 12 above the bar band (over the rail, clear of the bar's popovers); up to 3 stack, newest at the bottom, older ones at 0.96 and tinted; inverseSurface, radius 14, optional 32 cover, the action in inversePrimary, ✕; 4 s (6 s with an action), paused while hovered, time left as a 2 dp hairline; rise on default spatial |
 | Tooltip | `shell/Common.kt` (`Tip`) | inverseSurface, radius 8, label + each key as a cap; after 450 ms, at once within 600 ms of the last one; a short rise and fade; gone on leave, press or scroll |
@@ -195,6 +195,7 @@ an Undo of an add removes every copy of the song (its API removes by URI).
 - `data/TrackMarks.kt`: scores and hearts written back as on Android (next section).
 - Lyrics: the server's own first, then `:shared` `LyricsRegistry`.
 - Memories (Home deck) are computed from recent plays, scores and notes (`data/HomeFeed.kt`).
+- Home's layout per account (`StoreData.homeLayouts`, Android's `home_layout` document) and 回响 / Echoes' inputs (`data/MacEchoes.kt`, `data/Rediscover.kt`): "Home: Echoes, Recently Played, the phone's layout".
 
 ## Data safety, one instance, error log (Mac 0.8 WP2, 2026-12-05)
 
@@ -357,7 +358,8 @@ same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` o
 | `setting` | translation language, Spotify Client ID, scroll edge | only the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here); the others are skipped and carried |
 | `account` descriptors | published per bound account | the same (`AccountDescriptorSyncAdapter`) |
 | album About (`album_about`) | synced | **kept, read only**: every language, shown on the scrapbook, relayed as the phone wrote it ("Navidrome playback and the scrapbook About") |
-| album ratings / reviews, Home layout, translations, song About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| Home layout (`home_layout`) | per account, the layout document as an opaque `sectionsJson`, LWW, Restore default deletes the row | **the same** (`HomeLayoutSyncAdapter` over `StoreData.homeLayouts`): the phone's document kept byte for byte, the Mac's edits written by Android's codec and persist rule; sections the Mac doesn't draw keep their place and switch |
+| album ratings / reviews, translations, song About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
 | hearts | not synced (the service's state) | the same |
 
 Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
@@ -749,10 +751,65 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
 - **Not done** (rest of WP12): save / remove an album in the library (Spotify, Apple Music); the Share elsewhere panel
   (song.link); Open in Yoin / incoming links.
 
+## Home: Echoes, Recently Played, the phone's layout (Mac 0.8 WP13, 2026-12-05)
+
+- **The phone's layout.** Home's sections, order and switches are Android's own model (`:shared` `HomeLayout`, the same
+  10-section catalog, `reconcile`, `forTwoColumn`, `moved` / `withEnabled` / `reset`, `homeEditStep`,
+  `homePersistAction`), kept **per account** in `StoreData.homeLayouts` as Android's document (`HomeLayoutCodec`,
+  `{"version":1,"sections":[…],"wide":{"pairs":[…]}}`) and synced as `home_layout` (`HomeLayoutSyncAdapter`; the cloud
+  sync table above). A document from the phone is kept exactly as written: a newer build's sections, row presets,
+  halves, units and keys ride along through a Mac edit. The Mac keeps its desktop composition (`pages/HomePage.kt`):
+  the account's layout at Home's width (`forTwoColumn`: a never-customized layout shows Android's large-screen default
+  in two columns), then the sections the Mac draws that have something today (Android's per-section `hasContent`),
+  then the rows `homeFeedRows` makes of the layout's pairs (Activities | Jump Back In by default). All Memories' slot
+  shows the Mac's Memories deck; Lyric Cards (Gemini Nano), Made For You and On Your Other Accounts aren't drawn on the
+  Mac (their place and switch still sync; Edit Home says "Shows on your phone").
+- **Edit Home** (`shell/Overlays.kt`): On Home (the shown sections in order, ↑ ↓, a switch) and Hidden (a switch brings
+  one back to its place), each with Android's supporting line; Restore default (Android's reset at Home's width: no
+  row, which syncs as a delete — a layout holding a newer build's sections keeps them, as on Android). Edits are
+  Android's edit steps at Home's width (two columns remember the pairs they show), written stamped now.
+- **Migration**: the Mac's old one-for-all order (`Settings.homeBlocks`) becomes each account's layout once (its blocks
+  in its order, in the slots they hold by default), stamped 0 so the phone's layout wins the first sync; an untouched
+  Mac writes nothing.
+- **回响 / Echoes** in Rediscover's slot (id `rediscover`), replacing the Mac's old "N months away" shelf:
+  `data/MacEchoes.kt` turns the Mac's rows into `:shared` `YoinEchoes` inputs (song notes, album notes — the phone's
+  synced ones too — and track scores as writings, every account that still exists, the active one first; library albums
+  with a day-precise release date as releases: the active account's Library lists (Home reads them again when they are
+  missing or older than 10 min, Library's rule; `LibraryItem.releaseDate` from Subsonic `releaseDate` / Spotify
+  `release_date` / Apple Music `releaseDate`, kept in the library snapshot) and the other accounts' snapshots; this
+  Mac's plays summed per album and day as listened days), each time a date in the Mac's zone. :shared decides
+  everything else (Feb 29, ranking, the score merged into the same day's note, Home's cards / row split and mode).
+  `pages/HomeEchoes.kt` draws Android's four layouts: **Cards** — each written echo a big card (cover-tinted container,
+  the cover on its shape: Bun for an album, Circle for a song, the score cookie on the shape's band; eyebrow, title,
+  byline, the words as a pull quote with every page as tall as the longest (≤ 4 lines), footer "Note · 2024", Open album
+  in the cover's tone), stacked under a 480 column, cover-left from it; several page sideways (dots and ‹ › by the
+  title with today's date, or a horizontal scroll) — then "Also today" and the row; **Row** (anniversaries, listened
+  days, scores on their own); **Fallback** — Rediscover's picks (`data/Rediscover.kt`, Android's `RediscoverSelection`
+  rules: rated or written about and not played here for 90 days, scored first, note cards for albums written about
+  but never played here every third place, songs whose album is on the shelf left off, Recently Added's albums left
+  out) with "N months away" / "N notes" on the band; **Hidden**. Tiles carry their label on the shape's band by
+  `:shared` `YoinReleaseMarks.coverBand`. Clicks as Android: a writing opens its album's scrapbook (a song's note with
+  the song in view: `Route.Album(…, focusTrackId, scrapbook = true)`), an anniversary or listened day the album, a
+  Rediscover song plays, an album opens; another account's echo stays put (the phone opens All Memories, which the Mac
+  doesn't have yet: WP16). Double-click plays the album, right-click is its menu.
+- **Recently Played** (`HomeFeed.recentlyPlayed`, Android `spliceRecentlyPlayed`): the service's recently played
+  albums (Subsonic `getAlbumList2 type=recent`, Spotify's recently played tracks' albums, Apple Music `recent/played`),
+  once each, without the albums Activities shows as album cards; a cover shelf.
+- **Differs from Android**: album scores and reviews aren't on the Mac yet (WP14), so they don't echo or score
+  Rediscover picks (an album's score is its rated songs' average with Android's 60 % coverage gate); a writing's album
+  is known when this Mac played the song (or for an album note); plays are this Mac's, the newest 600; the empty day's
+  "next anniversary" isn't shown (Android's Home doesn't either); no midnight precompute (computed on Home); no drag,
+  sizes or pairing edits in Edit Home (the phone's are kept).
+- Tests: `HomeLayoutsTest` (Android's document, restore default, per account, a phone document's unknown parts kept
+  through a Mac edit, the two-column default, the migration), `MacEchoesTest` (the words Android shows, the score merge,
+  Feb 29, fallback / hidden, release dates), `RediscoverTest`, `HomeFeedTest` (Recently Played), `MacCloudSyncTest`
+  (`home_layout` round trip with an Android-format record: kept byte for byte, the Mac's edit published as Android
+  writes it, taken by another device, reset and the delete), `HomeEchoesUiTest` (Home in the phone's order, the cards,
+  pager and clicks, the fallback row, Edit Home writing the document; PNGs light / dark).
+
 ## Not done yet
 
-Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, Home
-layout, AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
+Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");
 album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
 "Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the

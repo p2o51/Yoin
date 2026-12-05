@@ -10,7 +10,11 @@ import com.gpo.yoin.desktop.player.DesktopSource
 sealed interface Route {
     data object Home : Route
     data object Library : Route
-    data class Album(val id: String, val source: DesktopSource, val focusTrackId: String? = null) : Route
+    /**
+     * An album page; [focusTrackId] opens its scrapbook on that song's entries, [scrapbook] opens the scrapbook at its
+     * start (回响's written echoes open the album there, as Android's scrapbook page).
+     */
+    data class Album(val id: String, val source: DesktopSource, val focusTrackId: String? = null, val scrapbook: Boolean = false) : Route
     data class Playlist(val id: String, val source: DesktopSource) : Route
     data class Artist(val id: String, val source: DesktopSource) : Route
     data class Search(val query: String = "") : Route

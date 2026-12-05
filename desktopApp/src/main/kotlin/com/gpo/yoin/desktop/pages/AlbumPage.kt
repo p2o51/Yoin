@@ -156,7 +156,7 @@ fun AlbumPage(app: YoinApp, route: Route.Album) {
     when (load) {
         Load.Loading -> LoadingState()
         is Load.Failed -> FailedState(load.error, retry)
-        is Load.Ready -> CollectionPage(app, load.value, focusTrackId = route.focusTrackId)
+        is Load.Ready -> CollectionPage(app, load.value, focusTrackId = route.focusTrackId, openScrapbook = route.scrapbook)
     }
 }
 
@@ -219,13 +219,13 @@ fun albumScore(tracks: List<TrackItem>, ratings: Map<String, Float>): Float? =
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: String?, rowIndex: (Int) -> Int = { it }) {
+private fun CollectionPage(app: YoinApp, c: TrackCollection, focusTrackId: String?, rowIndex: (Int) -> Int = { it }, openScrapbook: Boolean = false) {
     val store by app.store.data.collectAsState()
     val playing by app.playback.collectAsState()
     val head = c.head
     val isAlbum = head.kind == ItemKind.ALBUM
     var selected by remember(head.key) { mutableStateOf(focusTrackId?.let { id -> c.tracks.firstOrNull { it.track.id == id }?.key }) }
-    var scrapOpen by remember(head.key) { mutableStateOf(focusTrackId != null && isAlbum) }
+    var scrapOpen by remember(head.key) { mutableStateOf((focusTrackId != null || openScrapbook) && isAlbum) }
     val score = albumScore(c.tracks, store.ratings)
     LaunchedEffect(score, head.key) { if (isAlbum) app.store.setAlbumScore(head.key, score) }
     val mainW = LocalMainWidth.current

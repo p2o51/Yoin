@@ -70,7 +70,7 @@
     <string name="devices_title">播放到</string>
     <string name="done">完成</string>
     <string name="edit_home">编辑首页</string>
-    <string name="edit_home_body">显示、隐藏或调整首页各区块的顺序。</string>
+    <string name="edit_home_body">显示、隐藏或调整这个账号首页各区块的顺序，云同步会带到手机上。</string>
     <string name="error_load">这一页没能加载</string>
     <string name="error_sign_in_again">请重新登录后再试</string>
     <string name="error_unavailable">这台 Mac 上暂不可用</string>
@@ -92,7 +92,6 @@
     <string name="home_memories_empty">你播放、评分、写过笔记的歌会在这里出现。</string>
     <string name="home_playlists">你的歌单</string>
     <string name="home_recently_added">最近添加</string>
-    <string name="home_rediscover">重新发现</string>
     <string name="jbi_na">N/A</string>
     <string name="kind_album">专辑</string>
     <string name="kind_artist">艺人</string>
@@ -202,7 +201,6 @@
     <string name="time_hours_ago">%1$d 小时前</string>
     <string name="time_just_now">刚刚</string>
     <string name="time_minutes_ago">%1$d 分钟前</string>
-    <string name="time_months_away">%1$d 个月没听</string>
     <string name="time_weeks_ago">%1$d 周前</string>
     <string name="welcome_body">登录 Navidrome / Subsonic，或添加 Apple Music，把你的资料库带过来。</string>
     <string name="welcome_sign_in">登录</string>
@@ -637,4 +635,60 @@
     <string name="playlist_delete_failed">无法删除播放列表</string>
     <string name="playlist_remove_failed">无法移除曲目</string>
     <string name="page_more">更多</string>
+    <!-- Mac 0.8 WP13：回响（Android strings_echoes.xml）、最近播放，以及手机同步过来的各区块。 -->
+    <string name="echoes_name">回响</string>
+    <plurals name="echoes_years_ago">
+        <item quantity="other">%1$d 年前</item>
+    </plurals>
+    <plurals name="echoes_anniversary">
+        <item quantity="other">%1$d 周年</item>
+    </plurals>
+    <string name="echoes_kind_note">笔记</string>
+    <string name="echoes_kind_review">乐评</string>
+    <string name="echoes_kind_rating">打分</string>
+    <string name="echoes_released_today">今天发行</string>
+    <string name="echoes_listened">这天听了什么</string>
+    <plurals name="echoes_plays">
+        <item quantity="other">那天听了 %1$d 次</item>
+    </plurals>
+    <plurals name="echoes_card_eyebrow">
+        <item quantity="other">%1$d 年前的今天 · 你写下</item>
+    </plurals>
+    <string name="echoes_card_footer">%1$s · %2$d 年</string>
+    <string name="echoes_open_album">打开专辑</string>
+    <string name="echoes_title_date_pattern">M 月 d 日</string>
+    <string name="echoes_also_today">也是今天</string>
+    <string name="home_rediscover_reviewed">已写评论</string>
+    <plurals name="home_rediscover_notes">
+        <item quantity="other">%1$d 条笔记</item>
+    </plurals>
+    <plurals name="home_rediscover_tracks_rated">
+        <item quantity="other">已评 %1$d 首</item>
+    </plurals>
+    <plurals name="home_rediscover_eyebrow_months">
+        <item quantity="other">%1$d 个月未听</item>
+    </plurals>
+    <plurals name="home_rediscover_eyebrow_years">
+        <item quantity="other">%1$d 年未听</item>
+    </plurals>
+    <string name="home_recently_played">最近播放</string>
+    <string name="home_other_profiles">在你的其他资料里</string>
+    <string name="home_lyric_highlight">歌词卡片</string>
+    <string name="home_made_for_you">为你推荐</string>
+    <string name="home_section_activities_supporting">近期播放与访问记录</string>
+    <string name="home_section_jump_back_in_supporting">专辑、歌曲与播放列表</string>
+    <string name="home_section_recently_added_supporting">本月添加至资料库</string>
+    <string name="home_section_echoes_supporting">往年的今天：你写下的，和这天发行的专辑</string>
+    <string name="home_section_recently_played_supporting">近期在任意设备上播放过的专辑</string>
+    <string name="home_section_your_playlists_supporting">资料库中的播放列表</string>
+    <string name="home_section_other_profiles_supporting">你的其他账号常听的专辑和播放列表</string>
+    <string name="home_section_lyric_highlight_supporting">从你的歌里挑出的歌词，轻点播放</string>
+    <string name="home_section_memories_supporting">你评过分、写过笔记的歌，叠成一副牌</string>
+    <string name="home_section_made_for_you_supporting">Spotify 和 Apple Music 为你做的歌单</string>
+    <string name="edit_home_shown">首页上</string>
+    <string name="edit_home_hidden">已隐藏</string>
+    <string name="edit_home_phone_only">在手机上显示</string>
+    <string name="edit_home_reset">恢复默认</string>
+    <string name="edit_home_move_up">上移</string>
+    <string name="edit_home_move_down">下移</string>
 </resources>

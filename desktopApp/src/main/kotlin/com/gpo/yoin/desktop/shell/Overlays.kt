@@ -20,7 +20,9 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -53,7 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.PopKey
 import com.gpo.yoin.desktop.app.YoinApp
-import com.gpo.yoin.desktop.data.HomeBlock
+import com.gpo.yoin.desktop.data.HomeLayouts
+import com.gpo.yoin.shared.home.HomeSection
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
@@ -66,7 +69,27 @@ import com.gpo.yoin.desktop.res.home_jump_back_in
 import com.gpo.yoin.desktop.res.home_memories
 import com.gpo.yoin.desktop.res.home_playlists
 import com.gpo.yoin.desktop.res.home_recently_added
-import com.gpo.yoin.desktop.res.home_rediscover
+import com.gpo.yoin.desktop.res.echoes_name
+import com.gpo.yoin.desktop.res.edit_home_hidden
+import com.gpo.yoin.desktop.res.edit_home_move_down
+import com.gpo.yoin.desktop.res.edit_home_move_up
+import com.gpo.yoin.desktop.res.edit_home_phone_only
+import com.gpo.yoin.desktop.res.edit_home_reset
+import com.gpo.yoin.desktop.res.edit_home_shown
+import com.gpo.yoin.desktop.res.home_lyric_highlight
+import com.gpo.yoin.desktop.res.home_made_for_you
+import com.gpo.yoin.desktop.res.home_other_profiles
+import com.gpo.yoin.desktop.res.home_recently_played
+import com.gpo.yoin.desktop.res.home_section_activities_supporting
+import com.gpo.yoin.desktop.res.home_section_echoes_supporting
+import com.gpo.yoin.desktop.res.home_section_jump_back_in_supporting
+import com.gpo.yoin.desktop.res.home_section_lyric_highlight_supporting
+import com.gpo.yoin.desktop.res.home_section_made_for_you_supporting
+import com.gpo.yoin.desktop.res.home_section_memories_supporting
+import com.gpo.yoin.desktop.res.home_section_other_profiles_supporting
+import com.gpo.yoin.desktop.res.home_section_recently_added_supporting
+import com.gpo.yoin.desktop.res.home_section_recently_played_supporting
+import com.gpo.yoin.desktop.res.home_section_your_playlists_supporting
 import com.gpo.yoin.desktop.res.mouse_click
 import com.gpo.yoin.desktop.res.mouse_double
 import com.gpo.yoin.desktop.res.mouse_hold_heart
@@ -301,43 +324,102 @@ private fun markMatch(text: String, q: String): androidx.compose.ui.text.Annotat
     }
 }
 
+object EditHomeTags {
+    const val RESET = "edithome.reset"
+    const val LIST = "edithome.list"
+    fun row(id: String) = "edithome.row.$id"
+    fun up(id: String) = "edithome.up.$id"
+    fun down(id: String) = "edithome.down.$id"
+    fun switch(id: String) = "edithome.switch.$id"
+}
+
+/** A section's name in Edit Home: the Mac's own title for what it draws, Android's for the rest. */
+private fun sectionTitle(s: HomeSection) = when (s) {
+    HomeSection.Activities -> Res.string.home_activities
+    HomeSection.JumpBackIn -> Res.string.home_jump_back_in
+    HomeSection.RecentlyAdded -> Res.string.home_recently_added
+    HomeSection.Rediscover -> Res.string.echoes_name
+    HomeSection.RecentlyPlayed -> Res.string.home_recently_played
+    HomeSection.YourPlaylists -> Res.string.home_playlists
+    HomeSection.OtherProfiles -> Res.string.home_other_profiles
+    HomeSection.LyricHighlight -> Res.string.home_lyric_highlight
+    HomeSection.MemoryGrid -> Res.string.home_memories
+    HomeSection.MadeForYou -> Res.string.home_made_for_you
+}
+
+private fun sectionSupporting(s: HomeSection) = when (s) {
+    HomeSection.Activities -> Res.string.home_section_activities_supporting
+    HomeSection.JumpBackIn -> Res.string.home_section_jump_back_in_supporting
+    HomeSection.RecentlyAdded -> Res.string.home_section_recently_added_supporting
+    HomeSection.Rediscover -> Res.string.home_section_echoes_supporting
+    HomeSection.RecentlyPlayed -> Res.string.home_section_recently_played_supporting
+    HomeSection.YourPlaylists -> Res.string.home_section_your_playlists_supporting
+    HomeSection.OtherProfiles -> Res.string.home_section_other_profiles_supporting
+    HomeSection.LyricHighlight -> Res.string.home_section_lyric_highlight_supporting
+    HomeSection.MemoryGrid -> Res.string.home_section_memories_supporting
+    HomeSection.MadeForYou -> Res.string.home_section_made_for_you_supporting
+}
+
+/**
+ * Edit Home (Mac 0.8 WP13): the account's layout as Home shows it at its width — Android's sections, order and switches,
+ * the same edits (:shared HomeLayout.moved / withEnabled / reset), kept per account and synced with the phone. On Home:
+ * the shown sections in order (↑ ↓ move, the switch hides); Hidden: the rest (the switch brings one back to its place).
+ * Sections the Mac doesn't draw say so and still sync. Restore default deletes the layout on every device.
+ */
 @Composable
 private fun EditHomeSheet(app: YoinApp) {
     val store by app.store.data.collectAsState()
-    val blocks = store.settings.homeBlocks
-    fun label(b: HomeBlock) = when (b) {
-        HomeBlock.ACTIVITIES -> Res.string.home_activities
-        HomeBlock.JUMP_BACK_IN -> Res.string.home_jump_back_in
-        HomeBlock.RECENTLY_ADDED -> Res.string.home_recently_added
-        HomeBlock.MEMORIES -> Res.string.home_memories
-        HomeBlock.PLAYLISTS -> Res.string.home_playlists
-        HomeBlock.REDISCOVER -> Res.string.home_rediscover
+    val two = app.homeTwoColumns
+    val layout = remember(store.homeLayouts, store.activeAccount?.id, two) {
+        HomeLayouts.of(store, store.activeAccount?.id).forTwoColumn(two)
     }
-    fun move(i: Int, d: Int) = app.store.settings { s ->
-        val l = s.homeBlocks.toMutableList()
-        val j = (i + d).coerceIn(0, l.lastIndex)
-        val x = l.removeAt(i)
-        l.add(j, x)
-        s.copy(homeBlocks = l)
+    val shown = layout.enabledSections
+    val hidden = layout.hiddenSections
+    @Composable
+    fun row(section: HomeSection, index: Int?) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag(EditHomeTags.row(section.id)), verticalAlignment = Alignment.CenterVertically) {
+            Icon(YoinSymbols.DragHandle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).padding(start = 12.dp, end = 8.dp)) {
+                Text(stringResource(sectionTitle(section)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge)
+                val supporting = stringResource(sectionSupporting(section))
+                val line = if (section in HomeLayouts.DRAWN) supporting else supporting + " · " + stringResource(Res.string.edit_home_phone_only)
+                Text(line, color = MaterialTheme.colorScheme.onSurfaceVariant, style = MaterialTheme.typography.bodySmall, maxLines = 2)
+            }
+            if (index != null) {
+                RoundKey(
+                    YoinSymbols.ChevronUp, stringResource(Res.string.edit_home_move_up), { app.editHome { it.moved(section, index - 1) } },
+                    Modifier.testTag(EditHomeTags.up(section.id)), enabled = index > 0, size = 32.dp, iconSize = 18.dp,
+                )
+                RoundKey(
+                    YoinSymbols.ChevronDown, stringResource(Res.string.edit_home_move_down), { app.editHome { it.moved(section, index + 1) } },
+                    Modifier.testTag(EditHomeTags.down(section.id)), enabled = index < shown.lastIndex, size = 32.dp, iconSize = 18.dp,
+                )
+            }
+            Switch(
+                index != null, { v -> app.editHome { it.withEnabled(section, v) } },
+                Modifier.padding(start = 8.dp).testTag(EditHomeTags.switch(section.id)),
+            )
+        }
     }
-    LargeDialogCard(480.dp) {
+    LargeDialogCard(520.dp) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(stringResource(Res.string.edit_home), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.weight(1f))
             RoundKey(YoinSymbols.Close, stringResource(Res.string.action_close), { app.overlay = null }, keys = "Esc", size = 32.dp, iconSize = 18.dp)
         }
-        Text(stringResource(Res.string.edit_home_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 12.dp))
-        blocks.forEachIndexed { i, pref ->
-            Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(YoinSymbols.DragHandle, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                Text(stringResource(label(pref.block)), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.weight(1f).padding(start = 12.dp))
-                RoundKey(YoinSymbols.ChevronUp, "Up", { move(i, -1) }, enabled = i > 0, size = 32.dp, iconSize = 18.dp)
-                RoundKey(YoinSymbols.ChevronDown, "Down", { move(i, 1) }, enabled = i < blocks.lastIndex, size = 32.dp, iconSize = 18.dp)
-                Switch(pref.visible, { v ->
-                    app.store.settings { s -> s.copy(homeBlocks = s.homeBlocks.map { if (it.block == pref.block) it.copy(visible = v) else it }) }
-                }, Modifier.padding(start = 8.dp))
+        Text(stringResource(Res.string.edit_home_body), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 4.dp, bottom = 8.dp))
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()).testTag(EditHomeTags.LIST)) {
+            Text(stringResource(Res.string.edit_home_shown), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(vertical = 6.dp))
+            shown.forEachIndexed { i, section -> row(section, i) }
+            if (hidden.isNotEmpty()) {
+                Text(stringResource(Res.string.edit_home_hidden), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 12.dp, bottom = 6.dp))
+                hidden.forEach { section -> row(section, null) }
             }
         }
-        Row(Modifier.fillMaxWidth().padding(top = 8.dp), horizontalArrangement = Arrangement.End) {
+        Row(Modifier.fillMaxWidth().padding(top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { app.resetHome() }, enabled = !layout.isDefaultFor(two), modifier = Modifier.testTag(EditHomeTags.RESET)) {
+                Text(stringResource(Res.string.edit_home_reset))
+            }
+            Spacer(Modifier.weight(1f))
             TextButton(onClick = { app.overlay = null }) { Text(stringResource(Res.string.done)) }
         }
     }

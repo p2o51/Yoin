@@ -66,6 +66,7 @@ object AppleMusicMapper {
             songCount = at.int("trackCount"),
             addedAt = at.str("dateAdded"),
             playedAt = at.str("lastPlayedDate"),
+            releaseDate = at.str("releaseDate").takeIf { kind == ItemKind.ALBUM },
         )
     }
 

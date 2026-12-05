@@ -57,7 +57,7 @@ object SpotifyMapper {
             coverUrl = cover, coverRef = cover,
             year = a.releaseDate?.take(4)?.toIntOrNull(), songCount = a.totalTracks,
             artistId = a.artists.firstOrNull()?.id?.takeIf(String::isNotEmpty),
-            addedAt = addedAt, releaseType = a.albumType,
+            addedAt = addedAt, releaseType = a.albumType, releaseDate = a.releaseDate,
         )
     }
 

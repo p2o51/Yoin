@@ -70,7 +70,7 @@
     <string name="devices_title">Play on</string>
     <string name="done">Done</string>
     <string name="edit_home">Edit Home</string>
-    <string name="edit_home_body">Show, hide and reorder Home's blocks.</string>
+    <string name="edit_home_body">Show, hide and reorder Home's sections for this account. Cloud sync brings them to your phone.</string>
     <string name="error_load">Couldn't load this page</string>
     <string name="error_sign_in_again">Sign in again to load this</string>
     <string name="error_unavailable">Not available on this Mac yet</string>
@@ -92,7 +92,6 @@
     <string name="home_memories_empty">Songs you play, rate and write about come back here.</string>
     <string name="home_playlists">Your Playlists</string>
     <string name="home_recently_added">Recently Added</string>
-    <string name="home_rediscover">Rediscover</string>
     <string name="jbi_na">N/A</string>
     <string name="kind_album">Album</string>
     <string name="kind_artist">Artist</string>
@@ -202,7 +201,6 @@
     <string name="time_hours_ago">%1$dh ago</string>
     <string name="time_just_now">Just now</string>
     <string name="time_minutes_ago">%1$d min ago</string>
-    <string name="time_months_away">%1$d months away</string>
     <string name="time_weeks_ago">%1$dw ago</string>
     <string name="welcome_body">Sign in to Navidrome or Subsonic, or add Apple Music, to bring your library.</string>
     <string name="welcome_sign_in">Sign in</string>
@@ -648,4 +646,68 @@
     <string name="playlist_delete_failed">Couldn't delete playlist</string>
     <string name="playlist_remove_failed">Couldn't remove track</string>
     <string name="page_more">More</string>
+    <!-- Mac 0.8 WP13: 回响 / Echoes (Android strings_echoes.xml), Recently Played and the sections the phone syncs. -->
+    <string name="echoes_name">Echoes</string>
+    <plurals name="echoes_years_ago">
+        <item quantity="one">%1$d year ago</item>
+        <item quantity="other">%1$d years ago</item>
+    </plurals>
+    <plurals name="echoes_anniversary">
+        <item quantity="one">Turns %1$d</item>
+        <item quantity="other">Turns %1$d</item>
+    </plurals>
+    <string name="echoes_kind_note">Note</string>
+    <string name="echoes_kind_review">Review</string>
+    <string name="echoes_kind_rating">Rated</string>
+    <string name="echoes_released_today">Released today</string>
+    <string name="echoes_listened">Played that day</string>
+    <plurals name="echoes_plays">
+        <item quantity="one">%1$d play that day</item>
+        <item quantity="other">%1$d plays that day</item>
+    </plurals>
+    <plurals name="echoes_card_eyebrow">
+        <item quantity="one">%1$d year ago today · you wrote</item>
+        <item quantity="other">%1$d years ago today · you wrote</item>
+    </plurals>
+    <string name="echoes_card_footer">%1$s · %2$d</string>
+    <string name="echoes_open_album">Open album</string>
+    <string name="echoes_title_date_pattern">MMMM d</string>
+    <string name="echoes_also_today">Also today</string>
+    <string name="home_rediscover_reviewed">Reviewed</string>
+    <plurals name="home_rediscover_notes">
+        <item quantity="one">%1$d note</item>
+        <item quantity="other">%1$d notes</item>
+    </plurals>
+    <plurals name="home_rediscover_tracks_rated">
+        <item quantity="one">%1$d track rated</item>
+        <item quantity="other">%1$d tracks rated</item>
+    </plurals>
+    <plurals name="home_rediscover_eyebrow_months">
+        <item quantity="one">%1$d month away</item>
+        <item quantity="other">%1$d months away</item>
+    </plurals>
+    <plurals name="home_rediscover_eyebrow_years">
+        <item quantity="one">%1$d year away</item>
+        <item quantity="other">%1$d years away</item>
+    </plurals>
+    <string name="home_recently_played">Recently Played</string>
+    <string name="home_other_profiles">On Your Other Accounts</string>
+    <string name="home_lyric_highlight">Lyric Cards</string>
+    <string name="home_made_for_you">Made For You</string>
+    <string name="home_section_activities_supporting">Your recent plays and visits</string>
+    <string name="home_section_jump_back_in_supporting">Albums, songs and playlists</string>
+    <string name="home_section_recently_added_supporting">Added to your library this month</string>
+    <string name="home_section_echoes_supporting">This day in years past: what you wrote, and albums released on it</string>
+    <string name="home_section_recently_played_supporting">Albums you played lately, on any device</string>
+    <string name="home_section_your_playlists_supporting">Playlists in your library</string>
+    <string name="home_section_other_profiles_supporting">Albums and playlists your other accounts play most</string>
+    <string name="home_section_lyric_highlight_supporting">Lyrics picked from your songs, tap to play</string>
+    <string name="home_section_memories_supporting">Songs you rated and wrote about, as a deck of cards</string>
+    <string name="home_section_made_for_you_supporting">Playlists Spotify and Apple Music make for you</string>
+    <string name="edit_home_shown">On Home</string>
+    <string name="edit_home_hidden">Hidden</string>
+    <string name="edit_home_phone_only">Shows on your phone</string>
+    <string name="edit_home_reset">Restore default</string>
+    <string name="edit_home_move_up">Move up</string>
+    <string name="edit_home_move_down">Move down</string>
 </resources>

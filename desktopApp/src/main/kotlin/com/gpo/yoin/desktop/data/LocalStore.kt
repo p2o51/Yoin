@@ -77,7 +77,10 @@ data class PlayRecord(
     val playedAt: Long = System.currentTimeMillis(),
 )
 
-/** Home's blocks, in the order the owner set in Edit Home, each shown or hidden. */
+/**
+ * Home's blocks as the Mac kept them before Mac 0.8 WP13 (one order for every account, Mac-only). Read once from an
+ * older store and moved into each account's [StoreData.homeLayouts] ([HomeLayouts.legacy]); never written again.
+ */
 enum class HomeBlock { ACTIVITIES, JUMP_BACK_IN, RECENTLY_ADDED, MEMORIES, REDISCOVER, PLAYLISTS }
 
 @Serializable
@@ -91,6 +94,7 @@ data class Settings(
     val panelOpen: Boolean = false,
     val panelTab: String = "lyrics",
     val themeMode: String = "SYSTEM",
+    /** The pre-WP13 Home order (legacy, see [HomeBlock]): default once moved into [StoreData.homeLayouts]. */
     val homeBlocks: List<HomeBlockPref> = DefaultHomeBlocks,
     val libraryFilter: String = "ALL",
     /** The player's play mode (PlayMode name) and the app's volume, 0…1. */
@@ -186,6 +190,12 @@ data class StoreData(
      * Mac (no AI here), every language kept as written ([AlbumAboutRecord]).
      */
     val albumAbouts: List<AlbumAboutRecord> = emptyList(),
+    /**
+     * Each account's Home layout (Android's `home_layout` row, synced as `home_layout`): the shared layout document
+     * (:shared `HomeLayoutCodec`) as written here or received from the phone, kept verbatim. No row = the default
+     * layout ("never customized"); Restore default deletes it, which syncs as a delete.
+     */
+    val homeLayouts: Map<String, HomeLayoutRecord> = emptyMap(),
 ) {
     val activeAccount: Account? get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.firstOrNull()
 
@@ -215,7 +225,21 @@ data class StoreData(
     }
 
     /** [legacyRatings] and notes without an account moved under their service's account where there is one now. */
-    fun migrated(): StoreData = restampedLegacyScores().migratedRatings().withNoteAccounts()
+    fun migrated(): StoreData = restampedLegacyScores().migratedRatings().withNoteAccounts().migratedHomeBlocks()
+
+    /**
+     * The Mac's old Home order ([Settings.homeBlocks], one for every account) becomes each account's layout once, as
+     * Android's document, stamped [LEGACY_SCORE_TIME] so the phone's layout wins cloud sync's first join. Waits for an
+     * account; an unchanged order writes nothing (the default layout).
+     */
+    private fun migratedHomeBlocks(): StoreData {
+        if (settings.homeBlocks == DefaultHomeBlocks || accounts.isEmpty()) return this
+        val write = HomeLayouts.legacy(settings.homeBlocks)?.let(HomeLayouts::recordOf)
+        val rows = if (write == null) homeLayouts else accounts.fold(homeLayouts) { m, a ->
+            if (a.id in m) m else m + (a.id to HomeLayoutRecord(write, LEGACY_SCORE_TIME))
+        }
+        return copy(homeLayouts = rows, settings = settings.copy(homeBlocks = DefaultHomeBlocks))
+    }
 
     /**
      * The scores an earlier build migrated out of [legacyRatings] (all in one go: owed to no server and sharing the
@@ -576,6 +600,23 @@ class LocalStore(
     }
 
     fun settings(block: (Settings) -> Settings) = update { it.copy(settings = block(it.settings)) }
+
+    /**
+     * Keeps [layout] as [accountId]'s Home layout — Android `HomeViewModel.persist` through `HomeLayoutStore`: a default
+     * layout with nothing retained deletes the row ("never customized"; cloud sync sends the delete), anything else
+     * writes its document stamped [now], skipped when the row already holds that document.
+     */
+    fun putHomeLayout(accountId: String, layout: com.gpo.yoin.shared.home.HomeLayout, now: Long = clock()) = update { d ->
+        when (val action = com.gpo.yoin.shared.home.homePersistAction(layout)) {
+            com.gpo.yoin.shared.home.HomePersistAction.Clear ->
+                if (accountId in d.homeLayouts) d.copy(homeLayouts = d.homeLayouts - accountId) else d
+            is com.gpo.yoin.shared.home.HomePersistAction.Write -> {
+                val stored = d.homeLayouts[accountId]?.sectionsJson?.let(com.gpo.yoin.shared.home.HomeLayoutCodec::decode)
+                if (stored == action.document) d
+                else d.copy(homeLayouts = d.homeLayouts + (accountId to HomeLayoutRecord(com.gpo.yoin.shared.home.HomeLayoutCodec.encode(action.document), now)))
+            }
+        }
+    }
 
     companion object {
         private val SONG = NoteShelf({ it.notes }, { d, m -> d.copy(notes = m) })

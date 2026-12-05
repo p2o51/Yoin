@@ -24,7 +24,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
         coverUrl = urls.cover(a.coverArtId, COVER_PX), coverRef = a.coverArtId,
         year = a.year, songCount = a.songCount, durationSec = a.durationSec, artistId = a.artistId,
         addedAt = a.created, playedAt = a.played, playCount = a.playCount, releaseType = a.releaseType,
-        starred = a.starred,
+        starred = a.starred, releaseDate = a.releaseDate,
     )
 
     fun artist(a: ArtistInfo) = LibraryItem(

@@ -58,6 +58,24 @@ class LibraryCache(private val dir: Path?, private val clock: () -> Long = Syste
         return entry
     }
 
+    /**
+     * [accountId]'s kept albums without its library (no cover URLs: a Subsonic one carries the account's token), from
+     * this run or the snapshot on disk: 回响's anniversaries for the accounts not in use.
+     */
+    fun keptAlbums(accountId: String): List<LibraryItem> {
+        memory[accountId]?.let { return it.contents.albums }
+        val file = file(accountId)?.takeIf { Files.exists(it) } ?: return emptyList()
+        val snap = runCatching { json.decodeFromString(LibrarySnapshot.serializer(), Files.readString(file)) }.getOrNull()
+            ?.takeIf { it.version == LibrarySnapshot.VERSION } ?: return emptyList()
+        val source = DesktopSource.entries.firstOrNull { it.name == snap.source } ?: return emptyList()
+        return snap.albums.map { c ->
+            LibraryItem(
+                c.id, c.kind, source, c.title, c.subtitle, null, c.coverRef, c.year, c.songCount, c.durationSec, c.artistId,
+                c.addedAt, c.playedAt, c.playCount, c.releaseType, c.starred, c.updatedAt, c.editable, c.releaseDate,
+            )
+        }
+    }
+
     /** Forgets [accountId]'s list (sign-out). */
     fun forget(accountId: String) {
         memory.remove(accountId)
@@ -100,16 +118,17 @@ internal data class CachedItem(
     val starred: Boolean = false,
     val updatedAt: String? = null,
     val editable: Boolean = false,
+    val releaseDate: String? = null,
 ) {
     fun item(source: DesktopSource, lib: MusicLibrary) = LibraryItem(
         id, kind, source, title, subtitle, lib.coverUrl(coverRef, COVER_PX), coverRef, year, songCount, durationSec, artistId,
-        addedAt, playedAt, playCount, releaseType, starred, updatedAt, editable,
+        addedAt, playedAt, playCount, releaseType, starred, updatedAt, editable, releaseDate,
     )
 
     companion object {
         fun of(i: LibraryItem) = CachedItem(
             i.id, i.kind, i.title, i.subtitle, i.coverRef, i.year, i.songCount, i.durationSec, i.artistId, i.addedAt, i.playedAt,
-            i.playCount, i.releaseType, i.starred, i.updatedAt, i.editable,
+            i.playCount, i.releaseType, i.starred, i.updatedAt, i.editable, i.releaseDate,
         )
     }
 }

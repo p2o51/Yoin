@@ -22,8 +22,6 @@ data class Activity(val item: LibraryItem, val atMs: Long)
 /** A Jump Back In cell: [wide] cells show the score, the day and a note beside the cover. */
 data class JumpCell(val item: LibraryItem, val score: Float?, val note: String?, val atMs: Long?, val wide: Boolean)
 
-data class RediscoverCard(val item: LibraryItem, val monthsAway: Int)
-
 /**
  * Home's blocks computed from what the account's server lists and what this Mac remembers (plays,
  * scores, notes). Pure, so the rules are unit-tested; the desktop has no Memories store yet, so the
@@ -111,11 +109,13 @@ object HomeFeed {
         }
     }
 
-    /** Rediscover: often-played albums not played for [minMonths] months, longest away first. */
-    fun rediscover(frequent: List<LibraryItem>, nowMs: Long, minMonths: Int = 2): List<RediscoverCard> =
-        frequent.distinctBy { it.key }.mapNotNull { a ->
-            val at = parseIso(a.playedAt) ?: return@mapNotNull null
-            val months = ((nowMs - at) / (30L * 24 * 3600 * 1000)).toInt()
-            if (months >= minMonths) RediscoverCard(a, months) else null
-        }.sortedByDescending { it.monthsAway }
+    /**
+     * Recently Played (Android `HomeFeedLoader.spliceRecentlyPlayed`): the albums the service says the account played
+     * lately (its own history, so a new device has them too), once each, without the ones Activities already pictures
+     * as album cards.
+     */
+    fun recentlyPlayed(recent: List<LibraryItem>, activities: List<Activity>): List<LibraryItem> {
+        val shown = activities.filter { it.item.kind == ItemKind.ALBUM }.mapTo(HashSet()) { it.item.id }
+        return recent.filter { it.kind == ItemKind.ALBUM }.distinctBy { it.key }.filterNot { it.id in shown }
+    }
 }

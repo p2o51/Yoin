@@ -184,13 +184,17 @@ class YoinApp(
     /** Shows a file selected in Finder (the store notice's Show in Finder) — only on that click. */
     private val revealFile: (java.nio.file.Path) -> Unit = {},
     /** Library's kept lists (memory + a snapshot per account on disk; null dir = memory only, as in tests). */
-    libraryCache: com.gpo.yoin.desktop.data.LibraryCache = com.gpo.yoin.desktop.data.LibraryCache(null),
+    private val libraryCache: com.gpo.yoin.desktop.data.LibraryCache = com.gpo.yoin.desktop.data.LibraryCache(null),
     /** The lyrics providers (:shared's registry; tests pass a fake that never reaches the network). */
     lyricsProviders: com.gpo.yoin.desktop.data.LyricsProviders? = null,
     /** Opens a service's page (Open in Spotify / Apple Music) — only on that click; Main opens the app when it can. */
     private val openExternal: (String) -> Unit = {},
     /** Puts text on the clipboard (Copy link); tests read it back. */
     private val copyText: (String) -> Unit = ::copyToClipboard,
+    /** Now, for what depends on the day (Home's 回响, Rediscover's 90 days); tests fix it. */
+    val clock: () -> Long = System::currentTimeMillis,
+    /** The time zone days are counted in (回响's "this day in years past"); tests fix it. */
+    val zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ) {
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile
@@ -230,6 +234,53 @@ class YoinApp(
 
     /** Scores and hearts, written back as Android does ([TrackMarks]). */
     val marks = TrackMarks(store, { connected }, scope, onEvent = ::markMessage)
+
+    /**
+     * Home shows two columns at the window's current width (set by Home): Edit Home edits the layout as shown there
+     * (Android's edit session: two columns remember the pairs they show).
+     */
+    var homeTwoColumns by mutableStateOf(false)
+
+    /** The account in use's Home layout (Android's, per account; the default without a row). */
+    fun homeLayout(): com.gpo.yoin.shared.home.HomeLayout =
+        com.gpo.yoin.desktop.data.HomeLayouts.of(store.data.value, store.data.value.activeAccount?.id)
+
+    /** One Edit Home change, kept for the account in use (and synced): Android's edit step at Home's width. */
+    fun editHome(change: (com.gpo.yoin.shared.home.HomeLayout) -> com.gpo.yoin.shared.home.HomeLayout) {
+        val account = store.data.value.activeAccount ?: return
+        val next = com.gpo.yoin.desktop.data.HomeLayouts.edit(homeLayout(), homeTwoColumns, change) ?: return
+        store.putHomeLayout(account.id, next, clock())
+    }
+
+    /** Edit Home's Restore default: the row goes ("never customized"), which syncs as a delete. */
+    fun resetHome() {
+        val account = store.data.value.activeAccount ?: return
+        store.putHomeLayout(account.id, com.gpo.yoin.desktop.data.HomeLayouts.reset(homeLayout(), homeTwoColumns), clock())
+    }
+
+    /**
+     * Each account's library albums for 回响's anniversaries, the one in use first: its lists as Library last read them
+     * (this run's or the snapshot on disk), the others' snapshots (without cover URLs, which only the account's own
+     * library can build).
+     */
+    fun echoAlbums(): Map<String, List<com.gpo.yoin.desktop.data.LibraryItem>> {
+        val d = store.data.value
+        val active = d.activeAccount?.id
+        val out = LinkedHashMap<String, List<com.gpo.yoin.desktop.data.LibraryItem>>()
+        if (active != null) out[active] = libraryFeed.state.value.contents?.albums ?: libraryCache.keptAlbums(active)
+        d.accounts.filter { it.id != active }.forEach { out[it.id] = libraryCache.keptAlbums(it.id) }
+        return out
+    }
+
+    /** Plays one song this Mac played before (a Rediscover song card), rebuilt by the account's library. */
+    fun playSnapshot(s: com.gpo.yoin.desktop.data.TrackSnapshot) {
+        val lib = library.value ?: return
+        if (lib.source != s.source) return
+        val track = lib.restoreTrack(
+            com.gpo.yoin.desktop.player.DesktopTrack(s.id, s.source, s.title, s.artist, s.album, lib.coverUrl(s.coverRef), s.durationMs),
+        )
+        play(listOf(TrackItem(track, albumId = s.albumId, artistId = s.artistId, coverRef = s.coverRef)))
+    }
 
     /** Bumped when the library changes or the user asks to reload: pages key their loads on it. */
     var libraryEpoch by mutableStateOf(0)

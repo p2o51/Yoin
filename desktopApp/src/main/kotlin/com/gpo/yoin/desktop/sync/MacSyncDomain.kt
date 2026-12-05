@@ -1,6 +1,7 @@
 package com.gpo.yoin.desktop.sync
 
 import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.HomeLayoutRecord
 import com.gpo.yoin.desktop.data.LocalRating
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.data.Note
@@ -46,9 +47,11 @@ import kotlinx.serialization.json.JsonObject
  *
  * - **album About** (`album_about`, read only, every language): through [MacAlbumAboutSyncAdapter], which reads and
  *   writes [com.gpo.yoin.desktop.data.StoreData.albumAbouts] itself (the methods here stay empty).
+ * - **Home layout** (`home_layout`, per account): [com.gpo.yoin.desktop.data.StoreData.homeLayouts], the document kept
+ *   verbatim both ways; Restore default deletes the row (a delete on the wire), as on Android.
  *
- * Everything else (album ratings and reviews, Home layout, translations, song About, Memory titles, album links,
- * playlist backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so
+ * Everything else (album ratings and reviews, translations, song About, Memory titles, album links, playlist
+ * backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so
  * nothing Android wrote is lost or rewritten. Their methods here are never called.
  *
  * Writes go to the store's memory at once; [MacCloudSync] writes the store file before the sync file after every
@@ -185,6 +188,24 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
 
     override fun putTranslationLanguage(language: String): Boolean = false
 
+    // ------------------------------------------------------------------ Home layout
+
+    /** The account's Home layout document as stored (no row = the default), for :shared's HomeLayoutSyncAdapter. */
+    override fun homeLayout(profileId: String): HomeLayoutRow? =
+        data.homeLayouts[profileId]?.let { HomeLayoutRow(it.sectionsJson, it.updatedAt) }
+
+    /** The phone's (or another Mac's) layout, kept exactly as received: unknown sections and keys ride along. */
+    override fun putHomeLayout(profileId: String, row: HomeLayoutRow): Boolean {
+        store.update { d -> d.copy(homeLayouts = d.homeLayouts + (profileId to HomeLayoutRecord(row.sectionsJson, row.updatedAt))) }
+        return true
+    }
+
+    /** Restore default on another device: back to the default layout. */
+    override fun deleteHomeLayout(profileId: String): Boolean {
+        store.update { d -> d.copy(homeLayouts = d.homeLayouts - profileId) }
+        return true
+    }
+
     // ------------------------------------------------------------------ kinds the Mac doesn't keep (no adapter)
 
     override fun albumRatings(profileId: String): List<AlbumRatingRow> = emptyList()
@@ -212,9 +233,6 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
     override fun deleteLyricsTranslation(trackProvider: String, trackRawId: String, sourceHash: String, targetLanguage: String, model: String): Boolean = false
     override fun lyricsCache(trackProvider: String, trackRawId: String): LyricsCacheRow? = null
     override fun writeLyricsCache(row: LyricsCacheRow): Boolean = false
-    override fun homeLayout(profileId: String): HomeLayoutRow? = null
-    override fun putHomeLayout(profileId: String, row: HomeLayoutRow): Boolean = false
-    override fun deleteHomeLayout(profileId: String): Boolean = false
     override fun playlistBackups(): List<PlaylistBackupRow> = emptyList()
     override fun playlistBackup(id: String): PlaylistBackupRow? = null
     override fun putPlaylistBackup(row: PlaylistBackupRow): Boolean = false

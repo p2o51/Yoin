@@ -40,6 +40,11 @@ data class LibraryItem(
      * read-only and theirs, Spotify their own; never Apple Music).
      */
     val editable: Boolean = false,
+    /**
+     * An album's release date, ISO at the precision the service gives ("2014-05-20", "2014-05", "2014"); only a
+     * day-precise one takes part in 回响 / Echoes' anniversaries (Android `library_album_dates`).
+     */
+    val releaseDate: String? = null,
 ) {
     val key: String get() = itemKey(source, kind, id)
 }

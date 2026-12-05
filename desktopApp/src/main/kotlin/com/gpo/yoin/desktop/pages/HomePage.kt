@@ -32,6 +32,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -60,13 +62,18 @@ import com.gpo.yoin.desktop.app.Overlay
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Activity
-import com.gpo.yoin.desktop.data.HomeBlock
+import com.gpo.yoin.desktop.data.HomeLayouts
+import com.gpo.yoin.desktop.data.MacEchoes
+import com.gpo.yoin.desktop.data.MacRediscover
+import com.gpo.yoin.desktop.data.MusicLibrary
+import com.gpo.yoin.desktop.data.RediscoverWords
+import com.gpo.yoin.desktop.data.StoreData
+import com.gpo.yoin.desktop.data.rediscoverBand
 import com.gpo.yoin.desktop.data.HomeFeed
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.JumpCell
 import com.gpo.yoin.desktop.data.LibraryItem
 import com.gpo.yoin.desktop.data.MemoryCard
-import com.gpo.yoin.desktop.data.RediscoverCard
 import com.gpo.yoin.desktop.image.CoverImage
 import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.MemoryMark
@@ -86,7 +93,23 @@ import com.gpo.yoin.desktop.res.home_memories
 import com.gpo.yoin.desktop.res.home_memories_empty
 import com.gpo.yoin.desktop.res.home_playlists
 import com.gpo.yoin.desktop.res.home_recently_added
-import com.gpo.yoin.desktop.res.home_rediscover
+import com.gpo.yoin.desktop.res.home_recently_played
+import com.gpo.yoin.desktop.res.echoes_anniversary
+import com.gpo.yoin.desktop.res.echoes_card_eyebrow
+import com.gpo.yoin.desktop.res.echoes_card_footer
+import com.gpo.yoin.desktop.res.echoes_kind_note
+import com.gpo.yoin.desktop.res.echoes_kind_rating
+import com.gpo.yoin.desktop.res.echoes_kind_review
+import com.gpo.yoin.desktop.res.echoes_listened
+import com.gpo.yoin.desktop.res.echoes_plays
+import com.gpo.yoin.desktop.res.echoes_released_today
+import com.gpo.yoin.desktop.res.echoes_title_date_pattern
+import com.gpo.yoin.desktop.res.echoes_years_ago
+import com.gpo.yoin.desktop.res.home_rediscover_eyebrow_months
+import com.gpo.yoin.desktop.res.home_rediscover_eyebrow_years
+import com.gpo.yoin.desktop.res.home_rediscover_notes
+import com.gpo.yoin.desktop.res.home_rediscover_reviewed
+import com.gpo.yoin.desktop.res.home_rediscover_tracks_rated
 import com.gpo.yoin.desktop.res.jbi_na
 import com.gpo.yoin.desktop.res.kind_album
 import com.gpo.yoin.desktop.res.kind_artist
@@ -96,7 +119,6 @@ import com.gpo.yoin.desktop.res.memories_rated
 import com.gpo.yoin.desktop.res.n_plays
 import com.gpo.yoin.desktop.res.n_minutes
 import com.gpo.yoin.desktop.res.n_songs
-import com.gpo.yoin.desktop.res.time_months_away
 import com.gpo.yoin.desktop.res.welcome_body
 import com.gpo.yoin.desktop.res.welcome_sign_in
 import com.gpo.yoin.desktop.res.welcome_title
@@ -113,10 +135,18 @@ import com.gpo.yoin.desktop.shell.lerpTo
 import com.gpo.yoin.desktop.shell.menuLabels
 import com.gpo.yoin.desktop.shell.rememberLoad
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.shared.echoes.EchoesHomeMode
+import com.gpo.yoin.shared.home.HomeFeedRow
+import com.gpo.yoin.shared.home.HomeSection
+import com.gpo.yoin.shared.home.homeFeedRows
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getPluralString
+import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
 private class HomeData(
@@ -139,8 +169,10 @@ private suspend fun loadHome(app: YoinApp): HomeData? {
 
 /**
  * Home (prototype V1 dkHome, owner's 2026-12-03 changes): no "Home" title or greeting block (the greeting
- * sits by the avatar); Activities, Jump Back In, Recently Added, Memories as a cycling card deck,
- * Rediscover and Your Playlists, in the order and visibility Edit Home sets; two columns when wide.
+ * sits by the avatar). Android's sections in the account's layout (Mac 0.8 WP13: :shared HomeLayout, synced with the
+ * phone as `home_layout`; Edit Home changes it): Activities, Jump Back In, Recently Added, 回响 / Echoes (Rediscover's
+ * slot), Recently Played, Your Playlists, and the Memories deck in All Memories' slot, each in the Mac's own
+ * composition; two columns when wide, paired as the layout pairs them.
  */
 @Composable
 fun HomePage(app: YoinApp) {
@@ -169,70 +201,152 @@ private fun Welcome(app: YoinApp) {
     }
 }
 
-private fun HomeBlock.full() = this == HomeBlock.RECENTLY_ADDED
+/** What Home shows of each section today: whether it has anything (Android's `hasContent` per section). */
+private class HomeSections(
+    val activities: List<Activity>,
+    val jbi: List<JumpCell>,
+    val memories: List<MemoryCard>,
+    val recentlyPlayed: List<LibraryItem>,
+    val playlists: List<LibraryItem>,
+    val echoes: HomeEchoes?,
+    val newest: List<LibraryItem>,
+) {
+    fun hasContent(s: HomeSection): Boolean = when (s) {
+        HomeSection.Activities -> activities.isNotEmpty()
+        HomeSection.JumpBackIn -> jbi.isNotEmpty()
+        HomeSection.RecentlyAdded -> newest.isNotEmpty()
+        HomeSection.Rediscover -> echoes != null && echoes.mode != EchoesHomeMode.Hidden
+        HomeSection.RecentlyPlayed -> recentlyPlayed.isNotEmpty()
+        HomeSection.YourPlaylists -> playlists.isNotEmpty()
+        HomeSection.MemoryGrid -> true
+        // Not drawn on the Mac (HomeLayouts.DRAWN): kept in the layout, shown on the phone.
+        HomeSection.OtherProfiles, HomeSection.LyricHighlight, HomeSection.MadeForYou -> false
+    }
+}
+
+/** 回响's words from the app's strings (Android's resources). */
+private object ResourceEchoWords : MacEchoes.Words {
+    override suspend fun yearsAgo(years: Int) = getPluralString(Res.plurals.echoes_years_ago, years, years)
+    override suspend fun turns(years: Int) = getPluralString(Res.plurals.echoes_anniversary, years, years)
+    override suspend fun plays(count: Int) = getPluralString(Res.plurals.echoes_plays, count, count)
+    override suspend fun cardEyebrow(years: Int) = getPluralString(Res.plurals.echoes_card_eyebrow, years, years)
+    override suspend fun cardFooter(kind: String, year: Int) = getString(Res.string.echoes_card_footer, kind, year)
+    override suspend fun kindReview() = getString(Res.string.echoes_kind_review)
+    override suspend fun kindNote() = getString(Res.string.echoes_kind_note)
+    override suspend fun kindRating() = getString(Res.string.echoes_kind_rating)
+    override suspend fun releasedToday() = getString(Res.string.echoes_released_today)
+    override suspend fun listened() = getString(Res.string.echoes_listened)
+}
+
+private object ResourceRediscoverWords : RediscoverWords {
+    override suspend fun monthsAway(months: Int) = getPluralString(Res.plurals.home_rediscover_eyebrow_months, months, months)
+    override suspend fun yearsAway(years: Int) = getPluralString(Res.plurals.home_rediscover_eyebrow_years, years, years)
+    override suspend fun reviewed() = getString(Res.string.home_rediscover_reviewed)
+    override suspend fun notes(count: Int) = getPluralString(Res.plurals.home_rediscover_notes, count, count)
+    override suspend fun tracksRated(count: Int) = getPluralString(Res.plurals.home_rediscover_tracks_rated, count, count)
+}
+
+/**
+ * Today's 回响 (Android `EchoesViewModel` + `HomeRediscoverEngine`'s fallback): the day from the store and the libraries'
+ * albums, worded; Rediscover's picks for the account in use (without the albums Recently Added shows).
+ */
+private suspend fun loadEchoes(app: YoinApp, d: StoreData, lib: MusicLibrary, newest: List<LibraryItem>): HomeEchoes {
+    val now = app.clock()
+    val today = java.time.Instant.ofEpochMilli(now).atZone(app.zone).toLocalDate()
+    val albums = withContext(Dispatchers.IO) { app.echoAlbums() }
+    val day = MacEchoes.day(today, MacEchoes.inputs(d, albums, app.zone))
+    val copy = MacEchoes.Copy.of(day, ResourceEchoWords)
+    val active = d.activeAccount
+    fun cover(card: MacEchoes.Card): String? {
+        val ref = MacEchoes.AlbumRef.parse(card.albumKey ?: card.songKey) ?: return null
+        return if (ref.accountId == active?.id && ref.source == lib.source) lib.coverUrl(card.coverKey, 400) else null
+    }
+    val covers = (copy.cards + copy.row).associate { it.key to cover(it) }
+    val fallback = if (active == null) emptyList() else MacRediscover.shelf(
+        d, active, lib.source, albums[active.id].orEmpty(), now,
+        excludeAlbumIds = newest.filter { it.kind == ItemKind.ALBUM }.mapTo(HashSet()) { it.id },
+    )
+    val tiles = fallback.map { f ->
+        EchoTileModel(
+            key = f.key, title = f.title, subtitle = f.artistName?.takeIf(String::isNotBlank) ?: f.albumName,
+            band = rediscoverBand(f, now, ResourceRediscoverWords), coverUrl = lib.coverUrl(f.coverRef, 400),
+            song = f.song != null, score = f.score,
+        )
+    }
+    val date = if (copy.cards.isEmpty() && copy.row.isEmpty()) {
+        null
+    } else {
+        val pattern = getString(Res.string.echoes_title_date_pattern)
+        today.format(java.time.format.DateTimeFormatter.ofPattern(pattern, java.util.Locale.getDefault()))
+    }
+    return HomeEchoes(copy, date, covers, active?.id, fallback, tiles)
+}
 
 @Composable
 private fun HomeContent(app: YoinApp, d: HomeData) {
     val store by app.store.data.collectAsState()
+    val feed by app.libraryFeed.state.collectAsState()
     val lib = app.library.value ?: return
     val mainW = LocalMainWidth.current
     val two = ShellLayout.homeTwoColumns(mainW)
+    SideEffect { app.homeTwoColumns = two }
+    // 回响's anniversaries read the library's albums: read them again when they are missing or old (Library's rule).
+    LaunchedEffect(lib) { app.libraryFeed.open() }
     val w = mainW - 64f
     val half = if (two) (w - 32f) / 2 else w
     val activities = remember(store.plays, d) { HomeFeed.activities(store.plays, d.recent, d.playlists, { lib.coverUrl(it) }) }
     val jbi = remember(d, store.albumScores, store.albumNotes) { HomeFeed.jumpBackIn(d.frequent, d.recent, store.albumScores, store.albumNotes) }
     val memories = remember(store.plays, store.ratings, store.notes) { HomeFeed.memories(store.plays, store.ratings, store.notes) }
-    val redis = remember(d) { HomeFeed.rediscover(d.frequent + d.recent, System.currentTimeMillis()) }
-    val visible = store.settings.homeBlocks.filter { it.visible }.map { it.block }.filter {
-        when (it) {
-            HomeBlock.ACTIVITIES -> activities.isNotEmpty()
-            HomeBlock.JUMP_BACK_IN -> jbi.isNotEmpty()
-            HomeBlock.RECENTLY_ADDED -> d.newest.isNotEmpty()
-            HomeBlock.MEMORIES -> true
-            HomeBlock.REDISCOVER -> redis.isNotEmpty()
-            HomeBlock.PLAYLISTS -> d.playlists.isNotEmpty()
-        }
+    val recentlyPlayed = remember(d, activities) { HomeFeed.recentlyPlayed(d.recent, activities) }
+    val playlists = d.playlists.filterNot { it.id in app.hiddenPlaylists }.map(app::shownPlaylist)
+    val dayStamp = java.time.Instant.ofEpochMilli(app.clock()).atZone(app.zone).toLocalDate()
+    val echoes by produceState<HomeEchoes?>(null, store, feed.contents?.albums, lib, d, dayStamp) {
+        value = withContext(Dispatchers.Default) { loadEchoes(app, store, lib, d.newest) }
     }
+    val sections = HomeSections(activities, jbi, memories, recentlyPlayed, playlists, echoes, d.newest)
+    // The account's layout (the phone's, through cloud sync), as Home shows it at this width: Android's
+    // HomeLayout.forTwoColumn, then the sections this Mac draws that have something today, then the rows the pairs make.
+    val layout = remember(store.homeLayouts, store.activeAccount?.id, two) { HomeLayouts.of(store, store.activeAccount?.id).forTwoColumn(two) }
+    val displayed = layout.enabledSections.filter { it in HomeLayouts.DRAWN && sections.hasContent(it) }
+    val rows = homeFeedRows(displayed, layout.pairs, two)
     @Composable
-    fun block(b: HomeBlock, width: Float, modifier: Modifier = Modifier) {
+    fun section(s: HomeSection, width: Float, modifier: Modifier = Modifier) {
+        if (s == HomeSection.Rediscover) {
+            echoes?.let { EchoesSection(app, it, width, modifier) }
+            return
+        }
         val title = stringResource(
-            when (b) {
-                HomeBlock.ACTIVITIES -> Res.string.home_activities
-                HomeBlock.JUMP_BACK_IN -> Res.string.home_jump_back_in
-                HomeBlock.RECENTLY_ADDED -> Res.string.home_recently_added
-                HomeBlock.MEMORIES -> Res.string.home_memories
-                HomeBlock.REDISCOVER -> Res.string.home_rediscover
-                HomeBlock.PLAYLISTS -> Res.string.home_playlists
+            when (s) {
+                HomeSection.Activities -> Res.string.home_activities
+                HomeSection.JumpBackIn -> Res.string.home_jump_back_in
+                HomeSection.RecentlyAdded -> Res.string.home_recently_added
+                HomeSection.RecentlyPlayed -> Res.string.home_recently_played
+                HomeSection.YourPlaylists -> Res.string.home_playlists
+                else -> Res.string.home_memories
             },
         )
         Column(modifier) {
             SectionTitle(title, Modifier.height(40.dp))
             Spacer(Modifier.height(8.dp))
-            when (b) {
-                HomeBlock.ACTIVITIES -> Activities(app, activities, width)
-                HomeBlock.JUMP_BACK_IN -> JumpBackIn(app, jbi, width)
-                HomeBlock.RECENTLY_ADDED -> RecentlyAdded(app, d.newest, width)
-                HomeBlock.MEMORIES -> MemoriesDeck(app, memories, width)
-                HomeBlock.REDISCOVER -> Rediscover(app, redis, width)
-                HomeBlock.PLAYLISTS -> Shelf(app, d.playlists.filterNot { it.id in app.hiddenPlaylists }.map(app::shownPlaylist))
+            when (s) {
+                HomeSection.Activities -> Activities(app, activities, width)
+                HomeSection.JumpBackIn -> JumpBackIn(app, jbi, width)
+                HomeSection.RecentlyAdded -> RecentlyAdded(app, d.newest, width)
+                HomeSection.RecentlyPlayed -> Shelf(app, recentlyPlayed)
+                HomeSection.YourPlaylists -> Shelf(app, playlists)
+                else -> MemoriesDeck(app, memories, width)
             }
         }
     }
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(28.dp)) {
-            var i = 0
-            while (i < visible.size) {
-                val b = visible[i]
-                val next = visible.getOrNull(i + 1)
-                if (two && !b.full() && next != null && !next.full()) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
-                        block(b, half, Modifier.weight(1f))
-                        block(next, half, Modifier.weight(1f))
+            rows.forEach { row ->
+                when (row) {
+                    is HomeFeedRow.Halves -> Row(horizontalArrangement = Arrangement.spacedBy(32.dp)) {
+                        section(row.left, half, Modifier.weight(1f))
+                        section(row.right, half, Modifier.weight(1f))
                     }
-                    i += 2
-                } else {
-                    block(b, if (b.full()) w else if (two) w else half)
-                    i += 1
+                    is HomeFeedRow.Full -> section(row.section, w)
                 }
             }
         }
@@ -462,7 +576,13 @@ fun packJumpRows(cells: List<JumpCell>, cols: Int): List<List<Pair<JumpCell, Int
 /** Recently Added (prototype ra-shelf): two rows of compact tiles, then the rest as shelf covers. */
 @Composable
 private fun RecentlyAdded(app: YoinApp, items: List<LibraryItem>, width: Float) {
-    val cols = if (width >= 1100) 4 else 3
+    // Two columns can pair it as a half: the tiles take what fits beside a shelf of at least one cover.
+    val cols = when {
+        width >= 1100 -> 4
+        width >= 800 -> 3
+        width >= 560 -> 2
+        else -> 1
+    }
     val tiles = items.take(cols * 2)
     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(Modifier.width((cols * 200).dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -496,26 +616,6 @@ fun Shelf(app: YoinApp, items: List<LibraryItem>, modifier: Modifier = Modifier,
                     if (a.kind == ItemKind.PLAYLIST) a.songCount?.let { stringResource(Res.string.n_songs, it) }.orEmpty() else a.subtitle.orEmpty(),
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Rediscover(app: YoinApp, cards: List<RediscoverCard>, width: Float) {
-    val cw = ((width - 12) / if (width > 520) 2f else 1.15f)
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        items(cards, key = { it.item.key }) { c ->
-            Row(
-                Modifier.width(cw.dp).height(112.dp).clip(YoinContainerShapes.Card).background(tintedCard(c.item.coverUrl)).itemGestures(app, c.item).padding(14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                BackdropArtwork(c.item.coverUrl, c.item.kind, size = 84.dp)
-                Column(Modifier.padding(start = 14.dp)) {
-                    Text(stringResource(Res.string.time_months_away, c.monthsAway), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Text(c.item.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    c.item.playCount?.let { Text(stringResource(Res.string.n_plays, it), color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.labelSmall) }
-                }
             }
         }
     }

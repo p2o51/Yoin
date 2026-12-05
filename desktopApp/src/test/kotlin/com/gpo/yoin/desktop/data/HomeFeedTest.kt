@@ -49,13 +49,10 @@ class HomeFeedTest {
     }
 
     @Test
-    fun rediscoverKeepsAlbumsAwayForMonthsLongestFirstAndOnce() {
-        val now = HomeFeed.parseIso("2026-12-04T00:00:00Z")!!
-        val r = HomeFeed.rediscover(
-            listOf(album("old", "2026-01-01T00:00:00Z"), album("new", "2026-11-30T00:00:00Z"), album("mid", "2026-08-01T00:00:00Z"), album("old", "2026-01-01T00:00:00Z")),
-            now,
-        )
-        assertEquals(listOf("old", "mid"), r.map { it.item.id })
-        assertEquals(11, r[0].monthsAway)
+    fun recentlyPlayedIsTheServicesAlbumsOnceWithoutTheOnesActivitiesShows() {
+        val pl = LibraryItem("p", ItemKind.PLAYLIST, DesktopSource.SUBSONIC, "P")
+        val acts = listOf(Activity(album("a"), 3L), Activity(pl, 2L))
+        val shelf = HomeFeed.recentlyPlayed(listOf(album("a"), album("b"), pl, album("c"), album("b")), acts)
+        assertEquals(listOf("b", "c"), shelf.map { it.id })
     }
 }

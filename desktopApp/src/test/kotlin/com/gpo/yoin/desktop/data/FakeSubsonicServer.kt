@@ -45,6 +45,10 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     @Volatile
     var songsPerAlbum = 3
 
+    /** `getAlbumList2` type=newest lists only the first this many (Home's Recently Added); null = every album. */
+    @Volatile
+    var newestCount: Int? = null
+
     /** Every `getAlbumList2` request's (type, offset, size). */
     val albumListCalls = CopyOnWriteArrayList<Triple<String, Int, Int>>()
 
@@ -91,7 +95,8 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
                     val offset = params["offset"]?.toInt() ?: 0
                     val size = (params["size"]?.toInt() ?: 10).coerceAtMost(500)
                     albumListCalls += Triple(params["type"].orEmpty(), offset, size)
-                    val range = (offset until (offset + size).coerceAtMost(albumCount))
+                    val count = if (params["type"] == "newest") newestCount ?: albumCount else albumCount
+                    val range = (offset until (offset + size).coerceAtMost(count))
                     ok(""""albumList2":{"album":[${range.joinToString(",") { albumJson(it) }}]}""")
                 }
                 "getAlbum" -> id.removePrefix("al-").toIntOrNull()?.takeIf { it < albumCount }?.let { ok(""""album":${albumJson(it, withSongs = true)}""") } ?: failed()
