@@ -2,8 +2,8 @@
  * Ported from app/src/main/java/com/gpo/yoin/ui/home/HomeWidgetGrid.kt (WidgetBackdropArtwork,
  * WidgetShapeKind) and app/src/main/java/com/gpo/yoin/ui/component/ExpressiveBackdropPalette.kt
  * (toneBackdropBase / toneBackdropAccent).
- * Changes: Coil + Android Bitmap palette → CoverImages' seed (same Palette pass); no press morph to
- * Triangle (pointer hover lifts instead), no version / explicit band badges, no seam dissolve.
+ * Changes: Coil + Android Bitmap palette → CoverImages' seed (same Palette pass); the morph to Triangle on hover
+ * as well as press, plus a small hover lift of the cover; no version / explicit band badges, no seam dissolve.
  */
 package com.gpo.yoin.desktop.ported.component
 
@@ -108,7 +108,8 @@ enum class MemoryMark { SOLID, RING, DASH }
 /**
  * A cover on its entity's backdrop shape (Android WidgetBackdropArtwork): album → Bun, song → Circle,
  * playlist → Ghostish, the cover nested at 72 % in the bottom-end corner so the shape peeks out; an
- * artist is a clean circle. Hover lifts the cover a little.
+ * artist is a clean circle. Given an [interactionSource], hover (or a press) morphs the shape into the Triangle
+ * token, as Android's press does, and lifts the cover a little.
  */
 @OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
@@ -125,11 +126,14 @@ fun BackdropArtwork(
         return
     }
     val colors = rememberBackdropColors(coverUrl)
-    val shape = when (kind) {
+    val polygon = when (kind) {
         ItemKind.ALBUM -> MaterialShapes.Bun
         ItemKind.SONG -> MaterialShapes.Circle
         else -> MaterialShapes.Ghostish
-    }.toShape()
+    }
+    // With an interaction source the shape morphs to the Triangle token while hovered or pressed (Android's press
+    // morph, rememberPressMorphShape); without one it stays put.
+    val shape = if (interactionSource != null) rememberPressMorphShape(polygon, interactionSource) else polygon.toShape()
     val hovered = interactionSource?.collectIsHoveredAsState()?.value == true
     val lift by animateFloatAsState(if (hovered) 1f else 0f, YoinMotion.fastSpatialSpring())
     Box(modifier.size(size)) {

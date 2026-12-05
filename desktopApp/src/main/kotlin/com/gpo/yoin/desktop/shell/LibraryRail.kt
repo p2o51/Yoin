@@ -16,14 +16,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -49,17 +47,14 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.LibraryItem
-import com.gpo.yoin.desktop.image.CoverImage
+import com.gpo.yoin.desktop.ported.component.BackdropArtwork
 import com.gpo.yoin.desktop.ported.component.ratingLabel
-import com.gpo.yoin.desktop.ported.theme.YoinArtworkShapes
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
-import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
 import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_all
@@ -85,8 +80,8 @@ suspend fun loadShelf(app: YoinApp): List<LibraryItem> {
 }
 
 /**
- * The left library rail (prototype V1 .rail): collapsed, a column of covers with their memory marks and
- * the playing one marked; expanded, the shelf with filters, titles and scores. ⌘B toggles it.
+ * The left library rail (prototype V1 .rail): collapsed, a column of covers on their Yoin shapes, the open
+ * page's and the playing one's marked on the edge; expanded, the shelf with filters and titles. ⌘B toggles it.
  */
 @Composable
 fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modifier) {
@@ -125,8 +120,8 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
                 verticalArrangement = Arrangement.spacedBy(if (m.railExpanded) 2.dp else 8.dp),
             ) {
                 items(shown, key = { it.key }) { item ->
-                    // An album's score (the mean of its rated songs) — only once it has one: an unrated album
-                    // wears nothing (YOI-43: the dashed "no score yet" disc on every cover read as noise).
+                    // An album's score (the mean of its rated songs): the collapsed rail's tooltip only — the rail
+                    // itself shows no score, collapsed or expanded (YOI-43 round 2: "keep it minimal").
                     val score = store.albumScores[item.key]?.takeIf { item.kind == ItemKind.ALBUM }
                     val now = item.kind == ItemKind.ALBUM && item.id == playingAlbum
                     RailItem(
@@ -170,7 +165,8 @@ private fun Modifier.combinedClickableCompat(onClick: () -> Unit) = combinedClic
 /**
  * One rail entry. The open page's entry is marked by the accent bar on the rail's edge only (YOI-43: no
  * tinted box behind it); the playing record, when it isn't the open one, by a short tick in the same place.
- * Collapsed, hover lifts the cover a little (no box either); an album with a score shows it in a small chip.
+ * Each cover sits on its entity's Yoin shape (Home's backdrop), which morphs into the triangle on hover; no score
+ * on the rail (the collapsed rail's tooltip carries it).
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -195,7 +191,7 @@ private fun RailItem(
         if (expanded && hovered) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f) else Color.Transparent,
         YoinMotion.fastEffectsSpec(),
     )
-    val lift by animateFloatAsState(if (!expanded && hovered) 1.06f else 1f, YoinMotion.fastSpatialSpring())
+    val lift by animateFloatAsState(if (!expanded && hovered) 1.04f else 1f, YoinMotion.fastSpatialSpring())
     // The edge mark: the open entry's full bar; the playing one's short tick.
     val barHeight by animateFloatAsState(
         when {
@@ -222,31 +218,24 @@ private fun RailItem(
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,
         ) {
             Box {
+                // The bar sits 4 dp in from the rail's edge either way: collapsed, the item is centred in the rail.
+                val artSize = if (expanded) RAIL_ART_EXPANDED else RAIL_ART_COLLAPSED
+                val barX = if (expanded) (-12).dp else -((ShellLayout.RAIL_COLLAPSED.dp - artSize) / 2 - 4.dp)
                 Box(
-                    Modifier.testTag(RailTags.mark(item.key)).align(Alignment.CenterStart).offset(x = if (expanded) (-12).dp else (-10).dp)
+                    Modifier.testTag(RailTags.mark(item.key)).align(Alignment.CenterStart).offset(x = barX)
                         .width(3.dp).height(barHeight.dp).clip(CircleShape)
                         .background(MaterialTheme.colorScheme.primary.copy(alpha = if (open) 1f else 0.7f)),
                 )
-                CoverImage(
-                    item.coverUrl, Modifier.size(48.dp).graphicsLayer { scaleX = lift; scaleY = lift },
-                    if (item.kind == ItemKind.ARTIST) CircleShape else YoinArtworkShapes.Thumb,
-                    requestSize = 96.dp,
-                    fallbackIcon = when (item.kind) {
-                        ItemKind.ARTIST -> YoinSymbols.Artist
-                        ItemKind.PLAYLIST -> YoinSymbols.Playlist
-                        else -> YoinSymbols.Album
-                    },
+                // The cover on its entity's Yoin shape, as on Home (Android WidgetBackdropArtwork: album → Bun,
+                // playlist → Ghostish, tinted from the cover); hover morphs the shape into the triangle. Artists
+                // stay a clean circle, lifted a little on hover. No score on the rail (owner, YOI-43 round 2).
+                BackdropArtwork(
+                    item.coverUrl, item.kind,
+                    Modifier.testTag(RailTags.art(item.key))
+                        .then(if (item.kind == ItemKind.ARTIST) Modifier.graphicsLayer { scaleX = lift; scaleY = lift } else Modifier),
+                    size = artSize,
+                    interactionSource = source,
                 )
-                if (scoreText != null && !expanded) {
-                    Text(
-                        scoreText,
-                        style = MaterialTheme.typography.labelSmall.withTabularFigures().copy(fontWeight = FontWeight.SemiBold, fontSize = 10.sp, lineHeight = 12.sp),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.align(Alignment.BottomEnd).offset(4.dp, 4.dp)
-                            .clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceContainerLowest.copy(alpha = 0.92f))
-                            .padding(horizontal = 4.dp, vertical = 1.dp),
-                    )
-                }
             }
             if (expanded) {
                 Column(Modifier.weight(1f).padding(start = 12.dp)) {
@@ -256,10 +245,6 @@ private fun RailItem(
                         maxLines = 1, overflow = TextOverflow.Ellipsis,
                     )
                     Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-                if (scoreText != null) {
-                    Text(scoreText, style = MaterialTheme.typography.labelLarge.withTabularFigures(), color = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(4.dp))
                 }
             }
         }
@@ -271,4 +256,9 @@ private fun RailItem(
 /** Test tags for the rail. */
 object RailTags {
     fun mark(key: String) = "rail.mark.$key"
+    fun art(key: String) = "rail.art.$key"
 }
+
+/** The rail's artwork: the Yoin shape with the cover at 72 % in its corner (collapsed ≈ 40 dp cover, expanded ≈ 35). */
+val RAIL_ART_COLLAPSED = 56.dp
+val RAIL_ART_EXPANDED = 48.dp
