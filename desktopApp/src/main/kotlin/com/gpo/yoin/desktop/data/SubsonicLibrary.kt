@@ -104,7 +104,21 @@ class SubsonicLibrary(
     override suspend fun albums(offset: Int, count: Int) = list(AlbumListType.ALPHABETICAL_BY_NAME, count, offset)
     override suspend fun artists() = io { client.getArtists() }.flatMap { it.artists }.map(map::artist)
     override suspend fun playlists() = io { client.getPlaylists() }.map(map::playlist)
-    override suspend fun songs(count: Int) = io { client.getRandomSongs(count) }.map(map::song)
+    override suspend fun songs(count: Int) = io { client.getRandomSongs(count.coerceAtMost(500)) }.map(map::song)
+
+    /** Android's Songs filter on Subsonic: the newest albums' songs, album by album ([NewestAlbumSongsPager]). */
+    override fun songPager(): SongPager = NewestAlbumSongsPager(
+        loadAlbums = { offset, size -> list(AlbumListType.NEWEST, size, offset) },
+        loadAlbum = { id ->
+            try {
+                album(id).tracks
+            } catch (e: LibraryException) {
+                if (e.reason == LibraryException.Reason.NOT_FOUND) null else throw e
+            }
+        },
+    )
+
+    override fun restoreTrack(track: DesktopTrack): DesktopTrack = track.copy(streamUrl = client.streamUrl(track.id, null, null))
 
     override suspend fun favorites(): SearchHits {
         val s = io { client.getStarred2() }

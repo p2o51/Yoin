@@ -102,7 +102,10 @@ fun main() {
         openSoundSettings = ::openSoundSettings,
         cloudSync = cloudSync,
         revealFile = ::revealInFinder,
+        // Library's lists and covers are kept in the cache folder: a launch shows the last library at once.
+        libraryCache = com.gpo.yoin.desktop.data.LibraryCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir()),
     )
+    com.gpo.yoin.desktop.image.CoverImages.useDiskCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir().resolve("covers"))
     appRef = app
     bringToFront = { app.bringToFront() }
     // yoin://auth/spotify/callback and Google's com.googleusercontent.apps.…:/oauthredirect come back here

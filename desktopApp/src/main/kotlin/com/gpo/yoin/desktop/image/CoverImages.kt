@@ -50,8 +50,11 @@ import org.jetbrains.skia.Surface
 
 /**
  * Cover art for the desktop app: fetched over HTTP, decoded and scaled once per (url, size) with Skia,
- * kept in a small LRU, plus each cover's palette seed (the same Palette pass and swatch order as
- * Android's CoverSeedExtractor). Covers are small and few, so this stays simpler than Coil.
+ * kept in an LRU bounded by pixel memory ([MAX_PIXEL_BYTES]), plus each cover's palette seed (the same Palette pass
+ * and swatch order as Android's CoverSeedExtractor). The fetched bytes also go to a disk cache
+ * (`~/Library/Caches/Yoin Desktop/covers`, [useDiskCache]) so a large library's grid doesn't fetch every cover again
+ * each launch; its files are named by a hash of the URL without Subsonic's auth parameters, and it is trimmed to
+ * [MAX_DISK_BYTES], least recently used first.
  */
 object CoverImages {
     private val http: HttpClient = HttpClient.newBuilder()
@@ -59,26 +62,56 @@ object CoverImages {
         .followRedirects(HttpClient.Redirect.NORMAL)
         .build()
     private val gate = Semaphore(6)
-    private const val MAX_ENTRIES = 400
 
+    /** Decoded covers stay under this many bytes of pixels (a 20,000-album grid scrolls through far more). */
+    private const val MAX_PIXEL_BYTES = 192L * 1024 * 1024
+
+    /** The disk cache is trimmed to this. */
+    private const val MAX_DISK_BYTES = 400L * 1024 * 1024
+
+    private var pixelBytes = 0L
     private val bitmaps = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?) = size > MAX_ENTRIES
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean {
+            // Trimmed by bytes in [remember]; never by count here.
+            return false
+        }
     }
     private val encoded = object : LinkedHashMap<String, ByteArray>(64, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 120
     }
     private val seeds = HashMap<String, Int?>()
 
+    @Volatile
+    private var diskDir: java.nio.file.Path? = null
+
+    /** Keeps fetched covers under [dir] too (the app's cache folder); trims it in the background. */
+    fun useDiskCache(dir: java.nio.file.Path) {
+        diskDir = dir
+        Thread({ runCatching { trimDisk(dir) } }, "cover-cache-trim").apply { isDaemon = true; priority = Thread.MIN_PRIORITY }.start()
+    }
+
     fun cached(url: String, sizePx: Int): ImageBitmap? = synchronized(bitmaps) { bitmaps[key(url, sizePx)] }
 
     private fun key(url: String, sizePx: Int) = "$sizePx|$url"
+
+    private fun remember(k: String, bmp: ImageBitmap) = synchronized(bitmaps) {
+        bitmaps.put(k, bmp)?.let { pixelBytes -= it.width.toLong() * it.height * 4 }
+        pixelBytes += bmp.width.toLong() * bmp.height * 4
+        val it = bitmaps.entries.iterator()
+        while (pixelBytes > MAX_PIXEL_BYTES && it.hasNext()) {
+            val e = it.next()
+            if (e.key == k) continue
+            pixelBytes -= e.value.width.toLong() * e.value.height * 4
+            it.remove()
+        }
+    }
 
     /** The cover at [sizePx] (longest edge), or null when it can't be fetched or decoded. */
     suspend fun load(url: String, sizePx: Int): ImageBitmap? {
         cached(url, sizePx)?.let { return it }
         val bytes = bytes(url) ?: return null
         val bmp = withContext(Dispatchers.Default) { decodeScaled(bytes, sizePx) } ?: return null
-        synchronized(bitmaps) { bitmaps[key(url, sizePx)] = bmp }
+        remember(key(url, sizePx), bmp)
         return bmp
     }
 
@@ -100,15 +133,64 @@ object CoverImages {
 
     private suspend fun bytes(url: String): ByteArray? {
         synchronized(encoded) { encoded[url]?.let { return it } }
+        val disk = diskDir?.resolve(diskName(url))
+        if (disk != null) {
+            withContext(Dispatchers.IO) {
+                runCatching {
+                    if (java.nio.file.Files.exists(disk)) {
+                        java.nio.file.Files.readAllBytes(disk).takeIf { it.isNotEmpty() }?.also {
+                            runCatching { java.nio.file.Files.setLastModifiedTime(disk, java.nio.file.attribute.FileTime.fromMillis(System.currentTimeMillis())) }
+                        }
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+            }?.let { b ->
+                synchronized(encoded) { encoded[url] = b }
+                return b
+            }
+        }
         return gate.withPermit {
             withContext(Dispatchers.IO) {
                 runCatching {
                     val req = HttpRequest.newBuilder(URI(url)).timeout(Duration.ofSeconds(20)).GET().build()
                     val res = http.send(req, HttpResponse.BodyHandlers.ofByteArray())
                     res.body().takeIf { res.statusCode() in 200..299 && it.isNotEmpty() }
-                }.getOrNull()
+                }.getOrNull()?.also { b ->
+                    if (disk != null) {
+                        runCatching {
+                            java.nio.file.Files.createDirectories(disk.parent)
+                            val tmp = disk.resolveSibling(disk.fileName.toString() + ".tmp")
+                            java.nio.file.Files.write(tmp, b)
+                            java.nio.file.Files.move(tmp, disk, java.nio.file.StandardCopyOption.REPLACE_EXISTING, java.nio.file.StandardCopyOption.ATOMIC_MOVE)
+                        }
+                    }
+                }
             }
         }?.also { b -> synchronized(encoded) { encoded[url] = b } }
+    }
+
+    /** The disk file's name: SHA-256 of the URL without the auth query parameters (Subsonic `u` `t` `s` `p`, `apiKey`). */
+    internal fun diskName(url: String): String {
+        val q = url.substringAfter('?', "")
+        val kept = q.split('&').filter { it.isNotEmpty() && it.substringBefore('=') !in AUTH_PARAMS }.sorted().joinToString("&")
+        val stable = url.substringBefore('?') + "?" + kept
+        val digest = java.security.MessageDigest.getInstance("SHA-256").digest(stable.toByteArray(Charsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }.take(40)
+    }
+
+    private val AUTH_PARAMS = setOf("u", "t", "s", "p", "apiKey", "c", "v", "f")
+
+    private fun trimDisk(dir: java.nio.file.Path) {
+        if (!java.nio.file.Files.isDirectory(dir)) return
+        val files = java.nio.file.Files.list(dir).use { it.toList() }
+            .mapNotNull { f -> runCatching { Triple(f, java.nio.file.Files.size(f), java.nio.file.Files.getLastModifiedTime(f).toMillis()) }.getOrNull() }
+            .sortedBy { it.third }
+        var total = files.sumOf { it.second }
+        for ((f, size, _) in files) {
+            if (total <= MAX_DISK_BYTES) break
+            if (runCatching { java.nio.file.Files.delete(f) }.isSuccess) total -= size
+        }
     }
 
     private fun decodeScaled(bytes: ByteArray, sizePx: Int): ImageBitmap? = runCatching {

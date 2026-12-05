@@ -107,8 +107,8 @@ object AppleMusicMapper {
     fun JsonObject.long(k: String) = (this[k] as? kotlinx.serialization.json.JsonPrimitive)?.longOrNull
 }
 
-/** One Apple Music API reply. */
-class AppleMusicReply(val status: Int, val body: String)
+/** One Apple Music API reply; [retryAfterSec] is the `Retry-After` header of a 429 / 503, when there is one. */
+class AppleMusicReply(val status: Int, val body: String, val retryAfterSec: Long? = null)
 
 /**
  * Sends one Apple Music API request ([path] under https://api.music.apple.com) with both tokens; the real
@@ -131,7 +131,7 @@ class HttpAppleMusicTransport : AppleMusicTransport {
                 .method(method, HttpRequest.BodyPublishers.noBody())
                 .build()
             val res = http.send(req, HttpResponse.BodyHandlers.ofString())
-            AppleMusicReply(res.statusCode(), res.body())
+            AppleMusicReply(res.statusCode(), res.body(), res.headers().firstValue("Retry-After").orElse(null)?.trim()?.toLongOrNull())
         }
 }
 
@@ -146,6 +146,8 @@ class AppleMusicLibrary(
     private val transport: AppleMusicTransport = HttpAppleMusicTransport(),
     /** Waits between a library add and each check that Apple Music has it (Android's CONFIRM_POLL_DELAYS_MS). */
     private val confirmDelaysMs: List<Long> = listOf(0L, 500L, 1_000L, 2_000L, 4_000L),
+    /** Waits before each retry of a read Apple Music answered 429 (without Retry-After) or 5xx. */
+    private val retryDelaysMs: List<Long> = listOf(500L, 1_000L, 2_000L),
 ) : MusicLibrary {
     override val source = DesktopSource.APPLE_MUSIC
     private val json = Json { ignoreUnknownKeys = true }
@@ -170,10 +172,69 @@ class AppleMusicLibrary(
         else -> throw LibraryException(LibraryException.Reason.OTHER, "Apple Music $status")
     }
 
+    /**
+     * A read, retried as Apple asks: a 429 after its `Retry-After` (at most 30 s; else the next of [retryDelaysMs]), a
+     * 5xx after [retryDelaysMs], a 401 once straight away with the tokens asked for again (MusicKit hands out a fresh
+     * one when the old has expired). Anything else, or the retries used up, is the reply as it is.
+     */
+    private suspend fun read(path: String): AppleMusicReply {
+        var attempt = 0
+        var retriedAuth = false
+        while (true) {
+            val res = call("GET", path)
+            when {
+                res.status == 401 && !retriedAuth -> retriedAuth = true
+                (res.status == 429 || res.status >= 500) && attempt < retryDelaysMs.size -> {
+                    val wait = res.retryAfterSec?.takeIf { res.status == 429 || res.status == 503 }?.let { (it * 1_000L).coerceIn(0L, 30_000L) }
+                        ?: retryDelaysMs[attempt]
+                    attempt++
+                    delay(wait)
+                }
+                else -> return res
+            }
+        }
+    }
+
     private suspend fun get(path: String): JsonElement {
-        val res = call("GET", path)
+        val res = read(path)
         if (res.status !in 200..299) fail(res.status)
         return json.parseToJsonElement(res.body)
+    }
+
+    /**
+     * Every page of a list: [first], then each reply's `next` (Apple's own cursor; it is kept only while it stays on
+     * [first]'s path, and given [first]'s `limit` when it has none). [onPage] gets the items so far after each page.
+     */
+    private suspend fun <T> pages(first: String, item: (JsonObject) -> T?, onPage: (List<T>) -> Unit = {}): List<T> {
+        val out = ArrayList<T>()
+        var path: String? = first
+        var n = 0
+        while (path != null && n++ < MAX_PAGES) {
+            val root = get(path).jsonObject
+            AppleMusicMapper.data(root).mapNotNullTo(out, item)
+            onPage(out.toList())
+            path = nextPath(first, root["next"]?.jsonPrimitive?.contentOrNull)
+        }
+        return out
+    }
+
+    /** Library albums: 100 a page (Apple's most). */
+    override val albumPageSize: Int get() = PAGE
+
+    override suspend fun allAlbums(onPage: (List<LibraryItem>) -> Unit): List<LibraryItem> =
+        pages("/v1/me/library/albums?limit=$PAGE", AppleMusicMapper::item, onPage)
+
+    /** The library's songs, 100 a page, following Apple's `next` (Android `librarySongs`). */
+    override fun songPager(): SongPager = object : SongPager {
+        private var path: String? = "/v1/me/library/songs?limit=$PAGE"
+        override val reachedEnd: Boolean get() = path == null
+
+        override suspend fun next(): List<TrackItem> {
+            val at = path ?: return emptyList()
+            val root = get(at).jsonObject
+            path = nextPath("/v1/me/library/songs?limit=$PAGE", root["next"]?.jsonPrimitive?.contentOrNull)
+            return AppleMusicMapper.data(root).mapNotNull { AppleMusicMapper.song(it) }
+        }
     }
 
     private suspend fun sf(): String = storefront ?: run {
@@ -187,9 +248,9 @@ class AppleMusicLibrary(
     override suspend fun recentlyAdded(count: Int) = items("/v1/me/library/recently-added?limit=${count.coerceAtMost(25)}")
     override suspend fun recentlyPlayed(count: Int) = items("/v1/me/recent/played?limit=${count.coerceAtMost(10)}")
     override suspend fun frequent(count: Int) = items("/v1/me/library/albums?limit=${count.coerceAtMost(100)}")
-    override suspend fun albums(offset: Int, count: Int) = items("/v1/me/library/albums?limit=${count.coerceAtMost(100)}&offset=$offset")
-    override suspend fun artists() = items("/v1/me/library/artists?limit=100")
-    override suspend fun playlists() = items("/v1/me/library/playlists?limit=100")
+    override suspend fun albums(offset: Int, count: Int) = items("/v1/me/library/albums?limit=${count.coerceAtMost(PAGE)}&offset=$offset")
+    override suspend fun artists() = pages("/v1/me/library/artists?limit=$PAGE", AppleMusicMapper::item)
+    override suspend fun playlists() = pages("/v1/me/library/playlists?limit=$PAGE", AppleMusicMapper::item)
     override suspend fun songs(count: Int) =
         AppleMusicMapper.data(get("/v1/me/library/songs?limit=${count.coerceAtMost(100)}")).mapNotNull { AppleMusicMapper.song(it) }
 
@@ -199,8 +260,22 @@ class AppleMusicLibrary(
         val res = AppleMusicMapper.data(get(path)).firstOrNull()
             ?: throw LibraryException(LibraryException.Reason.NOT_FOUND, path)
         val head = AppleMusicMapper.item(res) ?: throw LibraryException(LibraryException.Reason.NOT_FOUND, path)
-        val tracks = res["relationships"]?.jsonObject?.get("tracks")?.jsonObject?.let(AppleMusicMapper::data).orEmpty()
-            .mapNotNull { AppleMusicMapper.song(it, head.id.takeIf { kind == ItemKind.ALBUM }) }
+        // `include=tracks` brings the first page (100 for a library playlist, 300 for a catalog album): the rest follow
+        // the relationship's `next` (`/v1/me/library/playlists/{id}/tracks?offset=100`).
+        val relation = res["relationships"]?.jsonObject?.get("tracks")?.jsonObject
+        val albumId = head.id.takeIf { kind == ItemKind.ALBUM }
+        val tracks = relation?.let(AppleMusicMapper::data).orEmpty().mapNotNull { AppleMusicMapper.song(it, albumId) }.toMutableList()
+        val firstNext = relation?.get("next")?.jsonPrimitive?.contentOrNull
+        if (firstNext != null) {
+            val base = firstNext.substringBefore('?') + "?limit=$PAGE"
+            var path = nextPath(base, firstNext)
+            var n = 0
+            while (path != null && n++ < MAX_PAGES) {
+                val page = get(path).jsonObject
+                AppleMusicMapper.data(page).mapNotNullTo(tracks) { AppleMusicMapper.song(it, albumId) }
+                path = nextPath(base, page["next"]?.jsonPrimitive?.contentOrNull)
+            }
+        }
         val at = res["attributes"]?.jsonObject
         return TrackCollection(
             head = head.copy(songCount = head.songCount ?: tracks.size),
@@ -327,5 +402,29 @@ class AppleMusicLibrary(
             throw LibraryException(LibraryException.Reason.OTHER, "Invalid library relationship")
         }
         return libraryId
+    }
+
+    companion object {
+        /** Apple Music's largest page for library lists. */
+        const val PAGE = 100
+
+        /** A cursor that never ends stops here (100,000 items a list). */
+        const val MAX_PAGES = 1_000
+
+        /**
+         * Apple's `next` as the path to read, or null at the end. Only a path on the same resource as [first] is
+         * followed (never another host or resource); it gets [first]'s `limit` when it has none.
+         */
+        fun nextPath(first: String, next: String?): String? {
+            if (next.isNullOrBlank()) return null
+            val path = if (next.startsWith("https://api.music.apple.com/")) next.removePrefix("https://api.music.apple.com") else next
+            if (!path.startsWith("/v1/") || path.substringBefore('?') != first.substringBefore('?')) return null
+            val limit = Regex("[?&]limit=(\\d+)").find(first)?.groupValues?.get(1)
+            return if (limit != null && !Regex("[?&]limit=").containsMatchIn(path)) {
+                path + (if ('?' in path) "&" else "?") + "limit=$limit"
+            } else {
+                path
+            }
+        }
     }
 }

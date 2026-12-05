@@ -76,6 +76,7 @@ object DevHooks {
         ) return
         // Popup scenes start without the album's first-run tip unless they ask for it.
         if (popupSteps != null && !popupSteps.split(",").contains("tip")) app.store.settings { it.copy(albumTipShown = true) }
+        if (noteSteps != null) app.store.settings { it.copy(albumTipShown = true) }
         theme?.let { t -> app.store.settings { it.copy(themeMode = t.uppercase()) } }
         // A scene starts from the default window: rail collapsed, panel closed.
         if (route != null) {
@@ -203,10 +204,10 @@ object DevHooks {
             return NoteRef(key, note.id, album = true)
         }
         when (a[0]) {
-            "edit" -> songRef(a.getOrElse(1) { "0" }.toInt())?.let { app.editingNote = it }
+            "edit" -> songRef(a.getOrElse(1) { "0" }.toInt())?.let { app.startEditing(it, NotePlace.PANEL) }
             "delete" -> songRef(a.getOrElse(1) { "0" }.toInt())?.let { app.deleteNote(it) }
             "align" -> songRef(a.getOrElse(1) { "0" }.toInt())?.let { app.alignNoteToNow(it) }
-            "sticky" -> stickyRef(a[1], a.getOrElse(2) { "0" }.toInt())?.let { app.editingNote = it }
+            "sticky" -> stickyRef(a[1], a.getOrElse(2) { "0" }.toInt())?.let { app.startEditing(it, NotePlace.SCRAPBOOK) }
             "unsticky" -> stickyRef(a[1], a.getOrElse(2) { "0" }.toInt())?.let { app.deleteNote(it) }
             "undo" -> app.snack?.onAction?.invoke()
             "close" -> app.editingNote = null

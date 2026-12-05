@@ -22,11 +22,44 @@ interface MusicLibrary {
     suspend fun frequent(count: Int): List<LibraryItem>
 
     suspend fun albums(offset: Int, count: Int): List<LibraryItem>
+
+    /** The most [albums] gives in one page here (Subsonic's `getAlbumList2` takes 500). */
+    val albumPageSize: Int get() = 500
+
+    /**
+     * Every album in the library, page after page until the service runs out (no cap); [onPage] gets the albums so
+     * far after each page, so Library can show them as they come.
+     */
+    suspend fun allAlbums(onPage: (List<LibraryItem>) -> Unit = {}): List<LibraryItem> {
+        val out = ArrayList<LibraryItem>()
+        val size = albumPageSize
+        var offset = 0
+        while (true) {
+            val page = albums(offset, size)
+            out += page
+            if (page.isNotEmpty()) onPage(out.toList())
+            if (page.size < size) return out
+            offset += page.size
+        }
+    }
+
+    /** Every artist in the library. */
     suspend fun artists(): List<LibraryItem>
+
+    /** Every playlist in the library. */
     suspend fun playlists(): List<LibraryItem>
 
-    /** A sample of songs for Library's Songs view. */
+    /** A sample of songs (dev hooks; the Songs view reads [songPager]). */
     suspend fun songs(count: Int): List<TrackItem>
+
+    /**
+     * Library's Songs view, page by page in the service's own order (Android's Songs filter): Subsonic the newest
+     * albums' songs ([NewestAlbumSongsPager]), Apple Music the library's songs, Spotify Liked Songs.
+     */
+    fun songPager(): SongPager = SongPager.once { songs(Int.MAX_VALUE) }
+
+    /** A playable song again from what the library cache kept (Subsonic: its stream URL with this account's auth). */
+    fun restoreTrack(track: com.gpo.yoin.desktop.player.DesktopTrack): com.gpo.yoin.desktop.player.DesktopTrack = track
 
     suspend fun favorites(): SearchHits
 
@@ -92,6 +125,26 @@ interface MusicLibrary {
     fun coverUrl(coverRef: String?, sizePx: Int = 600): String?
 
     fun close() {}
+}
+
+/** Pages of songs for Library's Songs view; [next] gives the next page, empty only at the end. One call at a time. */
+interface SongPager {
+    val reachedEnd: Boolean
+
+    suspend fun next(): List<TrackItem>
+
+    companion object {
+        /** A pager whose one page is the whole list. */
+        fun once(read: suspend () -> List<TrackItem>): SongPager = object : SongPager {
+            override var reachedEnd = false
+                private set
+
+            override suspend fun next(): List<TrackItem> {
+                if (reachedEnd) return emptyList()
+                return read().also { reachedEnd = true }
+            }
+        }
+    }
 }
 
 /** The playlist was created, the songs didn't go in. */

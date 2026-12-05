@@ -1,5 +1,7 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.data.LibraryContents
+
 import com.gpo.yoin.desktop.data.HomeFeed
 import com.gpo.yoin.desktop.data.ItemKind
 import com.gpo.yoin.desktop.data.JumpCell

@@ -111,6 +111,9 @@ enum class PanelTab { LYRICS, ABOUT, NOTE }
 /** One note: a song's ([key] = its track key) or an album's ([album]; [key] = the album's item key). */
 data class NoteRef(val key: String, val id: String, val album: Boolean = false)
 
+/** Where a note card opens: the Note panel, or the album page's scrapbook (both can show the same note). */
+enum class NotePlace { PANEL, SCRAPBOOK }
+
 /**
  * Centred surfaces over the whole window, on a scrim: the ? sheet (an overlay sheet: Esc, ? or a scrim click close it)
  * and the large dialogs (Edit Home, Add Spotify, Cloud sync: the close key or Esc).
@@ -151,6 +154,8 @@ class YoinApp(
     val cloudSync: com.gpo.yoin.desktop.sync.MacCloudSync? = null,
     /** Shows a file selected in Finder (the store notice's Show in Finder) — only on that click. */
     private val revealFile: (java.nio.file.Path) -> Unit = {},
+    /** Library's kept lists (memory + a snapshot per account on disk; null dir = memory only, as in tests). */
+    libraryCache: com.gpo.yoin.desktop.data.LibraryCache = com.gpo.yoin.desktop.data.LibraryCache(null),
 ) {
     /** Brings the window to the front (a second launch of Yoin asks for it); set by the window. */
     @Volatile
@@ -174,6 +179,9 @@ class YoinApp(
     /** The account [library] belongs to: scores and hearts are written there only. */
     @Volatile
     private var connected: MarkConnection? = null
+
+    /** Library's lists for the active account, kept and read again in the background ([LibraryFeed]). */
+    val libraryFeed = LibraryFeed(scope, libraryCache)
 
     /** Scores and hearts, written back as Android does ([TrackMarks]). */
     val marks = TrackMarks(store, { connected }, scope, onEvent = ::markMessage)
@@ -726,8 +734,17 @@ class YoinApp(
         store.addAlbumNote(album.key, Note(text = text.trim(), accountId = account?.id, title = album.title, artist = album.subtitle))
     }
 
-    /** The note open in an editor (the Note panel's or the scrapbook's): one at a time. */
+    /** The note open in an editor: one at a time, in one place ([editingIn]) even when both show it. */
     var editingNote by mutableStateOf<NoteRef?>(null)
+
+    /** Where [editingNote] is open: the Note panel or the album scrapbook. */
+    var editingIn by mutableStateOf(NotePlace.PANEL)
+
+    /** Opens [ref]'s note card in [place] (closing any other). */
+    fun startEditing(ref: NoteRef, place: NotePlace) {
+        editingIn = place
+        editingNote = ref
+    }
 
     /**
      * New words for a note (Android `editNoteById` / `editAlbumNoteById`): trimmed, `updatedAt` now so cloud sync
@@ -868,6 +885,7 @@ class YoinApp(
 
     fun signOut(id: String) {
         secrets.delete(id)
+        libraryFeed.forget(id)
         store.update { d ->
             val rest = d.accounts.filterNot { it.id == id }
             d.copy(accounts = rest, activeAccountId = if (d.activeAccountId == id) rest.firstOrNull()?.id else d.activeAccountId)
@@ -882,6 +900,7 @@ class YoinApp(
 
     fun reload() {
         (library.value as? SpotifyLibrary)?.reload()
+        libraryFeed.reload()
         libraryEpoch++
     }
 
@@ -922,6 +941,7 @@ class YoinApp(
             if (spotify == null) (player as? RoutingDesktopPlayer)?.leaveSpotify()
         }
         _library.value = library
+        libraryFeed.attach(account?.id?.takeIf { library != null }, library)
         if (account != null && library != null) {
             val connection = MarkConnection(account.id, library)
             connected = connection

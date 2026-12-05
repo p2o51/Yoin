@@ -487,4 +487,9 @@
     <string name="note_hint">A note…</string>
     <string name="note_hint_at">A note at %1$s…</string>
     <string name="note_sticky_hint">Write about the whole album</string>
+    <!-- Library cache and paging (Mac 0.8 WP4) -->
+    <string name="library_updating">Updating…</string>
+    <string name="library_update_failed">Couldn't update. This is your library as last saved.</string>
+    <string name="library_albums_so_far">%1$s albums so far…</string>
+    <string name="library_more_songs_failed">Couldn't load more songs. Click to try again.</string>
 </resources>

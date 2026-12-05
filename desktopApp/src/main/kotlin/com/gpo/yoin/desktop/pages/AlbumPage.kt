@@ -63,6 +63,7 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.NotePlace
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.Route
 import androidx.compose.ui.platform.testTag
@@ -465,7 +466,7 @@ private fun Scrapbook(
                     // Android `observeForAlbum`: oldest first. A click opens one in place (the note card); right-click = its menu.
                     store.albumNotes[albumKey].orEmpty().sortedBy { it.createdAt }.forEach { n ->
                         val ref = NoteRef(albumKey, n.id, album = true)
-                        if (app.editingNote == ref) {
+                        if (app.editingNote == ref && app.editingIn == NotePlace.SCRAPBOOK) {
                             NoteEditCard(
                                 initial = n.text, positionMs = null,
                                 colors = NoteEditColors(colors.sticky, colors.onSticky, colors.onSticky, colors.onSticky, colors.sticky),
@@ -481,8 +482,8 @@ private fun Scrapbook(
                             Sticky(
                                 n.text, shortDate(n.createdAt), ScrapbookTilt.tilt(seed, n.id, ScrapbookTilt.PAPER), colors,
                                 Modifier.widthIn(max = 320.dp).testTag(NoteEditTags.row(n.id))
-                                    .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, ref, n, playingHere = false) }
-                                    .pointerHoverIcon(PointerIcon.Hand).clickable { app.editingNote = ref },
+                                    .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, ref, n, playingHere = false, place = NotePlace.SCRAPBOOK) }
+                                    .pointerHoverIcon(PointerIcon.Hand).clickable { app.startEditing(ref, NotePlace.SCRAPBOOK) },
                             )
                         }
                     }
@@ -533,7 +534,7 @@ private fun Scrapbook(
                         modifier = Modifier.widthIn(min = 200.dp, max = 320.dp).fillMaxWidth(),
                     )
                     // The note open for editing leaves the clipping and sits under it as the note card.
-                    val editing = notes.firstOrNull { app.editingNote == NoteRef(t.key, it.id) }
+                    val editing = notes.firstOrNull { app.editingNote == NoteRef(t.key, it.id) && app.editingIn == NotePlace.SCRAPBOOK }
                     val shown = notes.filter { it !== editing }
                     val playingHere = playingId == t.track.id
                     if (shown.isNotEmpty()) {
@@ -549,7 +550,7 @@ private fun Scrapbook(
                             lineModifier = { li ->
                                 val n = shown[li]
                                 Modifier.testTag(NoteEditTags.row(n.id))
-                                    .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, NoteRef(t.key, n.id), n, playingHere) }
+                                    .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, NoteRef(t.key, n.id), n, playingHere, NotePlace.SCRAPBOOK) }
                             },
                         )
                     }

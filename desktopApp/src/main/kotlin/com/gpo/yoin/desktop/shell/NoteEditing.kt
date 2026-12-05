@@ -52,6 +52,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.NotePlace
 import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
@@ -238,7 +239,7 @@ fun noteMenuLabels(): NoteMenuLabels {
  * playing: re-filed at the playhead's second, words kept), and Delete alone in the destructive group (Undo in the
  * toast, as Android).
  */
-fun noteMenu(app: YoinApp, l: NoteMenuLabels, at: Offset, ref: NoteRef, note: Note, playingHere: Boolean): MenuSpec {
+fun noteMenu(app: YoinApp, l: NoteMenuLabels, at: Offset, ref: NoteRef, note: Note, playingHere: Boolean, place: NotePlace = NotePlace.PANEL): MenuSpec {
     val align = if (!ref.album && playingHere) {
         MenuAction(YoinSymbols.History, l.alignTo(formatTrackDuration(app.positionNow() / 1_000L * 1_000L))) { app.alignNoteToNow(ref) }
     } else {
@@ -248,7 +249,7 @@ fun noteMenu(app: YoinApp, l: NoteMenuLabels, at: Offset, ref: NoteRef, note: No
         at,
         header = null,
         groups = listOf(
-            listOfNotNull(MenuAction(YoinSymbols.Edit, l.edit, RETURN_KEY) { app.editingNote = ref }, align),
+            listOfNotNull(MenuAction(YoinSymbols.Edit, l.edit, RETURN_KEY) { app.startEditing(ref, place) }, align),
             listOf(MenuAction(YoinSymbols.Delete, l.delete, destructive = true) { app.deleteNote(ref) }),
         ),
         target = "note:" + ref.id,

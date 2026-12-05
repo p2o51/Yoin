@@ -288,7 +288,7 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
             }
             items(notes, key = { it.id }) { n ->
                 val ref = NoteRef(item.key, n.id)
-                if (app.editingNote == ref) {
+                if (app.editingNote == ref && app.editingIn == com.gpo.yoin.desktop.app.NotePlace.PANEL) {
                     val playingHere = s.current?.id == item.track.id
                     NoteEditCard(
                         initial = n.text, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
@@ -381,7 +381,7 @@ private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels
             .hoverable(source).testTag(NoteEditTags.row(n.id))
             .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, labels, at, ref, n, playingHere) }
             .pointerHoverIcon(PointerIcon.Hand)
-            .combinedClickable(interactionSource = source, indication = null, onDoubleClick = { app.editingNote = ref }, onClick = onSeek)
+            .combinedClickable(interactionSource = source, indication = null, onDoubleClick = { app.startEditing(ref, com.gpo.yoin.desktop.app.NotePlace.PANEL) }, onClick = onSeek)
             .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Text(

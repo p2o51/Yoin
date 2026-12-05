@@ -48,7 +48,10 @@ serves 15 albums / 6 artists / 5 playlists with generated covers and a few synce
 like a server (`star` / `unstar` / `setRating` change every song reply and `getStarred2`), and takes playlist
 writes (`updatePlaylist` songIdToAdd / songIndexToRemove, `createPlaylist`, `deletePlaylist`; a write moves the
 playlist's `changed` to now; one playlist, "Shared by Mika", belongs to another user);
-`--record <file>` appends each write as a JSON line, `--fail-writes` refuses them.
+`--record <file>` appends each write as a JSON line, `--fail-writes` refuses them. `--scale N` adds N made-up albums
+(about five songs each: `--scale 20000` ≈ 20,000 albums / 100,000 songs / 2,000 artists / 207 playlists, one of 450
+songs) sharing 48 generated covers, for large-library checks; `--delay <ms>` answers every API call that much later
+(a server across a network); `--quiet` stops the request log.
 
 ```bash
 python3 scripts/mac/mock_subsonic_desktop.py --port 4534 --password <throwaway> --media /tmp/yoin-mock
@@ -260,6 +263,52 @@ Mac's file carries Android's `song_note` record with `ts` = `updatedAt` and the 
 the deleted sticky, the phone takes the edit, loses the sticky, gets it back after Undo), `NoteEditUiTest` (menu →
 Edit → Done, double-click / Esc / ⌘↩, Align to now, Delete → Undo, emptied → deleted, Backspace takes a whole mention;
 PNGs light and dark).
+
+## Complete libraries, cache, large libraries (Mac 0.8 WP4, 2026-12-05)
+
+- **Subsonic**: Library reads every album (`getAlbumList2` 500 a page until the server runs out; the 2,000 cap is
+  gone). **Songs** is Android's Songs filter, not 100 random songs: the newest albums' songs, album by album, ten albums
+  a page, three opened at once, paged on as the list nears its end (`data/NewestAlbumSongsPager.kt`, a port of
+  Android's pager with its re-read / broken-album rules).
+- **Apple Music**: library albums, artists, playlists and songs follow Apple's `next` past 100 (100 a page);
+  album and playlist pages follow the tracks relationship's `next` (`/v1/me/library/playlists/{id}/tracks?offset=100`),
+  so a 450-song playlist has 450 rows. A `next` is followed only on the same resource. Reads are retried as Apple asks:
+  a 429 after its `Retry-After` (≤ 30 s, else 0.5 / 1 / 2 s), a 5xx after 0.5 / 1 / 2 s, a 401 once with the tokens
+  asked for again; then the error shows as before.
+- **Library cache** (`app/LibraryFeed.kt`, `data/LibraryCache.kt`): opening Library no longer reloads the whole
+  library. Per account, the lists are kept in memory and as a JSON snapshot
+  (`~/Library/Caches/Yoin Desktop/library-<account>.json`; `<data dir>/cache` with `yoin.desktop.dataDir`,
+  `-Pyoin.desktop.cacheDir` to move it): what was kept shows at once, and is read again in the background only when it
+  came from disk (each launch) or is older than 10 minutes — "Updating…" beside the search field meanwhile, "Couldn't
+  update. This is your library as last saved." if that fails. Settings › Reload reads it now. A first read with
+  nothing kept shows the albums as their pages arrive ("12,500 albums so far…"). The snapshot holds no URL: Subsonic's
+  cover and stream URLs carry the account's token, so they are rebuilt by the account's library; it keeps the Songs
+  view's first 300 songs. Signing out deletes it. The sorted / filtered cells are computed once per change, not per
+  recomposition.
+- **Covers**: kept on disk too (`…/Caches/Yoin Desktop/covers`, files named by a hash of the URL without Subsonic's
+  auth parameters, trimmed to 400 MB least recently used first, at launch), and decoded covers in memory are bounded by
+  pixel bytes (192 MB) instead of a count.
+- **Measured** (2026-12-05, this Mac, `gradle run`, silent player, `mock_subsonic_desktop.py --scale 20000 --delay 25`:
+  20,015 albums, 99,937 songs, 2,006 artists, 207 playlists; `-Pyoin.dev.libraryBench=1,quit`, which times Library from
+  its first composition, then scrolls the grid at 2,400 dp/s for 8 s and 8,000 dp/s for 4 s timing every frame):
+
+  | | first lists shown | whole library read | frames 2,400 dp/s | frames 8,000 dp/s | heap after GC | process RSS |
+  |---|---|---|---|---|---|---|
+  | All, nothing kept (first launch) | 0.39 s (first page) | 1.75 s | 60 fps, p99 18.0 ms, max 34.6 ms, 3 > 25 ms | p99 17.6 ms, max 33.7 ms | 48 MB | 879 MB |
+  | All, from the snapshot (next launch) | 0.39 s (snapshot, 5.5 MB) | 1.83 s (revalidated) | p99 17.9 ms, max 32.9 ms | p99 18.0 ms, max 34.8 ms | 73 MB | 1,084 MB |
+  | Songs, paging while scrolling | 0.33 s | 1.96 s | p99 19.3 ms, max 25.6 ms; 829 songs paged in during the run | p99 17.9 ms | 57 MB | 828 MB |
+
+  Without `--delay` the whole read took 0.25 s. Before this package the same mock showed 2,000 albums at most, Songs
+  was 100 random songs, and every visit to Library read everything again.
+- Not here yet: Library sorts beyond Recents / A–Z, a list view and fast scroller; Spotify's lists are read whole once
+  a session (as before; Spotify pages internally).
+
+Tests: `LibraryPagingTest` (2,600 Subsonic albums in 500s; the Songs pager's pages and each song once; a broken album
+fails one read then is left out; Apple Music 250 albums / 230 artists / 120 playlists / 250 songs over `next`; a
+450-song playlist; 429 / 503 / one 401 retried, two 401s = sign in again, 5xx past the retries fails; `next` only on
+the same resource; the snapshot without URLs or tokens, shown at once next launch, covers rebuilt, read again because
+it came from disk, not read again while fresh, Reload, sign-out deletes it; a first read shows albums as they come and
+Songs pages on demand).
 
 ## Scores and hearts (parity with Android, 2026-12-04)
 

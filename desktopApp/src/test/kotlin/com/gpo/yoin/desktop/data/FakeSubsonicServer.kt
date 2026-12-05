@@ -29,6 +29,28 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
     @Volatile
     var failWrites = false
 
+    /** Albums `getAlbumList2` lists ("al-0000"…, newest first for type=newest), each with [songsPerAlbum] songs. */
+    @Volatile
+    var albumCount = 0
+
+    @Volatile
+    var songsPerAlbum = 3
+
+    /** Every `getAlbumList2` request's (type, offset, size). */
+    val albumListCalls = CopyOnWriteArrayList<Triple<String, Int, Int>>()
+
+    private fun albumId(i: Int) = "al-%04d".format(i)
+
+    private fun albumJson(i: Int, withSongs: Boolean = false) = buildString {
+        append("""{"id":"${albumId(i)}","name":"Album ${albumId(i)}","artist":"Artist","artistId":"ar-1","coverArt":"${albumId(i)}","songCount":$songsPerAlbum""")
+        if (withSongs) {
+            append(""","song":[""")
+            append((1..songsPerAlbum).joinToString(",") { n -> """{"id":"${albumId(i)}-$n","title":"Song $n","artist":"Artist","album":"Album","albumId":"${albumId(i)}","track":$n,"isDir":false}""" })
+            append("]")
+        }
+        append("}")
+    }
+
     private val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
     val url: String get() = "http://127.0.0.1:${server.address.port}"
 
@@ -44,6 +66,14 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
             val id = params["id"].orEmpty()
             val body = when (endpoint) {
                 "ping" -> ok("")
+                "getAlbumList2" -> {
+                    val offset = params["offset"]?.toInt() ?: 0
+                    val size = (params["size"]?.toInt() ?: 10).coerceAtMost(500)
+                    albumListCalls += Triple(params["type"].orEmpty(), offset, size)
+                    val range = (offset until (offset + size).coerceAtMost(albumCount))
+                    ok(""""albumList2":{"album":[${range.joinToString(",") { albumJson(it) }}]}""")
+                }
+                "getAlbum" -> id.removePrefix("al-").toIntOrNull()?.takeIf { it < albumCount }?.let { ok(""""album":${albumJson(it, withSongs = true)}""") } ?: failed()
                 "getSong" -> ok(""""song":${song(id)}""")
                 "star", "unstar", "setRating" -> {
                     val rating = params["rating"]?.toIntOrNull()

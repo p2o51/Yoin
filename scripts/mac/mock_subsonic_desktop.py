@@ -26,6 +26,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 USER = "demo"
+QUIET = False
 NOW = datetime(2026, 12, 4, 0, 0, tzinfo=timezone.utc)
 
 ARTISTS = [("ar-kiri", "Kiri Ono"), ("ar-meri", "The Meridians"), ("ar-lin", "林间"), ("ar-ada", "Ada Vale"),
@@ -86,28 +87,35 @@ def iso(days):
 def now_iso():
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
+SONGS_CACHE = {}
+
 def songs_of(al):
+    cached = SONGS_CACHE.get(al[0])
+    if cached is not None:
+        return cached
     aid, name, arid, year, cols, motif, titles, added, played, plays = al
-    artist = dict(ARTISTS)[arid]
+    artist = ARTIST_NAME[arid]
+    cover = COVER_OF.get(aid, aid)
     out = []
     for i, t in enumerate(titles):
         rnd = random.Random(f"{aid}{i}")
         dur = rnd.randint(150, 290)
         out.append({
             "id": f"{aid}-t{i+1}", "parent": aid, "isDir": False, "title": t, "album": name, "artist": artist,
-            "track": i + 1, "discNumber": 1, "year": year, "genre": "Indie", "coverArt": aid, "size": dur * 40000,
+            "track": i + 1, "discNumber": 1, "year": year, "genre": "Indie", "coverArt": cover, "size": dur * 40000,
             "contentType": "audio/flac", "suffix": "flac", "duration": dur, "bitRate": 980, "samplingRate": 48000,
             "bitDepth": 24, "channelCount": 2, "albumId": aid, "artistId": arid, "type": "music",
             "playCount": max(0, plays // len(titles) + rnd.randint(-2, 3)) if plays else 0,
             "created": iso(added), **({"played": iso(played)} if played is not None else {}),
             "displayComposer": artist,
         })
+    SONGS_CACHE[aid] = out
     return out
 
 def album_json(al, with_songs=False):
     aid, name, arid, year, cols, motif, titles, added, played, plays = al
     ss = songs_of(al)
-    d = {"id": aid, "name": name, "artist": dict(ARTISTS)[arid], "artistId": arid, "coverArt": aid,
+    d = {"id": aid, "name": name, "artist": ARTIST_NAME[arid], "artistId": arid, "coverArt": COVER_OF.get(aid, aid),
          "songCount": len(titles), "duration": sum(s["duration"] for s in ss), "year": year, "genre": "Indie",
          "created": iso(added), "playCount": plays, "releaseTypes": ["Album"],
          "recordLabels": [{"name": "Harbor Records"}], **({"played": iso(played)} if played is not None else {})}
@@ -117,8 +125,55 @@ def album_json(al, with_songs=False):
         d["starred"] = iso(1)
     return d
 
-ALL_SONGS = [s for al in ALBUMS for s in songs_of(al)]
-ALBUM_BY_ID = {a[0]: a for a in ALBUMS}
+ARTIST_NAME = dict(ARTISTS)
+COVER_OF = {}  # generated albums share a few generated covers (--scale)
+ALL_SONGS = []
+ALBUM_BY_ID = {}
+SONG_BY_ID = {}
+SORTED = {}  # getAlbumList2 orders, computed once
+
+def index_library():
+    """(Re)builds the lookups after the library is made (and after --scale adds to it)."""
+    ARTIST_NAME.clear(); ARTIST_NAME.update(dict(ARTISTS))
+    SONGS_CACHE.clear(); SORTED.clear()
+    ALL_SONGS[:] = [s for al in ALBUMS for s in songs_of(al)]
+    ALBUM_BY_ID.clear(); ALBUM_BY_ID.update({a[0]: a for a in ALBUMS})
+    SONG_BY_ID.clear(); SONG_BY_ID.update({x["id"]: x for x in ALL_SONGS})
+
+index_library()
+
+WORDS = ["Amber", "Blue", "Cinder", "Delta", "Echo", "Fern", "Glass", "Harbor", "Iris", "Juniper", "Kite", "Lumen",
+         "Moss", "North", "Opal", "Paper", "Quiet", "River", "Salt", "Tide", "Umber", "Velvet", "Willow", "Yonder",
+         "Zephyr", "Night", "Static", "Garden", "Signal", "Hours", "Lanterns", "Field", "Coast", "Morning", "Ferry",
+         "灯塔", "雾港", "夜航", "纸飞机", "白昼", "潮汐", "午後", "ソーダ", "夕凪", "坂道"]
+MOTIFS = ["sun", "dots", "waves", "rings", "stripes", "moon"]
+SCALE_COVERS = 48
+
+def scale_library(albums, seed=7):
+    """--scale: [albums] more made-up albums (about 5 songs each: 20,000 albums ≈ 100,000 songs), one artist per ten
+    albums, 200 more playlists (one with 450 songs), sharing [SCALE_COVERS] generated covers. Deterministic."""
+    rnd = random.Random(seed)
+    artists = max(6, albums // 10)
+    for i in range(artists):
+        ARTISTS.append((f"ar-g{i:05d}", f"{rnd.choice(WORDS)} {rnd.choice(WORDS)} {i}"))
+    for i in range(albums):
+        aid = f"al-g{i:06d}"
+        title = " ".join(rnd.choice(WORDS) for _ in range(rnd.randint(1, 3))) + f" {i}"
+        arid = f"ar-g{rnd.randrange(artists):05d}"
+        n = rnd.randint(3, 7)
+        titles = [f"{rnd.choice(WORDS)} {rnd.choice(WORDS)}" for _ in range(n)]
+        added = rnd.uniform(0, 3000)
+        played = rnd.choice([None, None, rnd.uniform(0, 900)])
+        ALBUMS.append((aid, title, arid, rnd.randint(1960, 2026), None, None, titles, added, played, rnd.randint(0, 80)))
+        COVER_OF[aid] = f"cv-{i % SCALE_COVERS:02d}"
+    for i in range(artists):
+        COVER_OF[f"ar-g{i:05d}"] = f"cv-{(i * 7) % SCALE_COVERS:02d}"
+    gen = [a[0] for a in ALBUMS if a[0].startswith("al-g")]
+    for i in range(200):
+        PLAYLISTS.append((f"pl-g{i:03d}", f"{rnd.choice(WORDS)} Mix {i}", [rnd.choice(gen) for _ in range(rnd.randint(2, 12))]))
+    PLAYLISTS.append(("pl-long", "Four Hundred Fifty", gen[:120]))
+    LONG_PLAYLISTS["pl-long"] = 450
+    index_library()
 
 # What the user starred and rated on this "server" (the app's writes change it).
 STATE_LOCK = threading.Lock()
@@ -144,6 +199,7 @@ def live_all(songs):
 # Playlist contents as the app's writes left them (id -> [song ids], filled from the albums on first use), when each
 # was last changed (id -> ISO time), and one playlist owned by another user.
 PLAYLIST_ENTRIES = {}
+LONG_PLAYLISTS = {}  # playlist id -> how many songs it keeps (default 24)
 PLAYLIST_CHANGED = {"pl-rain": iso(0.2), "pl-focus": iso(1), "pl-late": iso(3), "pl-sunday": iso(9), "pl-harbor": iso(40)}
 OTHER_OWNER = {"pl-shared": "mika"}
 PLAYLISTS.append(("pl-shared", "Shared by Mika", ["al-soda", "al-dream"]))
@@ -152,18 +208,18 @@ def playlist_ids(p):
     """The playlist's song ids now (call with STATE_LOCK held)."""
     pid, name, albums = p
     if pid not in PLAYLIST_ENTRIES:
-        PLAYLIST_ENTRIES[pid] = [s["id"] for aid in albums for s in songs_of(ALBUM_BY_ID[aid])][:24]
+        PLAYLIST_ENTRIES[pid] = [s["id"] for aid in albums for s in songs_of(ALBUM_BY_ID[aid])][:LONG_PLAYLISTS.get(pid, 24)]
     return PLAYLIST_ENTRIES[pid]
 
 def playlist_json(p, with_entries=False):
     pid, name, albums = p
-    by_id = {x["id"]: x for x in ALL_SONGS}
+    by_id = SONG_BY_ID
     with STATE_LOCK:
         entries = [by_id[i] for i in playlist_ids(p) if i in by_id]
         changed = PLAYLIST_CHANGED.get(pid, iso(2))
     d = {"id": pid, "name": name, "owner": OTHER_OWNER.get(pid, USER), "public": pid in OTHER_OWNER, "songCount": len(entries),
          "duration": sum(s["duration"] for s in entries), "created": iso(30), "changed": changed,
-         "coverArt": albums[0] if albums else (entries[0]["coverArt"] if entries else pid)}
+         "coverArt": COVER_OF.get(albums[0], albums[0]) if albums else (entries[0]["coverArt"] if entries else pid)}
     if with_entries:
         d["entry"] = live_all(entries)
     return d
@@ -219,14 +275,25 @@ def make_cover(path, cols, motif, seed):
 def make_media(folder):
     os.makedirs(folder, exist_ok=True)
     for al in ALBUMS:
+        if al[0] in COVER_OF:
+            continue
         p = os.path.join(folder, al[0] + ".png")
         if not os.path.exists(p):
             make_cover(p, al[4], al[5], al[0])
     for aid, _ in ARTISTS:
+        if aid in COVER_OF:
+            continue
         p = os.path.join(folder, aid + ".png")
         if not os.path.exists(p):
             al = next(a for a in ALBUMS if a[2] == aid)
             make_cover(p, (al[4][2], al[4][0], al[4][1]), "sun", aid)
+    if COVER_OF:
+        rnd = random.Random(11)
+        for k in range(SCALE_COVERS):
+            p = os.path.join(folder, f"cv-{k:02d}.png")
+            if not os.path.exists(p):
+                cols = tuple("#%02X%02X%02X" % (rnd.randrange(256), rnd.randrange(256), rnd.randrange(256)) for _ in range(3))
+                make_cover(p, cols, MOTIFS[k % len(MOTIFS)], f"cv-{k}")
     tone = os.path.join(folder, "tone.mp3")
     if not os.path.exists(tone):
         try:
@@ -239,7 +306,7 @@ def lrc_lines(lines, dur):
     step = dur * 1000 // (len(lines) + 2)
     return [{"start": (i + 1) * step, "value": l} for i, l in enumerate(lines)]
 
-def handler(password, media, record=None, fail_writes=False):
+def handler(password, media, record=None, fail_writes=False, delay_ms=0):
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
@@ -290,34 +357,46 @@ def handler(password, media, record=None, fail_writes=False):
                 return self.fail(41, "Plain passwords are not accepted by this mock")
             if p.get("u") != USER or p.get("t") != hashlib.md5((password + p.get("s", "")).encode()).hexdigest():
                 return self.fail(40, "Wrong username or password")
-            sys.stdout.write(f"{time.strftime('%H:%M:%S')} {ep} {p.get('id', '')} {p.get('type', '')}\n"); sys.stdout.flush()
+            if not QUIET:
+                sys.stdout.write(f"{time.strftime('%H:%M:%S')} {ep} {p.get('id', '')} {p.get('type', '')} {p.get('offset', '')}\n"); sys.stdout.flush()
+            if delay_ms and ep != "getCoverArt":
+                time.sleep(delay_ms / 1000)
             if ep == "ping":
                 return self.send_json({})
             if ep == "getOpenSubsonicExtensions":
                 return self.send_json({"openSubsonicExtensions": [{"name": "songLyrics", "versions": [1]}]})
             if ep == "getAlbumList2":
                 t = p.get("type", "newest"); size = int(p.get("size", 10)); off = int(p.get("offset", 0))
-                al = list(ALBUMS)
-                if t == "newest": al.sort(key=lambda a: a[7])
-                elif t == "recent": al = sorted([a for a in al if a[8] is not None], key=lambda a: a[8])
-                elif t == "frequent": al.sort(key=lambda a: -a[9])
-                elif t == "alphabeticalByName": al.sort(key=lambda a: a[1].lower())
-                elif t == "random": random.shuffle(al)
+                size = min(size, 500)  # Navidrome's (and the spec's) largest page
+                if t == "random":
+                    al = random.sample(ALBUMS, min(len(ALBUMS), off + size))
+                else:
+                    al = SORTED.get(t)
+                    if al is None:
+                        al = list(ALBUMS)
+                        if t == "newest": al.sort(key=lambda a: a[7])
+                        elif t == "recent": al = sorted([a for a in al if a[8] is not None], key=lambda a: a[8])
+                        elif t == "frequent": al.sort(key=lambda a: -a[9])
+                        elif t == "alphabeticalByName": al.sort(key=lambda a: a[1].lower())
+                        SORTED[t] = al
                 return self.send_json({"albumList2": {"album": [album_json(a) for a in al[off:off + size]]}})
             if ep == "getAlbum":
                 a = ALBUM_BY_ID.get(p.get("id"))
                 return self.send_json({"album": album_json(a, True)}) if a else self.fail(70, "Album not found")
             if ep == "getArtists":
                 idx = {}
+                counts = {}
+                for a in ALBUMS:
+                    counts[a[2]] = counts.get(a[2], 0) + 1
                 for aid, name in ARTISTS:
-                    n = sum(1 for a in ALBUMS if a[2] == aid)
-                    idx.setdefault(name[0].upper(), []).append({"id": aid, "name": name, "albumCount": n, "coverArt": aid})
+                    n = counts.get(aid, 0)
+                    idx.setdefault(name[0].upper(), []).append({"id": aid, "name": name, "albumCount": n, "coverArt": COVER_OF.get(aid, aid)})
                 return self.send_json({"artists": {"index": [{"name": k, "artist": v} for k, v in sorted(idx.items())]}})
             if ep == "getArtist":
-                name = dict(ARTISTS).get(p.get("id"))
+                name = ARTIST_NAME.get(p.get("id"))
                 if not name: return self.fail(70, "Artist not found")
                 al = [album_json(a) for a in ALBUMS if a[2] == p["id"]]
-                return self.send_json({"artist": {"id": p["id"], "name": name, "coverArt": p["id"], "albumCount": len(al), "album": al}})
+                return self.send_json({"artist": {"id": p["id"], "name": name, "coverArt": COVER_OF.get(p["id"], p["id"]), "albumCount": len(al), "album": al}})
             if ep == "getPlaylists":
                 return self.send_json({"playlists": {"playlist": [playlist_json(x) for x in PLAYLISTS]}})
             if ep == "getPlaylist":
@@ -325,24 +404,24 @@ def handler(password, media, record=None, fail_writes=False):
                 return self.send_json({"playlist": playlist_json(x, True)}) if x else self.fail(70, "Playlist not found")
             if ep == "search3":
                 s = p.get("query", "").lower().strip('"')
-                ar = [{"id": a, "name": n, "coverArt": a} for a, n in ARTISTS if s in n.lower()]
-                al = [album_json(a) for a in ALBUMS if s in a[1].lower() or s in dict(ARTISTS)[a[2]].lower()]
+                ar = [{"id": a, "name": n, "coverArt": COVER_OF.get(a, a)} for a, n in ARTISTS if s in n.lower()]
+                al = [album_json(a) for a in ALBUMS if s in a[1].lower() or s in ARTIST_NAME[a[2]].lower()]
                 so = live_all([x for x in ALL_SONGS if s in x["title"].lower() or s in x["artist"].lower()])
                 return self.send_json({"searchResult3": {"artist": ar[:int(p.get("artistCount", 20))], "album": al[:int(p.get("albumCount", 20))], "song": so[:int(p.get("songCount", 20))]}})
             if ep == "getStarred2":
                 with STATE_LOCK:
                     songs, albums, artists = set(STARRED), set(STARRED_ALBUMS), set(STARRED_ARTISTS)
                 return self.send_json({"starred2": {
-                    "artist": [{"id": a, "name": n, "coverArt": a, "starred": iso(1)} for a, n in ARTISTS if a in artists],
+                    "artist": [{"id": a, "name": n, "coverArt": COVER_OF.get(a, a), "starred": iso(1)} for a, n in ARTISTS if a in artists],
                     "album": [album_json(a) for a in ALBUMS if a[0] in albums],
-                    "song": live_all([x for x in ALL_SONGS if x["id"] in songs])}})
+                    "song": live_all([SONG_BY_ID[x] for x in sorted(songs) if x in SONG_BY_ID])}})
             if ep == "getRandomSongs":
                 return self.send_json({"randomSongs": {"song": live_all(random.sample(ALL_SONGS, min(int(p.get("size", 10)), len(ALL_SONGS))))}})
             if ep == "getSong":
-                x = next((x for x in ALL_SONGS if x["id"] == p.get("id")), None)
+                x = SONG_BY_ID.get(p.get("id"))
                 return self.send_json({"song": live(x)}) if x else self.fail(70, "Song not found")
             if ep == "getLyricsBySongId":
-                x = next((x for x in ALL_SONGS if x["id"] == p.get("id")), None)
+                x = SONG_BY_ID.get(p.get("id"))
                 key = (x["albumId"], x["track"] - 1) if x else None
                 if not x or key not in LYRICS:
                     return self.send_json({"lyricsList": {"structuredLyrics": []}})
@@ -363,7 +442,7 @@ def handler(password, media, record=None, fail_writes=False):
                         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
                 if fail_writes:
                     return self.fail(0, "This mock refuses writes (--fail-writes)")
-                known = {x["id"] for x in ALL_SONGS}
+                known = SONG_BY_ID
                 with STATE_LOCK:
                     if ep == "setRating":
                         if p.get("id") not in known:
@@ -390,7 +469,7 @@ def handler(password, media, record=None, fail_writes=False):
                         f.write(json.dumps(entry, ensure_ascii=False) + "\n")
                 if fail_writes:
                     return self.fail(0, "This mock refuses writes (--fail-writes)")
-                known = {x["id"] for x in ALL_SONGS}
+                known = SONG_BY_ID
                 if any(x not in known for x in songs):
                     return self.fail(70, "Song not found")
                 if ep == "deletePlaylist":
@@ -440,9 +519,19 @@ def main():
     ap.add_argument("--media", required=True)
     ap.add_argument("--record", help="append each star / unstar / setRating as a JSON line to this file")
     ap.add_argument("--fail-writes", action="store_true", help="refuse every star / unstar / setRating")
+    ap.add_argument("--scale", type=int, default=0, help="add this many made-up albums (~5 songs each), for large-library checks")
+    ap.add_argument("--delay", type=int, default=0, help="answer every API call (not covers) this many ms late, like a server across a network")
+    ap.add_argument("--quiet", action="store_true", help="don't print each request")
     a = ap.parse_args()
+    global QUIET
+    QUIET = a.quiet
+    if a.scale:
+        t0 = time.time()
+        scale_library(a.scale)
+        print(f"scaled library: {len(ALBUMS)} albums, {len(ALL_SONGS)} songs, {len(ARTISTS)} artists, {len(PLAYLISTS)} playlists "
+              f"({time.time() - t0:.1f} s)", flush=True)
     make_media(a.media)
-    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media, a.record, a.fail_writes))
+    srv = ThreadingHTTPServer((a.bind, a.port), handler(a.password, a.media, a.record, a.fail_writes, a.delay))
     print(f"mock navidrome on http://{a.bind}:{a.port} (user {USER})", flush=True)
     srv.serve_forever()
 

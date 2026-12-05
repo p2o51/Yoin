@@ -476,4 +476,9 @@
     <string name="note_hint">记一笔…</string>
     <string name="note_hint_at">在 %1$s 记一笔…</string>
     <string name="note_sticky_hint">给整张专辑写点什么</string>
+    <!-- Library cache and paging (Mac 0.8 WP4) -->
+    <string name="library_updating">正在更新…</string>
+    <string name="library_update_failed">无法更新，显示的是上次保存的资料库。</string>
+    <string name="library_albums_so_far">已载入 %1$s 张专辑…</string>
+    <string name="library_more_songs_failed">无法载入更多歌曲，点按重试。</string>
 </resources>
