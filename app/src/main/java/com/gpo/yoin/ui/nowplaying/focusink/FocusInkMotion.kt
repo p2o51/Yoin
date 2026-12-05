@@ -97,6 +97,11 @@ data class FocusLyricFrame(
     val lyricWidth: Float,
     /** +1: the pool turns clockwise (phone), so loose ink drifts right. */
     val dir: Float = 1f,
+    /**
+     * 0..1: the tall two-column window's soft edges — far lines fade by distance ([focusTone]) and the
+     * window's top edge fades out (the bottom one is the transport cut).
+     */
+    val edgeFade: Float = 0f,
 )
 
 /** The song's clock for the lyrics: which line is current and when every line started. */
@@ -137,15 +142,21 @@ data class FocusLineState(
  * one line away, .09 at two, .30 from three) but joined linearly between them so a line moving past a
  * step doesn't pop; faded out as the line becomes current ([cur]).
  */
-fun focusTone(d: Float, cur: Float): Float {
+fun focusTone(d: Float, cur: Float, farFade: Float = 0f): Float {
     val t = when {
         d <= 1f -> 0.05f
         d <= 2f -> 0.05f + (0.09f - 0.05f) * (d - 1f)
         d <= 3f -> 0.09f + (0.30f - 0.09f) * (d - 2f)
-        else -> 0.30f
+        // the tall two-column window (Rebecca's review, YOI-31): far lines keep fading into the pool,
+        // near bright, far faint (linear, so a line moving past doesn't pop)
+        else -> 0.30f + (FarTone - 0.30f) * farFade * ((d - 3f) / FarToneSpan).coerceAtMost(1f)
     }
     return t * (1f - cur.coerceIn(0f, 1f))
 }
+
+/** Where [focusTone]'s far fade ends (tone) and over how many lines past the third it gets there. */
+const val FarTone = 0.78f
+const val FarToneSpan = 4f
 
 /** A leaving line's swell in the pool (`uStir`), in dp. */
 data class FocusStir(
@@ -316,7 +327,7 @@ fun focusLineStates(
         }
         val yc = y + hdp(i) * sc.toFloat() / 2
         val pos = (i - (idx - 1 + e)).toFloat()
-        val tone = focusTone(abs(pos - 1), cur.toFloat())
+        val tone = focusTone(abs(pos - 1), cur.toFloat(), frame.edgeFade)
         val moving = e < 1.0 || (rel == -2 && into < FocusInkParams.LeaveGlideSec) || enP > 0 || ya.isNaN() != yb.isNaN()
         if (y > frame.winBottom + 10) continue
         out += FocusLineState(
@@ -533,6 +544,11 @@ data class FocusTransition(
     val reveal: FloatArray,
 )
 
+/** The hand-off between the app's list and the ink lyrics, on the stage's progress e. */
+const val ListOutTo = 0.35
+const val LyricsInFrom = 0.20
+const val LyricsInTo = 0.65
+
 fun focusTransition(e: Float, density: Float, widthPx: Float, heightPx: Float, poolIn: Float = 1f): FocusTransition {
     val x = e.coerceIn(0f, 1f).toDouble()
     // the pool bleeds in with e — and, if its first texture arrives late, from where the cover is then
@@ -540,7 +556,8 @@ fun focusTransition(e: Float, density: Float, widthPx: Float, heightPx: Float, p
     return FocusTransition(
         melt = sstep(0.2, 0.85, x).toFloat(),
         cornerPx = 16f * density * (1f - sstep(0.6, 0.98, x).toFloat()),
-        lyricsAlpha = (sstep(0.35, 1.0, x) * poolIn).toFloat(),
+        // overlaps the app list's hand-off (out over e 0 → .35, [focusHandover]): no empty frames between
+        lyricsAlpha = (sstep(LyricsInFrom, LyricsInTo, x) * poolIn).toFloat(),
         appListAlpha = 1f - sstep(0.0, 0.06, x).toFloat(),
         reveal = if (x >= 0.995 && poolIn >= 0.999f) {
             floatArrayOf(1e6f, 0f, 1f)
@@ -631,18 +648,17 @@ data class FocusHandover(val drawing: Boolean, val coverOwned: Float, val lyrics
  */
 fun focusHandover(
     e: Float,
-    appFocus: Float,
     artReady: Boolean,
     hasLyrics: Boolean,
     glyphsFailed: Boolean,
     poolReady: Boolean,
 ): FocusHandover {
     val drawing = e > 0.001f && artReady
-    // the app's list starts into its (enlarged) focus pose on the app's own fast spring: it steps aside
-    // by app focus .1, and stays aside until the stage is home
-    val stageSide = sstep(0.0, 0.06, e.coerceIn(0f, 1f).toDouble()).toFloat()
-    val appSide = sstep(0.0, 0.1, appFocus.coerceIn(0f, 1f).toDouble()).toFloat()
-    val list = 1f - maxOf(stageSide, appSide)
+    // Rebecca's review (YOI-31): the app's list fades out over the stage's e 0 → .35 while the ink lyrics
+    // fade in over .20 → .65 ([focusTransition]), so the two overlap and the lyric area is never empty;
+    // on the way out the same in reverse. (Until round 5 the list left by app focus .1 and the ink
+    // only arrived at .35: a frame or two with no lyrics at all.)
+    val list = 1f - sstep(0.0, ListOutTo, e.coerceIn(0f, 1f).toDouble()).toFloat()
     return FocusHandover(
         drawing = drawing,
         coverOwned = if (drawing) 1f else 0f,

@@ -59,8 +59,8 @@ fun focusAtlasContentRect(top: Float, pxPerDp: Float, lyricWidthDp: Float, block
 }
 
 /**
- * Where each grapheme of a row starts, from the current style's advances ([advances] per UTF-16 char,
- * as Paint.getTextWidths gives them) — the rest style is drawn on these, so both renders agree. Pairs
+ * Where each grapheme of a row starts, from per-char advances ([advances] per UTF-16 char, as
+ * Paint.getTextWidths gives them) — the rest style is drawn on these, so both renders agree. Pairs
  * of (start index, x).
  */
 fun focusGlyphOrigins(row: String, advances: FloatArray): List<Pair<Int, Float>> {
@@ -79,8 +79,48 @@ fun focusGlyphOrigins(row: String, advances: FloatArray): List<Pair<Int, Float>>
     return out
 }
 
+/**
+ * Font features the atlas turns off: ligatures (GoogleSansFlex has t_t, f_i, f_l, f_f_i, t_f … in
+ * `liga`, more in `dlig`) and contextual alternates. A ligature reports its whole advance on its first
+ * char and 0 on the rest, so per-grapheme drawing put the second glyph on top of the next letter
+ * ("Letters" → "Let ẗers"); and the two weights could ligate differently. Not applied to
+ * [focusJoinsLetters] rows, which need their shaping and are drawn whole.
+ */
+const val FocusAtlasFeatures = "'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0"
+
+/** The font features for drawing or measuring [text] in the atlas. */
+fun focusAtlasFeatures(text: CharSequence): String? = if (focusJoinsLetters(text)) null else FocusAtlasFeatures
+
+/**
+ * The sharp mask's grapheme origins for a row: the mean of the current ([advances]) and rest
+ * ([restAdvances]) styles' per-char advances, or null when they can't be trusted — a grapheme with ink
+ * ([inkWidth] of it alone > 0) whose chars got no advance in either style means the shaper merged it
+ * into a neighbour (a ligature or cluster across graphemes). The row is then drawn whole.
+ */
+fun focusSharpOrigins(
+    row: String,
+    advances: FloatArray,
+    restAdvances: FloatArray,
+    inkWidth: (start: Int, end: Int) -> Float,
+): List<Pair<Int, Float>>? {
+    val mean = FloatArray(row.length) { c -> (advances.getOrElse(c) { 0f } + restAdvances.getOrElse(c) { 0f }) / 2f }
+    val origins = focusGlyphOrigins(row, mean)
+    for ((g, origin) in origins.withIndex()) {
+        val start = origin.first
+        val end = origins.getOrNull(g + 1)?.first ?: row.length
+        var own = 0f
+        var restOwn = 0f
+        for (c in start until end) {
+            own += advances.getOrElse(c) { 0f }
+            restOwn += restAdvances.getOrElse(c) { 0f }
+        }
+        if ((own <= 0f || restOwn <= 0f) && inkWidth(start, end) > 0f) return null
+    }
+    return origins
+}
+
 /** Scripts whose shaping joins letters (Arabic, Hebrew, Indic, Thai …): drawn whole, not per grapheme. */
-internal fun focusJoinsLetters(row: String): Boolean = row.any { c ->
+internal fun focusJoinsLetters(row: CharSequence): Boolean = row.any { c ->
     val u = c.code
     u in 0x0590..0x08FF || u in 0x0900..0x0DFF || u in 0x0E00..0x0EFF || u in 0x1000..0x109F ||
         u in 0xFB1D..0xFDFF || u in 0xFE70..0xFEFF
@@ -106,8 +146,11 @@ class FocusInkAtlasBuilder(
 
     private val measurePaint = paint(currentFace, activeSizeDp * density)
 
-    /** Width in dp at the current size and style (for [focusLayoutLines]). */
-    val measure = FocusTextMeasure { text -> measurePaint.measureText(text) / density }
+    /** Width in dp at the current size and style (for [focusLayoutLines]), shaped as the atlas draws it. */
+    val measure = FocusTextMeasure { text ->
+        measurePaint.fontFeatureSettings = focusAtlasFeatures(text)
+        measurePaint.measureText(text) / density
+    }
 
     /** An atlas holding [regular] at the rest style and [bold] at the current style. */
     fun build(layouts: List<FocusLineLayout>, lyricWidthDp: Float, regular: IntRange, bold: IntRange): FocusInkAtlas {
@@ -160,16 +203,21 @@ class FocusInkAtlasBuilder(
                 if (row.isEmpty()) return@forEachIndexed
                 val x0 = pad * k
                 val baseline = y + (pad + (r + 0.5f) * lh + activeSizeDp * 0.02f) * k + toMiddle
+                val features = focusAtlasFeatures(row)
+                for (p in arrayOf(sharp, blurS, blurL, ref, restRef)) p.fontFeatureSettings = features
                 // the soft masks don't need grapheme-exact origins (σ 1.6 / 5 dp); the sharp one does
                 canvas.drawText(row, x0, baseline, blurL)
                 canvas.drawText(row, x0, baseline, blurS)
-                if (!focusJoinsLetters(row)) {
+                val origins = if (features == null) {
+                    null
+                } else {
                     val adv = FloatArray(row.length)
                     val restAdv = FloatArray(row.length)
                     ref.getTextWidths(row, adv)
                     restRef.getTextWidths(row, restAdv)
-                    for (c in adv.indices) adv[c] = (adv[c] + restAdv[c]) / 2f
-                    val origins = focusGlyphOrigins(row, adv)
+                    focusSharpOrigins(row, adv, restAdv) { a, b -> ref.measureText(row, a, b) }
+                }
+                if (origins != null) {
                     origins.forEachIndexed { g, (start, x) ->
                         val end = origins.getOrNull(g + 1)?.first ?: row.length
                         canvas.drawText(row, start, end, x0 + x, baseline, sharp)

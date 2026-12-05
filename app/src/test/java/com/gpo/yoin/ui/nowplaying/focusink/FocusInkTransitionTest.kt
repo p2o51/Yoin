@@ -32,8 +32,10 @@ class FocusInkTransitionTest {
             assertTrue(t.reveal[0] >= prev.reveal[0])
             prev = t
         }
-        // the lyrics hand off late, once the cover has mostly grown
-        assertEquals(0f, focusTransition(0.35f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
+        // the ink lyrics come in over e .20 → .65, overlapping the app list's exit (0 → .35)
+        assertEquals(0f, focusTransition(0.20f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
+        assertTrue(focusTransition(0.30f, 2f, 800f, 1800f).lyricsAlpha > 0.05f)
+        assertEquals(1f, focusTransition(0.65f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
     }
 
     @Test

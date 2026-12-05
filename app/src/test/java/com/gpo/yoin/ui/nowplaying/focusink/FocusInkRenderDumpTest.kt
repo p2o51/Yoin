@@ -46,6 +46,14 @@ class FocusInkRenderDumpTest {
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)
             Scene("dusk", true, owner, 11.2, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
             Scene("lime", false, owner, 11.2, "square-690x840", w = 690f, h = 840f),
+            // round 5: the device's near-square window (1600 × 1900 @ 380) as its layout reports it, the
+            // controls showing; the phone with its controls showing; a pure-black cover's exit
+            Scene("lime", false, owner, 11.2, "square-673x800-controls", w = 673f, h = 800f, controlsShown = 1f),
+            Scene("dusk", true, owner, 11.2, "square-673x800-controls", w = 673f, h = 800f, controlsShown = 1f),
+            Scene("lime", false, owner, 11.2, "phone-controls", controlsShown = 1f),
+            Scene("black", true, owner, 9.6, "exit"),
+            Scene("black", false, owner, 9.6, "exit"),
+            Scene("lime", true, owner, 11.2, "phone-controls-guard", controlsShown = 1f),
         )
         for (s in scenes) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })
     }
@@ -62,6 +70,7 @@ class FocusInkRenderDumpTest {
         val w: Float = 412f,
         val h: Float = 915f,
         val twoColumn: Boolean = false,
+        val controlsShown: Float = 0f,
     ) {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
@@ -115,6 +124,9 @@ class FocusInkRenderDumpTest {
             focusStageGeometry(s.w, s.h, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
         } else if (s.w == 412f) {
             focusStageGeometry(412f, 915f, false, 28f, 356f, 694f, 813f, Float.NaN, Float.NaN, 0f, 0f)
+        } else if (s.w == 673f) {
+            // FocusInkTransportClearanceTest's layout at 673 × 800: transport 596, title 692, list top 368
+            focusStageGeometry(673f, 800f, false, 24f, 625f, 596f, 692f, 368f, Float.NaN, 0f, 0f)
         } else {
             focusStageGeometry(s.w, s.h, false, 24f, s.w - 48f, s.h - 200f, s.h - 80f, Float.NaN, Float.NaN, 0f, 0f)
         }
@@ -158,6 +170,10 @@ class FocusInkRenderDumpTest {
             stirs = focusStirs(lines, metrics, frame, false),
             poolMix = 1f, poolScale = poolPx / density, layout = geo.layout,
             reveal = tr.reveal, coverCorner = tr.cornerPx, melt = tr.melt, lyricsAlpha = tr.lyricsAlpha,
+            controlsShown = s.controlsShown,
+            // the phone's title block and transport (as the prototype's phone has them)
+            titleRect = if (s.w == 412f) floatArrayOf(28f, 813f, 356f, 64f) else null,
+            transportRect = if (s.w == 412f) floatArrayOf(16f, 694f, 380f, 110f) else null,
         )
         val u = focusInkUniforms(input)
         fun tile(argb: IntArray, n: Int, name: String) =

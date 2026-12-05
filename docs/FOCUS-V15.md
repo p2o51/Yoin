@@ -116,10 +116,10 @@ The fix:
 - **Latched endpoints.** The stage takes the app cover's rect while the app is at rest, and the app list's top while it is in focus. The app's in-between poses never drive what is drawn.
 - **Hand-over** (`focusHandover`):
   - From the first frame of entering, the stage draws and owns the cover, so the app's cover is hidden.
-  - The app's list steps aside by app focus .1 (about 2–3 frames), because its own focus pose (the enlarged list) starts on the app's spring.
+  - Round 5 (Rebecca's review): the app's list fades out over the stage's e 0 → .35 while the ink lyrics fade in over .20 → .65, so the two overlap and the lyric area is never empty. Until round 5 the list left by app focus .1 and the ink only arrived at .35, which left a frame or two with no lyrics. The trade-off: for the first ~.35 of e the fading list is on its way to its enlarged focus pose.
   - On exit both stay with the stage until `e` is back at 0.
   - If the first pool texture isn't there yet (for example, focus tapped right after a song change), the stage still draws the cover from frame 1. The pool and the ink lyrics bleed in over 0.3 s once the texture lands; nothing waits.
-- **Tests.** `FocusInkHandoffTest` runs the app's spring against the hand-off frame by frame. It checks that the stage draws from the first frame on exactly the app cover's resting rect and is fully opaque there. It checks that the app's focus cover and enlarged list never show, that exit holds the stage until the cover has shrunk back onto that rect, and that mid-way reversals and reduced motion behave. It is a JVM test: Robolectric runs no AGSL, so the pixels themselves are checked by the WebGL renders.
+- **Tests.** `FocusInkHandoffTest` runs the app's spring against the hand-off frame by frame. It checks that the stage draws from the first frame on exactly the app cover's resting rect and is fully opaque there. It checks that the app's focus cover never shows, that the list and the ink lyrics overlap (never both near zero), that exit holds the stage until the cover has shrunk back onto that rect, and that mid-way reversals and reduced motion behave. It is a JVM test: Robolectric runs no AGSL, so the pixels themselves are checked by the WebGL renders.
 
 | e (stage progress) | What happens |
 |---|---|
@@ -128,7 +128,8 @@ The fix:
 | 0 → 1 | **The cover is the shared element.** It grows from that rect to its focus rect (full-bleed on a phone). It stays a card until it meets the screen edges (corners square off between e .6 and .98). |
 | .04 → .88 | **The pool bleeds out of the cover**, revealed by distance from the cover's rect with an inky, wobbling front. The wobble and feather grow from zero. Outside the front the app's resting room still shows. On exit the ink drains back into the cover. |
 | .2 → .85 | **The cover's edge melts** into the pool: dissolve, tendrils and flow, and the status-bar scrim. |
-| .35 → 1 | **The ink lyrics come in** at the focus list's top, in the focus column. |
+| 0 → .35 | **The app's lyric list fades out** (overlapping the ink, below). |
+| .20 → .65 | **The ink lyrics come in** at the focus list's top, in the focus column. |
 | ≥ .995 | The pool covers the screen. The background stops drawing the room under it, and the edge dots move to an overlay above it. |
 
 The app's controls and title keep their own focus motion. On a predictive-back preview the stage and the dots shrink in place with the rest of the stage (`backPreviewTransform`).
@@ -157,9 +158,29 @@ The faces are resolved through Compose's font resolver from the app's own font f
 
 Before/after stills: `focus-v15-android/type-before-after/`.
 
+## Round 5 (device check of 554548bdc, Rebecca's review)
+
+**Glyph overlap ("Letters" → "Let ẗers").** Cause: GoogleSansFlex has ligatures in `liga` (t_t, f_i, f_l, f_f, f_f_i, f_t, t_f …, more in `dlig`). The atlas draws the current line's sharp mask one grapheme at a time, at origins from `Paint.getTextWidths`; for a ligature that puts the whole advance on the first char and 0 on the rest. So the first `t` was drawn alone, then the second `t` landed where the `e` starts. Fix: the atlas shapes and measures with `'liga' 0, 'clig' 0, 'dlig' 0, 'calt' 0` (`FocusAtlasFeatures`), both weights, so per-grapheme drawing matches the shaped row. A guard (`focusSharpOrigins`) falls back to drawing the row whole if any inked grapheme still gets no advance. Joined scripts keep their shaping and are drawn whole. `FocusInkGlyphTest` (Robolectric, native graphics, the app's own font files) covers "Letters", "office", "affluent", fi / fl / ffi / ffl / ft / tt, and Hangul / Japanese mixed with Latin: every inked grapheme has its own advance, origins match the shaped row within 0.75 px, and per-grapheme drawing matches the whole row in pixels. As a negative control it shows that with default features the second `t` gets 0 and the guard falls back.
+
+**Lyrics over the transport (square 673 × 800, and the phone).** The geometry was right: in a Robolectric probe the reported transport top equalled the PAUSE row's top exactly. The cause is the prototype's admission rule: a line shows once its top rises above the PAUSE row + 9 dp, and nothing bounds its bottom. On the prototype's phone that is fine, because its transport isn't drawn over the lyrics, but the app's transport is opaque. Fix: one mechanism for phone and square: the ink lyrics fade out above the transport while it shows. They are gone 16 dp above the PAUSE row's top and fade over the 40 dp above that (`uLyrCut`, scaled by `controlsShown`). When the controls hide at ease, the cut releases and the lyrics run on as before. `FocusInkTransportClearanceTest` composes the real screen at 673 × 800 and 411 × 914 with a stage host. It takes the reported positions and runs the stage's own line layout over a song with wrapping lines. No ink may show within 16 dp of the PAUSE row, and two lines must stay shown when settled. Without the cut it fails. On the square window this leaves about 116 dp of clear window (the phone has 157 dp), so the current line plus the one just sung; a 3-row current line's last row reaches into the fade.
+
+**Controls auto-hide, split.** Entering Focus hides the controls after 0.9 s (with the entry), instead of 4 s. A tap inside Focus that brings them back keeps the full 4 s, reset by every touch or scrub (`rememberFocusEntryIdle`; both scaled by the accessibility timeout).
+
+**Dark covers.** The exit soak's pale pigment was lu + .3 (grey smoke over a black cover). Over near-black (`dimU`, lu < .06 → .32), the lift goes to .05 (dark theme) or lu + .1 (light theme), and the tide-line rim dries sooner (from ex .30 instead of .54). Over a mid-grey pool the soak is unchanged; it is the prototype's look.
+
+**The app's texts over bright ink.** Under the title block and the transport (reported rects, 20 dp feather), the pool keeps its distance from the text's lightness. In the dark theme, ink brighter than .34 luminance is pulled down to .34. In the light theme, ink darker than .62 is lifted to .68. The transport's guard goes with the controls. Single column only; the two columns' title sits by the cover.
+
+**Square cover sides.** The side dissolves are 1.45× the bottom's depth (two columns 1.3×), and they wander along their length (bays and spits, its own noise along y) instead of a straight gradient. The cover was not enlarged to 70 % of the width: on a 673 × 800 window that would take the lyrics' room.
+
+**Landscape.** The multi-line list stays. Beyond the third line, lines keep fading into the pool by distance (tone .30 → .78 over four more lines). The window's top edge fades (gone 64 dp above its top, over 56 dp), and its bottom edge uses the same cut. In Focus at ease the status bar hides with the controls, taking the tablet's app handle (the white bar at the top centre) with it. The frame pads by the bars' stable insets (`systemBarsIgnoringVisibility`), so nothing moves.
+
+Before/after renders (old shaders vs new, same uniforms): `focus-v15-android/round5/`.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.
+
+Round 5: over the v15 pool the dots were barely visible in the first seconds — they are drawn in the cover's own hues, which is what the pool is made of. Over the pool they now step well off its lightness (near-white on the dark pool, the hues deepened toward black on the light paper) at 0.9 alpha instead of 0.55 / 0.45. Not verified on a device.
 
 ## Layouts
 

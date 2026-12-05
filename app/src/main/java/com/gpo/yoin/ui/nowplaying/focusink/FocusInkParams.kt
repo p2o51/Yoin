@@ -66,6 +66,13 @@ object FocusInkParams {
     const val EnDrift = 74.0
     const val Emerge = 9.0
 
+    /**
+     * Android (Rebecca's review, YOI-31): while the transport shows, the ink lyrics are gone this far (dp)
+     * above its first row, fading over [LyricCutFade] dp — the app's own list fades 48 dp above it.
+     */
+    const val LyricCutGap = 16.0
+    const val LyricCutFade = 40.0
+
     // Fixed in the prototype's code (not knobs).
     /** The scroll's ease-out: 0.75 s, cubic. */
     const val ScrollSec = 0.75

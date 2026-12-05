@@ -38,7 +38,7 @@ class FocusInkHandoffTest {
             t += dt
             val app = appSpring(t, from, to)
             val e = h.step(app, dt, reduced = false, appCover = appCoverAt(app), appLyricsTop = 440f)
-            val ho = focusHandover(e, app, artReady = true, hasLyrics = true, glyphsFailed = false, poolReady = true)
+            val ho = focusHandover(e, artReady = true, hasLyrics = true, glyphsFailed = false, poolReady = true)
             val rest = h.restCover!!
             val full = floatArrayOf(0f, 0f, 412f, 412f)
             out += Frame(app, e, ho, FloatArray(4) { rest[it] + (full[it] - rest[it]) * e }, focusTransition(e, 2.625f, 1080f, 2400f))
@@ -62,9 +62,14 @@ class FocusInkHandoffTest {
         for (f in frames) {
             if (f.app > 0.001f) {
                 assertEquals("the app's own focus cover never shows", 1f, f.ho.coverOwned, 0f)
-                // the app list moves into its enlarged focus pose on the app's spring: by then it is gone
-                if (f.app > 0.1f) assertTrue("app list hidden while it scales (app ${f.app}, owned ${f.ho.lyricsOwned})", f.ho.lyricsOwned > 0.95f)
             }
+            // the list and the ink lyrics overlap (list out over e 0 → .35, ink in over .20 → .65): the
+            // lyric area is never empty, and never doubled at full strength
+            val listShown = 1f - f.ho.lyricsOwned
+            if (f.e > 0.001f && f.e < 0.999f) {
+                assertTrue("lyrics present at e ${f.e}: list $listShown ink ${f.tr.lyricsAlpha}", listShown + f.tr.lyricsAlpha > 0.15f)
+            }
+            if (f.e >= ListOutTo) assertEquals("list gone by e .35", 1f, f.ho.lyricsOwned, 1e-6f)
         }
         // the stage takes its time: still well under way when the app's spring has settled
         val appSettled = frames.indexOfFirst { it.app > 0.99f }

@@ -165,6 +165,7 @@ internal fun DrawScope.drawEdgeBand(
     palette: IntArray,
     primary: Color,
     dark: Boolean,
+    overPool: Boolean = false,
 ) {
     state.advance(nowMs, playing)
     val (burst, fade) = edgeBandLife((nowMs - state.bornAtMs) / 1000f)
@@ -181,9 +182,17 @@ internal fun DrawScope.drawEdgeBand(
     val rMax = BandDotRadius * dp * (1f + 0.4f * burst)
     val corner = short * 0.09f
     val limit = bandWidth * 1.7f
+    // Over Focus v15's pool the dots are the cover's own hues, which the pool is made of: they sank into
+    // it (Rebecca's review, YOI-31: barely visible in the first seconds). There they step well off the
+    // pool's lightness — near-white on the dark pool, deep on the light paper — and draw stronger.
     val ink = IntArray(palette.size) { i ->
         val c = Color(palette[i])
-        (if (dark) lerp(c, Color.White, 0.35f) else lerp(c, primary, 0.55f)).toArgb()
+        when {
+            overPool && dark -> lerp(c, Color.White, 0.72f)
+            overPool -> lerp(lerp(c, primary, 0.55f), Color.Black, 0.42f)
+            dark -> lerp(c, Color.White, 0.35f)
+            else -> lerp(c, primary, 0.55f)
+        }.toArgb()
     }
 
     // The faint wash under the band, so the dots sit on light.
@@ -287,7 +296,7 @@ internal fun DrawScope.drawEdgeBand(
         }
         j++
     }
-    val alpha = (if (dark) 0.55f else 0.45f) * focus * min(1f, fade * 1.4f)
+    val alpha = (if (overPool) 0.9f else if (dark) 0.55f else 0.45f) * focus * min(1f, fade * 1.4f)
     dots.draw(drawContext.canvas.nativeCanvas, rMax) { k ->
         val u = k.toFloat() / BandSegments * ink.size
         val a = floor(u).toInt() % ink.size

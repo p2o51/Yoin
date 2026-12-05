@@ -2,6 +2,7 @@ package com.gpo.yoin.ui.nowplaying
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkStage
 import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.runtime.staticCompositionLocalOf
 import com.gpo.yoin.ui.component.shownAlbumName
@@ -76,6 +77,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.systemBarsIgnoringVisibility
 import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentSize
@@ -441,7 +443,7 @@ fun NowPlayingScreen(
     // commit. The lyrics column and the outro hand-over publish here too.
     val transportSignal = remember { NowPlayingTransportSignal() }
     // Focus v15 (focusink/FocusInkStage): the phone column tells it where the transport sits.
-    val focusInkHost = remember { FocusInkHost() }
+    val focusInkHost = LocalFocusInkHost.current ?: remember { FocusInkHost() }
     // The edge dots (EdgeDotBand) keep their short reminder over the v15 pool.
     val focusBandOverlay = remember { FocusBandOverlay() }
 
@@ -1660,7 +1662,8 @@ private fun CompactPlayingContent(
         }
         val focusIdleEligible = stageMode == NowPlayingStageMode.Immersive && focusKeepsList &&
             state.isPlaying && hasSyncedLyrics
-        LyricToolsIdleEffect(focusIdle, focusIdleEligible, FocusIdleMs)
+        val focusEntryIdle = rememberFocusEntryIdle(stageMode == NowPlayingStageMode.Immersive, FocusIdleMs, FocusEnterIdleMs)
+        LyricToolsIdleEffect(focusIdle, focusIdleEligible, FocusIdleMs, focusEntryIdle)
         val focusIdleProgress by animateFloatAsState(
             targetValue = if (focusIdleEligible && focusIdle.idle) 1f else 0f,
             animationSpec = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard),
@@ -1671,6 +1674,8 @@ private fun CompactPlayingContent(
         // transport, instead of trailing it on the slower idle clock.
         val focusIdleShown =
             (minOf(focusIdleProgress, immersiveProgress) * (1f - detailProgress)).coerceIn(0f, 1f)
+        // Focus v15: the ink lyrics stay clear of the transport while it shows (Rebecca's review, YOI-31)
+        SideEffect { focusInkHost?.controlsShown = 1f - focusIdleShown }
         val focusLyricInset = budget.focusLyricInset * compactFocusProgress
         // Awake, the lyrics fade out just above the transport; at ease it
         // fades and the lyrics run on through its whole slot to the title,
@@ -2262,11 +2267,8 @@ private fun CompactPlayingContent(
                                         val compact = resolvedStageProgress.compact
                                         // Focus v15 draws the lyrics itself (the list stays for TalkBack).
                                         val inkOwned = if (page == NowPlayingDetailPage.Lyrics.ordinal) {
-                                            // armed: the list steps aside on the first frame its focus pose starts
-                                            maxOf(
-                                                focusInkHost?.lyricsOwned ?: 0f,
-                                                if (focusInkHost?.armed == true) smoothstepUnit(resolvedStageProgress.immersive / 0.04f) else 0f,
-                                            )
+                                            // the stage's hand-off: out over its e 0 → .35 while the ink comes in
+                                            focusInkHost?.lyricsOwned ?: 0f
                                         } else {
                                             0f
                                         }
@@ -2353,10 +2355,7 @@ private fun CompactPlayingContent(
                                     .heightIn(max = OneLineLyricRowHeight)
                                     .padding(horizontal = horizontalPadding)
                                     .graphicsLayer {
-                                        val ink = maxOf(
-                                            focusInkHost?.lyricsOwned ?: 0f,
-                                            if (focusInkHost?.armed == true) smoothstepUnit(resolvedStageProgress.immersive / 0.04f) else 0f,
-                                        )
+                                        val ink = focusInkHost?.lyricsOwned ?: 0f
                                         alpha = if (focusOpensList) {
                                             compactProgress * (1f - resolvedStageProgress.immersive)
                                         } else {
@@ -2389,6 +2388,7 @@ private fun CompactPlayingContent(
                         alpha = compactProgress,
                         modifier = Modifier.onGloballyPositioned { c ->
                             focusInkHost?.controlsTop = c.positionInRoot().y
+                            focusInkHost?.transportRect?.let { c.boundsInRoot().writeTo(it) }
                         },
                     ) {
                         TickingPlaybackControls(
@@ -2436,7 +2436,10 @@ private fun CompactPlayingContent(
                         oneLine = budget.heroOneLine,
                         modifier = Modifier
                             .padding(horizontal = horizontalPadding)
-                            .onGloballyPositioned { c -> focusInkHost?.titleTop = c.positionInRoot().y },
+                            .onGloballyPositioned { c ->
+                                focusInkHost?.titleTop = c.positionInRoot().y
+                                focusInkHost?.titleRect?.let { c.boundsInRoot().writeTo(it) }
+                            },
                     )
 
                     StageHeightSlot(
@@ -2839,7 +2842,8 @@ private fun TwoColumnPlayingContent(
     val inFocus = stageMode == NowPlayingStageMode.Immersive
     val focusIdle = rememberLyricToolsIdleState()
     val focusIdleEligible = inFocus && state.isPlaying && hasSyncedLyrics && !lyricsSelection.active
-    LyricToolsIdleEffect(focusIdle, focusIdleEligible, FocusIdleMs)
+    val focusEntryIdle = rememberFocusEntryIdle(inFocus, FocusIdleMs, FocusEnterIdleMs)
+    LyricToolsIdleEffect(focusIdle, focusIdleEligible, FocusIdleMs, focusEntryIdle)
     val focusIdleProgress by animateFloatAsState(
         targetValue = if (focusIdleEligible && focusIdle.idle) 1f else 0f,
         animationSpec = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard),
@@ -2872,6 +2876,12 @@ private fun TwoColumnPlayingContent(
         if (focusInkHost != null) {
             focusInkHost.eligible = focusOffered
             focusInkHost.twoColumn = true
+            // the right column's lyrics never meet the transport (it sits under the cover): the cut is
+            // only the column's soft bottom edge
+            focusInkHost.controlsShown = 1f
+            // the single column's text rects don't apply here (the two columns' title sits by the cover)
+            focusInkHost.titleRect.fill(Float.NaN)
+            focusInkHost.transportRect.fill(Float.NaN)
         }
     }
     DisposableEffect(focusInkHost) {
@@ -2888,6 +2898,10 @@ private fun TwoColumnPlayingContent(
     val focus = if (focusOffered) resolvedStageProgress.immersive else 0f
     // Capped by the focus itself, so leaving focus at ease brings the buttons back with the cover.
     val atEase = minOf(focusIdleProgress, focus)
+    // Focus at ease hides the status bar with the controls (Rebecca's review, YOI-31): on a tablet it
+    // carries the system's app handle, a white bar over the top of the cover. The frame pads by the
+    // bars' stable insets ([stableSystemBars]), so nothing moves when it goes.
+    FocusStatusBarsHidden(hidden = inFocus && focusOffered && focusIdleEligible && focusIdle.idle)
     val onBack = { if (stageMode != NowPlayingStageMode.Immersive || !onStageBack()) onDismiss() }
 
     // ── The pieces ───────────────────────────────────────────────────────
@@ -3275,7 +3289,7 @@ private fun TwoColumnPlayingContent(
         when (form) {
             TwoColumnForm.Wide -> {
                 val layoutDirection = LocalLayoutDirection.current
-                val frameInsets = WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
+                val frameInsets = stableSystemBars().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
                 val topInset = with(density) { frameInsets.getTop(density).toDp() }
                 val sideInsets = with(density) {
                     (frameInsets.getLeft(density, layoutDirection) + frameInsets.getRight(density, layoutDirection)).toDp()
@@ -3440,7 +3454,7 @@ private fun TwoColumnPlayingContent(
                     // The cover side also clears the camera cutout (a cover under the hole reads
                     // as damage); the far edge clears it in the right column.
                     .windowInsetsPadding(
-                        WindowInsets.systemBars.union(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
+                        stableSystemBars().union(WindowInsets.displayCutout.only(WindowInsetsSides.Start)),
                     )
                     .padding(horizontal = DenseFramePadding, vertical = DenseFrameVertical),
             ) {
@@ -3566,7 +3580,7 @@ private fun TwoColumnPlayingContent(
                             .fillMaxWidth()
                             .height(topHeight)
                             .windowInsetsPadding(
-                                WindowInsets.systemBars.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
+                                stableSystemBars().only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal),
                             )
                             .padding(start = WideFramePadding, end = WideFramePadding, top = 8.dp, bottom = 12.dp),
                     ) {
@@ -3618,7 +3632,7 @@ private fun TwoColumnPlayingContent(
                             .fillMaxWidth()
                             .weight(1f)
                             .windowInsetsPadding(
-                                WindowInsets.systemBars.only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
+                                stableSystemBars().only(WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal),
                             )
                             .padding(horizontal = WideFramePadding, vertical = 16.dp),
                     ) {
@@ -6127,6 +6141,39 @@ private val FocusLyricsEndFade = 48.dp
 
 /** Focus at ease: this long without a touch, the transport steps away. */
 private const val FocusIdleMs = 4_000L
+
+/** The system bars' insets whether they show or not: Focus at ease hides the status bar without moving the frame. */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun stableSystemBars(): WindowInsets = WindowInsets.systemBarsIgnoringVisibility
+
+/** Hides the status bar (and with it a tablet's app handle) while [hidden]; a swipe shows it transiently. */
+@Composable
+private fun FocusStatusBarsHidden(hidden: Boolean) {
+    val activity = androidx.activity.compose.LocalActivity.current ?: return
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(activity, view, hidden) {
+        val controller = androidx.core.view.WindowCompat.getInsetsController(activity.window, view)
+        if (hidden) {
+            controller.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+        onDispose {
+            if (hidden) controller.show(androidx.core.view.WindowInsetsCompat.Type.statusBars())
+        }
+    }
+}
+
+/** l t r b into [out] (a plain array the Focus stage reads per frame). */
+private fun androidx.compose.ui.geometry.Rect.writeTo(out: FloatArray) {
+    out[0] = left
+    out[1] = top
+    out[2] = right
+    out[3] = bottom
+}
+
+/** Entering Focus by tapping the cover: the controls leave with the entry (Rebecca's review, YOI-31). */
+private const val FocusEnterIdleMs = 900L
 
 // Smoothstep from opaque to clear: no visible onset line.
 private val RunOnFadeStops = listOf(1f, 0.896f, 0.648f, 0.352f, 0.104f, 0f).map { Color.Black.copy(alpha = it) }

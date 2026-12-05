@@ -125,6 +125,13 @@ class FocusInkHost {
     var lyricsTop = Float.NaN
     var lyricsBottom = Float.NaN
 
+    /** 0..1: how much of the transport shows (1 awake, 0 at ease): the ink lyrics stay clear of it by this much. */
+    var controlsShown = 1f
+
+    /** Root px rects (left, top, right, bottom) of the app's title block and transport over the pool; NaN = none. */
+    val titleRect = FloatArray(4) { Float.NaN }
+    val transportRect = FloatArray(4) { Float.NaN }
+
     /** 0..1: how much of the cover the stage draws (the layout fades its own cover by this). */
     var coverOwned by mutableFloatStateOf(0f)
 
@@ -1073,7 +1080,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val drawNow = e > 0.001f
         if (drawing != drawNow) drawing = drawNow
         // the hand-over to the app's own cover and list follows the stage (not the app's faster spring)
-        val ho = focusHandover(e, appFocus, a.art != null, lyr != null && lyr.lineCount > 0, atlasFailed, poolReady)
+        val ho = focusHandover(e, a.art != null, lyr != null && lyr.lineCount > 0, atlasFailed, poolReady)
         host.coverOwned = ho.coverOwned
         host.lyricsOwned = ho.lyricsOwned
         host.poolActive = ho.poolActive
@@ -1088,7 +1095,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         }
         val poolDue = nowNanos - lastPoolRequest >= periodNs
         if (nowNanos - lastDraw < gap && !(poolDue && !drawNow)) return false
-        val sig = signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop)
+        val controlsShown = host.controlsShown
+        val sig = signature(ft, songAt, e, poolMix, poolIn, change, cover, lines.size, shownAtlas, a, dark, frame.row1, frame.winTop) * 31 +
+            controlsShown.toBits() + 7L * host.titleRect[1].toBits() + 13L * host.transportRect[1].toBits()
         if (sig == lastSig && !poolDue) return false
 
         val coverA = (if (change.on) oldArt else a) ?: a
@@ -1112,6 +1121,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             coverCorner = tr.cornerPx,
             melt = tr.melt,
             lyricsAlpha = tr.lyricsAlpha,
+            controlsShown = controlsShown,
+            titleRect = stageRect(host.titleRect, origin, densityPx, titleRectDp),
+            transportRect = stageRect(host.transportRect, origin, densityPx, transportRectDp),
         )
         focusInkUniforms(input, uniforms)
         val old = oldArt ?: a
@@ -1175,6 +1187,19 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     }
 
     /** A cheap fingerprint of everything that changes the composite. */
+    private val titleRectDp = FloatArray(4)
+    private val transportRectDp = FloatArray(4)
+
+    /** A root-px rect (l t r b) as stage dp (x y w h) in [out]; null when not reported. */
+    private fun stageRect(r: FloatArray, origin: Offset, densityPx: Float, out: FloatArray): FloatArray? {
+        if (r[0].isNaN() || r[2] <= r[0]) return null
+        out[0] = (r[0] - origin.x) / densityPx
+        out[1] = (r[1] - origin.y) / densityPx
+        out[2] = (r[2] - r[0]) / densityPx
+        out[3] = (r[3] - r[1]) / densityPx
+        return out
+    }
+
     private fun signature(
         ft: Double,
         songAt: Double,

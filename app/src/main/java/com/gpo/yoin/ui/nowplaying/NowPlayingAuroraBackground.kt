@@ -811,6 +811,7 @@ fun Modifier.nowPlayingAuroraBackground(
                         palette = fs?.palette ?: return@publishBand,
                         primary = primary,
                         dark = isDark,
+                        overPool = true,
                     )
                 }
                 return@drawBehind
@@ -927,6 +928,7 @@ fun Modifier.nowPlayingAuroraBackground(
                             palette = field.palette,
                             primary = primary,
                             dark = isDark,
+                            overPool = true,
                         )
                     }
                 } else if (edgeBand.alive(t)) {
