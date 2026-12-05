@@ -1,0 +1,173 @@
+package com.gpo.yoin.ui.nowplaying.focusink
+
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import java.awt.Font
+import java.awt.RenderingHints
+import java.awt.image.BufferedImage
+import java.io.File
+import javax.imageio.ImageIO
+import kotlin.math.ceil
+
+/**
+ * Not a check: dumps one frame's real uniforms (this package's palette, line timing and uniform
+ * builder) and an AWT-drawn glyph atlas for the WebGL harness that runs FocusInkShaders' AGSL
+ * outside a device (Robolectric can't run AGSL). Skipped unless FOCUS_INK_DUMP names an output
+ * directory and FOCUS_INK_COVERS a directory of the prototype's covers (<key>.png).
+ */
+class FocusInkRenderDumpTest {
+
+    private val owner = listOf("把今天折成一张薄纸", "颜色从背面慢慢渗过来", "你在第三行停了一下", "像印错位的那一版", "边缘晕开 也很好看", "我们不必对齐", "让墨自己找到去处", "纸会记得它的形状", "下一首之前", "再听一遍这一句")
+    private val harbor = listOf("We let the lanterns go", "over the harbor wall", "you said the light would know", "where the tide would fall", "and every paper flame", "drifted out of view", "I never learned its name", "I learned it all from you", "hold the evening still", "let the water glow")
+
+    private val density = 2f
+
+    @Test
+    fun dumpScenes() {
+        val out = System.getenv("FOCUS_INK_DUMP")
+        val covers = System.getenv("FOCUS_INK_COVERS")
+        assumeTrue(out != null && covers != null)
+        System.setProperty("java.awt.headless", "true")
+        val scenes = listOf(
+            Scene("lime", false, owner, 11.2),
+            Scene("dusk", true, owner, 11.2),
+            Scene("harbor", false, harbor, 11.2),
+            Scene("snow", false, owner, 11.2),
+            Scene("lime", false, owner, 9.3, "exit"),
+            Scene("lime", false, owner, 10.2, "exit2"),
+            Scene("dusk", true, owner, 9.6, "exit"),
+            // the prototype's track-change capture: lime → dusk at t 11.2, stepped at 1/30 s
+            Scene("lime", false, owner, 11.2, "track-f015", toKey = "dusk", steps = 16),
+            Scene("lime", false, owner, 11.2, "track-f030", toKey = "dusk", steps = 31),
+        )
+        for (s in scenes) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })
+    }
+
+    private data class Scene(
+        val key: String,
+        val dark: Boolean,
+        val lines: List<String>,
+        val t: Double,
+        val tag: String = "still",
+        val toKey: String? = null,
+        val steps: Int = 0,
+    ) {
+        val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
+    }
+
+    private fun fontFor(text: String, bold: Boolean, sizePx: Float): Font {
+        val cjk = text.any { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.HAN }
+        return if (cjk) {
+            Font("PingFang SC", if (bold) Font.BOLD else Font.PLAIN, 1).deriveFont(sizePx)
+        } else {
+            Font.createFont(Font.TRUETYPE_FONT, File(if (bold) "src/main/res/font/google_sans_flex_700.ttf" else "src/main/res/font/google_sans_flex_500.ttf")).deriveFont(sizePx)
+        }
+    }
+
+    private fun dump(s: Scene, dir: File, coverFile: File, coverFileB: File?) {
+        val img = ImageIO.read(coverFile)
+        val px = img.getRGB(0, 0, img.width, img.height, null, 0, img.width)
+        val source = FocusInkSource.from(px, img.width, img.height)!!
+        val palA = focusInkPalette(source, s.dark)
+        // a track change: step it like the prototype's __advance(1/30) and take the state at that frame
+        val track = if (coverFileB != null) FocusTrackChange().apply { request(1); begin(reducedMotion = false) } else null
+        val shown = FocusInkShown(palA)
+        var lingering: Triple<List<DoubleArray>, DoubleArray, DoubleArray>? = null
+        val imgB = coverFileB?.let { ImageIO.read(it) }
+        val palB = imgB?.let { b -> focusInkPalette(FocusInkSource.from(b.getRGB(0, 0, b.width, b.height, null, 0, b.width), b.width, b.height)!!, s.dark) }
+        var t = s.t
+        var swapClock = 0.0
+        repeat(s.steps) {
+            t += 1 / 30.0
+            if (track!!.step(1 / 30.0)) {
+                lingering = shown.inks()
+                swapClock = t
+            }
+            if (track.swapped && palB != null) shown.chase(palB, chase(1 / 30.0, FocusInkParams.TrPal))
+        }
+        val swapped = track?.swapped == true
+        val pal = if (swapped) palB!! else palA
+        if (imgB != null) ImageIO.write(imgB, "png", File(dir, "coverB.png"))
+        fun smallOf(p: FocusInkPalette) = BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, 32, 32, p.small, 0, 32) }
+        ImageIO.write(smallOf(palA), "png", File(dir, "smallB.png"))
+        val probe = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB).createGraphics()
+        val measure = FocusTextMeasure { text -> probe.getFontMetrics(fontFor(text, true, 27f * 100)).stringWidth(text) / 100f }
+        val frame = FocusLyricFrame(winTop = 495f, winBottom = 813f, row1 = 694f, lyricX = 28f, lyricWidth = 356f)
+        val layouts = focusLayoutLines(s.lines, frame.lyricWidth, 27f, measure)
+        val clock = object : FocusSongClock {
+            override val lineCount = layouts.size
+            override fun startSec(i: Int) = i * 4.6
+        }
+        val metrics = layouts.map { it.metric }
+        // the new song's clock starts 0.8 s in at the hand-over (the prototype's G.t0 = clock − .8)
+        val songT = if (swapped) t - swapClock + 0.8 else if (track != null) t else s.t
+        val lines = focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None)
+        val idx = clock.lineAt(songT)
+        val regular = (lines.minOf { it.index })..(lines.maxOf { it.index })
+        val bold = focusBoldWindow(idx, clock.lineCount)
+        val (regImg, regSlots) = atlas(layouts, regular, 22f / 27f, false)
+        val (boldImg, boldSlots) = atlas(layouts, bold, 1f, true)
+        ImageIO.write(regImg, "png", File(dir, "atlasR.png"))
+        ImageIO.write(boldImg, "png", File(dir, "atlasB.png"))
+        fun small(argb: IntArray) = BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, 32, 32, argb, 0, 32) }
+        ImageIO.write(small(pal.small), "png", File(dir, "small.png"))
+        ImageIO.write(small(pal.band), "png", File(dir, "band.png"))
+        if (track == null) ImageIO.write(small(pal.small), "png", File(dir, "smallB.png"))
+        val input = FocusInkFrameInput(
+            widthDp = 412f, heightDp = 915f, density = density, poolPx = 1f, dark = s.dark,
+            fieldTime = t, spin = track?.spin ?: 0.0, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
+            lingering = lingering, paletteSpread = track?.paletteSpread ?: 2f, paletteSeed = 7f,
+            cover = floatArrayOf(0f, 0f, 412f, 412f), coverOn = true,
+            coverSizeA = img.width.toFloat() to img.height.toFloat(),
+            coverSizeB = (imgB ?: img).width.toFloat() to (imgB ?: img).height.toFloat(),
+            edge = FocusEdgeShape.of(if (swapped) s.toKey!! else s.key), coverTopLuminance = source.topLuminance, track = track, trackSeed = 11f,
+            frame = frame, lines = lines, metrics = metrics,
+            slots = { i -> regSlots[i]?.let { r -> FocusAtlasSlot(r, boldSlots[i]) } },
+            stirs = focusStirs(lines, metrics, frame, false),
+        )
+        val u = focusInkUniforms(input)
+        fun json(m: Map<String, FloatArray>) = m.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":[${v.joinToString(",")}]" }
+        val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
+        File(dir, "uniforms.json").writeText(
+            """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB"}""",
+        )
+    }
+
+    /** The device atlas's layout (FocusInkAtlasBuilder), drawn with AWT: R glyphs, G σ 1.6 dp, B σ 5 dp. */
+    private fun atlas(layouts: List<FocusLineLayout>, range: IntRange, scale: Float, bold: Boolean): Pair<BufferedImage, Map<Int, FloatArray>> {
+        val pad = FocusInkParams.Pad.toFloat()
+        val k = density * scale
+        val slotW = ceil((356f + 2 * pad) * k).toInt()
+        val heights = range.associateWith { ceil((layouts[it].metric.heightDp + 2 * pad) * k).toInt() + 2 }
+        val total = heights.values.sum().coerceAtLeast(1)
+        val mask = BufferedImage(slotW, total, BufferedImage.TYPE_INT_ARGB)
+        val g = mask.createGraphics()
+        g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
+        g.setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_ON)
+        g.color = java.awt.Color.WHITE
+        val slots = HashMap<Int, FloatArray>()
+        var y = 0
+        val lh = 27f * 1.24f
+        for (i in range) {
+            val h = heights.getValue(i)
+            layouts[i].rows.forEachIndexed { r, row ->
+                if (row.isEmpty()) return@forEachIndexed
+                val f = fontFor(row, bold, 27f * k)
+                g.font = f
+                val fm = g.fontMetrics
+                val mid = y + (pad + (r + 0.5f) * lh + 27f * 0.02f) * k
+                g.drawString(row, pad * k, mid + (fm.ascent - fm.descent) / 2f)
+            }
+            slots[i] = floatArrayOf(0f, y.toFloat(), slotW.toFloat(), h.toFloat())
+            y += h
+        }
+        val w = mask.width
+        val hh = mask.height
+        val a = IntArray(w * hh) { val p = mask.getRGB(it % w, it / w); val v = (p ushr 24) and 0xFF; (0xFF shl 24) or (v shl 16) or (v shl 8) or v }
+        val bs = gaussianBlur(a, w, hh, 1.6 * density)
+        val bl = gaussianBlur(a, w, hh, 5.0 * density)
+        val outImg = BufferedImage(w, hh, BufferedImage.TYPE_INT_RGB)
+        for (j in a.indices) outImg.setRGB(j % w, j / w, ((a[j] and 0xFF) shl 16) or ((bs[j] and 0xFF) shl 8) or (bl[j] and 0xFF))
+        return outImg to slots
+    }
+}

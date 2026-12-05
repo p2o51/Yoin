@@ -1,0 +1,43 @@
+package com.gpo.yoin.ui.nowplaying.focusink
+
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+/** Focus v15's lyric wrap (the prototype's `buildAtlas` rules). */
+class FocusInkTextTest {
+
+    /** 10 dp per character. */
+    private val mono = FocusTextMeasure { it.length * 10f }
+
+    @Test
+    fun should_wrapAtWords_when_theLineHasSpaces() {
+        assertEquals(listOf("we let the", "lanterns go"), focusWrap("we let the lanterns go", 110f, mono))
+    }
+
+    @Test
+    fun should_wrapAtCharacters_when_theLineHasNoSpaces() {
+        assertEquals(listOf("把今天折成", "一张薄纸"), focusWrap("把今天折成一张薄纸", 50f, mono))
+    }
+
+    @Test
+    fun should_breakAWordWiderThanTheColumn_when_itCannotFit() {
+        // the long word fills the row it starts on, then breaks by character
+        assertEquals(listOf("ab cd", "efghi", "j"), focusWrap("ab cdefghij", 50f, mono))
+    }
+
+    @Test
+    fun should_measureTheBlock_when_laidOut() {
+        val laid = focusLayoutLines(listOf("one two three", "x"), 80f, 27f, mono)
+        assertEquals(2, laid[0].rows.size)
+        assertEquals(2 * 27f * 1.24f, laid[0].metric.heightDp, 1e-4f)
+        assertEquals(1, laid[1].rows.size)
+        assertEquals(10f, laid[1].metric.widthDp, 0f)
+    }
+
+    @Test
+    fun should_holdTheNeighbours_when_choosingAtlasWindows() {
+        assertEquals(3..6, focusBoldWindow(4, 20))
+        assertEquals(0..2, focusBoldWindow(0, 20))
+        assertEquals(IntRange.EMPTY, focusAtlasWindow(emptyList(), 10))
+    }
+}
