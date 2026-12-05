@@ -188,6 +188,41 @@ class PlaybackAboutUiTest {
         }
     }
 
+    // ------------------------------------------------------------------ WP15
+
+    @Test
+    fun volumeLevelingSetting() {
+        for (dark in listOf(false, true)) {
+            val native = FakeMacPlayerNative()
+            val app = app(native)
+            runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Harness(app, dark, bar = false) { SettingsPage(app) } }
+                frames(900)
+                // A song tagged −3 dB (track) / −9 dB (album) playing By album (the default): −5 dB with the pre-amp.
+                val tagged = track(1, "Morning Static").copy(
+                    replayGain = com.gpo.yoin.desktop.player.TrackReplayGain(trackGainDb = -3f, albumGainDb = -9f, trackPeak = 0.9f, albumPeak = 0.95f),
+                )
+                app.player.play(listOf(tagged))
+                assertEquals(com.gpo.yoin.desktop.player.ReplayGainRules.dbToLinear(-5f), native.gains.last().getValue("al-0000-1"), 1e-5f)
+                val off = onNodeWithTag(SettingsTags.leveling("track"), useUnmergedTree = true)
+                off.performScrollTo()
+                frames(300)
+                shot("settings-volume-leveling-${if (dark) "dark" else "light"}", this)
+                // By track: kept, and the song playing follows at once (−3 dB + 4 dB = +1 dB: full scale, no mix).
+                off.performMouseInput { moveTo(center); press(); release() }
+                frames(600)
+                assertEquals("track", app.store.data.value.settings.volumeLeveling)
+                assertTrue("al-0000-1" !in native.gains.last())
+                onNodeWithTag(SettingsTags.leveling("off"), useUnmergedTree = true).performMouseInput { moveTo(center); press(); release() }
+                frames(600)
+                assertEquals("off", app.store.data.value.settings.volumeLeveling)
+                assertEquals(emptyMap(), native.gains.last())
+                shot("settings-volume-leveling-off-${if (dark) "dark" else "light"}", this)
+            }
+        }
+    }
+
     @Test
     fun skipToastWhenASongCantBePlayed() {
         for (dark in listOf(false, true)) {

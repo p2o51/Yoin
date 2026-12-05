@@ -21,6 +21,8 @@ data class DesktopTrack(
     val contentType: String? = null,
     /** Subsonic: the file's bit rate as the server lists it (kbps); null when unknown. */
     val bitRateKbps: Int? = null,
+    /** Subsonic: the song's ReplayGain tags (OpenSubsonic `replayGain`), for Settings › Volume leveling; null untagged. */
+    val replayGain: TrackReplayGain? = null,
 )
 
 /** What the player tells the user about by itself (a toast), apart from its state. */
@@ -159,6 +161,9 @@ interface DesktopPlayer {
      * Players without streams of their own ignore it.
      */
     fun setStreamQuality(quality: com.gpo.yoin.shared.data.StreamQuality) {}
+
+    /** Settings › Volume leveling: applies at once, to the song playing too (the AV player; others level themselves). */
+    fun setReplayGainMode(mode: ReplayGainMode) {}
 
     /** What the player says by itself (a song skipped after an error, a stream reconnecting). */
     val notices: kotlinx.coroutines.flow.Flow<PlayerNotice> get() = kotlinx.coroutines.flow.emptyFlow()

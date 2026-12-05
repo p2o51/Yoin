@@ -43,6 +43,9 @@ class JnaMacPlayerNative(private val lib: YoinMacLib) : MacPlayerNative {
     override fun replaceAfter(engine: MacEngine, index: Int, items: List<String>) =
         lib.yoin_player_replace_after(engine.id, index, items.joinToString("\n"))
 
+    override fun setGains(gains: Map<String, Float>) =
+        lib.yoin_player_set_gains(gains.entries.joinToString("\n") { (id, v) -> "$id\t$v" })
+
     override fun setNowPlaying(info: NowPlayingInfo) = lib.yoin_nowplaying_set(
         info.title, info.artist, info.album, info.artworkUrl,
         info.durationMs ?: -1, info.positionMs, if (info.playing) 1 else 0,

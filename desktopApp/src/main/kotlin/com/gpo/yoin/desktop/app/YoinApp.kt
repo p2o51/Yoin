@@ -416,6 +416,7 @@ class YoinApp(
             player.setPlayMode(runCatching { PlayMode.valueOf(st.playMode) }.getOrDefault(PlayMode.REPEAT_ALL))
             player.setVolume(st.volume.coerceIn(0f, 1f))
             player.setStreamQuality(StreamQuality.fromKey(st.streamQuality) ?: StreamQuality.Original)
+            player.setReplayGainMode(com.gpo.yoin.desktop.player.ReplayGainMode.fromKey(st.volumeLeveling) ?: com.gpo.yoin.desktop.player.ReplayGainMode.DEFAULT)
         }
         storeNotices()
         connectActiveAccount()
@@ -468,6 +469,15 @@ class YoinApp(
         store.settings { it.copy(streamQuality = quality.key) }
         player.setStreamQuality(quality)
     }
+
+    /** Settings › Volume leveling (Subsonic ReplayGain): kept, and applied at once — to the song playing too. */
+    fun setVolumeLeveling(mode: com.gpo.yoin.desktop.player.ReplayGainMode) {
+        store.settings { it.copy(volumeLeveling = mode.key) }
+        player.setReplayGainMode(mode)
+    }
+
+    val volumeLeveling: com.gpo.yoin.desktop.player.ReplayGainMode get() =
+        com.gpo.yoin.desktop.player.ReplayGainMode.fromKey(store.data.value.settings.volumeLeveling) ?: com.gpo.yoin.desktop.player.ReplayGainMode.DEFAULT
 
     val streamQuality: StreamQuality get() = StreamQuality.fromKey(store.data.value.settings.streamQuality) ?: StreamQuality.Original
 

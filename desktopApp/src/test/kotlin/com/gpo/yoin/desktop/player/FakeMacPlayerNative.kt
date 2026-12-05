@@ -35,6 +35,9 @@ class FakeMacPlayerNative : MacPlayerNative {
     override fun remove(engine: MacEngine, index: Int, count: Int) { calls += "remove($engine,$index,$count)" }
     override fun move(engine: MacEngine, from: Int, to: Int) { calls += "move($engine,$from,$to)" }
     override fun replaceAfter(engine: MacEngine, index: Int, items: List<String>) { calls += "replaceAfter($engine,$index,${items.joinToString("|")})" }
+    /** Every gain table sent (ReplayGain), oldest first. */
+    val gains = mutableListOf<Map<String, Float>>()
+    override fun setGains(gains: Map<String, Float>) { this.gains += gains }
     override fun setNowPlaying(info: NowPlayingInfo) { nowPlaying += info }
     override fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean) {
         nowPlayingUpdates += Triple(positionMs, durationMs, playing)

@@ -113,6 +113,11 @@ data class Settings(
      */
     val streamQuality: String = "original",
     /**
+     * Settings › Playback › Volume leveling ([com.gpo.yoin.desktop.player.ReplayGainMode] key: "off", "track", "album";
+     * Android's and iOS's, By album by default): which ReplayGain value Navidrome / Subsonic songs play at.
+     */
+    val volumeLeveling: String = "album",
+    /**
      * Settings › Lyrics › Translate lyrics into (Android's translation language, [TranslationLanguages.ALL]); null = the
      * default for the app's language ([TranslationLanguages.defaultFor]).
      */

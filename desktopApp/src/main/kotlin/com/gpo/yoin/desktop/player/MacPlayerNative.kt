@@ -115,6 +115,12 @@ interface MacPlayerNative {
      */
     fun replaceAfter(engine: MacEngine, index: Int, items: List<String>)
 
+    /**
+     * Volume leveling: the AV engine's gains, song id (Subsonic) → the linear volume its item plays at (≤ 1), replacing
+     * what was set; songs not listed play as they are. The items already enqueued (the one playing too) follow at once.
+     */
+    fun setGains(gains: Map<String, Float>) {}
+
     fun setNowPlaying(info: NowPlayingInfo)
     fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean)
     fun clearNowPlaying()

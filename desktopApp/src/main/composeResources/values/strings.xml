@@ -721,4 +721,10 @@
     <string name="album_write_comment">Write a comment</string>
     <string name="album_rated">%1$d/%2$d rated</string>
     <string name="edit_home_drag">Drag to reorder</string>
+    <!-- Volume leveling (Mac 0.8 WP15; Android strings_volume_leveling.xml) -->
+    <string name="settings_volume_leveling">Volume leveling</string>
+    <string name="settings_volume_leveling_off">Off</string>
+    <string name="settings_volume_leveling_track">By track</string>
+    <string name="settings_volume_leveling_album">By album</string>
+    <string name="settings_volume_leveling_note">Navidrome and Subsonic songs with ReplayGain tags play at an even volume, by each song's gain or by its album's. Applies at once, to the song playing too. Songs without tags play as they are.</string>
 </resources>

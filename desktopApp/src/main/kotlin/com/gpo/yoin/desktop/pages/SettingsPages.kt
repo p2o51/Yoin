@@ -85,6 +85,11 @@ import com.gpo.yoin.desktop.res.settings_translation_language
 import com.gpo.yoin.desktop.res.settings_translation_note
 import com.gpo.yoin.desktop.res.settings_stream_quality_kbps
 import com.gpo.yoin.desktop.res.settings_stream_quality_note
+import com.gpo.yoin.desktop.res.settings_volume_leveling
+import com.gpo.yoin.desktop.res.settings_volume_leveling_album
+import com.gpo.yoin.desktop.res.settings_volume_leveling_note
+import com.gpo.yoin.desktop.res.settings_volume_leveling_off
+import com.gpo.yoin.desktop.res.settings_volume_leveling_track
 import com.gpo.yoin.desktop.res.settings_stream_quality_original
 import com.gpo.yoin.desktop.res.settings_use
 import com.gpo.yoin.desktop.res.signin_button
@@ -217,6 +222,8 @@ fun SettingsPage(app: YoinApp) {
             Spacer(Modifier.height(16.dp))
             SectionTitle(stringResource(Res.string.settings_playback))
             StreamQualitySetting(app, store.settings.streamQuality)
+            Spacer(Modifier.height(12.dp))
+            VolumeLevelingSetting(app, store.settings.volumeLeveling)
 
             Spacer(Modifier.height(16.dp))
             SectionTitle(stringResource(Res.string.settings_lyrics))
@@ -253,6 +260,7 @@ fun SettingsPage(app: YoinApp) {
 /** Test tags of Settings › Streaming quality and Lyrics. */
 object SettingsTags {
     fun quality(key: String) = "settings.quality.$key"
+    fun leveling(key: String) = "settings.leveling.$key"
     fun language(name: String) = "settings.translationLanguage.$name"
 }
 
@@ -301,6 +309,36 @@ private fun StreamQualitySetting(app: YoinApp, current: String) {
         }
         Text(
             stringResource(Res.string.settings_stream_quality_note), style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
+        )
+    }
+}
+
+/**
+ * Settings › Playback › Volume leveling (Android's Settings › Playback › Volume leveling, iOS's Subsonic account page):
+ * Off / By track / By album, one choice, applied at once — to the song playing too. Navidrome / Subsonic songs with
+ * ReplayGain tags only ([com.gpo.yoin.desktop.player.ReplayGainRules]).
+ */
+@Composable
+private fun VolumeLevelingSetting(app: YoinApp, current: String) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(Res.string.settings_volume_leveling), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            com.gpo.yoin.desktop.player.ReplayGainMode.entries.forEach { m ->
+                val label = stringResource(
+                    when (m) {
+                        com.gpo.yoin.desktop.player.ReplayGainMode.OFF -> Res.string.settings_volume_leveling_off
+                        com.gpo.yoin.desktop.player.ReplayGainMode.TRACK -> Res.string.settings_volume_leveling_track
+                        com.gpo.yoin.desktop.player.ReplayGainMode.ALBUM -> Res.string.settings_volume_leveling_album
+                    },
+                )
+                Box(Modifier.testTag(SettingsTags.leveling(m.key))) {
+                    Chip(label, current == m.key) { if (current != m.key) app.setVolumeLeveling(m) }
+                }
+            }
+        }
+        Text(
+            stringResource(Res.string.settings_volume_leveling_note), style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.widthIn(max = 560.dp),
         )
     }

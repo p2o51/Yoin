@@ -28,6 +28,8 @@ final class AVEngine {
     private var highestQueued = -1
     private var playerObservers: [NSKeyValueObservation] = []
     private var lastEmitted = ""
+    /// Volume leveling: each song's ReplayGain as its item's audio mix (ReplayGain.swift).
+    let replayGain = ReplayGainTable()
     private lazy var ticker = MainTicker(interval: 0.5) { [weak self] in self?.tick(force: false) }
 
     private init() {
@@ -100,6 +102,7 @@ final class AVEngine {
     /// A player item for segment index [i], indexed and watched for failure.
     private func makeItem(_ i: Int) -> AVPlayerItem {
         let item = AVPlayerItem(asset: AVURLAsset(url: urls[i]))
+        replayGain.apply(to: item, url: urls[i])
         let key = ObjectIdentifier(item)
         indexOf[key] = i
         let gen = generation
@@ -325,6 +328,16 @@ final class AVEngine {
         queued.forEach(drop)
         indexOf = indexOf.filter { $0.value >= 0 }
         highestQueued = max(cur, last)
+    }
+
+    /// New ReplayGain table ("id\tlinear" lines): the items enqueued now (the one playing included) follow at once, as
+    /// on Android and iOS.
+    func setGains(_ lines: [String]) {
+        replayGain.replace(lines)
+        for item in player.items() {
+            guard let i = indexOf[ObjectIdentifier(item)], urls.indices.contains(i) else { continue }
+            replayGain.apply(to: item, url: urls[i])
+        }
     }
 
     func setVolume(_ v: Float) {

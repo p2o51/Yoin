@@ -84,6 +84,7 @@ class RoutingDesktopPlayer(val local: DesktopPlayer, val spotify: SpotifyConnect
 
     /** Subsonic streams play on this Mac's player only. */
     override fun setStreamQuality(quality: com.gpo.yoin.shared.data.StreamQuality) = local.setStreamQuality(quality)
+    override fun setReplayGainMode(mode: ReplayGainMode) = local.setReplayGainMode(mode)
 
     override val notices: kotlinx.coroutines.flow.Flow<PlayerNotice> get() = local.notices
 

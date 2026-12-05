@@ -52,6 +52,7 @@ class SubsonicMapper(private val urls: SubsonicUrls) {
             durationMs = s.durationSec?.let { it * 1000L },
             streamUrl = urls.stream(s.id),
             suffix = s.suffix, contentType = s.contentType, bitRateKbps = s.bitRate?.takeIf { it > 0 },
+            replayGain = com.gpo.yoin.desktop.player.TrackReplayGain.of(s.audio),
         ),
         number = s.track, disc = s.disc, albumId = s.albumId, artistId = s.artistId, coverRef = s.coverArtId,
         year = s.year, genre = s.genre, starred = s.starred, serverRating = s.userRating, playCount = s.playCount,

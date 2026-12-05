@@ -65,6 +65,16 @@ public func yoin_player_set_volume(_ engine: Int32, _ volume: Float) {
     engineCall(engine, musicKit: { _ in }, av: { $0.setVolume(volume) })
 }
 
+/// Volume leveling (ReplayGain): replaces the AV engine's gains with [entries] ("songId\tlinear" per line; a song not
+/// listed plays as it is). The items enqueued now — the one playing included — follow at once. MusicKit has none
+/// (Apple Music levels its own songs).
+@_cdecl("yoin_player_set_gains")
+public func yoin_player_set_gains(_ entries: UnsafePointer<CChar>?) {
+    let lines = entries.map { String(cString: $0) }?
+        .split(separator: "\n", omittingEmptySubsequences: true).map(String.init) ?? []
+    onMain { AVEngine.shared.setGains(lines) }
+}
+
 /// Drops the items after the current one, so [engine] sends `ended` when the current item ends and the
 /// JVM picks the next one (a shuffle / repeat change). The current item keeps playing without a break.
 @_cdecl("yoin_player_end_after_current")

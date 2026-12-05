@@ -856,6 +856,31 @@ Your own score and comment for an album, Android's album rating UX (`AlbumDetail
   takes them; clears as values), `AlbumRatingUiTest` (the average, Rate and comment, the bar's release, the count,
   Done, the header, clearing; the scrapbook's pen and clipping; PNGs light / dark), `HomeEchoesUiTest` (Edit Home drag).
 
+## Volume leveling (Mac 0.8 WP15, 2026-12-06)
+
+- **Settings › Playback › Volume leveling** under Streaming quality: **Off / By track / By album** (Android's and iOS's
+  words: 关 / 按曲目 / 按专辑), one choice, By album by default (owner 2026-11-04, Android and iOS), kept as
+  `settings.volumeLeveling` (Android's keys `off` / `track` / `album`), applied at once — to the song playing and the
+  preloaded ones too. A note says what it covers (Navidrome / Subsonic songs with ReplayGain tags; untagged songs play
+  as they are). Android shows it only for accounts with ReplayGain; the Mac shows it always (it only ever acts on
+  Subsonic songs).
+- **The gain** (`player/ReplayGain.kt`, ported from Android `player/ReplayGain.kt` + `data/model/ReplayGain.kt`): the
+  song's OpenSubsonic `replayGain` (:shared `SongAudio`, now on `DesktopTrack.replayGain`), "0 dB and no peak" read as no
+  tag; By track = the track gain, By album = the album gain else the track's; +4 dB pre-amp; lowered so the song's peak
+  (the track's, else the album's) stays at full scale; untagged and Off = unity.
+- **Where it applies**: the Swift AV engine (`ReplayGain.swift`, iOS's AVAudioMix method; docs/mac-player.md): each
+  item's audio mix from a table the JVM sends per song id (`MacPlayerNative.setGains` → `yoin_player_set_gains`). Local
+  and streamed Subsonic files, transcodes included (as Android). Not Apple Music or Spotify: Android levels neither
+  (their services do).
+- **Differs from Android**: AVAudioMix can't raise a song (volume ≤ 1, iOS's limit too), so a gain above 0 dB (a quiet
+  master, often only after the +4 dB pre-amp) plays at full scale where Android's audio processor would boost it up to
+  the peak. Not here: iOS's Spatial audio switch, a ReplayGain debug line, Android's tip for the setting.
+- Tests: `ReplayGainTest` (Android's vectors: sources, pre-amp, peak guard, untagged / Off, the server's zeros, the Mac
+  cap; the table sent at load, for added songs and when the setting changes, not resent unchanged; kept across
+  launches), `PlaybackAboutUiTest.volumeLevelingSetting` (the chips reach the store and the playing song's gain; PNGs
+  light / dark), `swift test` `ReplayGainTests` (the table's parsing and cap, each queued item's AVAudioMix volume, a new
+  table reaching the items already enqueued, no mix for unity).
+
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (AI translations and the translation language, song About, playlist backups — carried, not shown; "Cloud sync with Android");

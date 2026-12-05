@@ -85,6 +85,15 @@ Background: `docs/mac-compose-spike.md`.
   until the server takes them — sent at once, again when an account connects — and go only to the account they were
   heard on; a song the server no longer has is dropped. So the phone's server-driven Home (Jump Back In, recently
   played, play counts) shows Mac listening. `MacScrobblerTest`.
+- Volume leveling (Mac 0.8 WP15; iOS `ReplayGain.swift` ported as `mac/YoinMacPlayer/.../ReplayGain.swift`): the JVM
+  picks each Subsonic song's gain (`player/ReplayGain.kt`: Android's `appliedReplayGain` — By track / By album (album
+  gain, else the track's), +4 dB pre-amp, the song's peak kept at full scale, untagged songs and Off as they are; the
+  server's "0 dB, no peak" read as no tag, Android's `ReplayGain.of`) and sends the queue's table with
+  `yoin_player_set_gains` ("songId\tlinear" lines, ≤ 1) before the items it covers: at each load, when songs are
+  added, and when Settings › Volume leveling changes. The AV engine gives each item its gain as an `AVAudioMix` when
+  it's made (keyed by the stream URL's `id`), and a new table reaches the items already enqueued — the one playing
+  too. AVAudioMix can't boost (volume ≤ 1), as on iOS, so a gain above 0 dB plays at full scale where Android's
+  processor would raise it. MusicKit and Spotify have none (their services level the songs).
 - Volume: `setVolume` sets AVQueuePlayer's volume. ApplicationMusicPlayer has no volume API on macOS;
   Apple Music follows the system output volume.
 - MusicKit has no "queue finished" signal; the engine infers it (playback stopped by itself within
@@ -162,7 +171,8 @@ AVQueuePlayer's FLAC → MP3 move, end-of-queue, and Now Playing with artwork.
   side), but not pressed for real; whether ApplicationMusicPlayer also registers its own remote
   handlers on macOS is unverified. What Control Center actually displays was not captured
   (the readback is from our own MPNowPlayingInfoCenter).
-- Apple Music volume is the system volume; no ReplayGain; no sample-accurate gapless for streams.
+- Apple Music volume is the system volume; ReplayGain only turns songs down (AVAudioMix); no sample-accurate gapless for
+  streams.
 - `signMacApp`'s `.app` is not hardened/notarized (fine for a local dev build); the release build is
   `scripts/mac/release-dmg.sh` (Developer ID, hardened runtime, `allow-jit`, notarization; `docs/mac-ui.md`
   "Release DMG").

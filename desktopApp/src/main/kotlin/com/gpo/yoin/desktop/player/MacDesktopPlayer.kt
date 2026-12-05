@@ -87,6 +87,9 @@ class MacDesktopPlayer(
     private var released = false
     private var nowPlaying: NowPlayingSnapshot? = null
     private var quality: StreamQuality = StreamQuality.Original
+    private var replayGainMode: ReplayGainMode = ReplayGainMode.DEFAULT
+    /** The gain table last sent to the AV engine (sent again only when it changes). */
+    private var sentGains: Map<String, Float>? = null
     private val _notices = MutableSharedFlow<PlayerNotice>(extraBufferCapacity = 16)
     override val notices: Flow<PlayerNotice> = _notices.asSharedFlow()
 
@@ -244,6 +247,23 @@ class MacDesktopPlayer(
         this.quality = quality
     }
 
+    /** Volume leveling: the new gains go to the AV engine now, so the song playing and the preloaded ones follow. */
+    override fun setReplayGainMode(mode: ReplayGainMode) = locked {
+        replayGainMode = mode
+        sendGains()
+    }
+
+    /**
+     * The queue's ReplayGain table ([ReplayGainRules.table]: Android's rules, the Mac's ≤ 1 limit) to the AV engine,
+     * when it changed. Keyed by song id, so it holds whatever the engine has or will be given from this queue.
+     */
+    private fun sendGains() {
+        val table = ReplayGainRules.table(pq.tracks, replayGainMode)
+        if (table == sentGains) return
+        sentGains = table
+        native.setGains(table)
+    }
+
     override fun release() = locked {
         if (released) return@locked
         cancelRetry()
@@ -323,6 +343,7 @@ class MacDesktopPlayer(
         }
         val at = pq.insertionIndex(next)
         pq = pq.insert(at, added)
+        sendGains()
         segmentInserted(at, tracks)
         setState { it }
     }
@@ -409,7 +430,11 @@ class MacDesktopPlayer(
         segment?.takeIf { it.engine != seg.engine }?.let { native.stop(it.engine) }
         segment = seg
         val items = (seg.start until seg.end).map { itemFor(queue[it]) }
-        if (seg.engine == MacEngine.AV) native.setVolume(MacEngine.AV, volume)
+        if (seg.engine == MacEngine.AV) {
+            native.setVolume(MacEngine.AV, volume)
+            // Before the items: each one gets its gain as it is made.
+            sendGains()
+        }
         native.setQueue(seg.engine, generation, items, index - seg.start, positionMs, autoplay)
         setState {
             it.copy(
