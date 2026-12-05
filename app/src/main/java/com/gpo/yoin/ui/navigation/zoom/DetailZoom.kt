@@ -10,6 +10,8 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
@@ -27,7 +29,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.shared.tokens.YoinTokens
 import com.gpo.yoin.ui.detail.DetailPageKind
-import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 
 /** The zoom's numbers, in one place (no magic numbers at the call sites). */
 internal object DetailZoomTokens {
@@ -56,21 +57,13 @@ internal object DetailZoomTokens {
     const val FallbackFadeEnd = 0.6f
 
     /**
-     * The transition's length while the back gesture runs. The finger only previews (the page
-     * shrinks in place, DetailZoomGeometry.previewFrame); the flight into the card starts on release
-     * and runs on its own clock ([CommitFlightMs]). NavDisplay seeks the transition to the gesture's
-     * progress p and, on release, plays the rest of it over (1 − p) × this — the page entry lives that
-     * long, so this keeps it alive for the whole flight from any realistic release point (p ≤ 0.85).
-     * After the flight the page draws and composes nothing, so the rest is invisible and untouchable.
+     * The transition's length while the back gesture runs (NavDisplay seeks it). The page ignores
+     * it: the finger previews (the page shrinks in place, DetailZoomGeometry.previewFrame), and a
+     * committed release is taken over (DetailZoomController.takeOverPop) — the page keeps its route
+     * and flies home on its own clock, then pops itself.
      */
-    const val PredictiveDurationMs = 3_000
+    const val PredictiveDurationMs = 450
 
-    /**
-     * Released: the shrunk page flies into its card on the open's spring (≈ this long to settle). With
-     * less of NavDisplay's seek left than that (a release past ~85 % of the gesture) it flies on an
-     * EMPHASIZED tween that fits instead.
-     */
-    val CommitFlightMs: Int = BackMotionTokens.PostCommitDurationMs
 
     /** The page's own bottom bar is gone by this much of the eased gesture (the shell's bar is the one bar). */
     const val BarYieldEnd = 0.25f
@@ -208,6 +201,7 @@ internal class DetailZoomController(
     internal var lastDrawnOnHero: Boolean = false
     internal var lastDrawnPhase: String = "rest"
     internal var lastDrawnScale: Float = 1f
+    internal var lastDrawnAlpha: Float = 1f
 
     /**
      * A card was tapped: it is the zoom source if the page it opens is pushed now. [coverModel],
@@ -253,7 +247,7 @@ internal class DetailZoomController(
 
     internal fun detachPage(key: String) {
         presented.remove(key)
-        popped.remove(key)
+        committed.remove(key)
         release(key)
         if (!holds.containsKey(key)) seeds.remove(key)
     }
@@ -275,14 +269,40 @@ internal class DetailZoomController(
 
     internal fun source(key: String): DetailZoomSourceRecord? = sources[key]
 
-    private val popped = HashSet<String>()
+    private val committed = HashSet<String>()
+    private var gestureKey: String? = null
 
-    /** The page with [zoomKey] was popped (NavDisplay's onBack: a button back or a committed gesture). */
-    fun notePopped(zoomKey: String?) {
-        if (zoomKey != null) popped += zoomKey
+    /** The page under a back gesture right now (finger down), if a zoom page. */
+    internal fun beginGesture(key: String) {
+        gestureKey = key
     }
 
-    internal fun consumePopped(zoomKey: String): Boolean = popped.remove(zoomKey)
+    internal fun endGesture(key: String) {
+        if (gestureKey == key) gestureKey = null
+    }
+
+    /**
+     * NavDisplay's onBack for the page with [zoomKey]. A committed back GESTURE on a zoom page is
+     * taken over (true): the route stays while the page flies into its card, and [landed] pops it
+     * once it is there — so the flight never races NavDisplay's transition. Anything else (a button,
+     * the arrow, 3-button back) pops at once (false).
+     */
+    fun takeOverPop(zoomKey: String?): Boolean {
+        if (zoomKey == null || gestureKey != zoomKey) return false
+        committed += zoomKey
+        return true
+    }
+
+    internal fun consumeCommitted(zoomKey: String): Boolean = committed.remove(zoomKey)
+
+    /** Pops the route of a page that has landed in its card (set by the host's back stack). */
+    var onLanded: (zoomKey: String) -> Unit = {}
+
+    internal fun landed(zoomKey: String) = onLanded(zoomKey)
+
+    /** A page flying home after a committed gesture: the shell under it must keep drawing. */
+    var flying by mutableStateOf<String?>(null)
+        internal set
 
     internal fun onTransition(zoomKey: String?, predictive: Boolean) {
         transitionKey = zoomKey

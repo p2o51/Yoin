@@ -208,7 +208,7 @@ internal object DetailZoomGeometry {
             // No card: the shrunk page goes on down where it is and fades.
             return base.copy(alpha = 1f - smoothStep(0f, 1f, p))
         }
-        // The card's picture comes back over the last stretch, riding the hero onto the cover.
+        // The card's picture comes back as the page goes, riding the hero onto the cover.
         val heroNow = Rect(
             offset = page.topLeft + (anchor.topLeft - page.topLeft) * scale + translation,
             size = anchor.size * scale,
@@ -216,7 +216,9 @@ internal object DetailZoomGeometry {
         val snapshotScale = heroNow.width / source.cover.width
         return base.copy(
             alpha = 1f - smoothStep(1f - DetailZoomTokens.PageFadeInEnd, 1f, p),
-            snapshotAlpha = smoothStep(1f - DetailZoomTokens.SnapshotFadeEnd, 1f, p),
+            // The hand-over to the card's own picture happens only in the last stretch, as the
+            // page fades: no ghost of the card over an opaque page.
+            snapshotAlpha = smoothStep(1f - DetailZoomTokens.PageFadeInEnd, 1f, p),
             snapshotScale = snapshotScale,
             snapshotOffset = (heroNow.topLeft - page.topLeft) -
                 (source.cover.topLeft - source.container.topLeft) * snapshotScale,

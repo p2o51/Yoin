@@ -307,10 +307,12 @@ internal fun YoinNavHost(
         val popPage: () -> Boolean = remember(backStack) {
             {
                 if (backStack.size > 1) {
-                    // A zoom page learns it was popped (a committed back gesture flies it home).
-                    zoomController.notePopped((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull)
-                    topPageSettled = false
-                    backStack.removeLastOrNull()
+                    // A committed back gesture on a zoom page is taken over: the page keeps its
+                    // route while it flies into its card, and pops itself once it has landed.
+                    if (!zoomController.takeOverPop((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull)) {
+                        topPageSettled = false
+                        backStack.removeLastOrNull()
+                    }
                     true
                 } else {
                     false
@@ -338,6 +340,15 @@ internal fun YoinNavHost(
                 topPageSettled = false
                 val id = nextRouteInstance++
                 backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id))
+            }
+        }
+        // A page that flew home pops its own route on landing (no transition left to see).
+        SideEffect {
+            zoomController.onLanded = { key ->
+                if ((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull == key && backStack.size > 1) {
+                    topPageSettled = false
+                    backStack.removeLastOrNull()
+                }
             }
         }
         val currentZoomEnabled by rememberUpdatedState(zoomEnabled)
@@ -398,7 +409,9 @@ internal fun YoinNavHost(
             // 2026-12-05: dot-grid covers and white thumbnails under predictive back).
             ShellUnderPages(
                 covered = shellCovered,
-                pageSettled = { topPageSettled },
+                // A page flying home keeps its route (and its settled transition) until it lands:
+                // the shell under it draws all the while.
+                pageSettled = { topPageSettled && zoomController.flying == null },
                 shell = {
                     // At rest, always visible: the scope Home's Now Playing morph reads.
                     AnimatedVisibility(visible = true, enter = EnterTransition.None, exit = ExitTransition.None) {

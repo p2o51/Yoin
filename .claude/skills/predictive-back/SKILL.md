@@ -374,12 +374,13 @@ page only shrinks in place (`previewFrame`: the AOSP pose, 0.9 + screen corner,
 edge margin; the card stays visible); release + commit, it flies from exactly
 that pose into the card on the same spring (`commitFrame`; the card re-measured
 at commit, flown to only if on screen enough, else it goes on down and fades);
-cancel springs the pose home (`predictiveBackSettleSpring`). NavDisplay still
-seeks the transition (so the shell is composed and laid out under the gesture),
-over a long `PredictiveDurationMs` so the entry outlives the flight; the page
-reads the gesture from the window's NavigationEvent dispatcher and learns of the
-commit from `DetailZoomController.notePopped` (popPage). After landing it
-composes nothing for the rest of the seek. Under the gesture the page's own
+cancel springs the pose home (`predictiveBackSettleSpring`). The page reads the
+finger from the window's NavigationEvent dispatcher (not NavDisplay's seek). A
+committed gesture is TAKEN OVER: popPage asks `DetailZoomController.takeOverPop`,
+the route stays, NavDisplay returns its transition to the page, and the page
+flies home on its own coroutine (opaque; only the last 15% fades into the card's
+own picture), then pops itself (`onLanded`) — the flight never depends on how
+much of NavDisplay's transition is left. Landed, it composes nothing. Under the gesture the page's own
 bar bows out (`LocalDetailZoomChromeAlpha`): the shell's bar beneath is the ONE
 bar. The shell itself is composed once, OUTSIDE NavDisplay, under the pages
 (`ShellUnderPages`; NavDisplay's root entry is an empty placeholder): back

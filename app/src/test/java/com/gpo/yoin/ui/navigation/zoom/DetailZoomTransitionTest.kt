@@ -178,6 +178,21 @@ class DetailZoomTransitionTest {
         return Rect(coordinates.localToWindow(rect.topLeft), coordinates.localToWindow(rect.bottomRight))
     }
 
+    private fun zoomKeyOf(route: Route): String? = when (route) {
+        is Album -> route.zoomKey
+        is ColdAlbum -> route.zoomKey
+        Shell -> null
+    }
+
+    init {
+        controller.onLanded = { key ->
+            if (backStack.size > 1 && zoomKeyOf(backStack.last()) == key) {
+                pageSettled = false
+                backStack.removeAt(backStack.lastIndex)
+            }
+        }
+    }
+
     private fun open(key: DetailZoomKey) {
         pageSettled = false
         val zoomKey = controller.claim(key.kind, key.id)
@@ -201,16 +216,12 @@ class DetailZoomTransitionTest {
                     NavDisplay(
                         backStack = backStack,
                         onBack = {
-                            pageSettled = false
-                            // As YoinNavHost's popPage: the zoom page learns it was popped.
-                            controller.notePopped(
-                                when (val top = backStack.last()) {
-                                    is Album -> top.zoomKey
-                                    is ColdAlbum -> top.zoomKey
-                                    Shell -> null
-                                },
-                            )
-                            backStack.removeAt(backStack.lastIndex)
+                            // As YoinNavHost's popPage: a committed gesture on a zoom page is taken
+                            // over (the page flies home, then pops itself through onLanded).
+                            if (!controller.takeOverPop(zoomKeyOf(backStack.last()))) {
+                                pageSettled = false
+                                backStack.removeAt(backStack.lastIndex)
+                            }
                         },
                         transitionSpec = { with(DetailZoomTransitions) { push(controller, true) { fade() } } },
                         popTransitionSpec = {
@@ -632,6 +643,56 @@ class DetailZoomTransitionTest {
         assertEquals(listOf<Route>(Shell), backStack.toList())
         assertFalse("the card shows itself once landed", controller.isPresented(activitiesAl1))
     }
+
+    /**
+     * Device QA 2026-12-05: a late release flew for ~100 ms as a ghosted crossfade. From any release
+     * point the page stays opaque through the flight (only its last 15 % fades) and closes on the card
+     * steadily, on the open's spring.
+     */
+    private fun assertOpaqueFlightFrom(release: Float) {
+        setContent()
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        startGesture(minOf(release, 0.25f))
+        moveGesture(release)
+        rule.runOnUiThread { backInput.backCompleted() }
+        val frames = mutableListOf<Triple<Float, Float, Rect>>() // (flight progress, page alpha, hero on screen)
+        var card: Rect? = null
+        repeat(90) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") {
+                frames += Triple(1f - controller.lastDrawnProgress, controller.lastDrawnAlpha, pageHeroOnScreen())
+                card = controller.source(activitiesAl1)?.rects()?.cover
+            }
+        }
+        val target = requireNotNull(card) { "never flew (release $release)" }
+        assertTrue("a real flight, not a cut (release $release): ${frames.size} frames", frames.size >= 12)
+        frames.forEach { (u, alpha, _) ->
+            if (u < 0.8f) assertTrue("alpha $alpha at u=$u (release $release)", alpha >= 0.85f)
+        }
+        // The hero closes on the card's cover steadily.
+        var last = Float.MAX_VALUE
+        frames.forEach { (u, _, hero) ->
+            val gap = kotlin.math.hypot(hero.center.x - target.center.x, hero.center.y - target.center.y) +
+                kotlin.math.abs(hero.width - target.width)
+            assertTrue("moves away from the card at u=$u (release $release)", gap <= last + 1f)
+            last = gap
+        }
+        assertTrue("lands on the card (release $release)", last < 4f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    @Test
+    fun should_flyOpaqueIntoTheCard_when_releasedAt30Percent() = assertOpaqueFlightFrom(0.3f)
+
+    @Test
+    fun should_flyOpaqueIntoTheCard_when_releasedAt60Percent() = assertOpaqueFlightFrom(0.6f)
+
+    @Test
+    fun should_flyOpaqueIntoTheCard_when_releasedAt95Percent() = assertOpaqueFlightFrom(0.95f)
 
     /** iOS「老是乱飞」: a card that left the screen while the finger was down is never flown to. */
     @Test
