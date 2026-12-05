@@ -95,6 +95,13 @@ internal class DetailZoomHero(val seed: DetailZoomSeed?) {
     }
 }
 
+/**
+ * The page's own bottom bar's opacity, read at draw time: under the back gesture the page's bar
+ * bows out while the shell's bar (beneath the shrinking page) stays put — one bar, never two.
+ * Null outside a zoom page.
+ */
+internal val LocalDetailZoomChromeAlpha = staticCompositionLocalOf<(() -> Float)?> { null }
+
 /** The zooming page's hero, for the detail screens' hero covers; null outside a zoom page. */
 internal val LocalDetailZoomHero = staticCompositionLocalOf<DetailZoomHero?> { null }
 
@@ -143,7 +150,10 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
         label = "detailZoom",
     ) { target -> if (target == EnterExitState.Visible || !zooms) 1f else 0f }
     val entering = transition.targetState == EnterExitState.Visible
-    SideEffect { state.entering = entering }
+    SideEffect {
+        state.entering = entering
+        state.transitionValue = { progress.value }
+    }
 
     // The back gesture (Material predictive back): while the finger is down the page only shrinks
     // in place; released, it flies into its card from that pose (or, the card gone, goes on down and
@@ -205,6 +215,7 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
 
     CompositionLocalProvider(
         LocalDetailZoomHero provides hero,
+        LocalDetailZoomChromeAlpha provides state.chromeAlpha,
         // The zoom is the page's entrance: the hero's staged grow-in would fight it.
         LocalSkipStagedReveal provides true,
     ) {
@@ -257,6 +268,23 @@ internal class DetailZoomPageState(
         private set
     var lastPreviewEased: Float = 0f
         private set
+
+    /** The page's own bar: gone over the first stretch of the gesture, back if it is cancelled. */
+    val chromeAlpha: () -> Float = {
+        when (backPhase) {
+            BackPhase.None -> 1f
+            BackPhase.Gesture -> {
+                // NavDisplay seeks the transition (linear) to the gesture's progress: 1 − t.
+                val eased = YoinMotion.backGestureEasing.transform((1f - transitionValue()).coerceIn(0f, 1f))
+                1f - DetailZoomGeometry.smoothStep(0f, DetailZoomTokens.BarYieldEnd, eased)
+            }
+            BackPhase.Settle -> 1f - DetailZoomGeometry.smoothStep(0f, DetailZoomTokens.BarYieldEnd, settle.value)
+            BackPhase.Flight, BackPhase.Landed -> 0f
+        }
+    }
+
+    /** The entry transition's zoom value (a snapshot read), for draw-time reads outside the page layer. */
+    var transitionValue: () -> Float = { 1f }
 
     private var flightStart: DetailZoomFrame = DetailZoomFrame.Rest
     private var flightSource: DetailZoomSourceRects? = null

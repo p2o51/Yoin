@@ -17,6 +17,14 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterExitState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
@@ -292,12 +300,16 @@ internal fun YoinNavHost(
         // card here, shell pushes claim it into the route.
         val zoomController = remember { DetailZoomController() }
         val backStack = rememberNavBackStack(YoinRoute.Shell)
+        // The page on top has finished arriving and covers the shell (it then skips drawing).
+        // Cleared by every push and pop before their first frame; entries set it once settled.
+        var topPageSettled by remember { mutableStateOf(false) }
         var nextRouteInstance by rememberSaveable { androidx.compose.runtime.mutableLongStateOf(1L) }
         val popPage: () -> Boolean = remember(backStack) {
             {
                 if (backStack.size > 1) {
                     // A zoom page learns it was popped (a committed back gesture flies it home).
                     zoomController.notePopped((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull)
+                    topPageSettled = false
                     backStack.removeLastOrNull()
                     true
                 } else {
@@ -309,18 +321,21 @@ internal fun YoinNavHost(
         // slide; pushes from the shell take the tapped card's zoom key when there is one.
         val pushNav3Album: (String) -> Unit = remember(backStack) {
             { albumId ->
+                topPageSettled = false
                 val id = nextRouteInstance++
                 backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id))
             }
         }
         val pushNav3Artist: (String) -> Unit = remember(backStack) {
             { artistId ->
+                topPageSettled = false
                 val id = nextRouteInstance++
                 backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id))
             }
         }
         val pushNav3Playlist: (String) -> Unit = remember(backStack) {
             { playlistId ->
+                topPageSettled = false
                 val id = nextRouteInstance++
                 backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id))
             }
@@ -331,6 +346,7 @@ internal fun YoinNavHost(
         }
         val pushShellAlbum: (String) -> Unit = remember(backStack) {
             { albumId ->
+                topPageSettled = false
                 val id = nextRouteInstance++
                 val zoomKey = zoomKeyFor(DetailPageKind.Album, albumId)
                 backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id, zoomKey = zoomKey))
@@ -338,6 +354,7 @@ internal fun YoinNavHost(
         }
         val pushShellArtist: (String) -> Unit = remember(backStack) {
             { artistId ->
+                topPageSettled = false
                 val id = nextRouteInstance++
                 val zoomKey = zoomKeyFor(DetailPageKind.Artist, artistId)
                 backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id, zoomKey = zoomKey))
@@ -345,6 +362,7 @@ internal fun YoinNavHost(
         }
         val pushShellPlaylist: (String) -> Unit = remember(backStack) {
             { playlistId ->
+                topPageSettled = false
                 val id = nextRouteInstance++
                 val zoomKey = zoomKeyFor(DetailPageKind.Playlist, playlistId)
                 backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id, zoomKey = zoomKey))
@@ -365,13 +383,93 @@ internal fun YoinNavHost(
         // its once-per-foreground reminder above the shell's section switch.
         val memoryBubbleShell = rememberMemoryBubbleShell()
 
+        // A page pushed over the shell (Zoom / Slide) covers it; settled on top, the shell
+        // needn't draw (DetailZoomPage / the slide entries report it).
+        val shellCovered = !isShellTop
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .then(if (backStack.size > 1) Modifier.background(Color.Black) else Modifier)
                 .reportMemoryBubbleShellPresses(memoryBubbleShell),
         ) {
             CompositionLocalProvider(LocalDetailZoom provides zoomController) {
+            // The shell stays composed for the whole session, under every in-window page:
+            // going back reveals Home exactly as it was left — its scroll, its decoded covers,
+            // its seams at rest — instead of composing it again under the gesture (device QA
+            // 2026-12-05: dot-grid covers and white thumbnails under predictive back).
+            ShellUnderPages(
+                covered = shellCovered,
+                pageSettled = { topPageSettled },
+                shell = {
+                    // At rest, always visible: the scope Home's Now Playing morph reads.
+                    AnimatedVisibility(visible = true, enter = EnterTransition.None, exit = ExitTransition.None) {
+                        val shellAnimatedVisibilityScope: AnimatedVisibilityScope = this
+                            val homeViewModel: HomeViewModel = viewModel(
+                                factory = HomeViewModel.Factory(app.container),
+                            )
+                            val libraryViewModel: LibraryViewModel = viewModel(
+                                factory = LibraryViewModel.Factory(app.container),
+                            )
+                            val memoriesViewModel: MemoriesViewModel = viewModel(
+                                factory = MemoriesViewModel.Factory(app.container),
+                            )
+
+                            // Home's Memories bubble: every press in the window and the
+                            // once-per-foreground reminder (LocalMemoryBubbleShell).
+                            CompositionLocalProvider(LocalMemoryBubbleShell provides memoryBubbleShell) {
+                                YoinShell(
+                                    app = app,
+                                    homeViewModel = homeViewModel,
+                                    libraryViewModel = libraryViewModel,
+                                    memoriesViewModel = memoriesViewModel,
+                                    nowPlayingViewModel = nowPlayingViewModel,
+                                    widgetDetailRequest = widgetDetailRequest,
+                                    onWidgetDetailConsumed = onWidgetDetailConsumed,
+                                    nav3DetailEnabled = nav3DetailEnabled,
+                                    isShellTop = isShellTop,
+                                    onNavigateToSettings = { focusSection ->
+                                        context.startActivity(SettingsActivity.intent(context, focusSection))
+                                    },
+                                    onNavigateToAlbum = { albumId, _ ->
+                                        if (nav3DetailEnabled) {
+                                            pushShellAlbum(albumId)
+                                        } else {
+                                            launchDetailFromShell(
+                                                context,
+                                                AlbumDetailActivity.intent(context, albumId),
+                                                mode = detailLaunchMode(),
+                                            )
+                                        }
+                                    },
+                                    onNavigateToArtist = { artistId, _ ->
+                                        if (nav3DetailEnabled) {
+                                            pushShellArtist(artistId)
+                                        } else {
+                                            launchDetailFromShell(
+                                                context,
+                                                ArtistDetailActivity.intent(context, artistId),
+                                                mode = detailLaunchMode(),
+                                            )
+                                        }
+                                    },
+                                    onNavigateToPlaylist = { playlistId, _ ->
+                                        if (nav3DetailEnabled) {
+                                            pushShellPlaylist(playlistId)
+                                        } else {
+                                            launchDetailFromShell(
+                                                context,
+                                                PlaylistDetailActivity.intent(context, playlistId),
+                                                mode = detailLaunchMode(),
+                                            )
+                                        }
+                                    },
+                                    sharedTransitionScope = sharedTransitionScope,
+                                    shellAnimatedVisibilityScope = shellAnimatedVisibilityScope,
+                                )
+                            }
+
+                    }
+                },
+            ) {
             NavDisplay(
                 backStack = backStack,
                 modifier = Modifier.fillMaxSize(),
@@ -424,73 +522,11 @@ internal fun YoinNavHost(
                     }
                 },
                 entryProvider = entryProvider {
-                    entry<YoinRoute.Shell> {
-                        val shellAnimatedVisibilityScope = LocalNavAnimatedContentScope.current
-                        val homeViewModel: HomeViewModel = viewModel(
-                            factory = HomeViewModel.Factory(app.container),
-                        )
-                        val libraryViewModel: LibraryViewModel = viewModel(
-                            factory = LibraryViewModel.Factory(app.container),
-                        )
-                        val memoriesViewModel: MemoriesViewModel = viewModel(
-                            factory = MemoriesViewModel.Factory(app.container),
-                        )
-
-                        // Home's Memories bubble: every press in the window and the
-                        // once-per-foreground reminder (LocalMemoryBubbleShell).
-                        CompositionLocalProvider(LocalMemoryBubbleShell provides memoryBubbleShell) {
-                            YoinShell(
-                                app = app,
-                                homeViewModel = homeViewModel,
-                                libraryViewModel = libraryViewModel,
-                                memoriesViewModel = memoriesViewModel,
-                                nowPlayingViewModel = nowPlayingViewModel,
-                                widgetDetailRequest = widgetDetailRequest,
-                                onWidgetDetailConsumed = onWidgetDetailConsumed,
-                                nav3DetailEnabled = nav3DetailEnabled,
-                                isShellTop = isShellTop,
-                                onNavigateToSettings = { focusSection ->
-                                    context.startActivity(SettingsActivity.intent(context, focusSection))
-                                },
-                                onNavigateToAlbum = { albumId, _ ->
-                                    if (nav3DetailEnabled) {
-                                        pushShellAlbum(albumId)
-                                    } else {
-                                        launchDetailFromShell(
-                                            context,
-                                            AlbumDetailActivity.intent(context, albumId),
-                                            mode = detailLaunchMode(),
-                                        )
-                                    }
-                                },
-                                onNavigateToArtist = { artistId, _ ->
-                                    if (nav3DetailEnabled) {
-                                        pushShellArtist(artistId)
-                                    } else {
-                                        launchDetailFromShell(
-                                            context,
-                                            ArtistDetailActivity.intent(context, artistId),
-                                            mode = detailLaunchMode(),
-                                        )
-                                    }
-                                },
-                                onNavigateToPlaylist = { playlistId, _ ->
-                                    if (nav3DetailEnabled) {
-                                        pushShellPlaylist(playlistId)
-                                    } else {
-                                        launchDetailFromShell(
-                                            context,
-                                            PlaylistDetailActivity.intent(context, playlistId),
-                                            mode = detailLaunchMode(),
-                                        )
-                                    }
-                                },
-                                sharedTransitionScope = sharedTransitionScope,
-                                shellAnimatedVisibilityScope = shellAnimatedVisibilityScope,
-                            )
-                        }
-                    }
+                    // The shell is composed once, under NavDisplay (shellLayer above): the root
+                    // entry only holds its place, transparent and touch-through.
+                    entry<YoinRoute.Shell> { Box(modifier = Modifier.fillMaxSize()) }
                     entry<YoinRoute.Album>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                        ReportPageSettled(isTop = topRoute == route) { topPageSettled = it }
                         DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
                             Nav3AlbumDetailEntry(
                                 route = route,
@@ -505,6 +541,7 @@ internal fun YoinNavHost(
                         }
                     }
                     entry<YoinRoute.Artist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                        ReportPageSettled(isTop = topRoute == route) { topPageSettled = it }
                         DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
                             Nav3ArtistDetailEntry(
                                 route = route,
@@ -519,6 +556,7 @@ internal fun YoinNavHost(
                         }
                     }
                     entry<YoinRoute.Playlist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                        ReportPageSettled(isTop = topRoute == route) { topPageSettled = it }
                         DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
                             Nav3PlaylistDetailEntry(
                                 route = route,
@@ -534,6 +572,7 @@ internal fun YoinNavHost(
                     }
                 },
             )
+            }
             }
 
             NowPlayingAccessories(
@@ -736,14 +775,20 @@ private fun YoinShell(
             }
         }
     }
-    val shellBackOwner = resolveShellBackOwner(
-        showNowPlaying = showNowPlaying,
-        selectedSection = selectedSection,
-        homeSurface = homeSurface,
-        detailPaneOpen = paneOpen,
-        nowPlayingIsPanel = npPanel.panelOpen,
-        recency = backRecency,
-    )
+    // Under an in-window page (the shell stays composed beneath it) the shell owns no back:
+    // its surfaces' handlers registered after NavDisplay's would otherwise outrank the pop.
+    val shellBackOwner = if (!isShellTop) {
+        ShellBackOwner.None
+    } else {
+        resolveShellBackOwner(
+            showNowPlaying = showNowPlaying,
+            selectedSection = selectedSection,
+            homeSurface = homeSurface,
+            detailPaneOpen = paneOpen,
+            nowPlayingIsPanel = npPanel.panelOpen,
+            recency = backRecency,
+        )
+    }
     // The column's back handlers (NavDisplay's stacked pop, the last page's
     // close) register on a CHILD dispatcher that is live only while the
     // column owns back. Handler priority is registration order, and the

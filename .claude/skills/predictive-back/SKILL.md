@@ -379,7 +379,14 @@ seeks the transition (so the shell is composed and laid out under the gesture),
 over a long `PredictiveDurationMs` so the entry outlives the flight; the page
 reads the gesture from the window's NavigationEvent dispatcher and learns of the
 commit from `DetailZoomController.notePopped` (popPage). After landing it
-composes nothing for the rest of the seek. The
+composes nothing for the rest of the seek. Under the gesture the page's own
+bar bows out (`LocalDetailZoomChromeAlpha`): the shell's bar beneath is the ONE
+bar. The shell itself is composed once, OUTSIDE NavDisplay, under the pages
+(`ShellUnderPages`; NavDisplay's root entry is an empty placeholder): back
+reveals it exactly as left — never recomposed, so no cover / seam entrances.
+Covered, it takes no touch and no semantics, and once the top page has
+settled (`ReportPageSettled`) it skips drawing; its back owner is None while a
+page is on top (its handlers would otherwise outrank NavDisplay's pop). The
 ContentTransform for a zoom route is None/None: both pages stay composed and
 untransformed while the progress runs. Everything is read in layout / draw
 (`DetailZoomGeometry`, pure, `DetailZoomGeometryTest`).

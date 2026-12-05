@@ -51,6 +51,9 @@ import androidx.navigationevent.compose.LocalNavigationEventDispatcherOwner
 import com.gpo.yoin.ui.detail.AlbumDetailScreen
 import com.gpo.yoin.ui.detail.AlbumDetailUiState
 import com.gpo.yoin.ui.detail.AlbumSong
+import com.gpo.yoin.ui.navigation.ReportPageSettled
+import com.gpo.yoin.ui.navigation.ShellUnderPages
+import androidx.compose.runtime.remember
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.detail.seededFor
@@ -120,6 +123,9 @@ class DetailZoomTransitionTest {
     private var lateCaption = false
     private var coldHero: DetailZoomHero? = null
     private var pageHero: DetailZoomHero? = null
+    private var coldChrome: (() -> Float)? = null
+    private var pageSettled by mutableStateOf(false)
+    private var homeCompositions = 0
     private var homeInset by mutableStateOf(0.dp)
 
     /** The fake album page's hero where it shows (the zoom's transform included). */
@@ -173,6 +179,7 @@ class DetailZoomTransitionTest {
     }
 
     private fun open(key: DetailZoomKey) {
+        pageSettled = false
         val zoomKey = controller.claim(key.kind, key.id)
         backStack.add(if (openCold) ColdAlbum(key.id, zoomKey) else Album(key.id, zoomKey))
     }
@@ -185,9 +192,16 @@ class DetailZoomTransitionTest {
                     LocalNavigationEventDispatcherOwner provides owner,
                     LocalMotionProfile provides if (reduced) MotionProfile.AdaptiveReduced else MotionProfile.Full,
                 ) {
+                    // As YoinNavHost: the shell composed once, under the pages.
+                    ShellUnderPages(
+                        covered = backStack.size > 1,
+                        pageSettled = { pageSettled },
+                        shell = { FakeHome(onOpen = ::open) },
+                    ) {
                     NavDisplay(
                         backStack = backStack,
                         onBack = {
+                            pageSettled = false
                             // As YoinNavHost's popPage: the zoom page learns it was popped.
                             controller.notePopped(
                                 when (val top = backStack.last()) {
@@ -206,16 +220,19 @@ class DetailZoomTransitionTest {
                             with(DetailZoomTransitions) { pop(controller, true, predictive = true) { fade() } }
                         },
                         entryProvider = entryProvider {
-                            entry<Shell> { FakeHome(onOpen = ::open) }
+                            entry<Shell> { Box(Modifier.fillMaxSize()) }
                             entry<Album>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
+                                ReportPageSettled(isTop = backStack.lastOrNull() == route) { pageSettled = it }
                                 DetailZoomPage(zoomKey = route.zoomKey) {
                                     pageHero = LocalDetailZoomHero.current
                                     FakeAlbumPage()
                                 }
                             }
                             entry<ColdAlbum>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
+                                ReportPageSettled(isTop = backStack.lastOrNull() == route) { pageSettled = it }
                                 DetailZoomPage(zoomKey = route.zoomKey) {
                                     coldHero = LocalDetailZoomHero.current
+                                    coldChrome = LocalDetailZoomChromeAlpha.current
                                     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
                                         AlbumDetailScreen(
                                             // A desktop window's caption bar, whose inset may land late.
@@ -233,6 +250,7 @@ class DetailZoomTransitionTest {
                             }
                         },
                     )
+                    }
                 }
             }
         }
@@ -251,6 +269,8 @@ class DetailZoomTransitionTest {
 
     @Composable
     private fun FakeHome(onOpen: (DetailZoomKey) -> Unit) {
+        // Counts how many times Home is composed from scratch (it must be once per session).
+        remember { homeCompositions++ }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -348,27 +368,77 @@ class DetailZoomTransitionTest {
         assertEquals(1f, controller.lastDrawnProgress, 0f)
     }
 
+    /**
+     * Device QA 2026-12-05 (owner: 「底下有网格的元素很多」): going back recomposed Home under the gesture,
+     * so its covers came back through their dot entrance. Home is composed once and stays: the card is
+     * still registered under the page, and nothing of Home is composed again by push, pop or the gesture.
+     */
     @Test
-    fun should_findTheCardAgain_when_theShellComesBackFromScratch() {
+    fun should_keepHomeComposed_when_aPageIsPushedPoppedAndPredictivelyBacked() {
         setContent()
+        assertEquals(1, homeCompositions)
         rule.onNodeWithTag("activities-al-2").performClick()
         rule.waitForIdle()
         val key = (backStack.last() as Album).zoomKey!!
-        // The shell left composition under the page: its card is not registered now.
-        assertNull(controller.source(key))
+        assertNotNull("Home's card stays registered under the page", controller.source(key)?.rects())
 
         rule.mainClock.autoAdvance = false
         rule.runOnUiThread { backStack.removeAt(backStack.lastIndex) }
-        frame()
-        frame()
-        frame()
-
-        assertNotNull("the recomposed card registers by key", controller.source(key)?.rects())
+        repeat(3) { frame() }
         assertTrue(controller.lastDrawnProgress < 1f)
         assertTrue("the page lands in its card", controller.lastDrawnFromCard)
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
         assertFalse("the key goes quiet once the page is gone", controller.isActive(key))
+
+        // Again, through the predictive gesture (shrink, then the flight home).
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        startGesture(0.5f)
+        rule.runOnUiThread { backInput.backCompleted() }
+        repeat(60) { frame() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("Home was never composed again", 1, homeCompositions)
+    }
+
+    /**
+     * Owner: 「底下会闪」— under the gesture the shrinking page's own bar and the shell's bar showed at
+     * once. The page's bar bows out with the gesture (the shell's, beneath, is the one bar), stays out
+     * for the flight, and comes back on cancel.
+     */
+    @Test
+    fun should_showOneBottomBar_when_thePageIsBackedPredictively() {
+        openCold = true
+        setContent()
+        rule.onNodeWithTag("jbi-al-3").performClick()
+        rule.waitForIdle()
+        val chrome = requireNotNull(coldChrome)
+        assertEquals("at rest the page's own bar shows", 1f, chrome(), 0f)
+        rule.mainClock.autoAdvance = false
+
+        startGesture(0.5f)
+        assertEquals("under the gesture only the shell's bar", 0f, chrome(), 0f)
+        rule.runOnUiThread { backInput.backCancelled() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals("cancelled: the page's bar is back", 1f, chrome(), 0f)
+
+        rule.mainClock.autoAdvance = false
+        startGesture(0.3f)
+        rule.runOnUiThread { backInput.backCompleted() }
+        var sawFlight = false
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") {
+                sawFlight = true
+                assertEquals("no page bar during the flight", 0f, chrome(), 0f)
+            }
+        }
+        assertTrue(sawFlight)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
     }
 
     @Test

@@ -72,6 +72,9 @@ internal object DetailZoomTokens {
      */
     val CommitFlightMs: Int = BackMotionTokens.PostCommitDurationMs
 
+    /** The page's own bottom bar is gone by this much of the eased gesture (the shell's bar is the one bar). */
+    const val BarYieldEnd = 0.25f
+
     /** A left-edge swipe parks the shrunk page's far edge this far from the screen's edge (AOSP displayBoundsMargin). */
     val PreviewEdgeMargin: Dp = 8.dp
 
