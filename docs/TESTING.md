@@ -119,6 +119,31 @@ flowchart LR
 | `YOIN_MEASURE_LIBRARY_PALETTE=1` (env var) | `LibraryPaletteGateTest.kt` | Robolectric frame-time measurement for Library palette gating |
 | `YoinPerf.enabled` | `YoinPerfTest.kt`, `HomeSnapshotViewModelTest.kt` perf marks | Debug trace marker assertions |
 | `-PyoinSingModel=<path>` / `-PyoinSingClipDir=<dir>` / `-PyoinSingPerf=true` | `LyraSingModelParityTest.kt`, `SingDspBenchTest.kt` | Desktop ONNX Runtime Lyra-Sing-Lite model parity & 3-minute song perf benchmark |
+| `:app:recordGoldens` / `:app:verifyGoldens` | The `GoldenTest` category (below) | Android render goldens |
+
+### Android Render Goldens (Roborazzi, `app/src/test/goldens/`)
+
+Compared PNGs of Android UI, so moving UI code (the KMP `:ui:*` migration, K1–K7) proves Android's pixels did not change. Robolectric (native graphics) draws a fixed scene and [Roborazzi](https://github.com/takahirom/roborazzi) compares it with the PNG in git.
+
+```bash
+export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
+./gradlew :app:verifyGoldens   # fails on any changed golden; ~70 s warm on an M-series Mac
+./gradlew :app:recordGoldens   # writes / rewrites app/src/test/goldens (review the PNG diff before committing)
+```
+
+- **What runs.** Tests in the JUnit category `com.gpo.yoin.golden.GoldenTest`, and nothing else: `app/build.gradle.kts` filters `testDebugUnitTest` to that category when the task names end in `Goldens` (or Roborazzi's own `recordRoborazziDebug` / `verifyRoborazziDebug` / `compareRoborazziDebug`, or `-Proborazzi.test.*`). Every other test run excludes the category, so `./gradlew test` and the CI gate don't pay for them. With `YOIN_RENDER_OUT` set they also run, as review renders.
+- **What is covered (99 PNGs, 8.3 MB).**
+  - `golden/ThemeGoldens` → `Theme/`: colour roles, type ramp, Google Sans Flex / rounded / serif cuts with CJK fallback, shape tokens (K1).
+  - `golden/LeafComponentGoldens` → `LeafComponents/`: WaveProgressBar, press morph (MorphProgressShape steps and a held `rememberPressMorphShape`), edgeFade, RatingSlider + RatingFormat / DurationFormat, ScoreEmblem, dashedOutline, YoinMark, MarqueeText, MetaLine / MetaFlow, ExplicitBadge / ExplicitTitle (K4).
+  - `golden/SeamComponentGoldens` → `SeamComponents/`: WidgetBackdropArtwork, LyricsDisplay, AboutReceipt / AboutParagraphSection, the album's stickies (StickyPile), NoteMarkupText, GrooveEmblem, MemoryPalette tones, Now Playing's aurora backdrop (K5).
+  - 18 review-render tests that now also check goldens, tagged `@Category(GoldenTest::class)`: `AboutMotionRenders` (settled reveal only), `AlbumHeaderRenders`, `AlbumLinkRenders`, `ArtistHeaderRingRenders`, `CoverBandLabelRenders`, `EmptyDoodleRenders`, `LibraryCollectionRenders` (albums grid / list), `NowPlayingChromeRenders` (rest, lyrics, About), `RatingColumnRenders`, `TipDemoRenders` (scrapbook, rating, note demos).
+  - Light and dark everywhere; English and Chinese wherever text shows (a component scene marked `textual`).
+- **Comparison.** Roborazzi's default: a pixel fails when its colour moves more than 0.7 %, and one failing pixel fails the golden (no area tolerance). A deliberate 1 px shift in `dashedOutline` failed 9 goldens across 4 classes. A component sheet checks every scene before failing and lists each one that moved. Expected / actual / diff images land in `app/build/outputs/roborazzi/`, the report in `app/build/reports/roborazzi/`.
+- **Determinism.** The paused Compose clock (`mainClock.autoAdvance = false`) runs a fixed time per scene, so springs land and endless animations (wave, marquee, aurora, loading indicators) are caught at the same moment every run. Fonts are the app's own Google Sans Flex plus Robolectric's bundled system fonts (CJK, serif). Golden runs set `user.timezone=UTC`, and a scene that prints a date uses `Goldens.FixedNow` instead of the wall clock. Covers are not loaded in the component sheets (fallback artwork over a backdrop from a fixed seed); `LibraryCollectionRenders` loads generated covers through Coil.
+- **Platform.** The goldens are recorded on **macOS arm64** (where the K-package work and reviews happen). Robolectric's native graphics can anti-alias text differently on Linux x86, so CI checks them on a macOS runner too. Record on a Mac.
+- **Adding one.** A component: a `GoldenScene` in the matching `golden/*Goldens.kt` (or a new class with `@Category(GoldenTest::class)` and the four theme × language tests). A review render: `Goldens.renderOut(...)` for its folder, `Goldens.saveRender(bitmap, file, "<Group>/<name>")` for the shot, `@Category(GoldenTest::class)` on the test. Then `recordGoldens`, look at the new PNGs, commit them.
+- **Changing one on purpose.** `recordGoldens`, review the changed PNGs in the diff (`git diff --stat app/src/test/goldens`), and say in the PR why they changed. During the KMP migration the rule is: goldens unchanged.
+- **CI.** [`.github/workflows/goldens.yml`](../.github/workflows/goldens.yml) runs `verifyGoldens` on PRs and `main` pushes that touch UI code, resources, `:shared` (tokens, palette), the goldens or the build. It is **not part of the `CI gate`** yet: a red goldens run is a signal to look at, not a merge blocker. It uploads the diff images when it fails. Make it required once it has proved stable on the runner.
 
 ---
 

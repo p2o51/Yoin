@@ -6,12 +6,15 @@ import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
 import com.gpo.yoin.data.model.ReleaseType
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.ui.experience.ProvidePreviewWindow
 import com.gpo.yoin.ui.theme.YoinTheme
 import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -33,8 +36,9 @@ class ArtistHeaderRingRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("ArtistHeaderRing")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
     @Test fun phone() = render("phone-393x852", 393, 852)
 
@@ -58,7 +62,7 @@ class ArtistHeaderRingRenders {
 
     private fun render(frame: String, width: Int, height: Int) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         rule.setContent {
             YoinTheme {
@@ -94,8 +98,6 @@ class ArtistHeaderRingRenders {
         rule.mainClock.advanceTimeBy(5_000)
         rule.waitForIdle()
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "artist-header-$frame-light-zh.png").outputStream().use {
-            bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)
-        }
+        Goldens.saveRender(bitmap, File(dir, "artist-header-$frame-light-zh.png"), "ArtistHeaderRing/$frame-light-zh")
     }
 }
