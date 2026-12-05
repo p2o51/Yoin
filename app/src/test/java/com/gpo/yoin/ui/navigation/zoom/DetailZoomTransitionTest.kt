@@ -43,6 +43,10 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.ui.NavDisplay
+import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.ExperimentalSharedTransitionApi
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.navigationevent.DirectNavigationEventInput
 import androidx.navigationevent.NavigationEvent
 import androidx.navigationevent.NavigationEventDispatcher
@@ -90,6 +94,7 @@ import org.robolectric.annotation.GraphicsMode
  * YOIN_RENDER_OUT names a folder:
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*DetailZoomTransitionTest'`.
  */
+@OptIn(ExperimentalSharedTransitionApi::class)
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @Config(qualifiers = "w800dp-h1280dp-notnight-xhdpi")
@@ -207,7 +212,9 @@ class DetailZoomTransitionTest {
                     LocalNavigationEventDispatcherOwner provides owner,
                     LocalMotionProfile provides if (reduced) MotionProfile.AdaptiveReduced else MotionProfile.Full,
                 ) {
-                    // As YoinNavHost: the shell composed once, under the pages.
+                    // As YoinNavHost: inside a SharedTransitionLayout, the shell composed once under the pages.
+                    SharedTransitionLayout {
+                    val sharedScope = this
                     ShellUnderPages(
                         covered = backStack.size > 1,
                         pageSettled = { pageSettled },
@@ -215,6 +222,12 @@ class DetailZoomTransitionTest {
                     ) {
                     NavDisplay(
                         backStack = backStack,
+                        // As YoinNavHost: shared transitions and the per-entry state decorators.
+                        sharedTransitionScope = sharedScope,
+                        entryDecorators = listOf(
+                            rememberSaveableStateHolderNavEntryDecorator(),
+                            rememberViewModelStoreNavEntryDecorator(),
+                        ),
                         onBack = {
                             // As YoinNavHost's popPage: a committed gesture on a zoom page is taken
                             // over (the page flies home, then pops itself through onLanded).
@@ -261,6 +274,7 @@ class DetailZoomTransitionTest {
                             }
                         },
                     )
+                    }
                     }
                 }
             }

@@ -288,8 +288,10 @@ internal class DetailZoomController(
      * the arrow, 3-button back) pops at once (false).
      */
     fun takeOverPop(zoomKey: String?): Boolean {
-        if (zoomKey == null || gestureKey != zoomKey) return false
-        committed += zoomKey
+        val takeOver = zoomKey != null && gestureKey == zoomKey
+        ZoomBackLog.d { "takeOverPop key=$zoomKey gestureKey=$gestureKey -> ${if (takeOver) "TAKEN OVER (route stays)" else "normal pop"}" }
+        if (!takeOver) return false
+        committed += zoomKey!!
         return true
     }
 
@@ -298,13 +300,17 @@ internal class DetailZoomController(
     /** Pops the route of a page that has landed in its card (set by the host's back stack). */
     var onLanded: (zoomKey: String) -> Unit = {}
 
-    internal fun landed(zoomKey: String) = onLanded(zoomKey)
+    internal fun landed(zoomKey: String) {
+        ZoomBackLog.d { "landed key=$zoomKey -> onLanded (pop)" }
+        onLanded(zoomKey)
+    }
 
     /** A page flying home after a committed gesture: the shell under it must keep drawing. */
     var flying by mutableStateOf<String?>(null)
         internal set
 
     internal fun onTransition(zoomKey: String?, predictive: Boolean) {
+        ZoomBackLog.d { "transitionSpec zoomKey=$zoomKey predictive=$predictive" }
         transitionKey = zoomKey
         predictiveBack = predictive
     }

@@ -170,7 +170,18 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
     val dispatcherOwner = LocalNavigationEventDispatcherOwner.current
     val settleSpec = YoinMotion.predictiveBackSettleSpring<Float>()
     val backScope = rememberCoroutineScope()
+    DisposableEffect(state) {
+        ZoomBackLog.d { "page composed key=$zoomKey state@${System.identityHashCode(state)}" }
+        onDispose {
+            ZoomBackLog.d { "page DISPOSED key=$zoomKey state@${System.identityHashCode(state)} phase=${state.backPhase}" }
+        }
+    }
     LaunchedEffect(state, transition.targetState, zooms) {
+        ZoomBackLog.d {
+            "effect key=$zoomKey cur=${transition.currentState} target=${transition.targetState} zooms=$zooms " +
+                "predictiveFlag=${controller.predictiveBack} transitionKey=${controller.transitionKey} " +
+                "dispatcher=${dispatcherOwner != null} reduced=$reduced phase=${state.backPhase}"
+        }
         // A flight, or a settle, runs on its own: NavDisplay moving this transition again (it
         // returns to this page when the pop is taken over) does not stop it.
         if (state.backPhase == BackPhase.Flight || state.backPhase == BackPhase.Landed) return@LaunchedEffect
@@ -185,18 +196,31 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
         state.gestureProgress = 0f
         state.backPhase = BackPhase.Gesture
         controller.beginGesture(zoomKey)
+        ZoomBackLog.d { "gesture START key=$zoomKey" }
+        var loggedProgress = -1f
         try {
             dispatcherOwner!!.navigationEventDispatcher.transitionState.first { gesture ->
                 if (gesture is NavigationEventTransitionState.InProgress) {
                     state.fromLeftEdge = gesture.latestEvent.swipeEdge == NavigationEvent.EDGE_LEFT
                     state.gestureProgress = gesture.latestEvent.progress
+                    if (kotlin.math.abs(gesture.latestEvent.progress - loggedProgress) >= 0.05f) {
+                        loggedProgress = gesture.latestEvent.progress
+                        ZoomBackLog.d {
+                            "gesture progress=%.3f edge=%d dir=%d".format(
+                                gesture.latestEvent.progress, gesture.latestEvent.swipeEdge, gesture.direction,
+                            )
+                        }
+                    }
                 }
                 gesture is NavigationEventTransitionState.Idle
             }
         } finally {
+            ZoomBackLog.d { "gesture END (dispatcher Idle) key=$zoomKey lastProgress=${state.gestureProgress}" }
             controller.endGesture(zoomKey)
         }
-        if (controller.consumeCommitted(zoomKey)) {
+        val committed = controller.consumeCommitted(zoomKey)
+        ZoomBackLog.d { "gesture outcome key=$zoomKey committed(takenOver)=$committed" }
+        if (committed) {
             // Committed. Where is the card NOW (the shell has been composed, scrolled back and
             // laid out all along)? Only a card on screen is flown to.
             val toCard = state.beginFlight()
@@ -204,10 +228,21 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
             controller.flying = zoomKey
             state.flight.snapTo(0f)
             state.backPhase = BackPhase.Flight
+            ZoomBackLog.d {
+                "flight START key=$zoomKey toCard=$toCard start=${state.debugStart()} card=${ZoomBackLog.rect(state.debugCard())}"
+            }
             backScope.launch {
+                val startedAt = android.os.SystemClock.uptimeMillis()
                 try {
                     // The open's spring, from rest: it leaves the released pose gently (no jump frame).
                     state.flight.animateTo(1f, spring)
+                    ZoomBackLog.d { "flight DONE key=$zoomKey after ${android.os.SystemClock.uptimeMillis() - startedAt}ms" }
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    ZoomBackLog.d {
+                        "flight CANCELLED key=$zoomKey after ${android.os.SystemClock.uptimeMillis() - startedAt}ms " +
+                            "u=${state.flight.value} cause=$cancel"
+                    }
+                    throw cancel
                 } finally {
                     // Landed: the card shows itself, the page has nothing left to draw or to touch,
                     // and its route goes now.
@@ -218,6 +253,7 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
                 }
             }
         } else {
+            ZoomBackLog.d { "settle (cancel) key=$zoomKey from=${state.lastPreviewEased}" }
             state.settle.snapTo(state.lastPreviewEased)
             state.backPhase = BackPhase.Settle
             state.settleJob = backScope.launch {
@@ -438,6 +474,15 @@ internal class DetailZoomPageState(
         }
         controller.lastDrawnScale = frame.scale
         controller.lastDrawnAlpha = frame.alpha
+        ZoomBackLog.tick {
+            val clipOnScreen = Rect(
+                offset = page.topLeft + frame.clip.topLeft * frame.scale + frame.translation,
+                size = frame.clip.size * frame.scale,
+            )
+            "draw $phase u=%.3f p=%.3f alpha=%.2f scale=%.3f snapshot=%.2f clip=%s".format(
+                flight.value, gestureProgress, frame.alpha, frame.scale, frame.snapshotAlpha, ZoomBackLog.rect(clipOnScreen),
+            )
+        }
         return frame
     }
 
@@ -446,6 +491,12 @@ internal class DetailZoomPageState(
      * measured NOW and flown to only if it is there and on screen enough; else the page goes on
      * down where it is. Returns whether it flies into the card.
      */
+    fun debugStart(): String = "scale=%.3f t=(%.0f,%.0f)".format(
+        flightStart.scale, flightStart.translation.x, flightStart.translation.y,
+    )
+
+    fun debugCard(): Rect? = flightSource?.container
+
     fun beginFlight(): Boolean {
         val page = pageRect()
         val endCorner = density?.run { BackMotionTokens.PopPageCornerRadius.toPx() } ?: 0f

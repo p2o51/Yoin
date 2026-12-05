@@ -217,6 +217,7 @@ import com.gpo.yoin.ui.navigation.zoom.DetailZoomController
 import com.gpo.yoin.ui.navigation.zoom.DetailZoomPage
 import com.gpo.yoin.ui.navigation.zoom.DetailZoomTransitions
 import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
+import com.gpo.yoin.ui.navigation.zoom.ZoomBackLog
 import com.gpo.yoin.ui.nowplaying.NowPlayingAccessories
 import com.gpo.yoin.ui.nowplaying.LocalNowPlayingPanelBeside
 import com.gpo.yoin.ui.nowplaying.NowPlayingOverlayHost
@@ -309,6 +310,7 @@ internal fun YoinNavHost(
                 if (backStack.size > 1) {
                     // A committed back gesture on a zoom page is taken over: the page keeps its
                     // route while it flies into its card, and pops itself once it has landed.
+                    ZoomBackLog.d { "popPage top=${backStack.lastOrNull()} size=${backStack.size}" }
                     if (!zoomController.takeOverPop((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull)) {
                         topPageSettled = false
                         backStack.removeLastOrNull()
@@ -342,9 +344,29 @@ internal fun YoinNavHost(
                 backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id))
             }
         }
+        // Diagnostics (ZoomBack, off unless enabled on the device): the window's back gesture as
+        // NavDisplay's dispatcher sees it, and the back stack's top.
+        val windowBackOwner = LocalNavigationEventDispatcherOwner.current
+        LaunchedEffect(windowBackOwner) {
+            windowBackOwner?.navigationEventDispatcher?.transitionState?.collect { gesture ->
+                ZoomBackLog.d {
+                    when (gesture) {
+                        is androidx.navigationevent.NavigationEventTransitionState.InProgress ->
+                            "window dispatcher InProgress progress=%.3f".format(gesture.latestEvent.progress)
+                        else -> "window dispatcher $gesture"
+                    }
+                }
+            }
+        }
+        LaunchedEffect(Unit) {
+            androidx.compose.runtime.snapshotFlow { backStack.lastOrNull() to backStack.size }.collect { (top, size) ->
+                ZoomBackLog.d { "backStack top=$top size=$size" }
+            }
+        }
         // A page that flew home pops its own route on landing (no transition left to see).
         SideEffect {
             zoomController.onLanded = { key ->
+                ZoomBackLog.d { "onLanded key=$key top=${backStack.lastOrNull()}" }
                 if ((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull == key && backStack.size > 1) {
                     topPageSettled = false
                     backStack.removeLastOrNull()
