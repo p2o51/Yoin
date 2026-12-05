@@ -202,7 +202,7 @@ class FocusInkRenderDumpTest {
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
             """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
-                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"title":[${geo.title?.joinToString(",").orEmpty()}],"density":$density}""",
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"about":[${geo.about?.joinToString(",").orEmpty()}],"density":$density}""",
         )
     }
 

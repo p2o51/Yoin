@@ -242,7 +242,7 @@ Renders: `focus-v15-android/round6-square/square-controls-hidden.jpg` and `squar
 
 51: on the tablet, it should show under the cover and show more, with a touch of the water-soaked look; the smoke is nice, but its interaction with the background ink is weak, and you can still see a "region".
 
-**The title (my reading of "it").**
+**The title (my reading of "it" — wrong, corrected in round 6e below).**
 - In two columns, Focus draws its own title block (`FocusInkTitle`). It shows the song title larger (`displaySmall`), then artist · album · year.
 - At ease it sits just under the cover. While the controls show, it sits in the app title's own place under them. It moves between the two in one viscous move that follows the controls (`FocusInkHost.titleLift`).
 - The app's own title block fades out as the stage comes in.
@@ -260,6 +260,20 @@ Renders: `focus-v15-android/round6c/landscape-flow.jpg` (St. Vincent, dark and l
 ## Round 6d: a line giving way stays clean
 
 On the square with the controls shown, the line clearing for them had a stippled, grainy edge. Its fade made the glyph translucent, and the paper's grain showed through its body. A line giving way, to the transport cut or to the two-column window's top edge, now dries instead (`giveWay`): its coverage thins from the edges in, the body stays opaque, and only the last stretch fades. The clearance is unchanged — nothing within 16 dp of the PAUSE row. Render: `focus-v15-android/round6d/cut-giveway.jpg`.
+
+## Round 6e: About under the cover (51's correction)
+
+51 meant the About content, not the title: "Don't put the album name there. On the tablet, About goes under the cover. The title and the artist stay where they were." Two columns now read, top to bottom down the left column: cover, About, title.
+- **The title** is the app's own again, in its place at the bottom-left with the song title and artist only. Round 6c's Focus-drawn title block (title · artist · album · year) is gone.
+- **About** (`FocusInkAbout`) shows the facts the spine reads (lyricist, composer, producer …, `rememberNowPlayingSpineItems`), set horizontally under the cover:
+  - **Several at once,** as many lines as fit between the cover and the title, in the spine's label · value style (the label at 60 %).
+  - **More than fit:** it turns a page every 9 s, the spine's pace, with a 0.9 s crossfade.
+  - **Wet type:** a faint, smooth bleed of itself behind the letters (blurred copy at 45 %, 1.6 dp). No grain, no box.
+  - **Controls:** it sits where the controls sit, so it shows as they step away at ease.
+- **No spine strip** in two columns. The cover is back to the app cover's own size (no room kept for a strip).
+- **Unchanged:** the cover-ink flow (round 6c), the lyric column, the square and phone layouts, and round 6d's give-way.
+
+Render: `focus-v15-android/round6e/landscape-about.jpg` (St. Vincent, dark and light, t 1 / 10 / 20 s). The About lines and the title are drawn in for the sketch, with sample credits.
 
 ## The edge dots (波点)
 

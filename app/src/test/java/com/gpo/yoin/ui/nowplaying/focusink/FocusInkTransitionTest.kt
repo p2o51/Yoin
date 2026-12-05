@@ -67,10 +67,12 @@ class FocusInkTransitionTest {
     @Test
     fun should_putTheCoverTopLeftAndTheLyricsRight_inTwoColumns() {
         val g = focusStageGeometry(1280f, 800f, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
-        // cover | spine | lyrics (owner, round 5): the cover gives the spine its room
-        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 612f, 612f)) || g.coverFull[2] <= 724f - 24f - 88f)
-        val spine = g.spine!!
-        assertTrue(spine[0] >= g.coverFull[2] + FocusSpineGap - 0.5f && spine[0] + spine[2] <= 724f - FocusSpineGap + 0.5f)
+        // the cover top-left as the app has it; no spine strip — the About facts sit under the cover
+        // (owner, round 6), the lyrics in the right column
+        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 600f, 600f)))
+        assertEquals(null, g.spine)
+        val about = g.about!!
+        assertTrue(about[1] >= 600f && about[0] + about[2] <= 600f)
         assertEquals(724f, g.frame.lyricX, 0f)
         assertEquals(-1f, g.layout.dir, 0f)
         assertTrue(g.layout.general)

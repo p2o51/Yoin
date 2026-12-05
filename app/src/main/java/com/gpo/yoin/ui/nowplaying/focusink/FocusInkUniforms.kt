@@ -492,8 +492,8 @@ data class FocusStageGeometry(
     val layout: FocusInkLayout,
     val frame: FocusLyricFrame,
     val spine: FloatArray? = null,
-    /** Two columns: where the stage's title block sits at ease, just under the cover (dp: x, top, width). */
-    val title: FloatArray? = null,
+    /** Two columns: where the About facts sit, just under the cover (dp: x, top, width). */
+    val about: FloatArray? = null,
 )
 
 /** The spine's band (two lines of labelLarge and their gap) and its clearance from the cover and the lyrics. */
@@ -512,9 +512,9 @@ const val FocusTwoLinesDp = 150f
 /** From the big cover's foot to the window top (dp): the line just sung rests on the dissolve's tail. */
 const val FocusBigCoverLyricGap = 8f
 
-/** Two columns: the stage's title block, its left edge and its gap under the cover (dp). */
-const val FocusTitleX = 24f
-const val FocusTitleUnderCover = 18f
+/** Two columns: the About facts under the cover — their left edge and their gap under the cover (dp). */
+const val FocusAboutX = 24f
+const val FocusAboutUnderCover = 18f
 
 /** The narrowest window (dp) whose capped column puts the cover top-left with the spine. */
 const val FocusSpineMinWindow = 600f
@@ -550,15 +550,12 @@ fun focusStageGeometry(
 ): FocusStageGeometry {
     val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
     if (twoColumn && !lyricLeftDp.isNaN()) {
-        // owner (round 5): cover | spine | lyrics — the spine stands between the cover and the lyric column
-        val spineRoom = FocusSpineWidth + 2 * FocusSpineGap
-        val side = kotlin.math.min(kotlin.math.max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f - spineRoom).coerceAtLeast(120f)
+        // owner (round 6, corrected): no spine strip in two columns — the About facts sit under the cover,
+        // the title stays in its place at the bottom
+        val side = kotlin.math.min(kotlin.math.max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
         val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
-        val spineX = side + (lyricLeftDp - side - FocusSpineWidth) / 2f
         return FocusStageGeometry(
-            spine = if (lyricLeftDp - side >= spineRoom) spineBeside(spineX, side) else null,
-            // owner (round 6): the title shows under the cover — and shows more
-            title = floatArrayOf(FocusTitleX, side + FocusTitleUnderCover, side - FocusTitleX - 8f),
+            about = floatArrayOf(FocusAboutX, side + FocusAboutUnderCover, side - FocusAboutX - 8f),
             coverFull = floatArrayOf(0f, 0f, side, side),
             layout = FocusInkLayout(
                 edges = floatArrayOf(0f, 0f, 1f, 1f),

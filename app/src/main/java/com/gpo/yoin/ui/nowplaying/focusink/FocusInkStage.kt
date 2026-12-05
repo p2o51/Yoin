@@ -136,13 +136,13 @@ class FocusInkHost {
     var spine by mutableStateOf<FloatArray?>(null)
 
     /**
-     * Two columns: the stage's title block (stage dp: x, top under the cover, width, top at its rest
-     * place — the app's own title, under the controls), or null. It rises under the cover by [titleLift].
+     * Two columns: the About facts under the cover (stage dp: x, top, width, bottom — clear of the app's
+     * title), or null. They show by [aboutShown].
      */
-    var titleBlock by mutableStateOf<FloatArray?>(null)
+    var aboutBlock by mutableStateOf<FloatArray?>(null)
 
-    /** 0..1: how far the title block has risen under the cover (the controls stepping away at ease). */
-    var titleLift by mutableFloatStateOf(0f)
+    /** 0..1: how much the About facts show (the controls, which sit in the same place, stepping away at ease). */
+    var aboutShown by mutableFloatStateOf(0f)
 
     /** 0..1: how much of the cover the stage draws (the layout fades its own cover by this). */
     var coverOwned by mutableFloatStateOf(0f)
@@ -1059,11 +1059,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val full = geo.coverFull
         val sp = geo.spine
         if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
-        val tb = geo.title?.let { t ->
-            val rest = dp(host.titleTop, origin.y)
-            floatArrayOf(t[0], t[1], t[2], if (rest.isNaN()) t[1] else maxOf(t[1], rest))
+        val ab = geo.about?.let { t ->
+            val titleTop = dp(host.titleTop, origin.y)
+            val end = if (titleTop.isNaN()) hDp - 120f else titleTop - 16f
+            if (end - t[1] < 24f) null else floatArrayOf(t[0], t[1], t[2], end)
         }
-        if (!(tb?.contentEquals(host.titleBlock) ?: (host.titleBlock == null))) host.titleBlock = tb
+        if (!(ab?.contentEquals(host.aboutBlock) ?: (host.aboutBlock == null))) host.aboutBlock = ab
         val layout = geo.layout
         val frame = geo.frame
         val rest = handoff.restCover ?: appCover ?: full
