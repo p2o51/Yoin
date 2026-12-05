@@ -284,11 +284,8 @@ half4 main(float2 fc) {
     /** Max lyric lines the composite draws in one frame. */
     const val MaxLines = 12
 
-    /**
-     * Pass 2: over the upscaled pool ([uField], this node's own content) at full resolution, in
-     * screen pixels, y down.
-     */
-    private const val COMPOSITE_BODY_HEAD = """
+    /** Every composite uniform (the layer route's single pass declares them all). */
+    private const val COMPOSITE_HEAD = """
 uniform shader uCovA;
 uniform shader uCovA1;
 uniform shader uCovA2;
@@ -346,12 +343,14 @@ uniform vec4 uLB[12];
 uniform vec4 uLC[12];
 """
 
-    private const val COMPOSITE_BODY = """
-
+    private const val FN_COVER_SHARP = """
 vec3 coverSharp(float b, vec2 uv) {
   return b < .5 ? uCovA.eval(clamp(uv, 0., 1.) * uCovSizeA).rgb : uCovB.eval(clamp(uv, 0., 1.) * uCovSizeB).rgb;
 }
 // a cover blurred by a mip level 0..5.2 (pre-shrunk copies at 128 and 32 px instead of mipmaps)
+"""
+
+    private const val FN_COVER = """
 vec3 coverLod(float b, vec2 uv, float lod) {
   vec2 c = clamp(uv, 0., 1.);
   vec3 s = coverSharp(b, c);
@@ -426,6 +425,9 @@ vec4 coverPass(vec2 P, float gr) {
   c = uScrim.y > 0. ? mix(c, c * .32, sh * melt) : mix(c, mix(c, vec3(1.), .85), sh * melt);
   return vec4((c + gr * uGrain) * a, a);
 }
+"""
+
+    private const val FN_GLYPH = """
 float lodMix(vec3 s, float lod) {
   float w1 = clamp(lod / 2.7, 0., 1.);
   float w2 = clamp((lod - 2.7) / 1.6, 0., 1.);
@@ -446,7 +448,10 @@ vec3 adaptCol(vec3 base, vec3 under) {
 }
 
 // one lyric line: returns premultiplied colour to lay over what is there (prototype fsLyr)
-vec4 linePass(vec2 P, vec3 fld, float gr, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4, vec4 C4) {
+"""
+
+    private const val FN_LINE = """
+vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4, vec4 C4) {
   float cur = A4.x;
   float tone = A4.y;
   float uEn = A4.z;
@@ -483,6 +488,10 @@ vec4 linePass(vec2 P, vec3 fld, float gr, vec4 box, vec4 quad, vec4 uvR, vec4 uv
     en = clamp(uEn * (1.12 + .55 * (lp.y - .5) + .7 * w), 0., 1.);
   }
   float wet = max(ex, en);
+  if (wet <= .002 && a < .002) return vec4(0.);
+  // the field and the paper only where something is drawn
+  vec3 fld = fieldAt(P);
+  float gr = uGrainTile.eval(P).r * 2. - 1.;
   vec3 dstw = fld + gr * uGrain;
   if (wet > .002) {
     float eB = (Hd - Lc.y) / (uFBLyr * Hd);
@@ -546,10 +555,46 @@ vec4 linePass(vec2 P, vec3 fld, float gr, vec4 box, vec4 quad, vec4 uvR, vec4 uv
   return vec4(col * a, a);
 }
 
+"""
+
+    private const val FN_REVEAL = """
+float revealAt(vec2 P) {
+  // entering / leaving focus: the pool bleeds out of (or drains back into) the cover's rect with an inky front
+  if (uReveal.x >= 1e5) return 1.;
+  vec2 dq = abs(P - uCovR.xy - uCovR.zw * .5) - uCovR.zw * .5;
+  float sd = length(max(dq, vec2(0.))) + min(max(dq.x, dq.y), 0.);
+  vec2 dp = P / uPx;
+  float n = (vn(dp / 46. + vec2(uT * .05, 0.)) - .5) * 1.6 + (vn(dp / 15. + 3.) - .5) * .5;
+  float front = uReveal.x + n * uReveal.y;
+  return 1. - smoothstep(front - uReveal.z, front, sd);
+}
+"""
+
+    private const val FIELD_TEXTURE = """
+uniform shader uPoolA;
+uniform shader uPoolB;
+uniform float uPoolMix;
+uniform vec2 uPoolScale;
+vec3 fieldAt(vec2 fc) { return mix(uPoolA.eval(fc * uPoolScale).rgb, uPoolB.eval(fc * uPoolScale).rgb, uPoolMix); }
+"""
+
+    /**
+     * Pass 2a, texture route — the base, full screen: the pool (two textures rendered off the UI
+     * thread, cross-faded so a ~20 Hz pool reads as continuous motion), the paper's grain and
+     * granulation from two small tiles, and the transition's reveal. A few texture reads per pixel.
+     */
+    val BASE: String = COMMON + FIELD_TEXTURE + """
+uniform shader uGrainTile;
+uniform shader uGranTile;
+uniform float uPx;
+uniform float uGrain;
+uniform float uGran;
+uniform float uT;
+uniform vec3 uReveal;
+uniform vec4 uCovR;
+""" + FN_REVEAL + """
 half4 main(float2 fc) {
-  vec2 P = fc;
   vec3 fld = fieldAt(fc);
-  // static paper: per-pixel grain and the granulation pattern come from two small pre-baked tiles
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   vec3 col = fld + gr * uGrain;
   if (uGran > 0.) {
@@ -558,16 +603,110 @@ half4 main(float2 fc) {
     float sat = max(max(fld.r, fld.g), fld.b) - min(min(fld.r, fld.g), fld.b);
     col = fld * (1. - uGran * T * (.3 + 1.6 * sat)) + gr * uGrain;
   }
-  // entering / leaving focus: the pool bleeds out of (or drains back into) the cover's rect with an inky front
-  float rev = 1.;
-  if (uReveal.x < 1e5) {
-    vec2 dq = abs(P - uCovR.xy - uCovR.zw * .5) - uCovR.zw * .5;
-    float sd = length(max(dq, vec2(0.))) + min(max(dq.x, dq.y), 0.);
-    vec2 dp = P / uPx;
-    float n = (vn(dp / 46. + vec2(uT * .05, 0.)) - .5) * 1.6 + (vn(dp / 15. + 3.) - .5) * .5;
-    float front = uReveal.x + n * uReveal.y;
-    rev = 1. - smoothstep(front - uReveal.z, front, sd);
+  float rev = revealAt(fc);
+  return half4(col * rev, rev);
+}
+"""
+
+    /** Pass 2b — the cover, drawn over the cover's rect only: its edge melting into the pool, the sink / rise. */
+    val COVER: String = COMMON + """
+uniform shader uCovA;
+uniform shader uCovA1;
+uniform shader uCovA2;
+uniform shader uCovB;
+uniform shader uCovB1;
+uniform shader uCovB2;
+uniform shader uGrainTile;
+uniform float uPx;
+uniform float uGrain;
+uniform vec4 uCovR;
+uniform vec2 uCovSizeA;
+uniform vec2 uCovSizeB;
+uniform float uFB;
+uniform vec4 uEdgeV;
+uniform vec2 uEdgeT;
+uniform vec4 uTr;
+uniform vec3 uWater;
+uniform vec3 uScrim;
+uniform float uBleedSoft;
+uniform vec4 uEdgeM;
+uniform vec2 uCovShape;
+""" + FN_COVER_SHARP + FN_COVER + """
+half4 main(float2 fc) {
+  float gr = uGrainTile.eval(fc).r * 2. - 1.;
+  return half4(coverPass(fc, gr));
+}
+"""
+
+    /** Pass 2c — one lyric line, drawn over its own quad only (the prototype's fsLyr): no per-pixel line loop. */
+    val LINE: String = COMMON + FIELD_TEXTURE + """
+uniform shader uCovA;
+uniform shader uCovB;
+uniform shader uAtlasR;
+uniform shader uAtlasB;
+uniform shader uGrainTile;
+uniform float uPx;
+uniform float uGrain;
+uniform float uDark;
+uniform float uT;
+uniform float uCovOn;
+uniform vec4 uCovR;
+uniform vec2 uCovSizeA;
+uniform vec2 uCovSizeB;
+uniform float uFBLyr;
+uniform float uUnderB;
+uniform vec3 uColA;
+uniform vec3 uColR;
+uniform vec3 uColInv;
+uniform float uAdapt;
+uniform float uPale;
+uniform float uZoneT;
+uniform float uQuality;
+uniform float uLyrAlpha;
+uniform vec3 uReveal;
+uniform vec4 uBox;
+uniform vec4 uQuad;
+uniform vec4 uUvR;
+uniform vec4 uUvB;
+uniform vec4 uLA4;
+uniform vec4 uLB4;
+uniform vec4 uLC4;
+""" + FN_COVER_SHARP + FN_GLYPH + FN_LINE + FN_REVEAL + """
+half4 main(float2 fc) {
+  vec4 o = linePass(fc, uBox, uQuad, uUvR, uUvB, uLA4, uLB4, uLC4);
+  if (o.a <= 0.) return half4(0.);
+  return half4(o * (uLyrAlpha * revealAt(fc)));
+}
+"""
+
+    /** Uniforms each LINE draw sets from that line's slice of the composite's line arrays. */
+    val LinePerLine = mapOf(
+        "uBox" to "uLBox",
+        "uQuad" to "uLQuad",
+        "uUvR" to "uLUvR",
+        "uUvB" to "uLUvB",
+        "uLA4" to "uLA",
+        "uLB4" to "uLB",
+        "uLC4" to "uLC",
+    )
+
+    /** Pass 2, layer route (fallback): one RenderEffect over the upscaled pool layer ([uField]), every part in one pass. */
+    val COMPOSITE_LAYER: String = COMMON + """
+uniform shader uField;
+""" + COMPOSITE_HEAD + """
+vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
+""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_REVEAL + """
+half4 main(float2 fc) {
+  vec2 P = fc;
+  vec3 fld = fieldAt(fc);
+  float gr = uGrainTile.eval(fc).r * 2. - 1.;
+  vec3 col = fld + gr * uGrain;
+  if (uGran > 0.) {
+    float T = uGranTile.eval(fc / uPx * (256. / 72.)).r - .5;
+    float sat = max(max(fld.r, fld.g), fld.b) - min(min(fld.r, fld.g), fld.b);
+    col = fld * (1. - uGran * T * (.3 + 1.6 * sat)) + gr * uGrain;
   }
+  float rev = revealAt(P);
   col *= rev;
   float alpha = rev;
   if (uCovOn > .5 && P.x >= uCovR.x && P.x <= uCovR.x + uCovR.z && P.y >= uCovR.y && P.y <= uCovR.y + uCovR.w) {
@@ -580,7 +719,7 @@ half4 main(float2 fc) {
       if (float(i) >= uLineCount) break;
       vec4 q = uLQuad[i];
       if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;
-      vec4 o = linePass(P, fld, gr, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]) * (uLyrAlpha * rev);
+      vec4 o = linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]) * (uLyrAlpha * rev);
       col = o.rgb + col * (1. - o.a);
       alpha = o.a + alpha * (1. - o.a);
     }
@@ -588,23 +727,4 @@ half4 main(float2 fc) {
   return half4(col, alpha);
 }
 """
-
-    /**
-     * Pass 2, texture route (the default): the pool arrives as two small textures rendered off the
-     * UI thread ([uPoolA] older, [uPoolB] newer), cross-faded by [uPoolMix] so a ~30 Hz pool reads as
-     * continuous motion; drawn straight into the frame (no offscreen).
-     */
-    val COMPOSITE: String = COMMON + """
-uniform shader uPoolA;
-uniform shader uPoolB;
-""" + COMPOSITE_BODY_HEAD + """
-vec3 fieldAt(vec2 fc) { return mix(uPoolA.eval(fc * uPoolScale).rgb, uPoolB.eval(fc * uPoolScale).rgb, uPoolMix); }
-""" + COMPOSITE_BODY
-
-    /** Pass 2, layer route (fallback): a RenderEffect whose own content ([uField]) is the upscaled pool layer. */
-    val COMPOSITE_LAYER: String = COMMON + """
-uniform shader uField;
-""" + COMPOSITE_BODY_HEAD + """
-vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
-""" + COMPOSITE_BODY
 }

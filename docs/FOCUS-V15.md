@@ -63,6 +63,16 @@ What changed (two rounds; the second after the device run on 58bda80a3: 59 fps, 
 | Uniforms | new maps and arrays every frame, every uniform sent | reused buffers; only changed uniforms go over JNI (3–6 per draw on device) |
 | Textures | software bitmaps uploaded on the RenderThread | hardware bitmaps uploaded off the main thread; the atlas is a once-per-line background job (47–60 ms on device, off-thread) |
 
+**Round 3** (device run on bb502f955):
+- Results: 0.66 % jank, but GPU p50 22 ms with the pool at 144 × 288 at 20 Hz. So the composite pass was the heavy part, not the pool.
+- Cause: the composite was one big shader — cover, the 12-way line loop and the wet blots, all inlined — run on every pixel.
+- Fix: it is now three small passes, which is also how the prototype draws:
+  - **base**, full screen: the pool's two textures, the two paper tiles and the reveal. About 4 texture reads per pixel.
+  - **cover**, over the cover's rect only. Noise runs only near its dissolving edges.
+  - **one draw per lyric line**, over its own quad only. A still line's quad is just its text, not its 30 dp padded box. A wet line keeps the padded quad, since its ink spreads. The field and grain are read only where a glyph or ink is.
+- Each pass gets only the uniforms and children it declares. The WebGL renders of the split passes match the single-pass renders (mean difference ≤ 0.03 / 255).
+- Expected: the full-screen work drops to the base pass's few reads. The heavy line work moves from about 2.3 M px (every pixel × 12 loop tests) to the pixels of the lines' text plus the one or two wet quads.
+
 **Expected effect on the measured device (to be confirmed with the log):**
 - The pool's per-render work drops to about half (0.35 vs 0.5 px per dp) at two-thirds the rate. It no longer stalls the RenderThread with a synchronous allocate-and-wait, which is what inflated both its wall time and the frames around it.
 - The composite runs at half the rate between line changes.
@@ -100,7 +110,8 @@ Device check on 58bda80a3 found three problems:
 
 The fix:
 
-- **Ready at rest.** The stage is composed whenever the layout can show it, so at rest it prepares the song: the cover and its palette, the lyric layout, the glyph atlas and one pool texture. It draws nothing and runs no frame loop at rest; this takes a few frames per song.
+- **Ready at rest.** The stage is composed whenever the layout can show it, and its single frame loop never restarts. At rest it prepares the song (the cover and its palette, the lyric layout, the glyph atlas, one pool texture), then sleeps until focus moves or the song changes. Once prepared it sets `armed`, and the layout hands its own lyric list over on the very first frame of focus, before the app's focus pose can show. Round 3: in the previous build the loop was relaunched when focus started, which let about 100 ms of the app's own pose through.
+- **The chrome follows the stage.** The top bar, the rating column and the Queue / Write pills step away on whichever is further in, the app's focus or the stage's, so on exit they don't pop back while the stage is still full-bleed. With the stage armed, the pills simply fade instead of dissolving into dots over the pool.
 - **Its own progress.** The stage runs on its own progress `e` (`FocusInkHandoff`). It follows the *direction* of the app's focus spring on a slower, critically damped spring (ω = 8 rad/s, settling in about 0.6 s). It is velocity-continuous, so a reversal mid-way turns round from where it is, and exiting is entering in reverse.
 - **Latched endpoints.** The stage takes the app cover's rect while the app is at rest, and the app list's top while it is in focus. The app's in-between poses never drive what is drawn.
 - **Hand-over** (`focusHandover`):
@@ -131,14 +142,14 @@ The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the 
 ## Layouts
 
 - **Phone (column, window at least 2× as tall as it is wide):** the prototype's phone. The cover is full-bleed on top.
-- **Enlarged column, tablet portrait and near-square windows** (an unfolded Fold): the cover is capped at half the window's height and centred. Its left, right and bottom edges run into the pool, after the prototype's 竖 layout, which caps the cover at half the height so its sides dissolve too. The lyrics keep their room between the cover and the transport. The pattern grows with the screen (scale = short side / 470, from 1 to 1.9).
+- **Enlarged column, tablet portrait, near-square and short windows** (an unfolded Fold, a 673 × 800 desktop window): the cover is capped at half the window's height and centred. This includes the short window's compact focus, where the resting player shows one lyric line. Round 3: the gate had left those windows on the old focus. `FocusInkStageLayoutTest` composes the real screen in focus at 411 × 914, 673 × 800, 800 × 1280 and 1280 × 800 and checks the stage is the focus. Under the old gate it fails for the three larger windows. Its left, right and bottom edges run into the pool, after the prototype's 竖 layout, which caps the cover at half the height so its sides dissolve too. The lyrics keep their room between the cover and the transport. The pattern grows with the screen (scale = short side / 470, from 1 to 1.9).
 - **Two columns** (landscape, tablets; not the hinge posture): the cover sits top-left, sized to the app cover's extent but never under the lyric column, with its right and bottom edges running into the pool. The ink lyrics run in the app's right column and leave toward the cover. The pool turns the other way, after the prototype's 横 layouts. The app's controls and title keep their places.
 
 Renders: `focus-v15-android/side-by-side/layout-dusk-dark-wide-1280x800-t11.2.jpg` and `layout-lime-light-square-690x840-t11.2.jpg`.
 
 ## Deviations from the HTML, and why
 
-- **Where it shows:** the phone column, the enlarged column and the two-column layout (see Layouts). The short window's compact focus and the hinge posture keep the earlier focus.
+- **Where it shows:** every single column that offers focus (phone, enlarged, short windows) and the two-column layout (see Layouts). Only the hinge posture keeps the earlier focus.
 - **Transport and title stay the app's own.** That means M3 Expressive components, the theme's colours and focus-at-ease idling. The prototype recoloured its pills from its own palette; that is not ported.
 - **Geometry is derived, not fixed.** The lyric window top is clamp(PAUSE row − 199 dp, cover bottom + 40, cover bottom + 83). On the 412 × 915 reference phone that gives exactly 495, and shorter phones keep about three lines. The text width is the screen width minus 56 dp. Text sizes follow the font scale (up to 1.3×).
 - **Real timestamps.** Lines change on the song's own timestamps instead of the prototype's fixed 4.6 s. A leaving line's clock starts when the line two after it starts. Unsynced lyrics or no lyrics: the pool and cover still draw, with the app's lyric list over them. Translations are not drawn; the current focus doesn't show them either.

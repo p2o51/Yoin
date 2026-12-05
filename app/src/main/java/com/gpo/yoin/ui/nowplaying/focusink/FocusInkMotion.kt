@@ -345,9 +345,18 @@ fun focusLineBox(line: FocusLineState, metric: FocusLineMetric, frame: FocusLyri
     return floatArrayOf(bx, by, (frame.lyricWidth + 2 * pad) * s, (metric.heightDp + 2 * pad) * s)
 }
 
-/** The quad a wet line draws in: its box grown on the side its loose ink drifts to. */
-fun focusLineQuad(box: FloatArray, line: FocusLineState): FloatArray {
-    if (!(line.exitOn || line.entry > 0f)) return box
+/**
+ * The quad a line draws in. A wet line: its padded box grown on the side its loose ink drifts to. A
+ * still line: just its text (a few dp of margin), not the padded box — the glyphs are all there is.
+ */
+fun focusLineQuad(box: FloatArray, line: FocusLineState, metric: FocusLineMetric? = null, frame: FocusLyricFrame? = null): FloatArray {
+    if (!(line.exitOn || line.entry > 0f)) {
+        if (metric == null || frame == null) return box
+        val s = line.scale
+        val pad = FocusInkParams.Pad.toFloat() * s
+        val w = (kotlin.math.min(metric.widthDp, frame.lyricWidth) + 8f) * s
+        return floatArrayOf(box[0] + pad - 4f * s, box[1] + pad - 6f * s, w, metric.heightDp * s + 12f * s)
+    }
     val advL = max(0f, -line.advX) * 1.55f + if (line.advX < 0) 48f else 0f
     val advR = max(0f, line.advX) * 1.55f
     return floatArrayOf(box[0] - 10 - advL, box[1] - 26, box[2] + 10 + advL + advR + 48, box[3] + 56)

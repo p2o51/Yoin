@@ -30,7 +30,6 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -45,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
@@ -70,7 +70,7 @@ import com.gpo.yoin.ui.component.SystemBarIconsOverride
 import com.gpo.yoin.ui.nowplaying.LyricLine
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.ArrayDeque
@@ -131,6 +131,12 @@ class FocusInkHost {
 
     /** The stage's own progress (0 rest .. 1 focus), for the background's "pool covers the screen" test. */
     var stageProgress by mutableFloatStateOf(0f)
+
+    /**
+     * The stage has the song ready (cover, pool texture, glyphs): the layout may hand its own cover and
+     * list over on the very first frame of focus.
+     */
+    var armed by mutableStateOf(false)
 }
 
 private class FocusTrackArt(
@@ -334,20 +340,29 @@ fun FocusInkStage(
         },
     )
 
-    // Running: from the first frame the app's focus moves until the stage has come back to rest.
-    val running by remember { derivedStateOf { focusNow() > 0.001f || state.stageActive } }
-    LaunchedEffect(running, gpu, state.pendingArt, state.pendingLyrics) {
+    // One frame loop for as long as the layout can show focus. At rest it prepares the song (cover,
+    // pool texture, glyphs) and then sleeps until focus moves or the song changes — so the frame the
+    // app's focus starts, the stage is already there (no relaunch, no first-frame gap).
+    LaunchedEffect(gpu) {
         var last = 0L
-        if (!running) {
-            // At rest: get the song ready for focus (its pool texture, its glyphs), a few frames only.
-            repeat(40) {
-                withFrameNanos { now -> runStep(now, 0.0) }
-                if (state.preparedFor(state.art)) return@LaunchedEffect
-                delay(100)
-            }
-            return@LaunchedEffect
-        }
+        // frames spent preparing at rest: a bounded budget, then it sleeps anyway (a texture that never
+        // arrives must not keep the frame clock busy); focus or a song change wakes it
+        var restFrames = 0
         while (true) {
+            val atRest = focusNow() <= 0.001f && !state.stageActive
+            val settled = state.pendingArt === state.art && state.pendingLyrics === state.lyricsNow
+            val ready = state.art == null || state.preparedFor(state.art)
+            if (atRest && ((settled && ready) || restFrames > RestPrepareFrames)) {
+                last = 0L
+                restFrames = 0
+                // wake for focus, or when a new song's cover or lyrics arrive after this point
+                val art0 = state.pendingArt
+                val lyrics0 = state.pendingLyrics
+                snapshotFlow {
+                    focusNow() > 0.001f || state.pendingArt !== art0 || state.pendingLyrics !== lyrics0
+                }.first { it }
+            }
+            if (atRest) restFrames++ else restFrames = 0
             withFrameNanos { now ->
                 val dt = if (last == 0L) 0.0 else min(0.1, (now - last) / 1e9)
                 last = now
@@ -388,13 +403,38 @@ private fun FocusInkLayers(
             state.sizePx = it.size.width to it.size.height
         }
     if (!state.layerRoute) {
-        val brush = remember(gpu) { ShaderBrush(gpu.composite) }
+        val baseBrush = remember(gpu) { ShaderBrush(gpu.baseShader) }
+        val coverBrush = remember(gpu) { ShaderBrush(gpu.coverShader) }
+        val lineBrush = remember(gpu) { ShaderBrush(gpu.lineShader) }
         Box(
             modifier = placed.drawBehind {
                 state.tick.longValue
                 if (!state.drawing) return@drawBehind
                 val t0 = System.nanoTime()
-                drawRect(brush)
+                val u = state.compositeUniforms
+                // the base everywhere; the cover only over its rect; each line only over its own quad
+                drawRect(baseBrush)
+                val cr = u["uCovR"]
+                if (u["uCovOn"]?.get(0) == 1f && cr != null) {
+                    val left = cr[0].coerceAtLeast(0f)
+                    val top = cr[1].coerceAtLeast(0f)
+                    val right = (cr[0] + cr[2]).coerceAtMost(size.width)
+                    val bottom = (cr[1] + cr[3]).coerceAtMost(size.height)
+                    if (right > left && bottom > top) drawRect(coverBrush, Offset(left, top), Size(right - left, bottom - top))
+                }
+                val count = u["uLineCount"]?.get(0)?.toInt() ?: 0
+                val quads = u["uLQuad"]
+                if (quads != null && (u["uLyrAlpha"]?.get(0) ?: 0f) > 0.002f) {
+                    for (i in 0 until count) {
+                        val left = quads[i * 4].coerceAtLeast(0f)
+                        val top = quads[i * 4 + 1].coerceAtLeast(0f)
+                        val right = (quads[i * 4] + quads[i * 4 + 2]).coerceAtMost(size.width)
+                        val bottom = (quads[i * 4 + 1] + quads[i * 4 + 3]).coerceAtMost(size.height)
+                        if (right <= left || bottom <= top) continue
+                        gpu.setLine(i, u)
+                        drawRect(lineBrush, Offset(left, top), Size(right - left, bottom - top))
+                    }
+                }
                 perf.record(System.nanoTime() - t0)
             },
         )
@@ -571,21 +611,48 @@ private class FocusInkPoolRenderer(private val perf: FocusInkPerf) {
     }
 }
 
-/** The GPU objects: the composite on the UI thread; the pool on its own renderer (or as a layer). */
+/** What a shader declares: its float uniforms (name → float count) and its child shaders. */
+internal class FocusInkDecl(src: String) {
+    val floats: Map<String, Int> = Regex("""uniform\s+(float|vec2|vec3|vec4)\s+(\w+)(\[(\d+)])?\s*;""").findAll(src).associate { m ->
+        val n = when (m.groupValues[1]) {
+            "float" -> 1
+            "vec2" -> 2
+            "vec3" -> 3
+            else -> 4
+        }
+        m.groupValues[2] to n * (m.groupValues[4].toIntOrNull() ?: 1)
+    }
+    val children: Set<String> = Regex("""uniform\s+shader\s+(\w+)\s*;""").findAll(src).map { it.groupValues[1] }.toSet()
+}
+
+/**
+ * The GPU objects. Texture route: three small composite passes on the UI thread — the base (full
+ * screen), the cover (its rect) and one draw per lyric line (its quad) — and the pool on its own
+ * renderer. Layer route: one composite RenderEffect over the pool drawn as a layer.
+ */
 @RequiresApi(Build.VERSION_CODES.TIRAMISU)
-internal class FocusInkGpu private constructor(
-    val composite: RuntimeShader,
-    private val perf: FocusInkPerf,
-) {
-    private val bound = HashMap<String, Bitmap>()
-    private val sent = HashMap<String, FloatArray>()
-    private var layer: RuntimeShader? = null
-    private val sentLayer = HashMap<String, FloatArray>()
+internal class FocusInkGpu private constructor(private val perf: FocusInkPerf) {
+    private class Pass(val shader: RuntimeShader, val decl: FocusInkDecl) {
+        val sent = HashMap<String, FloatArray>()
+        val bound = HashMap<String, Bitmap>()
+    }
+
+    private val base = Pass(RuntimeShader(FocusInkShaders.BASE), FocusInkDecl(FocusInkShaders.BASE))
+    private val cover = Pass(RuntimeShader(FocusInkShaders.COVER), FocusInkDecl(FocusInkShaders.COVER))
+    private val line = Pass(RuntimeShader(FocusInkShaders.LINE), FocusInkDecl(FocusInkShaders.LINE))
+    private val texturePasses = listOf(base, cover, line)
+    private var layerPass: Pass? = null
     private var poolRenderer: FocusInkPoolRenderer? = null
+    private var rendererUnavailable = false
+
+    val baseShader: RuntimeShader get() = base.shader
+    val coverShader: RuntimeShader get() = cover.shader
+    val lineShader: RuntimeShader get() = line.shader
 
     /** The pool shader used on the UI thread by the layer route (created on first use). */
     val poolMain: RuntimeShader by lazy { RuntimeShader(FocusInkShaders.POOL) }
     private val sentPoolMain = HashMap<String, FloatArray>()
+    private val boundPoolMain = HashMap<String, Bitmap>()
 
     /** setFloatUniform calls in the last [setComposite] (perf log). */
     var lastSetCalls = 0
@@ -596,54 +663,75 @@ internal class FocusInkGpu private constructor(
         Bitmap.createBitmap(focusGranTile(), GranTileSize, GranTileSize, Bitmap.Config.ARGB_8888).toHardware()
     }
 
-    private var rendererUnavailable = false
-
     val latestPool: PoolFrame? get() = poolRenderer?.latest
 
     /** The texture route can't run (no renderer could be made, or it failed): use the layer route. */
     val poolFailed: Boolean get() = rendererUnavailable || poolRenderer?.failed == true
 
-    fun layerComposite(): RuntimeShader = layer ?: RuntimeShader(FocusInkShaders.COMPOSITE_LAYER).also {
-        layer = it
-        CompositeChildren.forEach { name -> it.setInputShader(name, bitmapShader(BlankBitmap)) }
+    private fun layer(): Pass = layerPass ?: Pass(
+        RuntimeShader(FocusInkShaders.COMPOSITE_LAYER),
+        FocusInkDecl(FocusInkShaders.COMPOSITE_LAYER),
+    ).also { p ->
+        layerPass = p
+        p.decl.children.filter { it != "uField" }.forEach { p.shader.setInputShader(it, bitmapShader(BlankBitmap)) }
     }
 
-    /** Uniforms on the active composite, only those whose values changed since the last frame. */
+    fun layerComposite(): RuntimeShader = layer().shader
+
+    /** The composite's uniforms, each pass getting only what it declares and only what changed. */
     fun setComposite(layerRoute: Boolean, uniforms: Map<String, FloatArray>) {
-        val shader = if (layerRoute) layerComposite() else composite
-        val memo = if (layerRoute) sentLayer else sent
-        lastSetCalls = setChanged(shader, memo, uniforms)
+        var n = 0
+        for (pass in if (layerRoute) listOf(layer()) else texturePasses) {
+            for ((k, size) in pass.decl.floats) {
+                val v = uniforms[k] ?: continue
+                if (v.size != size) continue
+                n += setIfChanged(pass, k, v)
+            }
+        }
+        lastSetCalls = n
+    }
+
+    private fun setIfChanged(pass: Pass, k: String, v: FloatArray): Int {
+        val old = pass.sent[k]
+        if (old != null && old.contentEquals(v)) return 0
+        pass.shader.setFloatUniform(k, v)
+        if (old != null && old.size == v.size) v.copyInto(old) else pass.sent[k] = v.copyOf()
+        return 1
+    }
+
+    private val lineSlice = HashMap<String, FloatArray>()
+
+    /** Sets line [i]'s own uniforms (its slice of the line arrays) on the line pass, before its draw. */
+    fun setLine(i: Int, uniforms: Map<String, FloatArray>) {
+        for ((name, array) in FocusInkShaders.LinePerLine) {
+            val src = uniforms[array] ?: continue
+            val dst = lineSlice.getOrPut(name) { FloatArray(4) }
+            src.copyInto(dst, 0, i * 4, i * 4 + 4)
+            setIfChanged(line, name, dst)
+        }
+    }
+
+    /** Binds [bitmap] as child [name] of every pass of the active route that reads it. */
+    fun bindComposite(layerRoute: Boolean, name: String, bitmap: Bitmap, tile: Shader.TileMode = Shader.TileMode.CLAMP) {
+        for (pass in if (layerRoute) listOf(layer()) else texturePasses) {
+            if (name !in pass.decl.children || pass.bound[name] === bitmap) continue
+            pass.bound[name] = bitmap
+            pass.shader.setInputShader(name, bitmapShader(bitmap, tile))
+        }
     }
 
     fun setPoolMain(uniforms: Map<String, FloatArray>) {
-        setChanged(poolMain, sentPoolMain, uniforms)
-    }
-
-    private fun setChanged(shader: RuntimeShader, memo: HashMap<String, FloatArray>, uniforms: Map<String, FloatArray>): Int {
-        var n = 0
         for ((k, v) in uniforms) {
-            val old = memo[k]
+            val old = sentPoolMain[k]
             if (old != null && old.contentEquals(v)) continue
-            shader.setFloatUniform(k, v)
-            memo[k] = v.copyOf()
-            n++
+            poolMain.setFloatUniform(k, v)
+            sentPoolMain[k] = v.copyOf()
         }
-        return n
-    }
-
-    /** Binds [bitmap] as child [name] of the active composite (re-binds only when it changes). */
-    fun bindComposite(layerRoute: Boolean, name: String, bitmap: Bitmap, tile: Shader.TileMode = Shader.TileMode.CLAMP) {
-        val shader = if (layerRoute) layerComposite() else composite
-        val key = (if (layerRoute) "l:" else "c:") + name
-        if (bound[key] === bitmap) return
-        bound[key] = bitmap
-        shader.setInputShader(name, bitmapShader(bitmap, tile))
     }
 
     fun bindPoolMain(name: String, bitmap: Bitmap) {
-        val key = "m:$name"
-        if (bound[key] === bitmap) return
-        bound[key] = bitmap
+        if (boundPoolMain[name] === bitmap) return
+        boundPoolMain[name] = bitmap
         poolMain.setInputShader(name, bitmapShader(bitmap))
     }
 
@@ -665,17 +753,15 @@ internal class FocusInkGpu private constructor(
         poolRenderer?.close()
     }
 
-    companion object {
-        val CompositeChildren = listOf(
-            "uCovA", "uCovA1", "uCovA2", "uCovB", "uCovB1", "uCovB2", "uAtlasR", "uAtlasB", "uGrainTile", "uGranTile",
-        )
+    init {
+        // every child bound from the start: nothing is drawn with an unset input
+        for (pass in texturePasses) pass.decl.children.forEach { pass.shader.setInputShader(it, bitmapShader(BlankBitmap)) }
+    }
 
-        fun create(perf: FocusInkPerf): FocusInkGpu? = runCatching {
-            FocusInkGpu(RuntimeShader(FocusInkShaders.COMPOSITE), perf).apply {
-                // every child bound from the start: nothing is drawn with an unset input
-                (CompositeChildren + listOf("uPoolA", "uPoolB")).forEach { composite.setInputShader(it, bitmapShader(BlankBitmap)) }
-            }
-        }.onFailure { Log.e(TAG, "Focus v15 shaders did not build; using the still pool", it) }.getOrNull()
+    companion object {
+        fun create(perf: FocusInkPerf): FocusInkGpu? = runCatching { FocusInkGpu(perf) }
+            .onFailure { Log.e(TAG, "Focus v15 shaders did not build; using the still pool", it) }
+            .getOrNull()
     }
 }
 
@@ -708,7 +794,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var pendingArt: FocusTrackArt? by mutableStateOf(null)
     var art: FocusTrackArt? by mutableStateOf(null)
     var pendingLyrics: FocusTrackLyrics? by mutableStateOf(null)
-    var lyricsNow: FocusTrackLyrics? = null
+    var lyricsNow: FocusTrackLyrics? by mutableStateOf(null)
     var requestDir = 1
 
     // track change
@@ -742,7 +828,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     private var poolSize = 1 to 1
     private val uniforms = FocusInkUniforms()
 
-    var atlas: FocusInkAtlas? = null
+    /** The composite's uniforms as last set (the draw reads the cover rect and each line's slice). */
+    val compositeUniforms: Map<String, FloatArray> get() = uniforms.composite
+
+    var atlas: FocusInkAtlas? by mutableStateOf(null)
     var atlasLayouts: List<FocusLineLayout>? = null
     var atlasJob: Job? = null
 
@@ -830,6 +919,8 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         }
         val appLyricsTop = if (host.lyricsTop.isNaN()) Float.NaN else (host.lyricsTop - origin.y) / densityPx
         val e = handoff.step(appFocus, dt, reduced, appCover, appLyricsTop)
+        val armedNow = preparedFor(art)
+        if (host.armed != armedNow) host.armed = armedNow
         val active = handoff.active
         if (stageActive != active) stageActive = active
         host.stageProgress = e
@@ -1194,3 +1285,6 @@ private fun StillPool(state: FocusInkStageState, dark: Boolean, focus: () -> Flo
 }
 
 private const val TAG = "FocusInk"
+
+/** At rest, at most this many frames go into preparing a song before the loop sleeps. */
+private const val RestPrepareFrames = 90

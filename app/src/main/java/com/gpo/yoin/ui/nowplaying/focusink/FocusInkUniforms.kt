@@ -312,7 +312,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         val slot = input.slots(l.index) ?: continue
         val metric = input.metrics[l.index]
         val b = focusLineBox(l, metric, fr, dn)
-        val q = focusLineQuad(b, l)
+        val q = focusLineQuad(b, l, metric, fr)
         val o = count * 4
         for (k in 0 until 4) {
             box[o + k] = b[k] * dn
@@ -441,7 +441,12 @@ fun focusStageGeometry(
     } else {
         FocusInkLayout.phone(widthDp, heightDp)
     }
-    val winTop = if (lyricsTopDp.isNaN()) (controlsTopDp - 199f).coerceIn(side + 40f, side + 83f) else lyricsTopDp + 14f
+    // the app list's top (the hand-off), but never inside the cover's dissolve (short and near-square windows)
+    val winTop = if (lyricsTopDp.isNaN()) {
+        (controlsTopDp - 199f).coerceIn(side + 40f, side + 83f)
+    } else {
+        kotlin.math.max(lyricsTopDp + 14f, side + 24f)
+    }
     return FocusStageGeometry(
         coverFull = floatArrayOf((widthDp - side) / 2f, 0f, side, side),
         layout = layout,

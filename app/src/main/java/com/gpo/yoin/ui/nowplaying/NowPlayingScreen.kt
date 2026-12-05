@@ -633,7 +633,12 @@ fun NowPlayingScreen(
         ) {
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.
-              Box(Modifier.fillMaxSize().backPreviewTransform(backPreview)) {
+              Box(
+                  Modifier
+                      .fillMaxSize()
+                      .backPreviewTransform(backPreview)
+                      .then(if (focusInkHost.eligible) Modifier.testTag(FocusInkStageTag) else Modifier),
+              ) {
                 FocusInkStage(
                     songId = uiState.songId,
                     coverUrl = uiState.coverArtUrl,
@@ -1611,10 +1616,11 @@ private fun CompactPlayingContent(
         // A short resting window can still offer the list in focus: the
         // one-line row hands over to the list as the cover focuses.
         val focusOpensList = lyricOneLine && focusKeepsList
-        // Focus v15 (FocusInkStage) is the phone's: the plain column with its lyric list, not the
-        // enlarged one (tablets, the Fold's inner screen) nor the short window's compact focus.
+        // Focus v15 (FocusInkStage) wherever the column offers focus: phones, the enlarged column (tablets
+        // in portrait, near-square windows) and short windows alike — the stage lays out its own cover and
+        // lyrics (FocusInkUniforms.focusStageGeometry), so the lyrics always get their room.
         val focusInkHost = LocalFocusInkHost.current
-        val focusInkEligible = focusInkHost != null && focusOffered && focusKeepsList && !budget.compactFocus
+        val focusInkEligible = focusInkHost != null && focusOffered
         // Where the ink lyrics run: the focus column's text column (static per window, so the
         // stage never re-lays its lines mid-transition), lined up with the app's own list.
         val inkColumnLeft = ((maxWidth - budget.focusStageWidth) / 2 + horizontalPadding).value
@@ -1678,6 +1684,12 @@ private fun CompactPlayingContent(
             val awake = FocusLyricsEndFade.toPx() * shown
             awake + (focusLyricOverflowPx * RunOnFadeShareAtEase - awake) * focusIdleShown
         }
+        // Focus v15: the chrome that steps away for focus (top bar, rating, pills) follows the stage's own
+        // progress too, so it stays away until the stage has run home (no pop-in over a full-bleed cover).
+        val chromeFocus: () -> Float = {
+            maxOf(resolvedStageProgress.immersive * (1f - resolvedStageProgress.detail), focusInkHost?.stageProgress ?: 0f)
+        }
+        val inkArmed = focusInkHost?.armed == true
         // Rest ⇄ focus by immersive, then ⇄ the Expanded layout by detail.
         fun stage(rest: Dp, focus: Dp, expanded: Dp): Dp =
             lerpDp(lerpDp(rest, focus, immersiveProgress), expanded, detailProgress)
@@ -1906,7 +1918,7 @@ private fun CompactPlayingContent(
                     .clipToBounds()
                     .wrapContentHeight(Alignment.Bottom, unbounded = true)
                     .padding(horizontal = horizontalPadding)
-                    .focusRetreat { resolvedStageProgress.immersive * (1f - resolvedStageProgress.detail) },
+                    .focusRetreat(chromeFocus),
             )
 
             Box(
@@ -2041,7 +2053,7 @@ private fun CompactPlayingContent(
                                             alpha = (1f - detailProgress).coerceIn(0f, 1f)
                                             translationX = 72.dp.toPx() * ratingRetreatProgress
                                         }
-                                        .dotDissolve { immersiveProgress },
+                                        .dotDissolve { if (inkArmed) chromeFocus() else immersiveProgress },
                                 ) {
                                     val portraitSing = LocalNowPlayingSing.current
                                     val portraitLyricsSingVisible = !lyricsSelection.active &&
@@ -2250,7 +2262,11 @@ private fun CompactPlayingContent(
                                         val compact = resolvedStageProgress.compact
                                         // Focus v15 draws the lyrics itself (the list stays for TalkBack).
                                         val inkOwned = if (page == NowPlayingDetailPage.Lyrics.ordinal) {
-                                            focusInkHost?.lyricsOwned ?: 0f
+                                            // armed: the list steps aside on the first frame its focus pose starts
+                                            maxOf(
+                                                focusInkHost?.lyricsOwned ?: 0f,
+                                                if (focusInkHost?.armed == true) smoothstepUnit(resolvedStageProgress.immersive / 0.04f) else 0f,
+                                            )
                                         } else {
                                             0f
                                         }
@@ -2337,11 +2353,15 @@ private fun CompactPlayingContent(
                                     .heightIn(max = OneLineLyricRowHeight)
                                     .padding(horizontal = horizontalPadding)
                                     .graphicsLayer {
+                                        val ink = maxOf(
+                                            focusInkHost?.lyricsOwned ?: 0f,
+                                            if (focusInkHost?.armed == true) smoothstepUnit(resolvedStageProgress.immersive / 0.04f) else 0f,
+                                        )
                                         alpha = if (focusOpensList) {
                                             compactProgress * (1f - resolvedStageProgress.immersive)
                                         } else {
                                             compactProgress
-                                        }
+                                        } * (1f - ink)
                                     },
                             )
                         }
@@ -2462,13 +2482,18 @@ private fun CompactPlayingContent(
                                 // at the 24dp inset now that the Box is edge-to-edge.
                                 // Clean focus: the pills break into dots and
                                 // stop taking taps (owner 2026-11-03).
+                                // Focus v15: the pills simply fade with the stage (no dot dissolve over the pool).
                                 modifier = Modifier
                                     .padding(horizontal = horizontalPadding)
                                     .graphicsLayer {
-                                        alpha = compactProgress
+                                        alpha = if (inkArmed) {
+                                            compactProgress * (1f - smoothstepUnit(chromeFocus() / 0.3f))
+                                        } else {
+                                            compactProgress
+                                        }
                                     }
-                                    .dotDissolve { immersiveProgress }
-                                    .retreatInput { resolvedStageProgress.immersive },
+                                    .dotDissolve { if (inkArmed) 0f else immersiveProgress }
+                                    .retreatInput { if (inkArmed) chromeFocus() else resolvedStageProgress.immersive },
                             )
                             // Only compose the accessory action-bar pager while
                             // it's at least partly visible. Otherwise, when
@@ -4885,6 +4910,15 @@ private fun TickingPlaybackControls(
         labelsBesideWave = labelsBesideWave,
         progressFirst = progressFirst,
     )
+}
+
+/** Tags the Focus v15 stage while a layout has handed focus to it (tests). */
+internal const val FocusInkStageTag = "focus-ink-stage"
+
+/** 0..1 smoothstep of [x] clamped to 0..1. */
+private fun smoothstepUnit(x: Float): Float {
+    val t = x.coerceIn(0f, 1f)
+    return t * t * (3f - 2f * t)
 }
 
 /** Focus v15's stage, for the phone column to report where its transport sits (FocusInkStage). */

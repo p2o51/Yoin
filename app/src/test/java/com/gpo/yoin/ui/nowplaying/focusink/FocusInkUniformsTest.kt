@@ -48,12 +48,11 @@ class FocusInkUniformsTest {
     }
 
     private fun check(u: FocusInkUniforms) {
-        val passes = listOf(
+        // the pool and the layer route's single composite: exactly the declared uniforms
+        for ((name, src, values) in listOf(
             Triple("pool", FocusInkShaders.POOL, u.pool),
-            Triple("composite", FocusInkShaders.COMPOSITE, u.composite),
             Triple("composite (layer route)", FocusInkShaders.COMPOSITE_LAYER, u.composite),
-        )
-        for ((name, src, values) in passes) {
+        )) {
             val decl = declared(src)
             for ((k, v) in values) {
                 val size = decl[k]
@@ -62,6 +61,20 @@ class FocusInkUniformsTest {
                 assertTrue("$name uniform $k is finite", v.all { it.isFinite() })
             }
             for (k in decl.keys) assertTrue("$name never sets $k", k in values)
+        }
+        // the texture route's passes: everything each declares comes from the composite's uniforms (only
+        // declared names are sent), per-line ones from that line's slice of the line arrays
+        for ((name, src) in listOf("base" to FocusInkShaders.BASE, "cover" to FocusInkShaders.COVER, "line" to FocusInkShaders.LINE)) {
+            for ((k, size) in declared(src)) {
+                val array = FocusInkShaders.LinePerLine[k]
+                if (array != null) {
+                    assertEquals("$name per-line $k", 4, size)
+                    assertEquals("$name per-line source $array", 4 * FocusInkShaders.MaxLines, u.composite.getValue(array).size)
+                } else {
+                    assertEquals("$name uniform $k", size, u.composite[k]?.size)
+                }
+            }
+            assertTrue(FocusInkDecl(src).floats == declared(src))
         }
     }
 
