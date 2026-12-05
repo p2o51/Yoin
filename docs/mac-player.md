@@ -99,6 +99,10 @@ play/pause, duration changes and seeks; the system extrapolates in between. Remo
 (play, pause, toggle, next, previous, change position) come back as events and run the same
 `DesktopPlayer` methods.
 
+**Reduce motion** (Mac 0.8 WP7): `yoin_reduce_motion()` (`Accessibility.swift`) returns 1 while System Settings ›
+Accessibility › Display › Reduce motion is on (`NSWorkspace.accessibilityDisplayShouldReduceMotion`, a plain read from
+any thread). The app reads it when a window comes forward and every 5 s (`theme/ReduceMotion.kt`, `docs/mac-ui.md`).
+
 ## Apple Music tokens
 
 `AppleMusicTokens.developerToken()` / `userToken()` (suspend, IO) return what MusicKit uses, for the
@@ -115,7 +119,9 @@ export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 (cd mac/YoinMacPlayer && swift test)                         # AVQueuePlayer queue edits and mode-change replaces on silent WAVs (never played), error classes
 ./gradlew :desktopApp:run -Pyoin.musickitToken=worker        # builds the dylib (swift build -c release) and runs
 ./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=$HOME/.gradle/jdks/temurin-25/Contents/Home
-# → desktopApp/build/compose/binaries/main/app/Yoin.app, dylib in Contents/app/resources,
+# → desktopApp/build/compose/binaries/main/app/Yoin.app, dylib in Contents/app/resources; patchMacInfoPlist writes
+#   CFBundleShortVersionString 0.8.0 and CFBundleVersion (git commit count, or -Pyoin.buildNumber) before signing,
+#   since jpackage refuses a version starting with 0 (the bundle is built as 1.0.0);
 #   signed by mac/sign-app.sh with the first "Apple Development" identity (by SHA-1; the keychain
 #   holds two with the same name), no profile, no entitlements, no hardened runtime.
 YOIN_SIGN_IDENTITY=<SHA-1> mac/sign-app.sh [Yoin.app]         # another local identity, e.g. Developer ID

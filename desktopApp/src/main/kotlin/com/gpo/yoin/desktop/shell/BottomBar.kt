@@ -76,6 +76,12 @@ import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -105,6 +111,11 @@ import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.a11y_position
+import com.gpo.yoin.desktop.res.kc_space
+import com.gpo.yoin.desktop.res.a11y_score
+import com.gpo.yoin.desktop.res.menu_clear_score
+import com.gpo.yoin.desktop.res.sc_add_to_playlist
 import com.gpo.yoin.desktop.theme.LocalYoinDark
 import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.bar_focus
@@ -274,13 +285,18 @@ private fun TransportColumn(app: YoinApp, s: DesktopPlaybackState, pos: Long, du
             val dim = MaterialTheme.colorScheme.onSurfaceVariant
             Text(formatTrackDuration(pos), style = timeStyle, color = dim, maxLines = 1, softWrap = false, modifier = Modifier.widthIn(min = 34.dp))
             Spacer(Modifier.width(6.dp))
+            val positionLabel = stringResource(Res.string.a11y_position)
             WaveProgressBar(
                 progress = if (dur > 0) pos.toFloat() / dur else 0f,
                 durationMs = dur,
                 onSeek = { f -> app.player.seekTo((f * dur).toLong()) },
                 isPlaying = s.isPlaying,
                 height = 20.dp,
-                modifier = Modifier.width(waveWidth),
+                // VoiceOver: the song's position as a slider ("1:02 of 4:22"); setting it seeks.
+                modifier = Modifier.width(waveWidth).sliderSemantics(
+                    positionLabel, if (dur > 0) pos.toFloat() / dur else 0f,
+                    state = "${formatTrackDuration(pos)} / ${formatTrackDuration(dur.coerceAtLeast(0))}",
+                ) { f -> if (dur > 0) app.player.seekTo((f * dur).toLong()) },
             )
             Spacer(Modifier.width(8.dp))
             Text(
@@ -306,12 +322,13 @@ private fun PlayKey(playing: Boolean, enabled: Boolean, onClick: () -> Unit) {
     val bg = MaterialTheme.colorScheme.primary
     val fg = MaterialTheme.colorScheme.onPrimary
     val label = stringResource(if (playing) Res.string.bar_pause_pill else Res.string.bar_play_pill)
-    Tip(label, "Space", above = true) {
+    Tip(label, stringResource(Res.string.kc_space), above = true) {
         Box(
             Modifier.testTag(BarTags.PLAY).size(width, PlayKeySize).clip(YoinShapeTokens.Full)
                 .background(if (enabled) bg else bg.copy(alpha = 0.4f))
                 .drawBehind { if (veil > 0f) drawRect(fg.copy(alpha = veil)) }
-                .hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, enabled = enabled, onClick = onClick),
+                .focusRing(YoinShapeTokens.Full)
+                .hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, enabled = enabled, role = Role.Button, onClick = onClick),
             contentAlignment = Alignment.Center,
         ) {
             Icon(rememberPlayPauseSymbolPainter(playing), label, tint = fg, modifier = Modifier.size(20.dp))
@@ -347,8 +364,9 @@ private fun BarKey(
         Box(
             Modifier.size(width, height).clip(YoinShapeTokens.Full)
                 .drawBehind { if (veil > 0f) drawRect(tint.copy(alpha = veil)) }
+                .focusRing(YoinShapeTokens.Full)
                 .hoverable(source)
-                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(source, null, onClick = onClick) else Modifier),
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick) else Modifier),
             contentAlignment = Alignment.Center,
         ) {
             Icon(icon, label, tint = if (enabled) tint else tint.copy(alpha = 0.38f), modifier = Modifier.size(iconSize))
@@ -422,11 +440,13 @@ private fun VolumeControl(app: YoinApp, s: DesktopPlaybackState, showSlider: Boo
         if (showSlider) {
             Spacer(Modifier.width(2.dp))
             Tip(if (appleMusic) label else stringResource(Res.string.bar_volume) + " ${(s.volume * 100).toInt()}%", null, above = true) {
+                val volumeLabel = stringResource(Res.string.bar_volume)
                 VolumeSlider(
                     s.volume,
                     onChange = { app.setVolume(it, persist = false) },
                     onDone = { app.setVolume(app.playback.value.volume) },
-                    modifier = Modifier.width(96.dp),
+                    modifier = Modifier.width(96.dp)
+                        .sliderSemantics(volumeLabel, s.volume, state = "${(s.volume * 100).toInt()}%", steps = 9) { app.setVolume(it) },
                 )
             }
         }
@@ -538,6 +558,7 @@ private fun RateColumn(app: YoinApp, item: TrackItem, score: Float?, heart: Hear
         modifier = modifier,
         heartLit = (app.popover as? Popover.AddToPlaylist)?.anchor == Anchors.HEART,
         heartModifier = Modifier.popAnchor(app, Anchors.HEART),
+        onSetScore = { s -> app.rate(currentItem, s) },
     )
 }
 
@@ -562,6 +583,8 @@ fun RateStack(
     onHeartLongPress: (() -> Unit)? = null,
     heartLit: Boolean = false,
     heartModifier: Modifier = Modifier,
+    /** VoiceOver's way to rate without the hold: the ring is an adjustable 0–10 (null clears). */
+    onSetScore: ((Float?) -> Unit)? = null,
 ) {
     val rated = score != null
     val armed by animateFloatAsState(if (hold.open && rated) 1f else 0f, YoinMotion.spatialSpring())
@@ -575,7 +598,7 @@ fun RateStack(
                 stringResource(if (rated) Res.string.bar_score else Res.string.bar_not_rated, ratingLabel(score).orEmpty()),
                 null, above = true, enabled = !hold.open,
             ) {
-                HoldRing(score, hold, { armed }, { over }, onRingClick, onRelease)
+                HoldRing(score, hold, { armed }, { over }, onRingClick, onRelease, onSetScore)
             }
             HeartKey(heart, onToggleLike, onHeartLongPress, heartLit, heartModifier)
         }
@@ -654,9 +677,13 @@ private fun HoldRing(
     over: () -> Float,
     onClick: () -> Unit,
     onRelease: (RateOutcome) -> Unit,
+    onSetScore: ((Float?) -> Unit)? = null,
 ) {
     val c = MaterialTheme.colorScheme
     val track = c.onSurface.copy(alpha = 0.16f)
+    val clearLabel = stringResource(Res.string.menu_clear_score)
+    val scoreLabel = stringResource(Res.string.a11y_score)
+    val setScore by rememberUpdatedState(onSetScore)
     val arc = c.primary
     val dashed = c.onSurfaceVariant
     val square = lerp(c.surfaceContainerHigh, c.error, 0.22f)
@@ -671,6 +698,19 @@ private fun HoldRing(
     Box(
         Modifier.testTag(BarTags.RING).size(RateGeometry.RING.dp)
             .semantics { contentDescription = label }
+            // VoiceOver (Mac 0.8 WP9): the hold can't be done there, so the ring is an adjustable score 0–10 in tenths,
+            // read as the score, with Clear score as an action.
+            .then(
+                if (onSetScore != null) {
+                    Modifier.sliderSemantics(label, score ?: 0f, 0f..10f, state = ratingLabel(score) ?: label, steps = 99) { v -> setScore?.invoke(v) }
+                        .semantics {
+                            if (score != null) customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(clearLabel) { setScore?.invoke(null); true })
+                            stateDescription = ratingLabel(score)?.let { "$scoreLabel $it" } ?: label
+                        }
+                } else {
+                    Modifier
+                },
+            )
             .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
             .pointerInput(Unit) {
                 val gestures = this
@@ -807,6 +847,7 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Uni
     val hovered by source.collectIsHoveredAsState()
     val toggle by rememberUpdatedState(onToggle)
     val longPress by rememberUpdatedState(onLongPress)
+    val addLabel = stringResource(Res.string.sc_add_to_playlist)
     val label = stringResource(
         when (heart) {
             is Heart.Library -> when (heart.membership) {
@@ -826,7 +867,13 @@ private fun HeartKey(heart: Heart, onToggle: () -> Unit, onLongPress: (() -> Uni
             modifier.testTag(BarTags.HEART).size(RateGeometry.HEART.dp)
                 // While its popover is open the heart keeps a primary halo (the popover's anchor, no scrim).
                 .then(if (lit) Modifier.drawBehind { drawCircle(c.primary.copy(alpha = 0.55f), radius = size.minDimension / 2 + 3.dp.toPx()) } else Modifier)
-                .semantics { contentDescription = label }
+                // VoiceOver (Mac 0.8 WP9): a button (the press is a gesture here), its long press an action.
+                .semantics {
+                    contentDescription = label
+                    role = Role.Button
+                    onClick { toggle(); true }
+                    longPress?.let { lp -> onLongClick(addLabel) { lp(); true } }
+                }
                 .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
                 .pointerInput(Unit) {
                     val gestures = this
@@ -942,10 +989,13 @@ private fun CoverKey(app: YoinApp, coverUrl: String?, panelOpen: Boolean) {
         },
         YoinMotion.defaultEffectsSpec(),
     )
-    Tip(stringResource(if (panelOpen) Res.string.bar_panel_close else Res.string.bar_panel_open), "$CMD ⇧ P", above = true) {
+    val panelLabel = stringResource(if (panelOpen) Res.string.bar_panel_close else Res.string.bar_panel_open)
+    Tip(panelLabel, "$CMD ⇧ P", above = true) {
         Row(
-            Modifier.testTag(BarTags.COVER).clip(RoundedCornerShape(10.dp)).hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-                .clickable(source, null) { app.togglePanel() },
+            Modifier.testTag(BarTags.COVER).clip(RoundedCornerShape(10.dp)).focusRing(RoundedCornerShape(10.dp)).hoverable(source).pointerHoverIcon(PointerIcon.Hand)
+                .clickable(source, null, role = Role.Button) { app.togglePanel() }
+                // VoiceOver: the cover and arrow are pictures; the key says what it does.
+                .semantics(mergeDescendants = true) { contentDescription = panelLabel },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             val coverModifier = Modifier.size(ShellLayout.BAR_COVER.dp).graphicsLayer { scaleX = coverScale; scaleY = coverScale }

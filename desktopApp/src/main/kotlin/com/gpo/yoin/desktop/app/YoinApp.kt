@@ -173,6 +173,16 @@ class YoinApp(
     @Volatile
     var bringToFront: () -> Unit = {}
 
+    /** The windows (Main.kt): the menu bar's and the window shortcuts' commands. */
+    var windows: WindowCommands = NoWindowCommands
+
+    /** The About window and its licenses view (separate windows, so they open with the main one closed too). */
+    var aboutOpen by mutableStateOf(false)
+    var licensesOpen by mutableStateOf(false)
+
+    /** The component the licenses view opens on (null: the first). */
+    var licensesInitial by mutableStateOf<String?>(null)
+
     /** Spotify Connect, when the player routes to it ([RoutingDesktopPlayer]); null in tests that use a plain player. */
     val spotifyPlayer: SpotifyConnectPlayer? get() = (player as? RoutingDesktopPlayer)?.spotify
 
@@ -355,8 +365,10 @@ class YoinApp(
     fun togglePlay() = player.togglePlayPause()
 
     /** The bar's play-mode button: repeat all → shuffle → shuffle + repeat one → repeat one → repeat all. */
-    fun cyclePlayMode() {
-        val mode = player.state.value.playMode.next()
+    fun cyclePlayMode() = setPlayMode(player.state.value.playMode.next())
+
+    /** A play mode from the menu bar's Shuffle / Repeat (or the bar's key), kept in settings. */
+    fun setPlayMode(mode: PlayMode) {
         player.setPlayMode(mode)
         store.settings { it.copy(playMode = mode.name) }
     }
@@ -422,6 +434,12 @@ class YoinApp(
         // A Spotify device keeps its own volume; the saved one is this Mac's player's.
         val onSpotify = (player as? RoutingDesktopPlayer)?.onSpotify == true
         if (persist && !onSpotify) store.settings { it.copy(volume = volume.coerceIn(0f, 1f)) }
+    }
+
+    /** Playback › Volume Up / Down (⌘↑ ⌘↓): a step of [delta], kept like the slider's. */
+    fun stepVolume(delta: Float) {
+        val v = player.state.value.volume
+        setVolume(((v + delta) * 10f).let { kotlin.math.round(it) / 10f }.coerceIn(0f, 1f))
     }
 
     /** Volume before the speaker key muted it. */
@@ -975,6 +993,12 @@ class YoinApp(
             d.copy(accounts = rest, activeAccountId = if (d.activeAccountId == id) rest.firstOrNull()?.id else d.activeAccountId)
         }
         connectActiveAccount()
+    }
+
+    /** ⌘F / View › Search: the search page with the field focused. */
+    fun startSearch() {
+        search(searchQuery)
+        runCatching { searchFocus.requestFocus() }
     }
 
     fun search(query: String) {

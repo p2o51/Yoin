@@ -1,5 +1,6 @@
 package com.gpo.yoin.desktop.pages
 
+import com.gpo.yoin.desktop.res.bar_library_add
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.expandHorizontally
@@ -97,6 +98,11 @@ import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.googleSansFlexRounded
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.gpo.yoin.desktop.res.bar_unlike
+import com.gpo.yoin.desktop.res.bar_like
+import com.gpo.yoin.desktop.res.bar_library_added
 import com.gpo.yoin.desktop.res.tip_also_in
 import com.gpo.yoin.desktop.res.tip_album_title
 import com.gpo.yoin.desktop.res.tip_click
@@ -519,7 +525,7 @@ private fun Scrapbook(
                         }
                         LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
                     } else {
-                        Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }) }
+                        Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }, label = stringResource(Res.string.scrap_album_note)) }
                     }
                 }
             }
@@ -612,10 +618,18 @@ private fun TrackHeartKey(heart: Heart, onClick: () -> Unit) {
         Spacer(Modifier.size(32.dp))
         return
     }
+    val heartLabel = stringResource(
+        when (heart) {
+            is Heart.Library -> if (heart.membership == LibraryMembership.ADDED) Res.string.bar_library_added else Res.string.bar_library_add
+            else -> if (on) Res.string.bar_unlike else Res.string.bar_like
+        },
+    )
     Box(
         Modifier.size(32.dp).clip(CircleShape)
             .background(if (on) MaterialTheme.colorScheme.tertiaryContainer else Color.Transparent)
-            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick) else Modifier),
+            .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick) else Modifier)
+            // VoiceOver: the row's heart says what it does (the glyph alone doesn't).
+            .semantics(mergeDescendants = true) { contentDescription = heartLabel },
         contentAlignment = Alignment.Center,
     ) {
         val tint = if (on) MaterialTheme.colorScheme.onTertiaryContainer else MaterialTheme.colorScheme.onSurfaceVariant

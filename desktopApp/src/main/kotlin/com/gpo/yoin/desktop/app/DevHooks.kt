@@ -146,6 +146,12 @@ object DevHooks {
                     "edithome" -> app.overlay = Overlay.EditHome
                     "pause" -> app.player.pause()
                     "panel" -> app.openPanel(PanelTab.valueOf(a.getOrElse(1) { "lyrics" }.uppercase()))
+                    // The About window and the licenses view (licenses:<component id> opens on that one).
+                    "about" -> app.windows.showAbout()
+                    "licenses" -> {
+                        app.licensesInitial = a.getOrNull(1)
+                        app.windows.showLicenses()
+                    }
                 }
                 delay(150)
             }

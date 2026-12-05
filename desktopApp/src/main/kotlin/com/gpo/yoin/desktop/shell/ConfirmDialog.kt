@@ -87,7 +87,7 @@ fun ConfirmDialog(app: YoinApp, spec: ConfirmSpec, visible: Boolean, onGone: () 
         }
         true
     }
-    val scale = remember { Animatable(0.9f) }
+    val scale = remember { Animatable(YoinMotion.scaleFrom(0.9f)) }
     val alpha = remember { Animatable(0f) }
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(visible) {
@@ -96,7 +96,7 @@ fun ConfirmDialog(app: YoinApp, spec: ConfirmSpec, visible: Boolean, onGone: () 
                 launch { scale.animateTo(1f, YoinMotion.spatialSpring()) }
                 launch { alpha.animateTo(1f, YoinMotion.defaultEffectsSpec()) }
             } else {
-                launch { scale.animateTo(0.97f, YoinMotion.fastEffectsSpec()) }
+                launch { scale.animateTo(YoinMotion.scaleFrom(0.97f), YoinMotion.fastEffectsSpec()) }
                 launch { alpha.animateTo(0f, YoinMotion.fastEffectsSpec()) }
             }
         }

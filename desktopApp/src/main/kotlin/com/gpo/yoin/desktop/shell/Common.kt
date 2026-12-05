@@ -39,6 +39,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.border
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.progressBarRangeInfo
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.setProgress
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.painter.Painter
@@ -148,8 +157,8 @@ fun TipBubble(label: String, keys: String?) {
     Row(
         Modifier.graphicsLayer {
             alpha = shown.value.coerceIn(0f, 1f)
-            translationY = (1f - shown.value) * 4.dp.toPx()
-            val s = 0.96f + 0.04f * shown.value
+            translationY = (1f - shown.value) * YoinMotion.offsetFrom(4.dp.toPx())
+            val s = 1f - (1f - YoinMotion.scaleFrom(0.96f)) * (1f - shown.value)
             scaleX = s
             scaleY = s
         }
@@ -222,8 +231,10 @@ fun RoundKey(
     Tip(label, keys, above = tipAbove) {
         Box(
             modifier.size(size).clip(CircleShape).background(bg)
+                .focusRing(CircleShape)
                 .hoverable(source)
-                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(source, null, onClick = onClick) else Modifier),
+                .then(if (enabled) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick) else Modifier)
+                .semantics { if (selected) this.selected = true },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -236,6 +247,38 @@ fun RoundKey(
                 modifier = Modifier.size(iconSize),
             )
         }
+    }
+}
+
+/**
+ * The keyboard focus ring (Mac 0.8 WP9): a 2 dp primary outline on [shape] while the control after it in the chain has
+ * focus (Tab / ⇧Tab move it). Clicks don't move focus to Yoin's keys, so it shows for keyboard use.
+ */
+@Composable
+fun Modifier.focusRing(shape: Shape): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    val ring = MaterialTheme.colorScheme.primary
+    return this.then(if (focused) Modifier.border(2.dp, ring, shape) else Modifier).onFocusChanged { focused = it.isFocused }
+}
+
+/**
+ * VoiceOver: a slider named [label] over [range] at [value], its value read as [state] (else the number); VoiceOver's
+ * increment / decrement and set-value come back through [onSet] (Mac 0.8 WP9: volume, the song's position, the score).
+ */
+fun Modifier.sliderSemantics(
+    label: String,
+    value: Float,
+    range: ClosedFloatingPointRange<Float> = 0f..1f,
+    state: String? = null,
+    steps: Int = 0,
+    onSet: (Float) -> Unit,
+): Modifier = this.semantics {
+    contentDescription = label
+    progressBarRangeInfo = androidx.compose.ui.semantics.ProgressBarRangeInfo(value.coerceIn(range.start, range.endInclusive), range, steps)
+    state?.let { stateDescription = it }
+    setProgress { v ->
+        onSet(v.coerceIn(range.start, range.endInclusive))
+        true
     }
 }
 
@@ -270,7 +313,7 @@ fun Modifier.hoverCard(shape: Shape, base: Color, onClick: () -> Unit): Modifier
     val source = remember { MutableInteractionSource() }
     val hovered by source.collectIsHoveredAsState()
     val c by animateColorAsState(if (hovered) lerpTo(base, MaterialTheme.colorScheme.onSurface, 0.06f) else base, YoinMotion.fastEffectsSpec())
-    return this.clip(shape).background(c).hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, onClick = onClick)
+    return this.clip(shape).background(c).focusRing(shape).hoverable(source).pointerHoverIcon(PointerIcon.Hand).clickable(source, null, role = Role.Button, onClick = onClick)
 }
 
 fun lerpTo(a: Color, b: Color, t: Float) = androidx.compose.ui.graphics.lerp(a, b, t)

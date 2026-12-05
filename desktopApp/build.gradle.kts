@@ -1,4 +1,9 @@
+import org.gradle.api.artifacts.component.ModuleComponentIdentifier
+import org.gradle.api.artifacts.result.ResolvedComponentResult
+import org.gradle.api.artifacts.result.ResolvedDependencyResult
 import org.jetbrains.compose.desktop.application.dsl.TargetFormat
+import java.io.File as JFile
+import javax.xml.parsers.DocumentBuilderFactory
 
 /*
  * :desktopApp — Yoin for macOS on Compose Multiplatform desktop (JVM): the desktop
@@ -52,6 +57,154 @@ dependencies {
     testImplementation(compose.desktop.uiTestJUnit4)
 }
 
+// ---- Version -------------------------------------------------------------------------------------------------
+// The app's version is 0.8.0, but jpackage on macOS refuses a version whose first number is 0, so the bundle is built
+// as packageVersion 1.0.0 and patchMacInfoPlist writes CFBundleShortVersionString / CFBundleVersion before signing.
+// The About window reads the same numbers from yoin-build.properties (generated below).
+val yoinVersion = "0.8.0"
+val yoinBuildNumber: Provider<String> = providers.gradleProperty("yoin.buildNumber").orElse(
+    providers.exec {
+        commandLine("git", "rev-list", "--count", "HEAD")
+        isIgnoreExitValue = true
+    }.standardOutput.asText.map { it.trim().ifEmpty { "0" } },
+)
+val yoinCommit: Provider<String> = providers.exec {
+    commandLine("git", "rev-parse", "--short=9", "HEAD")
+    isIgnoreExitValue = true
+}.standardOutput.asText.map { it.trim() }
+
+/** Writes yoin-build.properties (version, build number, commit) onto the classpath for the About window. */
+abstract class YoinBuildInfo : DefaultTask() {
+    @get:Input abstract val version: Property<String>
+    @get:Input abstract val buildNumber: Property<String>
+    @get:Input abstract val commit: Property<String>
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    @TaskAction
+    fun write() {
+        val f = outputDir.file("yoin-build.properties").get().asFile
+        f.parentFile.mkdirs()
+        f.writeText("version=${version.get()}\nbuild=${buildNumber.get()}\ncommit=${commit.get()}\n")
+    }
+}
+
+val generateBuildInfo = tasks.register<YoinBuildInfo>("generateBuildInfo") {
+    version.set(yoinVersion)
+    buildNumber.set(yoinBuildNumber)
+    commit.set(yoinCommit)
+    outputDir.set(layout.buildDirectory.dir("generated/yoin-build-info"))
+}
+
+// ---- Open-source licenses ------------------------------------------------------------------------------------
+// Every Maven module on the runtime classpath, read from the dependency graph with the licenses its POM declares,
+// written to oss/modules.tsv (group, name, version, SPDX ids, project URL). The About window's licenses view groups
+// them and shows each license's full text from src/main/resources/licenses/. A module whose POM names no license
+// (or one this table doesn't know) fails the build, so a new dependency can't ship without its notice.
+// Components that aren't Maven modules (the Java runtime, Skia inside skiko, the fonts, Yoin Symbols, the code
+// :shared ports from AndroidX and Material Color Utilities) are listed in the app (OssCatalog.kt).
+abstract class OssModules : DefaultTask() {
+    /** "group:name:version\t<pom path>" for each module on the runtime classpath. */
+    @get:Input abstract val poms: ListProperty<String>
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.NONE)
+    abstract val pomFiles: ConfigurableFileCollection
+
+    /** "group" or "group:name" → SPDX id(s) for modules whose POM (or its parent) doesn't say. */
+    @get:Input abstract val overrides: MapProperty<String, String>
+
+    @get:OutputDirectory abstract val outputDir: DirectoryProperty
+
+    private fun spdx(name: String, url: String): String? {
+        val s = "$name $url".lowercase()
+        return when {
+            "apache" in s && "2" in s -> "Apache-2.0"
+            "lgpl" in s || "lesser general public" in s -> "LGPL-2.1-or-later"
+            "mit" in s.split(Regex("[^a-z]+")) || "opensource.org/licenses/mit" in s -> "MIT"
+            "bsd" in s && ("3" in s || "new" in s || "revised" in s) -> "BSD-3-Clause"
+            "eclipse public license" in s || "epl" in s.split(Regex("[^a-z]+")) -> "EPL-1.0"
+            else -> null
+        }
+    }
+
+    @TaskAction
+    fun write() {
+        val factory = DocumentBuilderFactory.newInstance()
+        val rows = sortedSetOf<String>()
+        val unknown = mutableListOf<String>()
+        poms.get().forEach { line ->
+            val (gav, path) = line.split("\t")
+            val (group, name, version) = gav.split(":")
+            val doc = factory.newDocumentBuilder().parse(JFile(path))
+            val project = doc.documentElement
+            fun child(parent: org.w3c.dom.Element, tag: String): org.w3c.dom.Element? =
+                (0 until parent.childNodes.length).map { parent.childNodes.item(it) }
+                    .firstOrNull { it is org.w3c.dom.Element && it.tagName == tag } as? org.w3c.dom.Element
+            val ids = sortedSetOf<String>()
+            child(project, "licenses")?.getElementsByTagName("license")?.let { list ->
+                for (i in 0 until list.length) {
+                    val l = list.item(i) as org.w3c.dom.Element
+                    val n = child(l, "name")?.textContent.orEmpty().trim()
+                    val u = child(l, "url")?.textContent.orEmpty().trim()
+                    val id = spdx(n, u)
+                    if (id == null) unknown += "$gav: \"$n\" $u" else ids += id
+                }
+            }
+            if (ids.isEmpty()) {
+                (overrides.get()["$group:$name"] ?: overrides.get()[group])?.split(",")?.let { ids += it }
+            }
+            if (ids.isEmpty()) unknown += "$gav: no <licenses> in its POM"
+            val url = child(project, "url")?.textContent.orEmpty().trim()
+            rows += listOf(group, name, version, ids.joinToString(","), url).joinToString("\t")
+        }
+        check(unknown.isEmpty()) {
+            "Open-source licenses: add these to OssModules' table or overrides (desktopApp/build.gradle.kts):\n" +
+                unknown.joinToString("\n")
+        }
+        val out = outputDir.file("oss/modules.tsv").get().asFile
+        out.parentFile.mkdirs()
+        out.writeText(rows.joinToString("\n", postfix = "\n"))
+    }
+}
+
+val runtimeModules: Provider<List<ModuleComponentIdentifier>> = configurations.named("runtimeClasspath")
+    .flatMap { it.incoming.resolutionResult.rootComponent }
+    .map { root ->
+        val seen = HashSet<Any>()
+        val modules = LinkedHashSet<ModuleComponentIdentifier>()
+        fun walk(c: ResolvedComponentResult) {
+            if (!seen.add(c.id)) return
+            (c.id as? ModuleComponentIdentifier)?.let { modules += it }
+            c.dependencies.filterIsInstance<ResolvedDependencyResult>().forEach { walk(it.selected) }
+        }
+        walk(root)
+        modules.toList()
+    }
+val depHandler = dependencies
+val ossPoms: Configuration = configurations.detachedConfiguration().apply {
+    isTransitive = false
+    dependencies.addAllLater(runtimeModules.map { ids -> ids.map { depHandler.create("${it.group}:${it.module}:${it.version}@pom") } })
+}
+
+val generateOssModules = tasks.register<OssModules>("generateOssModules") {
+    poms.set(
+        ossPoms.incoming.artifacts.resolvedArtifacts.map { set ->
+            set.mapNotNull { a ->
+                (a.id.componentIdentifier as? ModuleComponentIdentifier)?.let { "${it.group}:${it.module}:${it.version}\t${a.file.absolutePath}" }
+            }.sorted()
+        },
+    )
+    pomFiles.from(ossPoms)
+    // slf4j-api declares its license (MIT) only in its parent POM.
+    overrides.set(mapOf("org.slf4j" to "MIT"))
+    outputDir.set(layout.buildDirectory.dir("generated/yoin-oss"))
+}
+
+sourceSets.main {
+    resources.srcDir(generateBuildInfo.map { it.outputDir })
+    resources.srcDir(generateOssModules.map { it.outputDir })
+}
+
 tasks.test {
     // -Pyoin.shots=<dir>: where BottomBarUiTest writes its PNGs (default build/ui-shots).
     systemProperty("yoin.shots", providers.gradleProperty("yoin.shots").getOrElse(layout.buildDirectory.dir("ui-shots").get().asFile.absolutePath))
@@ -81,13 +234,29 @@ val copyMacPlayer by tasks.registering(Copy::class) {
 }
 tasks.matching { it.name == "prepareAppResources" }.configureEach { dependsOn(copyMacPlayer) }
 
-// createDistributable, then re-sign the .app with the local Apple Development identity (mac/sign-app.sh):
+// The bundle's version: jpackage builds it as packageVersion (it refuses 0.x on macOS), so the real one is written
+// into Info.plist here, after createDistributable and before signing (the signature seals Info.plist).
+val macInfoPlist = layout.buildDirectory.file("compose/binaries/main/app/Yoin.app/Contents/Info.plist")
+val patchMacInfoPlist = tasks.register<Exec>("patchMacInfoPlist") {
+    group = "distribution"
+    description = "Writes CFBundleShortVersionString $yoinVersion and CFBundleVersion (the build number) into Yoin.app's Info.plist."
+    onlyIf { System.getProperty("os.name").startsWith("Mac") }
+    dependsOn("createDistributable")
+    commandLine(
+        "/usr/libexec/PlistBuddy",
+        "-c", "Set :CFBundleShortVersionString $yoinVersion",
+        "-c", "Set :CFBundleVersion ${yoinBuildNumber.get()}",
+        macInfoPlist.get().asFile.absolutePath,
+    )
+}
+
+// createDistributable, patchMacInfoPlist, then re-sign the .app with the local Apple Development identity (mac/sign-app.sh):
 // MusicKit only mints the developer token for a team-signed com.gpo.yoin.mac.
 val signMacApp by tasks.registering(Exec::class) {
     group = "distribution"
     description = "Signs Yoin.app with the local Apple Development identity (mac/sign-app.sh)."
     onlyIf { System.getProperty("os.name").startsWith("Mac") }
-    dependsOn("createDistributable")
+    dependsOn(patchMacInfoPlist)
     commandLine(
         "bash", rootProject.file("mac/sign-app.sh").absolutePath,
         layout.buildDirectory.dir("compose/binaries/main/app/Yoin.app").get().asFile.absolutePath,
@@ -100,6 +269,8 @@ compose.desktop {
         // Packaging needs jpackage, which Android Studio's JBR lacks: -Pyoin.jpackageJdk=<JDK home>
         // (e.g. ~/.gradle/jdks/temurin-25/Contents/Home). `run` works on any JDK 21+.
         providers.gradleProperty("yoin.jpackageJdk").orNull?.let { javaHome = it }
+        // The Dock's name for the app under `gradle run` (the packaged app's comes from its bundle).
+        jvmArgs += "-Xdock:name=Yoin"
         // Debug switches, passed through as system properties (see YoinMacLib.kt, PlayerSelfTest.kt).
         listOf(
             "yoin.macPlayerLib", "yoin.musickitBridge", "yoin.musickitToken", "yoin.musickitSelfTest",
@@ -107,7 +278,7 @@ compose.desktop {
             // UI: a separate data dir (tests, screenshots), the silent player, window size, a start page.
             "yoin.desktop.dataDir", "yoin.desktop.logDir", "yoin.fakePlayer", "yoin.windowWidth", "yoin.windowHeight", "yoin.dev.route",
             "yoin.dev.play", "yoin.dev.theme", "yoin.dev.demoMarks", "yoin.dev.signin", "yoin.dev.rateDemo",
-            "yoin.dev.marks", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.libraryBench", "yoin.desktop.cacheDir",
+            "yoin.dev.marks", "yoin.dev.queue", "yoin.dev.popup", "yoin.dev.notes", "yoin.dev.reduceMotion", "yoin.dev.libraryBench", "yoin.desktop.cacheDir",
             // Spotify against a fake server (scripts/mac/mock_spotify_desktop.py): its bases, and a sign-in at launch.
             "yoin.spotify.apiBase", "yoin.spotify.authBase", "yoin.dev.spotify", "yoin.dev.spotifySteps",
             // Cloud sync against a fake Google (scripts/mac/mock_google_oauth.py + iosApp/tools/sync/fake_drive.py).
@@ -122,6 +293,8 @@ compose.desktop {
             modules("java.instrument", "java.management", "java.net.http", "jdk.unsupported", "jdk.crypto.ec")
             targetFormats(TargetFormat.Dmg)
             packageName = "Yoin"
+            // jpackage refuses a first number of 0 on macOS: the real version (yoinVersion) goes into Info.plist
+            // through patchMacInfoPlist before signing.
             packageVersion = "1.0.0"
             macOS {
                 // The App ID registered with MusicKit (shared with the SwiftUI YoinMac): with a team

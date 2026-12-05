@@ -85,7 +85,7 @@ fun YoinShell(app: YoinApp) {
                         AnimatedContent(
                             app.nav.current,
                             transitionSpec = {
-                                (fadeIn(YoinMotion.defaultEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = 0.98f)) togetherWith
+                                (fadeIn(YoinMotion.defaultEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = YoinMotion.scaleFrom(0.98f))) togetherWith
                                     fadeOut(YoinMotion.fastEffectsSpec())
                             },
                             contentKey = { r -> if (r is Route.Search) "search" else r },
@@ -118,8 +118,8 @@ fun YoinShell(app: YoinApp) {
         }
         AnimatedVisibility(
             app.focusMode,
-            enter = fadeIn(YoinMotion.slowEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = 1.03f),
-            exit = fadeOut(YoinMotion.defaultEffectsSpec()) + scaleOut(YoinMotion.spatialSpring(), targetScale = 1.03f),
+            enter = fadeIn(YoinMotion.slowEffectsSpec()) + scaleIn(YoinMotion.spatialSpring(), initialScale = YoinMotion.scaleFrom(1.03f)),
+            exit = fadeOut(YoinMotion.defaultEffectsSpec()) + scaleOut(YoinMotion.spatialSpring(), targetScale = YoinMotion.scaleFrom(1.03f)),
         ) {
             FocusMode(app, m)
         }
@@ -154,7 +154,8 @@ fun keyPressOf(e: java.awt.event.KeyEvent): KeyPress? {
 
 /**
  * The window's shortcuts (prototype DK_SHORTCUTS, ⌘ for Ctrl): Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L,
- * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘, , Esc, ?, and Delete in the queue.
+ * ⌘1 / ⌘2, ⌘[ / ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘, , Esc, ?, and Delete in the queue;
+ * the menu bar's ⌘W ⌘M ⌘0 ⌘↑ ⌘↓ too (every key equivalent of [com.gpo.yoin.desktop.app.MacMenus] is taken here).
  * Space and the arrows type while a field has focus. The open surface (menu → popover → dialog → overlay, topmost
  * first) takes its keys before any of these; Esc then leaves Focus, then goes back.
  * Taken from AWT's key dispatch (Main.kt), so they work whatever Compose node has focus.
@@ -168,7 +169,7 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
     keyPressOf(e)?.let { k -> app.keyLayers.lastOrNull()?.let { layer -> if (layer.onKey(k)) return true } }
     if (cmd) {
         return when (e.keyCode) {
-            VK.VK_F -> done { app.search(app.searchQuery); runCatching { app.searchFocus.requestFocus() } }
+            VK.VK_F -> done { app.startSearch() }
             VK.VK_B -> done { app.toggleRail() }
             VK.VK_P -> if (shift) done { app.togglePanel() } else false
             VK.VK_L -> done { app.focusMode = !app.focusMode }
@@ -186,6 +187,12 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
                 else -> done { app.toggleLike(app.itemFor(current)) }
             }
             VK.VK_COMMA -> done { app.nav.go(Route.Settings) }
+            // The menu bar's window and volume chords (MacMenus): Close Window, Minimize, the main window, Volume Up / Down.
+            VK.VK_W -> done { app.windows.closeKeyWindow() }
+            VK.VK_M -> done { app.windows.minimizeKeyWindow() }
+            VK.VK_0 -> done { app.windows.showMain() }
+            VK.VK_UP -> if (app.typing) false else done { app.stepVolume(com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
+            VK.VK_DOWN -> if (app.typing) false else done { app.stepVolume(-com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
             else -> false
         }
     }
@@ -213,6 +220,28 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
         e.keyCode == VK.VK_LEFT -> done { app.seekBy(-5_000) }
         e.keyCode == VK.VK_RIGHT -> done { app.seekBy(5_000) }
         e.keyCode == VK.VK_SLASH && shift -> done { app.overlay = if (app.overlay == Overlay.Shortcuts) null else Overlay.Shortcuts }
+        else -> false
+    }
+}
+
+/**
+ * Keys in the About and licenses windows: the window chords (⌘W closes that window, ⌘M, ⌘0 the main window, ⌘, Settings)
+ * and the playback ones (⌘← ⌘→ ⌘↑ ⌘↓ ⌘D). Everything else — ⌘C / ⌘A in a selected license text, Tab — stays with the window.
+ */
+fun handleSideWindowShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
+    if (e.id != java.awt.event.KeyEvent.KEY_PRESSED || !e.isMetaDown) return false
+    val current = app.playback.value.current
+    fun done(block: () -> Unit): Boolean { block(); return true }
+    return when (e.keyCode) {
+        VK.VK_W -> done { app.windows.closeKeyWindow() }
+        VK.VK_M -> done { app.windows.minimizeKeyWindow() }
+        VK.VK_0 -> done { app.windows.showMain() }
+        VK.VK_COMMA -> done { app.windows.showMain(); app.nav.go(Route.Settings) }
+        VK.VK_LEFT -> done { app.player.previous() }
+        VK.VK_RIGHT -> done { app.player.next() }
+        VK.VK_UP -> done { app.stepVolume(com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
+        VK.VK_DOWN -> done { app.stepVolume(-com.gpo.yoin.desktop.app.MacMenus.VOLUME_STEP) }
+        VK.VK_D -> if (current != null && !e.isShiftDown) done { app.toggleLike(app.itemFor(current)) } else false
         else -> false
     }
 }

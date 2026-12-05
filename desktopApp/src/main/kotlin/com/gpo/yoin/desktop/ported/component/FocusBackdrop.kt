@@ -38,10 +38,12 @@ import kotlin.math.sqrt
 fun FocusBackdrop(playing: Boolean, modifier: Modifier = Modifier) {
     val c = MaterialTheme.colorScheme
     val washes = listOf(c.primaryContainer, c.tertiaryContainer, c.secondaryContainer, c.primary.copy(alpha = 0.55f), c.tertiary.copy(alpha = 0.45f))
-    val t by rememberInfiniteTransition().animateFloat(
+    // Reduce motion: the aurora and the dot waves stand still (Android's animator scale 0 stops them the same way).
+    val drift = rememberInfiniteTransition().animateFloat(
         0f, 1f,
         infiniteRepeatable(tween(if (playing) 60_000 else 180_000, easing = LinearEasing), RepeatMode.Restart),
     )
+    val still = com.gpo.yoin.desktop.ported.theme.YoinMotion.reduced
     val base = c.surface
     val dot = c.onSurface
     Box(
@@ -71,6 +73,8 @@ fun FocusBackdrop(playing: Boolean, modifier: Modifier = Modifier) {
             val bandBase = min(w, h) * 0.16f
             val faint = 1.4.dp.toPx()
             onDrawBehind {
+                // Read here, in the draw phase: the drift redraws without recomposing.
+                val t = if (still) 0.18f else drift.value
                 drawRect(base)
                 val tau = 2 * PI.toFloat()
                 washes.forEachIndexed { i, col ->

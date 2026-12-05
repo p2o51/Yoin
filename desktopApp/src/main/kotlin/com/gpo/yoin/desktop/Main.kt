@@ -7,6 +7,23 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.window.WindowPlacement
+import com.gpo.yoin.desktop.about.AboutContent
+import com.gpo.yoin.desktop.about.LicensesContent
+import com.gpo.yoin.desktop.about.OssCatalog
+import com.gpo.yoin.desktop.app.WindowCommands
+import com.gpo.yoin.desktop.app.WindowFrame
+import com.gpo.yoin.desktop.app.WindowFrames
+import com.gpo.yoin.desktop.res.app_about_title
+import com.gpo.yoin.desktop.res.licenses_title
+import com.gpo.yoin.desktop.shell.MacMenuBar
+import com.gpo.yoin.desktop.shell.handleSideWindowShortcut
+import com.gpo.yoin.desktop.theme.ReduceMotion
+import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.debounce
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
@@ -44,6 +61,10 @@ import kotlin.system.exitProcess
 import org.jetbrains.compose.resources.getString
 
 fun main() {
+    // Before anything touches AWT: the menu bar is macOS's own (MacMenuBar), and the app menu says Yoin under
+    // `gradle run` too (the packaged app's name comes from its bundle).
+    System.setProperty("apple.laf.useScreenMenuBar", "true")
+    System.setProperty("apple.awt.application.name", "Yoin")
     // Errors and crashes go to ~/Library/Logs/Yoin Desktop/yoin.log, redacted (CrashLog).
     com.gpo.yoin.desktop.app.CrashLog.install()
     // One Yoin per data dir: a second launch brings the first to the front (or says it's running) and quits.
@@ -107,7 +128,7 @@ fun main() {
     )
     com.gpo.yoin.desktop.image.CoverImages.useDiskCache(com.gpo.yoin.desktop.data.LibraryCache.defaultDir().resolve("covers"))
     appRef = app
-    bringToFront = { app.bringToFront() }
+    bringToFront = { app.windows.showMain() }
     // yoin://auth/spotify/callback and Google's com.googleusercontent.apps.…:/oauthredirect come back here
     // (CFBundleURLTypes in the app's Info.plist).
     runCatching {
@@ -186,12 +207,196 @@ private fun openSoundSettings() {
     runCatching { ProcessBuilder("/usr/bin/open", "x-apple.systempreferences:com.apple.Sound-Settings.extension").start() }
 }
 
+/** Opens [dir] in Finder (Help › Show Error Log in Finder): the log file selected when there is one. Only from that click. */
+private fun showLogFolder(dir: java.nio.file.Path) {
+    runCatching {
+        java.nio.file.Files.createDirectories(dir)
+        val log = dir.resolve("yoin.log")
+        if (java.nio.file.Files.exists(log)) revealInFinder(log) else ProcessBuilder("/usr/bin/open", dir.toString()).start()
+    }
+}
+
+/** The window under [e]'s component. */
+private fun windowOf(e: java.awt.event.KeyEvent): java.awt.Window? =
+    e.component?.let { javax.swing.SwingUtilities.getWindowAncestor(it) ?: it as? java.awt.Window }
+
+/** Compose draws under a transparent title bar (the About and licenses windows, like the main one's top row). */
+private fun java.awt.Window.fullContent() {
+    (this as? javax.swing.RootPaneContainer)?.rootPane?.apply {
+        putClientProperty("apple.awt.fullWindowContent", true)
+        putClientProperty("apple.awt.transparentTitleBar", true)
+        putClientProperty("apple.awt.windowTitleVisible", false)
+    }
+}
+
+@OptIn(kotlinx.coroutines.FlowPreview::class)
 private fun shell(app: YoinApp) = application {
-    val w = com.gpo.yoin.desktop.app.DevHooks.setting("yoin.windowWidth")?.toIntOrNull() ?: 1440
-    val h = com.gpo.yoin.desktop.app.DevHooks.setting("yoin.windowHeight")?.toIntOrNull() ?: 900
-    val state = rememberWindowState(size = DpSize(w.dp, h.dp), position = WindowPosition.PlatformDefault)
+    val devW = com.gpo.yoin.desktop.app.DevHooks.setting("yoin.windowWidth")?.toIntOrNull()
+    val devH = com.gpo.yoin.desktop.app.DevHooks.setting("yoin.windowHeight")?.toIntOrNull()
+    val fixedSize = devW != null || devH != null
+    // Where the window was left, on the display it was on (Settings.windowFrames); a dev size wins and isn't kept.
+    val restored = remember {
+        if (fixedSize) {
+            null
+        } else {
+            val settings = app.store.data.value.settings
+            WindowFrames.restore(settings.windowFrames, settings.windowScreen, WindowFrames.screens(), ShellLayout.MIN_WINDOW_W.toInt(), ShellLayout.MIN_WINDOW_H.toInt())
+        }
+    }
+    val state = rememberWindowState(
+        size = restored?.let { DpSize(it.width.dp, it.height.dp) } ?: DpSize((devW ?: 1440).dp, (devH ?: 900).dp),
+        position = restored?.let { WindowPosition(it.x.dp, it.y.dp) } ?: WindowPosition(Alignment.Center),
+    )
+    // Closing the main window hides it and the music keeps playing (as Music.app does); the Dock icon, Window › Yoin
+    // (⌘0) or a second launch bring it back; ⌘Q quits.
+    var mainShown by remember { mutableStateOf(true) }
+    var mainWindow by remember { mutableStateOf<java.awt.Window?>(null) }
+    var aboutWindow by remember { mutableStateOf<java.awt.Window?>(null) }
+    var licensesWindow by remember { mutableStateOf<java.awt.Window?>(null) }
+    var aboutFront by remember { mutableStateOf(0) }
+    var licensesFront by remember { mutableStateOf(0) }
+    val menuBar = remember { MacMenuBar(app) }
+    val windows = remember {
+        object : WindowCommands {
+            override val mainShown: Boolean get() = mainShown
+
+            override fun showMain() {
+                mainShown = true
+                state.isMinimized = false
+                javax.swing.SwingUtilities.invokeLater {
+                    mainWindow?.let { w ->
+                        w.isVisible = true
+                        w.toFront()
+                        w.requestFocus()
+                    }
+                    runCatching { java.awt.Desktop.getDesktop().requestForeground(true) }
+                }
+            }
+
+            private fun hideMain() {
+                mainShown = false
+                app.store.flush()
+            }
+
+            private fun keyWindow(): java.awt.Window? = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().activeWindow
+
+            override fun closeKeyWindow() {
+                when (keyWindow()) {
+                    aboutWindow -> app.aboutOpen = false
+                    licensesWindow -> app.licensesOpen = false
+                    mainWindow -> hideMain()
+                    else -> Unit
+                }
+            }
+
+            override fun minimizeKeyWindow() {
+                val w = keyWindow() ?: return
+                if (w == mainWindow) state.isMinimized = true else (w as? java.awt.Frame)?.extendedState = java.awt.Frame.ICONIFIED
+            }
+
+            override fun zoomKeyWindow() {
+                val w = keyWindow() ?: return
+                if (w == mainWindow) {
+                    state.placement = if (state.placement == WindowPlacement.Maximized) WindowPlacement.Floating else WindowPlacement.Maximized
+                } else if (w == licensesWindow) {
+                    (w as? java.awt.Frame)?.let { f -> f.extendedState = if (f.extendedState and java.awt.Frame.MAXIMIZED_BOTH != 0) java.awt.Frame.NORMAL else java.awt.Frame.MAXIMIZED_BOTH }
+                }
+            }
+
+            override fun bringAllToFront() {
+                listOfNotNull(licensesWindow, aboutWindow, mainWindow.takeIf { mainShown }).forEach { it.toFront() }
+                runCatching { java.awt.Desktop.getDesktop().requestForeground(true) }
+            }
+
+            override fun showAbout() {
+                app.aboutOpen = true
+                aboutFront++
+            }
+
+            override fun showLicenses() {
+                app.licensesOpen = true
+                licensesFront++
+            }
+
+            override fun showLogs() = showLogFolder(com.gpo.yoin.desktop.app.CrashLog.defaultDir())
+
+            override fun openHelp() = openInBrowser(com.gpo.yoin.desktop.about.YOIN_DOCS)
+
+            override fun sendEditKey(keyCode: Int, shift: Boolean) {
+                val owner = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager().focusOwner ?: return
+                var mods = java.awt.event.KeyEvent.META_DOWN_MASK
+                if (shift) mods = mods or java.awt.event.KeyEvent.SHIFT_DOWN_MASK
+                val now = System.currentTimeMillis()
+                owner.dispatchEvent(java.awt.event.KeyEvent(owner, java.awt.event.KeyEvent.KEY_PRESSED, now, mods, keyCode, java.awt.event.KeyEvent.CHAR_UNDEFINED))
+                owner.dispatchEvent(java.awt.event.KeyEvent(owner, java.awt.event.KeyEvent.KEY_RELEASED, now, mods, keyCode, java.awt.event.KeyEvent.CHAR_UNDEFINED))
+            }
+        }
+    }
+    app.windows = windows
+    // macOS's app menu (About Yoin, Settings…, Quit Yoin), the Dock icon (a click reopens the window; its menu plays),
+    // and the bar macOS shows while no Yoin window is open.
+    DisposableEffect(Unit) {
+        runCatching {
+            val desktop = java.awt.Desktop.getDesktop()
+            if (desktop.isSupported(java.awt.Desktop.Action.APP_ABOUT)) desktop.setAboutHandler { windows.showAbout() }
+            if (desktop.isSupported(java.awt.Desktop.Action.APP_PREFERENCES)) {
+                desktop.setPreferencesHandler {
+                    windows.showMain()
+                    app.nav.go(com.gpo.yoin.desktop.app.Route.Settings)
+                }
+            }
+            if (desktop.isSupported(java.awt.Desktop.Action.APP_QUIT_HANDLER)) {
+                desktop.setQuitHandler { _, response ->
+                    app.shutdown()
+                    response.performQuit()
+                }
+            }
+            if (desktop.isSupported(java.awt.Desktop.Action.APP_EVENT_REOPENED)) {
+                desktop.addAppEventListener(java.awt.desktop.AppReopenedListener { windows.showMain() })
+            }
+            if (desktop.isSupported(java.awt.Desktop.Action.APP_MENU_BAR)) desktop.setDefaultMenuBar(menuBar.create())
+        }.onFailure { com.gpo.yoin.desktop.app.CrashLog.warn("menu", "app menu handlers: ${it.message}") }
+        runCatching {
+            if (java.awt.Taskbar.isTaskbarSupported() && java.awt.Taskbar.getTaskbar().isSupported(java.awt.Taskbar.Feature.MENU)) {
+                java.awt.Taskbar.getTaskbar().menu = menuBar.createDockMenu()
+            }
+        }
+        onDispose { }
+    }
+    LaunchedEffect(Unit) { menuBar.watch() }
+    // Reduce motion: read again whenever a Yoin window comes forward and every few seconds.
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(5_000)
+            ReduceMotion.refresh()
+        }
+    }
+    // The shortcuts at AWT level: they work whatever Compose node (or none) holds focus. The main window takes them
+    // all (handleShortcut); the About and licenses windows the window and playback chords (handleSideWindowShortcut).
+    DisposableEffect(Unit) {
+        val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
+        val dispatcher = java.awt.KeyEventDispatcher { e ->
+            when (windowOf(e)) {
+                null -> false
+                mainWindow -> handleShortcut(app, e)
+                aboutWindow, licensesWindow -> handleSideWindowShortcut(app, e)
+                else -> false
+            }
+        }
+        kfm.addKeyEventDispatcher(dispatcher)
+        onDispose { kfm.removeKeyEventDispatcher(dispatcher) }
+    }
+    val playing by app.playback.collectAsState()
+    val store by app.store.data.collectAsState()
+    val seed = rememberCoverSeed(playing.current?.coverUrl) ?: YoinVioletSeed
+    val mode = runCatching { ThemeMode.valueOf(store.settings.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
     Window(
-        onCloseRequest = { app.shutdown(); exitApplication() },
+        onCloseRequest = {
+            // The red button and ⌘W hide the window; playback goes on (Quit is ⌘Q).
+            mainShown = false
+            app.store.flush()
+        },
+        visible = mainShown,
         state = state,
         title = "Yoin",
     ) {
@@ -201,46 +406,102 @@ private fun shell(app: YoinApp) = application {
         window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
         window.minimumSize = Dimension(ShellLayout.MIN_WINDOW_W.toInt(), ShellLayout.MIN_WINDOW_H.toInt())
         val bridge = remember { TitleBarBridge(window) }
+        DisposableEffect(Unit) {
+            mainWindow = window
+            val bar = menuBar.create()
+            window.jMenuBar = bar
+            onDispose {
+                mainWindow = null
+                menuBar.release(bar)
+            }
+        }
         // A second launch of Yoin brings this window to the front (SingleInstance).
         DisposableEffect(Unit) {
-            app.bringToFront = {
-                javax.swing.SwingUtilities.invokeLater {
-                    state.isMinimized = false
-                    window.isVisible = true
-                    window.toFront()
-                    window.requestFocus()
-                    runCatching { java.awt.Desktop.getDesktop().requestForeground(true) }
-                }
-            }
+            app.bringToFront = { javax.swing.SwingUtilities.invokeLater { windows.showMain() } }
             onDispose { app.bringToFront = {} }
         }
-        // Cloud sync's triggers (Android: the app coming to the foreground / going to the background).
+        // Cloud sync's triggers (Android: the app coming to the foreground / going to the background); Reduce motion is
+        // read again when the window comes forward (the user may have just changed it in System Settings).
         DisposableEffect(Unit) {
             val focus = object : java.awt.event.WindowAdapter() {
-                override fun windowGainedFocus(e: java.awt.event.WindowEvent) { app.cloudSync?.foreground() }
+                override fun windowGainedFocus(e: java.awt.event.WindowEvent) {
+                    ReduceMotion.refresh()
+                    app.cloudSync?.foreground()
+                }
                 override fun windowLostFocus(e: java.awt.event.WindowEvent) { app.cloudSync?.background() }
             }
             window.addWindowFocusListener(focus)
             onDispose { window.removeWindowFocusListener(focus) }
         }
-        // The shortcuts at AWT level: they work whatever Compose node (or none) holds focus.
-        DisposableEffect(Unit) {
-            val kfm = java.awt.KeyboardFocusManager.getCurrentKeyboardFocusManager()
-            val dispatcher = java.awt.KeyEventDispatcher { e ->
-                e.component?.let { javax.swing.SwingUtilities.getWindowAncestor(it) ?: it as? java.awt.Window } == window && handleShortcut(app, e)
-            }
-            kfm.addKeyEventDispatcher(dispatcher)
-            onDispose { kfm.removeKeyEventDispatcher(dispatcher) }
-        }
         // Spotify is read every second only while the window is on screen.
-        LaunchedEffect(state) { snapshotFlow { state.isMinimized }.collect { app.windowVisible = !it } }
-        val playing by app.playback.collectAsState()
-        val store by app.store.data.collectAsState()
-        val seed = rememberCoverSeed(playing.current?.coverUrl) ?: YoinVioletSeed
-        val mode = runCatching { ThemeMode.valueOf(store.settings.themeMode) }.getOrDefault(ThemeMode.SYSTEM)
+        LaunchedEffect(state) { snapshotFlow { state.isMinimized || !mainShown }.collect { app.windowVisible = !it } }
+        // The frame, kept per display once the window settles (not for a dev size).
+        if (!fixedSize) {
+            LaunchedEffect(state) {
+                snapshotFlow { Triple(state.position, state.size, state.placement) }
+                    .debounce(600)
+                    .collect { (p, size, placement) ->
+                        if (placement != WindowPlacement.Floating || state.isMinimized || p !is WindowPosition.Absolute) return@collect
+                        val frame = WindowFrame(p.x.value.roundToInt(), p.y.value.roundToInt(), size.width.value.roundToInt(), size.height.value.roundToInt())
+                        val settings = app.store.data.value.settings
+                        WindowFrames.remember(settings.windowFrames, frame, WindowFrames.screens())?.let { (frames, screen) ->
+                            if (frames != settings.windowFrames || screen != settings.windowScreen) {
+                                app.store.settings { it.copy(windowFrames = frames, windowScreen = screen) }
+                            }
+                        }
+                    }
+            }
+        }
         YoinDesktopTheme(seed, mode) {
             CompositionLocalProvider(LocalTitleBar provides bridge) {
                 YoinShell(app)
+            }
+        }
+    }
+    if (app.aboutOpen) {
+        Window(
+            onCloseRequest = { app.aboutOpen = false },
+            state = rememberWindowState(size = DpSize(380.dp, 540.dp), position = WindowPosition(Alignment.Center)),
+            title = runBlocking { getString(Res.string.app_about_title) },
+            resizable = false,
+        ) {
+            DisposableEffect(Unit) {
+                window.fullContent()
+                aboutWindow = window
+                val bar = menuBar.create()
+                window.jMenuBar = bar
+                onDispose {
+                    aboutWindow = null
+                    menuBar.release(bar)
+                }
+            }
+            LaunchedEffect(aboutFront) { window.toFront() }
+            YoinDesktopTheme(seed, mode) {
+                AboutContent(openLicenses = windows::showLicenses, openUrl = ::openInBrowser)
+            }
+        }
+    }
+    if (app.licensesOpen) {
+        Window(
+            onCloseRequest = { app.licensesOpen = false },
+            state = rememberWindowState(size = DpSize(900.dp, 640.dp), position = WindowPosition(Alignment.Center)),
+            title = runBlocking { getString(Res.string.licenses_title) },
+        ) {
+            DisposableEffect(Unit) {
+                window.fullContent()
+                window.minimumSize = Dimension(640, 420)
+                licensesWindow = window
+                val bar = menuBar.create()
+                window.jMenuBar = bar
+                onDispose {
+                    licensesWindow = null
+                    menuBar.release(bar)
+                }
+            }
+            LaunchedEffect(licensesFront) { window.toFront() }
+            val components = remember { OssCatalog.all() }
+            YoinDesktopTheme(seed, mode) {
+                LicensesContent(components, openUrl = ::openInBrowser, initial = app.licensesInitial)
             }
         }
     }

@@ -11,6 +11,45 @@ import org.junit.Test
  * ("Spotify\'s"). Apostrophes in desktopApp's strings are plain.
  */
 class StringResourcesTest {
+    /** name → texts (a string's one text, a plural's items), per locale folder. */
+    private fun entries(folder: String): Map<String, List<String>> {
+        val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(Paths.get("src/main/composeResources", folder, "strings.xml").toFile())
+        val out = LinkedHashMap<String, List<String>>()
+        val root = doc.documentElement
+        for (i in 0 until root.childNodes.length) {
+            val n = root.childNodes.item(i) as? org.w3c.dom.Element ?: continue
+            val name = n.getAttribute("name")
+            out[name] = when (n.tagName) {
+                "plurals" -> (0 until n.getElementsByTagName("item").length).map { n.getElementsByTagName("item").item(it).textContent }
+                else -> listOf(n.textContent)
+            }
+        }
+        return out
+    }
+
+    /** Mac 0.8 WP9: every string the Mac shows exists in English and Chinese, none of them empty, with the same placeholders. */
+    @Test
+    fun should_haveTheSameKeysWithTextAndPlaceholders_when_comparingEnglishAndChinese() {
+        val en = entries("values")
+        val zh = entries("values-zh")
+        assertTrue(en.size > 400, "${en.size} English strings")
+        val missingZh = en.keys - zh.keys
+        val extraZh = zh.keys - en.keys
+        assertTrue(missingZh.isEmpty() && extraZh.isEmpty(), "missing in zh: $missingZh; only in zh: $extraZh")
+        listOf("en" to en, "zh" to zh).forEach { (lang, m) ->
+            m.forEach { (k, texts) ->
+                assertTrue(texts.isNotEmpty() && texts.all { it.isNotBlank() }, "$lang $k is empty")
+            }
+        }
+        val placeholder = Regex("%\\d\\$[sd]")
+        en.forEach { (k, texts) ->
+            val e = texts.flatMap { t -> placeholder.findAll(t).map { it.value } }.toSet()
+            val z = zh.getValue(k).flatMap { t -> placeholder.findAll(t).map { it.value } }.toSet()
+            assertTrue(e == z, "$k placeholders differ: en $e, zh $z")
+        }
+    }
+
     @Test
     fun should_haveNoBackslashEscapes_when_readingEveryStringsFile() {
         val files = Files.walk(Paths.get("src/main/composeResources")).use { s ->

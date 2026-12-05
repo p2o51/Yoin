@@ -81,6 +81,8 @@ import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.ported.theme.withTabularFigures
 import com.gpo.yoin.desktop.res.Res
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import com.gpo.yoin.desktop.res.about_added
 import com.gpo.yoin.desktop.res.about_album
 import com.gpo.yoin.desktop.res.about_arranger
@@ -172,7 +174,9 @@ private fun TabLabel(label: String, selected: Boolean, onClick: () -> Unit) {
         label,
         style = MaterialTheme.typography.titleMedium.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium),
         color = c,
-        modifier = Modifier.clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onClick)
+        // VoiceOver: Lyrics / About / Note are tabs, the open one selected.
+        modifier = Modifier.clip(RoundedCornerShape(8.dp)).pointerHoverIcon(PointerIcon.Hand).clickable(role = androidx.compose.ui.semantics.Role.Tab, onClick = onClick)
+            .semantics { this.selected = selected }
             .padding(horizontal = 6.dp, vertical = 6.dp),
     )
 }
@@ -357,7 +361,7 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
                             pinnedAt = null
                         },
                     contentAlignment = Alignment.Center,
-                ) { Icon(YoinSymbols.Send, null, tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
+                ) { Icon(YoinSymbols.Send, stringResource(Res.string.note_save), tint = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(18.dp)) }
             }
         }
     }

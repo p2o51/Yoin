@@ -41,6 +41,9 @@ interface YoinMacLib : Library {
     fun yoin_nowplaying_describe(timeout: Int): Pointer?
     fun yoin_remote_set_enabled(enabled: Int)
 
+    // Accessibility.swift: System Settings › Accessibility › Display › Reduce motion (1 on, 0 off).
+    fun yoin_reduce_motion(): Int
+
     fun yoin_am_developer_token(timeout: Int): Pointer?
     fun yoin_am_user_token(timeout: Int): Pointer?
     fun yoin_free(p: Pointer?)

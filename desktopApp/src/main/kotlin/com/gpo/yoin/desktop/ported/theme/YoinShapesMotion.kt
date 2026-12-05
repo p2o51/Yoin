@@ -10,6 +10,7 @@ import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.theme.ReduceMotion
 import com.gpo.yoin.shared.tokens.YoinTokens
 
 object YoinShapeTokens {
@@ -36,14 +37,27 @@ object YoinContainerShapes {
     val ListRow = RoundedCornerShape(YoinTokens.Shape.LIST_ROW.dp)
 }
 
-/** Expressive springs (YoinTokens.Motion): spatial for movement and size, effects for colour and alpha. */
+/**
+ * Expressive springs (YoinTokens.Motion): spatial for movement and size, effects for colour and alpha.
+ * With macOS's Reduce motion on ([ReduceMotion], Android's MotionProfile.AdaptiveReduced) the spatial springs settle as
+ * the effects springs of the same speed (critically damped: no overshoot, as Android's reduced paths swap
+ * `defaultSpatialSpec(Expressive)` for `defaultEffectsSpec(Standard)`), and [reduced] lets a surface fade instead of
+ * scaling or sliding in.
+ */
 object YoinMotion {
     private fun <T> s(t: YoinTokens.Motion.Spring): FiniteAnimationSpec<T> =
         spring(dampingRatio = t.damping.toFloat(), stiffness = t.stiffness.toFloat())
 
-    fun <T> spatialSpring(): FiniteAnimationSpec<T> = s(YoinTokens.Motion.expressiveDefaultSpatial)
-    fun <T> fastSpatialSpring(): FiniteAnimationSpec<T> = s(YoinTokens.Motion.expressiveFastSpatial)
-    fun <T> slowSpatialSpring(): FiniteAnimationSpec<T> = s(YoinTokens.Motion.expressiveSlowSpatial)
+    /** macOS's Reduce motion is on. Snapshot state: reading it in composition follows a change. */
+    val reduced: Boolean get() = ReduceMotion.enabled
+
+    /** [from] for a scale-in or slide-in's start, or no movement (1 for a scale, 0 for an offset) under Reduce motion. */
+    fun scaleFrom(from: Float): Float = if (reduced) 1f else from
+    fun offsetFrom(from: Float): Float = if (reduced) 0f else from
+
+    fun <T> spatialSpring(): FiniteAnimationSpec<T> = s(if (reduced) YoinTokens.Motion.expressiveDefaultEffects else YoinTokens.Motion.expressiveDefaultSpatial)
+    fun <T> fastSpatialSpring(): FiniteAnimationSpec<T> = s(if (reduced) YoinTokens.Motion.expressiveFastEffects else YoinTokens.Motion.expressiveFastSpatial)
+    fun <T> slowSpatialSpring(): FiniteAnimationSpec<T> = s(if (reduced) YoinTokens.Motion.expressiveSlowEffects else YoinTokens.Motion.expressiveSlowSpatial)
     fun <T> defaultEffectsSpec(): FiniteAnimationSpec<T> = s(YoinTokens.Motion.expressiveDefaultEffects)
     fun <T> fastEffectsSpec(): FiniteAnimationSpec<T> = s(YoinTokens.Motion.expressiveFastEffects)
     fun <T> slowEffectsSpec(): FiniteAnimationSpec<T> = s(YoinTokens.Motion.expressiveSlowEffects)

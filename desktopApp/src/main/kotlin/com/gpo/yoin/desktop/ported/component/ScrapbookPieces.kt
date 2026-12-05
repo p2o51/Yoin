@@ -143,7 +143,7 @@ fun Sticky(text: String, meta: String?, tilt: Float, colors: ScrapbookColors, mo
 
 /** "Write an album note": a dashed sticky outline with the note glyph. */
 @Composable
-fun DashedSticky(colors: ScrapbookColors, onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun DashedSticky(colors: ScrapbookColors, onClick: () -> Unit, modifier: Modifier = Modifier, label: String? = null) {
     Box(
         modifier
             .size(width = 64.dp, height = 56.dp)
@@ -156,10 +156,10 @@ fun DashedSticky(colors: ScrapbookColors, onClick: () -> Unit, modifier: Modifie
                 )
             }
             .pointerHoverIcon(PointerIcon.Hand)
-            .clickable(onClick = onClick),
+            .clickable(role = androidx.compose.ui.semantics.Role.Button, onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(YoinSymbols.Note, contentDescription = null, tint = colors.muted, modifier = Modifier.size(22.dp))
+        Icon(YoinSymbols.Note, contentDescription = label, tint = colors.muted, modifier = Modifier.size(22.dp))
     }
 }
 

@@ -128,7 +128,7 @@ fun FocusMode(app: YoinApp, m: ShellLayout.Metrics) {
         // V1 keeps its own bar in Focus (translucent over the aurora), fading at ease.
         Box(
             Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-                .graphicsLayer { alpha = chrome; translationY = (1f - chrome) * 24.dp.toPx() },
+                .graphicsLayer { alpha = chrome; translationY = (1f - chrome) * YoinMotion.offsetFrom(24.dp.toPx()) },
         ) {
             if (chrome > 0.01f) BottomBar(app, m, translucent = true)
         }

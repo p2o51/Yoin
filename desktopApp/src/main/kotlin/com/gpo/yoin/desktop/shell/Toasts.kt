@@ -1,5 +1,10 @@
 package com.gpo.yoin.desktop.shell
 
+import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.a11y_close
+import org.jetbrains.compose.resources.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
@@ -121,12 +126,13 @@ private fun Toast(app: YoinApp, t: Snack, index: Int, newest: Boolean) {
     val older by animateFloatAsState(if (newest) 0f else 1f, YoinMotion.spatialSpring())
     val bg = lerpTo(c.inverseSurface, c.inverseOnSurface, 0.12f * older)
     val shape = RoundedCornerShape(14.dp)
+    val closeLabel = stringResource(Res.string.a11y_close)
     Box(
         Modifier.testTag(if (newest) ToastTags.NEWEST else ToastTags.toast(index))
             .graphicsLayer {
                 val e = enter.value
                 alpha = (e * leave.value).coerceIn(0f, 1f)
-                translationY = (1f - e) * 16.dp.toPx()
+                translationY = (1f - e) * YoinMotion.offsetFrom(16.dp.toPx())
                 val s = 1f - 0.04f * older
                 scaleX = s
                 scaleY = s
@@ -161,7 +167,8 @@ private fun Toast(app: YoinApp, t: Snack, index: Int, newest: Boolean) {
             }
             Box(
                 Modifier.padding(start = 4.dp).size(28.dp).clip(CircleShape).testTag(ToastTags.close(index))
-                    .pointerHoverIcon(PointerIcon.Hand).clickable { dismiss() },
+                    .pointerHoverIcon(PointerIcon.Hand).clickable(role = androidx.compose.ui.semantics.Role.Button, onClickLabel = closeLabel) { dismiss() }
+                    .semantics(mergeDescendants = true) { contentDescription = closeLabel },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(YoinSymbols.Close, null, Modifier.size(16.dp), tint = c.inverseOnSurface.copy(alpha = 0.7f))

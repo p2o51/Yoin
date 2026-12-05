@@ -56,6 +56,14 @@ import com.gpo.yoin.desktop.ported.component.ratingLabel
 import com.gpo.yoin.desktop.ported.theme.YoinMotion
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.res.Res
+import com.gpo.yoin.desktop.res.a11y_playing
+import com.gpo.yoin.desktop.res.menu_play
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.customActions
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import com.gpo.yoin.desktop.res.filter_albums
 import com.gpo.yoin.desktop.res.filter_all
 import com.gpo.yoin.desktop.res.filter_artists
@@ -148,8 +156,11 @@ fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
         YoinMotion.fastEffectsSpec(),
     )
     Box(
-        Modifier.clip(YoinShapeTokens.Full).background(bg).pointerHoverIcon(PointerIcon.Hand)
-            .combinedClickableCompat(onClick).padding(horizontal = 12.dp, vertical = 6.dp),
+        Modifier.clip(YoinShapeTokens.Full).background(bg).focusRing(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand)
+            .combinedClickableCompat(onClick)
+            // VoiceOver: a choice among the chips, read as selected or not (filters, appearance, stream quality).
+            .semantics { role = androidx.compose.ui.semantics.Role.Tab; this.selected = selected }
+            .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
         Text(
             label,
@@ -202,6 +213,8 @@ private fun RailItem(
         YoinMotion.spatialSpring(),
     )
     val scoreText = score?.let { ratingLabel(it) }
+    val playingLabel = stringResource(Res.string.a11y_playing)
+    val playLabel = stringResource(Res.string.menu_play)
     val sub = when (item.kind) {
         ItemKind.PLAYLIST -> stringResource(Res.string.kind_playlist)
         ItemKind.ARTIST -> stringResource(Res.string.kind_artist)
@@ -211,8 +224,17 @@ private fun RailItem(
         Row(
             modifier.fillMaxWidth().padding(horizontal = if (expanded) 8.dp else 0.dp)
                 .clip(RoundedCornerShape(12.dp)).background(bg)
+                .focusRing(RoundedCornerShape(12.dp))
                 .hoverable(source).pointerHoverIcon(PointerIcon.Hand)
-                .combinedClickable(source, null, onDoubleClick = onPlay) { app.open(item) }
+                .combinedClickable(source, null, role = androidx.compose.ui.semantics.Role.Button, onDoubleClick = onPlay) { app.open(item) }
+                // VoiceOver: the collapsed rail is covers only — name each ("Title, Album / Playlist / Artist"), the open
+                // one selected, the playing one said so; double-click's play is an action.
+                .semantics(mergeDescendants = true) {
+                    contentDescription = listOf(item.title, sub).filter { it.isNotBlank() }.joinToString(", ")
+                    if (open) this.selected = true
+                    if (now) stateDescription = playingLabel
+                    customActions = listOf(androidx.compose.ui.semantics.CustomAccessibilityAction(playLabel) { onPlay(); true })
+                }
                 .padding(horizontal = if (expanded) 8.dp else 0.dp, vertical = if (expanded) 6.dp else 0.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Start else Arrangement.Center,

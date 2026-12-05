@@ -91,6 +91,17 @@ import com.gpo.yoin.desktop.res.sc_search
 import com.gpo.yoin.desktop.res.sc_seek
 import com.gpo.yoin.desktop.res.sc_sheet
 import com.gpo.yoin.desktop.res.sc_window
+import com.gpo.yoin.desktop.res.sc_volume
+import com.gpo.yoin.desktop.res.kc_space
+import com.gpo.yoin.desktop.res.kc_click
+import com.gpo.yoin.desktop.res.kc_double_click
+import com.gpo.yoin.desktop.res.kc_right_click
+import com.gpo.yoin.desktop.res.kc_hold_ring
+import com.gpo.yoin.desktop.res.kc_hold_heart
+import com.gpo.yoin.desktop.res.kc_hover
+import com.gpo.yoin.desktop.res.kc_move
+import com.gpo.yoin.desktop.res.sc_settings
+import com.gpo.yoin.desktop.res.sc_close_window
 import com.gpo.yoin.desktop.res.shortcuts_choose
 import com.gpo.yoin.desktop.res.shortcuts_filter
 import com.gpo.yoin.desktop.res.shortcuts_footer
@@ -134,7 +145,7 @@ fun Overlays(app: YoinApp) {
 
 @Composable
 private fun Scrim(app: YoinApp, visible: Boolean, onGone: () -> Unit, dismissOnScrim: Boolean, content: @Composable () -> Unit) {
-    val scale = remember { Animatable(0.9f) }
+    val scale = remember { Animatable(YoinMotion.scaleFrom(0.9f)) }
     val alpha = remember { Animatable(0f) }
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(visible) {
@@ -143,7 +154,7 @@ private fun Scrim(app: YoinApp, visible: Boolean, onGone: () -> Unit, dismissOnS
                 launch { scale.animateTo(1f, YoinMotion.spatialSpring()) }
                 launch { alpha.animateTo(1f, YoinMotion.defaultEffectsSpec()) }
             } else {
-                launch { scale.animateTo(0.97f, YoinMotion.fastEffectsSpec()) }
+                launch { scale.animateTo(YoinMotion.scaleFrom(0.97f), YoinMotion.fastEffectsSpec()) }
                 launch { alpha.animateTo(0f, YoinMotion.fastEffectsSpec()) }
             }
         }
@@ -192,18 +203,20 @@ private data class Shortcut(val label: StringResource, val keys: String)
 private fun ShortcutsSheet(app: YoinApp) {
     val groups: List<Pair<StringResource, List<Shortcut>>> = listOf(
         Res.string.sc_playback to listOf(
-            Shortcut(Res.string.sc_play_pause, "Space"), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD← $CMD→"),
+            Shortcut(Res.string.sc_play_pause, stringResource(Res.string.kc_space)), Shortcut(Res.string.sc_seek, "← →"), Shortcut(Res.string.sc_prev_next, "$CMD← $CMD→"),
             Shortcut(Res.string.sc_like, "$CMD D"), Shortcut(Res.string.sc_add_to_playlist, "⇧ $CMD D"), Shortcut(Res.string.sc_note, "$CMD N"),
+            Shortcut(Res.string.sc_volume, "$CMD↑ $CMD↓"),
         ),
         Res.string.sc_window to listOf(
             Shortcut(Res.string.sc_rail, "$CMD B"), Shortcut(Res.string.sc_panel, "$CMD ⇧ P"), Shortcut(Res.string.sc_focus, "$CMD L"),
             Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "${CMD}1 ${CMD}2"), Shortcut(Res.string.sc_back_forward, "$CMD[ $CMD]"),
             Shortcut(Res.string.sc_esc, "Esc"), Shortcut(Res.string.sc_sheet, "?"),
+            Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(Res.string.sc_close_window, "$CMD W"),
         ),
         Res.string.sc_mouse to listOf(
-            Shortcut(Res.string.mouse_click, "Click"), Shortcut(Res.string.mouse_double, "Double-click"), Shortcut(Res.string.mouse_right, "Right-click"),
-            Shortcut(Res.string.mouse_hold_ring, "Hold ◯"), Shortcut(Res.string.mouse_hold_heart, "Hold ♥"), Shortcut(Res.string.mouse_hover, "Hover"),
-            Shortcut(Res.string.mouse_move, "Move"),
+            Shortcut(Res.string.mouse_click, stringResource(Res.string.kc_click)), Shortcut(Res.string.mouse_double, stringResource(Res.string.kc_double_click)), Shortcut(Res.string.mouse_right, stringResource(Res.string.kc_right_click)),
+            Shortcut(Res.string.mouse_hold_ring, stringResource(Res.string.kc_hold_ring)), Shortcut(Res.string.mouse_hold_heart, stringResource(Res.string.kc_hold_heart)), Shortcut(Res.string.mouse_hover, stringResource(Res.string.kc_hover)),
+            Shortcut(Res.string.mouse_move, stringResource(Res.string.kc_move)),
         ),
     )
     var filter by remember { mutableStateOf("") }

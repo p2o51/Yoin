@@ -83,7 +83,7 @@ Dev switches (`app/DevHooks.kt`; also env vars for a packaged app, `yoin.dev.rou
 `yoin.desktop.dataDir`, `yoin.fakePlayer`, `yoin.windowWidth/Height`, `yoin.dev.theme=LIGHT|DARK`,
 `yoin.dev.play=album:<id>[:<index>[:<sec>]]`, `yoin.dev.route=home,library,album:<id>[:<trackId>],
 artist:<id>,playlist:<id>,search:<text>,settings,signin,focus,panel:lyrics|about|note,rail,shortcuts,
-edithome,addapple`, `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs),
+edithome,addapple,about,licenses[:<component id>]`, `yoin.dev.reduceMotion=1|0` (overrides macOS's Reduce motion), `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs),
 `yoin.dev.signin=<url>|<user>|<password>` (signs in to the mock server at launch, under the last run's
 account id; the token pair stays in memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes
 the score ring's hold, pointer in the bar at 8.6 / back on the ring = the clear button, for screenshots),
@@ -172,8 +172,8 @@ light and dark. Before / after captures and side-by-sides with the prototype: th
 **Not like the prototype, and why.** Liked Songs' row says "Pinned" instead of a song count (counting Liked Songs means
 reading the whole list on Spotify); Spotify playlists have no update time, so their section is "Playlists" in the
 service's order; the menus keep "Copy title" (no song links on the Mac yet) and View in scrapbook; a submenu's search
-field sits level with its row (the prototype's 58 offset) rather than the spec text's "8 above"; Reduce motion isn't
-read (the JVM has no API for it), so motion is never swapped for a fade; the first-run tip has no "1 of 2" (there is one
+field sits level with its row (the prototype's 58 offset) rather than the spec text's "8 above"; under macOS's Reduce
+motion (read since WP7) surfaces fade in without growing; the first-run tip has no "1 of 2" (there is one
 tip); ↵ stands for the return key in menus (macOS draws ↩ alone as the colour emoji); new playlists are staged and made
 on Done like every other change in the popover; Undo of a removal adds the song back at the playlist's end; on Spotify
 an Undo of an add removes every copy of the song (its API removes by URI).
@@ -528,6 +528,100 @@ longer rows (`AppleMusicMapper.song`).
 - **Not verified**: a real network drop or sleep / wake (the reconnect path ran in tests only); a real Navidrome's
   transcodes and seeking inside one; Apple Music's editorial notes on the Mac's card (not read yet).
 
+## Mac basics: menu bar, About, licenses, window (Mac 0.8 WP7, 2026-12-05)
+
+- **Menu bar** (`app/MacMenus.kt` builds it from the app's state, `shell/MacMenuBar.kt` draws it as macOS's own bar
+  through Swing's screen menu bar). The app menu is macOS's: **About Yoin**, **Settings… ⌘,** (`java.awt.Desktop`'s
+  about / preferences handlers), Services, **Hide Yoin ⌘H**, Hide Others, Show All, **Quit Yoin ⌘Q** (the quit handler
+  flushes the store and stops the player). Then:
+  - **File**: Close Window ⌘W.
+  - **Edit**: Undo ⌘Z, Redo ⇧⌘Z, Cut ⌘X, Copy ⌘C, Paste ⌘V, Select All ⌘A — a click sends the chord to the focused field.
+  - **View**: Home ⌘1, Library ⌘2, Search ⌘F, Back ⌘[, Forward ⌘], Expand / Collapse Sidebar ⌘B, Show / Hide Lyrics,
+    About and Note ⇧⌘P, Focus ⌘L (checked).
+  - **Playback**: Play / Pause (Space; the label follows the player), Next Song ⌘→, Previous Song ⌘←, Shuffle (checked),
+    Repeat › Off / All / One (the phone's modes: shuffle always loops, so Off is greyed while shuffled), Increase /
+    Decrease Volume ⌘↑ ⌘↓ (tenths), Mute, Like ⌘D (checked when liked), Add to Playlist… ⇧⌘D, Write a Note at This
+    Second ⌘N; disabled with nothing playing.
+  - **Window**: Minimize ⌘M, Zoom, Yoin ⌘0 (the main window, checked while shown), Bring All to Front.
+  - **Help**: Yoin Help (the docs site, only on that click), Keyboard Shortcuts (the ? sheet), Open-Source Licenses, Show
+    Error Log in Finder (selects `yoin.log`; "Report a problem").
+  - Keys: while a Yoin window is key, every key goes to Java first and `handleShortcut` takes it, so each key equivalent
+    in the bar is also one of the window's shortcuts (`MacMenusTest` checks every one; ⌘W ⌘M ⌘0 ⌘↑ ⌘↓ are new). A menu
+    item reached through its key does nothing itself; a click runs it, reading the command afresh. The About and
+    licenses windows take ⌘W ⌘M ⌘0 ⌘, and the playback chords; ⌘C / ⌘A stay with their selectable text. The ? sheet
+    lists ⌘↑ ⌘↓, ⌘, and ⌘W.
+  - **Dock**: the icon's menu has Play / Pause, Next Song, Previous Song. A bar is also installed as macOS's default
+    (`Desktop.setDefaultMenuBar`), so with the main window closed Playback and Window › Yoin still work.
+- **Closing the window keeps the music playing** (the owner's default, as Music.app): the red button or ⌘W hides the
+  main window and flushes the store; Yoin stays in the Dock and plays on; clicking the Dock icon (`AppReopenedListener`),
+  Window › Yoin ⌘0 or a second launch brings the window back; ⌘Q quits. While hidden the Spotify state isn't polled.
+- **Window frame per display** (`app/WindowFrames.kt`, `Settings.windowFrames` / `windowScreen`): the size and place are
+  kept for the display the window settles on (keyed by the display's bounds, 0.6 s after a move or resize, not while
+  zoomed or minimised); at launch the last display's frame if it's connected, else one saved for a connected display,
+  else 1440 × 900 centred; always clamped into the display's usable area (below the menu bar, above the Dock) and the
+  960 × 620 minimum. A dev size (`yoin.windowWidth/Height`) wins and isn't kept.
+- **About window** (`about/AboutWindows.kt`, a window of its own: it opens with the main one closed): the app's mark,
+  Yoin, **Version 0.8.0 (build)** and the commit, what Yoin is, Open-source licenses, Website / Source code (open only on a
+  click), the copyright and Apache 2.0, the Java runtime it runs on. Settings shows the version with About Yoin / Open-
+  source licenses keys. The numbers come from `yoin-build.properties` (Gradle `generateBuildInfo`: 0.8.0, the commit
+  count as the build, `-Pyoin.buildNumber` overrides). **Bundle version**: jpackage refuses a version starting with 0,
+  so the app is built as `packageVersion` 1.0.0 and `patchMacInfoPlist` writes `CFBundleShortVersionString` 0.8.0 and
+  `CFBundleVersion` before `signMacApp` signs (the DMG path is WP8's).
+- **Open-source licenses** (`about/OssCatalog.kt`, the licenses window: components down the left, the chosen one's
+  copyright, licenses, Maven modules with versions and every license text in full, selectable). From the dependency
+  graph: Gradle `generateOssModules` walks `runtimeClasspath`, reads each module's POM `<licenses>` and writes
+  `oss/modules.tsv` (142 modules now); a module without a license it knows fails the build. `OssCatalog` groups them
+  (Compose Multiplatform, Jetpack / AndroidX, Skiko, Kotlin, kotlinx, JetBrains annotations, Ktor, OkHttp + Okio, JNA, JBR
+  API, JSpecify, SLF4J) and adds what isn't a Maven module: the **Java runtime** (GPL 2.0 with the Classpath Exception;
+  every notice in its own `legal/` folder, which the jlinked runtime keeps — FreeType, HarfBuzz, libpng, zlib, ICU…),
+  **inside skiko's native library** Skia (BSD 3) and what Skia builds in (Expat, HarfBuzz, ICU, libjpeg-turbo, libpng,
+  libwebp, zlib, Wuffs, PIEX, DNG SDK — read from the shipped dylib's strings), **libffi** inside JNA, the **Public Suffix
+  List** inside OkHttp (MPL 2.0), **Google Sans Flex** (OFL 1.1), **Yoin Symbols** (MIT), and the code `:shared` ports
+  (Material Color Utilities, AndroidX Palette; Apache 2.0). The texts are in `desktopApp/src/main/resources/licenses/`
+  (the projects' own license files). No Material Symbols / icons are bundled (every icon is Yoin Symbols). The Swift
+  player is Yoin's own and links only Apple's frameworks. `OssCatalogTest` checks every module is named and every text
+  is there.
+- **Reduce motion** (`theme/ReduceMotion.kt`, Swift `yoin_reduce_motion`): macOS's setting, read when a window comes
+  forward and every 5 s, honoured where Android's reduced profile is: spatial springs settle as the effects springs of
+  the same speed (no overshoot), pages, Focus, popovers, dialogs, tooltips and toasts fade without growing or rising,
+  and Focus's aurora and dot waves stand still. `ReduceMotionTest`.
+- **Checked** (2026-12-05, this Mac): `MacMenusTest`, `WindowFramesTest`, `OssCatalogTest`, `ReduceMotionTest`,
+  `AboutWindowsUiTest` (PNGs), `swift test` (`AccessibilityTests`). The real app (`gradle run`, the silent fake player,
+  the mock server), driven through macOS accessibility (no pointer): every menu opened and captured in en and zh; ⌘W
+  hid the window, the app stayed up with Playback still saying Pause, a Dock click brought it back; Settings… from the
+  app menu; Quit Yoin quit; the next launch reopened at the saved frame; About and the licenses window light and dark.
+- **Not done**: the app menu's own items (About, Settings…, Hide, Quit) are macOS / AWT's and stay English in a zh run
+  under `gradle run` (the packaged app needs the bundle's localizations — check in WP8); no Dock icon artwork yet (the
+  About window shows the iOS app icon); `gradle run`'s Dock tile says "java"; Edit's menu clicks forward the chord to the
+  focused field and weren't tried with a real field; the Help menu has no search field (AWT).
+
+## Accessibility and localization (Mac 0.8 WP9, 2026-12-05)
+
+Checklist and findings (VoiceOver = what Compose desktop hands macOS's accessibility; keyboard = Tab / ⇧Tab):
+
+| Area | Before | Now |
+|---|---|---|
+| Icon-only keys (`RoundKey`, the bar's keys, play key) | named through their icon, no role | named, Button role, a focus ring (`focusRing`: 2 dp primary) |
+| Bar cover + arrow (panel toggle) | no name (a picture and an arrow) | "Open / Close lyrics, About and Note", Button, focus ring |
+| Score ring | named, gesture only | an adjustable 0–10 in tenths (VoiceOver can rate without the hold), read as "Score 8.6", Clear score as an action |
+| Heart | named, gesture only | Button with a click action; Add to playlist as its long-press action |
+| Volume, song position | no semantics | sliders ("Volume" 64 %, "Song position" 1:00 / 4:07) that VoiceOver can set |
+| Rail covers (collapsed: covers only) | no name | "Title, Artist / Playlist / Artist", selected when open, "Playing", Play as an action, focus ring |
+| Chips (Library filters, Appearance, Streaming quality) | text only | Tab role with selected state, focus ring |
+| Panel tabs (Lyrics / About / Note) | text only | Tab role, selected |
+| Album rows' heart, toast ✕, note Send, the scrapbook's dashed sticky | no name | named ("Like" / "Add to Apple Music library", "Close", "Save", "Stick an album note") |
+| Home cards (`hoverCard`) | text | Button role, focus ring |
+| Focus order | composition order | top row → rail → page → panel → bar (composition order); popovers, menus and dialogs keep their own keys (`KeyLayer`) |
+| Strings | key sets equal by eye | `StringResourcesTest`: en and zh have the same keys, no empty text or plural item, the same placeholders |
+| Hard-coded words | the ? sheet's key caps (Space, Click, Double-click, Right-click, Hold ◯ / ♥, Hover, Move) and the play key's tooltip were English in zh | localized (`kc_*`); what stays literal is names (Spotify, MusicKit, license names and texts, Esc / ⌘ caps) |
+
+zh copy follows `docs/i18n/zh-glossary.md` (资料库, 首页, 播放列表, 剪贴簿…); the menu bar uses macOS's own zh words
+(文件 / 编辑 / 显示 / 窗口 / 帮助, 拷贝, 前置全部窗口). Android ships en and zh-CN only, so there is no ja. `AccessibilityUiTest`
+checks every clickable control in the bar has a name, the ring / volume / position adjust from accessibility, the
+heart's actions, and Tab focusing a named control. **Not verified**: a real VoiceOver pass (Compose desktop's macOS
+accessibility bridge is limited; the semantics are in place but VoiceOver wasn't run); pages beyond the bar weren't
+audited control by control (rows with text are read by their text).
+
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, Home
@@ -535,4 +629,5 @@ layout, translations, song About, playlist backups — carried, not shown; "Clou
 album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
 "Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the
-AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization.
+AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization; a VoiceOver pass and
+the app menu's zh in the packaged app (WP7 / WP9 above).

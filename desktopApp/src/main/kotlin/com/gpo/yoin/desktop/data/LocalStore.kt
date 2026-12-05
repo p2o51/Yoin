@@ -108,6 +108,12 @@ data class Settings(
      * "320", "192", "128"; Android's choices). One choice: a Mac has no mobile data.
      */
     val streamQuality: String = "original",
+    /**
+     * The main window's frame per display ([com.gpo.yoin.desktop.app.WindowFrames.screenId] → frame) and the display it
+     * was last on: the window opens where it was left, on that display.
+     */
+    val windowFrames: Map<String, com.gpo.yoin.desktop.app.WindowFrame> = emptyMap(),
+    val windowScreen: String? = null,
 )
 
 /**

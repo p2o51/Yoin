@@ -57,6 +57,9 @@ import com.gpo.yoin.desktop.res.apple_unavailable
 import com.gpo.yoin.desktop.res.nav_back
 import com.gpo.yoin.desktop.res.settings
 import com.gpo.yoin.desktop.res.settings_about_mac
+import com.gpo.yoin.desktop.res.app_about_version
+import com.gpo.yoin.desktop.res.settings_about_yoin
+import com.gpo.yoin.desktop.res.settings_licenses
 import com.gpo.yoin.desktop.res.settings_accounts
 import com.gpo.yoin.desktop.res.settings_active
 import com.gpo.yoin.desktop.res.settings_add_apple
@@ -221,7 +224,17 @@ fun SettingsPage(app: YoinApp) {
                 }
             }
             Spacer(Modifier.height(16.dp))
+            // What this build is: the version, and About Yoin / Open-source licenses (the app menu and Help have them too).
+            Text(
+                stringResource(Res.string.app_about_version, com.gpo.yoin.desktop.about.BuildInfo.version, com.gpo.yoin.desktop.about.BuildInfo.build),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
             Text(stringResource(Res.string.settings_about_mac), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showAbout() }) { Text(stringResource(Res.string.settings_about_yoin)) }
+                androidx.compose.material3.OutlinedButton(onClick = { app.windows.showLicenses() }) { Text(stringResource(Res.string.settings_licenses)) }
+            }
             Text(
                 stringResource(if (app.player is com.gpo.yoin.desktop.player.FakeDesktopPlayer) Res.string.settings_player_fake else Res.string.settings_player_real),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -223,7 +223,8 @@ fun AnchoredSurface(
     onPlaced: (Rect) -> Unit = {},
     content: @Composable () -> Unit,
 ) {
-    val scale = remember { Animatable(if (motion == PopMotion.TIP) 0.96f else 0.94f) }
+    // Reduce motion: no growing in, only the fade.
+    val scale = remember { Animatable(YoinMotion.scaleFrom(if (motion == PopMotion.TIP) 0.96f else 0.94f)) }
     val alpha = remember { Animatable(0f) }
     val gone by rememberUpdatedState(onGone)
     LaunchedEffect(visible) {
@@ -234,7 +235,7 @@ fun AnchoredSurface(
             }
         } else {
             coroutineScope {
-                launch { scale.animateTo(0.97f, YoinMotion.fastEffectsSpec()) }
+                launch { scale.animateTo(YoinMotion.scaleFrom(0.97f), YoinMotion.fastEffectsSpec()) }
                 launch { alpha.animateTo(0f, YoinMotion.fastEffectsSpec()) }
             }
             gone()
