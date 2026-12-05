@@ -102,6 +102,11 @@ data class FocusLyricFrame(
      * window's top edge fades out (the bottom one is the transport cut).
      */
     val edgeFade: Float = 0f,
+    /**
+     * How many upcoming lines show (beyond the current one). The big-cover square shows two lines — the
+     * one just sung and the current one — so the next line gathers in only when it becomes current.
+     */
+    val ahead: Int = Int.MAX_VALUE,
 )
 
 /** The song's clock for the lyrics: which line is current and when every line started. */
@@ -277,6 +282,7 @@ fun focusLineStates(
         }
         var enP = 0.0
         var opIn = 1.0
+        if (rel > frame.ahead) continue
         if (rel >= 1) {
             val inNow = !yb.isNaN() && yb < emerge
             val wasIn = !ya.isNaN() && ya < emerge
@@ -299,6 +305,12 @@ fun focusLineStates(
                 enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
                 opIn = sstep(0.0, 0.25, x)
             }
+        } else if (rel == 0 && frame.ahead == 0 && idx >= 1 && !reducedMotion && into < FocusInkParams.EnDur) {
+            // no line waits below: the new current one gathers out of the pool as it becomes current
+            // (the prototype's entry, which otherwise runs while a line is still upcoming)
+            val x = into / FocusInkParams.EnDur
+            enP = (1 - sstep(0.0, 1.0, x)).pow(1.3)
+            opIn = sstep(0.0, 0.25, x)
         }
         var soak = if (rel <= -2) (if (reducedMotion) 1.0 else min(1.0, tsince / xd)) else 0.0
         var start = if (rel <= -2) (if (reducedMotion) 1.0 else sstep(0.0, 0.16, tsince)) else 0.0

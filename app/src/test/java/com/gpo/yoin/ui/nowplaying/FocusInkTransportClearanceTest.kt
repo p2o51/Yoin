@@ -50,7 +50,8 @@ class FocusInkTransportClearanceTest {
     @Test
     @Config(qualifiers = "w673dp-h800dp")
     fun should_endTheInkLyricsAboveTheTransport_when_aNearSquareWindowShowsTheControls() {
-        check(673, 800, NowPlayingPresentation.Enlarged, enlarged = true)
+        // the big-cover square (owner, round 6): its two lines may give way to the controls while they show
+        check(673, 800, NowPlayingPresentation.Enlarged, enlarged = true, twoLinesWithControls = false)
     }
 
     @Test
@@ -65,7 +66,13 @@ class FocusInkTransportClearanceTest {
         check(411, 914, NowPlayingPresentation.Phone, enlarged = false)
     }
 
-    private fun check(width: Int, height: Int, presentation: NowPlayingPresentation, enlarged: Boolean) {
+    private fun check(
+        width: Int,
+        height: Int,
+        presentation: NowPlayingPresentation,
+        enlarged: Boolean,
+        twoLinesWithControls: Boolean = true,
+    ) {
         val host = FocusInkHost()
         var density = 1f
         rule.mainClock.autoAdvance = false
@@ -152,8 +159,10 @@ class FocusInkTransportClearanceTest {
                             y <= playTop - FocusInkParams.LyricCutGap.toFloat() + 0.5f,
                         )
                     }
-                    // a long current line's last row may reach into the fade's soft start
-                    if (a < 0.85f) whole = false
+                    // a long current line's last row may reach into the fade's soft start; where the lines
+                    // may give way to the controls, count them as the controls hide (and above the title)
+                    val shown = if (twoLinesWithControls) a else focusLyricCut(y, frame, 0f)
+                    if (shown < 0.85f || y > host.titleTop / density) whole = false
                     y += 1f
                 }
                 if (whole) fullyShown++

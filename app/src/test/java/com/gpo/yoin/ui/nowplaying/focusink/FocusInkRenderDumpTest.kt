@@ -65,6 +65,11 @@ class FocusInkRenderDumpTest {
             }
         } + listOf(
             Scene("lime", false, owner, 10.0, "square-673x800", w = 673f, h = 800f, controlsShown = 1f),
+            Scene("lime", true, owner, 10.0, "square-673x800", w = 673f, h = 800f, controlsShown = 1f),
+            Scene("lime", false, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
+            Scene("stvincent", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
+            Scene("stvincent", false, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
+            Scene("lime", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
             Scene("lime", false, owner, 10.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
         )
         for (s in scenes) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })

@@ -225,6 +225,19 @@ Renders (round 5 vs round 5b; same frames; St. Vincent cover cropped from the de
 
 Renders (round 5b vs round 6, the same frames): `focus-v15-android/round6/*-pair.jpg`.
 
+## Round 6b: the big square cover (51's sketch)
+
+51 boxed the cover they want on the 673 × 800 tablet window: from the top-left corner, about 82 % of the width. They said the lyrics can be cut to two lines. On windows at least 600 dp wide whose column is capped (near-square, portrait tablets):
+- **The cover** is top-left at 86 % of the width, short of the spine's strip (48 + 2 × 20 dp): 579 dp on 673 × 800, 688 dp on 800 × 1280. Its right and bottom edges keep the wet-ink dissolve.
+- **The spine** stands in the strip on the cover's right.
+- **The lyrics are two lines:** the one just sung and the current one. With nothing waiting below, the next line gathers out of the pool as it becomes current, so the last-sung line soaks up into the cover's foot while the new one gathers under it. I chose these two over current + next because the current line then sits where the eye was, and both the bleed and the gather stay visible.
+- **Where they sit:** just under the cover, or, where the title needs the room, on the cover's dissolving foot, as in 51's sketch (window top = min(cover + 8, title − 150 dp)). The title row follows.
+- **While the controls show,** the two lines give way to them: they fade out above the PAUSE row, as on every layout. They come back as the controls hide.
+
+Phones under 600 dp keep the centred half-height cover and all upcoming lines; landscape is unchanged.
+
+Renders: `focus-v15-android/round6-square/square-controls-hidden.jpg` and `square-controls-shown.jpg`. The spine and the title are drawn in for the sketch.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.

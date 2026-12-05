@@ -45,16 +45,23 @@ class FocusInkTransitionTest {
         assertEquals(495f, phone.frame.winTop, 0.5f)
         assertTrue(phone.layout.edges.contentEquals(floatArrayOf(0f, 0f, 0f, 1f)))
         assertEquals(null, phone.spine)
-        // an unfolded Fold: the cover is capped at half the height, top-left, the spine on its right
-        // (owner, round 5); its right and bottom edges dissolve
+        // an unfolded Fold: the cover top-left, big (owner, round 6: at least ~82 % of the width) with the
+        // spine in the strip on its right; two lyric lines and the title below; right and bottom dissolve
         val square = focusStageGeometry(690f, 840f, false, 24f, 642f, 640f, 760f, Float.NaN, Float.NaN, 0f, 0f)
-        assertEquals(420f, square.coverFull[2], 0f)
+        val side = square.coverFull[2]
+        assertTrue("cover $side ≥ 82 % of 690", side >= 0.82f * 690f)
         assertEquals(0f, square.coverFull[0], 0f)
         assertTrue(square.layout.edges.contentEquals(floatArrayOf(0f, 0f, 1f, 1f)))
         val spine = square.spine!!
-        assertTrue("spine right of the cover", spine[0] >= 420f + FocusSpineGap - 0.5f && spine[0] + spine[2] <= 690f)
-        assertTrue("spine along the cover", spine[1] >= 0f && spine[1] + spine[3] <= 420f)
-        assertTrue(square.frame.row1 - square.frame.winTop >= 150f)
+        assertTrue("spine right of the cover", spine[0] >= side + FocusSpineGap - 0.5f && spine[0] + spine[2] <= 690f)
+        assertTrue("spine along the cover", spine[1] >= 0f && spine[1] + spine[3] <= side)
+        assertTrue("two lines fit above the title", square.frame.winBottom - square.frame.winTop >= 2 * 38.4f + 13f)
+        assertEquals(0, square.frame.ahead)
+        // a short phone keeps the centred half-height cover and every upcoming line
+        val short = focusStageGeometry(475f, 751f, false, 24f, 427f, 600f, 690f, Float.NaN, Float.NaN, 0f, 0f)
+        assertEquals((475f - 375.5f) / 2f, short.coverFull[0], 0.5f)
+        assertEquals(null, short.spine)
+        assertEquals(Int.MAX_VALUE, short.frame.ahead)
     }
 
     @Test
