@@ -226,6 +226,41 @@ stack trace redacted), `StoreNoticeTest` (the toasts), `PopupShotsUiTest.storeRe
 (`gradle run`, silent player, a scratch data and log dir): a second launch of the same command quit in 0.2 s and logged
 the hand-off; quitting the first removed the socket.
 
+## Note edit and delete (Mac 0.8 WP3, 2026-12-05)
+
+Notes are the listener's own writing and sync with the phone, so the Mac can fix or remove them as Android can.
+
+- **Where.** The Note panel: right-click a note, or the ⋯ key that shows on hover → **Edit** / **Align to <second>**
+  (when its song is playing) / **Delete**; a double-click also opens it. The album scrapbook: a click on a sticky opens
+  it in place; right-click a sticky or a line of a song's notes clipping for the same menu.
+- **The note card** (Android `NoteEditCard`, `shell/NoteEditing.kt`): the second, the words, a rule, then Delete,
+  Align to now (the playhead's second, live; only for the playing song) and Done. ⌘↩ = Done, Esc puts it away
+  unchanged (Android's card has no Cancel either). Blank words + Done delete the note, with Undo.
+- **Android's rules** (`NotesAndMemoriesRepository`): an edit trims the words and sets `updatedAt` to the clock (the
+  record's version time in cloud sync, so the edit reaches the phone and wins over older copies); Align to now changes
+  only `positionMs`; a delete removes the row and cloud sync publishes a **tombstone** (`del: true`, no payload) for
+  `song_note` / `album_note`; Undo re-inserts the same note (same id, `createdAt`) stamped
+  `updatedAt = max(now, updatedAt + 1)` (Android `restoreNote`), so it beats a tombstone already in the cloud.
+  Code: `LocalStore.editNote` / `deleteNote` / `restoreNote` and the album twins, `YoinApp.editNote` /
+  `deleteNote` / `alignNoteToNow` (toast "Note deleted" / "Album note deleted" + Undo).
+- **Mentions** (`[@Title](yoin:…)` links written on Android) read as "@Title" chips everywhere a note shows (Note
+  panel, stickies, clippings; `ported/component/NoteMarkupText.kt`, a port of Android's `NoteEditorDisplay`, with
+  light Markdown: bold, italic, headings, bullets, to-dos). In the note card the field edits the stored text through
+  that display: a mention is one chip the caret steps over, and every edit passes `:shared`
+  `NoteEditorText.reconcile`, so a Backspace at a chip takes the whole link and typing never lands inside one — the
+  link reaches the phone byte for byte. Not on the Mac yet: writing new mentions (the @ popup), the formatting row,
+  tapping a mention to open it, "Mentioned in".
+- Dev: `-Pyoin.dev.notes=edit:<n>,delete:<n>,align:<n>,sticky:<albumId>:<n>,unsticky:<albumId>:<n>,undo,close,wait:<ms>`
+  (after play and route; the playing song's n-th note by second). `yoin.dev.demoMarks` now seeds one note with a
+  mention.
+
+Tests: `NoteEditsTest` (trim + clock, unchanged edit writes nothing, Align to now, blank deletes, Undo stamped newer,
+album notes), `MacCloudSyncTest.should_carryTheMacsNoteEditsDeletesAndUndoToThePhone_asAndroidWritesThem` (the
+Mac's file carries Android's `song_note` record with `ts` = `updatedAt` and the mention byte for byte, a tombstone for
+the deleted sticky, the phone takes the edit, loses the sticky, gets it back after Undo), `NoteEditUiTest` (menu →
+Edit → Done, double-click / Esc / ⌘↩, Align to now, Delete → Undo, emptied → deleted, Backspace takes a whole mention;
+PNGs light and dark).
+
 ## Scores and hearts (parity with Android, 2026-12-04)
 
 Android's rules (`FavoritesAndRatingsRepository`, `NowPlayingTrackActionsController`, the sources'

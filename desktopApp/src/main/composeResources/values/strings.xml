@@ -474,4 +474,17 @@
     <string name="store_show_file">Show in Finder</string>
     <string name="already_running_title">Yoin is already open</string>
     <string name="already_running_body">Another Yoin window is using your library and isn't responding. Quit it, then open Yoin again.</string>
+    <!-- Note edit and delete (Mac 0.8 WP3) -->
+    <string name="note_edit">Edit</string>
+    <string name="note_delete">Delete</string>
+    <string name="note_align">Align to now</string>
+    <string name="note_align_to">Align to %1$s</string>
+    <string name="note_done">Done</string>
+    <string name="note_cancel">Cancel</string>
+    <string name="note_deleted">Note deleted</string>
+    <string name="note_sticky_deleted">Album note deleted</string>
+    <string name="note_actions">Note actions</string>
+    <string name="note_hint">A note…</string>
+    <string name="note_hint_at">A note at %1$s…</string>
+    <string name="note_sticky_hint">Write about the whole album</string>
 </resources>

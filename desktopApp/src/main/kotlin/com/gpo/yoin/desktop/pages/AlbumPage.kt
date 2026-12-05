@@ -63,7 +63,15 @@ import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.Route
+import androidx.compose.ui.platform.testTag
+import com.gpo.yoin.desktop.res.note_sticky_hint
+import com.gpo.yoin.desktop.shell.NoteEditCard
+import com.gpo.yoin.desktop.shell.NoteEditColors
+import com.gpo.yoin.desktop.shell.NoteEditTags
+import com.gpo.yoin.desktop.shell.noteMenu
+import com.gpo.yoin.desktop.shell.noteMenuLabels
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Heart
 import com.gpo.yoin.desktop.data.ItemKind
@@ -435,6 +443,8 @@ private fun Scrapbook(
     }
     var writing by remember { mutableStateOf(false) }
     var text by remember { mutableStateOf("") }
+    val noteLabels = noteMenuLabels()
+    val stickyHint = stringResource(Res.string.note_sticky_hint)
     val focus = remember { FocusRequester() }
     Box(Modifier.fillMaxSize().padding(end = 12.dp, bottom = 12.dp, top = 8.dp).clip(RoundedCornerShape(24.dp)).background(colors.paper).dotPaper(colors.dots)) {
         LazyColumn(state = list, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(20.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
@@ -452,8 +462,29 @@ private fun Scrapbook(
             }
             item(key = "stickies") {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    store.albumNotes[albumKey].orEmpty().forEach { n ->
-                        Sticky(n.text, shortDate(n.createdAt), ScrapbookTilt.tilt(seed, n.id, ScrapbookTilt.PAPER), colors, Modifier.widthIn(max = 320.dp))
+                    // Android `observeForAlbum`: oldest first. A click opens one in place (the note card); right-click = its menu.
+                    store.albumNotes[albumKey].orEmpty().sortedBy { it.createdAt }.forEach { n ->
+                        val ref = NoteRef(albumKey, n.id, album = true)
+                        if (app.editingNote == ref) {
+                            NoteEditCard(
+                                initial = n.text, positionMs = null,
+                                colors = NoteEditColors(colors.sticky, colors.onSticky, colors.onSticky, colors.onSticky, colors.sticky),
+                                canDelete = true,
+                                onDelete = { app.deleteNote(ref) },
+                                onDone = { t -> if (t.trim() != n.text.trim()) app.editNote(ref, t); app.editingNote = null },
+                                onCancel = { app.editingNote = null },
+                                hint = stickyHint,
+                                onTyping = { app.typing = it },
+                                modifier = Modifier.widthIn(max = 360.dp),
+                            )
+                        } else {
+                            Sticky(
+                                n.text, shortDate(n.createdAt), ScrapbookTilt.tilt(seed, n.id, ScrapbookTilt.PAPER), colors,
+                                Modifier.widthIn(max = 320.dp).testTag(NoteEditTags.row(n.id))
+                                    .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, ref, n, playingHere = false) }
+                                    .pointerHoverIcon(PointerIcon.Hand).clickable { app.editingNote = ref },
+                            )
+                        }
                     }
                     if (writing) {
                         Column(Modifier.widthIn(max = 320.dp).clip(RoundedCornerShape(6.dp)).background(colors.sticky).padding(14.dp)) {
@@ -501,18 +532,42 @@ private fun Scrapbook(
                         onClick = { app.play(c.tracks, c.tracks.indexOf(t), c.playContext()) },
                         modifier = Modifier.widthIn(min = 200.dp, max = 320.dp).fillMaxWidth(),
                     )
-                    if (notes.isNotEmpty()) {
+                    // The note open for editing leaves the clipping and sits under it as the note card.
+                    val editing = notes.firstOrNull { app.editingNote == NoteRef(t.key, it.id) }
+                    val shown = notes.filter { it !== editing }
+                    val playingHere = playingId == t.track.id
+                    if (shown.isNotEmpty()) {
                         NotesClipping(
-                            notes.map { n -> n.atMs?.let { formatTrackDuration(it) } to n.text },
+                            shown.map { n -> n.atMs?.let { formatTrackDuration(it) } to n.text },
                             ScrapbookTilt.tilt(seed, t.track.id + "/notes", ScrapbookTilt.CARD), colors,
                             modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
                             onLine = { li ->
-                                val n = notes[li]
+                                val n = shown[li]
                                 if (playingId != t.track.id) app.play(c.tracks, c.tracks.indexOf(t), c.playContext())
                                 n.atMs?.let { app.player.seekTo(it) }
                             },
+                            lineModifier = { li ->
+                                val n = shown[li]
+                                Modifier.testTag(NoteEditTags.row(n.id))
+                                    .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, noteLabels, at, NoteRef(t.key, n.id), n, playingHere) }
+                            },
                         )
-                    } else if (t.key == selected) {
+                    }
+                    if (editing != null) {
+                        val ref = NoteRef(t.key, editing.id)
+                        NoteEditCard(
+                            initial = editing.text, positionMs = editing.atMs,
+                            colors = NoteEditColors(colors.clipping, colors.onClipping, colors.ink, colors.ink, colors.onInk),
+                            canDelete = true,
+                            onDelete = { app.deleteNote(ref) },
+                            onDone = { text -> if (text.trim() != editing.text.trim()) app.editNote(ref, text); app.editingNote = null },
+                            onCancel = { app.editingNote = null },
+                            nowMs = if (playingHere) app::positionNow else null,
+                            onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { editing.text }, atMs); app.editingNote = null },
+                            onTyping = { app.typing = it },
+                            modifier = Modifier.padding(top = 6.dp, start = 24.dp, end = 24.dp).widthIn(max = 380.dp),
+                        )
+                    } else if (notes.isEmpty() && t.key == selected) {
                         Text(
                             stringResource(Res.string.scrap_track_empty), style = MaterialTheme.typography.bodySmall, color = colors.muted,
                             modifier = Modifier.padding(top = 8.dp, start = 24.dp, end = 24.dp),

@@ -57,7 +57,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.gpo.yoin.desktop.app.NoteRef
 import com.gpo.yoin.desktop.app.PanelTab
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
+import androidx.compose.ui.platform.testTag
+import com.gpo.yoin.desktop.ported.component.NoteInk
+import com.gpo.yoin.desktop.ported.component.noteText
+import com.gpo.yoin.desktop.res.note_actions
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Note
 import com.gpo.yoin.desktop.data.TrackItem
@@ -259,6 +269,7 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     val s by app.playback.collectAsState()
     val pos = rememberPositionMs(s)
     val notes = store.notes[item.key].orEmpty().sortedBy { it.atMs ?: -1 }
+    val menuLabels = noteMenuLabels()
     var text by remember(item.key) { mutableStateOf("") }
     var pinnedAt by remember(item.key) { mutableStateOf<Long?>(null) }
     val focus = remember { FocusRequester() }
@@ -275,7 +286,26 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
             if (notes.isEmpty()) {
                 item { Text(stringResource(Res.string.note_empty), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
             }
-            items(notes, key = { it.id }) { n -> NoteLine(n, Modifier.animateItem()) { n.atMs?.let { app.player.seekTo(it) } } }
+            items(notes, key = { it.id }) { n ->
+                val ref = NoteRef(item.key, n.id)
+                if (app.editingNote == ref) {
+                    val playingHere = s.current?.id == item.track.id
+                    NoteEditCard(
+                        initial = n.text, positionMs = n.atMs, colors = noteEditColors(), canDelete = true,
+                        onDelete = { app.deleteNote(ref) },
+                        onDone = { text -> if (text.trim() != n.text.trim()) app.editNote(ref, text); app.editingNote = null },
+                        onCancel = { app.editingNote = null },
+                        nowMs = if (playingHere) app::positionNow else null,
+                        onAlignToNow = { text, atMs -> app.editNote(ref, text.ifBlank { n.text }, atMs); app.editingNote = null },
+                        onTyping = { app.typing = it },
+                        modifier = Modifier.animateItem(),
+                    )
+                } else {
+                    NoteLine(
+                        app, ref, n, menuLabels, playingHere = s.current?.id == item.track.id, modifier = Modifier.animateItem(),
+                    ) { n.atMs?.let { app.player.seekTo(it) } }
+                }
+            }
         }
         // The writing field: a pill with the second it will stick to.
         Row(
@@ -333,19 +363,44 @@ fun NoteTab(app: YoinApp, item: TrackItem, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * One note in the Note panel: its second and its words (mentions as "@Title" chips). Click seeks there; double-click
+ * (or Edit in its menu) opens the note card in place; right-click or the ⋯ key that shows on hover opens the note's
+ * menu (Edit, Align to now, Delete).
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
-private fun NoteLine(n: Note, modifier: Modifier = Modifier, onSeek: () -> Unit) {
+private fun NoteLine(app: YoinApp, ref: NoteRef, n: Note, labels: NoteMenuLabels, playingHere: Boolean, modifier: Modifier = Modifier, onSeek: () -> Unit) {
+    val source = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+    val hovered by source.collectIsHoveredAsState()
+    val ink = MaterialTheme.colorScheme.onPrimaryContainer
+    val shape = RoundedCornerShape(14.dp)
+    var keyAt by remember { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
     Row(
-        modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(MaterialTheme.colorScheme.primaryContainer)
-            .pointerHoverIcon(PointerIcon.Hand).clickable(onClick = onSeek).padding(horizontal = 14.dp, vertical = 10.dp),
+        modifier.fillMaxWidth().clip(shape).menuTargetRing(app, "note:" + n.id, shape).background(MaterialTheme.colorScheme.primaryContainer)
+            .hoverable(source).testTag(NoteEditTags.row(n.id))
+            .contextMenu({ app.openMenu(it) }) { at -> noteMenu(app, labels, at, ref, n, playingHere) }
+            .pointerHoverIcon(PointerIcon.Hand)
+            .combinedClickable(interactionSource = source, indication = null, onDoubleClick = { app.editingNote = ref }, onClick = onSeek)
+            .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
     ) {
         Text(
             n.atMs?.let { formatTrackDuration(it) } ?: "—",
             style = MaterialTheme.typography.labelLarge.withTabularFigures().copy(fontWeight = FontWeight.SemiBold),
-            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.7f),
+            color = ink.copy(alpha = 0.7f),
             modifier = Modifier.width(48.dp),
         )
-        Text(n.text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onPrimaryContainer)
+        Text(
+            noteText(n.text, NoteInk(MaterialTheme.colorScheme.primary)),
+            style = MaterialTheme.typography.bodyMedium, color = ink, modifier = Modifier.weight(1f),
+        )
+        Box(
+            Modifier.size(28.dp).onGloballyPositioned { c -> keyAt = c.positionInWindow() + androidx.compose.ui.geometry.Offset(0f, c.size.height.toFloat()) }
+                .clip(YoinShapeTokens.Full).testTag(NoteEditTags.more(n.id))
+                .then(if (hovered || app.menu?.target == "note:" + n.id) Modifier.background(ink.copy(alpha = 0.08f)).clickable { app.openMenu(noteMenu(app, labels, keyAt, ref, n, playingHere)) } else Modifier),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (hovered || app.menu?.target == "note:" + n.id) Icon(YoinSymbols.MoreHorizontal, stringResource(Res.string.note_actions), Modifier.size(18.dp), tint = ink.copy(alpha = 0.8f))
+        }
     }
-    Spacer(Modifier.height(0.dp))
 }

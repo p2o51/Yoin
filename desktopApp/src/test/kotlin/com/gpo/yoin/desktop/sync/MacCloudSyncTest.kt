@@ -305,6 +305,70 @@ class MacCloudSyncTest {
     }
 
     @Test
+    fun should_carryTheMacsNoteEditsDeletesAndUndoToThePhone_asAndroidWritesThem(): Unit = runBlocking {
+        val mention = com.gpo.yoin.shared.notes.NoteMarkup.serializeMention(
+            com.gpo.yoin.shared.notes.NoteMention(com.gpo.yoin.shared.notes.MentionKind.Album, "subsonic", "al-harbor", "Harbor Lights", "Kiri Ono"),
+        )
+        val pixel = Device("Pixel", listOf(subsonic("p1")), now = 1_000_000L)
+        pixel.store.addNote("subsonic:t1", Note(id = "n-phone", atMs = 30_000, text = "like $mention", createdAt = 1_000L, accountId = "p1", title = "Song", artist = "Band"))
+        pixel.store.addAlbumNote("subsonic:album:al-1", Note(id = "a-phone", text = "album thought", createdAt = 1_000L, accountId = "p1", title = "Album", artist = "Band"))
+        pixel.on()
+        val mac = Device("Mac", listOf(subsonic("m1")), now = 2_000_000L)
+        mac.on()
+
+        // The Mac edits the phone's song note (words, its mention kept, and Align to now) and its sticky.
+        mac.store.editNote("subsonic:t1", "n-phone", "  still like $mention, more so  ", atMs = 45_000L, now = 2_000_000L)
+        mac.store.editAlbumNote("subsonic:album:al-1", "a-phone", "sticky edited on the Mac", now = 2_000_000L)
+        mac.sync.syncNow()
+        // In the Mac's own file the edit is Android's song_note record: same id, createdAt kept, updatedAt = the edit's
+        // time, which is also the record's version time (Android's adapter: rowTs = updatedAt).
+        val songRecord = records(google.stateOf(mac.deviceId), "song_note").single { it["id"]!!.jsonPrimitive.content == "n-phone" }
+        assertEquals("2000000", songRecord["ts"]!!.jsonPrimitive.content)
+        val v = songRecord["v"]!!.jsonObject
+        assertEquals("still like $mention, more so", v["content"]!!.jsonPrimitive.content, "trimmed; the mention link byte for byte")
+        assertEquals("1000", v["createdAt"]!!.jsonPrimitive.content)
+        assertEquals("2000000", v["updatedAt"]!!.jsonPrimitive.content)
+        assertEquals("45000", v["positionMs"]!!.jsonPrimitive.content)
+        assertEquals("t1", v["trackId"]!!.jsonPrimitive.content)
+        pixel.now = 2_100_000L
+        pixel.sync.syncNow()
+        val onPhone = pixel.store.data.value.notes["subsonic:t1"]!!.single()
+        assertEquals("still like $mention, more so", onPhone.text)
+        assertEquals(45_000L, onPhone.atMs)
+        assertEquals(2_000_000L, onPhone.updatedAt)
+        assertEquals("sticky edited on the Mac", pixel.store.data.value.albumNotes["subsonic:album:al-1"]!!.single().text)
+
+        // The Mac deletes the sticky: a tombstone in its file (no payload), and the phone's copy goes.
+        mac.now = 3_000_000L
+        val gone = mac.store.deleteAlbumNote("subsonic:album:al-1", "a-phone")!!
+        mac.sync.syncNow()
+        val tomb = records(google.stateOf(mac.deviceId), "album_note").single { it["id"]!!.jsonPrimitive.content == "a-phone" }
+        assertEquals(true, tomb["del"]?.jsonPrimitive?.content?.toBoolean())
+        assertNull(tomb["v"])
+        pixel.now = 3_050_000L
+        pixel.sync.syncNow()
+        assertTrue(pixel.store.data.value.albumNotes["subsonic:album:al-1"].orEmpty().isEmpty())
+
+        // Undo after the tombstone went out (Android restoreNote: stamped newer): the note comes back on both.
+        mac.now = 3_100_000L
+        mac.store.restoreAlbumNote("subsonic:album:al-1", gone.before, now = 3_100_000L)
+        mac.sync.syncNow()
+        pixel.now = 3_200_000L
+        pixel.sync.syncNow()
+        val back = pixel.store.data.value.albumNotes["subsonic:album:al-1"]!!.single()
+        assertEquals("sticky edited on the Mac", back.text)
+        assertEquals("a-phone", back.id)
+
+        // Deleting a song note on the Mac (the menu's Delete) removes the phone's too.
+        mac.now = 3_300_000L
+        mac.store.deleteNote("subsonic:t1", "n-phone")
+        mac.sync.syncNow()
+        pixel.now = 3_400_000L
+        pixel.sync.syncNow()
+        assertTrue(pixel.store.data.value.notes["subsonic:t1"].orEmpty().isEmpty())
+    }
+
+    @Test
     fun should_takeThePhonesSpotifyClientId_onlyWhenTheMacHasNone(): Unit = runBlocking {
         val pixel = Device("Pixel", listOf(subsonic("p1")))
         pixel.store.settings { it.copy(spotifyClientId = "phone-client-id") }

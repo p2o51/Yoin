@@ -58,7 +58,7 @@ data class Note(
      * ([StoreData.migrated]).
      */
     val accountId: String? = null,
-    /** Last change; null = [createdAt] (the Mac doesn't edit notes, a synced edit from Android sets it). */
+    /** Last change (an edit here or a synced one from Android); null = [createdAt]. */
     val updatedAt: Long? = null,
     /** The song's (or the album's) title and artist when the note was written, as Android keeps them. */
     val title: String? = null,
@@ -66,6 +66,9 @@ data class Note(
 ) {
     val changedAt: Long get() = updatedAt ?: createdAt
 }
+
+/** What a note edit or delete did: [before] is the note as it was (Undo puts it back); [deleted] when it went. */
+data class NoteChange(val before: Note, val deleted: Boolean)
 
 @Serializable
 data class PlayRecord(
@@ -436,12 +439,79 @@ class LocalStore(
 
     fun addNote(trackKey: String, note: Note) = update { it.copy(notes = it.notes + (trackKey to (it.notes[trackKey].orEmpty() + note))) }
 
-    fun deleteNote(trackKey: String, id: String) = update {
-        it.copy(notes = it.notes + (trackKey to it.notes[trackKey].orEmpty().filterNot { n -> n.id == id }))
-    }
+    /**
+     * Song note [id] under [trackKey] gets new words (Android `NotesAndMemoriesRepository.updateNote` /
+     * `editNoteById`): trimmed; blank words delete it; else the words and `updatedAt` = now (cloud sync's version
+     * time, so the edit wins over older copies on the phone). [atMs] files it at another second (Align to now).
+     * Returns what changed (the note as it was, for Undo), or null when there is no such note or nothing changed.
+     */
+    fun editNote(trackKey: String, id: String, text: String, atMs: Long? = null, now: Long = clock()): NoteChange? =
+        edit(SONG, trackKey, id, text, atMs, now)
+
+    /** Deletes song note [id] (cloud sync publishes a tombstone); returns it for Undo ([restoreNote]). */
+    fun deleteNote(trackKey: String, id: String): NoteChange? = remove(SONG, trackKey, id)
+
+    /**
+     * Puts a deleted song note back (Undo), stamped newer than both its last edit and now — Android `restoreNote`
+     * (`updatedAt = max(now, updatedAt + 1)`) — so it beats the delete's tombstone if that already reached the cloud.
+     */
+    fun restoreNote(trackKey: String, note: Note, now: Long = clock()) = restore(SONG, trackKey, note, now)
 
     fun addAlbumNote(albumKey: String, note: Note) =
         update { it.copy(albumNotes = it.albumNotes + (albumKey to (it.albumNotes[albumKey].orEmpty() + note))) }
+
+    /** [editNote] for an album note (Android `updateAlbumNote`). */
+    fun editAlbumNote(albumKey: String, id: String, text: String, now: Long = clock()): NoteChange? =
+        edit(ALBUM, albumKey, id, text, null, now)
+
+    /** [deleteNote] for an album note (Android `deleteAlbumNoteById`). */
+    fun deleteAlbumNote(albumKey: String, id: String): NoteChange? = remove(ALBUM, albumKey, id)
+
+    /** [restoreNote] for an album note (Android `restoreAlbumNote`). */
+    fun restoreAlbumNote(albumKey: String, note: Note, now: Long = clock()) = restore(ALBUM, albumKey, note, now)
+
+    /** Song notes or album notes: which map of [StoreData] a note call works on. */
+    private class NoteShelf(val get: (StoreData) -> Map<String, List<Note>>, val put: (StoreData, Map<String, List<Note>>) -> StoreData)
+
+    private fun edit(shelf: NoteShelf, key: String, id: String, text: String, atMs: Long?, now: Long): NoteChange? {
+        val words = text.trim()
+        if (words.isEmpty()) return remove(shelf, key, id)
+        var change: NoteChange? = null
+        update { d ->
+            change = null
+            val list = shelf.get(d)[key].orEmpty()
+            val i = list.indexOfFirst { it.id == id }
+            val old = list.getOrNull(i) ?: return@update d
+            val newAt = atMs?.coerceAtLeast(0L) ?: old.atMs
+            if (old.text == words && old.atMs == newAt) return@update d
+            change = NoteChange(old, deleted = false)
+            // Android writes the clock as it is (`updatedAt = clock()`), not "newer than the last edit".
+            val edited = old.copy(text = words, atMs = newAt, updatedAt = now)
+            shelf.put(d, shelf.get(d) + (key to list.toMutableList().also { it[i] = edited }))
+        }
+        return change
+    }
+
+    private fun remove(shelf: NoteShelf, key: String, id: String): NoteChange? {
+        var change: NoteChange? = null
+        update { d ->
+            change = null
+            val list = shelf.get(d)[key].orEmpty()
+            val old = list.firstOrNull { it.id == id } ?: return@update d
+            change = NoteChange(old, deleted = true)
+            val rest = list.filterNot { it.id == id }
+            shelf.put(d, if (rest.isEmpty()) shelf.get(d) - key else shelf.get(d) + (key to rest))
+        }
+        return change
+    }
+
+    private fun restore(shelf: NoteShelf, key: String, note: Note, now: Long) = update { d ->
+        val back = note.copy(updatedAt = maxOf(now, note.changedAt + 1))
+        val list = shelf.get(d)[key].orEmpty()
+        val i = list.indexOfFirst { it.id == note.id }
+        val updated = if (i >= 0) list.toMutableList().also { it[i] = back } else list + back
+        shelf.put(d, shelf.get(d) + (key to updated))
+    }
 
     fun recordPlay(record: PlayRecord) = update { d ->
         // The same song again within ten minutes is one play (a seek back, a replay of a skipped start).
@@ -461,6 +531,9 @@ class LocalStore(
     fun settings(block: (Settings) -> Settings) = update { it.copy(settings = block(it.settings)) }
 
     companion object {
+        private val SONG = NoteShelf({ it.notes }, { d, m -> d.copy(notes = m) })
+        private val ALBUM = NoteShelf({ it.albumNotes }, { d, m -> d.copy(albumNotes = m) })
+
         /** ~/Library/Application Support/Yoin Desktop/store.json, or -Dyoin.desktop.dataDir for tests and screenshots. */
         fun defaultFile(): Path {
             val dir = (System.getProperty("yoin.desktop.dataDir") ?: System.getenv("YOIN_DESKTOP_DATADIR"))?.let { Paths.get(it) }

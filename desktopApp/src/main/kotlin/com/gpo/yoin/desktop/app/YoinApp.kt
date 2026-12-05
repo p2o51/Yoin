@@ -82,6 +82,8 @@ import com.gpo.yoin.desktop.res.playlist_removed_from_more
 import com.gpo.yoin.desktop.res.playlist_undone
 import com.gpo.yoin.desktop.res.playlist_updated_n
 import com.gpo.yoin.desktop.res.snack_undo
+import com.gpo.yoin.desktop.res.note_deleted
+import com.gpo.yoin.desktop.res.note_sticky_deleted
 import com.gpo.yoin.desktop.res.snack_rating_restored
 import com.gpo.yoin.desktop.res.snack_score_cleared_title
 import com.gpo.yoin.desktop.res.album_scores_none
@@ -105,6 +107,9 @@ import com.gpo.yoin.desktop.res.bar_devices
 import com.gpo.yoin.desktop.res.settings
 
 enum class PanelTab { LYRICS, ABOUT, NOTE }
+
+/** One note: a song's ([key] = its track key) or an album's ([album]; [key] = the album's item key). */
+data class NoteRef(val key: String, val id: String, val album: Boolean = false)
 
 /**
  * Centred surfaces over the whole window, on a scrim: the ? sheet (an overlay sheet: Esc, ? or a scrim click close it)
@@ -719,6 +724,42 @@ class YoinApp(
         if (text.isBlank()) return
         val account = store.data.value.accountFor(album.source)
         store.addAlbumNote(album.key, Note(text = text.trim(), accountId = account?.id, title = album.title, artist = album.subtitle))
+    }
+
+    /** The note open in an editor (the Note panel's or the scrapbook's): one at a time. */
+    var editingNote by mutableStateOf<NoteRef?>(null)
+
+    /**
+     * New words for a note (Android `editNoteById` / `editAlbumNoteById`): trimmed, `updatedAt` now so cloud sync
+     * carries the edit to the phone; [atMs] re-files a song note at that second (Align to now). Blank words delete it,
+     * with Undo, as Android's emptied note.
+     */
+    fun editNote(ref: NoteRef, text: String, atMs: Long? = null) {
+        val change = if (ref.album) store.editAlbumNote(ref.key, ref.id, text) else store.editNote(ref.key, ref.id, text, atMs)
+        if (change?.deleted == true) noteDeleted(ref, change.before)
+    }
+
+    /** A song note re-filed at the playhead's second (Align to now), its words kept. */
+    fun alignNoteToNow(ref: NoteRef) {
+        val note = store.data.value.notes[ref.key]?.firstOrNull { it.id == ref.id } ?: return
+        store.editNote(ref.key, ref.id, note.text, atMs = positionNow() / 1_000L * 1_000L)
+    }
+
+    /** Deletes a note (cloud sync sends a tombstone, as Android's delete) and offers Undo in a toast. */
+    fun deleteNote(ref: NoteRef) {
+        val change = if (ref.album) store.deleteAlbumNote(ref.key, ref.id) else store.deleteNote(ref.key, ref.id)
+        if (editingNote == ref) editingNote = null
+        change?.let { noteDeleted(ref, it.before) }
+    }
+
+    private fun noteDeleted(ref: NoteRef, before: Note) {
+        scope.launch {
+            val text = getString(if (ref.album) Res.string.note_sticky_deleted else Res.string.note_deleted)
+            showSnack(text, getString(Res.string.snack_undo)) {
+                // Android `restoreNote`: stamped newer than the delete, so it beats a tombstone already in the cloud.
+                if (ref.album) store.restoreAlbumNote(ref.key, before) else store.restoreNote(ref.key, before)
+            }
+        }
     }
 
     // ---------------------------------------------------------------- accounts

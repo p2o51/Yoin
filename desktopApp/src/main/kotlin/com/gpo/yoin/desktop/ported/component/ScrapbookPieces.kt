@@ -1,8 +1,9 @@
 /*
  * Ported from app/src/main/java/com/gpo/yoin/ui/detail/AlbumScrapbookPage.kt (Ticket, TrackCluster's
  * notes clipping, stickyFoldPath) and ui/detail/AlbumScrapbookNotes.kt (Sticky, DashedSticky), Android.
- * Changes: plain text instead of NoteMarkup (no to-dos / mentions yet), no Ask / About cards or fact
- * tags, no long-press sheets; tilts still come from :shared ScrapbookTilt so both apps lean alike.
+ * Changes: notes read through [noteText] (mentions as "@Title" chips, light Markdown; not tappable yet), no Ask /
+ * About cards or fact tags; right-click menus and in-place editing instead of long-press sheets (the host passes the
+ * gestures in); tilts still come from :shared ScrapbookTilt so both apps lean alike.
  */
 package com.gpo.yoin.desktop.ported.component
 
@@ -132,7 +133,7 @@ fun Sticky(text: String, meta: String?, tilt: Float, colors: ScrapbookColors, mo
             .drawBehind { drawPath(stickyFoldPath(size, StickyFold.toPx(), 4.dp.toPx()), colors.stickyFold) }
             .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 18.dp),
     ) {
-        Text(text, style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp), color = colors.onSticky)
+        Text(noteText(text, NoteInk(colors.ink)), style = MaterialTheme.typography.bodyMedium.copy(fontSize = 14.5.sp), color = colors.onSticky)
         if (meta != null) {
             Spacer(Modifier.height(6.dp))
             Text(meta, style = MaterialTheme.typography.labelSmall, color = colors.onSticky.copy(alpha = 0.7f))
@@ -251,6 +252,7 @@ fun NotesClipping(
     colors: ScrapbookColors,
     modifier: Modifier = Modifier,
     onLine: ((Int) -> Unit)? = null,
+    lineModifier: (Int) -> Modifier = { Modifier },
 ) {
     Row(
         modifier.scrapTilt(tilt).clip(RoundedCornerShape(12.dp)).background(colors.clipping)
@@ -260,7 +262,7 @@ fun NotesClipping(
         Column(Modifier.padding(start = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             lines.forEachIndexed { i, (time, text) ->
                 Row(
-                    Modifier.then(if (onLine != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onLine(i) } else Modifier),
+                    lineModifier(i).then(if (onLine != null) Modifier.pointerHoverIcon(PointerIcon.Hand).clickable { onLine(i) } else Modifier),
                 ) {
                     if (time != null) {
                         Text(
@@ -270,7 +272,7 @@ fun NotesClipping(
                             modifier = Modifier.width(44.dp).padding(top = 1.dp),
                         )
                     }
-                    Text(text, style = MaterialTheme.typography.bodyMedium, color = colors.onClipping)
+                    Text(noteText(text, NoteInk(colors.ink)), style = MaterialTheme.typography.bodyMedium, color = colors.onClipping)
                 }
             }
         }

@@ -463,4 +463,17 @@
     <string name="store_show_file">在访达中显示</string>
     <string name="already_running_title">Yoin 已经打开</string>
     <string name="already_running_body">另一个 Yoin 正在使用你的资料库，但没有响应。请先退出它，再重新打开 Yoin。</string>
+    <!-- Note edit and delete (Mac 0.8 WP3) -->
+    <string name="note_edit">编辑</string>
+    <string name="note_delete">删除</string>
+    <string name="note_align">对齐至当前时刻</string>
+    <string name="note_align_to">对齐至 %1$s</string>
+    <string name="note_done">完成</string>
+    <string name="note_cancel">取消</string>
+    <string name="note_deleted">已删除笔记</string>
+    <string name="note_sticky_deleted">已删除专辑笔记</string>
+    <string name="note_actions">笔记操作</string>
+    <string name="note_hint">记一笔…</string>
+    <string name="note_hint_at">在 %1$s 记一笔…</string>
+    <string name="note_sticky_hint">给整张专辑写点什么</string>
 </resources>

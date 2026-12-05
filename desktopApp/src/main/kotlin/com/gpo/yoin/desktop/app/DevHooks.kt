@@ -70,8 +70,9 @@ object DevHooks {
         val spotifySteps = setting("yoin.dev.spotifySteps")
         val syncSteps = setting("yoin.dev.syncSteps")
         val popupSteps = setting("yoin.dev.popup")
+        val noteSteps = setting("yoin.dev.notes")
         if (signin == null && theme == null && play == null && route == null && marks == null && markSteps == null && queueSteps == null &&
-            spotifyClient == null && spotifySteps == null && syncSteps == null && popupSteps == null
+            spotifyClient == null && spotifySteps == null && syncSteps == null && popupSteps == null && noteSteps == null
         ) return
         // Popup scenes start without the album's first-run tip unless they ask for it.
         if (popupSteps != null && !popupSteps.split(",").contains("tip")) app.store.settings { it.copy(albumTipShown = true) }
@@ -171,6 +172,7 @@ object DevHooks {
             spotifySteps?.split(",")?.forEach { step -> spotifyStep(app, step) }
             syncSteps?.split(",")?.forEach { step -> syncStep(app, step) }
             popupSteps?.split(",")?.forEach { step -> popupStep(app, step) }
+            noteSteps?.split(",")?.forEach { step -> noteStep(app, step) }
         }
     }
 
@@ -182,6 +184,38 @@ object DevHooks {
      * confirm:signout, toast (two Undo toasts), tip (the album's first-run tip; leave it out to start without it),
      * close, wait:<ms>.
      */
+    /**
+     * -Pyoin.dev.notes=<steps> (after play and route; screenshots of note editing through the app's own calls):
+     * edit:<n> / delete:<n> / align:<n> on the playing song's n-th note (by second, from 0), sticky:<albumId>:<n> /
+     * unsticky:<albumId>:<n> (edit / delete an album note), undo (the newest toast's action), close, wait:<ms>.
+     */
+    private suspend fun noteStep(app: YoinApp, step: String) {
+        val a = step.split(":")
+        fun songRef(n: Int): NoteRef? {
+            val current = app.playback.value.current ?: return null
+            val key = com.gpo.yoin.desktop.data.trackKey(current)
+            val note = app.store.data.value.notes[key].orEmpty().sortedBy { it.atMs ?: -1 }.getOrNull(n) ?: return null
+            return NoteRef(key, note.id)
+        }
+        fun stickyRef(album: String, n: Int): NoteRef? {
+            val key = com.gpo.yoin.desktop.data.itemKey(DesktopSource.SUBSONIC, com.gpo.yoin.desktop.data.ItemKind.ALBUM, album)
+            val note = app.store.data.value.albumNotes[key].orEmpty().sortedBy { it.createdAt }.getOrNull(n) ?: return null
+            return NoteRef(key, note.id, album = true)
+        }
+        when (a[0]) {
+            "edit" -> songRef(a.getOrElse(1) { "0" }.toInt())?.let { app.editingNote = it }
+            "delete" -> songRef(a.getOrElse(1) { "0" }.toInt())?.let { app.deleteNote(it) }
+            "align" -> songRef(a.getOrElse(1) { "0" }.toInt())?.let { app.alignNoteToNow(it) }
+            "sticky" -> stickyRef(a[1], a.getOrElse(2) { "0" }.toInt())?.let { app.editingNote = it }
+            "unsticky" -> stickyRef(a[1], a.getOrElse(2) { "0" }.toInt())?.let { app.deleteNote(it) }
+            "undo" -> app.snack?.onAction?.invoke()
+            "close" -> app.editingNote = null
+            "wait" -> delay(a.getOrNull(1)?.toLongOrNull() ?: 500)
+        }
+        System.err.println("yoin.dev.notes: $step")
+        delay(200)
+    }
+
     private suspend fun popupStep(app: YoinApp, step: String) {
         val a = step.split(":")
         val current = app.playback.value.current?.let(app::itemFor)
@@ -406,7 +440,13 @@ object DevHooks {
     private fun seedMarks(app: YoinApp) {
         val s = "subsonic:"
         val notes = mapOf(
-            "al-yehang-t1" to listOf(Note(atMs = 36_000, text = "我把名字留在潮水里 — the line that made me stay"), Note(atMs = 92_000, text = "the hum under the second verse")),
+            "al-yehang-t1" to listOf(
+                Note(atMs = 36_000, text = "我把名字留在潮水里 — the line that made me stay"),
+                // A mention, as Android writes one: the Mac shows it as a chip and keeps the link through edits.
+                Note(atMs = 92_000, text = "the hum under the second verse, like " + com.gpo.yoin.shared.notes.NoteMarkup.serializeMention(
+                    com.gpo.yoin.shared.notes.NoteMention(com.gpo.yoin.shared.notes.MentionKind.Album, "subsonic", "al-harbor", "Harbor Lights", "Kiri Ono"),
+                )),
+            ),
             "al-harbor-t1" to listOf(Note(atMs = 34_000, text = "Static opening before the drums"), Note(atMs = 72_000, text = "the kick finally lands here")),
             "al-glass-t9" to listOf(Note(atMs = 12_000, text = "The drum machine sounds like rain on a tin roof"), Note(atMs = 112_000, text = "Every light a word I never said — sing this one quietly")),
             "al-glass-t2" to listOf(Note(atMs = 20_000, text = "Intro · loud drums like Glass Orchard")),
