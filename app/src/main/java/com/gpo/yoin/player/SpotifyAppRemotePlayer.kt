@@ -332,6 +332,13 @@ internal class SpotifyAppRemotePlayer(
             ensureConnecting = { if (connectJob?.isActive != true) connectIfPossible() },
         )
 
+    suspend fun contentRecommended(type: String): Result<SpotifyContentPage> =
+        session.contentRecommended(
+            type = type,
+            wantsConnection = { wantsConnection },
+            ensureConnecting = { if (connectJob?.isActive != true) connectIfPossible() },
+        )
+
     suspend fun <T> withProbeConnection(timeoutMs: Long, block: suspend (ProbeConnection) -> T): ProbeRun<T> =
         session.withProbeConnection(
             timeoutMs = timeoutMs,
