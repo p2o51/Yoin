@@ -145,7 +145,7 @@
     <string name="retry">Try again</string>
     <string name="sc_esc">Back out one layer</string>
     <string name="sc_focus">Focus</string>
-    <string name="sc_home_lib">Home / Library</string>
+    <string name="sc_home_lib">Home / Library / Memories / All Memories</string>
     <string name="sc_like">Like</string>
     <string name="sc_mouse">Mouse</string>
     <string name="sc_note">Write a note at this second</string>
@@ -702,7 +702,6 @@
     <string name="home_section_your_playlists_supporting">Playlists in your library</string>
     <string name="home_section_other_profiles_supporting">Albums and playlists your other accounts play most</string>
     <string name="home_section_lyric_highlight_supporting">Lyrics picked from your songs, tap to play</string>
-    <string name="home_section_memories_supporting">Songs you rated and wrote about, as a deck of cards</string>
     <string name="home_section_made_for_you_supporting">Playlists Spotify and Apple Music make for you</string>
     <string name="edit_home_shown">On Home</string>
     <string name="edit_home_hidden">Hidden</string>
@@ -727,4 +726,89 @@
     <string name="settings_volume_leveling_track">By track</string>
     <string name="settings_volume_leveling_album">By album</string>
     <string name="settings_volume_leveling_note">Navidrome and Subsonic songs with ReplayGain tags play at an even volume, by each song's gain or by its album's. Applies at once, to the song playing too. Songs without tags play as they are.</string>
+
+    <!-- Memories (Mac 0.8 WP16): Android's strings_memories.xml / strings_memory_ledger.xml words. -->
+    <string name="mem_topbar_memories">Memories</string>
+    <string name="mem_topbar_last_heard">Last heard %1$s</string>
+    <string name="mem_card_diary">Diary</string>
+    <string name="mem_cd_open_diary">Open the diary</string>
+    <string name="mem_cd_close_diary">Close the diary, back to the card</string>
+    <string name="mem_card_go_album">Go to album</string>
+    <string name="mem_album_fallback">Album</string>
+    <string name="mem_card_excerpt_quote">“%1$s”</string>
+    <string name="mem_review_yours">Your review</string>
+    <string name="mem_note_yours">Your note</string>
+    <string name="mem_review_today">Today</string>
+    <string name="mem_emblem_unrated">Unrated</string>
+    <string name="mem_emblem_average">Avg.</string>
+    <string name="mem_cd_emblem_album">Album rating %1$s</string>
+    <string name="mem_cd_emblem_average">Track average %1$s</string>
+    <string name="mem_cd_emblem_unrated">Not rated</string>
+    <string name="mem_cd_edit_title">Edit title</string>
+    <string name="mem_cd_title_field">Title</string>
+    <string name="mem_title_restore_ai">Restore AI title</string>
+    <string name="mem_title_cancel">Cancel</string>
+    <string name="mem_title_save">Save</string>
+    <string name="mem_empty_title">No memories yet</string>
+    <string name="mem_error_load">Failed to load memories</string>
+    <string name="mem_retry">Retry</string>
+    <string name="mem_other_profile_from">From %1$s</string>
+    <string name="mem_cd_page">Memory %1$d of %2$d: %3$s</string>
+    <string name="mem_prev_deck">Earlier memories</string>
+    <string name="mem_next_deck">More memories</string>
+    <plurals name="mem_footer_plays">
+        <item quantity="one">play</item>
+        <item quantity="other">plays</item>
+    </plurals>
+    <plurals name="mem_footer_days_since">
+        <item quantity="one">day since %1$s</item>
+        <item quantity="other">days since %1$s</item>
+    </plurals>
+    <string name="mem_switch_title">Switch to %1$s?</string>
+    <string name="mem_switch_body_album">To open %1$s, Yoin switches to that account first. What's playing now stops.</string>
+    <string name="mem_switch_confirm_album">Switch and open</string>
+    <string name="memory_ledger_title">All Memories</string>
+    <plurals name="memory_ledger_writings_label">
+        <item quantity="one">memory written</item>
+        <item quantity="other">memories written</item>
+    </plurals>
+    <plurals name="memory_ledger_scores_label">
+        <item quantity="one">score</item>
+        <item quantity="other">scores</item>
+    </plurals>
+    <string name="memory_ledger_open">Open All Memories</string>
+    <string name="memory_ledger_stat_albums">Albums</string>
+    <string name="memory_ledger_stat_writings">Written</string>
+    <string name="memory_ledger_stat_characters">Characters</string>
+    <string name="memory_ledger_stat_rated">Songs scored</string>
+    <string name="memory_ledger_view_timeline">Timeline</string>
+    <string name="memory_ledger_view_cards">Cards</string>
+    <string name="memory_ledger_view_list">List</string>
+    <string name="memory_ledger_sort_recent">Recent</string>
+    <string name="memory_ledger_sort_score">Highest score</string>
+    <string name="memory_ledger_sort_name">Name</string>
+    <string name="memory_ledger_album_score">Album score</string>
+    <string name="memory_ledger_unknown_song">Song unknown</string>
+    <plurals name="memory_ledger_month_count">
+        <item quantity="one">%1$d entry</item>
+        <item quantity="other">%1$d entries</item>
+    </plurals>
+    <string name="memory_ledger_quiet_one">Nothing written in %1$s</string>
+    <string name="memory_ledger_quiet_range">Nothing written from %1$s to %2$s</string>
+    <string name="memory_ledger_range_empty">Nothing kept in this stretch.</string>
+    <string name="memory_ledger_kind_album_note">Album note</string>
+    <string name="memory_ledger_kind_song_note">Song note</string>
+    <string name="memory_ledger_kind_review">Review</string>
+    <string name="memory_ledger_kind_title">Memory title</string>
+    <string name="memory_ledger_kind_album_rating">Album score</string>
+    <string name="memory_ledger_kind_track_rating">Song score</string>
+    <string name="memory_ledger_unknown_album">Album unknown</string>
+    <string name="memory_ledger_from">From %1$s</string>
+    <string name="memory_ledger_since">Kept since %1$s. Every account counts as you.</string>
+    <string name="memory_ledger_empty_title">No memories yet</string>
+    <string name="memory_ledger_clear_range">Show every stretch</string>
+    <string name="home_all_memories">All Memories</string>
+    <string name="home_section_memory_grid_supporting">Every note and score, on a grid that grows with you</string>
+    <string name="mb_memories">Memories</string>
+    <string name="mb_all_memories">All Memories</string>
 </resources>

@@ -21,6 +21,8 @@ import com.gpo.yoin.desktop.res.mb_help_site
 import com.gpo.yoin.desktop.res.mb_hide_panel
 import com.gpo.yoin.desktop.res.mb_home
 import com.gpo.yoin.desktop.res.mb_library
+import com.gpo.yoin.desktop.res.mb_memories
+import com.gpo.yoin.desktop.res.mb_all_memories
 import com.gpo.yoin.desktop.res.mb_like
 import com.gpo.yoin.desktop.res.mb_licenses
 import com.gpo.yoin.desktop.res.mb_main_window
@@ -179,6 +181,8 @@ object MacMenus {
                 listOf(
                     MenuCommand("view.home", Res.string.mb_home, MenuKey(KeyEvent.VK_1), action = main { app.nav.root(Route.Home) }),
                     MenuCommand("view.library", Res.string.mb_library, MenuKey(KeyEvent.VK_2), action = main { app.nav.root(Route.Library) }),
+                    MenuCommand("view.memories", Res.string.mb_memories, MenuKey(KeyEvent.VK_3), action = main { app.nav.go(Route.Memories()) }),
+                    MenuCommand("view.allMemories", Res.string.mb_all_memories, MenuKey(KeyEvent.VK_4), action = main { app.nav.go(Route.MemoryLedger) }),
                     MenuCommand("view.search", Res.string.mb_search, MenuKey(KeyEvent.VK_F), action = main { app.startSearch() }),
                     MenuSeparator("view.s1"),
                     MenuCommand("view.back", Res.string.mb_back, MenuKey(KeyEvent.VK_OPEN_BRACKET), enabled = app.nav.canGoBack, action = main { app.nav.back() }),

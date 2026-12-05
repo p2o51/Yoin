@@ -3,19 +3,6 @@ package com.gpo.yoin.desktop.data
 import com.gpo.yoin.desktop.player.DesktopSource
 import java.time.Instant
 
-/** One Memories card: a song or album the listener left a mark on (or played lately), with its line. */
-data class MemoryCard(
-    val key: String,
-    val title: String,
-    val subtitle: String,
-    val coverRef: String?,
-    val source: DesktopSource,
-    val albumId: String?,
-    val score: Float?,
-    val note: String?,
-    val playedAt: Long,
-)
-
 /** An Activities card: something played lately, newest first, one per album / playlist / artist. */
 data class Activity(val item: LibraryItem, val atMs: Long)
 
@@ -24,35 +11,11 @@ data class JumpCell(val item: LibraryItem, val score: Float?, val note: String?,
 
 /**
  * Home's blocks computed from what the account's server lists and what this Mac remembers (plays,
- * scores, notes). Pure, so the rules are unit-tested; the desktop has no Memories store yet, so the
- * Memories deck is computed from recent plays (owner 2026-12-03).
+ * scores, notes). Pure, so the rules are unit-tested. The Memories deck is Android's album Memories since Mac 0.8
+ * WP16 ([com.gpo.yoin.desktop.data.memories.MacMemories]).
  */
 object HomeFeed {
     fun parseIso(s: String?): Long? = s?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-
-    /**
-     * The deck: songs with a note or a score first (newest play first), then the latest plays, one card
-     * per song, at most [max].
-     */
-    fun memories(
-        plays: List<PlayRecord>,
-        ratings: Map<String, Float>,
-        notes: Map<String, List<Note>>,
-        max: Int = 8,
-    ): List<MemoryCard> {
-        val latest = plays.distinctBy { "${it.track.source.short()}:${it.track.id}" }
-        fun card(p: PlayRecord): MemoryCard {
-            val key = "${p.track.source.short()}:${p.track.id}"
-            return MemoryCard(
-                key = key, title = p.track.title, subtitle = p.track.artist, coverRef = p.track.coverRef,
-                source = p.track.source, albumId = p.track.albumId, score = ratings[key],
-                note = notes[key]?.maxByOrNull { it.createdAt }?.text, playedAt = p.playedAt,
-            )
-        }
-        val cards = latest.map(::card)
-        val marked = cards.filter { it.score != null || it.note != null }
-        return (marked + cards.filterNot { it in marked }).take(max)
-    }
 
     /**
      * Activities: the local plays grouped by album (newest first), then the server's recently played

@@ -145,7 +145,7 @@
     <string name="retry">重试</string>
     <string name="sc_esc">退回一层</string>
     <string name="sc_focus">专注</string>
-    <string name="sc_home_lib">首页 / 资料库</string>
+    <string name="sc_home_lib">首页 / 资料库 / Memories / 全部 Memories</string>
     <string name="sc_like">喜欢</string>
     <string name="sc_mouse">鼠标</string>
     <string name="sc_note">在这一秒写笔记</string>
@@ -683,7 +683,6 @@
     <string name="home_section_your_playlists_supporting">资料库中的播放列表</string>
     <string name="home_section_other_profiles_supporting">你的其他账号常听的专辑和播放列表</string>
     <string name="home_section_lyric_highlight_supporting">从你的歌里挑出的歌词，轻点播放</string>
-    <string name="home_section_memories_supporting">你评过分、写过笔记的歌，叠成一副牌</string>
     <string name="home_section_made_for_you_supporting">Spotify 和 Apple Music 为你做的歌单</string>
     <string name="edit_home_shown">首页上</string>
     <string name="edit_home_hidden">已隐藏</string>
@@ -708,4 +707,84 @@
     <string name="settings_volume_leveling_track">按曲目</string>
     <string name="settings_volume_leveling_album">按专辑</string>
     <string name="settings_volume_leveling_note">带 ReplayGain 标签的 Navidrome 和 Subsonic 歌曲按单曲或专辑的增益播放，音量保持一致。立即生效，正在播放的歌曲也会跟着变。没有标签的歌曲按原样播放。</string>
+
+    <!-- Memories (Mac 0.8 WP16): Android 的 strings_memories.xml / strings_memory_ledger.xml。 -->
+    <string name="mem_topbar_memories">Memories</string>
+    <string name="mem_topbar_last_heard">上次收听于 %1$s</string>
+    <string name="mem_card_diary">日记</string>
+    <string name="mem_cd_open_diary">打开日记</string>
+    <string name="mem_cd_close_diary">关闭日记，返回卡片</string>
+    <string name="mem_card_go_album">前往专辑</string>
+    <string name="mem_album_fallback">专辑</string>
+    <string name="mem_card_excerpt_quote">“%1$s”</string>
+    <string name="mem_review_yours">你的评论</string>
+    <string name="mem_note_yours">你的笔记</string>
+    <string name="mem_review_today">今天</string>
+    <string name="mem_emblem_unrated">未评分</string>
+    <string name="mem_emblem_average">均分</string>
+    <string name="mem_cd_emblem_album">专辑评分 %1$s</string>
+    <string name="mem_cd_emblem_average">曲目均分 %1$s</string>
+    <string name="mem_cd_emblem_unrated">未评分</string>
+    <string name="mem_cd_edit_title">编辑标题</string>
+    <string name="mem_cd_title_field">标题</string>
+    <string name="mem_title_restore_ai">恢复 AI 标题</string>
+    <string name="mem_title_cancel">取消</string>
+    <string name="mem_title_save">保存</string>
+    <string name="mem_empty_title">暂无 Memories</string>
+    <string name="mem_error_load">无法加载 Memories</string>
+    <string name="mem_retry">重试</string>
+    <string name="mem_other_profile_from">来自 %1$s</string>
+    <string name="mem_cd_page">Memories 第 %1$d / %2$d 张：%3$s</string>
+    <string name="mem_prev_deck">更早的 Memories</string>
+    <string name="mem_next_deck">更多 Memories</string>
+    <plurals name="mem_footer_plays">
+        <item quantity="other">次播放</item>
+    </plurals>
+    <plurals name="mem_footer_days_since">
+        <item quantity="other">天，自 %1$s</item>
+    </plurals>
+    <string name="mem_switch_title">切换到「%1$s」？</string>
+    <string name="mem_switch_body_album">打开「%1$s」要先切换到这个账号，正在播放的内容会停下。</string>
+    <string name="mem_switch_confirm_album">切换并打开</string>
+    <string name="memory_ledger_title">全部 Memories</string>
+    <plurals name="memory_ledger_writings_label">
+        <item quantity="other">笔 Memories</item>
+    </plurals>
+    <plurals name="memory_ledger_scores_label">
+        <item quantity="other">个评分</item>
+    </plurals>
+    <string name="memory_ledger_open">打开全部 Memories</string>
+    <string name="memory_ledger_stat_albums">张专辑</string>
+    <string name="memory_ledger_stat_writings">篇文字</string>
+    <string name="memory_ledger_stat_characters">个字</string>
+    <string name="memory_ledger_stat_rated">首歌打了分</string>
+    <string name="memory_ledger_view_timeline">时间线</string>
+    <string name="memory_ledger_view_cards">卡片</string>
+    <string name="memory_ledger_view_list">列表</string>
+    <string name="memory_ledger_sort_recent">最近</string>
+    <string name="memory_ledger_sort_score">评分最高</string>
+    <string name="memory_ledger_sort_name">名称</string>
+    <string name="memory_ledger_album_score">专辑评分</string>
+    <string name="memory_ledger_unknown_song">未知歌曲</string>
+    <plurals name="memory_ledger_month_count">
+        <item quantity="other">%1$d 条</item>
+    </plurals>
+    <string name="memory_ledger_quiet_one">%1$s没有写</string>
+    <string name="memory_ledger_quiet_range">%1$s到%2$s没有写</string>
+    <string name="memory_ledger_range_empty">这段时间没有留下什么。</string>
+    <string name="memory_ledger_kind_album_note">专辑笔记</string>
+    <string name="memory_ledger_kind_song_note">歌曲笔记</string>
+    <string name="memory_ledger_kind_review">短评</string>
+    <string name="memory_ledger_kind_title">Memories 标题</string>
+    <string name="memory_ledger_kind_album_rating">专辑评分</string>
+    <string name="memory_ledger_kind_track_rating">歌曲评分</string>
+    <string name="memory_ledger_unknown_album">不知道是哪张专辑</string>
+    <string name="memory_ledger_from">来自 %1$s</string>
+    <string name="memory_ledger_since">从 %1$s 开始记。所有资料算同一个人。</string>
+    <string name="memory_ledger_empty_title">暂无 Memories</string>
+    <string name="memory_ledger_clear_range">显示全部时间</string>
+    <string name="home_all_memories">全部 Memories</string>
+    <string name="home_section_memory_grid_supporting">所有笔记和评分，格子跟着你写的多少变</string>
+    <string name="mb_memories">Memories</string>
+    <string name="mb_all_memories">全部 Memories</string>
 </resources>

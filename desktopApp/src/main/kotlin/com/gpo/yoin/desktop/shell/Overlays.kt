@@ -73,7 +73,7 @@ import com.gpo.yoin.desktop.res.edit_home_body
 import com.gpo.yoin.desktop.res.edit_home_drag
 import com.gpo.yoin.desktop.res.home_activities
 import com.gpo.yoin.desktop.res.home_jump_back_in
-import com.gpo.yoin.desktop.res.home_memories
+import com.gpo.yoin.desktop.res.home_all_memories
 import com.gpo.yoin.desktop.res.home_playlists
 import com.gpo.yoin.desktop.res.home_recently_added
 import com.gpo.yoin.desktop.res.echoes_name
@@ -92,7 +92,7 @@ import com.gpo.yoin.desktop.res.home_section_echoes_supporting
 import com.gpo.yoin.desktop.res.home_section_jump_back_in_supporting
 import com.gpo.yoin.desktop.res.home_section_lyric_highlight_supporting
 import com.gpo.yoin.desktop.res.home_section_made_for_you_supporting
-import com.gpo.yoin.desktop.res.home_section_memories_supporting
+import com.gpo.yoin.desktop.res.home_section_memory_grid_supporting
 import com.gpo.yoin.desktop.res.home_section_other_profiles_supporting
 import com.gpo.yoin.desktop.res.home_section_recently_added_supporting
 import com.gpo.yoin.desktop.res.home_section_recently_played_supporting
@@ -241,7 +241,7 @@ private fun ShortcutsSheet(app: YoinApp) {
         ),
         Res.string.sc_window to listOf(
             Shortcut(Res.string.sc_rail, "$CMD B"), Shortcut(Res.string.sc_panel, "$CMD ⇧ P"), Shortcut(Res.string.sc_focus, "$CMD L"),
-            Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "${CMD}1 ${CMD}2"), Shortcut(Res.string.sc_back_forward, "$CMD[ $CMD]"),
+            Shortcut(Res.string.sc_search, "$CMD F"), Shortcut(Res.string.sc_home_lib, "${CMD}1 ${CMD}2 ${CMD}3 ${CMD}4"), Shortcut(Res.string.sc_back_forward, "$CMD[ $CMD]"),
             Shortcut(Res.string.sc_esc, "Esc"), Shortcut(Res.string.sc_sheet, "?"),
             Shortcut(Res.string.sc_settings, "$CMD ,"), Shortcut(Res.string.sc_close_window, "$CMD W"),
         ),
@@ -367,7 +367,7 @@ private fun sectionTitle(s: HomeSection) = when (s) {
     HomeSection.YourPlaylists -> Res.string.home_playlists
     HomeSection.OtherProfiles -> Res.string.home_other_profiles
     HomeSection.LyricHighlight -> Res.string.home_lyric_highlight
-    HomeSection.MemoryGrid -> Res.string.home_memories
+    HomeSection.MemoryGrid -> Res.string.home_all_memories
     HomeSection.MadeForYou -> Res.string.home_made_for_you
 }
 
@@ -380,7 +380,7 @@ private fun sectionSupporting(s: HomeSection) = when (s) {
     HomeSection.YourPlaylists -> Res.string.home_section_your_playlists_supporting
     HomeSection.OtherProfiles -> Res.string.home_section_other_profiles_supporting
     HomeSection.LyricHighlight -> Res.string.home_section_lyric_highlight_supporting
-    HomeSection.MemoryGrid -> Res.string.home_section_memories_supporting
+    HomeSection.MemoryGrid -> Res.string.home_section_memory_grid_supporting
     HomeSection.MadeForYou -> Res.string.home_section_made_for_you_supporting
 }
 

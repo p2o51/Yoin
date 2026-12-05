@@ -2,6 +2,8 @@ package com.gpo.yoin.desktop.sync
 
 import com.gpo.yoin.desktop.data.AccountKind
 import com.gpo.yoin.desktop.data.AlbumRatingRecord
+import com.gpo.yoin.desktop.data.AlbumTitleRecord
+import com.gpo.yoin.desktop.data.MemoryCopyRecord
 import com.gpo.yoin.desktop.data.HomeLayoutRecord
 import com.gpo.yoin.desktop.data.LocalRating
 import com.gpo.yoin.desktop.data.LocalStore
@@ -54,7 +56,11 @@ import kotlinx.serialization.json.JsonObject
  *   rows as [com.gpo.yoin.desktop.data.StoreData.albumRatings], through :shared's AlbumRatingSyncAdapter and
  *   AlbumReviewSyncAdapter (each writes only its own field of the shared row).
  *
- * Everything else (translations, song About, Memory titles, album links, playlist
+ * - **Memories** (Mac 0.8 WP16): your album Memory titles (`album_title`, [com.gpo.yoin.desktop.data.StoreData.albumMemoryTitles],
+ *   a restore is a delete) both ways, and the phone's AI lines (`memory_copy`, `memory_title` over one
+ *   [com.gpo.yoin.desktop.data.StoreData.memoryCopies] row, each kind its own half) kept to show and relayed.
+ *
+ * Everything else (translations, song About, album links, playlist
  * backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so
  * nothing Android wrote is lost or rewritten. Their methods here are never called.
  *
@@ -237,15 +243,51 @@ class MacSyncDomain(private val store: LocalStore) : SyncDomain {
     private fun AlbumRatingRecord.toRow() =
         AlbumRatingRow(provider, albumId, rating.toString().toDouble(), review, reviewUpdatedAt, updatedAt)
 
+    // ------------------------------------------------------------------ Memories: your titles, the phone's AI lines
+
+    override fun albumTitles(profileId: String): List<AlbumTitleRow> =
+        data.albumMemoryTitles.filter { it.accountId == profileId }.map { AlbumTitleRow(it.provider, it.albumId, it.title, it.updatedAt) }
+
+    override fun albumTitle(profileId: String, provider: String, albumId: String): AlbumTitleRow? =
+        data.albumMemoryTitle(profileId, provider, albumId)?.let { AlbumTitleRow(it.provider, it.albumId, it.title, it.updatedAt) }
+
+    /** A title from another device, as :shared's adapter wrote it (trimmed, the record's time). */
+    override fun putAlbumTitle(profileId: String, row: AlbumTitleRow): Boolean {
+        val record = AlbumTitleRecord(profileId, row.provider, row.albumId, row.title, row.updatedAt)
+        store.update { d ->
+            d.copy(albumMemoryTitles = d.albumMemoryTitles.filterNot { it.accountId == profileId && it.provider == row.provider && it.albumId == row.albumId } + record)
+        }
+        return true
+    }
+
+    /** Restore Yoin's title on another device: the row goes. */
+    override fun deleteAlbumTitle(profileId: String, provider: String, albumId: String): Boolean {
+        store.clearAlbumMemoryTitle(profileId, provider, albumId)
+        return true
+    }
+
+    override fun memoryCopies(profileId: String): List<MemoryCopyRow> =
+        data.memoryCopies.filter { it.accountId == profileId }.map { it.toRow() }
+
+    override fun memoryCopy(profileId: String, provider: String, entityType: String, entityId: String): MemoryCopyRow? =
+        data.memoryCopy(profileId, provider, entityType, entityId)?.toRow()
+
+    /** The phone's mood line or AI title (each adapter writes only its half of the row, as on Android). */
+    override fun putMemoryCopy(profileId: String, row: MemoryCopyRow): Boolean {
+        val record = MemoryCopyRecord(
+            accountId = profileId, provider = row.provider, entityType = row.entityType, entityId = row.entityId,
+            copyText = row.copyText, promptHash = row.promptHash, generatedAt = row.generatedAt,
+            title = row.title, titlePromptHash = row.titlePromptHash,
+        )
+        store.update { d -> d.copy(memoryCopies = d.memoryCopies.filterNot { it.sameEntity(record) } + record) }
+        return true
+    }
+
+    private fun MemoryCopyRecord.toRow() =
+        MemoryCopyRow(provider, entityType, entityId, copyText, promptHash, generatedAt, title, titlePromptHash)
+
     // ------------------------------------------------------------------ kinds the Mac doesn't keep (no adapter)
 
-    override fun albumTitles(profileId: String): List<AlbumTitleRow> = emptyList()
-    override fun albumTitle(profileId: String, provider: String, albumId: String): AlbumTitleRow? = null
-    override fun putAlbumTitle(profileId: String, row: AlbumTitleRow): Boolean = false
-    override fun deleteAlbumTitle(profileId: String, provider: String, albumId: String): Boolean = false
-    override fun memoryCopies(profileId: String): List<MemoryCopyRow> = emptyList()
-    override fun memoryCopy(profileId: String, provider: String, entityType: String, entityId: String): MemoryCopyRow? = null
-    override fun putMemoryCopy(profileId: String, row: MemoryCopyRow): Boolean = false
     override fun songAbouts(): List<SongAboutRow> = emptyList()
     override fun songAbout(titleKey: String, artistKey: String, albumKey: String, kind: String, entryKey: String): SongAboutRow? = null
     override fun putSongAbout(row: SongAboutRow): Boolean = false

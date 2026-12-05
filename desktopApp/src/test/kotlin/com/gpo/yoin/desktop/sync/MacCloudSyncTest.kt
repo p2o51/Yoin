@@ -515,6 +515,75 @@ class MacCloudSyncTest {
         assertNull(gone?.words)
     }
 
+    /**
+     * Mac 0.8 WP16: Memories' titles and the phone's AI lines in Android's exact records. The golden files' `album_title`
+     * (your title for Low Tide), `memory_copy` and `memory_title` (Gemini's mood lines and titles) land on the Mac; a title
+     * named in the Mac's editor goes out as Android's `album_title`, a restore as its delete; the AI lines (which the Mac
+     * never writes) are relayed exactly as the phone wrote them; another device takes the Mac's.
+     */
+    @Test
+    fun should_syncMemoryTitlesAndThePhonesMemoryCopy_inAndroidsFormat(): Unit = runBlocking {
+        val golden = Json.parseToJsonElement(Files.readString(Paths.get("../iosApp/YoinTests/Fixtures/sync-golden.json"))).jsonObject
+        val androidId = golden["deviceId"]!!.jsonPrimitive.content
+        val scope = golden["scope"]!!.jsonPrimitive.content
+        golden["files"]!!.jsonArray.map { it.jsonObject }.forEach { f ->
+            google.seed(f["name"]!!.jsonPrimitive.content, f["fileKind"]!!.jsonPrimitive.content, androidId, f["shard"]!!.jsonPrimitive.content.toInt(), f["json"]!!.jsonPrimitive.content)
+        }
+        val mac = Device("Mac", listOf(subsonic("subsonic-mac")), now = 1_800_000_000_000L)
+        mac.on()
+        val d = mac.store.data.value
+        // Your title from the phone, and the phone's AI lines (the mood line and the AI title share one row).
+        val lowtide = d.albumMemoryTitle("subsonic-mac", "subsonic", "al-lowtide")!!
+        assertEquals("Postcards I never sent", lowtide.title)
+        assertEquals(1_792_913_600_000L, lowtide.updatedAt)
+        val harborCopy = d.memoryCopy("subsonic-mac", "subsonic", "album", "al-harbor")!!
+        assertEquals("Late light, slow water: the songs you keep for the ride home.", harborCopy.copyText)
+        assertEquals("prompt-hash-harbor", harborCopy.promptHash)
+        assertEquals(1_792_827_200_000L, harborCopy.generatedAt)
+        assertEquals("Lanterns over the harbor", harborCopy.title)
+        assertEquals("title-hash-harbor", harborCopy.titlePromptHash)
+        assertEquals("Static at low tide", d.memoryCopy("subsonic-mac", "subsonic", "album", "al-lowtide")!!.title)
+        assertNull(d.memoryCopy("subsonic-mac", "subsonic", "album", "al-lowtide")!!.titlePromptHash)
+
+        // In the Mac's title editor: Harbor Lights named, Low Tide back to Yoin's title.
+        val t = 1_800_000_100_000L
+        mac.store.setAlbumMemoryTitle("subsonic-mac", "subsonic", "al-harbor", "  Harbor at dusk  ", now = t)
+        mac.store.setAlbumMemoryTitle("subsonic-mac", "subsonic", "al-lowtide", "   ", now = t)
+        assertNull(mac.store.data.value.albumMemoryTitle("subsonic-mac", "subsonic", "al-lowtide"), "a blank title is a restore")
+        mac.sync.syncNow()
+        val state = google.stateOf(mac.deviceId)
+        val titles = records(state, "album_title").associateBy { it["id"]!!.jsonPrimitive.content }
+        val named = titles.getValue("subsonic\u001Fal-harbor")
+        assertEquals(scope, named["s"]!!.jsonPrimitive.content)
+        assertEquals("1", named["kv"]!!.jsonPrimitive.content)
+        assertEquals(mac.deviceId, named["d"]!!.jsonPrimitive.content)
+        assertEquals(t, named["ts"]!!.jsonPrimitive.content.toLong())
+        assertEquals(Json.parseToJsonElement("""{"title":"Harbor at dusk"}"""), named["v"])
+        val restored = titles.getValue("subsonic\u001Fal-lowtide")
+        assertEquals("true", restored["del"]!!.jsonPrimitive.content, "a restore travels as Android's delete")
+        assertEquals(mac.deviceId, restored["d"]!!.jsonPrimitive.content)
+        // The phone's AI lines travel exactly as the phone wrote them (the Mac never writes one).
+        val androidState = Json.parseToJsonElement(golden["files"]!!.jsonArray.first { it.jsonObject["fileKind"]!!.jsonPrimitive.content == "state" }.jsonObject["json"]!!.jsonPrimitive.content).jsonObject
+        for (kind in listOf("memory_copy", "memory_title")) {
+            assertEquals(records(androidState, kind).toSet(), records(state, kind).toSet(), kind)
+        }
+
+        // Another device on the same account takes the Mac's title and the restore; the AI lines reach it too.
+        val pixel = Device("Pixel", listOf(subsonic("p1")), now = 1_800_000_200_000L)
+        pixel.on()
+        val p = pixel.store.data.value
+        assertEquals("Harbor at dusk", p.albumMemoryTitle("p1", "subsonic", "al-harbor")?.title)
+        assertEquals(t, p.albumMemoryTitle("p1", "subsonic", "al-harbor")?.updatedAt)
+        assertNull(p.albumMemoryTitle("p1", "subsonic", "al-lowtide"))
+        assertEquals("Lanterns over the harbor", p.memoryCopy("p1", "subsonic", "album", "al-harbor")?.title)
+
+        // The phone renames it later: last writer wins on the Mac.
+        pixel.store.setAlbumMemoryTitle("p1", "subsonic", "al-harbor", "Ferry lights", now = t + 5_000)
+        pixel.sync.syncNow()
+        mac.sync.syncNow()
+        assertEquals("Ferry lights", mac.store.data.value.albumMemoryTitle("subsonic-mac", "subsonic", "al-harbor")?.title)
+    }
+
     @Test
     fun should_carryTheMacsNoteEditsDeletesAndUndoToThePhone_asAndroidWritesThem(): Unit = runBlocking {
         val mention = com.gpo.yoin.shared.notes.NoteMarkup.serializeMention(

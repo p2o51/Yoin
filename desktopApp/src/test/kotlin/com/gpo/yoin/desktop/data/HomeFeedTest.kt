@@ -14,21 +14,6 @@ class HomeFeedTest {
     )
 
     @Test
-    fun memoriesPutMarkedSongsFirstOneCardPerSong() {
-        val plays = listOf(play("1", "a", 50), play("2", "a", 40), play("1", "a", 30), play("3", "b", 20))
-        val cards = HomeFeed.memories(plays, ratings = mapOf("subsonic:3" to 8.4f), notes = mapOf("subsonic:2" to listOf(Note(text = "n"))))
-        assertEquals(listOf("subsonic:2", "subsonic:3", "subsonic:1"), cards.map { it.key })
-        assertEquals(8.4f, cards[1].score)
-        assertEquals("n", cards[0].note)
-    }
-
-    @Test
-    fun memoriesAreCapped() {
-        val plays = (1..20).map { play("$it", "a", 100L - it) }
-        assertEquals(8, HomeFeed.memories(plays, emptyMap(), emptyMap()).size)
-    }
-
-    @Test
     fun activitiesGroupLocalPlaysByAlbumThenAddTheServersAndAPlaylist() {
         val t0 = HomeFeed.parseIso("2026-12-03T12:00:00Z")!!
         val plays = listOf(play("1", "a", t0), play("2", "a", t0 - 100), play("3", "b", t0 - 200))

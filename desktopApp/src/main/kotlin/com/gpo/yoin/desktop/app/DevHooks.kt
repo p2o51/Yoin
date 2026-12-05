@@ -139,6 +139,9 @@ object DevHooks {
                     "playlist" -> app.nav.go(Route.Playlist(a[1], src))
                     "search" -> app.search(a.getOrElse(1) { "" })
                     "settings" -> app.nav.go(Route.Settings)
+                    // Memories (a:1 = a Memory's key to deal first) and All Memories.
+                    "memories" -> app.nav.go(Route.Memories(a.getOrNull(1)?.let { step.removePrefix("memories:") }))
+                    "ledger" -> app.nav.go(Route.MemoryLedger)
                     "signin" -> app.nav.go(Route.SignIn)
                     "focus" -> app.focusMode = true
                     "rail" -> app.toggleRail()

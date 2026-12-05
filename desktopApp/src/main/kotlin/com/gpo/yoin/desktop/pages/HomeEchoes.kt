@@ -153,11 +153,15 @@ private fun MacEchoes.Card.tile(cover: String?) = EchoTileModel(key, title, subt
 
 /**
  * An echo clicked (Android HomeEditorialContent's onCardClick): an album in the account in use opens — a writing on its
- * scrapbook, a song's note with the song in view; another account's writing would open All Memories on the phone,
- * which the Mac doesn't have yet (WP16), so it stays put.
+ * scrapbook, a song's note with the song in view; another account's writing opens All Memories (Mac 0.8 WP16, as the
+ * phone: opening its album from there switches accounts with a confirmation).
  */
 fun openEcho(app: YoinApp, card: MacEchoes.Card, activeAccountId: String?) {
-    val album = card.openable(activeAccountId) ?: return
+    val album = card.openable(activeAccountId)
+    if (album == null) {
+        if (card.written) app.nav.go(Route.MemoryLedger)
+        return
+    }
     app.nav.go(
         Route.Album(
             album.albumId, album.source,
@@ -382,7 +386,7 @@ private fun EchoBigCard(
         modifier.clip(YoinContainerShapes.Card).background(container)
             .then(if (album != null) Modifier.contextMenu({ app.openMenu(it) }) { at -> itemMenu(app, labels, at, album, scope) } else Modifier)
             .then(
-                if (openable) {
+                if (openable || card.written) {
                     Modifier.pointerHoverIcon(PointerIcon.Hand)
                         .combinedClickable(interaction, null, onDoubleClick = { album?.let { scope.launch { app.playItem(it) } } }) {
                             openEcho(app, card, activeAccountId)

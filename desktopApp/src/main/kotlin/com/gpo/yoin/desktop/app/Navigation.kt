@@ -18,6 +18,13 @@ sealed interface Route {
     data class Playlist(val id: String, val source: DesktopSource) : Route
     data class Artist(val id: String, val source: DesktopSource) : Route
     data class Search(val query: String = "") : Route
+    /**
+     * Memories (Mac 0.8 WP16): the deck of album Memories with each one's diary; [focus] (a Memory's key) is dealt first
+     * (Home's deck opens the card clicked). Android's Memories overlay, a page in the Mac's main column.
+     */
+    data class Memories(val focus: String? = null) : Route
+    /** All Memories (Mac 0.8 WP16): the ledger — the wall, the stats and the Timeline / Cards / List of every account. */
+    data object MemoryLedger : Route
     data object Settings : Route
     data object SignIn : Route
 }

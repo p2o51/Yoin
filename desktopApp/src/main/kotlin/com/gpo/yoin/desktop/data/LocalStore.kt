@@ -128,6 +128,8 @@ data class Settings(
      */
     val windowFrames: Map<String, com.gpo.yoin.desktop.app.WindowFrame> = emptyMap(),
     val windowScreen: String? = null,
+    /** All Memories' view (Android's `yoin_memory_ledger` / `view`): Timeline, Cards or List; Timeline by default. */
+    val memoryLedgerView: String = "Timeline",
 )
 
 /**
@@ -178,6 +180,46 @@ data class AlbumRatingRecord(
     val words: String? get() = review?.trim()?.takeIf(String::isNotEmpty)
 
     fun sameAlbum(o: AlbumRatingRecord) = accountId == o.accountId && provider == o.provider && albumId == o.albumId
+}
+
+/**
+ * The title you gave an album's Memory — Android's `album_memory_titles` row, synced as `album_title` (:shared
+ * `AlbumTitleSyncAdapter`). Keyed like an album score: the account, Android's provider token and Android's album id
+ * ([androidAlbumId]). Stored trimmed; restoring Yoin's title deletes the row (never a blank title), as on Android.
+ */
+@Serializable
+data class AlbumTitleRecord(
+    val accountId: String,
+    val provider: String,
+    val albumId: String,
+    val title: String,
+    val updatedAt: Long,
+)
+
+/**
+ * One Memory's Gemini lines as the phone wrote them — Android's `memory_copy_cache` row: the mood line ([copyText],
+ * synced as `memory_copy`) and the AI title ([title], synced as `memory_title`), each kind writing only its half. The
+ * Mac has no AI: it only keeps and shows what the phone made (and relays it), never writes a line of its own.
+ * [entityType] is Android's (`album`).
+ */
+@Serializable
+data class MemoryCopyRecord(
+    val accountId: String,
+    val provider: String,
+    val entityType: String,
+    val entityId: String,
+    val copyText: String = "",
+    val promptHash: String = "",
+    val generatedAt: Long = 0L,
+    val title: String? = null,
+    val titlePromptHash: String? = null,
+) {
+    fun sameEntity(o: MemoryCopyRecord) = accountId == o.accountId && provider == o.provider && entityType == o.entityType && entityId == o.entityId
+
+    companion object {
+        /** Android `MemoryCopyCache.ENTITY_ALBUM`. */
+        const val ALBUM = "album"
+    }
 }
 
 /** A Mac album id as Android keys it (Apple Music library ids as `library:<id>`, the others as they are). */
@@ -240,7 +282,23 @@ data class StoreData(
      * written on the album page's Rate and comment and synced with the phone ([AlbumRatingRecord]).
      */
     val albumRatings: List<AlbumRatingRecord> = emptyList(),
+    /**
+     * Your titles for album Memories (Android's `album_memory_titles`, Mac 0.8 WP16): written in Memories' title editor,
+     * synced with the phone as `album_title` ([AlbumTitleRecord]).
+     */
+    val albumMemoryTitles: List<AlbumTitleRecord> = emptyList(),
+    /**
+     * The phone's AI lines for Memories (Android's `memory_copy_cache`, Mac 0.8 WP16): the mood line and the AI title,
+     * synced as `memory_copy` / `memory_title`; shown on the Mac, never written here ([MemoryCopyRecord]).
+     */
+    val memoryCopies: List<MemoryCopyRecord> = emptyList(),
 ) {
+    fun albumMemoryTitle(accountId: String, provider: String, albumId: String): AlbumTitleRecord? =
+        albumMemoryTitles.firstOrNull { it.accountId == accountId && it.provider == provider && it.albumId == albumId }
+
+    fun memoryCopy(accountId: String, provider: String, entityType: String, entityId: String): MemoryCopyRecord? =
+        memoryCopies.firstOrNull { it.accountId == accountId && it.provider == provider && it.entityType == entityType && it.entityId == entityId }
+
     val activeAccount: Account? get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.firstOrNull()
 
     fun albumRatingRow(accountId: String, provider: String, albumId: String): AlbumRatingRecord? =
@@ -703,6 +761,28 @@ class LocalStore(
             },
         )
         d.copy(albumRatings = d.albumRatings.filterNot { it.sameAlbum(row) } + row)
+    }
+
+    /**
+     * You name an album's Memory (Android `AlbumMemoryTitleStore.setTitle`): stored trimmed with `updatedAt` = now; a
+     * blank title is a restore ([clearAlbumMemoryTitle]); the same title as stored writes nothing (nothing new to sync).
+     */
+    fun setAlbumMemoryTitle(accountId: String, provider: String, albumId: String, title: String, now: Long = clock()) {
+        val trimmed = title.trim()
+        if (trimmed.isEmpty()) return clearAlbumMemoryTitle(accountId, provider, albumId)
+        update { d ->
+            if (d.albumMemoryTitle(accountId, provider, albumId)?.title == trimmed) d
+            else d.copy(
+                albumMemoryTitles = d.albumMemoryTitles.filterNot { it.accountId == accountId && it.provider == provider && it.albumId == albumId } +
+                    AlbumTitleRecord(accountId, provider, albumId, trimmed, now),
+            )
+        }
+    }
+
+    /** Back to Yoin's title (Android `clearTitle`): the row is deleted, which cloud sync sends as a delete. */
+    fun clearAlbumMemoryTitle(accountId: String, provider: String, albumId: String) = update { d ->
+        if (d.albumMemoryTitle(accountId, provider, albumId) == null) d
+        else d.copy(albumMemoryTitles = d.albumMemoryTitles.filterNot { it.accountId == accountId && it.provider == provider && it.albumId == albumId })
     }
 
     fun settings(block: (Settings) -> Settings) = update { it.copy(settings = block(it.settings)) }

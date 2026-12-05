@@ -83,7 +83,7 @@ python3 scripts/mac/mock_spotify_desktop.py --port 4535 --media /tmp/yoin-mock
 Dev switches (`app/DevHooks.kt`; also env vars for a packaged app, `yoin.dev.route` → `YOIN_DEV_ROUTE`):
 `yoin.desktop.dataDir`, `yoin.fakePlayer`, `yoin.windowWidth/Height`, `yoin.dev.theme=LIGHT|DARK`,
 `yoin.dev.play=album:<id>[:<index>[:<sec>]]`, `yoin.dev.route=home,library,album:<id>[:<trackId>],
-artist:<id>,playlist:<id>,search:<text>,settings,signin,focus,panel:lyrics|about|note,rail,shortcuts,
+artist:<id>,playlist:<id>,search:<text>,memories[:<memory key>],ledger,settings,signin,focus,panel:lyrics|about|note,rail,shortcuts,
 edithome,addapple,about,licenses[:<component id>]`, `yoin.dev.reduceMotion=1|0` (overrides macOS's Reduce motion), `yoin.dev.demoMarks=1` (scores, hearts, notes and a week of plays on the mock songs),
 `yoin.dev.signin=<url>|<user>|<password>` (signs in to the mock server at launch, under the last run's
 account id; the token pair stays in memory, never the Keychain), `yoin.dev.rateDemo=rate|clear` (freezes
@@ -112,8 +112,8 @@ queue — song ids only — after each edit).
 | Queue | `shell/QueuePanel.kt`, `shell/Popovers.kt` | a tall popover on the bar's Queue key: Now playing · Next in queue (Clear) · Next up; click plays, hover shows ✕ and the drag handle, drag moves within a part, right-click Play / Remove, Delete removes the row under the pointer ("Queue editing" below) |
 | Focus | `shell/FocusMode.kt` | aurora + dot matrix, cover + lyrics, the current lyric level with the cover's middle (measured seating, `LyricsList`), both edges fading; bar and leave key fade after 4 s idle |
 | Album header | `pages/AlbumPage.kt` | Android's title cluster: the title; artist · Album · year in one size; then a quieter line of facts (songs · minutes · last played). The list closes with the release date and ℗ label, set apart; how the list works (click = scrapbook, double-click = play, right-click = menu) is a one-time tip on the first album opened and in the ? sheet |
-| Pages | `pages/` | Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
-| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2, ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
+| Pages | `pages/` | Album (your score and review: "Album score and review"), Home (Android's sections in the account's synced layout — Activities (the newest card takes the wide slot, 3 : 2, the second widening to its title), Jump Back In, Recently Added, 回响 / Echoes, Recently Played, Your Playlists, the Memories deck; Edit Home order/visibility: "Home: Echoes, Recently Played, the phone's layout"), Memories and All Memories ("Memories and All Memories"), Library, Album / Playlist (+ scrapbook), Artist, Search, Settings, Sign-in |
+| Shortcuts | `shell/YoinShell.kt` | Space, ← →, ⌘← ⌘→, ⌘F, ⌘B, ⌘⇧P, ⌘L, ⌘1/⌘2 (Home / Library), ⌘3 / ⌘4 (Memories / All Memories), ⌘[ ⌘], ⌘N, ⌘D, ⇧⌘D (Add to playlist… for the playing song), ⌘,, Esc, ? (AWT key dispatch; the open surface takes its keys first) |
 | Right-click | `shell/ContextMenu.kt`, `shell/Menus.kt` | track menu (Play / Play next / Add to queue; Add to playlist ›, note, like; album / artist / copy; Clear score), album / playlist / artist menu (Play / Shuffle / Open; Play next / Add to queue / Add to playlist › for all its songs; artist, copy; an album's Clear album scores…); the album page's cover has the album menu |
 
 **First acceptance pass (YOI-43, 2026-12-05).** Ring hold rates / heart hold adds to a playlist (above); side-panel
@@ -194,7 +194,7 @@ an Undo of an add removes every copy of the song (its API removes by URI).
   Durability below ("Data safety, one instance, error log").
 - `data/TrackMarks.kt`: scores and hearts written back as on Android (next section).
 - Lyrics: the server's own first, then `:shared` `LyricsRegistry`.
-- Memories (Home deck) are computed from recent plays, scores and notes (`data/HomeFeed.kt`).
+- Memories and All Memories (Mac 0.8 WP16): Android's album Memories and memory ledger over the store (`data/memories/`), "Memories and All Memories" below.
 - Home's layout per account (`StoreData.homeLayouts`, Android's `home_layout` document) and 回响 / Echoes' inputs (`data/MacEchoes.kt`, `data/Rediscover.kt`): "Home: Echoes, Recently Played, the phone's layout".
 
 ## Data safety, one instance, error log (Mac 0.8 WP2, 2026-12-05)
@@ -360,7 +360,9 @@ same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` o
 | album About (`album_about`) | synced | **kept, read only**: every language, shown on the scrapbook, relayed as the phone wrote it ("Navidrome playback and the scrapbook About") |
 | Home layout (`home_layout`) | per account, the layout document as an opaque `sectionsJson`, LWW, Restore default deletes the row | **the same** (`HomeLayoutSyncAdapter` over `StoreData.homeLayouts`): the phone's document kept byte for byte, the Mac's edits written by Android's codec and persist rule; sections the Mac doesn't draw keep their place and switch |
 | Album scores and reviews (`album_rating`, `album_review`) | one `album_ratings` row per account + album, two kinds over it (each writes only its own field), LWW for the score, the review KEEP_BOTH_TEXT (concurrent edits keep both texts); a cleared score (0) or review (null) is a value, never a delete | **the same** (Mac 0.8 WP14: `StoreData.albumRatings`, :shared `AlbumRatingSyncAdapter` / `AlbumReviewSyncAdapter` over `MacSyncDomain`); written on the album page's Rate and comment, shown on the page, the scrapbook, Home's Jump Back In marks, 回响 / Echoes and Rediscover |
-| translations, song About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| Memory titles (`album_title`) | `album_memory_titles`, per account, LWW, a restore of Yoin's title deletes the row (a tombstone) | **the same** (Mac 0.8 WP16: `StoreData.albumMemoryTitles`, :shared `AlbumTitleSyncAdapter` over `MacSyncDomain`); written in Memories' title editor, shown on the card, the diary, Home's deck and All Memories |
+| Memory copy and AI titles (`memory_copy`, `memory_title`) | `memory_copy_cache`, per account, two kinds over one row (the Gemini narration + its key; the AI title), LWW, never deleted | **kept and shown, never written** (Mac 0.8 WP16: `StoreData.memoryCopies`, :shared `MemoryCopySyncAdapter` / `MemoryTitleSyncAdapter`): the AI title stands under your own; the narration speaks in the diary when its key is today's brief, as on Android; the Mac relays the phone's versions unchanged |
+| translations, song About, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
 | hearts | not synced (the service's state) | the same |
 
 Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
@@ -791,8 +793,7 @@ without the AI step (`data/LyricTranslation.kt`, `YoinApp.translateLyrics`):
   out) with "N months away" / "N notes" on the band; **Hidden**. Tiles carry their label on the shape's band by
   `:shared` `YoinReleaseMarks.coverBand`. Clicks as Android: a writing opens its album's scrapbook (a song's note with
   the song in view: `Route.Album(…, focusTrackId, scrapbook = true)`), an anniversary or listened day the album, a
-  Rediscover song plays, an album opens; another account's echo stays put (the phone opens All Memories, which the Mac
-  doesn't have yet: WP16). Double-click plays the album, right-click is its menu.
+  Rediscover song plays, an album opens; another account's writing opens All Memories (since WP16, as the phone). Double-click plays the album, right-click is its menu.
 - **Recently Played** (`HomeFeed.recentlyPlayed`, Android `spliceRecentlyPlayed`): the service's recently played
   albums (Subsonic `getAlbumList2 type=recent`, Spotify's recently played tracks' albums, Apple Music `recent/played`),
   once each, without the albums Activities shows as album cards; a cover shelf.
@@ -880,6 +881,65 @@ Your own score and comment for an album, Android's album rating UX (`AlbumDetail
   launches), `PlaybackAboutUiTest.volumeLevelingSetting` (the chips reach the store and the playing song's gain; PNGs
   light / dark), `swift test` `ReplayGainTests` (the table's parsing and cap, each queued item's AVAudioMix volume, a new
   table reaching the items already enqueued, no mix for unity).
+
+## Memories and All Memories (Mac 0.8 WP16, 2026-12-06)
+
+Android's Memories (`ui/memories/`: `MemoriesScreen`, `MemoriesDeckCoordinator`, `MemoryEntryResolver`, `MemoryCardFace`,
+`MemoryTitleEditor`, `MemoryDiary`) and All Memories (`ui/memories/ledger/`, `data/memory/MemoryLedger*.kt`, `MemoryGrid.kt`)
+on the Mac, with Android's rules and words. Code: `data/memories/` (`MemoryCopy.kt` and `MemoryLedgerViews.kt` are
+Android's copy, ledger views and wall ported verbatim; `MacMemories.kt` the candidates, pool, deal and cards over the
+store; `MacMemoryLedger.kt` the ledger entries), `app/MemoriesState.kt`, `pages/MemoriesPage.kt`, `pages/MemoryLedgerPage.kt`.
+
+- **Which albums** (Android `AlbumMemoryCandidateBuilder`): per account (the one in use 48, each other 24), seeded in
+  Android's order — album score / review rows, album notes, then the albums of noted or scored songs and of plays —
+  an album is a Memory when written about (60 % of its songs scored, a review, or two notes) and it has four songs or more
+  (unknown counts don't block); the pool best first (reviewed, coverage, notes, the latest play). Every account that works
+  counts; another account's Memory is read only, and opening its album asks first ("Switch to …?", Android's notice) and
+  switches.
+- **Memories** (⌘3, View › Memories, Home's deck): a deck of six dealt at random from the pool (Android `MEMORY_DECK_SIZE`),
+  the focused card first when opened from Home; the dots (each in its album's colour) and ‹ › move through it, and past
+  either end a new deck of the ones not shown is dealt (Android's pull past the last card). The **card**: the cover with the
+  score seal on its corner (your album score, else the songs' average with "Avg.", else the dashed mould with "Unrated"
+  — the Mac's 12-sided cookie, as the album page, in place of Android's groove emblem), the title (yours, else the phone's AI
+  title, both in the serif; else the album's name), the album, artist · year, the excerpt (Android `MemoryExcerpt`: whole
+  sentences of your review, else a song note in album order, else the shortest; the first that fits five lines, signed
+  "Your review · Jul 26" / "Your note · Night Ferry 0:52"; never cut), Diary (with the notes' count) and Go to album, and
+  "From <account>". The **diary**: your review under its date, or Yoin's words while there's none — the phone's Gemini
+  narration when its key (`narration-v2:<brief hash>`) is today's brief, else Android's template (`MemoryVoice`, in the
+  language you write in) — then album notes, the songs you scored or wrote on in album order with their notes by anchor (a
+  click plays from there), and the foot: plays and days since you first heard it here. A main column of 900 or more shows
+  card and diary side by side (Android's spread); narrower, Diary turns the card to the diary. "Last heard" in the top
+  bar; All Memories beside the deck keys.
+- **The title editor** (Android `MemoryTitleEditor`): a click on the title (your own account's Memory) edits it in place in
+  the same type, seeded with the shown title (empty, with Yoin's / the album's name as the placeholder, when the album's
+  name stands in); one line, 80 characters; Restore AI title (your title over the phone's), Cancel, Save; Return saves, Esc
+  cancels. Saving the same words writes nothing; an emptied field restores Yoin's title. Store rules are Android's
+  `AlbumMemoryTitleStore`: trimmed, `updatedAt` = the edit, a restore deletes the row (synced as `album_title`, a delete).
+- **All Memories** (⌘4, View › All Memories, Home's All Memories card, another account's 回响 writing): Android's ledger
+  page — "All Memories", the four figures (albums, written, characters, songs scored), the wall (a cell a month, a week or a
+  day as you write more; cells coloured from their albums' covers, split on the diagonal; a click shows that stretch only,
+  its chip clears it), then Timeline (months newest first, quiet months folded into one line, an album's card with its
+  memory title, score, review and scored songs, song notes and unnamed scores as small cards), Cards or List (sorted by
+  Recent, Highest score or Name; the view is kept in settings), "From <account>" when two accounts have memories, and
+  "Kept since …". Entries are every account's song notes, scored songs, album notes, album scores, reviews and titles, the
+  phone's synced ones too (`MacMemoryLedger`, Android's ids and kinds); an album opens its page (another account's after
+  the notice).
+- **Home**: All Memories' slot (now named so in Edit Home, with Android's supporting line) shows the Memories deck — the
+  pool's best five, fanned; the top card opens Memories on it — and Android's All Memories card (the count of memories
+  written, or of scores, over the wall), which opens All Memories.
+- **Sync**: your titles both ways, the phone's AI titles and narrations kept and relayed (the cloud sync table above).
+- **Differs from Android**: the Mac learns a song's album from its own plays (no song → album table), so a note or score on a
+  song this Mac never played counts toward its album only once the album's songs are loaded (the account in use; another
+  account's albums aren't loaded, Android reads their disk cache); no Groove award ceremony, emblem rings or haptics; the
+  diary doesn't write reviews (the album page's Rate and comment does) and has no NeoDB line or "What others say"; no
+  gestures (pull to deal, swipe up to Home) — keys and dots instead; no AI (titles and narrations come from the phone);
+  the wall's month cells are six to a row; the timeline is one column.
+- Tests: `MemoriesTest` (eligibility and seeds, the pool's order and the deal, the card — title precedence, score kinds,
+  excerpts, the diary rows —, the phone's narration only on today's key, the title editor's outcomes and store rules, the
+  ledger's entries / items / timeline / wall), `MacCloudSyncTest.should_syncMemoryTitlesAndThePhonesMemoryCopy_inAndroidsFormat`
+  (the golden `album_title` / `memory_copy` / `memory_title` records land; a Mac title and a restore published as Android
+  writes them; the AI lines relayed unchanged; a second device follows; LWW back), `MemoriesUiTest` (spread, card, diary, the
+  title saved and restored, a dot; All Memories' views and a picked stretch; PNGs light / dark).
 
 ## Not done yet
 

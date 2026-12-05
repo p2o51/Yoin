@@ -223,6 +223,9 @@ class YoinApp(
 
     val nav = Navigator()
 
+    /** Memories' pool, deck and page (Mac 0.8 WP16). */
+    val memories = MemoriesState(this)
+
     private val _library = MutableStateFlow<MusicLibrary?>(null)
     val library: StateFlow<MusicLibrary?> = _library.asStateFlow()
 

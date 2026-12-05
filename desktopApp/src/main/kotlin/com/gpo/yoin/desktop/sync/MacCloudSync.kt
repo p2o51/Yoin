@@ -14,6 +14,9 @@ import com.gpo.yoin.shared.sync.adapters.AccountDescriptorSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.AlbumNoteSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.AlbumRatingSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.AlbumReviewSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.AlbumTitleSyncAdapter
+import com.gpo.yoin.shared.sync.adapters.MemoryCopySyncAdapter
+import com.gpo.yoin.shared.sync.adapters.MemoryTitleSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.HomeLayoutSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.SettingsSyncAdapter
 import com.gpo.yoin.shared.sync.adapters.SongNoteSyncAdapter
@@ -115,7 +118,7 @@ class MacCloudSync(
         started = true
         // Scores, notes, Home layouts, album scores / reviews, accounts and the Spotify Client ID changing on this Mac:
         // capture and upload 8 s later.
-        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.accounts, d.homeLayouts, d.albumRatings) }
+        store.data.map { d -> listOf(d.localRatings, d.notes, d.albumNotes, d.settings.spotifyClientId, d.accounts, d.homeLayouts, d.albumRatings, d.albumMemoryTitles) }
             .distinctUntilChanged().drop(1)
             .onEach { localChanged() }
             .launchIn(scope)
@@ -255,6 +258,10 @@ class MacCloudSync(
         // Your album scores and reviews (the album page's Rate and comment), both ways: two kinds over one row.
         AlbumRatingSyncAdapter(domain),
         AlbumReviewSyncAdapter(domain),
+        // Memories (Mac 0.8 WP16): your album titles both ways; the phone's AI mood line and title, kept to show.
+        AlbumTitleSyncAdapter(domain),
+        MemoryCopySyncAdapter(domain),
+        MemoryTitleSyncAdapter(domain),
     )
 
     private val file: Path? get() = syncDir?.resolve("yoin-sync.json")

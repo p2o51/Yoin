@@ -97,6 +97,8 @@ fun YoinShell(app: YoinApp) {
                                 is Route.Playlist -> PlaylistPage(app, route)
                                 is Route.Artist -> ArtistPage(app, route)
                                 is Route.Search -> SearchPage(app, m)
+                                is Route.Memories -> com.gpo.yoin.desktop.pages.MemoriesPage(app, route)
+                                Route.MemoryLedger -> com.gpo.yoin.desktop.pages.MemoryLedgerPage(app)
                                 Route.Settings -> SettingsPage(app)
                                 Route.SignIn -> SignInPage(app)
                             }
@@ -175,6 +177,8 @@ fun handleShortcut(app: YoinApp, e: java.awt.event.KeyEvent): Boolean {
             VK.VK_L -> done { app.focusMode = !app.focusMode }
             VK.VK_1 -> done { app.nav.root(Route.Home) }
             VK.VK_2 -> done { app.nav.root(Route.Library) }
+            VK.VK_3 -> done { app.nav.go(Route.Memories()) }
+            VK.VK_4 -> done { app.nav.go(Route.MemoryLedger) }
             VK.VK_OPEN_BRACKET -> done { app.nav.back() }
             VK.VK_CLOSE_BRACKET -> done { app.nav.forward() }
             VK.VK_LEFT -> if (app.typing) false else done { app.player.previous() }
