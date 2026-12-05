@@ -559,7 +559,7 @@ private fun PlaybackTimeLabel(
     Text(
         text = text,
         style = MaterialTheme.typography.labelLarge.withTabularFigures(),
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        color = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true),
         textAlign = textAlign,
         maxLines = 1,
         softWrap = false,
