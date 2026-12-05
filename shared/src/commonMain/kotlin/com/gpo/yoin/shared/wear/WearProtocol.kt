@@ -19,6 +19,9 @@ import kotlinx.serialization.json.Json
  * - P2: the watch **asks for a sign-in** to a Subsonic account with a message request on [LOGIN]
  *   ([WearLoginRequest] in, [WearLoginGrant] back): a token + salt pair made for the watch, never the password.
  *   A message, not a data item, so the grant is never stored outside the watch app's own encrypted store.
+ * - The watch **asks for an album's or playlist's songs** with a message request on [TRACKS] ([WearTracksRequest]
+ *   in, [WearTracksAnswer] back) to list them on its own screen (2026-12-01, the Library's next level): the
+ *   phone reads them the way its own album / playlist page does, for every service, with its ratings.
  */
 object WearPaths {
     const val NOW_PLAYING = "/yoin/now-playing"
@@ -27,6 +30,7 @@ object WearPaths {
     const val PROFILES = "/yoin/profiles"
     const val COMMAND = "/yoin/command"
     const val LOGIN = "/yoin/login"
+    const val TRACKS = "/yoin/tracks"
     const val INBOX_PREFIX = "/yoin/inbox/"
 
     /** CapabilityClient names, declared in each app's res/values/wear.xml. */
@@ -201,8 +205,9 @@ sealed interface WearCommand {
     data class AdjustVolume(val steps: Int) : WearCommand
 
     /**
-     * Start an album or playlist from its first song (Continue playing, a memory's Play) — or, moving what the
-     * watch plays to the phone (P2), from [startTrackId] at [positionMs].
+     * Start an album or playlist from its first song (Continue playing, a memory's Play) — or from [startTrackId]
+     * (a song picked on the watch's track list; P2: what the watch plays moving to the phone, at [positionMs]).
+     * [shuffle]: the track list's Shuffle — the phone shuffles the songs like its own page's Shuffle button.
      */
     @Serializable
     @SerialName("start")
@@ -213,6 +218,7 @@ sealed interface WearCommand {
         val subtitle: String? = null,
         val startTrackId: String? = null,
         val positionMs: Long = 0L,
+        val shuffle: Boolean = false,
     ) : WearCommand
 
     /**
@@ -247,6 +253,11 @@ data class WearCommandResult(
     val maxVolume: Int? = null,
     /** [WearCommand.DescribeTrack]'s answer. */
     val track: WearTrackInfo? = null,
+    /**
+     * The phone's wall clock as it answered (0 from phones before it was sent): with the request's round trip it
+     * tells the watch how far the two clocks disagree, so it can run [WearNowPlaying.snapshotAtMs] on its own.
+     */
+    val phoneTimeMs: Long = 0L,
 )
 
 /** What the phone has on a song the watch plays itself: the phone stays the record of ratings and notes. */
@@ -374,3 +385,62 @@ data class WearSubsonicLogin(
     override fun toString(): String =
         "WearSubsonicLogin(profileId=$profileId, serverUrl=$serverUrl, username=$username, stamp=$stamp)"
 }
+
+/**
+ * The watch asks for the songs of an album or playlist ([WearPaths.TRACKS]) of [profileId] — the account the
+ * phone has in use; another account's ids mean nothing there ([WearTracksError.NO_ACCOUNT]).
+ */
+@Serializable
+data class WearTracksRequest(val profileId: String, val entity: WearEntity, val id: String)
+
+@Serializable
+data class WearTracksAnswer(val ok: Boolean, val list: WearTrackList? = null, val error: WearTracksError? = null)
+
+@Serializable
+enum class WearTracksError {
+    /** The phone has no account in use, or another one than the watch asked about. */
+    NO_ACCOUNT,
+
+    /** No such album or playlist on the service (removed), or it has no songs. */
+    NOT_FOUND,
+
+    /** The phone couldn't read it now (its network, the service): worth another try. */
+    FAILED,
+
+    /** This phone build doesn't understand the request. */
+    UNSUPPORTED,
+}
+
+/**
+ * An album's or playlist's songs as the watch lists them, in the service's order. Trimmed to fit one message
+ * ([WearTrackListRules.fit]); [total] counts every song, so the watch can say how many more are on the phone.
+ */
+@Serializable
+data class WearTrackList(
+    val entity: WearEntity,
+    /** `provider:rawId`, as [WearContinue.id]. */
+    val id: String,
+    val title: String = "",
+    /** The album's artist or the playlist's owner. */
+    val subtitle: String? = null,
+    val tracks: List<WearTrackRow> = emptyList(),
+    val total: Int = 0,
+)
+
+/** One song of a [WearTrackList]. */
+@Serializable
+data class WearTrackRow(
+    /** `provider:rawId` — what [WearCommand.Start.startTrackId] names. */
+    val id: String,
+    val title: String,
+    val artist: String? = null,
+    /** 0 = unknown. */
+    val durationMs: Long = 0L,
+    /** The album's track number; null when the service doesn't say (the watch numbers it by place). */
+    val number: Int? = null,
+    val disc: Int? = null,
+    /** The service marks it explicit: the "E" after its title. */
+    val explicit: Boolean = false,
+    /** The phone's rating, 0.0–10.0; null = not rated (0.0 is a score). */
+    val rating: Float? = null,
+)

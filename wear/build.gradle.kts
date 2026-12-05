@@ -99,6 +99,8 @@ dependencies {
     implementation(libs.wear.protolayout)
     implementation(libs.wear.protolayout.material3)
     implementation(libs.androidx.concurrent.futures.ktx)
+    // The Yoin chip on the watch face while the phone plays (Ongoing Activity, Wear OS before 7.1).
+    implementation(libs.wear.ongoing)
 
     implementation(libs.activity.compose)
     implementation(libs.lifecycle.runtime.compose)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release builds shrink resources, and nothing in code reads the Wear capability array (Google Play services
+     reads it from the APK), so the shrinker drops it and the watch and phone apps cannot find each other.
+     tools:keep in a values file is not seen by the shrinker; it has to live in a raw keep file like this one. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@array/android_wear_capabilities" />

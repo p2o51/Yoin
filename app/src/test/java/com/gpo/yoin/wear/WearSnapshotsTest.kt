@@ -33,7 +33,14 @@ class WearSnapshotsTest {
 
     private val output = PhoneAudio.Output(WearOutputKind.HEADPHONES, "Pixel Buds Pro")
     private val volume = PhoneAudio.Volume(9, 15)
-    private val extras = TrackExtras(rating = 8.6f, favorite = true, canFavorite = true, seedArgb = 1, coverKey = "k")
+    private val extras = TrackExtras(
+        trackId = MediaId(MediaId.PROVIDER_SUBSONIC, "tr-1"),
+        rating = 8.6f,
+        favorite = true,
+        canFavorite = true,
+        seedArgb = 1,
+        coverKey = "k",
+    )
 
     private fun snapshot(
         state: PlaybackState,
@@ -98,6 +105,30 @@ class WearSnapshotsTest {
         assertFalse(unknown.canRate)
         assertFalse(unknown.canFavorite)
         assertFalse(snapshot(PlaybackState(currentTrack = track()), profileId = null).canRate)
+    }
+
+    @Test
+    fun should_dropThePreviousSongsExtras_when_theStateMovedOnFirst() {
+        val next = PlaybackState(
+            currentTrack = track(rawId = "tr-2"),
+            isPlaying = true,
+            connectionPhase = ConnectionPhase.Ready,
+        )
+        val np = snapshot(next, positionMs = 0)
+        assertEquals("subsonic:tr-2", np.trackId)
+        assertNull(np.rating)
+        assertNull(np.coverKey)
+        assertNull(np.seedArgb)
+        assertFalse(np.canFavorite)
+        assertEquals(0L, np.positionMs)
+    }
+
+    @Test
+    fun should_publish_when_theNextSongStarts() {
+        val state = PlaybackState(currentTrack = track(), isPlaying = true, connectionPhase = ConnectionPhase.Ready)
+        val late = snapshot(state, positionMs = 190_000, nowMs = 0)
+        val next = snapshot(state.copy(currentTrack = track(rawId = "tr-2")), positionMs = 0, nowMs = 500)
+        assertTrue(WearSnapshots.shouldPublish(late, next))
     }
 
     @Test
