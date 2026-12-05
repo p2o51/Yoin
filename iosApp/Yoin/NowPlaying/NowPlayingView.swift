@@ -103,6 +103,8 @@ struct NowPlayingView: View, Equatable {
     /// Latest pre-keyboard geometry kept off the render path so morph frames don't invalidate `body`.
     @State private var restGeometry = GeometryBox()
     @State private var keyboardHeight: CGFloat = 0
+    /// The phone morph's keyboard rise (safe area, on the keyboard's own animation); nil on iPad.
+    @Environment(\.npKeyboardRise) private var keyboardRise
     /// Stays true until `keyboardDidHideNotification` fires so `frozenGeometry` is never released
     /// while the keyboard is still animating down (which caused the docked cover to bounce big→small).
     @State private var keyboardVisible = false
@@ -501,8 +503,8 @@ struct NowPlayingView: View, Equatable {
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { n in
                 handleKeyboardFrameChange(n)
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-                handleKeyboardWillHide()
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { n in
+                handleKeyboardWillHide(n)
             }
             .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidHideNotification)) { _ in
                 handleKeyboardDidHide()
@@ -510,6 +512,8 @@ struct NowPlayingView: View, Equatable {
     }
 
     private func handleKeyboardFrameChange(_ n: Notification) {
+        // The phone morph's safe area carries the keyboard (`keyboardRise`): nothing here to track or pin.
+        if keyboardRise != nil { return }
         guard npMorph?.mounted != false else {
             if keyboardHeight != 0 { keyboardHeight = 0 }
             if keyboardVisible { keyboardVisible = false }
@@ -531,20 +535,39 @@ struct NowPlayingView: View, Equatable {
             if keyboardVisible { keyboardVisible = false }
             if !keyboardOwned && frozenGeometry != nil { clearFrozenGeometry() }
         }
-        withAnimation(Yoin.spatial) { keyboardHeight = h }
+        withAnimation(Self.keyboardAnimation(n)) { keyboardHeight = h }
     }
 
-    private func handleKeyboardWillHide() {
+    /// The keyboard's motion as read off its notification, for the page outside the phone morph (iPad), where no safe
+    /// area carries the keyboard's own animation: its curve (7, unnamed) as a critically damped spring that lands with
+    /// it (measured on the simulator: ~95 % in 0.2 s); any other curve eased over the given duration. No duration (a
+    /// hardware keyboard's bar, a rotation): no animation.
+    static func keyboardAnimation(_ n: Notification) -> Animation? {
+        let duration = (n.userInfo?[UIResponder.keyboardAnimationDurationUserInfoKey] as? NSNumber)?.doubleValue ?? 0.25
+        guard duration > 0 else { return nil }
+        let curve = (n.userInfo?[UIResponder.keyboardAnimationCurveUserInfoKey] as? NSNumber)?.intValue ?? 7
+        switch curve {
+        case UIView.AnimationCurve.easeIn.rawValue: return .easeIn(duration: duration)
+        case UIView.AnimationCurve.easeOut.rawValue: return .easeOut(duration: duration)
+        case UIView.AnimationCurve.linear.rawValue: return .linear(duration: duration)
+        case UIView.AnimationCurve.easeInOut.rawValue: return .easeInOut(duration: duration)
+        default: return .spring(response: 0.28, dampingFraction: 1)
+        }
+    }
+
+    private func handleKeyboardWillHide(_ n: Notification) {
+        if keyboardRise != nil { return }
         guard npMorph?.mounted != false else {
             if keyboardHeight != 0 { keyboardHeight = 0 }
             if keyboardVisible { keyboardVisible = false }
             if frozenGeometry != nil { frozenGeometry = nil }
             return
         }
-        withAnimation(Yoin.spatial) { keyboardHeight = 0 }
+        withAnimation(Self.keyboardAnimation(n)) { keyboardHeight = 0 }
     }
 
     private func handleKeyboardDidHide() {
+        if keyboardRise != nil { return }
         if keyboardVisible { keyboardVisible = false }
         if !keyboardOwned && frozenGeometry != nil {
             clearFrozenGeometry()
@@ -847,18 +870,23 @@ struct NowPlayingView: View, Equatable {
                         // that column's bottom accessory).
                         let column = twoColumns ? wideRightColumn(size: g.size, bottomInset: g.bottom) : nil
                         Group {
+                        // The keyboard carries them up (`keyboardAnimation`): they fade in where they will
+                        // rest on its top edge instead of sliding up on a spring of their own and meeting the
+                        // keyboard half way (the double rise of YOI-40).
+                        // The keyboard's reach above the page's foot: the morph's safe-area reading, else the
+                        // notifications' (the frame ends `g.bottom` above the screen's edge; the keyboard's top
+                        // is `keyboardHeight` up).
+                        let rise = keyboardRise ?? max(0, keyboardHeight - g.bottom)
                         if asking {
                             askLayer
-                                .padding(.bottom, max(0, keyboardHeight - g.bottom))
+                                .padding(.bottom, rise)
                                 .ignoresSafeArea(.keyboard)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .transition(.opacity)
                         } else if composing {
                             composerLayer
-                                // The frame ends `g.bottom` above the screen's
-                                // edge; the keyboard's top is `keyboardHeight` up.
-                                .padding(.bottom, max(0, keyboardHeight - g.bottom))
+                                .padding(.bottom, rise)
                                 .ignoresSafeArea(.keyboard)
-                                .transition(.move(edge: .bottom).combined(with: .opacity))
+                                .transition(.opacity)
                         }
                         }
                         .padding(.leading, column?.x ?? 0)
@@ -1722,9 +1750,13 @@ struct NowPlayingView: View, Equatable {
                     .allowsHitTesting(!expanded)
             }
             if expanded && page == .note {
-                NoteWriteBarCapsule(scheme: scheme) { startWriting() }
-                    .opacity(composing ? 0 : 1)
-                    .transition(.opacity.combined(with: .offset(y: 12)))
+                // Android PageActionRow: the write capsule fills the row, Share at its end.
+                HStack(alignment: .bottom, spacing: 8) {
+                    NoteWriteBarCapsule(scheme: scheme) { startWriting() }
+                    if demo == nil { pageShareKey(.note) }
+                }
+                .opacity(composing ? 0 : 1)
+                .transition(.opacity.combined(with: .offset(y: 12)))
             }
             if expanded && page == .lyrics, let t = engineTrack {
                 lyricTools(t, maxWidth: rowWidth)
@@ -1736,10 +1768,14 @@ struct NowPlayingView: View, Equatable {
                     .transition(.opacity.combined(with: .offset(y: 12)))
             }
             if expanded && page == .about {
-                AskGeminiBar(state: about.askState, scheme: scheme, onFocus: startAsking,
-                             onDismissError: { about.dismissAskError() })
-                    .opacity(asking ? 0 : 1)
-                    .transition(.opacity.combined(with: .offset(y: 12)))
+                // Android PageActionRow: the Ask pill fills the row, Share at its end.
+                HStack(alignment: .bottom, spacing: 8) {
+                    AskGeminiBar(state: about.askState, scheme: scheme, onFocus: startAsking,
+                                 onDismissError: { about.dismissAskError() })
+                    if demo == nil { pageShareKey(.about) }
+                }
+                .opacity(asking ? 0 : 1)
+                .transition(.opacity.combined(with: .offset(y: 12)))
             }
         }
     }
@@ -2070,6 +2106,37 @@ struct NowPlayingView: View, Equatable {
         return ShareRender(content: content, aiName: AiProviderName.current)
     }
 
+    /// Android `PageShareButton` for [tab]'s page: opens the share sheet there, greyed while that tab has nothing
+    /// to share (`ShareContent.has`).
+    /// Whether it has something is read without the playhead or the lyrics (`shareRender` reads both, and in `body`
+    /// it would recompute the page on every progress tick): the song's notes, or an About to share. The render is
+    /// built on the tap.
+    private func pageShareKey(_ tab: ShareTab) -> some View {
+        PageShareKey(scheme: scheme, enabled: pageHasShare(tab)) { openShare(ShareRequest(tab: tab)) }
+    }
+
+    private func pageHasShare(_ tab: ShareTab) -> Bool {
+        switch tab {
+        case .note:
+            let key = currentNoteKey
+            return !NotesStore.shared.notes(provider: key.provider, trackId: key.rawId).isEmpty
+        case .about:
+            if let t = engineTrack {
+                return ShareContentBuilder.about(entries: SongAboutLoader.shared.store.entries(AboutSong(t).key),
+                                                 credits: data.lyricCredits(t), spine: data.spineFacts(t),
+                                                 focus: nil) != nil
+            }
+            #if DEBUG
+            if let rows = SongAboutDemo.rows() {
+                return ShareContentBuilder.about(entries: rows, credits: nil, spine: nil, focus: nil) != nil
+            }
+            #endif
+            return false
+        default:
+            return false
+        }
+    }
+
     /// Opens the sheet on [request]'s tab with what Now Playing knows now (frozen from here on); the covers load
     /// while it rises.
     private func openShare(_ request: ShareRequest, pick: ShareLyrics? = nil, onKept: (@MainActor () -> Void)? = nil) {
@@ -2185,7 +2252,11 @@ struct NowPlayingView: View, Equatable {
     private func startAsking() {
         withAnimation(Yoin.spatial) { about.askFocused() }
         guard asking else { return }
-        Task { @MainActor in askFieldFocused = true }
+        // Focus in the same update as the field's insertion (as startWriting does), so the keyboard starts with
+        // the card's fade and the card never sits a frame at the foot before riding up; a field that wasn't in
+        // the hierarchy yet takes it on the next tick.
+        askFieldFocused = true
+        Task { @MainActor in if asking && !askFieldFocused { askFieldFocused = true } }
     }
 
     /// The About rows on show, for the quick questions and the on-device follow-ups.
@@ -2715,22 +2786,15 @@ struct NowPlayingView: View, Equatable {
         }
     }
 
-    private func windowLabel(_ text: String, clear: CGFloat) -> some View {
-        Text(text)
-            .yoinRole(Tokens.type.bodyMedium)
-            .foregroundStyle(scheme.onSurfaceVariant)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-            .frame(height: clear, alignment: .center)
-    }
-
     /// Android NoteCompactPane: the song's notes as lyric-like lines; empty,
-    /// the label (a tap opens the composer).
+    /// `NoteCompactEmpty` (the 写笔记 pill with the live moment; it opens the composer).
     @ViewBuilder
     private func noteWindow(clear: CGFloat) -> some View {
         let key = currentNoteKey
-        let notes = NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
+        let notes = EmptyDemo.on("notes") ? [] : NotesStore.shared.notes(provider: key.provider, trackId: key.rawId)
         if notes.isEmpty {
-            windowLabel(String(localized: "Write"), clear: clear)
+            NoteCompactEmpty(scheme: scheme, live: npMorph?.mounted != false) { startWriting() }
+                .frame(height: clear)
         } else {
             PlaybackPosition(live: npMorph?.mounted != false) { position, _ in
                 NoteLinesView(notes: notes,
@@ -3405,7 +3469,7 @@ struct NowPlayingView: View, Equatable {
                     .glowAnchor(.devices, glow)
                     .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .pills, enabled: demo == nil,
                                      arrowEdge: .bottom, onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
-                pill("note", String(localized: "Write"), shape: AnyShape(Capsule())) { startWriting() }
+                pill("note", String(localized: "np.pill.write", defaultValue: "Write"), shape: AnyShape(Capsule())) { startWriting() }
                     .glowAnchor(.write, glow)
                     .demoTarget("write")
             }
@@ -4616,7 +4680,7 @@ extension NowPlayingView {
             }
             .anchoredPopover(isPresented: spotifyDevicesOpen && popoverHost == .topBar, enabled: true,
                              onDismiss: { spotifyDevicesOpen = false }) { devicesPopover }
-            wideIcon("note", label: String(localized: "Write")) { startWriting() }
+            wideIcon("note", label: String(localized: "np.pill.write", defaultValue: "Write")) { startWriting() }
         }
     }
 

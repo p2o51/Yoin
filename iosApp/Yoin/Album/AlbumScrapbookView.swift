@@ -324,7 +324,14 @@ struct AlbumScrapbookView: View {
         guard let i = album.tracks.firstIndex(where: { $0.id == t.id }), scores.indices.contains(i) else { return nil }
         return scores[i]
     }
-    private func playCount(_ t: Track) -> Int { isMock ? t.number * 3 + 5 : (t.playCount ?? 0) }
+    /// The song's plays in Yoin (Android AlbumScrapbookData.playCounts: the local history, linked copies' added),
+    /// not the server's count: Spotify and Apple Music have none, so every ticket read "0 plays". Signed out
+    /// (no history) the server's count stands in.
+    private func playCount(_ t: Track) -> Int {
+        if isMock { return t.number * 3 + 5 }
+        if let plays { return plays.songPlays[t.id.rawId] ?? 0 }
+        return t.playCount ?? 0
+    }
     /// The album's own score: the synced album rating (Android album_ratings).
     private var albumScore: Double? { bun.albumRating }
     private var averageScore: Double? { bun.average }
@@ -948,14 +955,17 @@ struct AlbumScrapbookView: View {
                 // ScrapTicketMetaLine: Stat groups in labelMedium at 12,
                 // tracking 0: numbers Medium tabular, the unit Regular at 60 %.
                 let duration = Text(formatTime(t.durationSec)).font(.gsf(12, .medium))
+                // A song never played in Yoin says nothing rather than "0 plays" (Android scrapTicketMeta).
+                let count = playCount(t)
                 let plays = HStack(alignment: .firstTextBaseline, spacing: 4) {
-                    Text("\(playCount(t))").font(.gsf(12, .medium))
+                    Text("\(count)").font(.gsf(12, .medium))
                     Text("plays").font(.gsf(12)).opacity(0.6)
                 }
                 let miniScore = Text(scoreText).font(.gsf(15, .semibold)).foregroundStyle(best ? ink : s.primary)
                 ViewThatFits(in: .horizontal) {
                     HStack(alignment: .firstTextBaseline, spacing: 12) {
-                        duration; plays
+                        duration
+                        if count > 0 { plays }
                         if mini { Spacer(minLength: 4); miniScore }
                     }
                     VStack(alignment: .leading, spacing: 2) {
@@ -963,7 +973,7 @@ struct AlbumScrapbookView: View {
                             duration
                             if mini { Spacer(minLength: 4); miniScore }
                         }
-                        plays
+                        if count > 0 { plays }
                     }
                 }
                 .lineLimit(1)

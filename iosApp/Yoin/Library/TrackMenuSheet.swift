@@ -228,9 +228,11 @@ private struct TrackMenuTrigger: ViewModifier {
 
 /// A song's sheet (Android TrackMenuSheet): the song (56 Thumb cover, title
 /// over artist, then the file's format tags where the server names them),
+/// then its record row (notes and About counts in its rating bar, and the
+/// note button to its Scrapbook; owner 2026-12-03, TrackMenuRecordRow.swift),
 /// then a top row of one-tap actions on the song — Play next / Add to queue /
 /// Favorite / Share (owner 2026-11-03, after Apple Music's row) — then Add
-/// to playlist, then Go to album / View in Scrapbook / Go to artist, then
+/// to playlist, then Go to album / Go to artist, then
 /// Remove from playlist on a playlist the user owns, then Keep screen on
 /// from Now Playing. A row the song or provider can't do is left out, and so
 /// is an empty group. Rows are Settings segments (20 outer / 4 inner, 2
@@ -243,7 +245,8 @@ private struct TrackMenuTrigger: ViewModifier {
 ///
 /// Present it with `.trackMenu(for:)` (or `PlaylistActions.shared.openMenu`).
 /// Hosting it in a sheet of your own works too: call
-/// `PlaylistActions.shared.flushPendingAdd()` from that sheet's onDismiss.
+/// `PlaylistActions.shared.flushPendingAdd()` from that sheet's onDismiss (and
+/// `ShareElsewhereCenter.shared.flushPending` once nothing of yours is up: a held Share).
 struct TrackMenuSheet: View {
     var track: PlaylistEntry
     var context: TrackMenuContext
@@ -275,6 +278,8 @@ struct TrackMenuSheet: View {
     @State private var link: URL?
     /// Queue buttons just tapped: their icon turns into a check for a moment.
     @State private var doneQuick: Set<String> = []
+    /// The song on the copies its album is linked to (raw ids), for the record row's score.
+    @State private var linkedSongs: [String] = []
 
     private var actions: PlaylistActions { .shared }
     private var store: LibraryStore { model.store }
@@ -318,6 +323,24 @@ struct TrackMenuSheet: View {
     /// detailShareText).
     private var shareText: String {
         WebLinks.shareText(title: [track.track.title, artist].filter { !$0.isEmpty }.joined(separator: " — "), url: link)
+    }
+
+    /// Hold Share: the song's links on the other services (docs/share-elsewhere.md); the sheet goes down first and
+    /// the panel rises once it has gone (PlaylistActionsHost flushes it).
+    private var shareElsewhere: (() -> Void)? {
+        guard store.isReal, !track.track.title.trimmingCharacters(in: .whitespaces).isEmpty else { return nil }
+        let entry = resolved ?? track
+        let subject = ShareSubject.track(entry, webLink: link, model: model)
+        let id = track.track.id
+        let isrc: (() async -> String?)? = switch id.provider {
+        case AppleMusicMapping.provider: { [store] in await store.apple?.isrc(trackId: id.rawId) }
+        case SpotifyMapping.provider: { [store] in await store.spotify?.isrc(trackId: id.rawId) }
+        default: nil
+        }
+        return { [dismiss] in
+            ShareElsewhereCenter.shared.openAfterDismiss(subject, isrc: isrc)
+            dismiss()
+        }
     }
 
     /// The song as the engine's queue entry, for the heart Now Playing uses
@@ -373,6 +396,7 @@ struct TrackMenuSheet: View {
                 SubsonicShareLinks.shared.share(target, client: client)
             }
         }
+        share.onHold = shareElsewhere
         if context.kind == .nowPlaying {
             var row = [favoriteQuick].compactMap { $0 }
             if actions.canAddToPlaylist(store) {
@@ -442,16 +466,6 @@ struct TrackMenuSheet: View {
                 model.open(album)
             })
         }
-        if let view = context.viewInScrapbook {
-            go.append(Row(label: String(localized: "View in Scrapbook"), icon: "note", action: view))
-        } else if let album = goAlbum, album.id.provider != "mock" {
-            // Anywhere else: the album opens at page 2 on the song's piece (Android TrackMenu).
-            go.append(Row(label: String(localized: "View in Scrapbook"), icon: "note") { [model, track] in
-                ScrapbookFocusRequest.shared.request(songId: track.track.id, album: album.id, openSheet: false)
-                Self.leaveOverlays(model)
-                model.open(album)
-            })
-        }
         var artistRows = TrackArtistRows.rows(credits: track.track.credits, fallbackArtistId: track.album.artistId)
         if artistRows.isEmpty, let resolved {
             artistRows = TrackArtistRows.rows(credits: resolved.track.credits, fallbackArtistId: resolved.album.artistId)
@@ -483,6 +497,80 @@ struct TrackMenuSheet: View {
         return [queue, go, edit].filter { !$0.isEmpty }
     }
 
+    /// The song's cards on its album's second page: in place on the album page, or the album opened at page 2 on
+    /// the song's piece from anywhere else (Android TrackMenu `openScrapbook`). Was the "View in Scrapbook" row; now
+    /// the note button at the record row's end.
+    private var openScrapbook: (() -> Void)? {
+        if let view = context.viewInScrapbook { return view }
+        guard let album = goAlbum else { return nil }
+        return { [model, track] in
+            ScrapbookFocusRequest.shared.request(songId: track.track.id, album: album.id, openSheet: false)
+            Self.leaveOverlays(model)
+            model.open(album)
+        }
+    }
+
+    /// The row above the buttons (owner 2026-12-03): the song's notes, its About entries and its score, live (the
+    /// stores are observed). A score is stored here and sent to a Subsonic server as the scrapbook's score sheet
+    /// does; a clear (VoiceOver's) takes it back to not rated.
+    private var record: TrackMenuRecord? {
+        let song = track.track
+        guard !song.id.rawId.isEmpty else { return nil }
+        var counts = TrackMenuRecordCounts.read(track, linked: linkedSongs)
+        #if DEBUG
+        if !store.isReal, let demo = TrackMenuRecordCounts.demo { counts = demo }
+        #endif
+        let ratings = LocalRatings.shared
+        return TrackMenuRecord(
+            songId: "\(song.id.provider):\(song.id.rawId)",
+            notes: counts.notes,
+            about: counts.about,
+            rating: counts.rating,
+            onRatingCommit: { [store] value in
+                ratings.set(value, provider: song.id.provider, songId: song.id.rawId)
+                Task { _ = await store.setRating(song, rating: value) }
+            },
+            onRatingClear: { [store] in
+                guard ratings.rating(provider: song.id.provider, songId: song.id.rawId) != nil else { return }
+                ratings.clear(provider: song.id.provider, songId: song.id.rawId)
+                // Subsonic: 0 stars removes the server's rating.
+                Task { _ = await store.setRating(song, rating: nil) }
+            },
+            onOpenScrapbook: openScrapbook.map { open in
+                { [dismiss] in
+                    tapped += 1
+                    open()
+                    dismiss()
+                }
+            }
+        )
+    }
+
+    /// Which songs on the copies this song's album is linked to are it (Now Playing's `resolveLinkedSongs`): the
+    /// album's tracks paired with each copy's. Nothing is read for an album linked to nothing.
+    private func loadLinkedSongs() async {
+        let album = track.album
+        let ids = Self.hasAlbum(album) ? AlbumLinkStore.shared.linkedTo(provider: album.id.provider, albumId: album.id.rawId) : []
+        guard !ids.isEmpty else {
+            linkedSongs = []
+            return
+        }
+        let store = store
+        func tracks(_ id: String) async -> [Track]? {
+            if store.album(id)?.tracks.isEmpty ?? true { await store.loadAlbum(id) }
+            return store.album(id)?.tracks
+        }
+        guard let current = await tracks(album.id.rawId), !current.isEmpty else { return }
+        var found: [String] = []
+        for id in ids where id != album.id.rawId {
+            guard let other = await tracks(id),
+                  let match = AlbumLinkRules.counterpart(of: track.track.id.rawId, current: current, other: other) else { continue }
+            found.append(match)
+        }
+        guard !Task.isCancelled else { return }
+        linkedSongs = found
+    }
+
     /// Going somewhere closes Search and Now Playing first (Search's own rule).
     private static func leaveOverlays(_ model: AppModel) {
         withAnimation(Yoin.spatial) { model.searchActive = false }
@@ -491,7 +579,7 @@ struct TrackMenuSheet: View {
 
     var body: some View {
         ScrollView {
-            TrackMenuBody(track: track, scheme: app, quick: quick, groups: groups,
+            TrackMenuBody(track: track, scheme: app, quick: quick, groups: groups, record: record,
                           onQuick: { q in
                               tapped += 1
                               q.action()
@@ -507,6 +595,7 @@ struct TrackMenuSheet: View {
             }
             .task(id: track.track.id) { await loadLink() }
             .task(id: track.track.id) { await resolveFromSpotify() }
+            .task(id: track.track.id) { await loadLinkedSongs() }
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { new in
                 // Sub-point differences from the estimate don't re-size the sheet.
                 if abs(new - (height ?? estimatedHeight)) > 0.5 { height = new }
@@ -528,10 +617,11 @@ struct TrackMenuSheet: View {
     }
 
     /// The content's height from the layout's own numbers (padding 24 + 16,
-    /// header 56 + 4, groups 12 apart, the top row 76, rows 56 two apart,
-    /// player toggles 56 each), so the sheet presents at its final detent.
+    /// header 56 + 4, groups 12 apart, the record row 40, the top row 76, rows
+    /// 56 two apart, player toggles 56 each), so the sheet presents at its final detent.
     private var estimatedHeight: CGFloat {
         var h: CGFloat = 24 + headerHeight + 4 + 12 + TrackMenuBody<EmptyView>.quickHeight
+        if !track.track.id.rawId.isEmpty { h += 12 + TrackMenuRecordRow.height }
         for rows in groups { h += 12 + CGFloat(rows.count) * 56 + CGFloat(max(rows.count - 1, 0)) * 2 }
         if context.kind == .nowPlaying {
             h += 12 + (singRowVisible ? (56 * 2 + 2) : 56)
@@ -644,6 +734,8 @@ struct TrackMenuQuick: Identifiable {
     /// Leaves the sheet (Add to playlist opens a sheet of its own).
     var closes = false
     var action: () -> Void = {}
+    /// A hold does something else (Share's Share elsewhere); VoiceOver lists it as "Share from another app".
+    var onHold: (() -> Void)? = nil
 }
 
 /// One list row of the song sheet (Android TrackMenuRow).
@@ -655,14 +747,15 @@ struct TrackMenuRow: Identifiable {
     var action: () -> Void = {}
 }
 
-/// The song sheet as drawn (Android TrackMenuSheetBody): the song, the top row of one-tap actions, the row
-/// groups, then [player] (Now Playing's Keep screen on). TrackMenuSheet fills it from the account in use;
-/// the tip page's demo phone fills it with a made-up song (Tips/TipSongSheet.swift).
+/// The song sheet as drawn (Android TrackMenuSheetBody): the song, its record row ([record], nil: none), the top
+/// row of one-tap actions, the row groups, then [player] (Now Playing's Keep screen on). TrackMenuSheet fills it
+/// from the account in use; the tip page's demo phone fills it with a made-up song (Tips/TipSongSheet.swift).
 struct TrackMenuBody<Player: View>: View {
     var track: PlaylistEntry
     var scheme: CoverScheme
     var quick: [TrackMenuQuick]
     var groups: [[TrackMenuRow]]
+    var record: TrackMenuRecord? = nil
     var onQuick: (TrackMenuQuick) -> Void
     /// The Share button was tapped (the system's share sheet is its own).
     var onShare: () -> Void = {}
@@ -672,10 +765,13 @@ struct TrackMenuBody<Player: View>: View {
     @Environment(\.colorScheme) private var colorScheme
     /// The top-row button under the finger (it widens, its corners squeeze).
     @State private var pressedQuick: String?
+    /// The top-row button just held: the tap its release makes is not a tap.
+    @State private var heldQuick: String?
 
     var body: some View {
         VStack(spacing: 12) {
             header
+            if let record { TrackMenuRecordRow(record: record, scheme: scheme) }
             quickRow
             ForEach(Array(groups.enumerated()), id: \.offset) { _, rows in
                 VStack(spacing: 2) {
@@ -733,6 +829,8 @@ struct TrackMenuBody<Player: View>: View {
         return ConnectedRow(spacing: 2, pressed: row.firstIndex { $0.id == pressedQuick }) {
             ForEach(Array(row.enumerated()), id: \.element.id) { i, q in
                 quickButton(q, index: i, count: row.count)
+                    // For the tip page's demo touch (nothing outside a demo phone).
+                    .demoTarget("trackMenuQuick.\(q.id)")
             }
         }
         .frame(height: Self.quickHeight)
@@ -753,7 +851,26 @@ struct TrackMenuBody<Player: View>: View {
             .contentShape(shape)
             .animation(Yoin.spatialFast, value: pressed)
             .animation(Yoin.spatialFast, value: q.checked)
-        if let text = q.share {
+        if let hold = q.onHold {
+            // Tap shares as before; held past the long-press time the hold runs and the tap that ends it is dropped
+            // (Android alsoOnLongPress). Without a text to share (the tip page's demo sheet) the tap is the button's.
+            Button {
+                if heldQuick == q.id { heldQuick = nil; return }
+                if let text = q.share {
+                    onShare()
+                    SystemShare.present(text)
+                } else {
+                    onQuick(q)
+                }
+            } label: { label }
+                .buttonStyle(style)
+                .simultaneousGesture(LongPressGesture(minimumDuration: 0.5).onEnded { _ in
+                    heldQuick = q.id
+                    hold()
+                })
+                .accessibilityAction(named: Text("shareElsewhere.entry", comment: "Android share_elsewhere_entry")) { hold() }
+                .sensoryFeedback(.impact(weight: .medium), trigger: heldQuick) { _, new in new != nil }
+        } else if let text = q.share {
             ShareLink(item: text) { label }
                 .buttonStyle(style)
                 .simultaneousGesture(TapGesture().onEnded { onShare() })
@@ -900,7 +1017,10 @@ private struct PlaylistActionsHost: ViewModifier {
         @Bindable var actions = PlaylistActions.shared
         content
             .sheet(item: Binding(get: { pops(actions.menu) ? nil : actions.menu }, set: { actions.menu = $0 }),
-                   onDismiss: { PlaylistActions.shared.flushPendingAdd() }) { t in
+                   onDismiss: {
+                       PlaylistActions.shared.flushPendingAdd()
+                       ShareElsewhereCenter.shared.flushPending(model)
+                   }) { t in
                 TrackMenuSheet(track: t.entry, context: t.context).environment(model).reportsSheetRise().ySolidSheet()
             }
             .overlay {
@@ -917,7 +1037,10 @@ private struct PlaylistActionsHost: ViewModifier {
                             .environment(\.inPopover, true)
                             .ySolidSheet()
                             .presentationCompactAdaptation(.sheet)
-                            .onDisappear { PlaylistActions.shared.flushPendingAdd() }
+                            .onDisappear {
+                                PlaylistActions.shared.flushPendingAdd()
+                                ShareElsewhereCenter.shared.flushPending(model)
+                            }
                     }
             }
             .sheet(item: $actions.adding) { t in
@@ -957,6 +1080,7 @@ private struct PlaylistActionsHost: ViewModifier {
             .task { await PlaylistActions.shared.runDemo(model) }
             #endif
             .background(KeepScreenOnObserver())
+            .shareElsewhereHost()
     }
 }
 

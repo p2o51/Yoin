@@ -160,6 +160,7 @@ final class SpotifyWebAPI: Sendable {
             sleptGen = nil
             var req = URLRequest(url: url)
             req.httpMethod = method
+            if player { req.cachePolicy = .reloadIgnoringLocalCacheData }
             for (field, value) in headers {
                 req.setValue(value, forHTTPHeaderField: field)
             }

@@ -179,7 +179,8 @@ class LibrarySongsFoot extends StatelessWidget {
       child: more == SongsMore.failed
           ? IconButton(
               tooltip: LibraryStrings.of(context).errorRetry,
-              icon: const Icon(YoinSymbols.refresh),
+              // Retry's symbol (Android YoinRetrySymbol): refresh stays with reading again.
+              icon: const Icon(YoinSymbols.replay),
               onPressed: onRetry,
             )
           : const YoinLoadingIndicator(size: 40),

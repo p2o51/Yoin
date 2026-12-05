@@ -53,6 +53,11 @@ class OpenInStrings {
   String get musicLinksTitle => _zh ? '魔法链接与魔法分享' : 'Magic links & sharing'; // settings_music_links_title
   String get musicLinksSummaryOn => _zh ? '剪贴板识别已开启' : 'Clipboard detection on'; // settings_music_links_summary_on
   String get musicLinksSummaryOff => _zh ? '剪贴板识别已关闭' : 'Clipboard detection off'; // settings_music_links_summary_off
+
+  /// Smart assist's Magic links row: how many apps' links Yoin reads (assist_link_services_all / _some).
+  String linkServicesSummary(int on, int all) => on == all
+      ? (_zh ? '全部 $all 个应用' : 'All $all apps')
+      : (_zh ? '$on/$all 个应用' : '$on of $all apps');
   String get clipboardLinksTitle => _zh ? '识别剪贴板中的音乐链接' : 'Detect music links in clipboard'; // settings_clipboard_links_title
 
   // settings_clipboard_links_summary

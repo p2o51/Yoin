@@ -19,6 +19,7 @@ import '../playback/local_ratings.dart';
 import '../shell/bar_suppression.dart';
 import '../theme/tokens.dart';
 import '../ui/component/cover_art.dart';
+import '../ui/component/yoin_dropdown_menu.dart';
 import 'album_scrapbook.dart';
 import 'album_scrapbook_page.dart' show ScrapbookColors, ScrapbookLayout;
 import 'detail_cache.dart';
@@ -229,6 +230,7 @@ class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTicker
         ? card
         : SizeTransition(
             sizeFactor: CurvedAnimation(parent: _controller, curve: Curves.easeOutCubic),
+            // axisAlignment, not alignment: the HarmonyOS toolchain (Flutter 3.41-ohos) has no `alignment` yet.
             axisAlignment: -1.0,
             child: FadeTransition(opacity: _controller, child: card),
           );
@@ -236,19 +238,43 @@ class _ScrapLinkHintCardState extends State<ScrapLinkHintCard> with SingleTicker
   }
 }
 
-/// Quiet line under the opening naming the linked copies whose records are also displayed.
+/// Quiet line under the opening naming the linked copies whose records are also displayed (Android
+/// ScrapLinkedLine). With [onOpen], a tap opens that copy's scrapbook when one copy is linked, or a menu of
+/// the copies when several are; a chevron at its end says so.
 class ScrapLinkedLine extends StatelessWidget {
-  const ScrapLinkedLine({super.key, required this.piece, required this.colors});
+  const ScrapLinkedLine({super.key, required this.piece, required this.colors, this.onOpen});
 
   final ScrapLinked piece;
   final ScrapbookColors colors;
+
+  /// Opens a linked copy's scrapbook; null: the line is only words.
+  final ValueChanged<MediaId>? onOpen;
+
+  Future<void> _tap(BuildContext context, ValueChanged<MediaId> open) async {
+    YoinHaptics.tick();
+    final copies = piece.copies;
+    if (copies.length == 1) {
+      open(copies.single.id);
+      return;
+    }
+    final picked = await showYoinDropdownMenu<MediaId>(
+      context: context,
+      anchor: globalRectOf(context),
+      items: [for (final c in copies) YoinMenuItem(value: c.id, label: c.name)],
+    );
+    if (picked == null) return;
+    YoinHaptics.tick();
+    open(picked);
+  }
 
   @override
   Widget build(BuildContext context) {
     final strings = DetailStrings.of(context);
     final joined = piece.names.join(strings.albumLinkListSeparator);
-    return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 420),
+    final open = onOpen;
+    final canOpen = open != null && piece.copies.isNotEmpty;
+    final line = Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 6),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -260,8 +286,27 @@ class ScrapLinkedLine extends StatelessWidget {
               style: Theme.of(context).textTheme.bodySmall?.copyWith(color: colors.muted),
             ),
           ),
+          if (canOpen) ...[
+            const SizedBox(width: 2),
+            Icon(YoinSymbols.chevronRight, size: 14, color: colors.muted),
+          ],
         ],
       ),
+    );
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 420),
+      child: canOpen
+          ? Material(
+              type: MaterialType.transparency,
+              child: Builder(
+                builder: (context) => InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => unawaited(_tap(context, open)),
+                  child: line,
+                ),
+              ),
+            )
+          : line,
     );
   }
 }

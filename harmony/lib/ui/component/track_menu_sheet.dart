@@ -17,6 +17,8 @@ import '../../data/source/music_source.dart';
 import '../../detail/detail_share.dart';
 import '../../detail/detail_strings.dart';
 import '../../detail/scrapbook_focus.dart';
+import '../../shareelsewhere/share_elsewhere_sheet.dart';
+import '../../shareelsewhere/share_elsewhere_strings.dart';
 import '../../offline/offline_providers.dart';
 import '../../offline/offline_toggle.dart';
 import '../../nowplaying/haptics.dart';
@@ -33,13 +35,17 @@ import 'expressive/expressive_shapes.dart';
 import 'expressive/expressive_surface_button.dart';
 import 'track_menu_record_row.dart';
 
-/// One row of the sheet: a symbol and a label; [onTap] runs as the sheet goes down.
+/// One row of the sheet: a symbol and a label; [onTap] runs as the sheet goes
+/// down. [onLongPress] (Share's Share elsewhere when the row folds) also runs
+/// as it goes; screen readers hear [longPressLabel].
 @immutable
 final class TrackMenuRow {
-  const TrackMenuRow(this.label, this.icon, this.onTap);
+  const TrackMenuRow(this.label, this.icon, this.onTap, {this.onLongPress, this.longPressLabel});
   final String label;
   final IconData icon;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
+  final String? longPressLabel;
 }
 
 /// One button of the sheet's top row (TrackMenu.kt TrackMenuQuickAction): an
@@ -55,6 +61,8 @@ final class TrackMenuQuickAction {
     required this.keepsOpen,
     required this.onTap,
     this.checked = false,
+    this.onLongPress,
+    this.longPressLabel,
   });
 
   final TrackMenuActionId id;
@@ -63,6 +71,11 @@ final class TrackMenuQuickAction {
   final bool keepsOpen;
   final bool checked;
   final VoidCallback onTap;
+
+  /// A hold does something else, as the sheet goes down (Share: Share
+  /// elsewhere, TrackMenu.kt onLongClick); screen readers hear [longPressLabel].
+  final VoidCallback? onLongPress;
+  final String? longPressLabel;
 }
 
 enum TrackMenuActionId { playNext, addToQueue, favorite, addToPlaylist, share }
@@ -384,6 +397,9 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
         label: strings.share,
         icon: YoinSymbols.share,
         keepsOpen: false,
+        // Hold: the same song on the other music services (docs/share-elsewhere.md).
+        onLongPress: _track.title?.trim().isNotEmpty ?? false ? () => _shareElsewhere(container, link) : null,
+        longPressLabel: ShareElsewhereStrings.of(context).entry,
         onTap: () => DetailShare.share(
           container,
           kind: WebLinkKind.track,
@@ -413,7 +429,8 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
         ref.watch(offlineLibraryProvider.select((library) => library.isDownloaded(_track.id.toString())));
 
     final playlistRows = [
-      for (final a in layout.folded) TrackMenuRow(a.label, a.icon, a.onTap),
+      for (final a in layout.folded)
+        TrackMenuRow(a.label, a.icon, a.onTap, onLongPress: a.onLongPress, longPressLabel: a.longPressLabel),
       if (widget.onAddToPlaylist case final add? when !widget.nowPlaying)
         TrackMenuRow(strings.addToPlaylist, YoinSymbols.playlist, () => add([_track])),
       if (offline != null && !keptByCollection) TrackMenuRow(offline.label, offline.icon, offline.onTap),
@@ -451,8 +468,24 @@ class _TrackMenuSheetState extends ConsumerState<TrackMenuSheet> {
         YoinHaptics.contextClick();
         _close(row.onTap);
       },
+      onLongPress: (hold) => _close(hold),
       footer: widget.nowPlaying ? const _KeepScreenOnRow() : null,
     );
+  }
+
+  /// Share's hold: the sheet goes down and the panel rises over the same navigator.
+  void _shareElsewhere(ProviderContainer container, String? link) {
+    final navigator = Navigator.of(context);
+    final track = _track;
+    final source = ref.read(activeSourceProvider).value;
+    final cover = switch (track.coverArt) {
+      final art? when source != null && source.provider == track.id.provider => source.resolveCoverUrl(art, size: 300),
+      _ => null,
+    };
+    unawaited(() async {
+      final subject = await ShareElsewhere.trackSubject(container, track, coverUrl: cover, webLink: link);
+      await ShareElsewhere.open(navigator, container, subject);
+    }());
   }
 }
 
@@ -468,6 +501,7 @@ class TrackMenuContent extends StatelessWidget {
     required this.groups,
     required this.onQuick,
     required this.onRow,
+    this.onLongPress,
     this.footer,
     this.rowWrapper,
     this.record,
@@ -478,6 +512,9 @@ class TrackMenuContent extends StatelessWidget {
   final List<List<TrackMenuRow>> groups;
   final ValueChanged<TrackMenuQuickAction> onQuick;
   final ValueChanged<TrackMenuRow> onRow;
+
+  /// Runs a button's or row's hold ([TrackMenuQuickAction.onLongPress]); null runs it as it is.
+  final ValueChanged<VoidCallback>? onLongPress;
   final Widget? footer;
 
   /// Wraps each row (the demo names one for its touch).
@@ -505,7 +542,7 @@ class TrackMenuContent extends StatelessWidget {
           ],
           if (quick.isNotEmpty) ...[
             const SizedBox(height: SheetTokens.trackMenuGroupGap),
-            _QuickRow(actions: quick, onTap: onQuick),
+            _QuickRow(actions: quick, onTap: onQuick, onLongPress: (hold) => (onLongPress ?? (h) => h())(hold)),
           ],
           for (final rows in groups)
             if (rows.isNotEmpty) ...[
@@ -520,6 +557,10 @@ class TrackMenuContent extends StatelessWidget {
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
                       onTap: () => onRow(rows[i]),
+                      onLongPress: switch (rows[i].onLongPress) {
+                        final hold? => () => (onLongPress ?? (h) => h())(hold),
+                        null => null,
+                      },
                       child: ConstrainedBox(
                         constraints: const BoxConstraints(minHeight: SheetTokens.trackMenuRowHeight),
                         child: Padding(
@@ -696,12 +737,13 @@ InteractionShapes connectedButtonShapes(int index, int count) {
 /// round, inner corners tight; a press squeezes the corners and a checked
 /// button rounds into a pill in the tonal colour.
 class _QuickRow extends StatelessWidget {
-  const _QuickRow({required this.actions, required this.onTap});
+  const _QuickRow({required this.actions, required this.onTap, required this.onLongPress});
 
   static Color _content(ColorScheme colors, TrackMenuQuickAction a) =>
       a.checked ? colors.onPrimaryContainer : colors.onSurface;
   final List<TrackMenuQuickAction> actions;
   final ValueChanged<TrackMenuQuickAction> onTap;
+  final ValueChanged<VoidCallback> onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -712,30 +754,37 @@ class _QuickRow extends StatelessWidget {
         for (var i = 0; i < actions.length; i++) ...[
           if (i > 0) const SizedBox(width: SheetTokens.trackMenuQuickGap),
           Expanded(
-            child: ExpressiveSurfaceButton(
-              shapes: connectedButtonShapes(i, actions.length),
-              height: SheetTokens.trackMenuQuickHeight,
-              checked: actions[i].checked,
-              color: actions[i].checked ? colors.primaryContainer : colors.surfaceContainerHigh,
-              contentColor: _content(colors, actions[i]),
-              padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
-              semanticLabel: actions[i].label,
-              onTap: () => onTap(actions[i]),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(actions[i].icon, size: 24),
-                  const SizedBox(height: 6),
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      actions[i].label,
-                      maxLines: 1,
-                      style: label.copyWith(color: _content(colors, actions[i])),
-                      textAlign: TextAlign.center,
+            child: Semantics(
+              onLongPressHint: actions[i].longPressLabel,
+              child: ExpressiveSurfaceButton(
+                shapes: connectedButtonShapes(i, actions.length),
+                height: SheetTokens.trackMenuQuickHeight,
+                checked: actions[i].checked,
+                color: actions[i].checked ? colors.primaryContainer : colors.surfaceContainerHigh,
+                contentColor: _content(colors, actions[i]),
+                padding: const EdgeInsetsDirectional.symmetric(horizontal: 4),
+                semanticLabel: actions[i].label,
+                onTap: () => onTap(actions[i]),
+                onLongPress: switch (actions[i].onLongPress) {
+                  final hold? => () => onLongPress(hold),
+                  null => null,
+                },
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(actions[i].icon, size: 24),
+                    const SizedBox(height: 6),
+                    FittedBox(
+                      fit: BoxFit.scaleDown,
+                      child: Text(
+                        actions[i].label,
+                        maxLines: 1,
+                        style: label.copyWith(color: _content(colors, actions[i])),
+                        textAlign: TextAlign.center,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

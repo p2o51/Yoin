@@ -269,4 +269,43 @@ class LyricCreditsExtractorTest {
         )
         assertEquals("HYPER SLASH超级斩", synced(raw).credits!!.namesFor(LyricCreditRole.Arranger))
     }
+
+    // YOI-42: NetEase's tail for 焦迈奇's 「在外星人眼中我是他们的人」 kept its first line, a 54-character bilingual label.
+    @Test
+    fun should_moveALongCompositeBilingualCredit_when_itOpensTheTail() {
+        val raw = """
+            [00:00.00]作词: 焦迈奇
+            [00:00.75]作曲: 焦迈奇
+            [00:21.58]外星语：
+            [03:57.64]想着外星球的问题
+            [04:00.28]合成器/吉他/音乐编程Synth &Electric Guitars &All Programming by：冯翰铭
+            [04:00.91]主唱录音Vocal Recorded by：Aydos@Studio 21A
+            [04:01.90]OP/SP/出品：北京有此山文化传媒有限公司
+            [04:02.68]「版权所有未经许可请勿使用」
+        """.trimIndent()
+
+        assertEquals(listOf("外星语：", "想着外星球的问题"), texts(raw))
+        assertEquals(LyricCredit("合成器/吉他/音乐编程", "冯翰铭"), synced(raw).credits!!.others.first())
+    }
+
+    @Test
+    fun should_creditEveryHeadlineRole_when_oneLineNamesSeveral() {
+        val raw = "[00:00.00]词/曲：李荣浩\n[00:05.00]One\n[00:06.00]Two"
+
+        assertEquals("李荣浩", synced(raw).credits!!.namesFor(LyricCreditRole.Lyricist))
+        assertEquals("李荣浩", synced(raw).credits!!.namesFor(LyricCreditRole.Composer))
+    }
+
+    // The rule reads synced times: an unlisted role holding a studio is a credit only when it keeps time with them.
+    @Test
+    fun should_takeAnUnlistedStudioCredit_when_itsTimeSitsWithTheCredits() {
+        val tail = "[04:00.20]杜比全景声 Dolby Atmos：周天澈@Studio21A\n[04:00.70]混音：周天澈\n[04:01.20]母带：周天澈"
+
+        assertEquals(listOf("One", "Two"), texts("[00:00.00]作词：A\n[00:20.00]One\n[03:50.00]Two\n$tail"))
+        assertEquals(
+            listOf("One", "Two", "杜比全景声 Dolby Atmos：周天澈@Studio21A"),
+            texts("[00:00.00]作词：A\n[00:20.00]One\n[03:59.90]Two\n$tail"),
+        )
+    }
 }
+

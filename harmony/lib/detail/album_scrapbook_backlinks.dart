@@ -223,7 +223,7 @@ class _BacklinkClipping extends ConsumerWidget {
                       _highlightMentions(
                         link.snippet,
                         link.marks,
-                        colors.ask.withValues(alpha: NoteBacklinkTokens.markerAlpha),
+                        colors.marker,
                       ),
                       maxLines: NoteBacklinkTokens.snippetLines,
                       overflow: TextOverflow.ellipsis,

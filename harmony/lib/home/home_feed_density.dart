@@ -1,6 +1,6 @@
 /// Home feed density (FeedUnits.kt, HomeFeedDensity.kt): a wider container
 /// gets MORE cards and columns, never bigger ones — card insides (Activities
-/// 96 / 80 / 48 covers, the 100 dp JBI cover, Recently Added's 52 / 82, every
+/// 96 / 80 / 48 covers, the 100 dp JBI cover, Recently Added's 52 / 108, every
 /// type size) are the same on every screen. The discrete inputs (frame class,
 /// feed units N, cover columns) come from the container's RESTING width
 /// ([YoinWindowInfo]); margins, column widths and covers follow the live width

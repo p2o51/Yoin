@@ -55,6 +55,6 @@ final class LandingSpotoolfyStepTests: XCTestCase {
 
     func test_should_putSpotoolfyRightBeforeSpotify_when_everythingIsPicked() {
         XCTAssertEqual(landingSteps(picked: [.appleMusic, .spotify, .subsonic], hasAccount: true),
-                       [.hello, .pick, .about, .subsonic, .spotoolfy, .spotify, .appleMusic, .home, .ready])
+                       [.hello, .pick, .about, .subsonic, .spotoolfy, .spotify, .appleMusic, .home, .friends, .ready])
     }
 }

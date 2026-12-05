@@ -23,6 +23,10 @@ import '../data/home/home_grid_rules.dart' show homeTwoColumn;
 /// the [text]. [updated] is the day the tip last changed what it shows: a
 /// tip read before that comes back unread.
 enum HomeBubbleTip {
+  // 2026-12-03: Magic sharing (#438), Android's final copy.
+  magicSharing(YoinSymbols.share, (2026, 12, 3)),
+  // The Library redo (Android #436 / #448).
+  libraryCollection(YoinSymbols.library, (2026, 12, 3)),
   albumLinks(YoinSymbols.link, (2026, 11, 29)),
   shareCards(YoinSymbols.share, (2026, 11, 29)),
   longPressNote(YoinSymbols.editNote, (2026, 11, 29)),
@@ -105,6 +109,8 @@ enum HomeBubbleTip {
   }
 
   String title({required bool zh}) => switch (this) {
+    magicSharing => zh ? '魔法分享' : 'Magic sharing', // home_tip_magic_sharing_title
+    libraryCollection => zh ? '资料库合为一处' : 'One Library', // home_tip_library_collection_title
     albumLinks => zh ? '链接同名专辑' : 'Link duplicate albums', // home_tip_album_links_title
     shareCards => zh ? '把歌词、关于和笔记做成图片' : 'Share as cards',
     longPressNote => zh ? '长按笔记编辑' : 'Edit a song note',
@@ -132,7 +138,7 @@ enum HomeBubbleTip {
     homeScreenWidgets => zh ? '服务卡片' : 'Service widgets', // Carbon 2026-11-16 (Android: home_tip_widgets_title)
     libraryRefresh => zh ? '刷新资料库' : 'Refresh Library', // home_tip_library_refresh_title
     memoryLedger => zh ? '全部 Memories' : 'All Memories', // home_tip_memory_ledger_title
-    aiServices => zh ? 'AI 功能' : 'AI features', // home_tip_ai_services_title
+    aiServices => zh ? '在线 AI' : 'Online AI', // home_tip_ai_services_title
     settingsRegrouped => zh ? '设置已重新整理' : 'Settings, reorganized', // home_tip_settings_regrouped_title
     continueOn =>
       zh ? '跨设备接着听' : 'Continue on another device', // Carbon 2026-11-17 (Android: home_tip_continue_on_title)
@@ -159,6 +165,16 @@ enum HomeBubbleTip {
   /// What the bubble's reader and the tip's page say. [largeScreen] false (a device that can never lay Home out
   /// in two columns: a phone) leaves out what only large screens do (Rearrange Home's drop beside a section).
   String text({required bool zh, bool largeScreen = true}) => switch (this) {
+    // home_tip_magic_sharing
+    magicSharing =>
+      zh
+          ? '长按「分享」，发给朋友他们常用应用的链接；朋友发来的链接也能直接回 Yoin 打开'
+          : "Hold Share to send a link for your friend's music app — and open links they send you right in Yoin",
+    // home_tip_library_collection
+    libraryCollection =>
+      zh
+          ? '播放列表、艺术家和专辑排在同一个网格里，点标签筛选，在排序栏右侧随时切回列表'
+          : 'Playlists, artists, and albums live in one grid — filter with chips or switch to a list from the sort row',
     // home_tip_album_links
     albumLinks =>
       zh
@@ -293,9 +309,9 @@ enum HomeBubbleTip {
     // home_tip_ai_services
     aiServices =>
       zh
-          ? '在设置 > AI 功能中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试'
-          : 'Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings > AI features, switch between Good and '
-                'Best, or tap Try a song to test it out',
+          ? '在设置 > 智慧辅助 > 在线 AI 中选择 Gemini、DeepSeek、千问或自定义服务，切换「好」与「最佳」档位，或点「拿一首歌试试」当场测试'
+          : 'Choose Gemini, DeepSeek, Qwen, or a Custom service in Settings > Smart assist > Online AI, switch between '
+                'Good and Best, or tap Try a song to test it out',
     // home_tip_settings_regrouped
     settingsRegrouped =>
       zh

@@ -52,6 +52,7 @@ import 'settings_pane.dart';
 import 'settings_rows.dart';
 import 'settings_strings.dart';
 import 'settings_view_model.dart';
+import 'smart_assist_screen.dart';
 import 'stream_quality_screen.dart';
 import 'subsonic_setup_screen.dart';
 import 'sync/cloud_sync_entry.dart';
@@ -191,6 +192,14 @@ class _SettingsScreenState extends ConsumerState<SettingsScreen> {
         } else {
           openSubsonicManage(context, profileId);
         }
+      case SmartAssistPane():
+        navigator.push(YoinPushRoute<void>(builder: (_) => const SmartAssistScreen()));
+      case AssistLyricsPane():
+        navigator.push(YoinPushRoute<void>(builder: (_) => const AssistLyricsScreen()));
+      case AssistAboutPane():
+        navigator.push(YoinPushRoute<void>(builder: (_) => const AssistAboutScreen()));
+      case AssistHomePane():
+        navigator.push(YoinPushRoute<void>(builder: (_) => const AssistHomeScreen()));
       case AiPane():
         navigator.push(YoinPushRoute<void>(builder: (_) => const AiSettingsScreen()));
       case AiTiersPane():
@@ -355,6 +364,10 @@ class _ListDetail extends StatelessWidget {
         inPane: true,
         onDone: onDone,
       ),
+      SmartAssistPane() => const SmartAssistScreen(inPane: true),
+      AssistLyricsPane() => const AssistLyricsScreen(inPane: true),
+      AssistAboutPane() => const AssistAboutScreen(inPane: true),
+      AssistHomePane() => const AssistHomeScreen(inPane: true),
       AiPane() => const AiSettingsScreen(inPane: true),
       AiTiersPane() => const AiTiersScreen(inPane: true),
       AiTryPane() => const AiTryScreen(inPane: true),
@@ -469,7 +482,7 @@ class _PanePlaceholder extends StatelessWidget {
   }
 }
 
-/// Features and appearance (v4): AI features, Appearance and Magic links & sharing.
+/// Features and appearance (v4): Smart assist and Appearance.
 class _FeaturesGroup extends StatelessWidget {
   const _FeaturesGroup({required this.open, required this.listDetail, required this.onOpen});
 
@@ -485,14 +498,21 @@ class _FeaturesGroup extends StatelessWidget {
     return SettingsGroup(
       title: SettingsStrings.of(context).sectionFeatures,
       selected: {
-        if (open is AiPane || open is AiTiersPane || open is AiTryPane) 0,
+        // Every page under Smart assist keeps its row the open one (Android SmartAssistFeatures).
+        if (open is SmartAssistPane ||
+            open is AssistLyricsPane ||
+            open is AssistAboutPane ||
+            open is AssistHomePane ||
+            open is AiPane ||
+            open is AiTiersPane ||
+            open is AiTryPane ||
+            open is MusicLinksPane)
+          0,
         if (open is AppearancePane || open is ScrollEdgePane || open is ScreenCornersPane) 1,
-        if (open is MusicLinksPane) 2,
       },
       children: [
-        AiSettingsRow(trailing: chevron, onOpen: () => onOpen(const AiPane())),
+        SmartAssistRow(trailing: chevron, onOpen: () => onOpen(const SmartAssistPane())),
         AppearanceEntryRow(trailing: chevron, onOpen: () => onOpen(const AppearancePane())),
-        MusicLinksEntryRow(trailing: chevron, onOpen: () => onOpen(const MusicLinksPane())),
       ],
     );
   }

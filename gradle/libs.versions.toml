@@ -43,6 +43,7 @@ onnxruntime = "1.32.0"
 
 # Google authorization (Drive appDataFolder cloud sync)
 playServicesAuth = "22.0.0"
+playServicesCodeScanner = "16.1.0"
 # Credential Manager account sheet in front of the Drive authorization
 credentials = "1.5.0"
 googleId = "1.1.1"
@@ -163,6 +164,7 @@ genai-schema-compiler = { group = "com.google.mlkit", name = "genai-schema-compi
 
 # Google authorization (cloud sync)
 play-services-auth = { group = "com.google.android.gms", name = "play-services-auth", version.ref = "playServicesAuth" }
+play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "playServicesCodeScanner" }
 androidx-credentials = { group = "androidx.credentials", name = "credentials", version.ref = "credentials" }
 androidx-credentials-play-services-auth = { group = "androidx.credentials", name = "credentials-play-services-auth", version.ref = "credentials" }
 googleid = { group = "com.google.android.libraries.identity.googleid", name = "googleid", version.ref = "googleId" }

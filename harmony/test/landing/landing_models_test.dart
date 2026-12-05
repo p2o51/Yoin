@@ -1,17 +1,19 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:yoin/data/openin/music_link.dart';
 import 'package:yoin/landing/landing_models.dart';
 import 'package:yoin/landing/landing_stage.dart';
 import 'package:yoin/theme/tokens.dart';
 
 void main() {
   group('steps', () {
-    test('should_listHelloPickAboutEdgeCornersReady_when_nothingPickedAndNoAccount', () {
+    test('should_listHelloPickAboutEdgeCornersFriendsReady_when_nothingPickedAndNoAccount', () {
       expect(landingSteps(const {}, hasAccount: false), [
         LandingStep.hello,
         LandingStep.pick,
         LandingStep.about,
         LandingStep.edge,
         LandingStep.corners,
+        LandingStep.friends,
         LandingStep.ready,
       ]);
     });
@@ -25,6 +27,7 @@ void main() {
         LandingStep.appleMusic,
         LandingStep.edge,
         LandingStep.corners,
+        LandingStep.friends,
         LandingStep.ready,
       ]);
     });
@@ -38,6 +41,7 @@ void main() {
         LandingStep.home,
         LandingStep.edge,
         LandingStep.corners,
+        LandingStep.friends,
         LandingStep.ready,
       ]);
     });
@@ -53,7 +57,7 @@ void main() {
 
     test('should_countDotsWithoutHello_when_onAStep', () {
       final state = LandingUiState.initial(LandingMode.firstRun).copyWith(index: 2);
-      expect(state.dotCount, 5);
+      expect(state.dotCount, 6);
       expect(state.dotIndex, 1);
     });
   });
@@ -106,6 +110,16 @@ void main() {
       }
     });
 
+    test('should_skipUntilAFriendsAppIsPicked_when_onTheFriendsStep', () {
+      final empty = at(LandingStep.friends);
+      expect(landingPrimaryFor(empty), const LandingPrimary(LandingPrimaryLabel.skip, LandingPrimaryStyle.tonal));
+      expect(landingPrimaryAction(empty), LandingPrimaryAction.next);
+      final picked = empty.copyWith(friends: [MusicLinkService.qqMusic]);
+      expect(landingPrimaryFor(picked), const LandingPrimary(LandingPrimaryLabel.next, LandingPrimaryStyle.filled));
+      // Right before Ready.
+      expect(empty.steps[empty.steps.indexOf(LandingStep.friends) + 1], LandingStep.ready);
+    });
+
     test('should_openYoinAndFinish_when_ready', () {
       final state = at(LandingStep.ready);
       expect(landingPrimaryFor(state).label, LandingPrimaryLabel.openYoin);
@@ -123,6 +137,7 @@ void main() {
     test('should_askAboutEdgeThenCorners_when_onThoseSteps', () {
       expect(landingLineFor(LandingStep.edge, noAccounts: true), LandingLine.edge);
       expect(landingLineFor(LandingStep.corners, noAccounts: false), LandingLine.corners);
+      expect(landingLineFor(LandingStep.friends, noAccounts: false), LandingLine.friends);
     });
   });
 

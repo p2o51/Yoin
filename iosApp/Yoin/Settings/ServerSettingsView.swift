@@ -154,15 +154,16 @@ struct ServerSettingsView: View {
     }
 
     /// A row that opens one of Settings' pages: pushed, or picked beside the two-pane list.
-    private func pageRow(_ title: String, summary: String? = nil, pane: SettingsPane,
+    private func pageRow(_ title: String, summary: String? = nil, icon: String, pane: SettingsPane,
                          @ViewBuilder destination: @escaping () -> some View) -> Row {
         if let list {
             return Row(Button { list.pick(pane) } label: {
-                SettingsRowLabel(title: title, summary: summary, app: app, trailing: "chevron_right")
+                SettingsRowLabel(title: title, summary: summary, app: app, icon: icon, trailing: "chevron_right")
             }
             .buttonStyle(.plain).pointerHighlight(), pane: pane)
         }
-        return Row(SettingsNavRow(title: title, summary: summary, app: app, destination: destination), pane: pane)
+        return Row(SettingsNavRow(title: title, summary: summary, app: app, icon: icon, destination: destination),
+                   pane: pane)
     }
 
     /// Another screen asked for one of the pages (AppModel.openSettings(_:)): opened once. The two-pane
@@ -184,10 +185,10 @@ struct ServerSettingsView: View {
     /// About Yoin).
     private var featuresGroup: some View {
         group(String(localized: "Features and appearance")) {
-            [pageRow(String(localized: "Smart assist"), summary: assistSummary, pane: .smartAssist) {
+            [pageRow(String(localized: "Smart assist"), summary: assistSummary, icon: "sparkle", pane: .smartAssist) {
                 SmartAssistPage()
              },
-             pageRow(String(localized: "Appearance"), summary: appearanceSummary, pane: .appearance) {
+             pageRow(String(localized: "Appearance"), summary: appearanceSummary, icon: "palette", pane: .appearance) {
                 AppearanceSettingsPage()
              }]
         }
@@ -210,29 +211,13 @@ struct ServerSettingsView: View {
     private var aboutGroup: some View {
         let tipsSummary = Tips.helpSummary(read: TipReadStore.shared.read.count, total: Tips.all.count)
         return group(String(localized: "Help and about")) {
-            [pageRow(String(localized: "Help and feedback"), summary: tipsSummary, pane: .helpAndFeedback) {
+            [pageRow(String(localized: "Help and feedback"), summary: tipsSummary, icon: "comment", pane: .helpAndFeedback) {
                 HelpAndFeedbackPage()
              },
-             pageRow(String(localized: "About Yoin"), summary: String(localized: "Version \(AboutLinks.versionName())"), pane: .about) {
+             pageRow(String(localized: "About Yoin"), summary: String(localized: "Version \(AboutLinks.versionName())"),
+                     icon: "info", pane: .about) {
                 AboutYoinView()
              }]
-        }
-    }
-
-    /// A row that opens a public page in the browser.
-    private func aboutLink(_ title: String, _ url: URL) -> some View {
-        Link(destination: url) {
-            HStack {
-                Text(title)
-                    .yoinRole(Tokens.type.bodyLarge)
-                    .foregroundStyle(app.onSurface)
-                Spacer(minLength: 16)
-                Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .medium)).foregroundStyle(app.onSurfaceVariant)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
-            .contentShape(.rect)
         }
     }
 
