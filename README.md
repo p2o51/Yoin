@@ -84,6 +84,11 @@ We rethought what a music app's Home is made of, and brought the responsive desi
 - **Storage, Sync & On-Device AI:** Keychain credential storage, `GoogleSignIn` `9.2.0` (`drive.appdata` cloud sync shared with Android) + Apple iCloud (CloudKit private database) with 4-step verified migration, Apple Intelligence / Foundation Models (on-device lyric highlights)
 - **Widgets & Live Activities:** WidgetKit and ActivityKit (`YoinWidgets`)
 
+### macOS desktop (`desktopApp/`, in development)
+
+- **UI & Runtime:** Compose Multiplatform desktop + Material 3 on JDK 21 (JetBrains Runtime), `:shared` through its `jvm()` target
+- **Playback:** a Swift library (`mac/YoinMacPlayer`: MusicKit, `AVQueuePlayer`, Now Playing and media keys) over JNA; Spotify as a Connect remote
+
 ### HarmonyOS (`harmony/`)
 
 - **UI & Runtime:** Flutter for OpenHarmony (`3.41.10-ohos`, Dart `3.11.5`), DevEco Studio API 26
@@ -115,6 +120,7 @@ Every provider implements the [`MusicSource`](app/src/main/java/com/gpo/yoin/dat
 
 - **Android (`0.6.4`):** In closed testing on Google Play for Android 8.0+. Join in about two minutes via [yoin.gojyuplus.com](https://yoin.gojyuplus.com).
 - **iOS and iPadOS (`0.6.4`):** In TestFlight for iPhone, iPad and Mac, with multi-account playback, Sing mode, Open in Yoin, Explicit `E` badges & EP filtering, Memories and library search, 3-tab Share cards, Album About & release dates, in-place Home editing & two-column iPad layouts, Apple Intelligence lyric cards, and iCloud/Google Drive sync shared with Android.
+- **macOS (`desktopApp/`):** A native Mac app in development (Navidrome / Subsonic, Apple Music, Spotify Connect, cloud sync with Android); until it ships, the iPad app runs on Apple Silicon Macs through TestFlight.
 - **HarmonyOS (`harmony/`):** Native HarmonyOS version in development for phones and 2-in-1 PCs.
 
 ## Build

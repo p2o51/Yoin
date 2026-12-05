@@ -11,6 +11,7 @@ This repository is **Yoin**, a local-first, multi-provider music client spanning
 - **Android (`app/`)** — Kotlin + Jetpack Compose client focused on MD3 Expressive, immersive surfaces, and continuous motion (`0.6.3` / `versionCode 28` on `main`). Serves as the primary UI, motion, and behavior reference across platforms.
 - **HarmonyOS (`harmony/`)** — Flutter + ArkTS native modules in `main` (phones, foldables, and HarmonyOS 2-in-1). See [`harmony/AGENTS.md`](harmony/AGENTS.md) and [`harmony/README.md`](harmony/README.md).
 - **iOS / iPadOS & macOS (`iosApp/` + `:shared`)** — Kotlin Multiplatform `:shared` core plus SwiftUI (`iosApp/`, supporting iPhone, iPad, and iPad-on-Mac multiplatform on `main`; native `YoinMac` is frozen).
+- **macOS desktop app (`desktopApp/` + `mac/YoinMacPlayer`)** — Compose Multiplatform desktop on JDK 21 over `:shared`'s `jvm()` target, with a Swift player library (MusicKit, AVFoundation) over JNA; not released yet (aimed at `0.8.0`). See [`docs/mac-ui.md`](docs/mac-ui.md) and [`docs/mac-player.md`](docs/mac-player.md).
 
 All platforms share the same multi-provider model: Subsonic/OpenSubsonic, Spotify, and Apple Music sit behind `MusicSource` (and platform equivalents).
 
@@ -26,6 +27,8 @@ Android (from repo root):
 - `./gradlew ktlintCheck` runs lint checks.
 - `./gradlew ktlintFormat` formats Kotlin sources.
 
+macOS desktop app (JDK 21, e.g. Android Studio's JBR): `./gradlew :desktopApp:run` and `./gradlew :desktopApp:test` (see `docs/mac-ui.md`). `-Pyoin.desktop=false` leaves `:desktopApp` out of the build (the Android CI jobs use it).
+
 For HarmonyOS (`flutter analyze && flutter test`, release HAP) see [`harmony/README.md`](harmony/README.md); for iOS/macOS and `:shared` XCFramework builds on the iOS line see `iosApp/README.md` and `iosApp/docs/shared-kmp.md`.
 
 ## Tech Stack
@@ -37,6 +40,7 @@ For HarmonyOS (`flutter analyze && flutter test`, release HAP) see [`harmony/REA
   - Room for local persistence
   - MVVM with `ViewModel`, `StateFlow`, and `UiState` sealed hierarchies
 - **HarmonyOS (`harmony/`)**: Flutter for OpenHarmony, Riverpod, and ArkTS native channels (`AVPlayer`, `AVSession`, continuous task, storage); see [`harmony/AGENTS.md`](harmony/AGENTS.md).
+- **macOS desktop (`desktopApp/`)**: Compose Multiplatform desktop + Material 3 (JVM, JDK 21), `:shared` via `jvm()`, Swift player (`mac/YoinMacPlayer`) over JNA, JSON local store (`LocalStore`) and Keychain secrets; see [`docs/mac-ui.md`](docs/mac-ui.md).
 - **iOS / iPadOS / macOS (`iosApp/` + `:shared`)**: Kotlin Multiplatform (`:shared` static `YoinShared.xcframework` for MCU, Palette, `YoinTokens`, layout/transfer/sync helpers) + SwiftUI (Liquid Glass, single-window adaptive dock and detail column); see [`docs/platforms.md`](docs/platforms.md).
 
 ## Icons

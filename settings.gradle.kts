@@ -28,8 +28,10 @@ include(":wear")
 // Sing's LiteRT models, a Play AI Pack (on demand, per device group): see sing-model-pack/build.gradle.kts
 include(":sing-model-pack")
 include(":shared")
-// macOS desktop shell spike (Compose Multiplatform desktop/JVM): docs/mac-compose-spike.md
-include(":desktopApp")
+// Yoin for macOS (Compose Multiplatform desktop/JVM, :shared's jvm() target): docs/mac-ui.md.
+// -Pyoin.desktop=false leaves it out, so Android-only builds (the Android CI jobs, release) don't configure
+// Compose Desktop or need its JDK 21 toolchain; the Desktop CI job builds and tests it.
+if (providers.gradleProperty("yoin.desktop").orNull != "false") include(":desktopApp")
 include(":playground:track-match")
 
 // Yoin Symbols (io.github.p2o51:yoin-symbols) is built from source until it is on Maven Central:
