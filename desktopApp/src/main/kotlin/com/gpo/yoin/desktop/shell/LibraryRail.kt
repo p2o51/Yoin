@@ -7,6 +7,9 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.animation.animateContentSize
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -150,24 +153,34 @@ fun LibraryRail(app: YoinApp, m: ShellLayout.Metrics, modifier: Modifier = Modif
     }
 }
 
+/**
+ * A choice chip, Android's `FilterChip` (Settings' single choices, Library's filters): unselected = no fill, a 1 dp
+ * outlineVariant edge and onSurfaceVariant ink; selected = the secondaryContainer fill, no edge, a check leading the
+ * label in onSecondaryContainer (Android passes `leadingIcon = Check` when selected). The check slides in on the fast
+ * spatial spring and the colours cross on the effects spring, so a choice reads by shape as well as tone in both
+ * themes (the dark scheme's secondaryContainer and surfaceContainerHighest are close in tone).
+ */
 @Composable
 fun Chip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val bg by animateColorAsState(
-        if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-        YoinMotion.fastEffectsSpec(),
-    )
-    Box(
-        Modifier.clip(YoinShapeTokens.Full).background(bg).focusRing(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand)
+    val scheme = MaterialTheme.colorScheme
+    val bg by animateColorAsState(if (selected) scheme.secondaryContainer else Color.Transparent, YoinMotion.fastEffectsSpec())
+    val edge by animateColorAsState(if (selected) Color.Transparent else scheme.outlineVariant, YoinMotion.fastEffectsSpec())
+    val ink by animateColorAsState(if (selected) scheme.onSecondaryContainer else scheme.onSurfaceVariant, YoinMotion.fastEffectsSpec())
+    Row(
+        Modifier.height(32.dp).clip(YoinShapeTokens.Full).background(bg)
+            .border(1.dp, edge, YoinShapeTokens.Full)
+            .focusRing(YoinShapeTokens.Full).pointerHoverIcon(PointerIcon.Hand)
             .combinedClickableCompat(onClick)
             // VoiceOver: a choice among the chips, read as selected or not (filters, appearance, stream quality).
             .semantics { role = androidx.compose.ui.semantics.Role.Tab; this.selected = selected }
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(start = if (selected) 8.dp else 12.dp, end = 12.dp)
+            .animateContentSize(YoinMotion.fastSpatialSpring()),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            label,
-            style = MaterialTheme.typography.labelLarge,
-            color = if (selected) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        if (selected) {
+            androidx.compose.material3.Icon(YoinSymbols.Check, null, Modifier.padding(end = 6.dp).size(18.dp), tint = ink)
+        }
+        Text(label, style = MaterialTheme.typography.labelLarge, color = ink)
     }
 }
 
