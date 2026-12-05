@@ -1,0 +1,64 @@
+package com.gpo.yoin.ui.nowplaying.focusink
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** The enter / exit choreography and the per-window layouts (docs/FOCUS-V15.md). */
+class FocusInkTransitionTest {
+
+    @Test
+    fun should_beTheAppCoverAtRest_andTheFullStageInFocus() {
+        val rest = focusTransition(0f, 2.625f, 1080f, 2400f)
+        assertEquals(0f, rest.melt, 0f)
+        assertEquals(0f, rest.lyricsAlpha, 0f)
+        assertEquals(16f * 2.625f, rest.cornerPx, 1e-4f)
+        // nothing of the pool outside the cover: no reach, no wobble
+        assertEquals(0f, rest.reveal[0], 0f)
+        assertEquals(0f, rest.reveal[1], 0f)
+        val focus = focusTransition(1f, 2.625f, 1080f, 2400f)
+        assertEquals(1f, focus.melt, 0f)
+        assertEquals(1f, focus.lyricsAlpha, 0f)
+        assertEquals(0f, focus.cornerPx, 0f)
+        assertTrue(focus.reveal[0] >= 1e5f)
+    }
+
+    @Test
+    fun should_moveMonotonically_soExitIsEnterInReverse() {
+        var prev = focusTransition(0f, 2f, 800f, 1800f)
+        for (i in 1..100) {
+            val t = focusTransition(i / 100f, 2f, 800f, 1800f)
+            assertTrue(t.melt >= prev.melt && t.lyricsAlpha >= prev.lyricsAlpha && t.cornerPx <= prev.cornerPx)
+            assertTrue(t.reveal[0] >= prev.reveal[0])
+            prev = t
+        }
+        // the lyrics hand off late, once the cover has mostly grown
+        assertEquals(0f, focusTransition(0.55f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
+    }
+
+    @Test
+    fun should_keepThePhoneFullBleed_andTheLyricsRoomOnNearSquareWindows() {
+        val phone = focusStageGeometry(412f, 915f, false, 28f, 356f, 694f, 813f, Float.NaN, Float.NaN, 0f, 0f)
+        assertTrue(phone.coverFull.contentEquals(floatArrayOf(0f, 0f, 412f, 412f)))
+        assertEquals(495f, phone.frame.winTop, 0.5f)
+        assertTrue(phone.layout.edges.contentEquals(floatArrayOf(0f, 0f, 0f, 1f)))
+        // an unfolded Fold: the cover is capped at half the height, centred, its sides dissolve
+        val square = focusStageGeometry(690f, 840f, false, 24f, 642f, 640f, 760f, Float.NaN, Float.NaN, 0f, 0f)
+        assertEquals(420f, square.coverFull[2], 0f)
+        assertEquals((690f - 420f) / 2f, square.coverFull[0], 0f)
+        assertTrue(square.layout.edges[0] == 1f && square.layout.edges[2] == 1f)
+        assertTrue(square.frame.row1 - square.frame.winTop >= 150f)
+    }
+
+    @Test
+    fun should_putTheCoverTopLeftAndTheLyricsRight_inTwoColumns() {
+        val g = focusStageGeometry(1280f, 800f, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
+        assertTrue(g.coverFull.contentEquals(floatArrayOf(0f, 0f, 600f, 600f)))
+        assertEquals(724f, g.frame.lyricX, 0f)
+        assertEquals(-1f, g.layout.dir, 0f)
+        assertTrue(g.layout.general)
+        // never under the lyrics
+        val tight = focusStageGeometry(1000f, 800f, true, 520f, 440f, Float.NaN, Float.NaN, 150f, 716f, 700f, 700f)
+        assertTrue(tight.coverFull[2] <= 520f - 24f)
+    }
+}

@@ -39,6 +39,13 @@ class FocusInkRenderDumpTest {
             // the prototype's track-change capture: lime → dusk at t 11.2, stepped at 1/30 s
             Scene("lime", false, owner, 11.2, "track-f015", toKey = "dusk", steps = 16),
             Scene("lime", false, owner, 11.2, "track-f030", toKey = "dusk", steps = 31),
+        ) + listOf(0f, 0.15f, 0.3f, 0.45f, 0.6f, 0.75f, 0.9f, 1f).map { e ->
+            // the focus transition (exit is the same frames in reverse: everything hangs off e)
+            Scene("lime", false, owner, 11.2, "enter-e$e", e = e)
+        } + listOf(
+            // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)
+            Scene("dusk", true, owner, 11.2, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
+            Scene("lime", false, owner, 11.2, "square-690x840", w = 690f, h = 840f),
         )
         for (s in scenes) dump(s, File(out, s.name).apply { mkdirs() }, File(covers, "${s.key}.png"), s.toKey?.let { File(covers, "$it.png") })
     }
@@ -51,6 +58,10 @@ class FocusInkRenderDumpTest {
         val tag: String = "still",
         val toKey: String? = null,
         val steps: Int = 0,
+        val e: Float = 1f,
+        val w: Float = 412f,
+        val h: Float = 915f,
+        val twoColumn: Boolean = false,
     ) {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
@@ -92,7 +103,15 @@ class FocusInkRenderDumpTest {
         ImageIO.write(smallOf(palA), "png", File(dir, "smallB.png"))
         val probe = BufferedImage(4, 4, BufferedImage.TYPE_INT_ARGB).createGraphics()
         val measure = FocusTextMeasure { text -> probe.getFontMetrics(fontFor(text, true, 27f * 100)).stringWidth(text) / 100f }
-        val frame = FocusLyricFrame(winTop = 495f, winBottom = 813f, row1 = 694f, lyricX = 28f, lyricWidth = 356f)
+        // the stage's own geometry for this window (the app's positions as the prototype's phone has them)
+        val geo = if (s.twoColumn) {
+            focusStageGeometry(s.w, s.h, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
+        } else if (s.w == 412f) {
+            focusStageGeometry(412f, 915f, false, 28f, 356f, 694f, 813f, Float.NaN, Float.NaN, 0f, 0f)
+        } else {
+            focusStageGeometry(s.w, s.h, false, 24f, s.w - 48f, s.h - 200f, s.h - 80f, Float.NaN, Float.NaN, 0f, 0f)
+        }
+        val frame = geo.frame
         val layouts = focusLayoutLines(s.lines, frame.lyricWidth, 27f, measure)
         val clock = object : FocusSongClock {
             override val lineCount = layouts.size
@@ -105,39 +124,59 @@ class FocusInkRenderDumpTest {
         val idx = clock.lineAt(songT)
         val regular = (lines.minOf { it.index })..(lines.maxOf { it.index })
         val bold = focusBoldWindow(idx, clock.lineCount)
-        val (regImg, regSlots) = atlas(layouts, regular, 22f / 27f, false)
-        val (boldImg, boldSlots) = atlas(layouts, bold, 1f, true)
+        val (regImg, regSlots) = atlas(layouts, regular, 22f / 27f, false, frame.lyricWidth)
+        val (boldImg, boldSlots) = atlas(layouts, bold, 1f, true, frame.lyricWidth)
         ImageIO.write(regImg, "png", File(dir, "atlasR.png"))
         ImageIO.write(boldImg, "png", File(dir, "atlasB.png"))
         fun small(argb: IntArray) = BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, 32, 32, argb, 0, 32) }
         ImageIO.write(small(pal.small), "png", File(dir, "small.png"))
         ImageIO.write(small(pal.band), "png", File(dir, "band.png"))
         if (track == null) ImageIO.write(small(pal.small), "png", File(dir, "smallB.png"))
+        // the app cover's resting rect the transition grows from (a phone's rest pose)
+        val rest = floatArrayOf(24f, 110f, 300f, 300f)
+        val full = geo.coverFull
+        val cover = if (s.e >= 1f) full else FloatArray(4) { rest[it] + (full[it] - rest[it]) * s.e }
+        val tr = focusTransition(s.e, density, s.w * density, s.h * density)
+        val poolPx = focusPoolPx(s.w, s.h, FocusInkTier.Normal)
         val input = FocusInkFrameInput(
-            widthDp = 412f, heightDp = 915f, density = density, poolPx = 1f, dark = s.dark,
+            widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = s.dark,
             fieldTime = t, spin = track?.spin ?: 0.0, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
             lingering = lingering, paletteSpread = track?.paletteSpread ?: 2f, paletteSeed = 7f,
-            cover = floatArrayOf(0f, 0f, 412f, 412f), coverOn = true,
+            cover = cover, coverOn = true,
             coverSizeA = img.width.toFloat() to img.height.toFloat(),
             coverSizeB = (imgB ?: img).width.toFloat() to (imgB ?: img).height.toFloat(),
             edge = FocusEdgeShape.of(if (swapped) s.toKey!! else s.key), coverTopLuminance = source.topLuminance, track = track, trackSeed = 11f,
             frame = frame, lines = lines, metrics = metrics,
             slots = { i -> regSlots[i]?.let { r -> FocusAtlasSlot(r, boldSlots[i]) } },
             stirs = focusStirs(lines, metrics, frame, false),
+            poolMix = 1f, poolScale = poolPx / density, layout = geo.layout,
+            reveal = tr.reveal, coverCorner = tr.cornerPx, melt = tr.melt, lyricsAlpha = tr.lyricsAlpha,
         )
         val u = focusInkUniforms(input)
+        fun tile(argb: IntArray, n: Int, name: String) =
+            ImageIO.write(BufferedImage(n, n, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, n, n, argb, 0, n) }, "png", File(dir, name))
+        tile(focusGrainTile(), GrainTileSize, "grainTile.png")
+        tile(focusGranTile(), GranTileSize, "granTile.png")
+        val bg = pal.base
         fun json(m: Map<String, FloatArray>) = m.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":[${v.joinToString(",")}]" }
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
-            """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB"}""",
+            """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}]}""",
         )
     }
 
     /** The device atlas's layout (FocusInkAtlasBuilder), drawn with AWT: R glyphs, G σ 1.6 dp, B σ 5 dp. */
-    private fun atlas(layouts: List<FocusLineLayout>, range: IntRange, scale: Float, bold: Boolean): Pair<BufferedImage, Map<Int, FloatArray>> {
+    private fun atlas(
+        layouts: List<FocusLineLayout>,
+        range: IntRange,
+        scale: Float,
+        bold: Boolean,
+        lyricWidth: Float,
+    ): Pair<BufferedImage, Map<Int, FloatArray>> {
         val pad = FocusInkParams.Pad.toFloat()
         val k = density * scale
-        val slotW = ceil((356f + 2 * pad) * k).toInt()
+        val slotW = ceil((lyricWidth + 2 * pad) * k).toInt()
         val heights = range.associateWith { ceil((layouts[it].metric.heightDp + 2 * pad) * k).toInt() + 2 }
         val total = heights.values.sum().coerceAtLeast(1)
         val mask = BufferedImage(slotW, total, BufferedImage.TYPE_INT_ARGB)

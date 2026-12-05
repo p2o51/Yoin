@@ -38,6 +38,10 @@ class FocusInkAtlas(
         return FocusAtlasSlot(r.toUv(), boldSlots[index]?.toUv())
     }
 
+    /** The same slots over other bitmaps (the hardware copies). */
+    fun withBitmaps(regular: Bitmap, bold: Bitmap?): FocusInkAtlas =
+        FocusInkAtlas(regular, bold, regularSlots, boldSlots, regularRange, boldRange)
+
     fun holds(regular: IntRange, bold: IntRange): Boolean =
         (regular.isEmpty() || regular.first >= regularRange.first && regular.last <= regularRange.last) &&
             (bold.isEmpty() || bold.first >= boldRange.first && bold.last <= boldRange.last)

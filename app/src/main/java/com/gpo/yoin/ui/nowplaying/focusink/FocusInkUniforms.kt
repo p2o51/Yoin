@@ -46,6 +46,50 @@ class FocusInkShown(target: FocusInkPalette) {
     fun inks(): Triple<List<DoubleArray>, DoubleArray, DoubleArray> = Triple(area, cum, accent)
 }
 
+/**
+ * Where the pool's geometry comes from (the prototype's `SCREENS` entries): which cover edges run
+ * into the pool, which sides of the cover's rect reach past the screen, the pattern's scale, how the
+ * readable zone is measured, the calm band's x range and the circulation's pivot and direction.
+ */
+data class FocusInkLayout(
+    val edges: FloatArray,
+    val far: FloatArray,
+    val patternScale: Float,
+    val general: Boolean,
+    val calmX: FloatArray,
+    val pivotDp: FloatArray,
+    val dir: Float,
+) {
+    companion object {
+        /** The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise. */
+        fun phone(widthDp: Float, heightDp: Float) = FocusInkLayout(
+            edges = floatArrayOf(0f, 0f, 0f, 1f),
+            far = floatArrayOf(1f, 0f, 1f, 0f),
+            patternScale = 1f,
+            general = false,
+            calmX = floatArrayOf(-1e5f, 1e5f),
+            pivotDp = floatArrayOf((FocusInkParams.NatX / 412.0 * widthDp).toFloat(), (FocusInkParams.NatY / 915.0 * heightDp).toFloat()),
+            dir = 1f,
+        )
+
+        /**
+         * Near-square and wide windows (the prototype's 横·A 大封面): the cover fills the height on
+         * the left and only its right edge runs into the pool; the lyrics ride a column on the
+         * right; the pool turns the other way so the lyrics still rise and a leaving line drifts
+         * toward the cover.
+         */
+        fun wide(lyricXDp: Float, widthDp: Float, heightDp: Float) = FocusInkLayout(
+            edges = floatArrayOf(0f, 0f, 1f, 0f),
+            far = floatArrayOf(1f, 1f, 0f, 1f),
+            patternScale = 1.5f,
+            general = true,
+            calmX = floatArrayOf(lyricXDp - 42f, widthDp),
+            pivotDp = floatArrayOf(lyricXDp - 42f, heightDp * 0.55f),
+            dir = -1f,
+        )
+    }
+}
+
 /** A line's slots in the two glyph atlases (px). [bold] is null where only the rest size is built. */
 data class FocusAtlasSlot(val regular: FloatArray, val bold: FloatArray?)
 
@@ -79,122 +123,190 @@ class FocusInkFrameInput(
     val metrics: List<FocusLineMetric>,
     val slots: (Int) -> FocusAtlasSlot?,
     val stirs: List<FocusStir>,
+    /** Pool textures: the newer one's share (0..1) and screen px → pool texture px. */
+    val poolMix: Float = 1f,
+    val poolScale: Float = 1f,
+    /** 1 normal / high, 0 low (one blur level for the blots, no granulation). */
+    val quality: Float = 1f,
+    val layout: FocusInkLayout = FocusInkLayout.phone(widthDp, heightDp),
+    /** The focus transition: the pool's reach out of the cover (px; ≥ 1e5 = all), front wobble, feather. */
+    val reveal: FloatArray = floatArrayOf(1e6f, 0f, 1f),
+    /** Cover corner radius (px) and how far it has melted into the pool (0..1). */
+    val coverCorner: Float = 0f,
+    val melt: Float = 1f,
+    /** The ink lyrics' share of the hand-off from the app's list (0..1). */
+    val lyricsAlpha: Float = 1f,
 )
 
-class FocusInkUniforms(val pool: Map<String, FloatArray>, val composite: Map<String, FloatArray>)
+/**
+ * Both passes' uniforms, filled in place every frame (no per-frame maps or arrays): one buffer per
+ * uniform, sized as the AGSL declares it.
+ */
+class FocusInkUniforms {
+    val pool = HashMap<String, FloatArray>(64)
+    val composite = HashMap<String, FloatArray>(48)
+}
 
-private fun f(vararg v: Float) = v
-private fun d3(v: DoubleArray) = floatArrayOf(v[0].toFloat(), v[1].toFloat(), v[2].toFloat())
+private fun MutableMap<String, FloatArray>.buf(name: String, n: Int): FloatArray {
+    val b = this[name]
+    if (b != null && b.size == n) return b
+    return FloatArray(n).also { this[name] = it }
+}
 
-/** The prototype's uniform block for [input]. */
-fun focusInkUniforms(input: FocusInkFrameInput): FocusInkUniforms {
+private fun MutableMap<String, FloatArray>.f1(name: String, a: Float) {
+    buf(name, 1)[0] = a
+}
+
+private fun MutableMap<String, FloatArray>.f2(name: String, a: Float, b: Float) {
+    val x = buf(name, 2)
+    x[0] = a
+    x[1] = b
+}
+
+private fun MutableMap<String, FloatArray>.f3(name: String, a: Float, b: Float, c: Float) {
+    val x = buf(name, 3)
+    x[0] = a
+    x[1] = b
+    x[2] = c
+}
+
+private fun MutableMap<String, FloatArray>.f4(name: String, a: Float, b: Float, c: Float, d: Float) {
+    val x = buf(name, 4)
+    x[0] = a
+    x[1] = b
+    x[2] = c
+    x[3] = d
+}
+
+private fun MutableMap<String, FloatArray>.d3(name: String, v: DoubleArray) = f3(name, v[0].toFloat(), v[1].toFloat(), v[2].toFloat())
+
+/** The prototype's uniform block for [input], written into [out] (a fresh buffer set if none given). */
+fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInkUniforms()): FocusInkUniforms {
     val px = input.poolPx
     val c = input.cover
     val dark = input.dark
     val shown = input.shown
     val phase = input.track?.phase ?: FocusTrackPhase.None
     val trOn = phase.old || phase.new
-    val pool = HashMap<String, FloatArray>(64)
-    pool["uRes"] = f(input.widthDp * px, input.heightDp * px)
-    pool["uPx"] = f(px)
-    pool["uTime"] = f((input.fieldTime * FocusInkParams.NatMorph).toFloat())
-    pool["uDark"] = f(if (dark) 1f else 0f)
-    pool["uCover"] = f(c[0] * px, c[1] * px, c[2] * px, c[3] * px)
-    shown.area.forEachIndexed { i, v -> pool["uA$i"] = d3(v) }
-    pool["uCum"] = d3(shown.cum)
+    val pool = out.pool
+    pool.f2("uRes", input.widthDp * px, input.heightDp * px)
+    pool.f1("uPx", px)
+    pool.f1("uTime", (input.fieldTime * FocusInkParams.NatMorph).toFloat())
+    pool.f1("uDark", if (dark) 1f else 0f)
+    pool.f4("uCover", c[0] * px, c[1] * px, c[2] * px, c[3] * px)
+    for (i in 0 until 4) pool.d3(AreaNames[i], shown.area[i])
+    pool.d3("uCum", shown.cum)
     val old = input.lingering ?: shown.inks()
-    old.first.forEachIndexed { i, v -> pool["uB$i"] = d3(v) }
-    pool["uCumB"] = d3(old.second)
-    pool["uAccLB"] = d3(old.third)
+    for (i in 0 until 4) pool.d3(OldAreaNames[i], old.first[i])
+    pool.d3("uCumB", old.second)
+    pool.d3("uAccLB", old.third)
     val spread = if (input.lingering != null) input.paletteSpread else 2f
-    pool["uPalMix"] = f(spread, FocusInkParams.TrRaw.toFloat(), input.paletteSeed)
-    pool["uBaseL"] = d3(shown.baseL)
-    pool["uPaperL"] = d3(shown.paperL)
-    pool["uSeed"] = f(input.poolSeed.first, input.poolSeed.second)
-    pool["uChroma"] = f((FocusInkParams.Chroma + if (dark) 0.1 else 0.0).toFloat())
-    pool["uLmin"] = f(FocusInkParams.Lmin.toFloat())
-    pool["uLmax"] = f((0.44 + (shown.darkMean - 0.30)).toFloat())
-    pool["uZone"] = f((c[1] + c[3] * 0.86f) * px, c[3] * 0.26f * px)
+    pool.f3("uPalMix", spread, FocusInkParams.TrRaw.toFloat(), input.paletteSeed)
+    pool.d3("uBaseL", shown.baseL)
+    pool.d3("uPaperL", shown.paperL)
+    pool.f2("uSeed", input.poolSeed.first, input.poolSeed.second)
+    pool.f1("uChroma", (FocusInkParams.Chroma + if (dark) 0.1 else 0.0).toFloat())
+    pool.f1("uLmin", FocusInkParams.Lmin.toFloat())
+    pool.f1("uLmax", (0.44 + (shown.darkMean - 0.30)).toFloat())
+    val lay = input.layout
+    pool.f2("uZone", (c[1] + c[3] * 0.86f) * px, c[3] * 0.26f * px)
+    pool.f1("uLay", if (lay.general) 1f else 0f)
+    pool.f3("uCalmX", lay.calmX[0] * px, lay.calmX[1] * px, 90 * px)
     val fr = input.frame
-    pool["uCalm"] = f((fr.winTop + 18) * px, (fr.winTop + 170) * px, 72 * px)
+    pool.f3("uCalm", (fr.winTop + 18) * px, (fr.winTop + 170) * px, 72 * px)
     // three swells: the leaving lines, and the cover sinking on a track change (slot 2)
-    val sv = Array(3) { FloatArray(4) { 1f } }
-    val sk = Array(3) { FloatArray(4) }
-    if (trOn && input.track != null && FocusInkParams.TrWave > 0) {
-        sv[2] = f((c[0] + c[2] / 2) * px, (c[1] + c[3] * 0.62f) * px, c[2] * 0.5f * px, c[3] * 0.5f * px)
-        sk[2] = f(input.track.waveAmp, input.track.m.toFloat(), input.trackSeed, 0f)
-    }
-    input.stirs.take(if (trOn) 2 else 3).forEachIndexed { j, s ->
-        sv[j] = f(s.cx * px, s.cy * px, s.rx * px, s.ry * px)
-        sk[j] = f(s.amp, s.soak, s.seed, 0f)
-    }
     for (j in 0 until 3) {
-        pool["uStir$j"] = sv[j]
-        pool["uStirK$j"] = sk[j]
+        pool.f4(StirNames[j], 1f, 1f, 1f, 1f)
+        pool.f4(StirKNames[j], 0f, 0f, 0f, 0f)
     }
-    pool["uPoolK"] = f(
+    if (trOn && input.track != null && FocusInkParams.TrWave > 0) {
+        pool.f4(StirNames[2], (c[0] + c[2] / 2) * px, (c[1] + c[3] * 0.62f) * px, c[2] * 0.5f * px, c[3] * 0.5f * px)
+        pool.f4(StirKNames[2], input.track.waveAmp, input.track.m.toFloat(), input.trackSeed, 0f)
+    }
+    val stirCount = minOf(input.stirs.size, if (trOn) 2 else 3)
+    for (j in 0 until stirCount) {
+        val st = input.stirs[j]
+        pool.f4(StirNames[j], st.cx * px, st.cy * px, st.rx * px, st.ry * px)
+        pool.f4(StirKNames[j], st.amp, st.soak, st.seed, 0f)
+    }
+    pool.f4(
+        "uPoolK",
         FocusInkParams.CoverStill.toFloat(),
         (c[1] + c[3]) * px,
         FocusInkParams.Calm.toFloat(),
         FocusInkParams.StirCover.toFloat(),
     )
-    pool["uBleedSoft"] = f(FocusInkParams.BleedSoft.toFloat())
-    pool["uDarkL"] = f(shown.darkMean.toFloat())
-    pool["uSpill"] = f((FocusInkParams.Spill * (1 - sstep(0.0, 0.8, phase.m.toDouble()))).toFloat())
-    // the pivot sits where the prototype's does on its 412 × 915 phone, scaled to this screen
-    val pivotX = (FocusInkParams.NatX / 412.0 * input.widthDp).toFloat()
-    val pivotY = (FocusInkParams.NatY / 915.0 * input.heightDp).toFloat()
-    pool["uNat"] = f(1f, pivotX * px, pivotY * px, (0.5 * FocusInkParams.NatIrr).toFloat())
-    pool["uNatA"] = focusNaturalAngles(input.fieldTime, input.spin, fr.dir)
-    pool["uRough"] = f(FocusInkParams.Rough.toFloat())
-    pool["uStillK"] = f(FocusInkParams.StillLow.toFloat())
-    pool["uPatS"] = f(1f)
-    pool["uAcc"] = f(FocusInkParams.Acc.toFloat(), FocusInkParams.AccArea.toFloat(), FocusInkParams.AccEdge.toFloat())
-    pool["uAccL"] = d3(shown.accent)
+    pool.f1("uBleedSoft", FocusInkParams.BleedSoft.toFloat())
+    pool.f1("uDarkL", shown.darkMean.toFloat())
+    pool.f1("uSpill", (FocusInkParams.Spill * (1 - sstep(0.0, 0.8, phase.m.toDouble()))).toFloat())
+    pool.f4("uNat", 1f, lay.pivotDp[0] * px, lay.pivotDp[1] * px, (0.5 * FocusInkParams.NatIrr).toFloat())
+    val ang = focusNaturalAngles(input.fieldTime, input.spin, lay.dir)
+    pool.f4("uNatA", ang[0], ang[1], ang[2], ang[3])
+    pool.f1("uRough", FocusInkParams.Rough.toFloat())
+    pool.f1("uStillK", FocusInkParams.StillLow.toFloat())
+    pool.f1("uPatS", lay.patternScale)
+    pool.f3("uAcc", FocusInkParams.Acc.toFloat(), FocusInkParams.AccArea.toFloat(), FocusInkParams.AccEdge.toFloat())
+    pool.d3("uAccL", shown.accent)
     val lm = shown.lightMean.toFloat()
-    pool["uLm"] = f(lm, lm + 0.043f, lm - 0.082f)
+    pool.f3("uLm", lm, lm + 0.043f, lm - 0.082f)
     val far = 4000f
-    pool["uBleed"] = f((c[0] - far) * px, c[1] * px, (c[2] + 2 * far) * px, c[3] * px)
-    pool["uFe"] = f(c[3] * 0.22f / FocusInkParams.PatternDp.toFloat())
+    val fl = lay.far
+    pool.f4(
+        "uBleed",
+        (c[0] - far * fl[0]) * px,
+        (c[1] - far * fl[1]) * px,
+        (c[2] + far * (fl[0] + fl[2])) * px,
+        (c[3] + far * (fl[1] + fl[3])) * px,
+    )
+    pool.f1("uFe", c[3] * 0.22f / FocusInkParams.PatternDp.toFloat() / lay.patternScale)
 
     val dn = input.density
-    val comp = HashMap<String, FloatArray>(48)
-    comp["uScr"] = f(input.widthDp * dn, input.heightDp * dn)
-    comp["uPx"] = f(dn)
-    comp["uGrain"] = f((if (dark) FocusInkParams.GrainDark else FocusInkParams.GrainLight).toFloat())
-    comp["uGran"] = f((FocusInkParams.Gran * 0.24).toFloat())
-    comp["uDark"] = f(if (dark) 1f else 0f)
-    comp["uT"] = f(input.fieldTime.toFloat())
-    comp["uCovOn"] = f(if (input.coverOn) 1f else 0f)
-    comp["uCovR"] = f(c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
-    comp["uCovSizeA"] = f(input.coverSizeA.first, input.coverSizeA.second)
-    comp["uCovSizeB"] = f(input.coverSizeB.first, input.coverSizeB.second)
-    comp["uFB"] = f((FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat())
-    comp["uFBLyr"] = f(FocusInkParams.CoverFadeBottom.toFloat())
-    comp["uEdgeV"] = f(input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils)
-    comp["uEdgeT"] = f((input.fieldTime * FocusInkParams.Flow).toFloat(), FocusInkParams.EdgeFlow.toFloat())
+    val comp = out.composite
+    comp.f2("uScr", input.widthDp * dn, input.heightDp * dn)
+    comp.f1("uPx", dn)
+    comp.f1("uGrain", (if (dark) FocusInkParams.GrainDark else FocusInkParams.GrainLight).toFloat())
+    comp.f1("uGran", if (input.quality > 0.5f) (FocusInkParams.Gran * 0.24).toFloat() else 0f)
+    comp.f1("uDark", if (dark) 1f else 0f)
+    comp.f1("uT", input.fieldTime.toFloat())
+    comp.f1("uPoolMix", input.poolMix)
+    comp.f2("uPoolScale", input.poolScale, input.poolScale)
+    comp.f1("uQuality", input.quality)
+    comp.f4("uEdgeM", lay.edges[0], lay.edges[1], lay.edges[2], lay.edges[3])
+    comp.f3("uReveal", input.reveal[0], input.reveal[1], input.reveal[2])
+    comp.f2("uCovShape", input.coverCorner, input.melt)
+    comp.f1("uLyrAlpha", input.lyricsAlpha)
+    comp.f1("uCovOn", if (input.coverOn) 1f else 0f)
+    comp.f4("uCovR", c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
+    comp.f2("uCovSizeA", input.coverSizeA.first, input.coverSizeA.second)
+    comp.f2("uCovSizeB", input.coverSizeB.first, input.coverSizeB.second)
+    comp.f1("uFB", (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat())
+    comp.f1("uFBLyr", FocusInkParams.CoverFadeBottom.toFloat())
+    comp.f4("uEdgeV", input.edge.seedX, input.edge.seedY, input.edge.undulation, input.edge.tendrils * input.melt)
+    comp.f2("uEdgeT", (input.fieldTime * FocusInkParams.Flow).toFloat(), FocusInkParams.EdgeFlow.toFloat())
     val m = input.track?.takeIf { it.on }?.m?.toFloat()?.coerceIn(0.0001f, 0.9999f) ?: 0f
-    comp["uTr"] = f(m, 0f, input.fieldTime.toFloat(), input.trackSeed)
-    comp["uWater"] = d3(shown.water)
-    comp["uScrim"] = f(FocusInkParams.Scrim.toFloat(), if (input.coverTopLuminance < 0.42f) 1f else -1f, 72f)
-    comp["uBleedSoft"] = f(FocusInkParams.BleedSoft.toFloat())
-    comp["uUnderB"] = f(if (input.track?.on == true && input.track.swapped) 1f else 0f)
-    comp["uLyrW"] = f(fr.lyricWidth)
-    comp["uColA"] = d3(shown.colA)
-    comp["uColR"] = d3(shown.colR)
-    comp["uColInv"] = d3(shown.inverse)
-    comp["uAdapt"] = f(FocusInkParams.Adapt.toFloat())
-    comp["uPale"] = f(1f)
-    comp["uZoneT"] = f(110f * dn)
+    comp.f4("uTr", m, 0f, input.fieldTime.toFloat(), input.trackSeed)
+    comp.d3("uWater", shown.water)
+    comp.f3("uScrim", FocusInkParams.Scrim.toFloat(), if (input.coverTopLuminance < 0.42f) 1f else -1f, 72f)
+    comp.f1("uBleedSoft", FocusInkParams.BleedSoft.toFloat())
+    comp.f1("uUnderB", if (input.track?.on == true && input.track.swapped) 1f else 0f)
+    comp.f1("uLyrW", fr.lyricWidth)
+    comp.d3("uColA", shown.colA)
+    comp.d3("uColR", shown.colR)
+    comp.d3("uColInv", shown.inverse)
+    comp.f1("uAdapt", FocusInkParams.Adapt.toFloat())
+    comp.f1("uPale", 1f)
+    comp.f1("uZoneT", 110f * dn)
     val n = FocusInkShaders.MaxLines
-    val box = FloatArray(4 * n)
-    val quad = FloatArray(4 * n)
-    val uvR = FloatArray(4 * n)
-    val uvB = FloatArray(4 * n)
-    val la = FloatArray(4 * n)
-    val lb = FloatArray(4 * n)
-    val lc = FloatArray(4 * n)
+    val box = comp.buf("uLBox", 4 * n)
+    val quad = comp.buf("uLQuad", 4 * n)
+    val uvR = comp.buf("uLUvR", 4 * n)
+    val uvB = comp.buf("uLUvB", 4 * n)
+    val la = comp.buf("uLA", 4 * n)
+    val lb = comp.buf("uLB", 4 * n)
+    val lc = comp.buf("uLC", 4 * n)
     var count = 0
+    var yMin = Float.POSITIVE_INFINITY
+    var yMax = Float.NEGATIVE_INFINITY
     for (l in input.lines) {
         if (count >= n) break
         val slot = input.slots(l.index) ?: continue
@@ -208,6 +320,8 @@ fun focusInkUniforms(input: FocusInkFrameInput): FocusInkUniforms {
             uvR[o + k] = slot.regular[k]
             uvB[o + k] = slot.bold?.get(k) ?: 0f
         }
+        yMin = minOf(yMin, q[1] * dn)
+        yMax = maxOf(yMax, (q[1] + q[3]) * dn)
         la[o] = l.cur
         la[o + 1] = l.tone
         la[o + 2] = l.entry
@@ -222,16 +336,106 @@ fun focusInkUniforms(input: FocusInkFrameInput): FocusInkUniforms {
         lc[o + 3] = metric.heightDp
         count++
     }
-    comp["uLineCount"] = f(count.toFloat())
-    comp["uLBox"] = box
-    comp["uLQuad"] = quad
-    comp["uLUvR"] = uvR
-    comp["uLUvB"] = uvB
-    comp["uLA"] = la
-    comp["uLB"] = lb
-    comp["uLC"] = lc
-    return FocusInkUniforms(pool, comp)
+    comp.f1("uLineCount", count.toFloat())
+    // the band of rows any line can touch: the rest of the screen skips the line loop
+    if (count == 0) comp.f2("uLyrY", 1f, 0f) else comp.f2("uLyrY", yMin, yMax)
+    return out
 }
 
-/** The pool's resolution: 1 px per dp (the prototype's ½ field on its 2× screen), capped for very large windows. */
-fun focusPoolPx(widthDp: Float, heightDp: Float): Float = min(1f, kotlin.math.sqrt(420_000f / (widthDp * heightDp)))
+private val AreaNames = arrayOf("uA0", "uA1", "uA2", "uA3")
+private val OldAreaNames = arrayOf("uB0", "uB1", "uB2", "uB3")
+private val StirNames = arrayOf("uStir0", "uStir1", "uStir2")
+private val StirKNames = arrayOf("uStirK0", "uStirK1", "uStirK2")
+
+/**
+ * The pool's resolution in px per dp for a quality [tier]: normal 0.5 (the prototype's own "¼"
+ * field option — it is low-frequency, NOTES: 「看不出差别」), high 0.75, low 0.35; capped for very large windows.
+ */
+fun focusPoolPx(widthDp: Float, heightDp: Float, tier: FocusInkTier = FocusInkTier.Normal): Float =
+    min(tier.poolPx, kotlin.math.sqrt(420_000f / (widthDp * heightDp)) * tier.poolPx)
+
+/** Quality tiers (FocusInkStage picks one; debug override in docs/FOCUS-V15.md). */
+enum class FocusInkTier(val poolPx: Float, val poolHz: Float, val quality: Float) {
+    High(0.75f, 30f, 1f),
+    Normal(0.5f, 30f, 1f),
+    Low(0.35f, 20f, 0f),
+}
+
+/** Where the stage puts things for one window (dp): the cover's focus rect, the pool's layout, the lyric frame. */
+data class FocusStageGeometry(val coverFull: FloatArray, val layout: FocusInkLayout, val frame: FocusLyricFrame)
+
+/**
+ * The layouts, after the prototype's screens:
+ *  - a column (phone, enlarged phone): the cover full-bleed on top — capped at half the height, so on
+ *    tablets in portrait and near-square windows it is centred with its sides dissolving too and the
+ *    lyrics keep their room (竖);
+ *  - two columns (landscape, tablets): the cover top-left, its right and bottom edges running into the
+ *    pool, the lyrics in the right column, the pool turning the other way (横).
+ * [lyricsTopDp] is the app list's top (the ink lyrics hand off at the same place); NaN = the prototype's rule.
+ */
+fun focusStageGeometry(
+    widthDp: Float,
+    heightDp: Float,
+    twoColumn: Boolean,
+    lyricLeftDp: Float,
+    lyricWidthDp: Float,
+    controlsTopDp: Float,
+    titleTopDp: Float,
+    lyricsTopDp: Float,
+    lyricsBottomDp: Float,
+    appCoverRightDp: Float,
+    appCoverBottomDp: Float,
+): FocusStageGeometry {
+    val scale = (kotlin.math.min(widthDp, heightDp) / 470f).coerceIn(1f, 1.9f)
+    if (twoColumn && !lyricLeftDp.isNaN()) {
+        val side = kotlin.math.min(kotlin.math.max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24f).coerceAtLeast(120f)
+        val bottom = if (lyricsBottomDp.isNaN()) heightDp - 40f else lyricsBottomDp
+        return FocusStageGeometry(
+            coverFull = floatArrayOf(0f, 0f, side, side),
+            layout = FocusInkLayout(
+                edges = floatArrayOf(0f, 0f, 1f, 1f),
+                far = floatArrayOf(1f, 1f, 0f, 0f),
+                patternScale = scale,
+                general = true,
+                calmX = floatArrayOf(lyricLeftDp - 60f, widthDp),
+                pivotDp = floatArrayOf(lyricLeftDp - 20f, heightDp * 0.54f),
+                dir = -1f,
+            ),
+            frame = FocusLyricFrame(
+                winTop = if (lyricsTopDp.isNaN()) 96f else lyricsTopDp + 14f,
+                winBottom = bottom,
+                row1 = bottom - 24f,
+                lyricX = lyricLeftDp,
+                lyricWidth = lyricWidthDp,
+                dir = -1f,
+            ),
+        )
+    }
+    val side = kotlin.math.min(widthDp, heightDp * 0.5f)
+    val capped = side < widthDp - 1f
+    val layout = if (capped) {
+        FocusInkLayout(
+            edges = floatArrayOf(1f, 0f, 1f, 1f),
+            far = floatArrayOf(0f, 1f, 0f, 0f),
+            patternScale = scale,
+            general = true,
+            calmX = floatArrayOf(-1e5f, 1e5f),
+            pivotDp = floatArrayOf(widthDp * 0.65f, heightDp * 0.7f),
+            dir = 1f,
+        )
+    } else {
+        FocusInkLayout.phone(widthDp, heightDp)
+    }
+    val winTop = if (lyricsTopDp.isNaN()) (controlsTopDp - 199f).coerceIn(side + 40f, side + 83f) else lyricsTopDp + 14f
+    return FocusStageGeometry(
+        coverFull = floatArrayOf((widthDp - side) / 2f, 0f, side, side),
+        layout = layout,
+        frame = FocusLyricFrame(
+            winTop = winTop,
+            winBottom = if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp,
+            row1 = controlsTopDp,
+            lyricX = if (lyricLeftDp.isNaN()) 24f else lyricLeftDp,
+            lyricWidth = lyricWidthDp,
+        ),
+    )
+}

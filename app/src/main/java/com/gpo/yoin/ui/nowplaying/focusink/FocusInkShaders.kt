@@ -95,6 +95,8 @@ uniform vec4 uNatA;
 uniform float uRough;
 uniform float uStillK;
 uniform float uPatS;
+uniform float uLay;      // 0 = phone (readable zone by height), 1 = any layout (by distance from the cover)
+uniform vec3 uCalmX;     // the calm band's x range and feather (px)
 uniform vec3 uAcc;
 uniform vec3 uAccL;
 uniform vec3 uLm;
@@ -151,7 +153,8 @@ vec3 inkAt(vec2 spq, vec2 spr, vec2 sp, vec2 pl, float tooth, float z, vec2 drif
     palG = smoothstep(-.13, .13, uPalMix.x - clamp(.5 + 1.25 * (q.x * .6 - r.x * .5 + q.y * .35), 0., 1.));
     c = mix(cB, c, palG);
   }
-  float lf = fbm2(pl * .34 + drift * .5 + uSeed.yx * .5, z * .6 + 4.) + 1.2 * ring * gn(vec3(pl * 2.6 + uSeed, z * 2. + 9.));
+  float lf = fbm2(pl * .34 + drift * .5 + uSeed.yx * .5, z * .6 + 4.);
+  if (ring > .001) lf += 1.2 * ring * gn(vec3(pl * 2.6 + uSeed, z * 2. + 9.));
   float Lw;
   if (uDark < .5) {
     Lw = uLm.x + .12 * lf;
@@ -237,7 +240,8 @@ half4 main(float2 fc) {
   float w = 1. - smoothstep(-.75 * uFe, uDark > .5 ? bSpan * .92 : bSpan, s2);
   vec3 L = mix(c, bl, w * uSpill);
   // readable band from inside the cover's dissolve down (lightness only)
-  float zw = smoothstep(uZone.x - uZone.y, uZone.x, P.y + (q.y + .6 * r.x) * uZone.y * 1.05);
+  float yEq = uLay > .5 ? uCover.y + uCover.w + sdr * unit : P.y;
+  float zw = smoothstep(uZone.x - uZone.y, uZone.x, yEq + (q.y + .6 * r.x) * uZone.y * 1.05);
   // the accent ink: the cover's primary at full depth, flowing in
   float aA = accM * uAcc.x;
   L = mix(L, mix(uAccLB, uAccL, gPal), aA);
@@ -246,6 +250,7 @@ half4 main(float2 fc) {
   // calm band behind the current + next lines
   float calmY = P.y + (q.x + .55 * r.y) * 52. * uPx;
   float calm = smoothstep(uCalm.x - uCalm.z, uCalm.x, calmY) * (1. - smoothstep(uCalm.y, uCalm.y + uCalm.z, calmY));
+  calm *= smoothstep(uCalmX.x - uCalmX.z, uCalmX.x, P.x) * (1. - smoothstep(uCalmX.y, uCalmX.y + uCalmX.z, P.x));
   calm *= 1. - aA;
   L.x = mix(L.x, uDark < .5 ? uLm.x : uDarkL, uPoolK.z * calm);
   L.yz *= 1. - .55 * uPoolK.z * calm;
@@ -283,8 +288,7 @@ half4 main(float2 fc) {
      * Pass 2: over the upscaled pool ([uField], this node's own content) at full resolution, in
      * screen pixels, y down.
      */
-    val COMPOSITE: String = COMMON + """
-uniform shader uField;
+    private const val COMPOSITE_BODY_HEAD = """
 uniform shader uCovA;
 uniform shader uCovA1;
 uniform shader uCovA2;
@@ -293,6 +297,17 @@ uniform shader uCovB1;
 uniform shader uCovB2;
 uniform shader uAtlasR;
 uniform shader uAtlasB;
+uniform shader uGrainTile;
+uniform shader uGranTile;
+uniform float uPoolMix;
+uniform vec2 uPoolScale;
+uniform vec2 uLyrY;
+uniform float uQuality;
+// the focus transition (one progress value drives all of it, so it is interruptible both ways)
+uniform vec3 uReveal;     // px: how far the pool has bled out of the cover's rect, its front's wobble, feather (≥ 1e5: all)
+uniform vec2 uCovShape;   // px corner radius (the app cover's 16 dp at rest, square in focus), melt 0..1
+uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app's list
+uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
 uniform vec2 uScr;
 uniform float uPx;
 uniform float uGrain;
@@ -329,6 +344,9 @@ uniform vec4 uLUvB[12];
 uniform vec4 uLA[12];
 uniform vec4 uLB[12];
 uniform vec4 uLC[12];
+"""
+
+    private const val COMPOSITE_BODY = """
 
 vec3 coverSharp(float b, vec2 uv) {
   return b < .5 ? uCovA.eval(clamp(uv, 0., 1.) * uCovSizeA).rgb : uCovB.eval(clamp(uv, 0., 1.) * uCovSizeB).rgb;
@@ -362,10 +380,29 @@ vec3 covC(vec2 uv) {
   return mix(c, uWater, .42 * deep * (1. - abs(2. * k - 1.) * .35));
 }
 // the cover pass (满版: no top edge; only the bottom runs into the pool). Returns premultiplied.
-vec4 coverPass(vec2 P) {
+vec4 coverPass(vec2 P, float gr) {
   vec2 uv = (P - uCovR.xy) / uCovR.zw;
   vec2 L = (P - uCovR.xy) / uPx;
   float H = uCovR.w / uPx;
+  float W = uCovR.z / uPx;
+  // the app cover's rounded corners at rest, square in focus
+  vec2 cq = abs(P - uCovR.xy - uCovR.zw * .5) - uCovR.zw * .5 + uCovShape.x;
+  float ra = 1. - smoothstep(-.75, .75, length(max(cq, vec2(0.))) + min(max(cq.x, cq.y), 0.) - uCovShape.x);
+  if (ra < .002) return vec4(0.);
+  float melt = uCovShape.y;
+  float sh0 = 1. - smoothstep(0., uScrim.z, L.y);
+  sh0 = sh0 * sh0 * (3. - 2. * sh0) * uScrim.x * melt;
+  // distance into the cover from the edges that dissolve, in units of the dissolve's depth
+  float eB0 = 1e3;
+  if (uEdgeM.w > .5) eB0 = min(eB0, (H - L.y) / (uFB * H));
+  if (uEdgeM.z > .5) eB0 = min(eB0, (W - L.x) / (uFB * H));
+  if (uEdgeM.x > .5) eB0 = min(eB0, L.x / (uFB * H));
+  // well inside (even with the edge breathing ~20 dp) the cover is just the cover: no noise
+  if (eB0 > 1.45 || melt < .002) {
+    vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
+    c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
+    return vec4((c0 + gr * uGrain) * ra, ra);
+  }
   float et = uEdgeT.x * uEdgeT.y;
   vec2 Ls = L + uEdgeV.xy;
   vec2 wq = vec2(vn(Ls / 95. + vec2(et * .09, 0.)), vn(Ls / 95. + vec2(5.2, et * .075))) - .5;
@@ -373,18 +410,21 @@ vec4 coverPass(vec2 P) {
   L.y += wq.y * 18. * uEdgeV.w * smoothstep(H * (1. - uFB * 1.2), H, L.y);
   float nz = vn(Le / 64.) * .8 + vn(Le / 24. + 17.) * .2;
   float broad = (vn(vec2(Le.x / 145., 2.7 + et * .02)) - .5) * uEdgeV.z;
-  float eB = (H - L.y) / (uFB * H);
+  float eB = 1e3;
+  if (uEdgeM.w > .5) eB = min(eB, (H - L.y) / (uFB * H));
+  if (uEdgeM.z > .5) eB = min(eB, (W - L.x) / (uFB * H));
+  if (uEdgeM.x > .5) eB = min(eB, L.x / (uFB * H));
   float envB = smoothstep(0., .45, eB) * (1. - smoothstep(.75, 1.15, eB));
   float vB = eB * 1.06 - .05 + ((nz - .5) * .42 + broad * .32 * uBleedSoft) * envB;
-  float a = smoothstep(0., 1., vB) * smoothstep(0., .10, eB);
+  float a = mix(1., smoothstep(0., 1., vB) * smoothstep(0., .10, eB), melt) * ra;
   if (a < .002) return vec4(0.);
-  float fb = 1. - clamp(eB, 0., 1.);
-  vec2 suv = vec2(uv.x, clamp(uv.y, 0., 1.)) - vec2(0., .05 * fb * fb * (.6 + .8 * nz)) + wq * vec2(.09, .06) * fb * fb * uEdgeV.w * step(.001, uEdgeT.y);
+  float fb = (1. - clamp(eB, 0., 1.)) * melt;
+  vec2 suv = vec2(uv.x, clamp(uv.y, 0., 1.)) - vec2(0., .05 * fb * fb * (.6 + .8 * nz)) * uEdgeM.w + wq * vec2(.09, .06) * fb * fb * uEdgeV.w * step(.001, uEdgeT.y);
   vec3 c = covC(suv);
   float sh = 1. - smoothstep(0., uScrim.z, L.y);
   sh = sh * sh * (3. - 2. * sh) * uScrim.x;
-  c = uScrim.y > 0. ? mix(c, c * .32, sh) : mix(c, mix(c, vec3(1.), .85), sh);
-  return vec4((c + grain(P) * uGrain) * a, a);
+  c = uScrim.y > 0. ? mix(c, c * .32, sh * melt) : mix(c, mix(c, vec3(1.), .85), sh * melt);
+  return vec4((c + gr * uGrain) * a, a);
 }
 float lodMix(vec3 s, float lod) {
   float w1 = clamp(lod / 2.7, 0., 1.);
@@ -406,7 +446,7 @@ vec3 adaptCol(vec3 base, vec3 under) {
 }
 
 // one lyric line: returns premultiplied colour to lay over what is there (prototype fsLyr)
-vec4 linePass(vec2 P, vec3 fld, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4, vec4 C4) {
+vec4 linePass(vec2 P, vec3 fld, float gr, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4, vec4 C4) {
   float cur = A4.x;
   float tone = A4.y;
   float uEn = A4.z;
@@ -443,7 +483,7 @@ vec4 linePass(vec2 P, vec3 fld, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4
     en = clamp(uEn * (1.12 + .55 * (lp.y - .5) + .7 * w), 0., 1.);
   }
   float wet = max(ex, en);
-  vec3 dstw = fld + grain(P) * uGrain;
+  vec3 dstw = fld + gr * uGrain;
   if (wet > .002) {
     float eB = (Hd - Lc.y) / (uFBLyr * Hd);
     float nzc = vn(Lc / 64.) * .8 + vn(Lc / 24. + 17.) * .2;
@@ -473,8 +513,10 @@ vec4 linePass(vec2 P, vec3 fld, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4
     if (eb > .002) {
       float nn = vn(L * .06 + vec2(0., uT * .3)) * mix(.65, .85, uPale) + vn(L * .13) * mix(.35, .15, uPale);
       float n2 = vn(L * .03 + vec2(7., uT * .2));
-      float sb = uAtlasR.eval(uvR.xy + clamp(lp + d, 0., 1.) * uvR.zw).g * mix(1.1, .55, uPale)
-               + uAtlasR.eval(uvR.xy + clamp(lp + d * 1.4, 0., 1.) * uvR.zw).b * mix(.95, 1.3, uPale) + (nn - .5) * .6 * eb;
+      vec3 sS = uAtlasR.eval(uvR.xy + clamp(lp + d, 0., 1.) * uvR.zw).rgb;
+      // low tier: the large blur from the same read (one atlas read instead of two)
+      float bigB = uQuality > .5 ? uAtlasR.eval(uvR.xy + clamp(lp + d * 1.4, 0., 1.) * uvR.zw).b : sS.b;
+      float sb = sS.g * mix(1.1, .55, uPale) + bigB * mix(.95, 1.3, uPale) + (nn - .5) * .6 * eb;
       float th = mix(.5, .2, eb);
       float ew = mix(.06, .11, uPale);
       float st = smoothstep(th, th + ew, sb);
@@ -506,24 +548,63 @@ vec4 linePass(vec2 P, vec3 fld, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4
 
 half4 main(float2 fc) {
   vec2 P = fc;
-  vec3 fld = uField.eval(fc).rgb;
-  // paper granulation: pigment settles in the paper's valleys, more where there is more colour (static)
-  vec2 dg = fc / uPx;
-  float T = vn(dg / 2.4) * .55 + vn(dg / .9 + 7.) * .45 - .5;
-  float sat = max(max(fld.r, fld.g), fld.b) - min(min(fld.r, fld.g), fld.b);
-  vec3 col = fld * (1. - uGran * T * (.3 + 1.6 * sat)) + grain(fc) * uGrain;
+  vec3 fld = fieldAt(fc);
+  // static paper: per-pixel grain and the granulation pattern come from two small pre-baked tiles
+  float gr = uGrainTile.eval(fc).r * 2. - 1.;
+  vec3 col = fld + gr * uGrain;
+  if (uGran > 0.) {
+    // pigment settles in the paper's valleys, more where there is more colour
+    float T = uGranTile.eval(fc / uPx * (256. / 72.)).r - .5;
+    float sat = max(max(fld.r, fld.g), fld.b) - min(min(fld.r, fld.g), fld.b);
+    col = fld * (1. - uGran * T * (.3 + 1.6 * sat)) + gr * uGrain;
+  }
+  // entering / leaving focus: the pool bleeds out of (or drains back into) the cover's rect with an inky front
+  float rev = 1.;
+  if (uReveal.x < 1e5) {
+    vec2 dq = abs(P - uCovR.xy - uCovR.zw * .5) - uCovR.zw * .5;
+    float sd = length(max(dq, vec2(0.))) + min(max(dq.x, dq.y), 0.);
+    vec2 dp = P / uPx;
+    float n = (vn(dp / 46. + vec2(uT * .05, 0.)) - .5) * 1.6 + (vn(dp / 15. + 3.) - .5) * .5;
+    float front = uReveal.x + n * uReveal.y;
+    rev = 1. - smoothstep(front - uReveal.z, front, sd);
+  }
+  col *= rev;
+  float alpha = rev;
   if (uCovOn > .5 && P.x >= uCovR.x && P.x <= uCovR.x + uCovR.z && P.y >= uCovR.y && P.y <= uCovR.y + uCovR.w) {
-    vec4 cv = coverPass(P);
+    vec4 cv = coverPass(P, gr);
     col = cv.rgb + col * (1. - cv.a);
+    alpha = cv.a + alpha * (1. - cv.a);
   }
-  for (int i = 0; i < 12; i++) {
-    if (float(i) >= uLineCount) break;
-    vec4 q = uLQuad[i];
-    if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;
-    vec4 o = linePass(P, fld, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]);
-    col = o.rgb + col * (1. - o.a);
+  if (uLyrAlpha > .002 && P.y >= uLyrY.x && P.y <= uLyrY.y) {
+    for (int i = 0; i < 12; i++) {
+      if (float(i) >= uLineCount) break;
+      vec4 q = uLQuad[i];
+      if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;
+      vec4 o = linePass(P, fld, gr, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]) * (uLyrAlpha * rev);
+      col = o.rgb + col * (1. - o.a);
+      alpha = o.a + alpha * (1. - o.a);
+    }
   }
-  return half4(col, 1.);
+  return half4(col, alpha);
 }
 """
+
+    /**
+     * Pass 2, texture route (the default): the pool arrives as two small textures rendered off the
+     * UI thread ([uPoolA] older, [uPoolB] newer), cross-faded by [uPoolMix] so a ~30 Hz pool reads as
+     * continuous motion; drawn straight into the frame (no offscreen).
+     */
+    val COMPOSITE: String = COMMON + """
+uniform shader uPoolA;
+uniform shader uPoolB;
+""" + COMPOSITE_BODY_HEAD + """
+vec3 fieldAt(vec2 fc) { return mix(uPoolA.eval(fc * uPoolScale).rgb, uPoolB.eval(fc * uPoolScale).rgb, uPoolMix); }
+""" + COMPOSITE_BODY
+
+    /** Pass 2, layer route (fallback): a RenderEffect whose own content ([uField]) is the upscaled pool layer. */
+    val COMPOSITE_LAYER: String = COMMON + """
+uniform shader uField;
+""" + COMPOSITE_BODY_HEAD + """
+vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
+""" + COMPOSITE_BODY
 }

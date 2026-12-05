@@ -2,7 +2,6 @@ package com.gpo.yoin.ui.nowplaying.focusink
 
 import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.ceil
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
@@ -184,21 +183,28 @@ fun focusLineStates(
     val g = FocusInkParams.Gap.toFloat()
     val oneRow = (FocusInkParams.FsActive * FocusInkParams.LineHeight).toFloat()
     fun hdp(i: Int) = if (i in 0 until n) metrics[i].heightDp else oneRow
-    fun stackAt(c: Int): Map<Int, Float> {
+    // tops of lines c−2 .. c+12 when line c is current (NaN = not in the window); a few float
+    // arrays per frame instead of boxed maps, memoised per c (the entry lookback asks again)
+    val memo = HashMap<Int, FloatArray>(8)
+    fun stackAt(c: Int): FloatArray = memo.getOrPut(c) {
+        val out = FloatArray(StackSpan) { Float.NaN }
         val y0 = frame.winTop
-        val out = HashMap<Int, Float>()
         fun h(i: Int) = hdp(i) * if (i == c) 1f else sR
         var y = y0
-        out[c - 1] = y
+        out[1] = y
         y += h(c - 1) + g
         var i = c
         while (i <= c + 12 && y < frame.winBottom + 60) {
-            out[i] = y
+            out[i - c + 2] = y
             y += h(i) + g
             i++
         }
-        out[c - 2] = y0 - g - h(c - 2)
-        return out
+        out[0] = y0 - g - h(c - 2)
+        out
+    }
+    fun FloatArray.at(c: Int, i: Int): Float {
+        val k = i - c + 2
+        return if (k in 0 until StackSpan) this[k] else Float.NaN
     }
     val idx = clock.lineAt(nowSec)
     fun since(k: Int): Double = if (k < 0) nowSec + 1e3 else nowSec - clock.startSec(k.coerceAtMost(n - 1))
@@ -206,6 +212,7 @@ fun focusLineStates(
     val e = if (reducedMotion) 1.0 else focusEase(into / FocusInkParams.ScrollSec)
     val a = stackAt(idx - 1)
     val b = stackAt(idx)
+    val ca = idx - 1
     val xd = FocusInkParams.ExitDur
     val emerge = frame.row1 + FocusInkParams.Emerge.toFloat()
     val out = ArrayList<FocusLineState>(16)
@@ -215,8 +222,8 @@ fun focusLineStates(
     for (i in first..idx + 12) {
         if (i < 0 || i >= n) continue
         val rel = i - idx
-        var ya = a[i]
-        var yb = b[i]
+        var ya = a.at(ca, i)
+        var yb = b.at(idx, i)
         val tsince = if (rel <= -2) since(i + 2) else 0.0
         if (rel <= -3) {
             if (tsince >= xd) continue
@@ -224,7 +231,7 @@ fun focusLineStates(
             ya = rest
             yb = rest
         }
-        if (ya == null && yb == null) continue
+        if (ya.isNaN() && yb.isNaN()) continue
         val cur = when (rel) {
             0 -> e
             -1 -> 1 - e
@@ -232,28 +239,28 @@ fun focusLineStates(
         }
         val sc = sR + (1 - sR) * cur
         var y = when {
-            ya == null -> yb!! + 30 * (1 - e)
-            yb == null -> ya - 30 * e
+            ya.isNaN() -> yb + 30 * (1 - e)
+            yb.isNaN() -> ya - 30 * e
             else -> ya + (yb - ya) * e
         }.toFloat()
-        if (rel == -2 && ya != null && yb != null) {
+        if (rel == -2 && !ya.isNaN() && !yb.isNaN()) {
             val x = if (reducedMotion) 1.0 else min(1.0, into / FocusInkParams.LeaveGlideSec)
             y = (ya + (yb - ya) * (1 - (1 - x) * (1 - x))).toFloat()
         }
         var enP = 0.0
         var opIn = 1.0
         if (rel >= 1) {
-            val inNow = yb != null && yb < emerge
-            val wasIn = ya != null && ya < emerge
+            val inNow = !yb.isNaN() && yb < emerge
+            val wasIn = !ya.isNaN() && ya < emerge
             if (!inNow) continue
             var age = Double.POSITIVE_INFINITY
             if (!wasIn) {
                 age = into
             } else {
                 for (m in 1..2) {
-                    val sb = stackAt(idx - m)[i]
-                    val sa = stackAt(idx - m - 1)[i]
-                    if (sb != null && sb < emerge && !(sa != null && sa < emerge)) {
+                    val sb = stackAt(idx - m).at(idx - m, i)
+                    val sa = stackAt(idx - m - 1).at(idx - m - 1, i)
+                    if (!sb.isNaN() && sb < emerge && !(!sa.isNaN() && sa < emerge)) {
                         age = since(idx - m)
                         break
                     }
@@ -470,5 +477,35 @@ fun focusNaturalAngles(fieldTimeSec: Double, spin: Double, dir: Float): FloatArr
 /** Exponential chase toward a target over [tau] seconds (the paper / text colours on a track change). */
 fun chase(dt: Double, tau: Double): Double = 1 - exp(-dt / tau)
 
-/** Lines a song this long can have soaking at once (for buffer sizing). */
-internal val MaxSoakingLines: Int = ceil(FocusInkParams.ExitDur / 0.5).toInt()
+/** Slots in one stack: lines c−2 .. c+12. */
+private const val StackSpan = 15
+
+/**
+ * The focus transition, all on one progress value [e] (0 rest → 1 focus), so it follows the focus
+ * spring and turns round mid-way without a seam (docs/FOCUS-V15.md, "Enter and exit"):
+ *  - the cover is the shared element: it moves from the app cover's rect to its focus rect along e,
+ *    its rounded corners (the app's 16 dp) squaring off by e .6;
+ *  - its edge melts into the pool between e .2 and .85;
+ *  - the pool bleeds out of the cover's rect with an inky front between e .04 and .88 (draining
+ *    back the same way on exit);
+ *  - the lyrics hand off from the app's list to ink between e .55 and 1, at the same top.
+ */
+data class FocusTransition(val melt: Float, val cornerPx: Float, val lyricsAlpha: Float, val reveal: FloatArray)
+
+fun focusTransition(e: Float, density: Float, widthPx: Float, heightPx: Float): FocusTransition {
+    val x = e.coerceIn(0f, 1f).toDouble()
+    val reach = sstep(0.04, 0.88, x).toFloat()
+    return FocusTransition(
+        melt = sstep(0.2, 0.85, x).toFloat(),
+        // the cover stays the app's card (16 dp corners) while it grows; it squares off as it meets the screen edges
+        cornerPx = 16f * density * (1f - sstep(0.6, 0.98, x).toFloat()),
+        lyricsAlpha = sstep(0.55, 1.0, x).toFloat(),
+        reveal = if (x >= 0.995) {
+            floatArrayOf(1e6f, 0f, 1f)
+        } else {
+            // the front's wobble grows with it: at rest nothing shows outside the cover
+            val wobble = 54f * density * (reach * 3f).coerceAtMost(1f)
+            floatArrayOf(reach * kotlin.math.hypot(widthPx, heightPx) * 1.05f, wobble, 40f * density * (reach * 3f).coerceIn(0.05f, 1f))
+        },
+    )
+}
