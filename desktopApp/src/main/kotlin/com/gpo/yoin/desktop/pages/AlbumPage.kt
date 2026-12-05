@@ -437,7 +437,12 @@ private fun Scrapbook(
         t.key == selected || store.ratings[t.key] != null || liked(t) || store.notes[t.key].orEmpty().isNotEmpty()
     }
     val list = rememberLazyListState()
-    val leading = 2 // the head and the stickies
+    // The phone's About for the album (cloud sync, read only) and the credits line (Mac 0.8 WP6).
+    val about = remember(store.albumAbouts, albumKey, c.labels, c.releaseDate) {
+        com.gpo.yoin.desktop.data.AlbumAboutView.of(store.albumAbouts, albumKey, c.labels, c.releaseDate)
+    }
+    val hasAbout = about.form != com.gpo.yoin.desktop.data.AlbumAboutView.Form.NONE
+    val leading = if (hasAbout) 3 else 2 // the head, the stickies, the About
     LaunchedEffect(selected, clusters.size) {
         val i = clusters.indexOfFirst { it.key == selected }
         if (i >= 0) list.animateScrollToItem(leading + i)
@@ -458,6 +463,8 @@ private fun Scrapbook(
                     Column(Modifier.padding(start = 28.dp).weight(1f)) {
                         Text(stringResource(Res.string.scrap_title), style = MaterialTheme.typography.labelLarge, color = colors.muted)
                         Text(c.head.title, color = MaterialTheme.colorScheme.onSurface, style = MaterialTheme.typography.titleLarge.copy(fontFamily = googleSansFlexRounded(), fontWeight = FontWeight.SemiBold), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // Android's credits line under the title (label · producer · mastering · recorded …), the date first.
+                        com.gpo.yoin.desktop.ported.component.AlbumCreditsBlock(about.credits, c.releaseDate, colors, Modifier.padding(top = 6.dp))
                     }
                 }
             }
@@ -514,6 +521,12 @@ private fun Scrapbook(
                     } else {
                         Tip(stringResource(Res.string.scrap_album_note)) { DashedSticky(colors, { writing = true }) }
                     }
+                }
+            }
+            // Android's order: the About right after the opening, before the songs.
+            if (hasAbout) {
+                item(key = "about") {
+                    com.gpo.yoin.desktop.ported.component.AlbumAboutPiece(about, ScrapbookTilt.tilt(seed, "albumabout", ScrapbookTilt.CARD))
                 }
             }
             itemsIndexed(clusters, key = { _, t -> "c:" + t.key }) { i, t ->

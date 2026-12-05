@@ -27,14 +27,17 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.runDesktopComposeUiTest
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import com.gpo.yoin.desktop.app.Route
 import com.gpo.yoin.desktop.app.YoinApp
 import com.gpo.yoin.desktop.data.Account
 import com.gpo.yoin.desktop.data.AccountKind
+import com.gpo.yoin.desktop.data.AlbumAboutRecord
 import com.gpo.yoin.desktop.data.FakeSubsonicServer
 import com.gpo.yoin.desktop.data.InMemorySecretStore
 import com.gpo.yoin.desktop.data.LocalStore
 import com.gpo.yoin.desktop.data.SubsonicSecret
 import com.gpo.yoin.desktop.musickit.AppleMusicTokenSource
+import com.gpo.yoin.desktop.pages.AlbumPage
 import com.gpo.yoin.desktop.pages.SettingsPage
 import com.gpo.yoin.desktop.pages.SettingsTags
 import com.gpo.yoin.desktop.player.DesktopSource
@@ -44,9 +47,11 @@ import com.gpo.yoin.desktop.player.MacDesktopPlayer
 import com.gpo.yoin.desktop.player.MacEngine
 import com.gpo.yoin.desktop.player.MacPlayerEvent
 import com.gpo.yoin.desktop.player.PlayMode
+import com.gpo.yoin.desktop.ported.component.AlbumAboutTags
 import com.gpo.yoin.desktop.ported.theme.YoinShapeTokens
 import com.gpo.yoin.desktop.theme.ThemeMode
 import com.gpo.yoin.desktop.theme.YoinDesktopTheme
+import com.gpo.yoin.shared.albumabout.AlbumAiCredits
 import java.io.File
 import java.util.Locale
 import javax.imageio.ImageIO
@@ -57,9 +62,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 /**
- * Mac 0.8 WP5 in the real composables, light and dark, with PNGs: Settings › Streaming quality (a click reaches
+ * Mac 0.8 WP5 / WP6 in the real composables, light and dark, with PNGs: Settings › Streaming quality (a click reaches
  * the store and the next stream URL), the toast when a song can't be played and the player skips on (the player's
- * own error path over the fake native layer).
+ * own error path over the fake native layer), and the scrapbook's About from the phone (credits line, card, Read all).
  */
 @OptIn(ExperimentalTestApi::class)
 class PlaybackAboutUiTest {
@@ -70,7 +75,14 @@ class PlaybackAboutUiTest {
     @BeforeTest
     fun setUp() {
         Locale.setDefault(Locale.ENGLISH)
-        subsonic = FakeSubsonicServer()
+        subsonic = FakeSubsonicServer().apply {
+            albumCount = 1
+            songsPerAlbum = 6
+            looks["al-0000"] = FakeSubsonicServer.AlbumLook(
+                "Harbor Lights", "Kiri Ono", listOf("Morning Static", "Night Ferry", "Slow Tide", "Paper Lanterns", "Harbor Lights", "Postcards"),
+                """"year":2021,"releaseDate":{"year":2021,"month":5,"day":3},"recordLabels":[{"name":"Harbor Records"}]""",
+            )
+        }
     }
 
     @AfterTest
@@ -89,13 +101,13 @@ class PlaybackAboutUiTest {
         streamUrl = "http://nd/rest/stream?id=al-0000-$n&t=tok&s=salt", suffix = "flac", bitRateKbps = 980,
     )
 
-    private fun app(native: FakeMacPlayerNative): YoinApp {
+    private fun app(native: FakeMacPlayerNative, about: List<AlbumAboutRecord> = emptyList()): YoinApp {
         val store = LocalStore(null)
         val secrets = InMemorySecretStore().apply { put("nav", SubsonicSecret("token", "salt").encode()) }
         store.update {
             it.copy(
                 accounts = listOf(Account("nav", AccountKind.SUBSONIC, "Navidrome · demo", subsonic.url, "demo")),
-                activeAccountId = "nav",
+                activeAccountId = "nav", albumAbouts = about,
             )
         }
         store.settings { it.copy(volume = 0f, playMode = PlayMode.REPEAT_ALL.name, albumTipShown = true) }
@@ -199,6 +211,50 @@ class PlaybackAboutUiTest {
                 assertTrue(app.playback.value.isPlaying)
                 assertTrue(app.snack!!.text.contains("Morning Static") && app.snack!!.text.contains("Skipped"), app.snack!!.text)
                 shot("playback-skip-toast-${if (dark) "dark" else "light"}", this)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------ WP6
+
+    private val phoneAbout: List<AlbumAboutRecord> = run {
+        fun row(kind: String, key: String, answer: String, at: Long, prompt: String? = null, title: String? = null) =
+            AlbumAboutRecord("English", "subsonic", "al-0000", "Harbor Lights", "Kiri Ono", kind, key, prompt, title, answer, at, at)
+        listOf(
+            row("canonical", "credits", AlbumAiCredits(producers = listOf("Mika Hale"), mastering = listOf("Ono Studio"), recordedTime = "Winter 2020", recordedStudios = listOf("Pier Rooms, Yokohama")).encode(), 1_000L),
+            row(
+                "canonical", "blurb",
+                "Kiri Ono wrote Harbor Lights over one winter of late ferries between Yokohama and the islands, and it sounds like it: " +
+                    "tape hiss, brass that arrives a beat late, songs that end where the boat docks. The record found its audience slowly, " +
+                    "through late-night radio, and Paper Lanterns became the one people hum on the walk home. Ono has said the title track " +
+                    "was recorded in a single take with the studio door open to the harbor.",
+                1_000L,
+            ),
+            row("ask", "who plays the trumpet", "Mika Hale, who also produced it, plays on Night Ferry and Postcards.", 2_000L, "Who plays the trumpet?", "The trumpet"),
+        )
+    }
+
+    @Test
+    fun scrapbookAboutFromThePhone() {
+        for (dark in listOf(false, true)) {
+            val app = app(FakeMacPlayerNative(), phoneAbout)
+            val mode = if (dark) "dark" else "light"
+            runDesktopComposeUiTest((W * SCALE).toInt(), (H * SCALE).toInt()) {
+                mainClock.autoAdvance = false
+                setContent { Harness(app, dark, bar = false) { AlbumPage(app, Route.Album("al-0000", DesktopSource.SUBSONIC, "al-0000-2")) } }
+                until("the album and its About") { exists(AlbumAboutTags.CARD) }
+                frames(1200)
+                val credits = text(AlbumAboutTags.CREDITS)
+                assertTrue("Harbor Records" in credits && "Mika Hale" in credits && "Ono Studio" in credits, credits)
+                assertTrue(text(AlbumAboutTags.CREDITS).indexOf("Harbor Records") < credits.indexOf("Mika Hale"), "the service's label first")
+                assertEquals("Released May 3, 2021", text(AlbumAboutTags.RELEASED))
+                assertTrue(exists(AlbumAboutTags.READ_ALL), "a long paragraph and a question: Read all")
+                shot("about-card-$mode", this)
+                // Read all opens it in place: the whole paragraph, then the question asked on the phone.
+                onNodeWithTag(AlbumAboutTags.CARD).performMouseInput { moveTo(center); press(); release() }
+                frames(1200)
+                assertEquals("Show less", text(AlbumAboutTags.READ_ALL))
+                shot("about-card-open-$mode", this)
             }
         }
     }

@@ -30,9 +30,10 @@ fun interface Cancellable {
  *
  * Play modes are the JVM's too: shuffle reorders the queue (the original order is kept to go back to),
  * repeat one loads a one-track segment and plays it again at its end, and every mode but REPEAT_OFF starts
- * the queue over after its last track. A mode change while a segment plays asks the engine to end after the
- * current track ([MacPlayerNative.endAfterCurrent]) so the next track comes from the new order, with no
- * break in the song that is playing.
+ * the queue over after its last track. A mode change while an AVQueuePlayer segment plays rewrites what follows the
+ * current track in place ([MacPlayerNative.replaceAfter]): the song plays on, the next one comes from the new order,
+ * and an unchanged next song keeps what it preloaded, so the hand-over stays gapless. MusicKit (and a segment that
+ * already refused an edit) asks the engine to end after the current track instead ([MacPlayerNative.endAfterCurrent]).
  *
  * Queue edits (Play next, Add to queue, remove, move, clear, [PlayQueue]'s rules) change the JVM's queue first and
  * then the loaded segment in place — [MacPlayerNative.insert] / [MacPlayerNative.remove] / [MacPlayerNative.move] —
@@ -223,11 +224,19 @@ class MacDesktopPlayer(
         val index = pq.index
         setState { it.copy(index = index, playMode = mode) }
         nowPlaying = nowPlaying?.copy(index = index)
-        // The native queue was cut for the old mode: let it end after this track, and go on from there.
-        val seg = segment
-        if (seg != null && !finished) {
+        val seg = segment ?: return@locked
+        if (finished) return@locked
+        val engineCurrent = s.index - seg.base
+        if (seg.engine == MacEngine.AV && !seg.sealed) {
+            // Gapless: what follows the song is rewritten in place for the new order (nothing for repeat one, which
+            // plays the song again at its end); an unchanged next song keeps what it preloaded.
+            val end = if (mode.repeatOne) index + 1 else runEnd(_state.value.queue, index, seg.engine)
+            native.replaceAfter(seg.engine, engineCurrent + 1, (index + 1 until end).map { itemFor(_state.value.queue[it]) })
+            segment = Segment(seg.engine, start = index, end = end, base = index - engineCurrent)
+        } else {
+            // MusicKit (and a segment that already refused an edit): end after this track, and go on from there.
             native.endAfterCurrent(seg.engine)
-            segment = Segment(seg.engine, start = index, end = index + 1, base = index - (s.index - seg.base), sealed = seg.sealed)
+            segment = Segment(seg.engine, start = index, end = index + 1, base = index - engineCurrent, sealed = seg.sealed)
         }
     }
 
@@ -702,6 +711,13 @@ class MacDesktopPlayer(
         fun scheduleOnTimer(delayMs: Long, block: () -> Unit): Cancellable {
             val f = timer.schedule(block, delayMs, TimeUnit.MILLISECONDS)
             return Cancellable { f.cancel(false) }
+        }
+
+        /** Where the run of [engine] songs from [index] ends (exclusive), capped at [SEGMENT_AHEAD]. */
+        fun runEnd(queue: List<DesktopTrack>, index: Int, engine: MacEngine): Int {
+            var end = index + 1
+            while (end < queue.size && end - index < SEGMENT_AHEAD && engineFor(queue[end]) == engine) end++
+            return end
         }
 
         fun unplayableReason(track: DesktopTrack): String = when (track.source) {

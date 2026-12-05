@@ -115,6 +115,46 @@ final class AVEngineQueueTests: XCTestCase {
         XCTAssertEqual(names(engine.segmentURLs), names(Array(urls[0..<5])))
     }
 
+    // MARK: Play-mode changes (replace what follows in one step)
+
+    func testReplaceKeepsAnUnchangedNextItemAndWhatItPreloaded() {
+        let current = engine.player.currentItem
+        let next = engine.player.items()[1]
+        // Repeat all → shuffle where the next song happens to stay: 2 then 5, 0 (3 and 4 leave).
+        engine.replace(from: 2, with: [urls[2], urls[5], urls[0]])
+        XCTAssertEqual(names(engine.segmentURLs), ["silence-0.wav", "silence-1.wav", "silence-2.wav", "silence-5.wav", "silence-0.wav"])
+        XCTAssertTrue(engine.player.currentItem === current, "the playing song is never touched")
+        XCTAssertTrue(engine.player.items()[1] === next, "the unchanged next song keeps its item (gapless)")
+        XCTAssertEqual(enqueuedFiles, ["silence-1.wav", "silence-2.wav", "silence-5.wav"])
+        XCTAssertEqual(engine.enqueuedIndices, [1, 2, 3])
+        XCTAssertEqual(engine.player.rate, 0, "never playing")
+    }
+
+    func testReplaceWithANewNextSongEnqueuesItRightAfterTheCurrentOne() {
+        let current = engine.player.currentItem
+        engine.replace(from: 2, with: [urls[4], urls[3], urls[2]])
+        XCTAssertTrue(engine.player.currentItem === current)
+        XCTAssertEqual(enqueuedFiles, ["silence-1.wav", "silence-4.wav", "silence-3.wav"])
+        XCTAssertEqual(engine.enqueuedIndices, [1, 2, 3])
+    }
+
+    func testReplaceWithNothingLeavesOnlyTheCurrentItem() {
+        // Repeat one: the song is the segment's last; its end sends `ended` and the JVM plays it again.
+        engine.replace(from: 2, with: [])
+        XCTAssertEqual(names(engine.segmentURLs), ["silence-0.wav", "silence-1.wav"])
+        XCTAssertEqual(enqueuedFiles, ["silence-1.wav"])
+        // Back to repeat all: the songs come back after it.
+        engine.replace(from: 2, with: [urls[2], urls[3]])
+        XCTAssertEqual(enqueuedFiles, ["silence-1.wav", "silence-2.wav", "silence-3.wav"])
+    }
+
+    func testReplaceNeverReachesBackToTheCurrentItem() {
+        let current = engine.player.currentItem
+        engine.replace(from: 0, with: [urls[5]])
+        XCTAssertTrue(engine.player.currentItem === current)
+        XCTAssertEqual(names(engine.segmentURLs), ["silence-0.wav", "silence-1.wav", "silence-5.wav"])
+    }
+
     // MARK: Errors: the network, or the song
 
     func testNetworkErrorsAreToldApartFromBrokenSongs() {

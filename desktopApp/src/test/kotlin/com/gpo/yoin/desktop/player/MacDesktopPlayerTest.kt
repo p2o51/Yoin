@@ -335,15 +335,17 @@ class MacDesktopPlayerTest {
         assertEquals(nd("3"), s.current)
         assertEquals(q.toSet(), s.queue.toSet())
         assertTrue(s.queue != q)
-        // The song keeps playing: the engine is only told to stop after it.
-        assertTrue("endAfterCurrent(AV)" in native.calls)
+        // The song keeps playing: what follows it is rewritten in place for the shuffled order (no reload).
+        val queues = native.queues.size
+        assertEquals("replaceAfter(AV,4,${s.queue.drop(1).joinToString("|") { it.streamUrl!! }})", native.calls.last())
         native.emit(state(MacEngine.AV, 3, 11_000))
         assertEquals(0, player.state.value.index)
         assertEquals(11_000, player.state.value.positionMs)
-        // At its end, the next track comes from the shuffled order.
-        native.emit(MacPlayerEvent.Ended(MacEngine.AV, native.lastQueue.generation))
+        // The engine moves on by itself (gapless) into the shuffled order.
+        native.emit(state(MacEngine.AV, 4, 0))
         assertEquals(1, player.state.value.index)
-        assertEquals(s.queue[1].streamUrl, native.lastQueue.items[native.lastQueue.start])
+        assertEquals(s.queue[1], player.state.value.current)
+        assertEquals(queues, native.queues.size, "no reload at the hand-over")
         val playing = player.state.value.current
         player.setPlayMode(PlayMode.REPEAT_ONE)
         assertEquals(q, player.state.value.queue)

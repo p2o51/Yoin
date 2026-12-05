@@ -231,6 +231,24 @@ final class AVEngine {
         debugQueue("remove \(index)+\(n)")
     }
 
+    /// Replaces the segment from [index] on (after the current item) with [items] in one step — a play-mode change's
+    /// new order. The items already enqueued for the start of it stay while their URLs match (an unchanged next song
+    /// keeps what it preloaded, so its hand-over stays gapless); the rest leave and the window is filled again.
+    func replace(from index: Int, with items: [String]) {
+        guard active else { return }
+        let cur = currentIndex()
+        guard cur >= 0 else { return }
+        let at = max(cur + 1, min(index, urls.count))
+        let parsed = items.map { URL(string: $0) ?? URL(string: "about:blank")! }
+        var keep = 0
+        while at + keep < urls.count, keep < parsed.count, urls[at + keep] == parsed[keep] { keep += 1 }
+        urls.replaceSubrange(at..<urls.count, with: parsed)
+        remap { i in i < at + keep ? i : nil }
+        endedEmitted = false
+        resyncTail()
+        debugQueue("replace from \(at) (kept \(keep))")
+    }
+
     /// Moves segment item [from] so it ends at [to] (both after the current item).
     func move(from: Int, to: Int) {
         guard active, urls.indices.contains(from), urls.indices.contains(to), from != to else { return }

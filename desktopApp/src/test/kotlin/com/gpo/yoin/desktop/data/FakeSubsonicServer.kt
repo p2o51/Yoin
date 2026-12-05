@@ -41,11 +41,23 @@ class FakeSubsonicServer(initiallyStarred: Set<String> = emptySet()) : AutoClose
 
     private fun albumId(i: Int) = "al-%04d".format(i)
 
+    /** Optional per album: its name, artist, song titles and raw JSON fields added to the album (`"releaseDate":{…}`). */
+    data class AlbumLook(val name: String, val artist: String, val songs: List<String> = emptyList(), val extraJson: String = "")
+
+    val looks = ConcurrentHashMap<String, AlbumLook>()
+
     private fun albumJson(i: Int, withSongs: Boolean = false) = buildString {
-        append("""{"id":"${albumId(i)}","name":"Album ${albumId(i)}","artist":"Artist","artistId":"ar-1","coverArt":"${albumId(i)}","songCount":$songsPerAlbum""")
+        val look = looks[albumId(i)]
+        val name = look?.name ?: "Album ${albumId(i)}"
+        val artist = look?.artist ?: "Artist"
+        append("""{"id":"${albumId(i)}","name":"$name","artist":"$artist","artistId":"ar-1","coverArt":"${albumId(i)}","songCount":$songsPerAlbum""")
+        look?.extraJson?.takeIf(String::isNotEmpty)?.let { append(",").append(it) }
         if (withSongs) {
             append(""","song":[""")
-            append((1..songsPerAlbum).joinToString(",") { n -> """{"id":"${albumId(i)}-$n","title":"Song $n","artist":"Artist","album":"Album","albumId":"${albumId(i)}","track":$n,"isDir":false}""" })
+            append((1..songsPerAlbum).joinToString(",") { n ->
+                val title = look?.songs?.getOrNull(n - 1) ?: "Song $n"
+                """{"id":"${albumId(i)}-$n","title":"$title","artist":"$artist","album":"$name","albumId":"${albumId(i)}","track":$n,"isDir":false,"duration":${180 + n * 17},"suffix":"flac","bitRate":980}"""
+            })
             append("]")
         }
         append("}")

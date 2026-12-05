@@ -11,7 +11,7 @@ import kotlin.test.assertTrue
 /**
  * Navidrome playback robustness on [MacDesktopPlayer] over the fake native layer (Mac 0.8 WP5): stream URLs per
  * quality and format ([MacStreams]), a song that fails is skipped with a notice and three in a row stop, a dropped or
- * stalled stream waits and loads again at its position.
+ * stalled stream waits and loads again at its position; and gapless play-mode changes (WP6).
  */
 class MacPlayerRobustnessTest {
     private var now = 10_000L
@@ -235,5 +235,55 @@ class MacPlayerRobustnessTest {
         now += 500
         state(0, 5_000)
         assertFalse(s.reconnecting)
+    }
+
+    // ------------------------------------------------------------------ gapless mode changes (WP6)
+
+    @Test
+    fun aModeChangeMidSongLeavesTheNextSongEnqueued() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        val q = (0 until 5).map { nd("$it") }
+        player.play(q, 1)
+        state(1, 50_000)
+        val queues = native.queues.size
+        player.setPlayMode(PlayMode.REPEAT_OFF)
+        // Same order: what follows is handed over as it was, so AVQueuePlayer keeps every enqueued item.
+        assertEquals("replaceAfter(AV,2,${q.drop(2).joinToString("|") { it.streamUrl!! }})", native.calls.last())
+        player.setPlayMode(PlayMode.SHUFFLE)
+        assertTrue(native.calls.last().startsWith("replaceAfter(AV,2,"))
+        assertEquals(queues, native.queues.size, "never reloaded")
+        assertTrue(native.calls.none { it.startsWith("endAfterCurrent") || it.startsWith("stop") })
+        // The engine plays into the new order by itself; no `ended` → reload in between.
+        state(2, 0)
+        assertEquals(1, s.index)
+        assertEquals(queues, native.queues.size)
+    }
+
+    @Test
+    fun repeatOneMidSongEmptiesWhatFollowsAndPlaysTheSongAgain() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(listOf(nd("a"), nd("b"), nd("c")), 0)
+        state(0, 10_000)
+        player.setPlayMode(PlayMode.REPEAT_ONE)
+        assertEquals("replaceAfter(AV,1,)", native.calls.last())
+        val serial = s.playSerial
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
+        assertEquals(listOf(nd("a").streamUrl), native.lastQueue.items)
+        assertEquals(serial + 1, s.playSerial, "a repeat is a new play")
+        // Back to repeat all from the one-song segment: the rest goes in after it, gapless.
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        assertEquals("replaceAfter(AV,1,${nd("b").streamUrl}|${nd("c").streamUrl})", native.calls.last())
+        state(1, 0)
+        assertEquals(1, s.index)
+    }
+
+    @Test
+    fun aModeChangeStopsAtTheOtherEnginesSongs() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(listOf(nd("a"), nd("b"), am("x"), nd("c")), 0)
+        player.setPlayMode(PlayMode.REPEAT_OFF)
+        assertEquals("replaceAfter(AV,1,${nd("b").streamUrl})", native.calls.last())
+        native.emit(MacPlayerEvent.Ended(MacEngine.AV, gen()))
+        assertEquals(MacEngine.MUSIC_KIT, native.lastQueue.engine)
     }
 }

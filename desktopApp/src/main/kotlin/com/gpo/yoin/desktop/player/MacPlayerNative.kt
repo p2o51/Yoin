@@ -108,6 +108,12 @@ interface MacPlayerNative {
     /** Moves item [from] so it ends at [to]. */
     fun move(engine: MacEngine, from: Int, to: Int)
 
+    /**
+     * Replaces every item from [index] on with [items] in one step (a play-mode change: the upcoming songs in the new
+     * order). AVQueuePlayer keeps the items already enqueued while they match, so an unchanged next song keeps what it
+     * preloaded and the hand-over stays gapless; the current item is never touched.
+     */
+    fun replaceAfter(engine: MacEngine, index: Int, items: List<String>)
 
     fun setNowPlaying(info: NowPlayingInfo)
     fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean)

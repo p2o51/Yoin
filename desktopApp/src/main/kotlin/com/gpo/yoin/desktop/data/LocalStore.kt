@@ -110,6 +110,30 @@ data class Settings(
     val streamQuality: String = "original",
 )
 
+/**
+ * One album About row as Android wrote it (`album_about_entries`, synced as `album_about`), with the AI language it
+ * was written in ([language], the record's `targetLanguage`). [kind] is canonical (entryKey credits / blurb) or ask
+ * (entryKey = the question's key); see :shared `YoinAlbumAbout`.
+ */
+@Serializable
+data class AlbumAboutRecord(
+    val language: String,
+    val provider: String,
+    val albumId: String,
+    val albumDisplay: String,
+    val artistDisplay: String,
+    val kind: String,
+    val entryKey: String,
+    val promptText: String? = null,
+    val titleText: String? = null,
+    val answerText: String,
+    val createdAt: Long,
+    val updatedAt: Long,
+) {
+    /** The sync key's parts (language, provider, album, kind, entry): one row per key. */
+    val id: List<String> get() = listOf(language, provider, albumId, kind, entryKey)
+}
+
 @Serializable
 data class StoreData(
     val settings: Settings = Settings(),
@@ -146,6 +170,11 @@ data class StoreData(
     val legacyScoresRestamped: Boolean = false,
     /** Plays the Subsonic server hasn't heard yet, oldest first ([com.gpo.yoin.desktop.player.MacScrobbler]). */
     val pendingScrobbles: List<com.gpo.yoin.desktop.player.PendingScrobble> = emptyList(),
+    /**
+     * Albums' About rows from the phone (cloud sync's `album_about`, Android's `album_about_entries`): read only on the
+     * Mac (no AI here), every language kept as written ([AlbumAboutRecord]).
+     */
+    val albumAbouts: List<AlbumAboutRecord> = emptyList(),
 ) {
     val activeAccount: Account? get() = accounts.firstOrNull { it.id == activeAccountId } ?: accounts.firstOrNull()
 

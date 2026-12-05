@@ -34,3 +34,21 @@ fun shortDate(ms: Long): String =
 /** Mmm d, the Jump Back In date stamp. */
 fun monthDay(ms: Long): String =
     DateTimeFormatter.ofPattern("MMM d").withZone(ZoneId.systemDefault()).format(Instant.ofEpochMilli(ms))
+
+/**
+ * A release date as the service gave it (ISO at its precision: "2021-05-03", "2021-05", "2021") in [locale]'s style:
+ * "May 3, 2021" / "2021年5月3日", "May 2021" / "2021年5月", "2021". Anything else comes back as it is.
+ */
+fun releaseDateText(iso: String?, locale: java.util.Locale = java.util.Locale.getDefault()): String? {
+    val s = iso?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val zh = locale.language == "zh"
+    return runCatching {
+        when {
+            Regex("""\d{4}-\d{2}-\d{2}.*""").matches(s) ->
+                DateTimeFormatter.ofLocalizedDate(FormatStyle.LONG).withLocale(locale).format(java.time.LocalDate.parse(s.take(10)))
+            Regex("""\d{4}-\d{2}""").matches(s) ->
+                DateTimeFormatter.ofPattern(if (zh) "y年M月" else "MMMM y", locale).format(java.time.YearMonth.parse(s))
+            else -> s
+        }
+    }.getOrDefault(s)
+}

@@ -34,6 +34,7 @@ class FakeMacPlayerNative : MacPlayerNative {
     override fun insert(engine: MacEngine, index: Int, items: List<String>) { calls += "insert($engine,$index,${items.joinToString("|")})" }
     override fun remove(engine: MacEngine, index: Int, count: Int) { calls += "remove($engine,$index,$count)" }
     override fun move(engine: MacEngine, from: Int, to: Int) { calls += "move($engine,$from,$to)" }
+    override fun replaceAfter(engine: MacEngine, index: Int, items: List<String>) { calls += "replaceAfter($engine,$index,${items.joinToString("|")})" }
     override fun setNowPlaying(info: NowPlayingInfo) { nowPlaying += info }
     override fun updateNowPlaying(positionMs: Long, durationMs: Long?, playing: Boolean) {
         nowPlayingUpdates += Triple(positionMs, durationMs, playing)

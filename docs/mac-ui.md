@@ -48,7 +48,11 @@ serves 15 albums / 6 artists / 5 playlists with generated covers and a few synce
 like a server (`star` / `unstar` / `setRating` change every song reply and `getStarred2`), and takes playlist
 writes (`updatePlaylist` songIdToAdd / songIndexToRemove, `createPlaylist`, `deletePlaylist`; a write moves the
 playlist's `changed` to now; one playlist, "Shared by Mika", belongs to another user);
-`--record <file>` appends each write as a JSON line, `--fail-writes` refuses them. `--scale N` adds N made-up albums
+`--record <file>` appends each write as a JSON line (and each `scrobble` / `reportPlayback` call), `--fail-writes` refuses them.
+`--odd-formats` adds an album "Odd Formats" (`al-odd`): an Opus and an Ogg Vorbis song (their `stream` sends the Ogg
+file unless asked for `format=mp3`, which sends the MP3 as a transcode would, without byte ranges), a song whose
+stream is a 404, and a FLAC; `--silent` makes every generated stream digital silence (`silence.*`) for runs with the
+real player. `--scale N` adds N made-up albums
 (about five songs each: `--scale 20000` ≈ 20,000 albums / 100,000 songs / 2,000 artists / 207 playlists, one of 450
 songs) sharing 48 generated covers, for large-library checks; `--delay <ms>` answers every API call that much later
 (a server across a network); `--quiet` stops the request log.
@@ -351,7 +355,8 @@ same engine: `:shared`'s `CloudSyncCore` / `SyncEngine` / `DriveAppDataClient` o
 | Album notes (`album_note`) | the scrapbook's notes, same rules | the same (album scrapbook stickies; playlist scrapbooks stay on the Mac) |
 | `setting` | translation language, Spotify Client ID, scroll edge | only the Spotify Client ID (bootstrap: taken when the Mac has none and no Spotify account; published when set here); the others are skipped and carried |
 | `account` descriptors | published per bound account | the same (`AccountDescriptorSyncAdapter`) |
-| album ratings / reviews, Home layout, translations, About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
+| album About (`album_about`) | synced | **kept, read only**: every language, shown on the scrapbook, relayed as the phone wrote it ("Navidrome playback and the scrapbook About") |
+| album ratings / reviews, Home layout, translations, song About, Memory copy / titles, album titles, album links, playlist backups | synced | **not on the Mac**: no adapter, so the engine carries the records unchanged in the Mac's file (nothing Android wrote is lost or rewritten) |
 | hearts | not synced (the service's state) | the same |
 
 Accounts match as between two phones (`AccountBinder`): a Subsonic account by server + user fingerprint, Spotify by
@@ -492,11 +497,42 @@ reloading when the user goes back past it). `YOIN_MK_NO_START_ITEM=1` forces the
 `YOIN_MK_DEBUG=1` logs the queue. Album / playlist tracks that aren't songs (music videos) are no
 longer rows (`AppleMusicMapper.song`).
 
+## Navidrome playback and the scrapbook About (Mac 0.8 WP5, WP6)
+
+- **Settings › Playback › Streaming quality**: Original / 320 / 192 / 128 kbps chips (Android's choices without Auto)
+  and a note on what they do; the rules are in `docs/mac-player.md` ("Stream quality"). Ogg / Opus / APE / WMA… play
+  as MP3 transcodes.
+- **A song that can't be played** is skipped with a toast ("Couldn't play “…”. Skipped to the next song."); three in
+  a row stop with one ("Couldn't play 3 songs in a row, so playback stopped."). **A dropped stream** shows "Connection
+  lost. “…” carries on from here when it's back." and resumes where it was.
+- **Plays reach the server** (`scrobble`), so the phone's Home shows what the Mac played.
+- **Play-mode changes** mid-song keep the hand-over to the next song gapless on Navidrome songs.
+- **The phone's album About on the scrapbook**, read only (no AI on the Mac): cloud sync now keeps `album_about`
+  (`MacAlbumAboutSyncAdapter`: :shared's `AlbumAboutSyncAdapter` per language over the store's `albumAbouts`; every
+  language kept, never rewritten — the Mac relays the phone's versions as they are; the language shown is the one
+  the phone wrote last). Under the scrapbook title: "Released <date>" and Android's credits line (the service's label
+  first, then producer · mastering · recorded … from the phone, :shared `YoinAlbumAbout`); after the stickies, in
+  Android's place and forms: the tertiary About card (✦ About, four lines, Read all — opening it in place shows the
+  whole paragraph, the questions asked on the phone and where it came from), the newest question as the card when
+  there's no paragraph, or the dashed ✦ circle (its tooltip says to generate it again on the phone) when the AI knew
+  nothing. Dark themes with a bright tertiary container get a deep card with light ink (Android `albumAboutRoles`).
+- **Checked**: `MacPlayerRobustnessTest` (stream URLs per quality and format; skip, three in a row, a song ahead;
+  reconnect with back-off, pause while reconnecting, a stall; gapless mode changes), `MacScrobblerTest`,
+  `MacCloudSyncTest.should_showThePhonesAlbumAbout_readOnly_andRelayItUnchanged` (Android-format records from a seeded
+  Drive file), `AlbumAboutViewTest`, `PlaybackAboutUiTest` (the setting's click reaching the next stream URL, the skip
+  toast from the player's own error path, the About card and Read all; PNGs light and dark), `swift test`. The real
+  app (`gradle run`, the real AVQueuePlayer at volume 0 against `mock_subsonic_desktop.py --odd-formats --silent
+  --record`, 2026-12-05): the Opus song streamed as `format=mp3&maxBitRate=320` and played; shuffle and back mid-song
+  rewrote the queue in place (`YOIN_AV_DEBUG`: "replace from 1", no reload); `scrobble` submission=false at the
+  start and submission=true at 95 s of the 190 s song in the record; the 404 song was skipped to the next.
+- **Not verified**: a real network drop or sleep / wake (the reconnect path ran in tests only); a real Navidrome's
+  transcodes and seeking inside one; Apple Music's editorial notes on the Mac's card (not read yet).
+
 ## Not done yet
 
 Cloud sync against a real Google account, and the kinds the Mac doesn't keep yet (album ratings / reviews, Home
-layout, translations, About, playlist backups — carried, not shown; "Cloud sync with Android");
-album-page scrapbook lacks Ask / About cards and to-dos; Spotify against a real account ("Spotify" above); the queue card's
+layout, translations, song About, playlist backups — carried, not shown; "Cloud sync with Android");
+album-page scrapbook lacks writing its own About / Ask (AI) and to-dos; Spotify against a real account ("Spotify" above); the queue card's
 "Next from: <album>" (the Mac doesn't keep what a queue was started from); MusicKit's queue edits are built against
 the macOS 27.2 SDK and unit-tested on the JVM side only — they were not run against a real Apple Music queue (the
 AVQueuePlayer ones were, silently, against the mock); localisation beyond en / zh; notarization.

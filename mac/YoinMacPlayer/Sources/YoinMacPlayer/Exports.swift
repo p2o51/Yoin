@@ -98,6 +98,17 @@ public func yoin_player_move(_ engine: Int32, _ from: Int32, _ to: Int32) {
     engineCall(engine, musicKit: { $0.move(from: f, to: t) }, av: { $0.move(from: f, to: t) })
 }
 
+/// Replaces every item from segment index [index] on (after the current one) with [items] (newline-separated), in one
+/// step: a play-mode change's new order. AVQueuePlayer keeps the enqueued items that still match (gapless); MusicKit
+/// ends after its current entry instead (the JVM loads what follows at the song's end).
+@_cdecl("yoin_player_replace_after")
+public func yoin_player_replace_after(_ engine: Int32, _ index: Int32, _ items: UnsafePointer<CChar>?) {
+    let list = items.map { String(cString: $0) }?
+        .split(separator: "\n", omittingEmptySubsequences: true).map(String.init) ?? []
+    let i = Int(index)
+    engineCall(engine, musicKit: { $0.endAfterCurrent() }, av: { $0.replace(from: i, with: list) })
+}
+
 // MARK: Now Playing + remote commands
 
 @_cdecl("yoin_nowplaying_set")

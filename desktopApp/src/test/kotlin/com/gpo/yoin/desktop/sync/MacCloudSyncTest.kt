@@ -304,6 +304,56 @@ class MacCloudSyncTest {
         assertEquals("Two", onPhone.title)
     }
 
+    /** One `album_about` record as Android's AlbumAboutSyncAdapter writes it (an artifacts file's record). */
+    private fun aboutRecord(device: String, language: String, kind: String, entryKey: String, answer: String, ts: Long, prompt: String? = null, title: String? = null): String {
+        val key = com.gpo.yoin.shared.sync.SyncFormat.compositeKey(language, "subsonic", "al-harbor", kind, entryKey)
+        fun q(v: String?) = v?.let { Json.encodeToString(kotlinx.serialization.serializer<String>(), it) } ?: "null"
+        return """{"k":"album_about","kv":1,"s":"","id":${q(key)},"ts":$ts,"d":"$device","del":false,"v":{"targetLanguage":${q(language)},""" +
+            """"provider":"subsonic","albumId":"al-harbor","albumDisplay":"Harbor Lights","artistDisplay":"Kiri Ono","kind":"$kind",""" +
+            """"entryKey":${q(entryKey)},"promptText":${q(prompt)},"titleText":${q(title)},"answerText":${q(answer)},"createdAt":$ts,"updatedAt":$ts}}"""
+    }
+
+    @Test
+    fun should_showThePhonesAlbumAbout_readOnly_andRelayItUnchanged(): Unit = runBlocking {
+        // The phone's About for Harbor Lights (credits, paragraph, one question) in English, and an older Chinese set.
+        val phone = "a1b2c3d4e5f60718"
+        val credits = com.gpo.yoin.shared.albumabout.AlbumAiCredits(producers = listOf("Mika Hale"), mastering = listOf("Ono Studio")).encode()
+        val records = listOf(
+            aboutRecord(phone, "English", "canonical", "credits", credits, ts = 1_792_900_000_000L),
+            aboutRecord(phone, "English", "canonical", "blurb", "A record about the walk home along the water.", ts = 1_792_900_000_000L),
+            aboutRecord(phone, "English", "ask", "who plays the trumpet", "Mika Hale, on two songs.", ts = 1_792_950_000_000L, prompt = "Who plays the trumpet?", title = "The trumpet"),
+            aboutRecord(phone, "简体中文", "canonical", "blurb", "一张关于沿着海边走回家的唱片。", ts = 1_792_000_000_000L),
+        )
+        val file = """{"format":"yoin-sync","schema":1,"epoch":0,"deviceId":"$phone","deviceName":"Pixel Tablet","fileClass":"artifacts",""" +
+            """"shard":0,"writtenAt":1793000000000,"appVersionCode":16,"records":[${records.joinToString(",")}]}"""
+        google.seed("yoin-artifacts-$phone-0.json.gz", "artifacts", phone, 0, file)
+        val mac = Device("Mac", listOf(subsonic("subsonic-mac")))
+        mac.on()
+
+        val kept = mac.store.data.value.albumAbouts
+        assertEquals(4, kept.size, "every language kept")
+        val view = com.gpo.yoin.desktop.data.AlbumAboutView.of(kept, "subsonic:album:al-harbor", listOf("Harbor Records"), "2021-05-03")
+        assertEquals("English", view.language, "the language the phone wrote in last")
+        assertEquals("A record about the walk home along the water.", view.content.blurb)
+        assertEquals(listOf("Who plays the trumpet?"), view.content.asks.map { it.question })
+        assertEquals(com.gpo.yoin.desktop.data.AlbumAboutView.Form.CARD, view.form)
+        assertEquals(
+            listOf(listOf("Harbor Records"), listOf("Mika Hale"), listOf("Ono Studio")),
+            view.credits.map { it.names }, "the service's label first, then the phone's credits",
+        )
+
+        // The Mac doesn't rewrite them: the records it publishes are the phone's versions, as they were.
+        mac.sync.syncNow()
+        val published = google.files.values.filter { it.name.startsWith("yoin-artifacts-${mac.deviceId}") }
+            .flatMap { f -> records(Json.parseToJsonElement(String(java.util.zip.GZIPInputStream(f.bytes.inputStream()).readBytes())).jsonObject, "album_about") }
+        assertEquals(4, published.size)
+        assertTrue(published.all { it["d"]!!.jsonPrimitive.content == phone }, "relayed as the phone wrote them")
+        assertEquals(
+            records.map { Json.parseToJsonElement(it).jsonObject["v"] }.toSet(),
+            published.map { it["v"] }.toSet(),
+        )
+    }
+
     @Test
     fun should_carryTheMacsNoteEditsDeletesAndUndoToThePhone_asAndroidWritesThem(): Unit = runBlocking {
         val mention = com.gpo.yoin.shared.notes.NoteMarkup.serializeMention(

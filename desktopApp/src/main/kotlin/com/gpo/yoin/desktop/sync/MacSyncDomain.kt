@@ -44,9 +44,12 @@ import kotlinx.serialization.json.JsonObject
  *   title, artist and times; Android's ids are kept.
  * - **Spotify Client ID** (the one setting the Mac has; see [MacSettingsSyncAdapter]).
  *
- * Everything else (album ratings and reviews, Home layout, translations, About, Memory titles, album links, playlist
- * backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so nothing
- * Android wrote is lost or rewritten. Their methods here are never called.
+ * - **album About** (`album_about`, read only, every language): through [MacAlbumAboutSyncAdapter], which reads and
+ *   writes [com.gpo.yoin.desktop.data.StoreData.albumAbouts] itself (the methods here stay empty).
+ *
+ * Everything else (album ratings and reviews, Home layout, translations, song About, Memory titles, album links,
+ * playlist backups) has no adapter on the Mac: the engine carries those records unchanged in this Mac's copy, so
+ * nothing Android wrote is lost or rewritten. Their methods here are never called.
  *
  * Writes go to the store's memory at once; [MacCloudSync] writes the store file before the sync file after every
  * operation, so an apply is never recorded before the row is on disk.

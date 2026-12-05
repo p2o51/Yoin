@@ -46,8 +46,8 @@ import kotlinx.coroutines.launch
  *
  * Like iOS, a new device's first pull is read-only: nothing is written to Drive until every file of the other devices
  * has been read, mapped into this Mac's store and the whole folder backed up under [backupDir]. Only the kinds the
- * Mac keeps get adapters (scores, song and album notes, the Spotify Client ID, account descriptors); every other
- * kind is carried unchanged.
+ * Mac keeps get adapters (scores, song and album notes, the Spotify Client ID, account descriptors, and the phone's
+ * album About to show read only); every other kind is carried unchanged.
  */
 class MacCloudSync(
     private val store: LocalStore,
@@ -244,6 +244,8 @@ class MacCloudSync(
             },
         ),
         AccountDescriptorSyncAdapter(syncDb) { domain.profiles() },
+        // The phone's album About, kept to show (read only) on the scrapbook.
+        MacAlbumAboutSyncAdapter(store, domain),
     )
 
     private val file: Path? get() = syncDir?.resolve("yoin-sync.json")

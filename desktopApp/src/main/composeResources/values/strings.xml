@@ -501,4 +501,19 @@
     <string name="playback_stopped">Couldn't play %1$d songs in a row, so playback stopped.</string>
     <string name="playback_stopped_one">Couldn't play “%1$s”.</string>
     <string name="playback_reconnecting">Connection lost. “%1$s” carries on from here when it's back.</string>
+    <string name="album_about">About</string>
+    <string name="album_about_read_all">Read all</string>
+    <string name="album_about_show_less">Show less</string>
+    <string name="album_about_asked">Asked about it</string>
+    <string name="album_about_from_phone">Written by Yoin on your phone, kept in sync.</string>
+    <string name="album_about_empty">The AI knew too little to write about this album. Generate it again on your phone.</string>
+    <string name="album_released">Released %1$s</string>
+    <string name="credit_label">Label</string>
+    <string name="credit_producer">Producer</string>
+    <string name="credit_mastering">Mastering</string>
+    <string name="credit_mixing">Mix</string>
+    <string name="credit_recorded">Recorded</string>
+    <string name="credit_source">Source</string>
+    <string name="credit_first_released">First released</string>
+    <string name="credit_time_place">%1$s, %2$s</string>
 </resources>

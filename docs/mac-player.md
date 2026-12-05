@@ -35,9 +35,13 @@ Background: `docs/mac-compose-spike.md`.
 - Play modes (`PlayMode`, as Android's): shuffle reorders the JVM queue (current track first; turning it off
   restores the given order), repeat one loads a one-track segment and reloads it at its end, and every mode
   but `REPEAT_OFF` (the player's default until the app applies the saved mode) wraps after the last track.
-  A mode change mid-song calls `yoin_player_end_after_current`: AVQueuePlayer drops the items after the
-  current one and MusicKit removes the later queue entries, so the song plays on and the next one comes
-  from the new order (no gapless hand-over at that one transition).
+  A mode change mid-song is gapless on AVQueuePlayer (Mac 0.8 WP6): `yoin_player_replace_after` swaps every item
+  after the current one for the new order in one step — the run of AV songs that follows in the new order, nothing
+  for repeat one — and keeps the enqueued items whose URLs still match, so an unchanged next song keeps what it
+  preloaded; the playing item is never touched and nothing reloads. MusicKit (and an AV segment that already refused
+  an edit) still ends after the current entry (`yoin_player_end_after_current`) and the JVM loads the next segment at
+  the song's end. `MacPlayerRobustnessTest` (no reload, the engine moves into the new order) and `swift test`
+  (`testReplace…`) check it.
 - Queue edits (`playNext`, `addToQueue`, `removeAt`, `move`, `clearQueued`, `skipToIndex`; rules in
   `PlayQueue.kt`, parity in `docs/mac-ui.md`): the JVM queue changes first, then the loaded segment in place through
   `yoin_player_insert` / `yoin_player_remove` / `yoin_player_move` (engine indexes, always after the current item), so
@@ -108,7 +112,7 @@ M75T74PTC4 **as `com.gpo.yoin.mac`**. Unsigned runs (`gradle run`) use `-Pyoin.m
 ```bash
 export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
 ./gradlew :desktopApp:test                                   # JVM routing/state/queue tests (fake native layer)
-(cd mac/YoinMacPlayer && swift test)                         # AVQueuePlayer queue edits on silent WAVs (never played), error classes
+(cd mac/YoinMacPlayer && swift test)                         # AVQueuePlayer queue edits and mode-change replaces on silent WAVs (never played), error classes
 ./gradlew :desktopApp:run -Pyoin.musickitToken=worker        # builds the dylib (swift build -c release) and runs
 ./gradlew :desktopApp:signMacApp -Pyoin.jpackageJdk=$HOME/.gradle/jdks/temurin-25/Contents/Home
 # → desktopApp/build/compose/binaries/main/app/Yoin.app, dylib in Contents/app/resources,

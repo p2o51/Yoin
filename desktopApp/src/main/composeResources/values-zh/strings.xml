@@ -490,4 +490,19 @@
     <string name="playback_stopped">连续 %1$d 首无法播放，已停止播放。</string>
     <string name="playback_stopped_one">无法播放「%1$s」。</string>
     <string name="playback_reconnecting">网络断开了。恢复后「%1$s」会从这里接着播放。</string>
+    <string name="album_about">关于</string>
+    <string name="album_about_read_all">阅读全部</string>
+    <string name="album_about_show_less">收起</string>
+    <string name="album_about_asked">问过的问题</string>
+    <string name="album_about_from_phone">由手机上的 Yoin 写成，经云同步而来。</string>
+    <string name="album_about_empty">AI 对这张专辑知道得太少，没能写出介绍。可以在手机上重新生成。</string>
+    <string name="album_released">%1$s 发行</string>
+    <string name="credit_label">厂牌</string>
+    <string name="credit_producer">制作</string>
+    <string name="credit_mastering">母带</string>
+    <string name="credit_mixing">混音</string>
+    <string name="credit_recorded">录制</string>
+    <string name="credit_source">原作</string>
+    <string name="credit_first_released">首版</string>
+    <string name="credit_time_place">%1$s，%2$s</string>
 </resources>

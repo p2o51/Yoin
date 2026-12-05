@@ -40,6 +40,8 @@ class JnaMacPlayerNative(private val lib: YoinMacLib) : MacPlayerNative {
         lib.yoin_player_insert(engine.id, index, items.joinToString("\n"))
     override fun remove(engine: MacEngine, index: Int, count: Int) = lib.yoin_player_remove(engine.id, index, count)
     override fun move(engine: MacEngine, from: Int, to: Int) = lib.yoin_player_move(engine.id, from, to)
+    override fun replaceAfter(engine: MacEngine, index: Int, items: List<String>) =
+        lib.yoin_player_replace_after(engine.id, index, items.joinToString("\n"))
 
     override fun setNowPlaying(info: NowPlayingInfo) = lib.yoin_nowplaying_set(
         info.title, info.artist, info.album, info.artworkUrl,

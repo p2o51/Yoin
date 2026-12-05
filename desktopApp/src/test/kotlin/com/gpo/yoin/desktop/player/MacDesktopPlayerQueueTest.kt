@@ -197,16 +197,25 @@ class MacDesktopPlayerQueueTest {
     }
 
     @Test
-    fun afterAPlayModeCutAnInsertGoesAfterTheEnginesCurrentItem() {
+    fun afterAPlayModeChangeAnInsertGoesAfterTheEnginesCurrentItem() {
         player.setPlayMode(PlayMode.REPEAT_ALL)
         player.play(listOf(nd("a"), nd("b"), nd("c")), 1)
-        player.setPlayMode(PlayMode.SHUFFLE) // b first, the engine ends after it
-        assertTrue("endAfterCurrent(AV)" in native.calls)
+        player.setPlayMode(PlayMode.SHUFFLE) // b first, what follows rewritten after the engine's item 1
+        assertTrue(native.calls.last().startsWith("replaceAfter(AV,2,"))
         player.playNext(listOf(nd("x")))
         assertEquals("insert(AV,2,${url("x")})", edits.last())
         assertEquals("x", s.queue[1].id)
         native.emit(state(MacEngine.AV, 2))
         assertEquals(1, s.index)
+    }
+
+    @Test
+    fun aMusicKitModeChangeStillEndsAfterTheCurrentSong() {
+        player.setPlayMode(PlayMode.REPEAT_ALL)
+        player.play(listOf(am("a"), am("b"), am("c")), 1)
+        player.setPlayMode(PlayMode.SHUFFLE)
+        assertEquals("endAfterCurrent(MUSIC_KIT)", native.calls.last())
+        assertFalse(native.calls.any { it.startsWith("replaceAfter") })
     }
 
     @Test
