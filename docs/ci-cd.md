@@ -8,6 +8,7 @@ Yoin uses GitHub Actions for continuous integration and release automation.
 | --- | --- | --- | --- |
 | **CI** | [`.github/workflows/ci.yml`](../.github/workflows/ci.yml) | push to `main`, every PR, manual | ktlint, unit tests, Android Lint, assemble debug APK |
 | **Release** | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | tag `v*`, manual | build signed AAB + APK, create a GitHub Release, optional Google Play internal-track upload |
+| **Android goldens** | [`.github/workflows/goldens.yml`](../.github/workflows/goldens.yml) | push to `main` / PR touching UI code, resources, `:shared` common code, goldens or the build; manual | `./gradlew :app:verifyGoldens` on a macOS arm64 runner; **not** part of the `CI gate` yet ([TESTING.md](TESTING.md#android-render-goldens-roborazzi-appsrctestgoldens)) |
 
 ### CI jobs
 
@@ -24,6 +25,16 @@ Reports (ktlint, test, lint) and the debug APK are uploaded as artifacts on ever
 
 Each job has a `timeout-minutes` (30 for the Gradle jobs), so a build that thrashes fails
 in half an hour instead of running to the 6-hour default.
+
+### Android goldens
+
+[`goldens.yml`](../.github/workflows/goldens.yml) compares the Android render goldens
+(`app/src/test/goldens`, recorded on macOS arm64) on a `macos-latest` runner, so it is a
+separate workflow with its own paths filter, outside the `CI gate`. When it fails it
+uploads the expected / actual / diff images (`golden-diffs`). The macOS runner has 7 GB,
+so the workflow sizes Gradle itself (4.5 GB daemon, Kotlin in-process, 2 workers) instead
+of using `gradle-ci-memory`; check the heap on its first runs. Make it a required check
+(add it to the gate) once it has proved stable.
 
 ### Runner memory
 
