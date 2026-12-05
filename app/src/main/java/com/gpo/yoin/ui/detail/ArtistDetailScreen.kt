@@ -1,5 +1,12 @@
 package com.gpo.yoin.ui.detail
 
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
+import com.gpo.yoin.shared.tokens.YoinTokens
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomPageScope
+import com.gpo.yoin.ui.navigation.zoom.rememberDetailZoomSource
+import com.gpo.yoin.ui.navigation.zoom.tapThen
 import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomHero
 import com.gpo.yoin.ui.component.handPointer
 import androidx.compose.animation.AnimatedContent
@@ -1151,6 +1158,12 @@ private fun ArtistReleaseRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = rememberYoinHaptics()
+    // On an in-window artist page the album page zooms out of this row's cover (and back into it).
+    val zoom = LocalDetailZoom.current
+    val zoomKey = LocalDetailZoomPageScope.current?.let { page ->
+        DetailZoomKey(DetailZoomSurface.artistReleases(page), DetailPageKind.Album, album.id)
+    }
+    val zoomSource = rememberDetailZoomSource(zoomKey, coverCorner = YoinTokens.Shape.COVER.dp)
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -1158,7 +1171,7 @@ private fun ArtistReleaseRow(
             .handPointer()
             .clickable {
                 haptics.performClick()
-                onClick()
+                zoom.tapThen(zoomKey, album.coverArtUrl, album.name, null, onClick)
             }
             .padding(end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -1185,6 +1198,8 @@ private fun ArtistReleaseRow(
             contentDescription = name,
             modifier = Modifier
                 .size(56.dp)
+                .then(zoomSource.container)
+                .then(zoomSource.cover)
                 .seamDissolve(),
             shape = YoinArtworkShapes.Cover,
             fallbackIcon = YoinSymbols.Album,

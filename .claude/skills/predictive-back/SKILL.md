@@ -391,8 +391,19 @@ reveals it exactly as left — never recomposed, so no cover / seam entrances.
 Covered, it takes no touch and no semantics, and once the top page has
 settled (`ReportPageSettled`) it skips drawing; its back owner is None while a
 page is on top (its handlers would otherwise outrank NavDisplay's pop). The
-ContentTransform for a zoom route is None/None: both pages stay composed and
-untransformed while the progress runs. Everything is read in layout / draw
+pages are a stack the same way (`PageStackScene`, 2026-12-05): one scene per
+top page listing the kept pages (top + 3), each composed under the one above,
+moved — never recomposed — between the scenes of a push / pop; covered pages
+take no touch / semantics, skip drawing once the top has arrived, and hold
+their per-frame work through `LocalWindowCovered`. Do NOT pass NavDisplay a
+`sharedTransitionScope`: it wraps every entry in a shared element, and a page
+in both scenes draws in the overlay above the page moving over it. Every
+ContentTransform is None/None (`stillTransform`): pages animate themselves —
+the page the transition moves (`DetailZoomController.movingPage`) zooms, or
+slides (`DetailSlidePage`, the page beneath shifting 30% with it). A back
+during a flight waits for the landing, then pops again; a gesture begun
+mid-open blends from the opening pose; a gesture during a cancel's settle is
+heard by the page itself. Everything is read in layout / draw
 (`DetailZoomGeometry`, pure, `DetailZoomGeometryTest`).
 
 Keys (`DetailZoomController`): a card notes its key (surface + kind + id) on

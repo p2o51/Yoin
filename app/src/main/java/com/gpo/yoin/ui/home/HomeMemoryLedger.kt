@@ -1,5 +1,11 @@
 package com.gpo.yoin.ui.home
 
+import com.gpo.yoin.ui.detail.DetailPageKind
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomKey
+import com.gpo.yoin.ui.navigation.zoom.DetailZoomSurface
+import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoom
+import com.gpo.yoin.ui.navigation.zoom.rememberDetailZoomSource
+import com.gpo.yoin.ui.navigation.zoom.tapThen
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -399,20 +405,28 @@ private fun MemoryRatedAlbumCard(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val cover = homeGridCoverDp().dp
+    // The album page zooms out of the cover, its seal with it (ui/navigation/zoom).
+    val zoom = LocalDetailZoom.current
+    val zoomKey = DetailZoomKey(DetailZoomSurface.HomeMemories, DetailPageKind.Album, album.albumId)
+    val zoomSource = rememberDetailZoomSource(zoomKey)
     Column(
         modifier = modifier
             .width(cover)
-            .noRippleClickable(interactionSource = interactionSource, enabled = homeEditInteractive(), onClick = onClick)
+            .noRippleClickable(
+                interactionSource = interactionSource,
+                enabled = homeEditInteractive(),
+                onClick = { zoom.tapThen(zoomKey, coverUrl, album.name, album.artist, onClick) },
+            )
             .elasticPress(interactionSource),
     ) {
-        Box(Modifier.size(cover)) {
+        Box(Modifier.size(cover).then(zoomSource.container)) {
             WidgetBackdropArtwork(
                 model = coverUrl,
                 kind = WidgetShapeKind.Album,
                 contentDescription = album.name,
                 extractBackdropColors = extractBackdropColors,
                 interactionSource = interactionSource,
-                modifier = Modifier.size(cover),
+                modifier = Modifier.size(cover).then(zoomSource.cover),
             )
             Box(
                 modifier = Modifier

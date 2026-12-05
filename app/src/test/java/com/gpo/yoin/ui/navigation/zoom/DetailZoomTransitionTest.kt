@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -31,6 +32,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.testTag
@@ -58,8 +60,12 @@ import com.gpo.yoin.ui.detail.AlbumDetailUiState
 import com.gpo.yoin.ui.detail.AlbumSong
 import com.gpo.yoin.ui.navigation.ReportPageSettled
 import com.gpo.yoin.ui.navigation.ShellUnderPages
+import com.gpo.yoin.ui.navigation.PageStackHost
+import com.gpo.yoin.ui.navigation.PageStackSceneStrategy
 import com.gpo.yoin.ui.navigation.mirroredShellChrome
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.detail.seededFor
@@ -68,6 +74,7 @@ import com.gpo.yoin.ui.detail.DetailHostMode
 import com.gpo.yoin.ui.detail.DetailPageKind
 import com.gpo.yoin.ui.detail.LocalDetailHostMode
 import com.gpo.yoin.ui.experience.LocalMotionProfile
+import com.gpo.yoin.ui.experience.LocalWindowCovered
 import com.gpo.yoin.ui.experience.MotionProfile
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
 import com.gpo.yoin.ui.home.WidgetShapeKind
@@ -109,10 +116,21 @@ class DetailZoomTransitionTest {
 
     private sealed interface Route
     private data object Shell : Route
-    private data class Album(val id: String, val zoomKey: String?) : Route
+    private data class Album(val id: String, val zoomKey: String?, val n: Int = 0) : Route
 
     /** The real album page, still loading (a cold detail cache): the first open of an album. */
-    private data class ColdAlbum(val id: String, val zoomKey: String?) : Route
+    private data class ColdAlbum(val id: String, val zoomKey: String?, val n: Int = 0) : Route
+
+    /** An artist page: its releases are cards an album page zooms out of (detail to detail). */
+    private data class Artist(val id: String, val zoomKey: String?, val n: Int = 0) : Route
+
+    private var nextInstance = 1
+    private val pageCompositions = mutableMapOf<String, Int>()
+    private val pageDisposals = mutableMapOf<String, Int>()
+    private var pendingBack = false
+    private var homeDraws = 0
+    private var homeSawCovered = false
+    private var widthFraction by mutableStateOf(1f)
 
     private val controller = DetailZoomController()
     private val backStack = mutableStateListOf<Route>(Shell)
@@ -188,6 +206,7 @@ class DetailZoomTransitionTest {
     private fun zoomKeyOf(route: Route): String? = when (route) {
         is Album -> route.zoomKey
         is ColdAlbum -> route.zoomKey
+        is Artist -> route.zoomKey
         Shell -> null
     }
 
@@ -197,13 +216,47 @@ class DetailZoomTransitionTest {
                 pageSettled = false
                 backStack.removeAt(backStack.lastIndex)
             }
+            if (pendingBack) {
+                pendingBack = false
+                popPage()
+            }
+        }
+    }
+
+    /** As YoinNavHost's popPage: a gesture's commit is taken over; a back during a flight waits for it. */
+    private fun popPage() {
+        if (backStack.size <= 1) return
+        if (controller.flying != null) {
+            pendingBack = true
+        } else if (!controller.takeOverPop(zoomKeyOf(backStack.last()))) {
+            pageSettled = false
+            backStack.removeAt(backStack.lastIndex)
         }
     }
 
     private fun open(key: DetailZoomKey) {
         pageSettled = false
         val zoomKey = controller.claim(key.kind, key.id)
-        backStack.add(if (openCold) ColdAlbum(key.id, zoomKey) else Album(key.id, zoomKey))
+        val n = nextInstance++
+        backStack.add(
+            when {
+                key.kind == DetailPageKind.Artist -> Artist(key.id, zoomKey, n)
+                openCold -> ColdAlbum(key.id, zoomKey, n)
+                else -> Album(key.id, zoomKey, n)
+            },
+        )
+    }
+
+    /** A push with no card (a link on a page): slides. */
+    private fun pushPlain(route: (Int) -> Route) {
+        pageSettled = false
+        backStack.add(route(nextInstance++))
+    }
+
+    @Composable
+    private fun CountPage(name: String) {
+        remember { pageCompositions[name] = (pageCompositions[name] ?: 0) + 1; 0 }
+        DisposableEffect(Unit) { onDispose { pageDisposals[name] = (pageDisposals[name] ?: 0) + 1 } }
     }
 
     private fun setContent() {
@@ -214,31 +267,35 @@ class DetailZoomTransitionTest {
                     LocalNavigationEventDispatcherOwner provides owner,
                     LocalMotionProfile provides if (reduced) MotionProfile.AdaptiveReduced else MotionProfile.Full,
                 ) {
-                    // As YoinNavHost: inside a SharedTransitionLayout, the shell composed once under the pages.
-                    SharedTransitionLayout {
-                    val sharedScope = this
+                    // As YoinNavHost: inside a SharedTransitionLayout, the shell composed once under the
+                    // pages, the pages one stack (PageStackScene), each under the one above.
+                    SharedTransitionLayout(Modifier.fillMaxHeight().fillMaxWidth(widthFraction)) {
                     ShellUnderPages(
                         covered = backStack.size > 1,
-                        pageSettled = { pageSettled },
-                        chromeOverPages = { controller.shellChromeOverPages() },
+                        pageSettled = { backStack.size > 2 || (pageSettled && controller.flying == null) },
+                        chromeOverPages = { if (backStack.size == 2) controller.shellChromeOverPages() else 0f },
+                        slideOver = { controller.slideOverShell() },
                         shell = { FakeHome(onOpen = ::open) },
                     ) {
+                    val stack = remember {
+                        PageStackSceneStrategy<Route>(
+                            PageStackHost(
+                                topSettled = { pageSettled && controller.flying == null },
+                                chromeOverPages = { controller.shellChromeOverPages() },
+                                slideOver = { controller.slideOverProgress() },
+                            ),
+                        )
+                    }
                     NavDisplay(
                         backStack = backStack,
-                        // As YoinNavHost: shared transitions and the per-entry state decorators.
-                        sharedTransitionScope = sharedScope,
+                        // As YoinNavHost: no sharedTransitionScope (see there), the page stack, and the
+                        // per-entry state decorators.
+                        sceneStrategies = listOf(stack),
                         entryDecorators = listOf(
                             rememberSaveableStateHolderNavEntryDecorator(),
                             rememberViewModelStoreNavEntryDecorator(),
                         ),
-                        onBack = {
-                            // As YoinNavHost's popPage: a committed gesture on a zoom page is taken
-                            // over (the page flies home, then pops itself through onLanded).
-                            if (!controller.takeOverPop(zoomKeyOf(backStack.last()))) {
-                                pageSettled = false
-                                backStack.removeAt(backStack.lastIndex)
-                            }
-                        },
+                        onBack = { popPage() },
                         transitionSpec = { with(DetailZoomTransitions) { push(controller, true) { fade() } } },
                         popTransitionSpec = {
                             with(DetailZoomTransitions) { pop(controller, true, predictive = false) { fade() } }
@@ -248,16 +305,24 @@ class DetailZoomTransitionTest {
                         },
                         entryProvider = entryProvider {
                             entry<Shell> { Box(Modifier.fillMaxSize()) }
-                            entry<Album>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
+                            entry<Album>(metadata = { DetailZoomTransitions.metadata(it.zoomKey, it.toString()) }) { route ->
                                 ReportPageSettled(isTop = backStack.lastOrNull() == route) { pageSettled = it }
-                                DetailZoomPage(zoomKey = route.zoomKey) {
-                                    pageHero = LocalDetailZoomHero.current
-                                    FakeAlbumPage()
+                                DetailZoomPage(zoomKey = route.zoomKey, pageKey = route.toString()) {
+                                    CountPage(route.toString())
+                                    if (backStack.lastOrNull() == route) pageHero = LocalDetailZoomHero.current
+                                    FakeAlbumPage(onOpenArtist = { pushPlain { n -> Artist("ar-1", null, n) } })
                                 }
                             }
-                            entry<ColdAlbum>(metadata = { DetailZoomTransitions.metadata(it.zoomKey) }) { route ->
+                            entry<Artist>(metadata = { DetailZoomTransitions.metadata(it.zoomKey, it.toString()) }) { route ->
                                 ReportPageSettled(isTop = backStack.lastOrNull() == route) { pageSettled = it }
-                                DetailZoomPage(zoomKey = route.zoomKey) {
+                                DetailZoomPage(zoomKey = route.zoomKey, pageKey = route.toString()) {
+                                    CountPage(route.toString())
+                                    FakeArtistPage(onOpen = ::open)
+                                }
+                            }
+                            entry<ColdAlbum>(metadata = { DetailZoomTransitions.metadata(it.zoomKey, it.toString()) }) { route ->
+                                ReportPageSettled(isTop = backStack.lastOrNull() == route) { pageSettled = it }
+                                DetailZoomPage(zoomKey = route.zoomKey, pageKey = route.toString()) {
                                     coldHero = LocalDetailZoomHero.current
                                     coldChrome = LocalDetailZoomChromeAlpha.current
                                     CompositionLocalProvider(LocalDetailHostMode provides DetailHostMode.Nav3) {
@@ -299,7 +364,13 @@ class DetailZoomTransitionTest {
     private fun FakeHome(onOpen: (DetailZoomKey) -> Unit) {
         // Counts how many times Home is composed from scratch (it must be once per session).
         remember { homeCompositions++ }
-        Box(Modifier.fillMaxSize()) {
+        val covered = LocalWindowCovered.current.value
+        SideEffect { homeSawCovered = covered }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawBehind { homeDraws++ },
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -355,7 +426,35 @@ class DetailZoomTransitionTest {
     }
 
     @Composable
-    private fun FakeAlbumPage() {
+    private fun FakeArtistPage(onOpen: (DetailZoomKey) -> Unit) {
+        val page = LocalDetailZoomPageScope.current
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color(0xFF1B3A2F))
+                .padding(top = 64.dp, start = 24.dp),
+        ) {
+            Text("Artist", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+            Spacer(Modifier.height(240.dp))
+            // A release, as the artist page's discography row's cover (ArtistReleaseRow).
+            val zoom = LocalDetailZoom.current
+            val key = page?.let { DetailZoomKey(DetailZoomSurface.artistReleases(it), DetailPageKind.Album, "al-9") }
+            val source = rememberDetailZoomSource(key)
+            Box(
+                modifier = Modifier
+                    .size(96.dp)
+                    .testTag("artist-al-9")
+                    .then(source.container)
+                    .then(source.cover)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF8BC34A))
+                    .clickable { zoom.tapThen(key, null, "Release", null) { key?.let(onOpen) } },
+            )
+        }
+    }
+
+    @Composable
+    private fun FakeAlbumPage(onOpenArtist: () -> Unit = {}) {
         val hero = LocalDetailZoomHero.current
         Column(
             modifier = Modifier
@@ -372,7 +471,12 @@ class DetailZoomTransitionTest {
                     .background(Color(0xFFFFB86B)),
             )
             Spacer(Modifier.height(24.dp))
-            Text("Album title", color = Color.White, style = MaterialTheme.typography.headlineMedium)
+            Text(
+                "Album title",
+                color = Color.White,
+                style = MaterialTheme.typography.headlineMedium,
+                modifier = Modifier.testTag("album-artist-link").clickable(onClick = onOpenArtist),
+            )
             Spacer(Modifier.height(24.dp))
             repeat(10) { index ->
                 Box(
@@ -781,6 +885,275 @@ class DetailZoomTransitionTest {
     @Test
     fun should_flyOpaqueIntoTheCard_when_releasedAt95Percent() = assertOpaqueFlightFrom(0.95f)
 
+    // ── The page stack: detail to detail, deep stacks, the hard cases ──────
+
+    private fun popAndWatch(frames: Int = 50): Boolean {
+        controller.lastDrawnFromCard = false
+        var fromCard = false
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { popPage() }
+        repeat(frames) {
+            frame()
+            if (controller.lastDrawnFromCard) fromCard = true
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        return fromCard
+    }
+
+    /** Whether the screen at (fx, fy) (fractions of the window) shows a dark page, not Home's light ground. */
+    private fun darkAt(fx: Float, fy: Float): Boolean {
+        val pixels = rule.onRoot().captureToImage().toPixelMap()
+        val c = pixels[(pixels.width * fx).toInt().coerceIn(0, pixels.width - 1), (pixels.height * fy).toInt().coerceIn(0, pixels.height - 1)]
+        return c.red < 0.4f && c.green < 0.4f
+    }
+
+    /** Home → album (card) → artist (link) → album (the artist's release): three pages deep. */
+    private fun openDeepStack(): Triple<Album, Artist, Album> {
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        val album = backStack.last() as Album
+        rule.onNodeWithTag("album-artist-link").performClick()
+        rule.waitForIdle()
+        val artist = backStack.last() as Artist
+        rule.onNodeWithTag("artist-al-9").performClick()
+        rule.waitForIdle()
+        return Triple(album, artist, backStack.last() as Album)
+    }
+
+    /**
+     * Owner 2026-12-05 ("其他也看看"): an artist page's release zooms into its album page and back into
+     * that release, the artist page alive under it as Home is; back × 3 lands each page on its card.
+     */
+    @Test
+    fun should_keepEveryPageAliveAndLandOnEachCard_when_aDeepStackGoesBack() {
+        setContent()
+        val (album, artist, release) = openDeepStack()
+        assertNotNull("Home's card zooms", album.zoomKey)
+        assertNull("a link has no card: it slides", artist.zoomKey)
+        assertTrue("the release zooms out of the artist page", release.zoomKey!!.startsWith("artist.releases@"))
+        listOf(album, artist, release).forEach { assertEquals("$it composed once", 1, pageCompositions[it.toString()]) }
+        assertTrue("nothing let go on the way in", pageDisposals.isEmpty())
+
+        assertTrue("back 1 flies into the artist's release", popAndWatch())
+        assertEquals(listOf(Shell, album, artist), backStack.toList())
+        assertEquals("the artist page was never composed again", 1, pageCompositions[artist.toString()])
+        assertEquals(1, pageDisposals[release.toString()])
+
+        rule.runOnUiThread { popPage() }
+        rule.waitForIdle()
+        assertEquals("back 2: the artist page slides off", listOf(Shell, album), backStack.toList())
+        assertEquals("the album page was never composed again", 1, pageCompositions[album.toString()])
+
+        assertTrue("back 3 flies into Home's card", popAndWatch())
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+        assertEquals(1, homeCompositions)
+        listOf(album, artist, release).forEach { assertEquals("$it let go once popped", 1, pageDisposals[it.toString()]) }
+    }
+
+    /** The release's page, backed by the gesture: shrinks in place, then flies into the release on the artist page. */
+    @Test
+    fun should_flyIntoTheArtistsRelease_when_theGestureCommitsOnAPageOverAPage() {
+        setContent()
+        val (_, artist, release) = openDeepStack()
+        rule.mainClock.autoAdvance = false
+        startGesture(0.5f)
+        assertEquals("Gesture", controller.lastDrawnPhase)
+        rule.runOnUiThread { backInput.backCompleted() }
+        assertTrue("the artist page shows beneath the shrunk page, in place", darkAt(0.97f, 0.98f))
+        var flew = false
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight" && controller.lastDrawnFromCard) {
+                flew = true
+                assertTrue("the artist page shows beneath the flight", darkAt(0.97f, 0.98f))
+            }
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue("flew into the release", flew)
+        assertTrue("the artist page at rest", darkAt(0.97f, 0.98f))
+        assertEquals(artist, backStack.last())
+        assertEquals(1, pageDisposals[release.toString()])
+        assertEquals(1, pageCompositions[artist.toString()])
+    }
+
+    /** Back pressed again while a page flies home: the flight runs out, then the page beneath goes back too. */
+    @Test
+    fun should_goBackTwice_when_backIsPressedAgainDuringTheFlight() {
+        setContent()
+        val (album, _, _) = openDeepStack()
+        rule.mainClock.autoAdvance = false
+        startGesture(0.4f)
+        rule.runOnUiThread { backInput.backCompleted() }
+        repeat(4) { frame() }
+        assertEquals("Flight", controller.lastDrawnPhase)
+        rule.runOnUiThread { popPage() }
+        var flightFrames = 0
+        repeat(80) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") flightFrames++
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue("the flight was not cut ($flightFrames frames)", flightFrames >= 8)
+        assertEquals("then the artist page went back too", listOf(Shell, album), backStack.toList())
+    }
+
+    /** A back gesture begun while the page is still zooming open goes on from that pose — no jump to full size. */
+    @Test
+    fun should_goOnFromTheOpeningPose_when_theGestureStartsBeforeTheOpenEnds() {
+        setContent()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("activities-al-1").performClick()
+        repeat(6) { frame() }
+        assertTrue("still opening", controller.lastDrawnProgress < 0.95f)
+        val before = pageHeroOnScreen()
+        val full = 360f * rule.density.density
+        rule.runOnUiThread {
+            backInput.backStarted(NavigationEvent(swipeEdge = NavigationEvent.EDGE_LEFT, progress = 0f))
+        }
+        frame()
+        val after = pageHeroOnScreen()
+        assertTrue(
+            "no jump: ${before.width} → ${after.width} (full $full)",
+            kotlin.math.abs(after.width - before.width) < (full - before.width) * 0.35f,
+        )
+        rule.runOnUiThread { backInput.backCompleted() }
+        repeat(80) { frame() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    /** Cancelled, then swiped again while it springs back: the second gesture takes over and lands. */
+    @Test
+    fun should_landOnce_when_aGestureIsCancelledAndSwipedAgainDuringTheSettle() {
+        setContent()
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        startGesture(0.6f)
+        rule.runOnUiThread { backInput.backCancelled() }
+        repeat(3) { frame() }
+        assertEquals("Settle", controller.lastDrawnPhase)
+        startGesture(0.4f)
+        assertEquals("Gesture", controller.lastDrawnPhase)
+        rule.runOnUiThread { backInput.backCompleted() }
+        var flew = false
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight" && controller.lastDrawnFromCard) flew = true
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertTrue(flew)
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    /**
+     * Process death on a page: the back stack (and the route's zoom key) is restored, the controller is
+     * new (no tap). The card is found again by its key — or, gone, the page fades where it is.
+     */
+    @Test
+    fun should_flyHomeOrFade_when_thePageWasRestoredWithoutItsTap() {
+        backStack.add(Album("al-1", activitiesAl1, 90))
+        backStack.add(Album("al-2", DetailZoomKey(DetailZoomSurface.HomeEchoes, DetailPageKind.Album, "al-2").value, 91))
+        setContent()
+        assertFalse("restored without a seen card: no card to fly to (fades)", popAndWatch())
+        assertEquals(2, backStack.size)
+        assertTrue("restored with its card on Home: flies into it", popAndWatch())
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    /** A window resized under the finger (desktop windowing, a fold): the flight goes to where the card is now. */
+    @Test
+    fun should_flyToTheCardsNewPlace_when_theWindowIsResizedDuringTheGesture() {
+        setContent()
+        rule.onNodeWithTag("activities-al-2").performClick()
+        rule.waitForIdle()
+        val key = (backStack.last() as Album).zoomKey!!
+        rule.mainClock.autoAdvance = false
+        startGesture(0.5f)
+        widthFraction = 0.7f
+        repeat(4) { frame() }
+        rule.runOnUiThread { backInput.backCompleted() }
+        var card: Rect? = null
+        var last: Rect? = null
+        repeat(60) {
+            frame()
+            if (controller.lastDrawnPhase == "Flight") {
+                card = controller.source(key)?.rects()?.cover
+                last = pageHeroOnScreen()
+            }
+        }
+        val target = requireNotNull(card)
+        val landed = requireNotNull(last)
+        assertEquals(target.left, landed.left, 3f)
+        assertEquals(target.top, landed.top, 3f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        assertEquals(listOf<Route>(Shell), backStack.toList())
+    }
+
+    /**
+     * Performance: under an arrived page, Home neither draws nor runs its per-frame work (it reads
+     * LocalWindowCovered, as under a covering window); from the gesture's start it draws again.
+     */
+    @Test
+    fun should_holdHomeStill_while_aPageCoversIt() {
+        setContent()
+        assertFalse(homeSawCovered)
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        assertTrue(pageSettled)
+        rule.onRoot().captureToImage()
+        assertTrue("held under the arrived page", homeSawCovered)
+        val draws = homeDraws
+        // Home changes under the page (a card leaves): it re-lays out but draws nothing.
+        showJumpBackIn = false
+        rule.waitForIdle()
+        rule.onRoot().captureToImage()
+        assertEquals("Home did not draw under the page", draws, homeDraws)
+        rule.mainClock.autoAdvance = false
+        startGesture(0.3f)
+        rule.onRoot().captureToImage()
+        assertTrue("from the gesture's start Home draws again", homeDraws > draws)
+        assertFalse("and is not held", homeSawCovered)
+        rule.runOnUiThread { backInput.backCancelled() }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        showJumpBackIn = true
+        rule.waitForIdle()
+    }
+
+    /** A page with no card slides in over the stack; only it moves, the page beneath shifts with it (parallax). */
+    @Test
+    fun should_slideOnlyThePagePushed_when_ItHasNoCard() {
+        setContent()
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("album-artist-link").performClick()
+        repeat(4) { frame() }
+        val over = controller.slideOverProgress()
+        assertTrue("the artist page is sliding in ($over)", over > 0f && over < 1f)
+        assertTrue("the album page holds still beneath (no entrance replayed)", darkAt(0.02f, 0.9f))
+        assertTrue(darkAt(0.02f, 0.1f))
+        assertEquals("the shell, two pages down, holds still", 0f, controller.slideOverShell(), 0f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        // Straight over the shell: the shell shifts with it.
+        rule.runOnUiThread { backStack.removeRange(1, backStack.size) }
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.runOnUiThread { pushPlain { n -> Artist("ar-2", null, n) } }
+        repeat(4) { frame() }
+        assertTrue("Home shifts under a page sliding over it", controller.slideOverShell() in 0.01f..0.99f)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+    }
+
     /** iOS「老是乱飞」: a card that left the screen while the finger was down is never flown to. */
     @Test
     fun should_goDownInPlace_when_theCardLeftWhileTheFingerWasDown() {
@@ -930,6 +1303,36 @@ class DetailZoomTransitionTest {
         shot(dir, "cold-open-100")
         rule.mainClock.autoAdvance = true
         rule.waitForIdle()
+    }
+
+    @Test
+    fun renderPageStackFrames() {
+        val dir = out?.let { File(it, "frames-stack").apply { mkdirs() } } ?: return
+        setContent()
+        rule.onNodeWithTag("activities-al-1").performClick()
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        rule.onNodeWithTag("album-artist-link").performClick()
+        repeat(5) { i ->
+            frame()
+            shot(dir, "slide-artist-in-$i")
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.onNodeWithTag("artist-al-9").performClick()
+        rule.waitForIdle()
+        shot(dir, "release-open")
+        rule.mainClock.autoAdvance = false
+        startGesture(0.5f)
+        shot(dir, "release-gesture-050")
+        rule.runOnUiThread { backInput.backCompleted() }
+        repeat(30) { i ->
+            frame()
+            if (i % 4 == 0) shot(dir, "release-flight-%02d".format(i))
+        }
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        shot(dir, "release-landed")
     }
 
     private fun shot(dir: File, label: String) {

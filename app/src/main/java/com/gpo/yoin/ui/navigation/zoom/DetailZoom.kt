@@ -68,6 +68,9 @@ internal object DetailZoomTokens {
     /** The page's own bottom bar is gone by this much of the eased gesture (the shell's bar is the one bar). */
     const val BarYieldEnd = 0.25f
 
+    /** A back gesture begun while the page is still zooming open blends into the shrink over this. */
+    const val GestureCatchUpMs = 220
+
     /** A left-edge swipe parks the shrunk page's far edge this far from the screen's edge (AOSP displayBoundsMargin). */
     val PreviewEdgeMargin: Dp = 8.dp
 
@@ -110,9 +113,22 @@ internal object DetailZoomSurface {
     const val HomeEchoes = "home.echoes"
     const val HomeYourPlaylists = "home.yourPlaylists"
     const val HomeMadeForYou = "home.madeForYou"
+    const val HomeMemories = "home.memories"
     const val LibraryCollection = "library.collection"
     const val LibraryRecents = "library.recents"
+
+    /**
+     * An artist page's releases. Per page ([page], the page's own identity): the same release on two
+     * artist pages in one stack is two cards (Home → album → artist → album → artist).
+     */
+    fun artistReleases(page: String): String = "artist.releases@$page"
 }
+
+/**
+ * The page (in-window detail page) a card sits on, for a surface of its own per page; null on the
+ * shell and in the detail Activities.
+ */
+internal val LocalDetailZoomPageScope = androidx.compose.runtime.staticCompositionLocalOf<String?> { null }
 
 /**
  * The card's half of a zoom, written by the card (only the card whose key is active)
@@ -193,6 +209,14 @@ internal class DetailZoomController(
 
     @Volatile
     internal var predictiveBack: Boolean = false
+        private set
+
+    /**
+     * The page the current NavDisplay transition moves ([DetailZoomTransitions.pageKeyOf]): the one
+     * pushed, or the one leaving. Every other page in the stack holds still under it.
+     */
+    @Volatile
+    internal var movingPage: String? = null
         private set
 
     /** The last zoom frame a page drew: its progress and whether it flew to / from a card (tests, QA). */
@@ -330,14 +354,46 @@ internal class DetailZoomController(
         ZoomBackLog.d { "shell bar over pages OFF key=$zoomKey" }
     }
 
+    private var slidePage by mutableStateOf<String?>(null)
+    private var slideProgress: () -> Float = { 0f }
+
+    /** A sliding page ([page]) reports its progress (1 = in place): the page beneath shifts with it. */
+    internal fun noteSlide(page: String, progress: () -> Float) {
+        slidePage = page
+        slideProgress = progress
+    }
+
+    internal fun endSlide(page: String) {
+        if (slidePage == page) slidePage = null
+    }
+
+    /**
+     * How far in the sliding page on top is (0..1; 0 when the top page does not slide): the page
+     * beneath it shifts toward the start edge by that much of the parallax (iOS). A snapshot read.
+     */
+    fun slideOverProgress(): Float {
+        val page = slidePage ?: return 0f
+        return if (page == movingPage) slideProgress().coerceIn(0f, 1f) else 0f
+    }
+
     /** The alpha of the shell's bar drawn over the pages: 0 when no page is going back. A snapshot read. */
     fun shellChromeOverPages(): Float = backChrome?.let { 1f - it() }?.coerceIn(0f, 1f) ?: 0f
 
-    internal fun onTransition(zoomKey: String?, predictive: Boolean) {
-        ZoomBackLog.d { "transitionSpec zoomKey=$zoomKey predictive=$predictive" }
+    /** Whether the page the current transition moves sits directly on the shell. */
+    @Volatile
+    internal var movingAboveShell: Boolean = false
+        private set
+
+    internal fun onTransition(zoomKey: String?, predictive: Boolean, page: String? = null, aboveShell: Boolean = false) {
+        ZoomBackLog.d { "transitionSpec zoomKey=$zoomKey predictive=$predictive page=$page aboveShell=$aboveShell" }
         transitionKey = zoomKey
         predictiveBack = predictive
+        movingPage = page
+        movingAboveShell = aboveShell
     }
+
+    /** As [slideOverProgress], for the shell: only a page sliding directly over it moves it. */
+    fun slideOverShell(): Float = if (movingAboveShell) slideOverProgress() else 0f
 
     private fun hold(key: String) {
         holds[key] = (holds[key] ?: 0) + 1

@@ -227,6 +227,39 @@ internal object DetailZoomGeometry {
         )
     }
 
+    /**
+     * Between two poses of the page, [w] 0 → 1 ([start] → [end]): scale, translation and alpha
+     * blend, the clip on screen moves on a straight line; [start]'s card picture fades out.
+     */
+    fun blend(start: DetailZoomFrame, end: DetailZoomFrame, w: Float, page: Rect): DetailZoomFrame {
+        val p = w.coerceIn(0f, 1f)
+        if (p >= 1f) return end
+        val scale = lerp(start.scale, end.scale, p)
+        val translation = lerpOffset(start.translation, end.translation, p)
+        val full = Rect(Offset.Zero, page.size)
+        val startClip = onScreen(start, start.clip.takeIf { start.clips } ?: full, page)
+        val endClip = onScreen(end, end.clip.takeIf { end.clips } ?: full, page)
+        val clipOnScreen = lerpRect(startClip, endClip, p)
+        val cornerOnScreen = lerp(start.clipCornerPx * start.scale, end.clipCornerPx * end.scale, p)
+        return end.copy(
+            scale = scale,
+            translation = translation,
+            clips = true,
+            clip = Rect(
+                offset = (clipOnScreen.topLeft - page.topLeft - translation) / scale,
+                size = clipOnScreen.size / scale,
+            ).intersect(full),
+            clipCornerPx = cornerOnScreen / scale,
+            alpha = lerp(start.alpha, end.alpha, p),
+            scrimAlpha = lerp(start.scrimAlpha, end.scrimAlpha, p),
+            snapshotAlpha = start.snapshotAlpha * (1f - p),
+            snapshotScale = start.snapshotScale,
+            snapshotOffset = start.snapshotOffset,
+            snapshotClip = start.snapshotClip,
+            snapshotClipCornerPx = start.snapshotClipCornerPx,
+        )
+    }
+
     /** [start] pushed on to [DetailZoomTokens.FallbackScale] of itself, about the page's middle. */
     fun fallbackCommitTarget(start: DetailZoomFrame, page: Rect): DetailZoomFrame {
         val scale = start.scale * DetailZoomTokens.FallbackScale

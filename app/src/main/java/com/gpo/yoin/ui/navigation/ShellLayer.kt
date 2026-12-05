@@ -6,6 +6,11 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import com.gpo.yoin.ui.experience.LocalWindowCovered
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.getValue
@@ -41,17 +46,38 @@ internal fun ShellUnderPages(
     covered: Boolean,
     pageSettled: () -> Boolean,
     chromeOverPages: () -> Float = { 0f },
+    // How far in a page sliding directly over the shell is: the shell shifts toward the start edge.
+    slideOver: () -> Float = { 0f },
     shell: @Composable () -> Unit,
     pages: @Composable () -> Unit,
 ) {
     val chromeLayer = rememberGraphicsLayer()
     val chrome = remember(chromeLayer) { ShellChromeMirror(chromeLayer) }
+    // Hidden at rest under a page: Home's per-frame work holds (the mini player's tick, the wave),
+    // as under a covering window.
+    val windowCovered = LocalWindowCovered.current
+    val currentCovered = rememberUpdatedState(covered)
+    val currentPageSettled = rememberUpdatedState(pageSettled)
+    val shellCovered = remember(windowCovered) {
+        derivedStateOf { windowCovered.value || (currentCovered.value && currentPageSettled.value()) }
+    }
+    val rtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    if (ZoomBackLog.enabled()) {
+        androidx.compose.runtime.LaunchedEffect(shellCovered) {
+            androidx.compose.runtime.snapshotFlow { shellCovered.value }.collect { held ->
+                ZoomBackLog.d { "shell held=$held (no draw, per-frame work paused)" }
+            }
+        }
+    }
     Box(modifier = Modifier.fillMaxSize()) {
         val drawing = remember { booleanArrayOf(true) }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .then(if (covered) Modifier.clearAndSetSemantics {} else Modifier)
+                .graphicsLayer {
+                    translationX = -SlideParallax * size.width * slideOver() * if (rtl) -1f else 1f
+                }
                 .drawWithContent {
                     val draw = !(covered && pageSettled())
                     if (draw != drawing[0]) {
@@ -61,7 +87,10 @@ internal fun ShellUnderPages(
                     if (draw) drawContent()
                 },
         ) {
-            CompositionLocalProvider(LocalShellChromeMirror provides chrome) { shell() }
+            CompositionLocalProvider(
+                LocalShellChromeMirror provides chrome,
+                LocalWindowCovered provides shellCovered,
+            ) { shell() }
         }
         // Under a page, an empty spot of the page is not Home's: nothing reaches the shell.
         if (covered) {
@@ -106,6 +135,9 @@ internal fun ShellUnderPages(
         )
     }
 }
+
+/** How far the page beneath a sliding page shifts toward the start edge (iOS ~30%). */
+internal const val SlideParallax = DetailNav3Transitions.UnderlayParallaxFraction
 
 /** The shell's bar as last drawn (its own pose: scroll-hide, Memories, column), for [ShellUnderPages]. */
 internal class ShellChromeMirror(val layer: GraphicsLayer) {

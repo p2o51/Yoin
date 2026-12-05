@@ -124,10 +124,21 @@ internal val LocalDetailZoomHero = staticCompositionLocalOf<DetailZoomHero?> { n
  * Without [zoomKey] (a page opened without a card) this is just [content].
  */
 @Composable
-internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
+internal fun DetailZoomPage(zoomKey: String?, pageKey: String? = null, content: @Composable () -> Unit) {
     val controller = LocalDetailZoom.current
-    if (zoomKey == null || controller == null) {
+    if (controller == null) {
         content()
+        return
+    }
+    if (zoomKey == null) {
+        // No card: the page slides in and out by itself (the stack under it holds still).
+        if (pageKey == null) {
+            content()
+        } else {
+            DetailSlidePage(controller, pageKey) {
+                CompositionLocalProvider(LocalDetailZoomPageScope provides pageKey, content = content)
+            }
+        }
         return
     }
     val transition = LocalNavAnimatedContentScope.current.transition
@@ -141,7 +152,11 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
     }
     // Whether THIS transition is this page's zoom (pushed from / popped to its card) —
     // decided once per direction, as the transition spec that drives it is.
-    val zooms = remember(transition.targetState) { controller.transitionKey == zoomKey }
+    // Per transition OBJECT too: a page beneath moves into the next scene (a push over it, a pop's
+    // target) with a fresh transition whose target is Visible again — not its own open replayed.
+    val zooms = remember(transition, transition.targetState) {
+        controller.transitionKey == zoomKey && (pageKey == null || controller.movingPage == pageKey)
+    }
     val spring: FiniteAnimationSpec<Float> = YoinMotion.slowSpatialSpec(role = YoinMotionRole.Standard)
     val progress = transition.animateFloat(
         transitionSpec = {
@@ -154,6 +169,7 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
         label = "detailZoom",
     ) { target -> if (target == EnterExitState.Visible || !zooms) 1f else 0f }
     val entering = transition.targetState == EnterExitState.Visible
+    SideEffect { state.enteringNow = { transition.targetState == EnterExitState.Visible } }
     SideEffect {
         state.entering = entering
         state.transitionValue = { progress.value }
@@ -177,7 +193,16 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
             controller.endBackChrome(zoomKey)
         }
     }
-    LaunchedEffect(state, transition.targetState, zooms) {
+    // A gesture begun while the last one's cancel still springs back: NavDisplay may hold its
+    // transition where it is (its own settle running), so this page hears the finger itself.
+    LaunchedEffect(state, dispatcherOwner) {
+        dispatcherOwner?.navigationEventDispatcher?.transitionState?.collect { gesture ->
+            if (gesture is NavigationEventTransitionState.InProgress && state.backPhase == BackPhase.Settle) {
+                state.resumeRequests++
+            }
+        }
+    }
+    LaunchedEffect(state, transition.targetState, zooms, state.resumeRequests) {
         ZoomBackLog.d {
             "effect key=$zoomKey cur=${transition.currentState} target=${transition.targetState} zooms=$zooms " +
                 "predictiveFlag=${controller.predictiveBack} transitionKey=${controller.transitionKey} " +
@@ -186,7 +211,9 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
         // A flight, or a settle, runs on its own: NavDisplay moving this transition again (it
         // returns to this page when the pop is taken over) does not stop it.
         if (state.backPhase == BackPhase.Flight || state.backPhase == BackPhase.Landed) return@LaunchedEffect
-        val predictive = zooms && !entering && !reduced && controller.predictiveBack && dispatcherOwner != null
+        val resuming = state.backPhase == BackPhase.Settle &&
+            dispatcherOwner?.navigationEventDispatcher?.transitionState?.value is NavigationEventTransitionState.InProgress
+        val predictive = (zooms && !entering && controller.predictiveBack || resuming) && !reduced && dispatcherOwner != null
         if (!predictive) {
             if (state.backPhase == BackPhase.Gesture) {
                 state.backPhase = BackPhase.None
@@ -195,6 +222,11 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
             return@LaunchedEffect
         }
         state.settleJob?.cancel()
+        // A gesture that starts while the page is still zooming open: it goes on from the pose on
+        // screen into the shrink, never jumps to full size first.
+        if (state.beginGesture()) {
+            backScope.launch { state.catchUp.animateTo(1f, tween(DetailZoomTokens.GestureCatchUpMs)) }
+        }
         // Under a page that only shrinks in place the card stays where it is, in view.
         controller.setPresented(zoomKey, false)
         state.gestureProgress = 0f
@@ -284,6 +316,7 @@ internal fun DetailZoomPage(zoomKey: String?, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalDetailZoomHero provides hero,
         LocalDetailZoomChromeAlpha provides state.chromeAlpha,
+        LocalDetailZoomPageScope provides pageKey,
         // The zoom is the page's entrance: the hero's staged grow-in would fight it.
         LocalSkipStagedReveal provides true,
     ) {
@@ -331,9 +364,32 @@ internal class DetailZoomPageState(
 
     /** The finger's progress (raw, 0..1) from the window's dispatcher: a snapshot value read in draw. */
     var gestureProgress by mutableFloatStateOf(0f)
+
+    /** Gestures begun during a cancel's settle (they restart the page's back handling). */
+    var resumeRequests by androidx.compose.runtime.mutableIntStateOf(0)
     var settleJob: Job? = null
     val flight = Animatable(0f)
     val settle = Animatable(0f)
+
+    /** Whether the entry's transition heads in right now (read at draw time, not a composition's copy). */
+    var enteringNow: () -> Boolean = { entering }
+
+    /** A gesture begun mid-open: the open pose it started from, blended into the shrink over [catchUp]. */
+    private var gestureFrom: DetailZoomFrame? = null
+    val catchUp = Animatable(1f)
+    private var lastRegularT = 1f
+    private var lastRegularFrame = DetailZoomFrame.Rest
+    private var lastBackFrame: DetailZoomFrame? = null
+
+    /** Returns whether the gesture starts from a page still opening (then [catchUp] runs 0 → 1). */
+    suspend fun beginGesture(): Boolean {
+        val from = lastRegularFrame.takeIf { lastRegularT < 1f }
+        gestureFrom = from
+        lastBackFrame = null
+        catchUp.snapTo(if (from != null) 0f else 1f)
+        ZoomBackLog.d { "gesture from open t=%.3f blend=%s".format(lastRegularT, from != null) }
+        return from != null
+    }
 
     /** The gesture's last progress (raw) and its eased preview, as drawn. */
     var releasedProgress: Float = 0f
@@ -384,6 +440,11 @@ internal class DetailZoomPageState(
         if (t == cachedT && version == cachedVersion) return cachedFrame
         cachedVersion = version
         val frame = computeFrame(t)
+        // The open's own frames (a pop's seek is not an open): where a mid-open gesture starts from.
+        if (enteringNow()) {
+            lastRegularT = t
+            lastRegularFrame = frame
+        }
         // A frame computed before the page box was placed is not kept: the draw in the
         // same frame computes it again with the page in place.
         cachedT = if (pageRect() != null) t else Float.NaN
@@ -458,9 +519,9 @@ internal class DetailZoomPageState(
                 releasedProgress = gestureProgress.coerceIn(0f, 1f)
                 lastPreviewEased = YoinMotion.backGestureEasing.transform(releasedProgress)
                 controller.lastDrawnProgress = 1f - releasedProgress
-                DetailZoomGeometry.previewFrame(lastPreviewEased, page, fromLeftEdge, endCorner, margin)
+                fromOpen(DetailZoomGeometry.previewFrame(lastPreviewEased, page, fromLeftEdge, endCorner, margin), page)
             }
-            BackPhase.Settle -> DetailZoomGeometry.previewFrame(settle.value, page, fromLeftEdge, endCorner, margin)
+            BackPhase.Settle -> fromOpen(DetailZoomGeometry.previewFrame(settle.value, page, fromLeftEdge, endCorner, margin), page)
             BackPhase.Flight -> {
                 val u = flight.value
                 controller.lastDrawnProgress = 1f - u
@@ -480,6 +541,7 @@ internal class DetailZoomPageState(
             BackPhase.Landed -> DetailZoomFrame.Rest.copy(alpha = 0f)
             BackPhase.None -> DetailZoomFrame.Rest
         }
+        if (phase == BackPhase.Gesture || phase == BackPhase.Settle) lastBackFrame = frame
         controller.lastDrawnScale = frame.scale
         controller.lastDrawnAlpha = frame.alpha
         ZoomBackLog.tick {
@@ -505,11 +567,23 @@ internal class DetailZoomPageState(
 
     fun debugCard(): Rect? = flightSource?.container
 
+    /** The shrink pose, still blending out of the open pose a mid-open gesture began from. */
+    private fun fromOpen(preview: DetailZoomFrame, page: Rect): DetailZoomFrame {
+        val from = gestureFrom ?: return preview
+        val w = catchUp.value
+        if (w >= 1f) {
+            gestureFrom = null
+            return preview
+        }
+        return DetailZoomGeometry.blend(from, preview, w, page)
+    }
+
     fun beginFlight(): Boolean {
         val page = pageRect()
         val endCorner = density?.run { BackMotionTokens.PopPageCornerRadius.toPx() } ?: 0f
         val margin = density?.run { DetailZoomTokens.PreviewEdgeMargin.toPx() } ?: 0f
-        flightStart = if (page != null) {
+        // Exactly the pose on screen (a mid-open gesture's blend included).
+        flightStart = lastBackFrame ?: if (page != null) {
             DetailZoomGeometry.previewFrame(lastPreviewEased, page, fromLeftEdge, endCorner, margin)
         } else {
             DetailZoomFrame.Rest
@@ -577,3 +651,60 @@ private class ZoomClipShape(private val rect: Rect, private val cornerPx: Float)
     override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline =
         Outline.Rounded(RoundRect(rect, CornerRadius(cornerPx)))
 }
+
+/**
+ * A page opened without a card (from inside a page, a link, Now Playing, a widget): it slides in
+ * from the end edge over the stack and back out, on the entry's own transition — NavDisplay's
+ * predictive back seeks it 1:1 with the finger. The page beneath shifts toward the start edge with
+ * it (iOS parallax, [DetailZoomController.slideOverProgress]) and dims under it. Only the page the
+ * transition moves ([DetailZoomController.movingPage]) slides; the pages beneath hold still.
+ */
+@Composable
+private fun DetailSlidePage(controller: DetailZoomController, pageKey: String, content: @Composable () -> Unit) {
+    val transition = LocalNavAnimatedContentScope.current.transition
+    val moving = remember(transition, transition.targetState) { controller.movingPage == pageKey }
+    val progress = transition.animateFloat(
+        transitionSpec = {
+            if (controller.predictiveBack) {
+                tween(com.gpo.yoin.ui.navigation.DetailNav3Transitions.PredictivePopDurationMs, easing = LinearEasing)
+            } else {
+                YoinMotion.nav3SlideSpec()
+            }
+        },
+        label = "detailSlide",
+    ) { target -> if (target == EnterExitState.Visible || !moving) 1f else 0f }
+    if (moving) {
+        SideEffect { controller.noteSlide(pageKey) { progress.value } }
+    }
+    DisposableEffect(controller, pageKey) {
+        ZoomBackLog.d { "page composed (slide) $pageKey" }
+        onDispose {
+            ZoomBackLog.d { "page DISPOSED (slide) $pageKey" }
+            controller.endSlide(pageKey)
+        }
+    }
+    val rtl = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+    val sliding by remember { derivedStateOf { progress.value < 1f } }
+    Box(modifier = Modifier.fillMaxSize().voteHighFrameRate(sliding)) {
+        // The page beneath dims as this one comes over it.
+        Spacer(
+            modifier = Modifier.matchParentSize().drawBehind {
+                val p = progress.value
+                if (p > 0f && p < 1f) drawRect(Color.Black, alpha = SlideScrimAlpha * p)
+            },
+        )
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    val p = progress.value
+                    translationX = (1f - p) * size.width * if (rtl) -1f else 1f
+                },
+        ) {
+            content()
+        }
+    }
+}
+
+/** The page beneath a sliding page darkens to this much black (DetailNav3Transitions.UnderlayDimAlpha). */
+private const val SlideScrimAlpha = 1f - com.gpo.yoin.ui.navigation.DetailNav3Transitions.UnderlayDimAlpha

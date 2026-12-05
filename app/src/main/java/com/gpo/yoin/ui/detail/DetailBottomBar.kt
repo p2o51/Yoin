@@ -1,6 +1,7 @@
 package com.gpo.yoin.ui.detail
 
 import com.gpo.yoin.ui.navigation.zoom.LocalDetailZoomChromeAlpha
+import com.gpo.yoin.ui.navigation.mirroredShellChrome
 import androidx.compose.ui.graphics.graphicsLayer
 import android.app.Activity
 import android.app.ActivityOptions
@@ -155,7 +156,11 @@ fun DetailBottomBar(
         } else {
             YoinMotion.slideOutVertically(role = YoinMotionRole.Standard) { it }
         },
-        modifier = modifier.then(
+        modifier = modifier
+            // Drawn through a layer the page stack can draw again over a page going back to
+            // this one (PageStackScene): the one bar stays on top of the shrinking page.
+            .mirroredShellChrome()
+            .then(
             // A zoom page's back gesture: the shell's own bar, under the shrinking page, is the
             // one bar on screen — this one bows out with the gesture (read at draw time).
             if (zoomChromeAlpha != null) Modifier.graphicsLayer { alpha = zoomChromeAlpha() } else Modifier,

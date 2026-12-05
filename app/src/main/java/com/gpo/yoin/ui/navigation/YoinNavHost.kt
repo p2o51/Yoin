@@ -94,6 +94,7 @@ import androidx.lifecycle.viewmodel.compose.LocalViewModelStoreOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
 import androidx.lifecycle.withResumed
+import androidx.navigation3.runtime.NavKey
 import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
@@ -305,13 +306,18 @@ internal fun YoinNavHost(
         // Cleared by every push and pop before their first frame; entries set it once settled.
         var topPageSettled by remember { mutableStateOf(false) }
         var nextRouteInstance by rememberSaveable { androidx.compose.runtime.mutableLongStateOf(1L) }
+        var pendingBackAfterFlight by remember { mutableStateOf(false) }
         val popPage: () -> Boolean = remember(backStack) {
             {
                 if (backStack.size > 1) {
                     // A committed back gesture on a zoom page is taken over: the page keeps its
                     // route while it flies into its card, and pops itself once it has landed.
-                    ZoomBackLog.d { "popPage top=${backStack.lastOrNull()} size=${backStack.size}" }
-                    if (!zoomController.takeOverPop((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull)) {
+                    ZoomBackLog.d { "popPage top=${backStack.lastOrNull()} size=${backStack.size} flying=${zoomController.flying}" }
+                    if (zoomController.flying != null) {
+                        // Back again while a page flies home: it is already going; the page under it
+                        // goes back too, once it has landed (rapid double back).
+                        pendingBackAfterFlight = true
+                    } else if (!zoomController.takeOverPop((backStack.lastOrNull() as? YoinRoute)?.zoomKeyOrNull)) {
                         topPageSettled = false
                         backStack.removeLastOrNull()
                     }
@@ -321,27 +327,46 @@ internal fun YoinNavHost(
                 }
             }
         }
-        // Pushes from inside a page (its artist, a track's album, Now Playing over it)
-        // slide; pushes from the shell take the tapped card's zoom key when there is one.
+        val currentZoomEnabled by rememberUpdatedState(zoomEnabled)
+        val zoomKeyFor: (DetailPageKind, String) -> String? = remember(zoomController) {
+            { kind, id -> if (currentZoomEnabled) zoomController.claim(kind, id) else null }
+        }
+        // A push takes the tapped card's zoom key when there is one (a Home / Library card, an
+        // artist page's release): the page zooms out of it. Every other push slides.
         val pushNav3Album: (String) -> Unit = remember(backStack) {
             { albumId ->
-                topPageSettled = false
-                val id = nextRouteInstance++
-                backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id))
+                // The same page again right on top of itself (a double tap): nothing to open.
+                if ((backStack.lastOrNull() as? YoinRoute.Album)?.albumId != albumId) {
+                    topPageSettled = false
+                    val id = nextRouteInstance++
+                    // A card on the page tapped for it (an artist's release): the page zooms out of it.
+                    val zoomKey = zoomKeyFor(DetailPageKind.Album, albumId)
+                    backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id, zoomKey = zoomKey))
+                }
             }
         }
         val pushNav3Artist: (String) -> Unit = remember(backStack) {
             { artistId ->
-                topPageSettled = false
-                val id = nextRouteInstance++
-                backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id))
+                // The same page again right on top of itself (a double tap): nothing to open.
+                if ((backStack.lastOrNull() as? YoinRoute.Artist)?.artistId != artistId) {
+                    topPageSettled = false
+                    val id = nextRouteInstance++
+                    // A card on the page tapped for it (an artist's release): the page zooms out of it.
+                    val zoomKey = zoomKeyFor(DetailPageKind.Artist, artistId)
+                    backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id, zoomKey = zoomKey))
+                }
             }
         }
         val pushNav3Playlist: (String) -> Unit = remember(backStack) {
             { playlistId ->
-                topPageSettled = false
-                val id = nextRouteInstance++
-                backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id))
+                // The same page again right on top of itself (a double tap): nothing to open.
+                if ((backStack.lastOrNull() as? YoinRoute.Playlist)?.playlistId != playlistId) {
+                    topPageSettled = false
+                    val id = nextRouteInstance++
+                    // A card on the page tapped for it (an artist's release): the page zooms out of it.
+                    val zoomKey = zoomKeyFor(DetailPageKind.Playlist, playlistId)
+                    backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id, zoomKey = zoomKey))
+                }
             }
         }
         // Diagnostics (ZoomBack, off unless enabled on the device): the window's back gesture as
@@ -371,34 +396,41 @@ internal fun YoinNavHost(
                     topPageSettled = false
                     backStack.removeLastOrNull()
                 }
+                if (pendingBackAfterFlight) {
+                    pendingBackAfterFlight = false
+                    ZoomBackLog.d { "back queued during the flight -> popPage" }
+                    popPage()
+                }
             }
-        }
-        val currentZoomEnabled by rememberUpdatedState(zoomEnabled)
-        val zoomKeyFor: (DetailPageKind, String) -> String? = remember(zoomController) {
-            { kind, id -> if (currentZoomEnabled) zoomController.claim(kind, id) else null }
         }
         val pushShellAlbum: (String) -> Unit = remember(backStack) {
             { albumId ->
-                topPageSettled = false
-                val id = nextRouteInstance++
-                val zoomKey = zoomKeyFor(DetailPageKind.Album, albumId)
-                backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id, zoomKey = zoomKey))
+                if ((backStack.lastOrNull() as? YoinRoute.Album)?.albumId != albumId) {
+                    topPageSettled = false
+                    val id = nextRouteInstance++
+                    val zoomKey = zoomKeyFor(DetailPageKind.Album, albumId)
+                    backStack.add(YoinRoute.Album(albumId = albumId, instanceId = id, zoomKey = zoomKey))
+                }
             }
         }
         val pushShellArtist: (String) -> Unit = remember(backStack) {
             { artistId ->
-                topPageSettled = false
-                val id = nextRouteInstance++
-                val zoomKey = zoomKeyFor(DetailPageKind.Artist, artistId)
-                backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id, zoomKey = zoomKey))
+                if ((backStack.lastOrNull() as? YoinRoute.Artist)?.artistId != artistId) {
+                    topPageSettled = false
+                    val id = nextRouteInstance++
+                    val zoomKey = zoomKeyFor(DetailPageKind.Artist, artistId)
+                    backStack.add(YoinRoute.Artist(artistId = artistId, instanceId = id, zoomKey = zoomKey))
+                }
             }
         }
         val pushShellPlaylist: (String) -> Unit = remember(backStack) {
             { playlistId ->
-                topPageSettled = false
-                val id = nextRouteInstance++
-                val zoomKey = zoomKeyFor(DetailPageKind.Playlist, playlistId)
-                backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id, zoomKey = zoomKey))
+                if ((backStack.lastOrNull() as? YoinRoute.Playlist)?.playlistId != playlistId) {
+                    topPageSettled = false
+                    val id = nextRouteInstance++
+                    val zoomKey = zoomKeyFor(DetailPageKind.Playlist, playlistId)
+                    backStack.add(YoinRoute.Playlist(playlistId = playlistId, instanceId = id, zoomKey = zoomKey))
+                }
             }
         }
         val musicConfigRev by app.container.musicConfigurationRevision.collectAsState()
@@ -433,10 +465,12 @@ internal fun YoinNavHost(
                 covered = shellCovered,
                 // A page flying home keeps its route (and its settled transition) until it lands:
                 // the shell under it draws all the while.
-                pageSettled = { topPageSettled && zoomController.flying == null },
-                // A page going back: the shell's bar over it, from the gesture's first frame
-                // through the flight, so it is there all along (device QA 2026-12-05).
-                chromeOverPages = { zoomController.shellChromeOverPages() },
+                // Under two pages or more the shell is never seen (the page directly over it is opaque).
+                pageSettled = { backStack.size > 2 || (topPageSettled && zoomController.flying == null) },
+                // A page going back to the shell: the shell's bar over it, from the gesture's first
+                // frame through the flight, so it is there all along (device QA 2026-12-05).
+                chromeOverPages = { if (backStack.size == 2) zoomController.shellChromeOverPages() else 0f },
+                slideOver = { zoomController.slideOverShell() },
                 shell = {
                     // At rest, always visible: the scope Home's Now Playing morph reads.
                     AnimatedVisibility(visible = true, enter = EnterTransition.None, exit = ExitTransition.None) {
@@ -509,15 +543,25 @@ internal fun YoinNavHost(
                     }
                 },
             ) {
+            val pageStackStrategy = remember(zoomController) {
+                PageStackSceneStrategy<NavKey>(
+                    PageStackHost(
+                        topSettled = { topPageSettled && zoomController.flying == null },
+                        chromeOverPages = { zoomController.shellChromeOverPages() },
+                        slideOver = { zoomController.slideOverProgress() },
+                    ),
+                )
+            }
             NavDisplay(
                 backStack = backStack,
                 modifier = Modifier.fillMaxSize(),
                 onBack = { popPage() },
-                // Required when NavDisplay runs inside a SharedTransitionLayout —
-                // otherwise entries participating in shared bounds jump on scene
-                // transitions. Docs: "Animate between destinations" §
-                // SharedTransitionScope.
-                sharedTransitionScope = sharedTransitionScope,
+                // The detail pages as one stack, each composed under the one above (PageStackScene).
+                // No sharedTransitionScope: with one, Navigation 3 wraps every entry in a shared
+                // element keyed by the entry, and a page beneath (an entry of both scenes in a push or
+                // a pop) would draw in the shared-transition overlay, above the page moving over it.
+                // The pages' own shared elements (Now Playing) live in their own windows' scopes.
+                sceneStrategies = listOf(pageStackStrategy),
                 // SaveableStateHolder preserves composable state per entry;
                 // ViewModelStore scopes ViewModels to each NavEntry instance,
                 // so navigating to the same route twice gives a fresh VM.
@@ -564,12 +608,14 @@ internal fun YoinNavHost(
                     // The shell is composed once, under NavDisplay (shellLayer above): the root
                     // entry only holds its place, transparent and touch-through.
                     entry<YoinRoute.Shell> { Box(modifier = Modifier.fillMaxSize()) }
-                    entry<YoinRoute.Album>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                    entry<YoinRoute.Album>(
+                        metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey.takeIf { zoomEnabled }, page = route.toString()) },
+                    ) { route ->
                         ReportPageSettled(isTop = topRoute == route) { settled ->
                             if (topPageSettled != settled) ZoomBackLog.d { "top page settled=$settled ($route)" }
                             topPageSettled = settled
                         }
-                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
+                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }, pageKey = route.toString()) {
                             Nav3AlbumDetailEntry(
                                 route = route,
                                 app = app,
@@ -582,12 +628,14 @@ internal fun YoinNavHost(
                             )
                         }
                     }
-                    entry<YoinRoute.Artist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                    entry<YoinRoute.Artist>(
+                        metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey.takeIf { zoomEnabled }, page = route.toString()) },
+                    ) { route ->
                         ReportPageSettled(isTop = topRoute == route) { settled ->
                             if (topPageSettled != settled) ZoomBackLog.d { "top page settled=$settled ($route)" }
                             topPageSettled = settled
                         }
-                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
+                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }, pageKey = route.toString()) {
                             Nav3ArtistDetailEntry(
                                 route = route,
                                 app = app,
@@ -600,12 +648,14 @@ internal fun YoinNavHost(
                             )
                         }
                     }
-                    entry<YoinRoute.Playlist>(metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey) }) { route ->
+                    entry<YoinRoute.Playlist>(
+                        metadata = { route -> DetailZoomTransitions.metadata(route.zoomKey.takeIf { zoomEnabled }, page = route.toString()) },
+                    ) { route ->
                         ReportPageSettled(isTop = topRoute == route) { settled ->
                             if (topPageSettled != settled) ZoomBackLog.d { "top page settled=$settled ($route)" }
                             topPageSettled = settled
                         }
-                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }) {
+                        DetailZoomPage(zoomKey = route.zoomKey.takeIf { zoomEnabled }, pageKey = route.toString()) {
                             Nav3PlaylistDetailEntry(
                                 route = route,
                                 app = app,
