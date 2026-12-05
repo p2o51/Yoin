@@ -481,31 +481,139 @@ fun chase(dt: Double, tau: Double): Double = 1 - exp(-dt / tau)
 private const val StackSpan = 15
 
 /**
- * The focus transition, all on one progress value [e] (0 rest → 1 focus), so it follows the focus
- * spring and turns round mid-way without a seam (docs/FOCUS-V15.md, "Enter and exit"):
- *  - the cover is the shared element: it moves from the app cover's rect to its focus rect along e,
- *    its rounded corners (the app's 16 dp) squaring off by e .6;
- *  - its edge melts into the pool between e .2 and .85;
- *  - the pool bleeds out of the cover's rect with an inky front between e .04 and .88 (draining
- *    back the same way on exit);
- *  - the lyrics hand off from the app's list to ink between e .55 and 1, at the same top.
+ * The focus transition, all on the STAGE's progress [e] (0 rest → 1 focus; see [FocusInkHandoff]),
+ * so it turns round mid-way without a seam (docs/FOCUS-V15.md, "Enter and exit"):
+ *  - the cover is the shared element: it moves from the app cover's resting rect to its focus rect
+ *    along e, a card (the app's 16 dp corners) until it meets the screen edges (e .6 → .98);
+ *  - the pool bleeds out of the cover's rect with an inky front between e .04 and .88 (draining back
+ *    the same way on exit);
+ *  - the cover's edge melts into the pool between e .2 and .85;
+ *  - the app's lyric list steps aside at once (e 0 → .06, two or three frames: its own focus pose —
+ *    the enlarged list — never shows) and the ink lyrics come in between e .35 and 1, at the focus
+ *    list's top.
  */
-data class FocusTransition(val melt: Float, val cornerPx: Float, val lyricsAlpha: Float, val reveal: FloatArray)
+data class FocusTransition(
+    val melt: Float,
+    val cornerPx: Float,
+    val lyricsAlpha: Float,
+    val appListAlpha: Float,
+    val reveal: FloatArray,
+)
 
-fun focusTransition(e: Float, density: Float, widthPx: Float, heightPx: Float): FocusTransition {
+fun focusTransition(e: Float, density: Float, widthPx: Float, heightPx: Float, poolIn: Float = 1f): FocusTransition {
     val x = e.coerceIn(0f, 1f).toDouble()
-    val reach = sstep(0.04, 0.88, x).toFloat()
+    // the pool bleeds in with e — and, if its first texture arrives late, from where the cover is then
+    val reach = (sstep(0.04, 0.88, x) * poolIn).toFloat()
     return FocusTransition(
         melt = sstep(0.2, 0.85, x).toFloat(),
-        // the cover stays the app's card (16 dp corners) while it grows; it squares off as it meets the screen edges
         cornerPx = 16f * density * (1f - sstep(0.6, 0.98, x).toFloat()),
-        lyricsAlpha = sstep(0.55, 1.0, x).toFloat(),
-        reveal = if (x >= 0.995) {
+        lyricsAlpha = (sstep(0.35, 1.0, x) * poolIn).toFloat(),
+        appListAlpha = 1f - sstep(0.0, 0.06, x).toFloat(),
+        reveal = if (x >= 0.995 && poolIn >= 0.999f) {
             floatArrayOf(1e6f, 0f, 1f)
         } else {
             // the front's wobble grows with it: at rest nothing shows outside the cover
             val wobble = 54f * density * (reach * 3f).coerceAtMost(1f)
             floatArrayOf(reach * kotlin.math.hypot(widthPx, heightPx) * 1.05f, wobble, 40f * density * (reach * 3f).coerceIn(0.05f, 1f))
         },
+    )
+}
+
+/**
+ * The stage's own progress. The app's focus spring is fast (~¼ s) and moves the app's own layout to
+ * its focus pose; the stage follows the spring's DIRECTION on a slower, velocity-continuous spring
+ * (critically damped, settles in ~0.6 s), so the cover, the ink and the lyrics have time to move
+ * while the app's controls and title keep their spring. A reversal mid-way turns the stage round
+ * from where it is. It also latches what the transition runs between: the app cover's resting rect
+ * (taken while the app is at rest) and the focus list's top (taken while the app is in focus), so
+ * the app's own in-between poses never show through.
+ */
+class FocusInkHandoff {
+    var e = 0f
+        private set
+    private var v = 0f
+    private var target = 0f
+    private var lastApp = 0f
+
+    /** The app cover's rect at rest (dp, x y w h), the stage's start and end. */
+    var restCover: FloatArray? = null
+        private set
+
+    /** The app list's top in focus (dp), where the ink lyrics hand off. */
+    var focusLyricsTop = Float.NaN
+        private set
+
+    val active: Boolean get() = e > 0.001f || target > 0f
+
+    /** One frame: [appFocus] the app's focus progress; returns the stage's. */
+    fun step(appFocus: Float, dt: Double, reduced: Boolean, appCover: FloatArray?, appLyricsTop: Float): Float {
+        val a = appFocus.coerceIn(0f, 1f)
+        target = when {
+            a >= 0.999f -> 1f
+            a <= 0.001f -> 0f
+            a > lastApp + 1e-4f -> 1f
+            a < lastApp - 1e-4f -> 0f
+            else -> target
+        }
+        lastApp = a
+        if (a <= 0.001f && appCover != null) restCover = appCover.copyOf()
+        if (a >= 0.999f && !appLyricsTop.isNaN()) focusLyricsTop = appLyricsTop
+        if (reduced) {
+            e = target
+            v = 0f
+            return e
+        }
+        val w = HandoffOmega
+        val h = dt.toFloat().coerceIn(0f, 0.05f)
+        // semi-implicit critically damped spring
+        v += (w * w * (target - e) - 2f * w * v) * h
+        e += v * h
+        if (e <= 0f) {
+            e = 0f
+            if (v < 0f) v = 0f
+        } else if (e >= 1f) {
+            e = 1f
+            if (v > 0f) v = 0f
+        }
+        if (abs(target - e) < 0.0015f && abs(v) < 0.01f) {
+            e = target
+            v = 0f
+        }
+        return e
+    }
+
+    private companion object {
+        /** rad/s: settles (to 1 %) in about 0.6 s. */
+        const val HandoffOmega = 8f
+    }
+}
+
+/** Who draws what on one frame: the stage, or the app's own cover and lyric list. */
+data class FocusHandover(val drawing: Boolean, val coverOwned: Float, val lyricsOwned: Float, val poolActive: Boolean)
+
+/**
+ * The hand-over for stage progress [e]: from the first frame the stage moves it draws, and owns the
+ * cover (if its art is ready — it is prepared at rest) and the lyric list (as the transition says);
+ * at rest the app draws its own.
+ */
+fun focusHandover(
+    e: Float,
+    appFocus: Float,
+    artReady: Boolean,
+    hasLyrics: Boolean,
+    glyphsFailed: Boolean,
+    poolReady: Boolean,
+): FocusHandover {
+    val drawing = e > 0.001f && artReady
+    // the app's list starts into its (enlarged) focus pose on the app's own fast spring: it steps aside
+    // by app focus .1, and stays aside until the stage is home
+    val stageSide = sstep(0.0, 0.06, e.coerceIn(0f, 1f).toDouble()).toFloat()
+    val appSide = sstep(0.0, 0.1, appFocus.coerceIn(0f, 1f).toDouble()).toFloat()
+    val list = 1f - maxOf(stageSide, appSide)
+    return FocusHandover(
+        drawing = drawing,
+        coverOwned = if (drawing) 1f else 0f,
+        lyricsOwned = if (drawing && hasLyrics && !glyphsFailed) 1f - list else 0f,
+        poolActive = drawing && poolReady,
     )
 }

@@ -41,7 +41,7 @@ Code: `app/src/main/java/com/gpo/yoin/ui/nowplaying/focusink/`.
 | Bottom entry | enDur 1.1 s, enDrift 74 dp, emerge +9 dp |
 | Track change | trDur 1.3 s (swap at .45, ×.35 if another skip arrives), trLinger 8 s, trRaw .6, trWave 1.2, trPal .5 s, trSpin .35 |
 | Palette | k-means 7 on a 40 × 40 sample in OKLab, inks ≥ 22° apart, light slots .81–.93, dark .33–.50, chroma .04–.10 / .05–.13, area shares, text roles off the primary hue |
-| Field res | 0.5 px per dp on the normal tier (the prototype's "¼" option; its default ½ = 1 px per dp), .75 high, .35 low |
+| Field res | 0.35 px per dp at ≤ 20 Hz on the normal tier, stepping down to 0.25 / 10 Hz if frames miss vsync (the prototype's default ½ = 1 px per dp; its "¼" option = 0.5) |
 
 ## Pipeline and cost (perf pass, 2026-12-05)
 
@@ -50,29 +50,25 @@ First on-device run (Pixel Tablet, Tensor G2, overridden to 1080 × 2400 @ 420 d
 - **The GPU was the bottleneck.** On every frame of a glide (scroll, entry, exit) — every 120 Hz vsync — both passes redrew. The pool cost about 1.3 GFLOP per redraw (376 k px × ~19 3-D noises). The composite went through a RenderEffect, which means two full-screen offscreens plus the shader. The shader itself did grain and granulation as about 10 hashes on every pixel, ran the line loop on every pixel and computed noise across the whole cover.
 - **Many "slow UI" frames were the UI thread waiting for a backed-up RenderThread.** On top of that the UI thread had real costs per frame: boxed HashMaps in line layout, about 80 uniform JNI calls, a new RenderEffect, and new software bitmaps (covers, atlases) uploaded on the RenderThread.
 
-What changed:
+What changed (two rounds; the second after the device run on 58bda80a3: 59 fps, 2 % jank, but GPU p50 22 ms and pool renders of 29–47 ms wall):
 
 | | Before | Now |
 |---|---|---|
-| Pool | 1 px per dp in an offscreen layer, redrawn with every composite frame | **0.5 px per dp** (normal tier; high .75, low .35), rendered **off the UI thread** into a small hardware texture (`Bitmap.createBitmap(Picture, …, HARDWARE)` on a "FocusInkPool" thread) at **≤ 30 Hz** (low tier 20), only when its inputs change; the composite **cross-fades the last two** so it reads as continuous motion (one period of latency, invisible at this speed) |
-| Composite | RenderEffect: 2 full-screen offscreens + shader, every vsync | **one shader rect drawn straight into the frame**, **≤ 60 Hz**, and only when something changed (paused or still = no draws) |
-| Paper grain + granulation | ~10 hashes per pixel | **two small pre-baked tiles** (128 px grain at 1:1, a 72 dp periodic granulation tile), 2 reads |
-| Cover | noise over the whole cover | noise only near the dissolving edges; the rest is one texture read |
-| Lyrics | 12-way line loop on every pixel | only inside the band of rows the lines touch |
-| Wet blots | 2 blur reads | 2 reads (normal), 1 read (low tier) |
-| Uniforms | new maps and arrays every frame, every uniform sent | reused buffers; **only changed uniforms** go over JNI |
-| Line layout | boxed HashMaps per stack | float arrays, memoised |
-| Textures | software bitmaps uploaded on the RenderThread at first draw | covers, tiles and glyph atlases copied to **hardware bitmaps off the main thread** (HWUI's uploader thread); the atlas is a once-per-line background job |
+| Pool | 1 px per dp in an offscreen layer, redrawn with every composite frame | **0.35 px per dp, ≤ 20 Hz** on the normal tier, only when its inputs change. It is rendered **off the UI thread** by its own `HardwareRenderer` into an `ImageReader`. Its buffers are reused, nothing is allocated per frame and nobody waits for the GPU. Round 1 used `createBitmap(Picture, HARDWARE)`, which allocated a buffer and waited on the GPU queue every time, so the wall time was mostly waiting. The composite **cross-fades the last two textures**. |
+| Composite | RenderEffect (2 full-screen offscreens + shader), every vsync | **one shader rect drawn straight into the frame**: **≤ 60 Hz while something glides** (scroll, entry and exit, a track change, the focus transition), **≤ 30 Hz while only the pool moves**, and never while nothing changes |
+| Quality | fixed | **a ladder with a governor.** Rungs: pool .5 / .35 / .3 / .25 / .25 px per dp at 30 / 20 / 15 / 12 / 10 Hz; the last two drop granulation and the second blur level, and the last drops the quiet rate to 20 Hz. A session starts on its tier's rung: normal on the 2nd, low (power saver, low RAM) on the 4th, high (debug) on the 1st. It steps down if more than 8 % of frames miss their vsync over a 2 s window. |
+| Paper grain + granulation | ~10 hashes per pixel | **two pre-baked tiles**, 2 reads |
+| Cover | noise over the whole cover | noise only near the dissolving edges |
+| Lyrics | 12-way line loop on every pixel | only inside the lines' band of rows |
+| Uniforms | new maps and arrays every frame, every uniform sent | reused buffers; only changed uniforms go over JNI (3–6 per draw on device) |
+| Textures | software bitmaps uploaded on the RenderThread | hardware bitmaps uploaded off the main thread; the atlas is a once-per-line background job (47–60 ms on device, off-thread) |
 
-**Expected cost on the measured device (estimates, to be confirmed with the log below):**
-- Pool: about 94 k px × the same shader ≈ 0.33 GFLOP, about 1 ms of GPU per render at ≤ 30 Hz. That averages to about 0.3–0.5 ms per displayed frame, on the RenderThread through HWUI and never on the UI thread.
-- Composite: 2.6 M px. Most pixels cost a field read plus 2 tile reads. Only the dissolve band (about 0.3 M px), the lyric boxes and, during an exit or entry, the wet quads do more. Total about 1–2 ms of GPU per composite frame, at ≤ 60 Hz.
-- UI thread: expected below 0.5 ms per frame for the step and draw recording, with no allocations of note per frame.
+**Expected effect on the measured device (to be confirmed with the log):**
+- The pool's per-render work drops to about half (0.35 vs 0.5 px per dp) at two-thirds the rate. It no longer stalls the RenderThread with a synchronous allocate-and-wait, which is what inflated both its wall time and the frames around it.
+- The composite runs at half the rate between line changes.
+- Target: GPU p90 ≤ 12 ms. If this device still misses vsyncs, the governor steps down within a couple of seconds and logs it (`FocusInk` tag, "quality level → n").
 
-**Quality tiers.**
-- Normal is the default.
-- Low applies in power saver or on a low-RAM device: pool .35 px per dp at 20 Hz, no granulation, one blur level for the wet blots.
-- High (pool .75 px per dp) is debug only.
+**Quality.** The tiers and the governor are described in the table above.
 
 **Measuring on a device** (all off by default):
 
@@ -97,21 +93,36 @@ Perfetto also shows the `FocusInk.step`, `FocusInk.pool` and `FocusInk.atlas` se
 
 ## Enter and exit
 
-Focus's progress `e` drives everything. It is the app's own focus spring (`immersive × (1 − detail)`), so the choreography follows the spring, can be interrupted mid-way in either direction, and exiting is entering in reverse. It is built in `focusTransition` and `focusStageGeometry`.
+Device check on 58bda80a3 found three problems:
+- Entering showed the app's old focus pose (a bigger rounded cover, enlarged lyrics), held it for about 0.6 s, then cut to the stage.
+- Exiting was a near-cut.
+- The cause: the stage only started when focus did, then had to load the cover, read the palette and render the first pool texture. Meanwhile the app's own focus spring, which settles in about ¼ s, ran the app's focus pose underneath.
 
-| e | What happens |
+The fix:
+
+- **Ready at rest.** The stage is composed whenever the layout can show it, so at rest it prepares the song: the cover and its palette, the lyric layout, the glyph atlas and one pool texture. It draws nothing and runs no frame loop at rest; this takes a few frames per song.
+- **Its own progress.** The stage runs on its own progress `e` (`FocusInkHandoff`). It follows the *direction* of the app's focus spring on a slower, critically damped spring (ω = 8 rad/s, settling in about 0.6 s). It is velocity-continuous, so a reversal mid-way turns round from where it is, and exiting is entering in reverse.
+- **Latched endpoints.** The stage takes the app cover's rect while the app is at rest, and the app list's top while it is in focus. The app's in-between poses never drive what is drawn.
+- **Hand-over** (`focusHandover`):
+  - From the first frame of entering, the stage draws and owns the cover, so the app's cover is hidden.
+  - The app's list steps aside by app focus .1 (about 2–3 frames), because its own focus pose (the enlarged list) starts on the app's spring.
+  - On exit both stay with the stage until `e` is back at 0.
+  - If the first pool texture isn't there yet (for example, focus tapped right after a song change), the stage still draws the cover from frame 1. The pool and the ink lyrics bleed in over 0.3 s once the texture lands; nothing waits.
+- **Tests.** `FocusInkHandoffTest` runs the app's spring against the hand-off frame by frame. It checks that the stage draws from the first frame on exactly the app cover's resting rect and is fully opaque there. It checks that the app's focus cover and enlarged list never show, that exit holds the stage until the cover has shrunk back onto that rect, and that mid-way reversals and reduced motion behave. It is a JVM test: Robolectric runs no AGSL, so the pixels themselves are checked by the WebGL renders.
+
+| e (stage progress) | What happens |
 |---|---|
-| 0 | Exactly the app's resting cover, a 16 dp card. The stage owns the cover from the first frame, drawn on the same rect, so there is no cross-fade between two covers. |
-| 0 → 1 | **The cover is the shared element.** It moves and grows from the app cover's rect to its focus rect (full-bleed on a phone). It stays a card while it grows; its corners square off between e .6 and .98, as it meets the screen edges. |
-| .04 → .88 | **The pool bleeds out of the cover.** It is revealed by distance from the cover's rect, with an inky, wobbling front (54 dp wobble, 40 dp feather; both start from zero so nothing pokes out at rest) until it reaches the farthest corner. Outside the front, the app's resting room still shows. On exit the ink drains back into the cover the same way. |
-| .2 → .85 | **The cover's edge melts** into the pool: the dissolve, the edge tendrils and flow, and the status-bar scrim all fade in by this amount. |
-| .55 → 1 | **The lyrics hand off.** The app's list fades out while the ink lyrics fade in at the same top, which is the app list's own top, followed every frame. In the same left column, at the same text column width. The current line stays where it is. |
-| along e | The controls and title keep the app's own focus motion on the same spring. |
-| ≥ .995 | The pool covers the screen. The background stops drawing the room under it, and the edge dots move to an overlay above the pool. |
+| 0 | The app's resting player. |
+| first frame > 0 | The stage draws the cover exactly on the app cover's resting rect (a 16 dp card). The app's cover and list step aside. |
+| 0 → 1 | **The cover is the shared element.** It grows from that rect to its focus rect (full-bleed on a phone). It stays a card until it meets the screen edges (corners square off between e .6 and .98). |
+| .04 → .88 | **The pool bleeds out of the cover**, revealed by distance from the cover's rect with an inky, wobbling front. The wobble and feather grow from zero. Outside the front the app's resting room still shows. On exit the ink drains back into the cover. |
+| .2 → .85 | **The cover's edge melts** into the pool: dissolve, tendrils and flow, and the status-bar scrim. |
+| .35 → 1 | **The ink lyrics come in** at the focus list's top, in the focus column. |
+| ≥ .995 | The pool covers the screen. The background stops drawing the room under it, and the edge dots move to an overlay above it. |
 
-On a predictive-back preview, the stage (and the dots) shrink in place with the rest of the stage, the app's `backPreviewTransform`.
+The app's controls and title keep their own focus motion. On a predictive-back preview the stage and the dots shrink in place with the rest of the stage (`backPreviewTransform`).
 
-Frame strips: `focus-v15-android/side-by-side/transition-enter-strip.jpg` and `…-exit-strip.jpg` (e = 0, .15, .3, .45, .6, .75, .9, 1).
+Frame strips (stage progress e = 0, .15, .3, .45, .6, .75, .9, 1): `focus-v15-android/side-by-side/transition-enter-strip.jpg` and `…-exit-strip.jpg`.
 
 ## The edge dots (波点)
 
@@ -135,7 +146,7 @@ Renders: `focus-v15-android/side-by-side/layout-dusk-dark-wide-1280x800-t11.2.jp
 - **Cover sample.** The cover is sampled bilinearly at each cell's centre, which is what the prototype's `drawImage` does. That gives palette parity: on identical pixels the palette matches the prototype exactly (`FocusInkPaletteTest`).
 - **The pool flows only while music plays.** The prototype always runs. Pausing freezes the pool, as the earlier notes proposed, to save battery.
 - **Entering and leaving focus.** See "Enter and exit". The app's own cover and list stay in place for gestures and TalkBack, but are not drawn while the stage owns them. Tapping still works on the app cover's rect, which is smaller than the full-bleed cover.
-- **Pool resolution.** The pool renders at 0.5 px per dp, the prototype's own "¼" field option, instead of its default ½. Renders at both resolutions differ only at grain level.
+- **Pool resolution.** The pool renders at 0.35 px per dp (normal tier), against the prototype's 1 px per dp default. The pool is low-frequency: renders at 1, 0.5 and 0.35 px per dp differ only at grain level. The finest term, the paper's tooth roughening the ink edges at 2.6–6.5 dp, softens a little.
 - **Lyric position.** The ink lyrics start at the app list's top in focus (14 dp below its slot top) rather than the prototype's fixed 495 dp, so the hand-off has no jump. On a 412 × 915 phone that is a few dp higher.
 - **Status-bar icons** follow the cover's top luminance (light icons if < .42). The prototype recoloured its fake status bar.
 - **A new track's cover must load first.** The track change starts once the new cover has loaded and been read. Until then the old cover and words stay, and the old song's clock holds. The prototype's slower 「自然播完」 change for a song that ends by itself is not ported: the app can't yet tell an auto-advance from a skip here.

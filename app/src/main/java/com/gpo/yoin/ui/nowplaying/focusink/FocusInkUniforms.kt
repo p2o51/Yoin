@@ -347,18 +347,33 @@ private val OldAreaNames = arrayOf("uB0", "uB1", "uB2", "uB3")
 private val StirNames = arrayOf("uStir0", "uStir1", "uStir2")
 private val StirKNames = arrayOf("uStirK0", "uStirK1", "uStirK2")
 
-/**
- * The pool's resolution in px per dp for a quality [tier]: normal 0.5 (the prototype's own "¼"
- * field option — it is low-frequency, NOTES: 「看不出差别」), high 0.75, low 0.35; capped for very large windows.
- */
-fun focusPoolPx(widthDp: Float, heightDp: Float, tier: FocusInkTier = FocusInkTier.Normal): Float =
-    min(tier.poolPx, kotlin.math.sqrt(420_000f / (widthDp * heightDp)) * tier.poolPx)
+/** The pool's texture resolution: [poolPxPerDp], capped for very large windows (~420 k px at 1 px per dp). */
+fun focusPoolPx(widthDp: Float, heightDp: Float, poolPxPerDp: Float): Float =
+    min(poolPxPerDp, kotlin.math.sqrt(420_000f / (widthDp * heightDp)) * poolPxPerDp)
 
-/** Quality tiers (FocusInkStage picks one; debug override in docs/FOCUS-V15.md). */
-enum class FocusInkTier(val poolPx: Float, val poolHz: Float, val quality: Float) {
-    High(0.75f, 30f, 1f),
-    Normal(0.5f, 30f, 1f),
-    Low(0.35f, 20f, 0f),
+/**
+ * One rung of the quality ladder: the pool's px per dp and render rate, whether the paper is
+ * granulated and the blots use both blur levels, and the composite's rate while only the pool moves.
+ */
+data class FocusInkLevel(val poolPx: Float, val poolHz: Float, val quality: Float, val quietHz: Float)
+
+/**
+ * The ladder, best first. The stage starts on its tier's rung and steps down (never back up within a
+ * focus session) when frames keep missing their vsync (FocusInkStage's governor).
+ */
+val FocusInkLevels = listOf(
+    FocusInkLevel(0.5f, 30f, 1f, 60f),
+    FocusInkLevel(0.35f, 20f, 1f, 30f),
+    FocusInkLevel(0.3f, 15f, 1f, 30f),
+    FocusInkLevel(0.25f, 12f, 0f, 30f),
+    FocusInkLevel(0.25f, 10f, 0f, 20f),
+)
+
+/** Where a session starts on [FocusInkLevels]: high is debug only, low is power saver / low RAM. */
+enum class FocusInkTier(val startLevel: Int) {
+    High(0),
+    Normal(1),
+    Low(3),
 }
 
 /** Where the stage puts things for one window (dp): the cover's focus rect, the pool's layout, the lyric frame. */

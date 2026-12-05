@@ -137,7 +137,7 @@ class FocusInkRenderDumpTest {
         val full = geo.coverFull
         val cover = if (s.e >= 1f) full else FloatArray(4) { rest[it] + (full[it] - rest[it]) * s.e }
         val tr = focusTransition(s.e, density, s.w * density, s.h * density)
-        val poolPx = focusPoolPx(s.w, s.h, FocusInkTier.Normal)
+        val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[FocusInkTier.Normal.startLevel].poolPx)
         val input = FocusInkFrameInput(
             widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = s.dark,
             fieldTime = t, spin = track?.spin ?: 0.0, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),

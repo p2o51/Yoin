@@ -33,7 +33,7 @@ class FocusInkTransitionTest {
             prev = t
         }
         // the lyrics hand off late, once the cover has mostly grown
-        assertEquals(0f, focusTransition(0.55f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
+        assertEquals(0f, focusTransition(0.35f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
     }
 
     @Test

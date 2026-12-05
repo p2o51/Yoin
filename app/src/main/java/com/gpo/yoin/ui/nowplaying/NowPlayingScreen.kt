@@ -617,10 +617,7 @@ fun NowPlayingScreen(
                     // Focus v15 paints the room: the old field steps aside, the dots move above the pool,
                     // and once the pool covers the screen the room underneath isn't drawn at all.
                     focusPoolOwned = { focusInkHost.poolActive },
-                    focusPoolOpaque = {
-                        val p = stageProgress
-                        focusInkHost.poolActive && p != null && p.immersive * (1f - p.detail) >= 0.995f
-                    },
+                    focusPoolOpaque = { focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f },
                     bandOverlay = focusBandOverlay,
                     darkRoom = darkRoom,
                     lightRoom = lightRoom,
