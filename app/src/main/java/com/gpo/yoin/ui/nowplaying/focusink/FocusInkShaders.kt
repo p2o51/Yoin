@@ -510,14 +510,16 @@ vec4 coverPass(vec2 P, float gr) {
   // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
   float wD = max(max(uEdgeM.z * smoothstep(W * .5, W, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x));
   float wide = 70. * melt * wD;
-  float ra = 1. - smoothstep(-(.5 + 22. * fr + wide), .5 + 8. * fr + wide, sdc + fib * fr);
+  // at rest exactly the app's card edge: about a device pixel of antialiasing, not a dp
+  float aa = .6 / uPx;
+  float ra = 1. - smoothstep(-(aa + 22. * fr + wide), aa + 8. * fr + wide, sdc + fib * fr);
   float outside = step(sdc, 0.) < .5 ? 1. : 0.;
   // past a side that doesn't dissolve only the card's own feather reaches
   bool sideOnly = L.y < 0. || (L.x < 0. && uEdgeM.x < .5) || (L.x > W && uEdgeM.z < .5) || (L.y > H && uEdgeM.w < .5);
   if (outside > .5 && (sideOnly || melt < .002)) {
     if (ra < .002) return vec4(0.);
     vec3 ce = covC(clamp(uv, 0., 1.));
-    return vec4((ce + gr * uGrain) * ra * (1. - .14 * uEntC.y), ra * (1. - .14 * uEntC.y));
+    return vec4((ce + gr * uGrain * melt) * ra * (1. - .14 * uEntC.y), ra * (1. - .14 * uEntC.y));
   }
   float sh0 = 1. - smoothstep(0., uScrim.z, L.y);
   sh0 = sh0 * sh0 * (3. - 2. * sh0) * uScrim.x * melt;
@@ -535,7 +537,8 @@ vec4 coverPass(vec2 P, float gr) {
     vec3 c0 = covC(vec2(uv.x, clamp(uv.y, 0., 1.)));
     c0 = uScrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, vec3(1.), .85), sh0);
     float ta = ra * (1. - .14 * uEntC.y);
-    return vec4((c0 + gr * uGrain) * ta, ta);
+    // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
+    return vec4((c0 + gr * uGrain * melt) * ta, ta);
   }
   // ink in water: three octaves of warp, each riding the last, drifting on the pool's clock
   float et = uEdgeT.x * uEdgeT.y;
@@ -612,7 +615,7 @@ vec4 coverPass(vec2 P, float gr) {
   float sh = 1. - smoothstep(0., uScrim.z, L.y);
   sh = sh * sh * (3. - 2. * sh) * uScrim.x;
   c = uScrim.y > 0. ? mix(c, c * .32, sh * melt) : mix(c, mix(c, vec3(1.), .85), sh * melt);
-  return vec4((c + gr * uGrain) * a, a);
+  return vec4((c + gr * uGrain * melt) * a, a);
 }
 """
 
@@ -805,7 +808,10 @@ vec3 entMask(vec2 P) {
   vec2 fcc = uEntF.xy + uEntF.zw * .5;
   vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
   float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
-  ink *= 1. - (1. - smoothstep(-70., 0., sdF + wi * 40.)) * (1. - smoothstep(.9, 1., uEntR2.w));
+  // continuous with the sinking (round 7c: held to geo .9–1 it filled all at once at the end, and opened a
+  // rectangular hole at the start of the exit)
+  // (leaving, the pool stays under the shrinking cover and drains with the front: no hole, no straight edge)
+  if (uEntR2.y < .5) ink *= 1. - (1. - smoothstep(-70., 0., sdF + wi * 40.)) * (1. - smoothstep(.25, .95, uEntR2.w));
   float tf = (qd - uEntA.z + 20.) / 24.;
   float rim = exp(-tf * tf) * (1. - ink);
   return vec3(ink, damp, rim);
@@ -978,7 +984,7 @@ half4 main(float2 fc) {
   if (o.a <= 0.) return half4(0.);
   float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y);
   // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
-  return half4(giveWay(o, cut) * (uLyrAlpha * smoothstep(.55, 1., entMask(fc).x)));
+  return half4(giveWay(o, cut) * (uLyrAlpha * smoothstep(.2, .75, entMask(fc).x)));
 }
 """
 
@@ -1030,7 +1036,7 @@ half4 main(float2 fc) {
       if (float(i) >= uLineCount) break;
       vec4 q = uLQuad[i];
       if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;
-      vec4 o = giveWay(linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]), cut) * (uLyrAlpha * smoothstep(.55, 1., rev));
+      vec4 o = giveWay(linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]), cut) * (uLyrAlpha * smoothstep(.2, .75, rev));
       col = o.rgb + col * (1. - o.a);
       alpha = o.a + alpha * (1. - o.a);
     }

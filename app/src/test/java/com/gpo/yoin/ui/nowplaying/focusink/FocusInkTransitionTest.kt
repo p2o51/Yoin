@@ -36,14 +36,16 @@ class FocusInkTransitionTest {
         val r = focusEntryRect(rest, full, sink)
         assertTrue(r[2] < rest[2] && r[1] > rest[1])
         assertEquals(1f, at(0.30).chrome, 1e-6f)
-        assertEquals(1f, at(0.28).oldLyrics, 1e-6f)
+        // the app's list stays until the ink lines are surfacing
+        assertEquals(1f, at(0.5 * FocusEntryRefSec).oldLyrics, 1e-6f)
+        assertEquals(0f, at(0.05).oldLyrics, 1e-6f)
         // 1. the melt runs ahead of the geometry; the corners have frayed before the sinking is half done
         assertTrue(at(0.6).melt > at(0.6).geo)
         assertEquals(1f, at(0.45).fray, 1e-6f)
-        // 2. a heavy S: no fast start (the first .3 s moves the cover less than 5 %), a soak wave over .20–.72 s
-        assertTrue(at(0.30).geo < 0.05f)
-        assertEquals(1f, at(0.46).soak, 0.01f)
-        assertEquals(0f, at(0.20).soak, 1e-4f)
+        // 2. one ease (round 7c): no fast start (the first .12 s moves the cover under 2 %), a soak wave
+        assertTrue(at(0.12).geo < 0.02f)
+        assertEquals(1f, at(0.35 * FocusEntryRefSec).soak, 0.01f)
+        assertEquals(0f, at(0.08).soak, 1e-4f)
         // the colour ink behind the damp front, both from the cover's edges
         for (k in 1..19) {
             val en = focusEntry(k / 20f)
@@ -51,9 +53,11 @@ class FocusInkTransitionTest {
             assertTrue("damp ahead of ink at ${k / 20f}", f[0] >= f[1])
         }
         // 3. the lines: the current one first, its neighbours .105 s apart
-        val en = at(0.8)
+        val en = at(0.45)
         assertTrue(en.lyr(0) > en.lyr(1) && en.lyr(1) > en.lyr(2))
-        assertEquals(at(0.8).lyr(0), at(0.905).lyr(1), 1e-4f)
+        assertEquals(at(0.45).lyr(0), at(0.45 + 0.06 * FocusEntryRefSec).lyr(1), 1e-4f)
+        // the app's list and the ink lines cross (no empty beat): both partly there somewhere in between
+        assertTrue((1..99).any { k -> val x = focusEntry(k / 100f); x.oldLyrics in 0.2f..0.8f && x.lyr(0) in 0.2f..0.8f })
     }
 
     @Test
@@ -99,7 +103,8 @@ class FocusInkTransitionTest {
         assertTrue("spine right of the cover", spine[0] >= side + FocusSpineGap - 0.5f && spine[0] + spine[2] <= 690f)
         assertTrue("spine along the cover", spine[1] >= 0f && spine[1] + spine[3] <= side)
         assertTrue("two lines fit above the title", square.frame.winBottom - square.frame.winTop >= 2 * 38.4f + 13f)
-        assertEquals(0, square.frame.ahead)
+        // as many lines as fit: they may run on down to the title (the transport's cut clears the controls)
+        assertTrue(square.frame.emergeAt in square.frame.winTop + 80f..760f)
         // a short phone keeps the centred half-height cover and every upcoming line
         val short = focusStageGeometry(475f, 751f, false, 24f, 427f, 600f, 690f, Float.NaN, Float.NaN, 0f, 0f)
         assertEquals((475f - 375.5f) / 2f, short.coverFull[0], 0.5f)

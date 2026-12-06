@@ -452,6 +452,15 @@ fun NowPlayingScreen(
     val transportSignal = remember { NowPlayingTransportSignal() }
     // Focus v15 (focusink/FocusInkStage): the phone column tells it where the transport sits.
     val focusInkHost = LocalFocusInkHost.current ?: remember { FocusInkHost() }
+    val latestStageMode by rememberUpdatedState(stageMode)
+    // round 7c: when the ink stage drives Focus, the app's immersive progress rides its clock
+    SideEffect {
+        stageProgress?.immersiveDriver = if (focusInkHost.drivesFocus) {
+            { focusInkHost.appPose }
+        } else {
+            null
+        }
+    }
     // The edge dots (EdgeDotBand) keep their short reminder over the v15 pool.
     val focusBandOverlay = remember { FocusBandOverlay() }
 
@@ -627,6 +636,8 @@ fun NowPlayingScreen(
                     // Focus v15 paints the room: the old field steps aside, the dots move above the pool,
                     // and once the pool covers the screen the room underneath isn't drawn at all.
                     focusPoolOwned = { focusInkHost.poolActive },
+                    // the dots burst as the stage's band opens (round 7c: they spent their burst unseen)
+                    bandBirthAt = { if (focusInkHost.drivesFocus) 0.5f else 0.02f },
                     focusPoolOpaque = { focusInkHost.poolActive && focusInkHost.stageProgress >= 0.995f },
                     bandOverlay = focusBandOverlay,
                     darkRoom = darkRoom,
@@ -659,9 +670,16 @@ fun NowPlayingScreen(
                     isPlaying = uiState.isPlaying,
                     dark = roomDark,
                     skipDirection = skipDirection,
+                    // the raw request: the app's own immersive progress rides the stage's clock (round 7c)
                     focus = {
                         val p = stageProgress
-                        if (p == null) 0f else p.immersive * (1f - p.detail)
+                        if (p == null) {
+                            0f
+                        } else if (focusInkHost.drivesFocus) {
+                            if (latestStageMode == NowPlayingStageMode.Immersive && p.detail < 0.001f) 1f else 0f
+                        } else {
+                            p.immersive * (1f - p.detail)
+                        }
                     },
                     coverRoot = { transportSignal.focusCoverRoot },
                     host = focusInkHost,
@@ -2274,6 +2292,10 @@ private fun CompactPlayingContent(
                                     // lines mid-exit (QA 2026-11-05).
                                     lyricScale = if (focusOpensList) {
                                         FocusLyricScale
+                                    } else if (inkArmed) {
+                                        // the ink lyrics take over: the app's list leaves at its rest size
+                                        // (round 7c: scaling while it faded read as jitter)
+                                        1f
                                     } else if (focusKeepsList) {
                                         1f + (FocusLyricScale - 1f) * immersiveProgress
                                     } else {
@@ -2924,7 +2946,17 @@ private fun TwoColumnPlayingContent(
     // Focus at ease hides the status bar with the controls (Rebecca's review, YOI-31): on a tablet it
     // carries the system's app handle, a white bar over the top of the cover. The frame pads by the
     // bars' stable insets ([stableSystemBars]), so nothing moves when it goes.
-    FocusStatusBarsHidden(hidden = inFocus && focusOffered && focusIdleEligible && focusIdle.idle)
+    // round 7c: on the stage's clock — hidden only once the stage is well in (past .7), shown again as the
+    // cover comes home (not at the frame the mode flips)
+    val barsWereHidden = remember { booleanArrayOf(false) }
+    val stageNow = focusInkHost?.stageProgress ?: if (inFocus) 1f else 0f
+    val barsHidden = if (inFocus) {
+        focusOffered && focusIdleEligible && focusIdle.idle && stageNow > 0.7f
+    } else {
+        barsWereHidden[0] && stageNow > 0.7f
+    }
+    barsWereHidden[0] = barsHidden
+    FocusStatusBarsHidden(hidden = barsHidden)
     val onBack = { if (stageMode != NowPlayingStageMode.Immersive || !onStageBack()) onDismiss() }
 
     // ── The pieces ───────────────────────────────────────────────────────
@@ -3340,6 +3372,8 @@ private fun TwoColumnPlayingContent(
                 val centredNow by rememberUpdatedState(centred)
                 val restPose = budget.rest
                 val focusPose = budget.focus
+                // Focus v15: the stage's cover from this settled size, never from the cover in motion
+                SideEffect { focusInkHost?.focusCoverSize = focusPose.cover.value }
                 val titleInBar = budget.titleForm == DualPaneTitleForm.TopBar
                 // A short window keeps its bar in focus: it carries the title. Elsewhere the bar
                 // steps away and gives its height to the cover.
@@ -6180,19 +6214,14 @@ private const val FocusIdleMs = 4_000L
 @Composable
 internal fun rememberFocusTextColor(base: Color, dim: Boolean): Color {
     val host = LocalFocusInkHost.current ?: return base
-    val on by remember(host) { derivedStateOf { host.poolActive && host.stageProgress > FocusToneFrom } }
-    val shown by animateFloatAsState(
-        targetValue = if (on) 1f else 0f,
-        animationSpec = tween(durationMillis = FocusToneFadeMs),
-        label = "focusTextTone",
-    )
+    // round 7c: continuous with the stage (a step and its own tween lagged 200 ms behind Focus's end)
+    val p = if (host.poolActive) host.stageProgress else 0f
+    val shown = p.let { x -> val t = ((x - 0.25f) / 0.5f).coerceIn(0f, 1f); t * t * (3f - 2f * t) }
     val tone = if (dim) host.textDim else host.textTitle
     if (shown <= 0.001f || tone == Color.Unspecified) return base
     return androidx.compose.ui.graphics.lerp(base, tone, shown)
 }
 
-private const val FocusToneFrom = 0.5f
-private const val FocusToneFadeMs = 600
 
 /**
  * Focus v15's spine (owner, round 5): on near-square, portrait-tablet and two-column windows the album's

@@ -375,6 +375,62 @@ All the knobs are in one place, `FocusInteractParams`, at the prototype's defaul
 
 Renders (the shaders through the WebGL harness, which now runs the pool's history frame by frame): `focus-v15-android/interact/strip-{seek2,seek6,pause,next}-{lime-light,stvincent-dark}.jpg`.
 
+## Round 7c: one clock, a continuous entry and exit, as many lines as fit
+
+From Rebecca's review of #482 + #487, and 51: "进入 focus 和退出的时候应该要连贯一些"; "歌词只有两行了…空间不够的时候可以最少到 2-3 行".
+
+**One clock**
+- When the stage drives Focus (eligible and prepared), the app's own immersive progress is the stage's pose (`NowPlayingStageProgress.immersiveDriver` = `FocusInkHost.appPose`, the cover's own ease). The cover, the app's layout, the chrome, the controls, the tabs, the rating and the spine all move on one clock.
+  - Before this, the app's spring finished in ~0.25 s while the stage ran 1.65 s / 0.8 s, so on exit the UI slammed back 0.55 s before the cover.
+  - It also removes the 1–2 frame twitch of the app cover before the stage woke.
+- The stage takes the raw request (Immersive, not expanded) as its target. It latches the rest cover only when it is at rest, and the focus lyric top only when it has arrived.
+
+**The entry: 0.9 s, single eases, overlapping**
+
+| Phase | e |
+|---|---|
+| Cover sinks | .08–.82 (one smoothstep; the quintic-over-smoothstep double S is gone) |
+| Press | 0–.12 |
+| Melt | .03–.55 |
+| Damp | .03–.75 |
+| Colour ink | .10–.92 |
+| Soak wave | .10–.60 |
+| App list leaves | .12–.50 |
+| Ink lines condense | .18–.66, the neighbours .06 apart (they cross the list; no empty beat) |
+| Chrome gone | by .33 |
+
+**The exit: 0.5 s on its own curve**
+- The cover moves from the first frame on an ease-out (geo = e³).
+- The press, the fray and the soak wave never replay.
+- The pool stays under the shrinking cover and drains with the front, so there is no rectangular hole.
+- A reversal mid-way blends the two curves over 0.25 s.
+- The lyrics cross the same way back.
+
+**Other fixes**
+- **Chrome:** it leaves within ~0.3 s and returns early in the exit (eased). The status bar (two columns, at ease) hides only past stage 0.7 and returns as the cover comes home.
+- **Two-column cover:** computed from settled geometry (the focus pose's size at the resting corner), never from the app cover in motion.
+- **The cover at rest:**
+  - The paper's grain comes onto it with the melt, so it is the app's own clean print at e = 0.
+  - Its edge has device-pixel antialiasing.
+- **The ink under Focus's cover:** surfaces continuously with the sinking (geo .25–.95), not all at once at the end.
+- **App list:** it leaves at its rest size, without scaling.
+- **Line gating:** milder (ink .2–.75), so a line comes up as its colour ink arrives.
+- **Text tones:** interpolate continuously with e (.25–.75), with no step and tween.
+- **The edge dots:** they burst as their band opens (app pose .5, band e .42–.75), not unseen at the start.
+
+**Line count**
+- The big-cover layouts (square, portrait tablet) show as many lines as fit. Upcoming lines may run on to 40 dp above the title. With the controls hidden the lyrics fade there; while the controls show, the cut above the transport still gives way.
+- On a short square window the cover never grows past the title minus 110 dp, so at least two lines always fit.
+- Results:
+
+  | Window | Controls hidden | Controls shown |
+  |---|---|---|
+  | 673 × 800 | 3 lines | 2 |
+  | 800 × 1280 | 8 | 5 |
+  | Phone | unchanged | unchanged |
+
+Renders: `focus-v15-android/round7c/strip-{entry,exit}-{phone,square}-*.jpg` (0.05 s steps) and `line-counts.jpg`.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.
