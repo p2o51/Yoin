@@ -156,7 +156,10 @@ fun HomeScreen(
     // 回响 holds Rediscover's slot (its id).
     val echoesOn = HomeSection.Rediscover in homeLayout.enabledSections
     val echoesDay by (echoes?.state?.takeIf { echoesOn } ?: NoEchoes).collectAsState()
-    // Read again each time Home comes up after a while (daylist changes through the day).
+    // Read again each time Home comes up after a while (daylist changes through the day), and
+    // only while the shelf is on: off, Made For You reads nothing from Spotify.
+    val madeForYouOn = HomeSection.MadeForYou in homeLayout.enabledSections
+    LaunchedEffect(madeForYou, madeForYouOn) { madeForYou?.setShelfOn(madeForYouOn) }
     LifecycleStartEffect(madeForYou) {
         madeForYou?.onHomeShown()
         onStopOrDispose { }

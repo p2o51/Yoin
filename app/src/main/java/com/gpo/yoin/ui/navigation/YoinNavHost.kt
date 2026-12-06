@@ -213,6 +213,7 @@ import com.gpo.yoin.ui.nowplaying.PillMorph
 import com.gpo.yoin.ui.nowplaying.NowPlayingScreen
 import com.gpo.yoin.ui.nowplaying.NowPlayingStageMode
 import com.gpo.yoin.ui.nowplaying.NowPlayingViewModel
+import com.gpo.yoin.ui.nowplaying.rememberBarTransport
 import com.gpo.yoin.ui.nowplaying.besideNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.canOpenNowPlayingPanel
 import com.gpo.yoin.ui.nowplaying.nowPlayingCoversHome
@@ -2052,6 +2053,8 @@ private fun YoinShell(
                     YoinChromeGroup(
                         form = form,
                         wide = windowInfo.layoutMode == LayoutMode.Wide,
+                        // The centred bar's playback keys: the player's own actions.
+                        transport = rememberBarTransport(nowPlayingViewModel, playbackManager),
                         // The pill became the side panel: the bar keeps only
                         // the two destinations, centred in the content pane.
                         navOnly = npPanel.panelOpen,

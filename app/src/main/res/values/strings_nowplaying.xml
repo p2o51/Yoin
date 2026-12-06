@@ -64,6 +64,8 @@
     <string name="np_about_composer">Composer</string>
     <string name="np_about_producer">Producer</string>
     <!-- Spine (the band beside a height-capped cover): the Subsonic server's own facts. -->
+    <!-- The one-line ticker of the spine's facts (two-column player, short window): its TalkBack action. -->
+    <string name="np_ticker_open_about">Open About</string>
     <string name="np_spine_quality">Quality</string>
     <string name="np_spine_server_rating">Server rating</string>
     <string name="np_spine_genre">Genre</string>
