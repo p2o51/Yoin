@@ -71,18 +71,21 @@ class FocusInkTransitionTest {
     }
 
     @Test
-    fun should_surfaceALineOnlyOnceTheInkHasReachedIt() {
-        val en = focusEntry(0.5f)
-        val cover = focusEntryRect(rest, full, en)
+    fun should_surfaceALineWithTheInk_butNeverWaitForAFarFront() {
         val line = FocusLineState(
             index = 3, rel = 0, cur = 1f, scale = 1f, y = 500f, yCenter = 520f, soak = 0f, start = 0f, entry = 0f,
             opacityIn = 1f, advX = 0f, advY = 0f, exitOn = false, trackEntry = false, tone = 0f, pos = 0f,
         )
+        // early: the line waits for the colour ink
+        val early = focusEntry(0.24f)
+        val cover = focusEntryRect(rest, full, early)
         val foot = cover[1] + cover[3]
-        val dry = focusEntryLines(listOf(line), en, cover, inkFront = 0f, dir = 1f).single()
-        assertEquals(0f, dry.entryOp, 1e-6f)
-        val wet = focusEntryLines(listOf(line), en, cover, inkFront = 520f - foot + 200f, dir = 1f).single()
-        assertTrue(wet.entryOp > 0f && wet.entry > 0f)
+        assertEquals(0f, focusEntryLines(listOf(line), early, cover, inkFront = 0f, dir = 1f).single().entryOp, 1e-6f)
+        assertTrue(focusEntryLines(listOf(line), early, cover, inkFront = 520f - foot + 200f, dir = 1f).single().entryOp > 0f)
+        // later: it comes up wherever it is, even where the front hasn't got to (two columns' far column)
+        val later = focusEntry(0.5f)
+        val far = focusEntryLines(listOf(line), later, focusEntryRect(rest, full, later), inkFront = 0f, dir = 1f).single()
+        assertTrue(far.entryOp > 0.5f && far.entry > 0f)
     }
 
     @Test

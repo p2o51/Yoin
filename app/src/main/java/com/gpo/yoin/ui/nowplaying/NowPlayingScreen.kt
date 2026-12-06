@@ -3185,8 +3185,10 @@ private fun TwoColumnPlayingContent(
                                         val left = p.x / inkDensity
                                         val width = c.size.width / inkDensity
                                         val old = focusInkHost.lyricColumn
-                                        // only real moves: the stage re-lays its lines when this changes
-                                        if (old.first.isNaN() || abs(old.first - left) > 2f || abs(old.second - width) > 2f) {
+                                        // only real moves, and only where the layout is settled (at rest or
+                                        // in focus): the stage re-lays its lines when this changes
+                                        val settledPose = focusInkHost.stageProgress <= 0f || focusInkHost.stageProgress >= 1f
+                                        if (old.first.isNaN() || settledPose && (abs(old.first - left) > 2f || abs(old.second - width) > 2f)) {
                                             focusInkHost.lyricColumn = left to width
                                         }
                                     }

@@ -386,6 +386,17 @@ From Rebecca's review of #482 + #487, and 51: "进入 focus 和退出的时候�
 
 Renders: `focus-v15-android/round7c/strip-{entry,exit}-{phone,square}-*.jpg` (0.05 s steps) and `line-counts.jpg`.
 
+## Round 7d: the landscape lyrics, the line-end blob, the top smudge
+
+- **Landscape: an empty column, then a pop.** The right column's place was reported from the app's layout while it moved; with the layout now on the stage's clock it moved through the whole entry. Every move above 2 dp re-laid the ink lines (new wraps, a new glyph atlas), and the lines only showed once the last atlas had been built, seconds later. Fixed in three ways:
+  - The column is reported only where the layout is settled, at rest or in focus.
+  - A same-song re-lay keeps drawing the old layout until the new glyphs are built, then swaps in one frame.
+  - The colour ink front only delays a line a little: past e .25–.42 a line comes up wherever it is (`uLyrInk`; the Kotlin gate likewise), so the far column gathers within the entry, crossing the app list.
+- **A blob at the end of a line** ("allo|wed" turning dark). The ink's light / dark switch was per pixel, so over a lightness slope in the pool it ran through a word. It is now decided once per line, from the pool under three points along its middle.
+- **A dark torn smudge at the top of the two-column window.** A leaving line's ink cloud stayed at 30 % past the window's top edge and showed clipped by its quad. The cloud now goes to nothing there too, later and softer than the crisp core.
+
+Renders: `focus-v15-android/round7d/strip-entry-wide-dark.jpg` (1280 × 800 at 0.05 s; the lines gather from 0.30 s to 0.75 s), `strip-exit-wide-dark.jpg`, `strip-entry-phone-dark.jpg`.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.

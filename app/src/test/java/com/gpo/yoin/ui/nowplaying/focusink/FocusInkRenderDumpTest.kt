@@ -47,6 +47,7 @@ class FocusInkRenderDumpTest {
                 Scene("stvincent", true, owner, 11.2, "entry-phone-%.2f".format(sec), e = e),
                 Scene("stvincent", false, owner, 11.2, "entry-phone-%.2f".format(sec), e = e),
                 Scene("stvincent", true, owner, 11.2, "entry-square-%.2f".format(sec), e = e, w = 673f, h = 800f),
+                Scene("stvincent", true, owner, 11.2, "entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true),
             )
         } + (0..10).flatMap { k ->
             val sec = k * 0.05
@@ -55,6 +56,7 @@ class FocusInkRenderDumpTest {
                 Scene("stvincent", true, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
                 Scene("stvincent", false, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
                 Scene("stvincent", true, owner, 11.2, "exit-square-%.2f".format(sec), e = e, w = 673f, h = 800f, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, outward = true),
             )
         } + listOf(
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)

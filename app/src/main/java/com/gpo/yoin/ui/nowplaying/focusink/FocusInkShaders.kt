@@ -316,6 +316,7 @@ uniform vec3 uEntC;       // entering: the card's fray, the soak wave, on
 uniform vec2 uCovShape;   // px corner radius (the app cover's 16 dp at rest, square in focus), melt 0..1
 uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app's list
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
+uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone above the transport, fade length, how much (the controls' alpha)
 uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
@@ -574,6 +575,9 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
   float exitOn = B4.y;
   float seedL = B4.w;
   float lineOp = B4.z;
+  // the ink's light / dark switch is decided once for the whole line, from the pool under it (three points
+  // along its middle): per pixel, the switch could run through a word ("allo|wed" turning dark, round 7d)
+  vec3 lineUnder = (fieldAt(box.xy + box.zw * vec2(.25, .5)) + fieldAt(box.xy + box.zw * vec2(.5, .5)) + fieldAt(box.xy + box.zw * vec2(.75, .5))) / 3.;
   // the two-column window's top edge: the crisp core gives way there; the ink cloud lets go later, softly
   float topK = uLyrTop.y > 0. ? smoothstep(uLyrTop.x, uLyrTop.x + uLyrTop.y, P.y) : 1.;
   vec2 adv = C4.xy;
@@ -634,7 +638,7 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
     float g = vn(L * .7);
     float a1 = core * (1. - es * .72) * (1. - eb * .75) * (1. - es * .25 + g * .25 * es);
     a1 *= mix(1., 1. - smoothstep(.52, .86, ex), isExit);
-    vec3 c1 = mix(mix(adaptCol(mix(uColR, uColA, cur), fld), fld, tone), pg * (uDark < .5 ? .85 : 1.), smoothstep(.05, .6, wet));
+    vec3 c1 = mix(mix(adaptCol(mix(uColR, uColA, cur), lineUnder), fld, tone), pg * (uDark < .5 ? .85 : 1.), smoothstep(.05, .6, wet));
     // phase 2: it soaks apart into wet-edged blots with a tide-line, which break up and dry
     float a2 = 0.;
     vec3 c2 = pg;
@@ -669,7 +673,7 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
     a2 *= gone2 * wn * lineOp;
     if (topK < .999) {
       a1 = clamp((a1 - (1. - topK)) / max(topK, .001), 0., 1.) * smoothstep(0., .25, topK);
-      a2 *= .3 + .7 * topK;
+      a2 *= smoothstep(0., .7, topK);
     }
     float aa = a1 + a2 * (1. - a1);
     if (aa < .002) return vec4(0.);
@@ -681,7 +685,7 @@ vec4 linePass(vec2 P, vec4 box, vec4 quad, vec4 uvR, vec4 uvB, vec4 A4, vec4 B4,
   if (a < .002) return vec4(0.);
   // adapted to the field without its grain: near the switch the grain flipped single pixels between the
   // two inks (a stippled, glittering glyph on device, round 6)
-  vec3 col = mix(adaptCol(mix(uColR, uColA, cur), fld), dstw, tone);
+  vec3 col = mix(adaptCol(mix(uColR, uColA, cur), lineUnder), dstw, tone);
   return vec4(col * a, a);
 }
 
@@ -841,6 +845,7 @@ uniform float uZoneT;
 uniform float uQuality;
 uniform float uLyrAlpha;
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
+uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
 uniform vec3 uLyrCut;     // px: where the lyrics are gone above the transport, fade length, how much (the controls' alpha)
 uniform vec4 uEntA;
 uniform vec4 uEntR;
@@ -859,7 +864,7 @@ half4 main(float2 fc) {
   if (o.a <= 0.) return half4(0.);
   float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y);
   // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
-  return half4(giveWay(o, cut) * (uLyrAlpha * smoothstep(.2, .75, entMask(fc).x)));
+  return half4(giveWay(o, cut) * (uLyrAlpha * max(smoothstep(.2, .75, entMask(fc).x), uLyrInk)));
 }
 """
 
@@ -910,7 +915,7 @@ half4 main(float2 fc) {
       if (float(i) >= uLineCount) break;
       vec4 q = uLQuad[i];
       if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;
-      vec4 o = giveWay(linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]), cut) * (uLyrAlpha * smoothstep(.2, .75, rev));
+      vec4 o = giveWay(linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]), cut) * (uLyrAlpha * max(smoothstep(.2, .75, rev), uLyrInk));
       col = o.rgb + col * (1. - o.a);
       alpha = o.a + alpha * (1. - o.a);
     }

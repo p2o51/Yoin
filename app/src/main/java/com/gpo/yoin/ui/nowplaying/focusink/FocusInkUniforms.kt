@@ -313,6 +313,9 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     } else {
         comp.f2("uLyrTop", -1e6f, 0f)
     }
+    // the ink front only delays the lines a little: past e .25–.42 they show wherever they are (round 7d: in
+    // two columns the front reached the far column late, the lines popped in seconds after)
+    comp.f1("uLyrInk", input.entry?.let { if (it.on) sstep(0.25, 0.42, it.e.toDouble()).toFloat() else 1f } ?: 1f)
     val cut = focusLyricCutLine(input.frame, input.controlsShown)
     comp.f3("uLyrCut", cut[0] * dn, cut[2] * dn, cut[1])
     comp.f1("uCovOn", if (input.coverOn) 1f else 0f)
