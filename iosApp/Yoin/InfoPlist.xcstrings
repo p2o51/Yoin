@@ -20,7 +20,7 @@
       }
     },
     "NSCameraUsageDescription": {
-      "comment": "The Inbox's Scan album barcode (iOS parity of Android #472; Android's scanner needs no permission). Copy: Claude, pending Rebecca's review.",
+      "comment": "The Inbox's Scan album barcode (iOS parity of Android #472; Android's scanner needs no permission). Copy reviewed by Rebecca (#497).",
       "extractionState": "manual",
       "localizations": {
         "en": {
@@ -32,7 +32,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yoin 使用相机读取专辑条码，加入收件箱。"
+            "value": "Yoin 使用相机扫描专辑条码，以加入收件箱。"
           }
         }
       }

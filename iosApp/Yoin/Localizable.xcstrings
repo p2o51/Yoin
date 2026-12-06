@@ -19298,13 +19298,31 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Enter the barcode digits"
+            "value": "Enter barcode digits"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "输入条码数字"
+          }
+        }
+      }
+    },
+    "inbox.sheet.barcode_lookup": {
+      "comment": "The Inbox's typed-barcode field's submit button, where there is no camera scanner (Rebecca's review of #497).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Look up"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "查找"
           }
         }
       }

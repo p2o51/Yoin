@@ -171,6 +171,8 @@ struct InboxArchiveResult: Hashable, Sendable {
     var entryId: String
     var kept: Bool
     var previous: InboxEntry
+    /// The entry's matches before the archive (the free Inbox drops them), so Undo brings them back too.
+    var previousMatches: [String: InboxMatch] = [:]
 }
 
 /// An entry found on this month-day [yearsAgo] years ago (回响 / Echoes: "N 年前的今天 · 你发现了"; data only).

@@ -1,3 +1,4 @@
+import AVFoundation
 import XCTest
 import YoinShared
 @testable import Yoin
@@ -203,6 +204,39 @@ final class InboxTests: XCTestCase {
         let result = try XCTUnwrap(store.archive(b.entry.id))
         store.undoArchive(result)
         XCTAssertEqual(titles(store), ["C", "B", "A"])
+    }
+
+    /// Rebecca's review of #497: the free Inbox's archive drops the entry's matches; Undo brings them back with it.
+    func test_should_restoreTheMatches_when_aFreeInboxArchiveIsUndone() throws {
+        let store = makeStore()
+        var d = draft("A")
+        let found = InboxMatch(provider: "spotify", state: .found(mediaId: "x", title: "A", detail: "Album"))
+        d.known = InboxKnownMatch(profileId: "p1", match: found)
+        let r = store.add(d)
+        store.saveMatch(r.entryId, profileId: "p2", InboxMatch(provider: "subsonic", state: .notFound))
+
+        let archived = try XCTUnwrap(store.archive(r.entryId))
+        XCTAssertFalse(archived.kept)
+        XCTAssertTrue(store.matches(r.entryId).isEmpty, "the free Inbox keeps no matches for what it let go")
+        XCTAssertEqual(archived.previousMatches.count, 2)
+
+        store.undoArchive(archived)
+        XCTAssertEqual(titles(store), ["A"])
+        XCTAssertEqual(store.matches(r.entryId)["p1"], found)
+        XCTAssertEqual(store.matches(r.entryId)["p2"]?.state, .notFound)
+        XCTAssertEqual(store.items.first?.matches.count, 2, "the row shows its account lines again")
+    }
+
+    func test_should_keepTheMatches_when_anUnlimitedInboxArchiveIsUndone() throws {
+        let store = makeStore(unlimited: true)
+        var d = draft("A")
+        let found = InboxMatch(provider: "spotify", state: .found(mediaId: "x", title: "A", detail: "Album"))
+        d.known = InboxKnownMatch(profileId: "p1", match: found)
+        let r = store.add(d)
+        let archived = try XCTUnwrap(store.archive(r.entryId))
+        XCTAssertEqual(store.matches(r.entryId)["p1"], found, "kept under 已归档 with its matches")
+        store.undoArchive(archived)
+        XCTAssertEqual(store.matches(r.entryId)["p1"], found)
     }
 
     func test_should_comeBackOnTop_when_unarchived() throws {
@@ -480,6 +514,64 @@ final class InboxTests: XCTestCase {
         XCTAssertEqual(hit.draft.kind, .album)
         XCTAssertEqual(hit.draft.origin, .scanned)
         XCTAssertEqual(hit.draft.upc, "0724385522925")
+    }
+
+    /// Rebecca's review of #497: the scanner only where the camera works, read again as access changes, the digits
+    /// field otherwise; its button says what it does.
+    func test_should_offerTheScanner_onlyWhereTheCameraWorks() {
+        XCTAssertEqual(InboxCameraGate.state(supported: false, status: .authorized, available: true), .digits)
+        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .authorized, available: true), .scanner)
+        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .authorized, available: false), .digits)
+        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .notDetermined, available: false), .asking)
+        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .denied, available: false), .digits)
+        XCTAssertEqual(InboxCameraGate.state(supported: true, status: .restricted, available: true), .digits)
+    }
+
+    func test_should_fallBackToDigits_when_theCameraIsDenied_andComeBack_whenAllowedLater() async {
+        var status = AVAuthorizationStatus.notDetermined
+        var asked = 0
+        var answer = AVAuthorizationStatus.denied
+        let gate = InboxCameraGate(supported: { true }, available: { status == .authorized },
+                                   status: { status },
+                                   requestAccess: { asked += 1; status = answer; return answer == .authorized })
+        XCTAssertEqual(gate.now, .asking)
+        let notAsked = await gate.check(ask: false)
+        XCTAssertEqual(notAsked, .digits, "undecided and not asked: the digits, never a scanner that can't start")
+        XCTAssertEqual(asked, 0)
+
+        // Asked when the barcode pane opens; the user says no.
+        let denied = await gate.check(ask: true)
+        XCTAssertEqual(denied, .digits)
+        XCTAssertEqual(asked, 1)
+        let again = await gate.check(ask: true)
+        XCTAssertEqual(again, .digits)
+        XCTAssertEqual(asked, 1, "asked once")
+
+        // Turned on in Settings, read again on coming back.
+        status = .authorized
+        let allowed = await gate.check(ask: false)
+        XCTAssertEqual(allowed, .scanner)
+
+        // Granted at the prompt.
+        status = .notDetermined
+        answer = .authorized
+        let granted = await gate.check(ask: true)
+        XCTAssertEqual(granted, .scanner)
+    }
+
+    func test_should_labelTheTypedBarcodesButton_lookUp() throws {
+        func copy(_ key: String, _ lang: String, table: String? = nil) throws -> String {
+            let path = try XCTUnwrap(Bundle.main.path(forResource: lang, ofType: "lproj"), lang)
+            return try XCTUnwrap(Bundle(path: path)).localizedString(forKey: key, value: "?", table: table)
+        }
+        XCTAssertEqual(try copy("inbox.sheet.barcode_lookup", "en"), "Look up")
+        XCTAssertEqual(try copy("inbox.sheet.barcode_lookup", "zh-Hans"), "查找")
+        XCTAssertEqual(try copy("inbox.sheet.barcode_type", "en"), "Enter barcode digits")
+        XCTAssertEqual(try copy("inbox.sheet.barcode_type", "zh-Hans"), "输入条码数字")
+        XCTAssertEqual(try copy("NSCameraUsageDescription", "zh-Hans", table: "InfoPlist"), "Yoin 使用相机扫描专辑条码，以加入收件箱。")
+        XCTAssertEqual(try copy("NSCameraUsageDescription", "en", table: "InfoPlist"),
+                       "Yoin uses the camera to read an album's barcode for your Inbox.")
+        XCTAssertNotEqual(InboxCopy.barcodeLookup, InboxCopy.scan)
     }
 
     // MARK: Open in Yoin card

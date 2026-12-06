@@ -120,14 +120,19 @@ struct InboxBook: Codable, Hashable, Sendable {
     /// as 回响's date). Nil when it wasn't listed.
     mutating func archive(_ id: String, unlimited: Bool, now: Int64) -> InboxArchiveResult? {
         guard let row = entries[id], row.state == .inbox else { return nil }
+        let previousMatches = matches[id] ?? [:]
         setState(id, unlimited ? .archived : .discarded, now)
         if !unlimited { matches[id] = nil }
-        return InboxArchiveResult(entryId: id, kept: unlimited, previous: row)
+        return InboxArchiveResult(entryId: id, kept: unlimited, previous: row, previousMatches: previousMatches)
     }
 
-    /// The archive undone: the entry back where it was in the list (the cap applied again).
+    /// The archive undone: the entry back where it was in the list (the cap applied again), with the matches the
+    /// free Inbox dropped. A match saved since (none should be) wins over the one kept.
     mutating func undoArchive(_ result: InboxArchiveResult, limit: Int?, now: Int64) {
         entries[result.entryId] = result.previous
+        if !result.previousMatches.isEmpty {
+            matches[result.entryId] = result.previousMatches.merging(matches[result.entryId] ?? [:]) { _, saved in saved }
+        }
         _ = evictOverflow(limit: limit, now: now)
     }
 

@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 import YoinShared
 import VisionKit
@@ -188,8 +189,13 @@ struct InboxAddSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     @State private var sheet = InboxSheetModel()
     @State private var typed = ""
+    /// The barcode typed by hand (its own field: typing in the search one would leave the barcode pane).
+    @State private var digits = ""
+    /// The camera scanner, or the digits field when there is none (re-read as camera access changes).
+    @State private var scanner: InboxScannerState = InboxCameraGate().now
     @FocusState private var searchFocused: Bool
     var initialMode: InboxSheetModel.Mode = .pick
     var demoQuery: String? = nil
@@ -200,9 +206,6 @@ struct InboxAddSheet: View {
 
     private var listed: Set<String> { InboxStore.shared.listedKeys }
 
-    static var scannerAvailable: Bool {
-        DataScannerViewController.isSupported && DataScannerViewController.isAvailable
-    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -238,6 +241,22 @@ struct InboxAddSheet: View {
             }
         }
         .onDisappear { sheet.close() }
+        // The camera, asked for once when the barcode pane opens; read again on coming back (from Settings, say),
+        // so a camera turned off goes to the digits field and one turned on to the scanner.
+        .task(id: sheet.mode == .barcode) {
+            guard sheet.mode == .barcode else { return }
+            await checkScanner(ask: true)
+        }
+        .onChange(of: scenePhase) { _, phase in
+            guard phase == .active else { return }
+            Task { await checkScanner(ask: false) }
+        }
+    }
+
+    private func checkScanner(ask: Bool) async {
+        let state = await InboxCameraGate().check(ask: ask)
+        guard state != scanner else { return }
+        withAnimation(Yoin.spatial) { scanner = state }
     }
 
     private var searchField: some View {
@@ -366,30 +385,41 @@ struct InboxAddSheet: View {
     private var barcodePane: some View {
         switch sheet.barcode {
         case .idle, .scanning:
-            if Self.scannerAvailable {
-                InboxBarcodeScanner { code in sheet.onBarcode(code) }
-                    .frame(height: 320)
-                    .clipShape(.rect(cornerRadius: 24, style: .continuous))
-                    .padding(.horizontal, 16)
+            switch scanner {
+            case .scanner, .asking:
+                Group {
+                    if scanner == .scanner {
+                        InboxBarcodeScanner(onCode: { code in sheet.onBarcode(code) },
+                                            onUnavailable: { withAnimation(Yoin.spatial) { scanner = .digits } })
+                    } else {
+                        // The camera question is up: the scanner comes once it is answered.
+                        scheme.surfaceContainerHigh
+                    }
+                }
+                .frame(height: 320)
+                .clipShape(.rect(cornerRadius: 24, style: .continuous))
+                .padding(.horizontal, 16)
                 Text(InboxCopy.scanHint)
                     .yoinRole(Tokens.type.bodyMedium)
                     .foregroundStyle(scheme.onSurfaceVariant)
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
-            } else {
-                // No camera scanner here (a Mac, the simulator, an older iPad): the digits by hand.
+            case .digits:
+                // No camera scanner here (a Mac, the simulator, an older iPad, the camera turned off): the digits
+                // by hand.
                 HStack(spacing: 12) {
                     YoinIcon("qr", size: 22).foregroundStyle(scheme.onSurfaceVariant)
-                    TextField(InboxCopy.barcodeType, text: $typed)
+                    TextField(InboxCopy.barcodeType, text: $digits)
                         .keyboardType(.numberPad)
                         .font(.gsf(16))
-                        .onSubmit { if let code = MusicBrainzBarcodeClient.normalize(typed) { sheet.onBarcode(code) } }
-                    Button(InboxCopy.scan) {
-                        if let code = MusicBrainzBarcodeClient.normalize(typed) { sheet.onBarcode(code) }
+                        .foregroundStyle(scheme.onSurface)
+                        .onSubmit { if let code = MusicBrainzBarcodeClient.normalize(digits) { sheet.onBarcode(code) } }
+                    Button(InboxCopy.barcodeLookup) {
+                        if let code = MusicBrainzBarcodeClient.normalize(digits) { sheet.onBarcode(code) }
                     }
                     .font(.gsf(14, .medium))
                     .foregroundStyle(scheme.primary)
-                    .disabled(MusicBrainzBarcodeClient.normalize(typed) == nil)
+                    .disabled(MusicBrainzBarcodeClient.normalize(digits) == nil)
                 }
                 .padding(.horizontal, 16)
                 .frame(height: 56)
@@ -419,7 +449,7 @@ struct InboxAddSheet: View {
 
     private var scanAgain: some View {
         Button(InboxCopy.scanAgain) {
-            typed = ""
+            digits = ""
             sheet.barcode = .scanning
         }
         .font(.gsf(14, .medium))
@@ -429,34 +459,88 @@ struct InboxAddSheet: View {
     }
 }
 
-/// VisionKit's live scanner for EAN / UPC barcodes; the first one read is handed over once.
+/// Whether the "+" sheet's barcode pane shows the camera scanner (Rebecca's review of #497).
+enum InboxScannerState: Equatable {
+    /// The camera works: VisionKit's scanner.
+    case scanner
+    /// The camera hasn't been asked for yet: asked when the pane opens, then the scanner or the digits field.
+    case asking
+    /// No scanner (no camera, a Mac, the simulator, camera access denied or restricted): the digits by hand.
+    case digits
+}
+
+/// Camera access and VisionKit's scanner, read where the sheet decides between the scanner and typed digits: on
+/// opening the barcode pane (asking once when undecided), on coming back to the app (Settings may have changed
+/// it), and never cached, so a camera turned off falls back to the digits field and one turned on brings the
+/// scanner back.
+@MainActor
+struct InboxCameraGate {
+    var supported: () -> Bool = { DataScannerViewController.isSupported }
+    var available: () -> Bool = { DataScannerViewController.isAvailable }
+    var status: () -> AVAuthorizationStatus = { AVCaptureDevice.authorizationStatus(for: .video) }
+    var requestAccess: () async -> Bool = { await AVCaptureDevice.requestAccess(for: .video) }
+
+    nonisolated static func state(supported: Bool, status: AVAuthorizationStatus, available: Bool) -> InboxScannerState {
+        guard supported else { return .digits }
+        switch status {
+        case .notDetermined: return .asking
+        case .authorized: return available ? .scanner : .digits
+        default: return .digits
+        }
+    }
+
+    /// What to show now, without asking.
+    var now: InboxScannerState { Self.state(supported: supported(), status: status(), available: available()) }
+
+    /// What to show, asking for the camera first when it is undecided and [ask]; read again after the answer
+    /// (`DataScannerViewController.isAvailable` follows it). Undecided and not asked: the digits field.
+    func check(ask: Bool) async -> InboxScannerState {
+        var state = now
+        if state == .asking, ask {
+            _ = await requestAccess()
+            state = now
+        }
+        return state == .asking ? .digits : state
+    }
+}
+
+/// VisionKit's live scanner for EAN / UPC barcodes; the first one read is handed over once. It starts once it is
+/// on screen ([InboxScannerHost]); one that can't start says so ([onUnavailable]) and the sheet offers the digits.
 struct InboxBarcodeScanner: UIViewControllerRepresentable {
     var onCode: (String) -> Void
+    var onUnavailable: () -> Void = {}
 
-    func makeUIViewController(context: Context) -> DataScannerViewController {
+    func makeUIViewController(context: Context) -> InboxScannerHost {
         let vc = DataScannerViewController(recognizedDataTypes: [.barcode(symbologies: [.ean13, .ean8, .upce])],
                                            qualityLevel: .balanced, recognizesMultipleItems: false,
                                            isHighFrameRateTrackingEnabled: false, isHighlightingEnabled: true)
         vc.delegate = context.coordinator
-        try? vc.startScanning()
-        return vc
+        let host = InboxScannerHost(scanner: vc)
+        let coordinator = context.coordinator
+        host.onUnavailable = { [weak coordinator] in coordinator?.onUnavailable() }
+        return host
     }
 
-    func updateUIViewController(_ vc: DataScannerViewController, context: Context) {
+    func updateUIViewController(_ host: InboxScannerHost, context: Context) {
         context.coordinator.onCode = onCode
+        context.coordinator.onUnavailable = onUnavailable
     }
 
-    static func dismantleUIViewController(_ vc: DataScannerViewController, coordinator: Coordinator) {
-        vc.stopScanning()
+    static func dismantleUIViewController(_ host: InboxScannerHost, coordinator: Coordinator) {
+        host.scanner.stopScanning()
     }
 
-    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode) }
+    func makeCoordinator() -> Coordinator { Coordinator(onCode: onCode, onUnavailable: onUnavailable) }
 
     final class Coordinator: NSObject, DataScannerViewControllerDelegate {
         var onCode: (String) -> Void
+        var onUnavailable: () -> Void
         private var done = false
 
-        init(onCode: @escaping (String) -> Void) { self.onCode = onCode }
+        init(onCode: @escaping (String) -> Void, onUnavailable: @escaping () -> Void) {
+            self.onCode = onCode
+            self.onUnavailable = onUnavailable
+        }
 
         func dataScanner(_ scanner: DataScannerViewController, didAdd items: [RecognizedItem], allItems: [RecognizedItem]) {
             guard !done else { return }
@@ -469,6 +553,49 @@ struct InboxBarcodeScanner: UIViewControllerRepresentable {
                 }
             }
         }
+
+        func dataScanner(_ scanner: DataScannerViewController, becameUnavailableWithError error: DataScannerViewController.ScanningUnavailable) {
+            onUnavailable()
+        }
+    }
+}
+
+/// Holds the DataScannerViewController and starts it only once it is in a window (`startScanning()` before that
+/// throws ScanningUnavailable or stalls on a device), stopping it when it leaves.
+final class InboxScannerHost: UIViewController {
+    let scanner: DataScannerViewController
+    var onUnavailable: () -> Void = {}
+
+    init(scanner: DataScannerViewController) {
+        self.scanner = scanner
+        super.init(nibName: nil, bundle: nil)
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        addChild(scanner)
+        scanner.view.frame = view.bounds
+        scanner.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        view.addSubview(scanner.view)
+        scanner.didMove(toParent: self)
+    }
+
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        guard !scanner.isScanning else { return }
+        do {
+            try scanner.startScanning()
+        } catch {
+            onUnavailable()
+        }
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        scanner.stopScanning()
     }
 }
 

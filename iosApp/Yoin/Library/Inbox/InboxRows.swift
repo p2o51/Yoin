@@ -61,7 +61,9 @@ enum InboxCopy {
     static var barcodeNone: String { String(localized: "inbox.sheet.barcode_none", defaultValue: "No album found for this barcode") }
     static var scanAgain: String { String(localized: "inbox.sheet.scan_again", defaultValue: "Scan again") }
     static var noResults: String { String(localized: "inbox.sheet.no_results", defaultValue: "No results") }
-    static var barcodeType: String { String(localized: "inbox.sheet.barcode_type", defaultValue: "Enter the barcode digits") }
+    static var barcodeType: String { String(localized: "inbox.sheet.barcode_type", defaultValue: "Enter barcode digits") }
+    /// The typed-digits field's button (not "Scan album barcode": nothing is scanned there).
+    static var barcodeLookup: String { String(localized: "inbox.sheet.barcode_lookup", defaultValue: "Look up") }
     static var cardAdd: String { String(localized: "inbox.card.add", defaultValue: "Add to Inbox") }
     static var cardAdded: String { String(localized: "inbox.card.added", defaultValue: "In your Inbox") }
     static var undo: String { String(localized: "inbox.card.undo", defaultValue: "Undo") }
