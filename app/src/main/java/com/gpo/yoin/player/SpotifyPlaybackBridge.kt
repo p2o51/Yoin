@@ -13,6 +13,7 @@ import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.data.source.spotify.SpotifyConnectCommand
 import com.gpo.yoin.data.source.spotify.SpotifyContentBridge
 import com.gpo.yoin.data.source.spotify.SpotifyContentBrowser
+import com.gpo.yoin.data.source.spotify.SpotifyContentPage
 import com.gpo.yoin.data.source.spotify.SpotifyMusicSource
 import com.gpo.yoin.perf.YoinPerf
 import com.gpo.yoin.util.runSuspendCatching
@@ -98,8 +99,13 @@ internal class SpotifyPlaybackBridge(
     )
 
     fun bindContentBrowser() {
-        SpotifyContentBridge.browser = SpotifyContentBrowser { uri, limit, offset ->
-            spotifyRemotePlayer.contentChildren(uri, limit, offset)
+        // Reads only (SpotifyContentReader): nothing Home's Made For You reads can play, queue or skip.
+        SpotifyContentBridge.browser = object : SpotifyContentBrowser {
+            override suspend fun children(uri: String, limit: Int, offset: Int): Result<SpotifyContentPage> =
+                spotifyRemotePlayer.contentChildren(uri, limit, offset)
+
+            override suspend fun recommended(type: String): Result<SpotifyContentPage> =
+                spotifyRemotePlayer.contentRecommended(type)
         }
     }
 
@@ -319,6 +325,8 @@ internal class SpotifyPlaybackBridge(
     fun onSpotifyPlayerContext(playerContext: SpotifyPlaybackContext?) {
         Log.d(TAG, "Spotify player context: uri=${playerContext?.uri} title=${playerContext?.title}")
         lastSpotifyContext = playerContext
+        // What Spotify plays (read from the subscription it already reports on): a radio shows on Made For You.
+        SpotifyContentBridge.onPlayingContext(playerContext?.uri, playerContext?.title)
         spotifyContextSync.onReported(currentActivityContext(), playerContext)
             ?.let(setActivityContext)
         awaitSpotifyReportIfAsked()
