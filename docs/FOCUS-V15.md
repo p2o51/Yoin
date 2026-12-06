@@ -485,7 +485,7 @@ The iOS port (2026-12-06) matches Android's #482 + #487 (round 7d and the intera
     - *iPad landscape:* the app keeps its resting columns under Focus v15. Only the stage moves, so the lyric column stays where it was.
     - The stage's cover is the app's resting cover, at most 42 % of the width and 96 pt short of the lyric column. iOS's focus pose had grown it past half the width, so its smoke ran over the words.
     - The whole transport steps away at ease, the wave too, and gives back its height. The title settles bottom-left, and About shares the title's left edge.
-    - The lines start at 15.5 % of the height, as on Android's tablet, and iOS draws up to 16 lines ahead (Android: 12) so the taller window fills.
+    - The ink lines take Android's tablet-landscape column: from 40 % of the width, up to 600 pt wide. They start at 20 % of the height, as on Android's tablet, and iOS draws up to 16 lines ahead (Android: 12) so the taller window fills.
     - *iPad portrait (the big cover):* the ink lines and the title move out of the centred column to Android's tablet margin (7.5 % of the width), at the full reading width.
     - *Single columns (phone and big cover):* the lines run on down to the title once the controls step away (Android round 7c's emerge line, carried to the phone). A line's top stops a rest row above the title's 40 pt clearance, and the cut ends 24 pt above the artist line.
     - *Phone type:* 22.4 / 19.6 pt (Android's × 0.875) in columns under 420 pt. At 25.6 pt Google Sans Flex wrapped most English lines in iOS's 354 pt column.

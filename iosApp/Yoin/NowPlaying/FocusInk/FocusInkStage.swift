@@ -622,9 +622,9 @@ final class FocusInkEngine {
         let restRow = Float(builder?.activeSize ?? CGFloat(FocusInkParams.fsActive)) * Float(FocusInkParams.lineHeight)
             * Float(FocusInkParams.fsRest / FocusInkParams.fsActive)
         if host.twoColumn {
-            // the right column's lines start where Android's do on its tablet (≈ 15.5 % of the height), not under
+            // the right column's lines start where Android's do on its tablet (≈ 20 % of the height), not under
             // iOS's shorter top bar
-            frame.winTop = max(frame.winTop, hDp * 0.155)
+            frame.winTop = max(frame.winTop, hDp * 0.2)
         } else if !titleDp.isNaN {
             // single columns (phone and the big-cover column): as many lines as fit down to the title once the
             // controls step away (Android round 7c's emerge line, carried to the phone by the review); the cut
