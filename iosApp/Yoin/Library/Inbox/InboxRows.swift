@@ -1,0 +1,194 @@
+import SwiftUI
+import YoinShared
+
+/// The Inbox's words (Android strings_inbox.xml, EN and zh-Hans as approved on 12-04), one place.
+enum InboxCopy {
+    static var tab: String { String(localized: "inbox.tab", defaultValue: "Inbox") }
+    static var empty: String { String(localized: "inbox.empty", defaultValue: "Any song you want to hear can wait here") }
+    static var addFab: String { String(localized: "inbox.add_fab", defaultValue: "Add") }
+    static var addToLibrary: String { String(localized: "inbox.add_to_library", defaultValue: "Add to Library") }
+    static var addedToLibrary: String { String(localized: "inbox.added_to_library", defaultValue: "Added to Library") }
+    static var notFound: String { String(localized: "inbox.match.not_found", defaultValue: "Not found. Tap to search again") }
+    static var searching: String { String(localized: "inbox.match.searching", defaultValue: "Searching…") }
+    static var matchAdd: String { String(localized: "inbox.match.add", defaultValue: "Add") }
+    static var inLibrary: String { String(localized: "inbox.match.in_library", defaultValue: "In Library") }
+    static var matchesHeader: String { String(localized: "inbox.matches_header", defaultValue: "In your accounts") }
+    static func tracks(_ n: Int) -> String {
+        String.localizedStringWithFormat(NSLocalizedString("inbox.match.tracks %lld", value: "%lld songs", comment: ""), n)
+    }
+    static var albumKind: String { String(localized: "inbox.kind.album", defaultValue: "Album") }
+
+    static func origin(_ origin: InboxOrigin, service: String?) -> String {
+        switch origin {
+        case .recognized: String(localized: "inbox.source.recognized", defaultValue: "Recognized")
+        case .scanned: String(localized: "inbox.source.scanned", defaultValue: "Scanned")
+        case .searched: String(localized: "inbox.source.searched", defaultValue: "Searched")
+        case .shared: String(format: NSLocalizedString("inbox.source.shared %@", value: "Shared from %@", comment: ""), service ?? "")
+        case .link: String(format: NSLocalizedString("inbox.source.link %@", value: "%@ link", comment: ""), service ?? "")
+        }
+    }
+
+    /// Android originIcon.
+    static func originIcon(_ origin: InboxOrigin) -> String {
+        switch origin {
+        case .recognized: "mic"
+        case .scanned: "qr"
+        case .searched: "search"
+        case .shared: "share"
+        case .link: "link"
+        }
+    }
+
+    /// Android ageLabel: minutes, hours, yesterday, days, weeks.
+    static func age(minutes: Int) -> String {
+        func f(_ key: String, _ en: String, _ n: Int) -> String {
+            String(format: NSLocalizedString(key, value: en, comment: ""), n)
+        }
+        if minutes < 60 { return f("inbox.time.minutes %lld", "%lld min ago", max(1, minutes)) }
+        if minutes < 60 * 24 { return f("inbox.time.hours %lld", "%lld h ago", minutes / 60) }
+        if minutes < 60 * 48 { return String(localized: "inbox.time.yesterday", defaultValue: "Yesterday") }
+        if minutes < 60 * 24 * 7 { return f("inbox.time.days %lld", "%lld days ago", minutes / (60 * 24)) }
+        return f("inbox.time.weeks %lld", "%lld wk ago", minutes / (60 * 24 * 7))
+    }
+
+    static var sheetTitle: String { String(localized: "inbox.sheet.title", defaultValue: "Add to Inbox") }
+    static var searchHint: String { String(localized: "inbox.sheet.search_hint", defaultValue: "Song, album or artist") }
+    static var scan: String { String(localized: "inbox.sheet.scan", defaultValue: "Scan album barcode") }
+    static var scanHint: String { String(localized: "inbox.sheet.scan_hint", defaultValue: "CD or vinyl barcode") }
+    static var sheetAdd: String { String(localized: "inbox.sheet.add", defaultValue: "Add to Inbox") }
+    static var barcodeFound: String { String(localized: "inbox.sheet.barcode_found", defaultValue: "Matched by barcode") }
+    static var sheetAdded: String { String(localized: "inbox.sheet.added", defaultValue: "In your Inbox") }
+    static var barcodeNone: String { String(localized: "inbox.sheet.barcode_none", defaultValue: "No album found for this barcode") }
+    static var scanAgain: String { String(localized: "inbox.sheet.scan_again", defaultValue: "Scan again") }
+    static var noResults: String { String(localized: "inbox.sheet.no_results", defaultValue: "No results") }
+    static var barcodeType: String { String(localized: "inbox.sheet.barcode_type", defaultValue: "Enter the barcode digits") }
+    static var cardAdd: String { String(localized: "inbox.card.add", defaultValue: "Add to Inbox") }
+    static var cardAdded: String { String(localized: "inbox.card.added", defaultValue: "In your Inbox") }
+    static var undo: String { String(localized: "inbox.card.undo", defaultValue: "Undo") }
+
+    static var fullBadge: String { String(localized: "inbox.full.badge_cd", defaultValue: "Inbox is full") }
+    static var fullTitle: String { String(localized: "inbox.full.title", defaultValue: "Inbox capacity") }
+    static func fullBody(_ n: Int) -> String {
+        String.localizedStringWithFormat(NSLocalizedString("inbox.full.body %lld",
+            value: "The free Inbox holds %lld songs. Once it's full, the oldest one quietly makes room for each new one.",
+            comment: ""), n)
+    }
+    static var fullOK: String { String(localized: "inbox.full.ok", defaultValue: "OK") }
+    static var fullBack: String { String(localized: "inbox.full.back", defaultValue: "Back") }
+    static func footnoteCount(_ n: Int, _ limit: Int) -> String {
+        String(format: NSLocalizedString("inbox.footnote.count %1$lld %2$lld", value: "%1$lld/%2$lld", comment: ""), n, limit)
+    }
+    static func footnoteCountSpoken(_ n: Int, _ limit: Int) -> String {
+        String(format: NSLocalizedString("inbox.footnote.count_cd %1$lld %2$lld", value: "%1$lld in your Inbox, room for %2$lld",
+                                         comment: ""), n, limit)
+    }
+    static var footnoteLearn: String { String(localized: "inbox.footnote.learn", defaultValue: "Learn more about Yoin Inbox capacity") }
+    static var addFailed: String { String(localized: "inbox.add_failed", defaultValue: "Couldn't add to Library") }
+    static var archive: String { String(localized: "inbox.archive", defaultValue: "Archive") }
+    static var archived: String { String(localized: "inbox.archived", defaultValue: "Archived") }
+    static var unarchive: String { String(localized: "inbox.unarchive", defaultValue: "Back to Inbox") }
+    static var archiveNote: String {
+        String(localized: "inbox.archive_note",
+               defaultValue: "Archived items aren't kept in the free Inbox. You can still undo for a few seconds.")
+    }
+    static var archiveNoteOK: String { String(localized: "inbox.archive_note_ok", defaultValue: "Got it") }
+    static var debugUnlimited: String { String(localized: "inbox.debug_unlimited", defaultValue: "Debug · Unlimited Inbox") }
+}
+
+/// One account's line under an entry (Android InboxAccountState).
+enum InboxAccountState: Hashable, Sendable {
+    case found(title: String, detail: String?, year: Int?, trackCount: Int?, inLibrary: Bool)
+    case notFound
+    case searching
+}
+
+struct InboxAccountUI: Hashable, Sendable, Identifiable {
+    var profileId: String
+    var name: String
+    var provider: String
+    var isActive: Bool
+    var state: InboxAccountState
+    var id: String { profileId }
+
+    var isFound: Bool { if case .found = state { true } else { false } }
+}
+
+/// One row as the page shows it (Android InboxRowUi): the entry with one line per account, the one in use first.
+struct InboxRowUI: Hashable, Sendable, Identifiable {
+    var entry: InboxEntry
+    var accounts: [InboxAccountUI]
+    var id: String { entry.id }
+
+    /// The account in use has it: the row's 加入资料库 (button and pull) is on.
+    var canAddHere: Bool { accounts.first(where: \.isActive)?.isFound ?? false }
+
+    /// Android inboxRows: an account the entry hasn't been looked for in yet, or is being looked for in now,
+    /// reads as searching.
+    static func rows(_ items: [InboxItem], accounts: [InboxAccount], activeId: String?,
+                     searching: Set<InboxSearchKey>) -> [InboxRowUI] {
+        let ordered = accounts.filter { $0.id == activeId } + accounts.filter { $0.id != activeId }
+        return items.map { item in
+            InboxRowUI(entry: item.entry, accounts: ordered.map { account in
+                let match = item.matches[account.id]
+                let state: InboxAccountState
+                if searching.contains(InboxSearchKey(entryId: item.entry.id, profileId: account.id)) || match == nil {
+                    state = .searching
+                } else if let f = match?.found {
+                    state = .found(title: f.title, detail: f.detail, year: f.year, trackCount: f.trackCount, inLibrary: f.inLibrary)
+                } else {
+                    state = .notFound
+                }
+                return InboxAccountUI(profileId: account.id, name: account.name, provider: account.provider,
+                                      isActive: account.id == activeId, state: state)
+            })
+        }
+    }
+
+    /// "Title · album" for a song; "Title · year · 14 songs" for an album (Android foundLine).
+    static func foundLine(title: String, detail: String?, year: Int?, trackCount: Int?) -> String {
+        let count = trackCount.map(InboxCopy.tracks)
+        let parts: [String?] = count != nil || (year != nil && (detail ?? "").isEmpty)
+            ? [title, year.map(String.init), count] : [title, detail]
+        return parts.compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}
+
+/// An entry's cover: a public one, else a Subsonic cover the account in use can draw, else a quiet placeholder.
+@MainActor
+enum InboxCovers {
+    static func palette(_ entry: InboxEntry, store: LibraryStore, activeId: String?) -> CoverPalette {
+        if let demo = InboxDemo.palette(entry) { return demo }
+        if let url = entry.artworkUrl.flatMap(URL.init(string:)) { return AppleMusicMapping.palette(url, key: entry.id) }
+        if let key = entry.coverKey, entry.coverProfileId == activeId, store.client != nil {
+            return store.placeholderPalette(coverId: key)
+        }
+        return AppleMusicMapping.palette(nil, key: entry.dedupeKey)
+    }
+
+    /// The provider's service glyph (Android providerGlyph).
+    static func glyph(_ provider: String) -> String {
+        switch provider {
+        case SpotifyMapping.provider: Profile.Service.spotify.glyph
+        case AppleMusicMapping.provider: Profile.Service.appleMusic.glyph
+        default: Profile.Service.subsonic.glyph
+        }
+    }
+}
+
+/// The cover on its shape: a song's circle, an album's rounded square (the iOS bare-cover rule, as in Library).
+struct InboxCover: View {
+    var kind: InboxKind
+    var palette: CoverPalette
+    var size: CGFloat
+    var stroke: Color
+
+    var body: some View {
+        let shape = LibraryCoverShape(round: kind == .song)
+        Color.clear
+            .frame(width: size, height: size)
+            .overlay { CoverArt(palette: palette, cornerRadius: 0, seed: 0) }
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(stroke.opacity(0.08), lineWidth: 0.5) }
+            .accessibilityHidden(true)
+    }
+}

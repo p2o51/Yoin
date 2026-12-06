@@ -1,0 +1,203 @@
+import Foundation
+
+/*
+ * The Inbox (收件箱, docs/design.md › Inbox; Android data/inbox/InboxModels.kt): a short to-listen list living as
+ * the first chip of Library. Local to this device only: it never syncs, and neither cloud sync nor a backup
+ * export reads it (owner 2026-12-04). What is kept is provider-neutral; where each entry is in each of the
+ * listener's accounts is an [InboxMatch], one per account.
+ */
+
+enum InboxKind: String, Codable, Sendable, CaseIterable {
+    case song, album
+}
+
+/// How an entry came in: its small mark and word on the row ("搜索 · 12 分钟前").
+enum InboxOrigin: String, Codable, Sendable, CaseIterable {
+    /// Typed into the "+" sheet's search.
+    case searched
+    /// An album's barcode, scanned from the "+" sheet.
+    case scanned
+    /// Shared into Yoin from another app's share sheet.
+    case shared
+    /// A music link Yoin noticed on the clipboard.
+    case link
+    /// Heard around the listener (song recognition; not offered yet, `InboxFeatures.recognitionEnabled`).
+    case recognized
+}
+
+/// How the Inbox ships while there is no purchase (Android InboxReleaseMode, #473): the one switch,
+/// `InboxRelease.mode`.
+enum InboxReleaseMode: Sendable {
+    /// The free rolling Inbox of `InboxCapacity.freeLimit`: full state, footnote and capacity page, no purchase.
+    case cap10
+    /// No cap at all: nothing evicted, no full mark, footnote or capacity page; archived entries are kept.
+    case unlimited
+}
+
+/// The Inbox's release settings (Android InboxRelease). 0.6.4 / 0.6.5 ship without any payment UI (owner 12-04):
+/// [showsPurchase] is off, so the capacity page only explains the rolling Inbox. A debug build can flip unlimited
+/// on and off (`InboxEntitlement.setDebugUnlimited`).
+enum InboxRelease {
+    static let mode: InboxReleaseMode = .cap10
+    /// The capacity page's price line, unlock button and "you could unlock" line. Off until billing is wired.
+    static let showsPurchase = false
+}
+
+/// Ways in not offered yet, each behind one switch (Android InboxFeatures).
+enum InboxFeatures {
+    /// Song recognition (听歌识曲): off until a real recognizer is in; no fake one ships.
+    static let recognitionEnabled = false
+}
+
+/// How much the Inbox holds (Android InboxCapacity). The free Inbox is a rolling queue of [freeLimit]: adding past
+/// it quietly lets the oldest go, never blocking the add. [weight] is what one entry counts for (owner 2026-12-04:
+/// an album counts as one, like a song).
+enum InboxCapacity {
+    static let freeLimit = 10
+
+    static func weight(_ kind: InboxKind) -> Int {
+        switch kind {
+        case .song: 1
+        case .album: 1
+        }
+    }
+
+    /// The cap in force, or nil for none.
+    static func limit(unlimited: Bool) -> Int? { unlimited ? nil : freeLimit }
+}
+
+/// Where an entry is in one account (Android InboxMatch).
+struct InboxMatch: Codable, Hashable, Sendable {
+    enum State: Codable, Hashable, Sendable {
+        /// [mediaId] raw in the provider's namespace; [detail] the album (a song) or artist (an album).
+        case found(mediaId: String, title: String, detail: String?, year: Int? = nil, trackCount: Int? = nil,
+                   inLibrary: Bool = false)
+        case notFound
+    }
+
+    var provider: String
+    var state: State
+
+    var found: (mediaId: String, title: String, detail: String?, year: Int?, trackCount: Int?, inLibrary: Bool)? {
+        if case let .found(m, t, d, y, c, l) = state { return (m, t, d, y, c, l) }
+        return nil
+    }
+
+    /// The same match, marked as in that account's library.
+    func inLibrary() -> InboxMatch {
+        guard case let .found(m, t, d, y, c, _) = state else { return self }
+        return InboxMatch(provider: provider, state: .found(mediaId: m, title: t, detail: d, year: y, trackCount: c,
+                                                            inLibrary: true))
+    }
+}
+
+/// The account a draft was found in and the match there (a search hit on the account in use).
+struct InboxKnownMatch: Hashable, Sendable {
+    var profileId: String
+    var match: InboxMatch
+}
+
+/// Something about to be added (Android InboxDraft).
+struct InboxDraft: Hashable, Sendable {
+    var kind: InboxKind
+    var title: String
+    var artist: String
+    var album: String? = nil
+    /// A public cover URL (a link's artwork, Spotify / Apple Music covers); never one carrying credentials.
+    var artworkUrl: String? = nil
+    /// A Subsonic cover id in [coverProfileId]'s server (its URL carries the credentials, so it isn't kept).
+    var coverKey: String? = nil
+    var coverProfileId: String? = nil
+    var isrc: String? = nil
+    var upc: String? = nil
+    var durationSec: Int? = nil
+    var origin: InboxOrigin
+    var originService: String? = nil
+    var originProvider: String? = nil
+    var originId: String? = nil
+    var known: InboxKnownMatch? = nil
+}
+
+/// One thing kept in the Inbox (Android InboxEntryRow). A row outlives its time in the list: [state] says whether
+/// it is still listed, went to a library, rolled off the bottom of a full Inbox, was archived on the unlimited
+/// Inbox (kept under 已归档) or on the free one (gone from the listener's view, kept only as a date for 回响).
+/// [addedAt] (first found) stays put; [listedAt] is its place in the list, newest first.
+struct InboxEntry: Codable, Hashable, Sendable, Identifiable {
+    enum State: String, Codable, Sendable {
+        case inbox, library, evicted, archived, discarded
+    }
+
+    var id: String
+    var kind: InboxKind
+    var title: String
+    var artist: String
+    var album: String?
+    var artworkUrl: String?
+    var coverKey: String?
+    var coverProfileId: String?
+    var isrc: String?
+    var upc: String?
+    var durationSec: Int?
+    var origin: InboxOrigin
+    var originService: String?
+    var originProvider: String?
+    var originId: String?
+    var dedupeKey: String
+    var state: State
+    /// Epoch ms.
+    var addedAt: Int64
+    var listedAt: Int64
+    var updatedAt: Int64
+}
+
+/// A listed entry with its matches by profile id.
+struct InboxItem: Hashable, Sendable, Identifiable {
+    var entry: InboxEntry
+    var matches: [String: InboxMatch]
+    var id: String { entry.id }
+}
+
+/// What an add did, for its Undo: the entry's id, whether it is new, what it was before (a re-add), what rolled off.
+struct InboxAddResult: Hashable, Sendable {
+    var entryId: String
+    var created: Bool
+    var previous: InboxEntry?
+    var evicted: [InboxEntry]
+    var evictedIds: [String] { evicted.map(\.id) }
+}
+
+/// What an archive did, for its Undo: the row as it was, and whether it is kept (unlimited) or gone (free).
+struct InboxArchiveResult: Hashable, Sendable {
+    var entryId: String
+    var kept: Bool
+    var previous: InboxEntry
+}
+
+/// An entry found on this month-day [yearsAgo] years ago (回响 / Echoes: "N 年前的今天 · 你发现了"; data only).
+struct InboxFind: Hashable, Sendable {
+    var entry: InboxEntry
+    var yearsAgo: Int
+}
+
+/// The same thing added twice is one entry: kind, title and artist folded (case, width, accents, spaces).
+enum InboxDedupe {
+    static func key(_ kind: InboxKind, _ title: String, _ artist: String) -> String {
+        "\(kind.rawValue)|\(fold(title))|\(fold(artist))"
+    }
+
+    /// Whether [query]'s words all appear in [fields] (folded the same way): the archive's search.
+    static func matches(_ query: String, _ fields: String?...) -> Bool {
+        let words = fold(query).split(separator: " ").map(String.init).filter { !$0.isEmpty }
+        guard !words.isEmpty else { return false }
+        let haystack = fields.compactMap { $0 }.map(fold).joined(separator: " ")
+        return words.allSatisfy { haystack.contains($0) }
+    }
+
+    /// NFKD, combining marks dropped, lower-cased, runs of white space as one space (Android `fold`).
+    static func fold(_ text: String) -> String {
+        let decomposed = text.decomposedStringWithCompatibilityMapping
+        let scalars = decomposed.unicodeScalars.filter { $0.properties.generalCategory != .nonspacingMark }
+        let lowered = String(String.UnicodeScalarView(scalars)).lowercased()
+        return lowered.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
+    }
+}

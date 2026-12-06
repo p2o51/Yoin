@@ -284,7 +284,7 @@ final class AppModel {
         glassFlavor = GlassFlavor(rawValue: LaunchConfig.glass) ?? .system
         switch LaunchConfig.baseScreen {
         case "library": section = .library
-        case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists",
+        case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists", "library-inbox",
              "library-favorites": section = .library
         case "album", "album-list", "album-mid", "album-scrapbook", "album-scrapbook-bottom":
             var album = library.albums()[0]
