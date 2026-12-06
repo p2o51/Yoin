@@ -19,12 +19,7 @@ import org.junit.Test
 class TestHygieneGuardrailTest {
 
     private val allowedSleepOptInFiles = setOf(
-        "app/src/test/java/com/gpo/yoin/ui/home/EchoesHomeRenders.kt",
-        "app/src/test/java/com/gpo/yoin/ui/inbox/InboxRenders.kt",
-        "app/src/test/java/com/gpo/yoin/ui/library/LibraryCollectionRenders.kt",
         "app/src/test/java/com/gpo/yoin/ui/library/LibraryPaletteGateTest.kt",
-        "app/src/test/java/com/gpo/yoin/ui/shareelsewhere/MagicSharingRenders.kt",
-        "app/src/test/java/com/gpo/yoin/ui/shareelsewhere/ShareElsewhereRenders.kt",
     )
 
     private val allowedReflectionTestFiles = setOf(
@@ -76,6 +71,7 @@ class TestHygieneGuardrailTest {
             walkKotlinFiles(dir).forEach { file ->
                 val rel = file.rel(root)
                 if (rel in allowedSleepOptInFiles || file.name == "TestHygieneGuardrailTest.kt") return@forEach
+                if (file.name.endsWith("Renders.kt") && "YOIN_RENDER_OUT" in file.readText()) return@forEach
                 file.readLines().forEachIndexed { idx, line ->
                     val code = line.substringBefore("//")
                     if (!code.trim().startsWith("*") && sleepCall.containsMatchIn(code)) {

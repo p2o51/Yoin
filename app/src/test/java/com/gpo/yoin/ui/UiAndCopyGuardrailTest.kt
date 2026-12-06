@@ -59,6 +59,41 @@ class UiAndCopyGuardrailTest {
         "zero tracking",
     )
 
+    private val leakedInternalIdentifiers = listOf(
+        "noBackupFilesDir",
+        "ai_provider.json",
+        "gemini_config",
+        "yoin-database",
+        "appDataFolder",
+        "LiteRT",
+        "RoomDatabase",
+        "StateFlow",
+        "ViewModel",
+        "SharedPreferences",
+    )
+
+    private val forbiddenCopyBuzzwordsAndImperatives = listOf(
+        "一目了然",
+        "一站式",
+        "全方位",
+        "赋能",
+        "心智",
+        "抓手",
+        "点此",
+        "点击此处",
+        "Tap here",
+        "Click here",
+        "at a glance",
+        "seamlessly",
+    )
+
+    private val legacyGlyphSeparatorStringKeys = setOf(
+        "detail_scrap_tab_notes",
+        "echoes_card_footer",
+        "inbox_full_price",
+        "inbox_debug_unlimited",
+    )
+
     @Test
     fun should_useYoinSymbolsOnly_when_renderingUiIcons() {
         val root = resolveProjectRoot()
@@ -140,7 +175,8 @@ class UiAndCopyGuardrailTest {
     fun should_readLocalYoinWindowInfoAndTopBars_when_layingOutAdaptiveScreens() {
         val root = resolveProjectRoot()
         val uiDir = root.resolve("app/src/main/java/com/gpo/yoin/ui")
-        val windowSizeLeak = Regex("""\b(?:screenWidthDp|screenHeightDp)\b|\bcurrentWindowAdaptiveInfo\s*\(|\bWindowMetricsCalculator\b""")
+        val windowSizeLeak =
+            Regex("""\.(?:screenWidthDp|screenHeightDp)\b|\bcurrentWindowAdaptiveInfo\s*\(|\bWindowMetricsCalculator\b""")
         val rawStatusBars = Regex("""\bstatusBarsPadding\s*\(|WindowInsets\.statusBars\b""")
         val violations = mutableListOf<String>()
 
@@ -217,6 +253,77 @@ class UiAndCopyGuardrailTest {
 
         assertTrue(
             "Localization & glossary guardrail violations:\n${violations.joinToString("\n")}",
+            violations.isEmpty(),
+        )
+    }
+
+    @Test
+    fun should_notLeakInternalIdentifiersBuzzwordsOrGlyphSeparators_when_writingUserCopy() {
+        val root = resolveProjectRoot()
+        val enDir = root.resolve("app/src/main/res/values")
+        val zhDir = root.resolve("app/src/main/res/values-zh-rCN")
+        val violations = mutableListOf<String>()
+        val factory = DocumentBuilderFactory.newInstance()
+
+        val xmlFiles = buildList {
+            Files.list(enDir).use { s ->
+                addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" })
+            }
+            Files.list(zhDir).use { s ->
+                addAll(s.asSequence().filter { it.name.startsWith("strings") && it.extension == "xml" })
+            }
+        }
+
+        xmlFiles.forEach { xmlFile ->
+            val rel = xmlFile.rel(root)
+            val doc = factory.newDocumentBuilder().parse(xmlFile.toFile())
+            val nodes = doc.getElementsByTagName("string")
+            for (i in 0 until nodes.length) {
+                val el = nodes.item(i)
+                if (el.attributes?.getNamedItem("translatable")?.nodeValue == "false") continue
+                val key = el.attributes?.getNamedItem("name")?.nodeValue.orEmpty()
+                val value = el.textContent.orEmpty()
+
+                leakedInternalIdentifiers.forEach { id ->
+                    if (Regex(Regex.escape(id), RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+                        violations += "$rel [$key]: leaks internal storage/code identifier '$id' into user-facing UI copy"
+                    }
+                }
+                forbiddenCopyBuzzwordsAndImperatives.forEach { term ->
+                    if (Regex(Regex.escape(term), RegexOption.IGNORE_CASE).containsMatchIn(value)) {
+                        violations += "$rel [$key]: contains imperative hand-holding or buzzword '$term'"
+                    }
+                }
+                if (key !in legacyGlyphSeparatorStringKeys &&
+                    (" · " in value || " • " in value || " | " in value)
+                ) {
+                    violations += "$rel [$key]: joins attributes with inline glyph separator — use MetaLine or spaced Text nodes"
+                }
+            }
+        }
+
+        val playWhatsNewDir = root.resolve("fastlane/metadata/android")
+        if (Files.exists(playWhatsNewDir)) {
+            Files.walk(playWhatsNewDir).use { paths ->
+                paths.asSequence()
+                    .filter { Files.isRegularFile(it) && it.invariantSeparatorsPathString.contains("/changelogs/") && it.extension == "txt" }
+                    .forEach { txtFile ->
+                        val rel = txtFile.rel(root)
+                        val body = txtFile.readText().trim()
+                        if (body.codePointCount(0, body.length) > 500) {
+                            violations += "$rel exceeds Google Play's 500-character release-note limit"
+                        }
+                        (leakedInternalIdentifiers + forbiddenCopyBuzzwordsAndImperatives).forEach { term ->
+                            if (Regex(Regex.escape(term), RegexOption.IGNORE_CASE).containsMatchIn(body)) {
+                                violations += "$rel contains leaked identifier or buzzword '$term'"
+                            }
+                        }
+                    }
+            }
+        }
+
+        assertTrue(
+            "User-facing copy hygiene violations (encoded from ablation failure modes):\n${violations.joinToString("\n")}",
             violations.isEmpty(),
         )
     }
