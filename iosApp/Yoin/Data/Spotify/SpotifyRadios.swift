@@ -144,14 +144,17 @@ enum SpotifyRadios {
 
     /// "<Name> Radio" and its translations at the end of the title (Android RADIO_TITLE).
     static func titleSaysRadio(_ title: String) -> Bool {
-        title.trimmingCharacters(in: .whitespacesAndNewlines)
-            .contains(try! Regex("(\\bradio|电台|電台|ラジオ|라디오)$").ignoresCase())
+        title.trimmingCharacters(in: .whitespacesAndNewlines).contains(radioTitle)
     }
 
     /// A section of stations, in any of the languages seen (Android STATIONS_TITLE).
     static func sectionSaysStations(_ title: String) -> Bool {
-        title.contains(try! Regex("station|radio|电台|電台|ラジオ|라디오|ステーション").ignoresCase())
+        title.contains(stationsTitle)
     }
+
+    // Compiled once, not on every title looked at. `Regex` isn't Sendable; these are only read.
+    nonisolated(unsafe) private static let radioTitle = try! Regex("(\\bradio|电台|電台|ラジオ|라디오)$").ignoresCase()
+    nonisolated(unsafe) private static let stationsTitle = try! Regex("station|radio|电台|電台|ラジオ|라디오|ステーション").ignoresCase()
 }
 
 /// Made For You's radios between reads (Android MadeForYouViewModel's radio state + MadeForYouStore.loadRadios):
@@ -165,6 +168,10 @@ final class SpotifyRadioShelf {
 
     /// The radio Spotify plays now; nil when it plays something else.
     private(set) var playing: SpotifyRadios.Radio?
+    /// The account [playing] was heard for: another account's shelf never shows it (nil: none in use).
+    @ObservationIgnored private var playingFor: String?
+    /// The Spotify account in use, as the app last bound it (AppModel.syncSpotifyAccount); nil: none.
+    @ObservationIgnored private(set) var account: String?
     /// Bumped when the shelf's radios changed without a read (a radio started playing).
     private(set) var revision = 0
 
@@ -205,15 +212,18 @@ final class SpotifyRadioShelf {
     }
 
     private func shelf(_ account: String) -> [LibraryItem] {
-        SpotifyRadios.shelf(own: own, playing: playing, remembered: remembered(account), recommended: recommended)
+        SpotifyRadios.shelf(own: own, playing: playingFor == account ? playing : nil,
+                            remembered: remembered(account), recommended: recommended)
     }
 
     /// App Remote's player state named its context: a radio goes first among the radios and is remembered for
     /// [account] (nil: no Spotify account in use, nothing is kept).
     func heard(contextURI: String?, title: String?, account: String?) {
         let radio = SpotifyRadios.playing(contextURI: contextURI, title: title)
-        guard radio?.rawId != playing?.rawId else { return }
+        let heardFor = radio == nil ? nil : account
+        guard radio?.rawId != playing?.rawId || heardFor != playingFor else { return }
         playing = radio
+        playingFor = heardFor
         if let radio, let account {
             saveRemembered(SpotifyRadios.remember(remembered(account), radio), account)
         }
@@ -236,12 +246,21 @@ final class SpotifyRadioShelf {
         return current(account: account)
     }
 
+    /// The Spotify account in use is now [id] (nil: signed out, or another service's account): a different one
+    /// forgets the last read and the radio heard playing, so account B's shelf never carries account A's.
+    func bind(account id: String?) {
+        guard id != account else { return }
+        account = id
+        reset()
+    }
+
     /// The account changed or signed out: forget the last read (the remembered radios stay on disk).
     func reset() {
         own = []
         recommended = []
         readFor = nil
         playing = nil
+        playingFor = nil
     }
 }
 

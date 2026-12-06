@@ -1094,6 +1094,8 @@ final class AppModel {
         AccountScope.shared.spotify = nil
         SpotifyRemote.shared.token = nil
         SpotifyRemote.shared.bind(account: nil)
+        // Made For You's radios were this account's: none carry over to the next one (Rebecca, #495).
+        SpotifyRadioShelf.shared.bind(account: nil)
         playbackSystem.spotifyOutput?.control = nil
         if player.externalTrack != nil || player.currentTrack?.provider == SpotifyMapping.provider {
             player.stop()
@@ -1194,6 +1196,7 @@ extension AppModel {
         spotifySignIn = signIn
         // Another account never drives the Spotify app through the previous one's remote (N06).
         SpotifyRemote.shared.bind(account: p.id)
+        SpotifyRadioShelf.shared.bind(account: p.id)
         let profiles = profiles
         let id = p.id
         let provider = SpotifyTokenProvider(profileId: p.id, tokens: tokens, onRefreshed: { fresh in
