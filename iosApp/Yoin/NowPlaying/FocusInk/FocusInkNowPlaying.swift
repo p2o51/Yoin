@@ -33,9 +33,15 @@ enum FocusInkSongs {
     static func coverSource(palette: CoverPalette, seed: Int) -> @MainActor () async -> CGImage? {
         if let ref = palette.cover {
             return {
-                if let image = CoverArtwork.shared.image(ref)?.cgImage { return image }
-                await CoverArtwork.shared.load(ref)
-                return CoverArtwork.shared.image(ref)?.cgImage
+                // the app's cache holds a 640 px copy for its own views; the stage reads the original bytes the cache
+                // kept on disk, up to 1600 px (Android loads the cover at the screen's width, ≤ 1600)
+                if CoverArtwork.shared.image(ref) == nil { await CoverArtwork.shared.load(ref) }
+                let file = CoverArtwork.file(for: ref.key)
+                let full = await Task.detached(priority: .userInitiated) { () -> CGImage? in
+                    let data = (try? Data(contentsOf: file)) ?? (ref.url.isFileURL ? try? Data(contentsOf: ref.url) : nil)
+                    return data.flatMap { CoverArtwork.decode($0, maxPixel: 1600)?.cgImage }
+                }.value
+                return full ?? CoverArtwork.shared.image(ref)?.cgImage
             }
         }
         return {

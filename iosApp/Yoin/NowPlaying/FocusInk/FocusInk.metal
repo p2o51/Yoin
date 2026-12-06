@@ -604,11 +604,13 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float T = u.uT.x;
     float bu = 1. / max(bD, 1.);
     float bpos = .80 + 1.5 * sin(T * .29 + nz * 4.) * bu;
-    float bt = (eB - bpos) / (1.4 * bu);
+    // iOS (review of the first captures): Android's 1.4 dp line read as a hairline crack over a smooth cover; a wider,
+    // fainter damp line keeps the breathing without a drawn line
+    float bt = (eB - bpos) / (6. * bu);
     float bline = exp(-bt * bt) * sst(.62, .72, eB) * (1. - sst(.95, 1.05, eB));
     if (bline > .002) {
         float fl = dot(fieldAt(u, poolA, poolB, P), float3(.299, .587, .114));
-        c *= 1. - .05 * (.75 + .5 * sin(T * .21 + nz * 6.)) * (.55 + .9 * fl) * melt * bline;
+        c *= 1. - .025 * (.75 + .5 * sin(T * .21 + nz * 6.)) * (.55 + .9 * fl) * melt * bline;
     }
     float sh = 1. - sst(0., scrim.z, L.y);
     sh = sh * sh * (3. - 2. * sh) * scrim.x;
@@ -896,6 +898,9 @@ static float4 linePass(constant CompU& u, constant LineU& l, float2 P,
         if (topK < .999) {
             a1 = clamp((a1 - (1. - topK)) / max(topK, .001), 0., 1.) * sst(0., .25, topK);
             a2 *= sst(0., .7, topK);
+            // a leaving line's soaking core fades out at the window's top as well as giving way, so its last letters
+            // don't end on a flat cut (Android round 7d's cloud fade, carried to the core)
+            if (isExit > .5) a1 *= sst(0., 1., topK);
         }
         float aa = a1 + a2 * (1. - a1);
         if (aa < .002) return float4(0.);

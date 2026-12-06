@@ -245,6 +245,11 @@ final class AppModel {
             mock.album = al
             mock.track = al.tracks[min(2, al.tracks.count - 1)]
         }
+        // `-npCoverFile <path>`: the mock song's cover is that image file (QA recordings with a real cover; nothing
+        // is bundled — Focus v15's captures use a photo cover with hard edges, as Android's do).
+        if let path = UserDefaults.standard.string(forKey: "npCoverFile"), FileManager.default.fileExists(atPath: path) {
+            mock.album.palette.cover = CoverRef(url: URL(fileURLWithPath: path))
+        }
         #endif
         self.mockPlayback = mock
         #if DEBUG

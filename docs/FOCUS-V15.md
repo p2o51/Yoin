@@ -474,13 +474,18 @@ The iOS port (2026-12-06) matches Android's #482 + #487 (round 7d and the intera
 - **Controls auto-hide** in every layout Focus v15 draws: they leave with the entry, and a tap brings them back for 4 s. Taps are answered by a UIKit layer that is hit only on an ink line, the stage's cover, or anywhere while the controls are away. Everywhere else touches go through to the transport, drags and the page's dismiss.
 - **The mock song** (no account: screenshots, the simulator) gets its lines 4.6 s apart, the prototype's fixed line length, and a playhead of its own. Its cover is the mock mesh rendered at 1024 px.
 - **Status-bar icons:** light over a dark cover top (luminance < .42) in the light theme. In the dark theme they are light already.
+- **After the first captures (review):**
+  - The cover's breathing tide-line (focus-entry refinement 4) is 6 dissolve units wide at half the darkening. Android's 1.4 dp line read as a hairline crack over a smooth cover.
+  - At the two-column window's top, a leaving line's soaking core also fades with the edge, on top of giving way. It used to end on a flat cut; Android round 7d fades the cloud the same way.
+  - The two-column top bar leaves the tree once Focus v15 has faded it. Its glass keys left a faint ghost on the pool at opacity 0.
+  - The stage reads the cover's original bytes from the app's disk cache, up to 1600 px, instead of the app's 640 px copy.
 
 **QA aids (DEBUG):** `-focusInkScript entry|interact|track` acts Focus out on the mock song:
 - `entry`: in and out three times;
 - `interact`: a lyric tap forward and back, a summon, play / pause twice, a skip, out;
 - `track`: two skips in focus.
 
-`-focusInkPerf YES` logs the budget every 2 s (`category == "FocusInk"`).
+`-focusInkPerf YES` logs the budget every 2 s (`category == "FocusInk"`). `-npCoverFile <path>` gives the mock song an image file as its cover. The captures use a photo cover with hard edges, as Android's do; nothing is bundled.
 
 **Checked:**
 - 2097 iOS unit tests pass, among them the ports of Android's palette golden, motion, interactions, transition, line continuity and uniforms tests. `FocusInkClockTests` checks that the app's animation runs the handoff's own e(t) and phase curves.

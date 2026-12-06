@@ -4688,16 +4688,23 @@ extension NowPlayingView {
         // The right column's leading edge in the page (the tabs in the top bar line up with its text).
         let rightX = F.framePadding + budget.contentInset + pose.leftColumn + F.columnGap
         return VStack(alignment: .leading, spacing: 0) {
-            wideTopBar(p, titleInBar: titleInBar, fromWidth: max(0, rightX - F.framePadding - 56))
-                .frame(height: F.topBarHeight)
-                // The bar fades (as on Android): its AirPlay picker is a UIKit view, which a shader can't draw.
-                .modifier(FocusRetreat(away: barAway, lift: !reduceMotion, dots: false))
-                // The page's tabs: in the bar, over the right column's text (option A).
-                .overlay(alignment: .leading) {
-                    tabs
-                        .padding(.leading, rightX - F.framePadding + Self.widePageInset)
-                        .modifier(FocusRetreat(away: inFocus, lift: !reduceMotion))
+            ZStack {
+                // Focus v15: the bar leaves the tree once it has faded (its glass keys left a faint ghost on the pool
+                // at opacity 0)
+                if !(inkFocus && !titleInBar) {
+                    wideTopBar(p, titleInBar: titleInBar, fromWidth: max(0, rightX - F.framePadding - 56))
+                        // The bar fades (as on Android): its AirPlay picker is a UIKit view, which a shader can't draw.
+                        .modifier(FocusRetreat(away: barAway, lift: !reduceMotion, dots: false))
+                        // The page's tabs: in the bar, over the right column's text (option A).
+                        .overlay(alignment: .leading) {
+                            tabs
+                                .padding(.leading, rightX - F.framePadding + Self.widePageInset)
+                                .modifier(FocusRetreat(away: inFocus, lift: !reduceMotion))
+                        }
+                        .transition(.opacity)
                 }
+            }
+                .frame(height: F.topBarHeight)
                 .npFade(open, contentFade)
             Spacer().frame(height: budget.barGap)
             HStack(alignment: .top, spacing: 0) {
