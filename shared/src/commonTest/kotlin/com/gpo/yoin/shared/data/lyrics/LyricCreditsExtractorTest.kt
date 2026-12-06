@@ -351,4 +351,26 @@ class LyricCreditsExtractorTest {
 
         assertEquals(listOf("One", "Two", "没有你的许可 我也爱你"), texts(raw))
     }
+
+    @Test
+    fun should_readPluralInstrumentLabelsAsRoles_when_theyCarryAnAllOrAdditionalPrefix() {
+        listOf("All Instruments：Jesse Shatkin", "Additional Vocals: Sophia Pae", "Pianos: Kim Min", "全部乐器：李四")
+            .forEach { line -> assertTrue(LyricCreditsExtractor.classify(line) is LyricCreditsExtractor.Kind.Credit, line) }
+    }
+
+    @Test
+    fun should_moveALoneHeadCredit_when_itNamesAPerson() {
+        val raw = "[00:05.61]All Instruments：Jesse Shatkin\n[00:07.89]뭔가 좀 이상해\n[00:10.83]내 맘속"
+
+        assertEquals(listOf("뭔가 좀 이상해", "내 맘속"), texts(raw))
+        assertEquals(listOf(LyricCredit("All Instruments", "Jesse Shatkin")), synced(raw).credits!!.others)
+    }
+
+    @Test
+    fun should_keepALoneHeadCredit_when_itsNamesReadAsSungWordsOrItsLabelIsAnEverydayWord() {
+        listOf("Lead: Follow Me Down", "Strings: pulling at my heart", "Cover: Every Breath", "吉他：某人").forEach { line ->
+            val raw = "[00:00.50]$line\n[00:04.00]One\n[00:08.00]Two"
+            assertEquals(listOf(line, "One", "Two"), texts(raw), line)
+        }
+    }
 }

@@ -5,6 +5,9 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.data.model.Playlist
 import com.gpo.yoin.data.model.Track
 import java.util.concurrent.ConcurrentHashMap
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 /*
  * Spotify's "Made For You" playlists (owner 2026-11-15): Daily Mix,
@@ -34,12 +37,24 @@ data class SpotifyContentItem(
 data class SpotifyContentPage(val items: List<SpotifyContentItem>, val total: Int)
 
 /**
- * App Remote's content tree: the children of [uri], [limit] from [offset]. Fails when App Remote
- * can't be reached (no Spotify app, not connected in time) or the read errors.
+ * App Remote's content tree, read only: the children of [uri], [limit] from [offset], and the
+ * recommended roots. Fails when App Remote can't be reached (no Spotify app, not connected in
+ * time) or the read errors. Nothing here plays: there is no method to (see
+ * player/SpotifyContentReader.kt).
  */
 fun interface SpotifyContentBrowser {
     suspend fun children(uri: String, limit: Int, offset: Int): Result<SpotifyContentPage>
+
+    /**
+     * ContentApi's getRecommendedContentItems([type]); for "default", Spotify's Home sections
+     * (`spotify:section:…`: Recommended Stations, Jump back in…). Fails when the browser can't.
+     */
+    suspend fun recommended(type: String): Result<SpotifyContentPage> =
+        Result.failure(UnsupportedOperationException("No recommended content"))
 }
+
+/** What the Spotify app plays, as its player context reports it (uri and title, nothing else). */
+data class SpotifyPlayingContext(val uri: String, val title: String)
 
 /**
  * Where the Spotify source and Home reach App Remote's content tree: the player owns the
@@ -52,11 +67,27 @@ object SpotifyContentBridge {
 
     private val known = ConcurrentHashMap<String, MadeForYouPlaylist>()
 
+    private val _playing = MutableStateFlow<SpotifyPlayingContext?>(null)
+
+    /** What the Spotify app last said it plays (its PlayerContext subscription); null before it said. */
+    val playing: StateFlow<SpotifyPlayingContext?> = _playing.asStateFlow()
+
+    /** The player's context subscription reported [uri] titled [title]: kept for Made For You's radios. */
+    fun onPlayingContext(uri: String?, title: String?) {
+        _playing.value = uri?.takeIf { it.isNotBlank() }?.let { SpotifyPlayingContext(it, title.orEmpty()) }
+    }
+
     /** The Made For You playlist [rawId] as last listed; null when it wasn't. */
     fun known(rawId: String): MadeForYouPlaylist? = known[rawId]
 
     internal fun remember(playlists: List<MadeForYouPlaylist>) {
         playlists.forEach { known[it.rawId] = it }
+    }
+
+    internal fun resetForTest() {
+        known.clear()
+        _playing.value = null
+        browser = null
     }
 }
 
@@ -69,6 +100,9 @@ enum class MadeForYouKind {
     DailyMix,
     Blend,
     Mix,
+
+    /** An artist or song radio ("<Name> Radio"): Recommended Stations, or one played in Spotify. */
+    Radio,
 
     /** An Apple Music personal mix (`pl.pm-…`): Favorites Mix, New Music Mix, Chill Mix, Get Up! Mix… */
     AppleMix,
@@ -97,7 +131,8 @@ fun isSpotifyMadePlaylist(rawId: String): Boolean = rawId.startsWith(SPOTIFY_MAD
 /**
  * The kind of a Spotify-made playlist, from the characters after `37i9dQZ` (seen 2026-11-15:
  * EVXc Discover Weekly, EVXb Release Radar, F1EP daylist, F1Ep On Repeat / Repeat Rewind,
- * F1E3 Daily Mix, F1EJ Blend, F1EQ / F1EV / F1EI genre, decade, mood, artist and niche mixes).
+ * F1E3 Daily Mix, F1EJ Blend, F1EQ / F1EV / F1EI genre, decade, mood, artist and niche mixes;
+ * 2026-12-05: F1E4 artist radio, F1E8 song radio).
  * An observation, not a contract: an unknown prefix is [MadeForYouKind.Other].
  */
 fun madeForYouKind(rawId: String): MadeForYouKind {
@@ -111,6 +146,7 @@ fun madeForYouKind(rawId: String): MadeForYouKind {
         rest.startsWith("F1E3") -> MadeForYouKind.DailyMix
         rest.startsWith("F1EJ") -> MadeForYouKind.Blend
         rest.startsWith("F1EQ") || rest.startsWith("F1EV") || rest.startsWith("F1EI") -> MadeForYouKind.Mix
+        rest.startsWith("F1E4") || rest.startsWith("F1E8") -> MadeForYouKind.Radio
         else -> MadeForYouKind.Other
     }
 }
@@ -208,7 +244,7 @@ private fun SpotifyContentItem.toTrack(): Track? {
 }
 
 private const val SPOTIFY_MADE_PREFIX = "37i9dQZ"
-private const val PLAYLIST_URI_PREFIX = "spotify:playlist:"
+internal const val PLAYLIST_URI_PREFIX = "spotify:playlist:"
 private const val TRACK_URI_PREFIX = "spotify:track:"
 private const val SPOTIFY_OWNER_NAME = "Spotify"
 private const val CONTENT_PAGE_SIZE = 50

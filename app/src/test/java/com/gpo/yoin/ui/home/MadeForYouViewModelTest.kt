@@ -13,6 +13,7 @@ import com.gpo.yoin.data.source.spotify.SpotifyContentBridge
 import com.gpo.yoin.data.source.spotify.SpotifyContentBrowser
 import com.gpo.yoin.data.source.spotify.SpotifyContentItem
 import com.gpo.yoin.data.source.spotify.SpotifyContentPage
+import com.gpo.yoin.data.source.spotify.SpotifyPlayingContext
 import com.gpo.yoin.testutil.FakeMusicSource
 import com.gpo.yoin.testutil.MainDispatcherRule
 import io.mockk.every
@@ -28,6 +29,7 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
@@ -66,12 +68,12 @@ class MadeForYouViewModelTest {
         context = ApplicationProvider.getApplicationContext()
         context.getSharedPreferences("home_made_for_you", Context.MODE_PRIVATE).edit().clear().commit()
         store = MadeForYouStore(context)
-        SpotifyContentBridge.browser = null
+        SpotifyContentBridge.resetForTest()
     }
 
     @After
     fun tearDown() {
-        SpotifyContentBridge.browser = null
+        SpotifyContentBridge.resetForTest()
         context.getSharedPreferences("home_made_for_you", Context.MODE_PRIVATE).edit().clear().commit()
     }
 
@@ -298,5 +300,227 @@ class MadeForYouViewModelTest {
             .putString("p-corrupt", "{not-a-json-array")
             .commit()
         assertEquals(emptyList<MadeForYouPlaylist>(), store.load("p-corrupt"))
+    }
+
+    // --- Spotify's radios (owner 2026-12-05) ---
+
+    private fun spotifyProfiles(profileId: String = "p-sp") = mockk<ProfileManager>(relaxed = true) {
+        every { activeProfileId } returns MutableStateFlow(profileId)
+        every { activeSource } returns MutableStateFlow(FakeMusicSource(id = MediaId.PROVIDER_SPOTIFY, profileId = profileId))
+    }
+
+    private fun item(uri: String, title: String, subtitle: String = "", image: String? = null) =
+        SpotifyContentItem(uri = uri, title = title, subtitle = subtitle, imageUrl = image, playable = true)
+
+    /** Spotify's app as App Remote reads it: the Made For You hub, Home's sections, the songs' covers. */
+    private class FakeSpotify : SpotifyContentBrowser {
+        val reads = mutableListOf<String>()
+        var radiosFail = false
+
+        private val tree = mapOf(
+            "spotify:genre:0JQ5DAt0tbjZptfcdMSKl3" to listOf(
+                SpotifyContentItem("spotify:playlist:37i9dQZEVXcDKfauVfjjas", "Discover Weekly", "", "https://i.scdn.co/dw", true),
+                SpotifyContentItem("spotify:playlist:37i9dQZF1E36GY2ncdnlLE", "Daily Mix 1", "DJ_Dave", "https://i.scdn.co/dm1", true),
+            ),
+            "spotify:section:afternoon" to listOf(
+                SpotifyContentItem("spotify:playlist:37i9dQZF1E36GY2ncdnlLE", "Daily Mix 1", "DJ_Dave", "https://i.scdn.co/dm1", true),
+            ),
+            "spotify:section:stations" to listOf(
+                SpotifyContentItem("spotify:playlist:37i9dQZF1E4ve3cX73IjxB", "Yves Radio", "PinkPantheress", "https://i.scdn.co/yves", true),
+                SpotifyContentItem("spotify:playlist:37i9dQZF1E4AmdoYf3abXY", "Kim Petras Radio", "Troye Sivan", "https://i.scdn.co/kim", true),
+            ),
+            "spotify:playlist:37i9dQZF1E8NrE3co9wTLn" to listOf(
+                SpotifyContentItem("spotify:track:43qlhwe1QGcr1T7eeXcRqn", "More", "ILLIT", "https://i.scdn.co/more-song", true),
+            ),
+        )
+
+        override suspend fun children(uri: String, limit: Int, offset: Int): Result<SpotifyContentPage> {
+            reads += uri
+            val items = tree[uri] ?: return Result.failure(IOException("unknown $uri"))
+            return Result.success(SpotifyContentPage(items.drop(offset).take(limit), items.size))
+        }
+
+        override suspend fun recommended(type: String): Result<SpotifyContentPage> {
+            reads += "recommended:$type"
+            if (radiosFail) return Result.failure(IOException("no answer"))
+            val sections = listOf(
+                SpotifyContentItem("spotify:section:afternoon", "Good afternoon", "", null, false),
+                SpotifyContentItem("spotify:section:stations", "Recommended Stations", "", null, false),
+            )
+            return Result.success(SpotifyContentPage(sections, sections.size))
+        }
+    }
+
+    @Test
+    fun should_putRadiosAfterTheAccountsOwnPlaylists_when_spotifyListsThem() = runTest {
+        val spotify = FakeSpotify()
+        SpotifyContentBridge.browser = spotify
+
+        val viewModel = MadeForYouViewModel(
+            profiles = spotifyProfiles(),
+            store = store,
+            elapsedRealtimeMs = { 5_000L },
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            spotifyPlaying = MutableStateFlow(null),
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            listOf("Discover Weekly", "Daily Mix 1", "Yves Radio", "Kim Petras Radio"),
+            viewModel.items.value.map { it.title },
+        )
+        assertEquals(MadeForYouKind.Radio, viewModel.items.value[2].kind)
+        assertEquals("PinkPantheress", viewModel.items.value[2].cardSubtitle())
+        // Kept for the next start, and for the playlist page (which only has an id).
+        assertEquals(viewModel.items.value, store.load("p-sp"))
+        assertEquals("Yves Radio", SpotifyContentBridge.known("37i9dQZF1E4ve3cX73IjxB")?.title)
+    }
+
+    @Test
+    fun should_showThePlayingRadioFirst_rememberIt_and_findItACover() = runTest {
+        val spotify = FakeSpotify()
+        SpotifyContentBridge.browser = spotify
+        val playing = MutableStateFlow<SpotifyPlayingContext?>(null)
+        var nowMs = 5_000L
+        val viewModel = MadeForYouViewModel(
+            profiles = spotifyProfiles(),
+            store = store,
+            elapsedRealtimeMs = { nowMs },
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            spotifyPlaying = playing,
+        )
+        advanceUntilIdle()
+        val readsBefore = spotify.reads.size
+
+        // Spotify starts a song radio ("Go to song radio" in Spotify): it shows at once, with no read.
+        playing.value = SpotifyPlayingContext("spotify:playlist:37i9dQZF1E8NrE3co9wTLn", "More Radio")
+        advanceUntilIdle()
+        assertEquals(readsBefore, spotify.reads.size)
+        assertEquals(
+            listOf("Discover Weekly", "Daily Mix 1", "More Radio", "Yves Radio", "Kim Petras Radio"),
+            viewModel.items.value.map { it.title },
+        )
+        assertEquals("Spotify", viewModel.items.value[2].cardSubtitle())
+        assertEquals(listOf("37i9dQZF1E8NrE3co9wTLn"), store.loadRadios("p-sp").map { it.rawId })
+
+        // Spotify moves on to an album: the radio stays, remembered.
+        playing.value = SpotifyPlayingContext("spotify:album:5z3r0mH5guiXBrN8z3iEWh", "Detour")
+        advanceUntilIdle()
+        assertEquals("More Radio", viewModel.items.value[2].title)
+
+        // The next read gives it its first song's cover (it had none from the player context).
+        nowMs += 10L * 60 * 1_000
+        viewModel.onHomeShown()
+        advanceUntilIdle()
+        assertEquals("https://i.scdn.co/more-song", viewModel.items.value[2].imageUrl)
+        assertEquals("https://i.scdn.co/more-song", store.loadRadios("p-sp").single().imageUrl)
+    }
+
+    @Test
+    fun should_keepTheRememberedRadio_when_appRemoteIsNotConnectedAtTheNextStart() = runTest {
+        store.saveRadios(
+            "p-sp",
+            listOf(MadeForYouPlaylist("37i9dQZF1E8NrE3co9wTLn", "More Radio", "", "https://i.scdn.co/m", MadeForYouKind.Radio)),
+        )
+        store.save(
+            "p-sp",
+            listOf(MadeForYouPlaylist("37i9dQZEVXcDKfauVfjjas", "Discover Weekly", "", null, MadeForYouKind.DiscoverWeekly)),
+        )
+        // No App Remote: every read fails, the shelf shows what it had.
+        SpotifyContentBridge.browser = null
+
+        val viewModel = MadeForYouViewModel(
+            profiles = spotifyProfiles(),
+            store = store,
+            elapsedRealtimeMs = { 5_000L },
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            spotifyPlaying = MutableStateFlow(null),
+        )
+        advanceUntilIdle()
+
+        assertEquals(listOf("Discover Weekly", "More Radio"), viewModel.items.value.map { it.title })
+        assertEquals("https://i.scdn.co/m", viewModel.items.value[1].imageUrl)
+        // The playlist page can name it (it only has an id).
+        assertEquals("More Radio", SpotifyContentBridge.known("37i9dQZF1E8NrE3co9wTLn")?.title)
+    }
+
+    @Test
+    fun should_keepTheLastRadios_when_theyCannotBeReadThisTime() = runTest {
+        val spotify = FakeSpotify()
+        SpotifyContentBridge.browser = spotify
+        var nowMs = 5_000L
+        val viewModel = MadeForYouViewModel(
+            profiles = spotifyProfiles(),
+            store = store,
+            elapsedRealtimeMs = { nowMs },
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            spotifyPlaying = MutableStateFlow(null),
+        )
+        advanceUntilIdle()
+        val first = viewModel.items.value
+
+        spotify.radiosFail = true
+        nowMs += 10L * 60 * 1_000
+        viewModel.onHomeShown()
+        advanceUntilIdle()
+
+        assertEquals(first, viewModel.items.value)
+    }
+
+    @Test
+    fun should_readNothing_while_theShelfIsOff() = runTest {
+        val spotify = FakeSpotify()
+        SpotifyContentBridge.browser = spotify
+        val viewModel = MadeForYouViewModel(
+            profiles = spotifyProfiles(),
+            store = store,
+            elapsedRealtimeMs = { 5_000L },
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            spotifyPlaying = MutableStateFlow(null),
+        )
+        viewModel.setShelfOn(false)
+        advanceUntilIdle()
+        viewModel.onHomeShown()
+        advanceUntilIdle()
+        assertEquals(emptyList<String>(), spotify.reads)
+
+        viewModel.setShelfOn(true)
+        advanceUntilIdle()
+        assertTrue(spotify.reads.isNotEmpty())
+        assertEquals(4, viewModel.items.value.size)
+    }
+
+    @Test
+    fun should_notShowSpotifysRadio_on_anotherServicesShelf() = runTest {
+        val playing = MutableStateFlow<SpotifyPlayingContext?>(
+            SpotifyPlayingContext("spotify:playlist:37i9dQZF1E8NrE3co9wTLn", "More Radio"),
+        )
+        val expected = listOf(appleMix("pl.pm-1", "Favorites Mix"))
+        val profiles = mockk<ProfileManager>(relaxed = true) {
+            every { activeProfileId } returns MutableStateFlow("p-am")
+            every { activeSource } returns MutableStateFlow(FakeAppleMadeForYouSource("p-am") { expected })
+        }
+
+        val viewModel = MadeForYouViewModel(
+            profiles = profiles,
+            store = store,
+            elapsedRealtimeMs = { 5_000L },
+            ioDispatcher = mainDispatcherRule.dispatcher,
+            spotifyPlaying = playing,
+        )
+        advanceUntilIdle()
+
+        assertEquals(expected, viewModel.items.value)
+        assertTrue(store.loadRadios("p-am").isEmpty())
+    }
+
+    @Test
+    fun should_roundTripARadioToldByItsTitle_when_usingMadeForYouStore() {
+        val titled = MadeForYouPlaylist("37i9dQZF1EZzzzzzzzzzzzzz", "周杰伦 电台", "", null, MadeForYouKind.Radio)
+        store.save("p-sp", listOf(titled))
+        store.saveRadios("p-sp", listOf(titled))
+        assertEquals(listOf(titled), store.load("p-sp"))
+        assertEquals(listOf(titled), store.loadRadios("p-sp"))
+        assertNull(store.loadRadios("p-other").firstOrNull())
     }
 }
