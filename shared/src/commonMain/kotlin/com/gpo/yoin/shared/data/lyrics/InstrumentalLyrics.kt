@@ -45,7 +45,8 @@ object InstrumentalLyrics {
                 is Kind.Continuation -> if (previous !is Kind.Credit && previous !is Kind.Continuation) return false
                 // QQ starts with "Title - Artist"; anywhere else that shape is sung.
                 Kind.TitleLine -> if (index != 0) return false
-                Kind.Lyric -> return false
+                // A maybe ("天笑：好好好") is only a credit between credits ([LyricCreditsExtractor]); here it is sung.
+                Kind.Lyric, is Kind.Maybe -> return false
             }
             previous = kind
         }

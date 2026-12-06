@@ -23,6 +23,15 @@ enum class DetailHostMode {
      * the pane itself animates.
      */
     Pane,
+
+    /**
+     * A full-screen route pushed onto the shell window's Navigation 3
+     * `NavDisplay` (`DetailNav3Transitions.enabled`): draws its own bottom bar
+     * (like [Window]), but skips the Activity enter intro and in-window
+     * back-collapse handler so `NavDisplay` owns the horizontal slide push,
+     * pop, and 1:1 finger-tracking predictive back.
+     */
+    Nav3,
 }
 
 val LocalDetailHostMode = staticCompositionLocalOf { DetailHostMode.Window }

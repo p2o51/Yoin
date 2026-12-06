@@ -18673,6 +18673,114 @@
           }
         }
       }
+    },
+    "np.pill.write": {
+      "comment": "Now Playing's bottom pill that opens the note composer (Android np_pill_write)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "写笔记"
+          }
+        }
+      }
+    },
+    "Write a note at %@": {
+      "comment": "VoiceOver label of the empty Note pane's write button: the playhead it would file the note at (Android notes_empty_write_cd)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Write a note at %@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 写笔记"
+          }
+        }
+      }
+    },
+    "1 playlist backup": {
+      "comment": "Settings › Sync and backups summary: how many playlist backups there are (Android settings_sync_backups_unit)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 playlist backup"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 份歌单备份"
+          }
+        }
+      }
+    },
+    "%lld playlist backups": {
+      "comment": "Settings › Sync and backups summary: how many playlist backups there are (Android settings_sync_backups_unit)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld playlist backups"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 份歌单备份"
+          }
+        }
+      }
+    },
+    "Album ratings and reviews sync": {
+      "comment": "Settings › Sync and backups › NeoDB summary, signed in (Android settings_neodb_summary_on)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Album ratings and reviews sync"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "专辑评分与评论已开启同步"
+          }
+        }
+      }
+    },
+    "Sync album ratings and reviews": {
+      "comment": "Settings › Sync and backups › NeoDB summary, signed out (Android settings_neodb_summary_off)",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sync album ratings and reviews"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "同步专辑评分与评论"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

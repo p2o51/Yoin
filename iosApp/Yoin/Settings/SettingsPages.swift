@@ -70,47 +70,49 @@ struct SettingsPage<Content: View>: View {
     }
 }
 
-/// A Settings row that opens a page: title, a one-line summary, ›.
+/// A Settings row that opens a page (Android SettingsItem): its icon, title and summary. No › on a phone: Android
+/// marks an entry row only in the two-pane list (design.md, Settings visual system), where the list passes one.
 struct SettingsNavRow<Destination: View>: View {
     var title: String
     var summary: String?
     var app: CoverScheme
+    var icon: String? = nil
     @ViewBuilder var destination: () -> Destination
 
     var body: some View {
         NavigationLink { destination() } label: {
-            SettingsRowLabel(title: title, summary: summary, app: app, trailing: "chevron_right")
+            SettingsRowLabel(title: title, summary: summary, app: app, icon: icon)
         }
         .buttonStyle(.plain).pointerHighlight()
     }
 }
 
-/// A row's words: bodyLarge title over a bodyMedium summary, with a trailing icon.
+/// A row's words (Android SettingsItem, Pixel Settings): the 24 pt icon in a 40 pt column, 12 to the titleMedium
+/// title over the bodyMedium summary (wrapping in full, never cut mid-page), an optional trailing icon.
 struct SettingsRowLabel: View {
     var title: String
     var summary: String?
     var app: CoverScheme
+    var icon: String? = nil
     var trailing: String? = nil
-    var external = false
 
     var body: some View {
-        HStack {
+        HStack(spacing: SettingsRowMetrics.iconGap) {
+            if let icon { SettingsRowIcon(name: icon, app: app) }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .yoinRole(Tokens.type.bodyLarge)
+                    .yoinRole(Tokens.type.titleMedium)
                     .foregroundStyle(app.onSurface)
                 if let summary, !summary.isEmpty {
                     Text(summary)
                         .yoinRole(Tokens.type.bodyMedium)
                         .foregroundStyle(app.onSurfaceVariant)
-                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
                         .contentTransition(.opacity)
                 }
             }
-            Spacer(minLength: 16)
-            if external {
-                Image(systemName: "arrow.up.right").font(.system(size: 16, weight: .medium)).foregroundStyle(app.onSurfaceVariant)
-            } else if let trailing {
+            Spacer(minLength: 0)
+            if let trailing {
                 YoinIcon(trailing, size: 20).foregroundStyle(app.onSurfaceVariant)
             }
         }
@@ -118,6 +120,25 @@ struct SettingsRowLabel: View {
         .padding(.vertical, 14)
         .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
         .contentShape(.rect)
+    }
+}
+
+/// Android SettingsComponents' row metrics: the icon column and the gap after it.
+enum SettingsRowMetrics {
+    static let iconColumn: CGFloat = 40
+    static let iconGap: CGFloat = 12
+}
+
+/// Android SettingsRowIcon: a 24 pt Yoin Symbol in onSurfaceVariant, centred in the row's 40 pt icon column.
+struct SettingsRowIcon: View {
+    var name: String
+    var app: CoverScheme
+
+    var body: some View {
+        YoinIcon(name, size: 24)
+            .foregroundStyle(app.onSurfaceVariant)
+            .frame(width: SettingsRowMetrics.iconColumn, height: SettingsRowMetrics.iconColumn)
+            .accessibilityHidden(true)
     }
 }
 
@@ -132,27 +153,22 @@ struct AboutYoinView: View {
 
     private func about(_ app: CoverScheme, _ row: Color) -> some View {
         VStack(spacing: 2) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(String(localized: "Version \(AboutLinks.versionName())"))
-                    .yoinRole(Tokens.type.bodyLarge)
-                    .foregroundStyle(app.onSurface)
-            }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 14)
-            .frame(maxWidth: .infinity, minHeight: 72, alignment: .leading)
+            // Android About Yoin: Info, then Launch on the two links, Code on the licenses.
+            SettingsRowLabel(title: String(localized: "Version \(AboutLinks.versionName())"), summary: nil, app: app,
+                             icon: "info")
             .background(row, in: CloudSyncView.segment(0, 4))
             .accessibilityElement(children: .combine)
             Link(destination: AboutLinks.website(language: AboutLinks.currentLanguage)) {
-                SettingsRowLabel(title: String(localized: "Website"), app: app, external: true)
+                SettingsRowLabel(title: String(localized: "Website"), summary: nil, app: app, icon: "launch")
             }
             .buttonStyle(.plain).pointerHighlight()
             .background(row, in: CloudSyncView.segment(1, 4))
             Link(destination: AboutLinks.privacyPolicy) {
-                SettingsRowLabel(title: String(localized: "Privacy policy"), app: app, external: true)
+                SettingsRowLabel(title: String(localized: "Privacy policy"), summary: nil, app: app, icon: "launch")
             }
             .buttonStyle(.plain).pointerHighlight()
             .background(row, in: CloudSyncView.segment(2, 4))
-            SettingsNavRow(title: String(localized: "Open source licenses"), app: app) {
+            SettingsNavRow(title: String(localized: "Open source licenses"), summary: nil, app: app, icon: "code") {
                 OpenSourceLicensesView()
             }
             .background(row, in: CloudSyncView.segment(3, 4))
@@ -167,7 +183,7 @@ struct AppearanceSettingsPage: View {
             Toggle(isOn: Binding(get: { GlassLab.shared.solidSurfaces },
                                  set: { on in withAnimation(Yoin.effects) { GlassLab.shared.solidSurfaces = on } })) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Solid Surfaces").yoinRole(Tokens.type.bodyLarge).foregroundStyle(app.onSurface)
+                    Text("Solid Surfaces").yoinRole(Tokens.type.titleMedium).foregroundStyle(app.onSurface)
                     Text("Replace in-app Liquid Glass with opaque bars, panels, and filled buttons")
                         .yoinRole(Tokens.type.bodyMedium).foregroundStyle(app.onSurfaceVariant)
                 }
@@ -192,31 +208,34 @@ struct HelpAndFeedbackPage: View {
                 VStack(spacing: 2) {
                     SettingsNavRow(title: String(localized: "Tips"),
                                    summary: Tips.readSummary(read: tipsStore.read.count, total: Tips.all.count),
-                                   app: app) {
+                                   app: app, icon: "sparkle") {
                         TipsView(focus: nil)
                     }
                     .background(row, in: CloudSyncView.segment(0, 3))
                     Button { model.openWelcomeGuide() } label: {
-                        SettingsRowLabel(title: String(localized: "Welcome guide"), app: app)
+                        // Android's summary names its steps (accounts, Home, scroll edge); iOS's guide has no
+                        // scroll-edge step, so the row goes without one rather than promise it.
+                        SettingsRowLabel(title: String(localized: "Welcome guide"), summary: nil, app: app,
+                                         icon: "refresh")
                     }
                     .buttonStyle(.plain).pointerHighlight()
                     .background(row, in: CloudSyncView.segment(1, 3))
                     Link(destination: AboutLinks.docs(language: AboutLinks.currentLanguage)) {
-                        SettingsRowLabel(title: String(localized: "Docs"), app: app, external: true)
+                        SettingsRowLabel(title: String(localized: "Docs"), summary: nil, app: app, icon: "note")
                     }
                     .buttonStyle(.plain).pointerHighlight()
                     .background(row, in: CloudSyncView.segment(2, 3))
                 }
                 VStack(spacing: 2) {
                     Link(destination: AboutLinks.feedback) {
-                        SettingsRowLabel(title: String(localized: "Send feedback"), app: app, external: true)
+                        SettingsRowLabel(title: String(localized: "Send feedback"), summary: nil, app: app, icon: "send")
                     }
                     .buttonStyle(.plain).pointerHighlight()
                     .background(row, in: CloudSyncView.segment(0, 2))
                     ShareLink(item: PlayTraceExport(), preview: SharePreview("Yoin log")) {
                         SettingsRowLabel(title: String(localized: "Export log"),
                                          summary: String(localized: "Playback diagnostics"),
-                                         app: app, trailing: "share")
+                                         app: app, icon: "share")
                     }
                     .buttonStyle(.plain).pointerHighlight()
                     .background(row, in: CloudSyncView.segment(1, 2))

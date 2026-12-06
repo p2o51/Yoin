@@ -1570,7 +1570,16 @@ struct AlbumDetailView: View {
                 switch axis {
                 case .horizontal:
                     guard playlist == nil else { return false }
-                    return !(motion.page <= 0.001 && d.x > 0)
+                    // On a standard-push album (no zoom source), let horizontal right swipes on
+                    // page 1 fall through to `interactiveContentPopGestureRecognizer`. On a
+                    // `.zoom` album, UIKit's content-swipe dismiss recognizer stalls until lift
+                    // and snaps non-interactively (desyncing NavigationStack's path), while the
+                    // leading-edge zoom pan (`shouldRequireFailureOf`) handles interactive back
+                    // swipes cleanly; absorb mid-screen right swipes on page 1 here instead.
+                    if motion.page <= 0.001 && d.x > 0 {
+                        return model.zoomSourceID(album.id) != nil
+                    }
+                    return true
                 case .vertical:
                     // The overview is one list: nothing to pull (Android composes no RevealState there).
                     guard motion.page <= 0.001, !isOverview(width) else { return false }
@@ -2396,10 +2405,17 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
     private func isAlbumEdge(_ g: UIGestureRecognizer) -> Bool { g.name == Self.albumEdgeName }
 
+    /// Whether the top controller uses a custom transition such as `.navigationTransition(.zoom)`.
+    /// UIKit drives those with its own interactive dismiss gestures (`ZoomInteractiveDismiss*`);
+    /// starting the navigation controller's parallax back swipes on top triggers a non-interactive
+    /// pop that neither follows the finger nor allows mid-drag cancellation.
+    private var hasPreferredTransition: Bool { topViewController?.preferredTransition != nil }
+
     public func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         if isAlbumEdge(gestureRecognizer) {
             return viewControllers.count > 1 && AlbumPopGate.blocksPop && AlbumPopGate.edgeDrag != nil
         }
+        if hasPreferredTransition { return false }
         return viewControllers.count > 1 && !AlbumPopGate.blocksPop
     }
 
@@ -2407,7 +2423,7 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
                                   shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
         // Whichever edge swipe is live wins over the page's own drags.
         let live = isAlbumEdge(gestureRecognizer) ? AlbumPopGate.blocksPop
-            : gestureRecognizer === interactivePopGestureRecognizer && !AlbumPopGate.blocksPop
+            : gestureRecognizer === interactivePopGestureRecognizer && !AlbumPopGate.blocksPop && !hasPreferredTransition
         return live && viewControllers.count > 1 && other.view?.isDescendant(of: view) == true
     }
 }

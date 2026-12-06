@@ -47,6 +47,9 @@ final class MemoriesPresentation {
 
     @ObservationIgnored private let spring = SpringRunner()
     @ObservationIgnored private var dragFrom: CGFloat = 1
+    /// A pull (or its touch-down prewarm) has already bumped `openCount` and cleared any prior
+    /// focus so `pullEnded` committing to 0 does not trigger a second `rebuild()` mid-flight.
+    @ObservationIgnored private var deckDealtForPull = false
 
     private func updateMounted() {
         let m = fraction < 1 - Self.visibleEpsilon || target == 0 || warming
@@ -61,6 +64,9 @@ final class MemoriesPresentation {
     /// then drops it after a brief beat if no pull follows.
     func prewarm() {
         guard !mounted else { return }
+        focusAlbumId = nil
+        openCount += 1
+        deckDealtForPull = true
         warming = true
         updateMounted()
         warmTask?.cancel()
@@ -68,6 +74,7 @@ final class MemoriesPresentation {
             try? await Task.sleep(for: .milliseconds(1200))
             guard let self, !Task.isCancelled, warming, !dragging, target == 1 else { return }
             warming = false
+            deckDealtForPull = false
             updateMounted()
         }
     }
@@ -130,6 +137,11 @@ final class MemoriesPresentation {
             warming = false
         }
         if !dragging {
+            if !deckDealtForPull && target == 1 {
+                focusAlbumId = nil
+                openCount += 1
+                deckDealtForPull = true
+            }
             spring.stop()
             dragging = true
             cornerThreshold = Self.dismissCommit
@@ -146,7 +158,11 @@ final class MemoriesPresentation {
         dragging = false
         let v = -velocity / max(containerHeight, 1)
         let to = Self.settleTarget(fraction, velocity: v)
-        if to == 0 { openCount += 1; focusAlbumId = nil }
+        if to == 0 {
+            if !deckDealtForPull { openCount += 1 }
+            focusAlbumId = nil
+        }
+        deckDealtForPull = false
         run(to: to, velocity: v)
         return to == 0
     }
@@ -185,6 +201,7 @@ final class MemoriesPresentation {
     func open(focus albumId: String? = nil) {
         warmTask?.cancel()
         warming = false
+        deckDealtForPull = false
         focusAlbumId = albumId
         openCount += 1
         dragging = false
@@ -196,6 +213,7 @@ final class MemoriesPresentation {
     func close() {
         warmTask?.cancel()
         warming = false
+        deckDealtForPull = false
         dragging = false
         cornerThreshold = Self.dismissCommit
         run(to: 1, velocity: nil)
@@ -210,6 +228,7 @@ final class MemoriesPresentation {
     func snapClosed() {
         warmTask?.cancel()
         warming = false
+        deckDealtForPull = false
         spring.stop()
         dragging = false
         target = 1

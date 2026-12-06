@@ -371,10 +371,6 @@ struct HomeView: View {
         // `-screen home-bottom` opens scrolled to the end (screenshots).
         .defaultScrollAnchor(LaunchConfig.screen == "home-bottom" ? .bottom : .top)
         .scrollEdgeEffectStyle(.soft, for: [.top, .bottom])
-        // Behind a pull into Memories Home is scaled, and the bottom edge
-        // effect then drew as an opaque band under the bar, cutting the feed
-        // off with a hard edge. It sits out while Memories is up.
-        .scrollEdgeEffectHidden(memories.mounted, for: .bottom)
         .onScrollGeometryChange(for: HomeFeedScrollMetrics.self) {
             HomeFeedScrollMetrics(
                 y: $0.contentOffset.y + $0.contentInsets.top,
@@ -1321,7 +1317,11 @@ private struct HeroCard: View {
                     .zoomSource(album.id, entry.entity == .album ? zoomNS : nil, tile: tile)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(timeAgo).homeType(Tokens.type.labelSmall).foregroundStyle(muted)
-                    Text(album.title).homeType(Tokens.type.titleLarge, .semibold).foregroundStyle(s.onSurface)
+                    // One line that scrolls when it doesn't fit (Android ActivityHeroCard's MarqueeText).
+                    HomeCardTitle(text: album.title, size: Tokens.type.titleLarge.size.cg,
+                                  lineHeight: Tokens.type.titleLarge.lineHeight.cg,
+                                  font: .gsf(Tokens.type.titleLarge.size.cg, .semibold),
+                                  tracking: Tokens.type.titleLarge.letterSpacing.cg, color: s.onSurface)
                     Text(entry.kindLine).homeType(Tokens.type.bodySmall).foregroundStyle(muted)
                     if !meta.isEmpty {
                         MetaLine(groups: meta, color: muted)
@@ -1411,7 +1411,11 @@ private struct WideCard: View {
                     .zoomSource(album.id, entry.entity == .album ? zoomNS : nil, tile: tile)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(timeAgo).homeType(Tokens.type.labelSmall).foregroundStyle(s.onSurfaceVariant)
-                    Text(album.title).homeType(Tokens.type.titleMedium, .semibold).foregroundStyle(s.onSurface)
+                    // Android ActivityWideCard: the title scrolls when it doesn't fit.
+                    HomeCardTitle(text: album.title, size: Tokens.type.titleMedium.size.cg,
+                                  lineHeight: Tokens.type.titleMedium.lineHeight.cg,
+                                  font: .gsf(Tokens.type.titleMedium.size.cg, .semibold),
+                                  tracking: Tokens.type.titleMedium.letterSpacing.cg, color: s.onSurface)
                     Text(entry.kindLine).homeType(Tokens.type.bodySmall).foregroundStyle(s.onSurfaceVariant)
                 }
                 .lineLimit(1)
@@ -1710,8 +1714,8 @@ struct HomeCardTitle: View {
     var color: Color
 
     var body: some View {
-        MarqueeText(text: text, font: font ?? YoinFont.font(size: size, YoinFont.Axes(weight: 600, round: 100)),
-                    color: color, paused: edit?.isEditing == true)
+        MarqueeText.card(text, font: font ?? YoinFont.font(size: size, YoinFont.Axes(weight: 600, round: 100)),
+                         color: color, paused: edit?.isEditing == true)
             .tracking(tracking)
             .homeLine(size, lineHeight)
     }
