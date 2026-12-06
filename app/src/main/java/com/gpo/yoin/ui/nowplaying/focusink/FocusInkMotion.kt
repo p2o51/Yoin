@@ -648,13 +648,19 @@ fun focusEntryRect(rest: FloatArray, full: FloatArray, en: FocusEntry): FloatArr
  * texture is still on its way.
  */
 fun focusEntryFronts(en: FocusEntry, coverNow: FloatArray, widthDp: Float, heightDp: Float, poolIn: Float = 1f): FloatArray {
+    // the shader's distance: from the cover's rect, rounded toward a bloom from its centre (round 7b)
+    val cx = coverNow[0] + coverNow[2] / 2f
+    val cy = coverNow[1] + coverNow[3] / 2f
     var dMax = 0f
     for ((px, py) in arrayOf(0f to 0f, widthDp to 0f, 0f to heightDp, widthDp to heightDp)) {
         val dx = maxOf(coverNow[0] - px, 0f, px - coverNow[0] - coverNow[2])
         val dy = maxOf(coverNow[1] - py, 0f, py - coverNow[1] - coverNow[3])
-        dMax = maxOf(dMax, kotlin.math.hypot(dx, dy))
+        val qRect = kotlin.math.hypot(dx, dy)
+        val qRound = kotlin.math.hypot(px - cx, py - cy) - 0.5f * maxOf(coverNow[2], coverNow[3])
+        dMax = maxOf(dMax, qRect + (maxOf(qRect, qRound) - qRect) * 0.65f)
     }
-    dMax += 120f
+    // past the farthest corner by the front's own feather and its lobes' widest swing
+    dMax += 120f + 190f
     return floatArrayOf(-40f + en.damp * dMax, -80f + en.ink * poolIn * (dMax + 40f))
 }
 

@@ -418,8 +418,11 @@ vec4 coverPass(vec2 P, float gr) {
   vec2 cq = abs(L - vec2(W, H) * .5) - vec2(W, H) * .5 + rc;
   float sdc = length(max(cq, vec2(0.))) + min(max(cq.x, cq.y), 0.) - rc;
   float fr = uEntC.x;
-  float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 5. + (vn(L / 42. + 21.) - .5) * 15.) : 0.;
-  float ra = 1. - smoothstep(-(.5 + 16. * fr), .5 + 4. * fr, sdc + fib * fr);
+  float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 7. + (vn(L / 42. + 21.) - .5) * 26.) : 0.;
+  // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
+  float wD = max(max(uEdgeM.z * smoothstep(W * .5, W, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x));
+  float wide = 70. * melt * wD;
+  float ra = 1. - smoothstep(-(.5 + 22. * fr + wide), .5 + 8. * fr + wide, sdc + fib * fr);
   float outside = step(sdc, 0.) < .5 ? 1. : 0.;
   // past a side that doesn't dissolve only the card's own feather reaches
   bool sideOnly = L.y < 0. || (L.x < 0. && uEdgeM.x < .5) || (L.x > W && uEdgeM.z < .5) || (L.y > H && uEdgeM.w < .5);
@@ -697,18 +700,25 @@ vec3 entMask(vec2 P) {
   vec2 cc = uEntR.xy + uEntR.zw * .5;
   vec2 dd = abs(Pd - cc) - uEntR.zw * .5 + rr;
   float q = length(max(dd, vec2(0.))) + min(max(dd.x, dd.y), 0.) - rr;
+  // device check (round 7b): measured from the cover's rect alone, a front far from it ran straight across
+  // the screen (a horizon with a serrated, grass-like top) and its far side read as a rounded panel. The
+  // fronts are rounded toward a bloom from the cover (part distance from its centre) and wander in broad
+  // lobes that grow as they travel — ink dropped on wet paper — with only a little fine edge, soft.
+  float qr = length(Pd - cc) - .5 * max(uEntR.z, uEntR.w);
+  q = mix(q, max(q, qr), .65);
   float t = uEntR2.z;
-  float wd = vn(Pd / 72. + vec2(t * .06, 0.)) * .6 + vn(Pd / 27. + 3.) * .3 + vn(Pd / 9. + 11.) * .1 - .5;
-  float wi = vn(Pd / 58. + 17. - vec2(0., t * .05)) * .62 + vn(Pd / 20. + 4.) * .3 + vn(Pd / 7. + 23.) * .08 - .5;
-  float qd = q + wd * 95.;
-  float qi = q + wi * 120.;
-  float damp = 1. - smoothstep(uEntA.z - 30., uEntA.z + 8., qd);
-  float ink = 1. - smoothstep(uEntA.w - 70., uEntA.w + 26., qi);
+  float grow = clamp(uEntA.w / 420., .35, 1.6);
+  float wd = (vn(Pd / 170. + vec2(t * .03, 1.7)) * .65 + vn(Pd / 66. + 3.) * .27 + vn(Pd / 24. + 11.) * .08 - .5) * grow;
+  float wi = (vn(Pd / 150. + 17. - vec2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
+  float qd = q + wd * 190.;
+  float qi = q + wi * 230.;
+  float damp = 1. - smoothstep(uEntA.z - 70., uEntA.z + 30., qd);
+  float ink = 1. - smoothstep(uEntA.w - 150., uEntA.w + 60., qi);
   vec2 fcc = uEntF.xy + uEntF.zw * .5;
   vec2 fd = abs(Pd - fcc) - uEntF.zw * .5;
   float sdF = length(max(fd, vec2(0.))) + min(max(fd.x, fd.y), 0.);
   ink *= 1. - (1. - smoothstep(-70., 0., sdF + wi * 40.)) * (1. - smoothstep(.9, 1., uEntR2.w));
-  float tf = (qd - uEntA.z + 10.) / 13.;
+  float tf = (qd - uEntA.z + 20.) / 24.;
   float rim = exp(-tf * tf) * (1. - ink);
   return vec3(ink, damp, rim);
 }
@@ -842,7 +852,8 @@ half4 main(float2 fc) {
   vec4 o = linePass(fc, uBox, uQuad, uUvR, uUvB, uLA4, uLB4, uLC4);
   if (o.a <= 0.) return half4(0.);
   float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y);
-  return half4(giveWay(o, cut) * (uLyrAlpha * entMask(fc).x));
+  // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
+  return half4(giveWay(o, cut) * (uLyrAlpha * smoothstep(.55, 1., entMask(fc).x)));
 }
 """
 
@@ -893,7 +904,7 @@ half4 main(float2 fc) {
       if (float(i) >= uLineCount) break;
       vec4 q = uLQuad[i];
       if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;
-      vec4 o = giveWay(linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]), cut) * (uLyrAlpha * rev);
+      vec4 o = giveWay(linePass(P, uLBox[i], q, uLUvR[i], uLUvB[i], uLA[i], uLB[i], uLC[i]), cut) * (uLyrAlpha * smoothstep(.55, 1., rev));
       col = o.rgb + col * (1. - o.a);
       alpha = o.a + alpha * (1. - o.a);
     }

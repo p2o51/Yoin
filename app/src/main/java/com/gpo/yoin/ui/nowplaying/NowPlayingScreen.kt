@@ -6323,8 +6323,11 @@ private fun FocusStatusBarsHidden(hidden: Boolean) {
     }
 }
 
-/** Entering Focus by tapping the cover: the controls leave with the entry (Rebecca's review, YOI-31). */
-private const val FocusEnterIdleMs = 900L
+/**
+ * Entering Focus by tapping the cover: the controls leave with the entry itself (focus-entry script A:
+ * gone within .35 s; round 7b: at 0.9 s they still stood over the sinking cover).
+ */
+private const val FocusEnterIdleMs = 1L
 
 // Smoothstep from opaque to clear: no visible onset line.
 private val RunOnFadeStops = listOf(1f, 0.896f, 0.648f, 0.352f, 0.104f, 0f).map { Color.Black.copy(alpha = it) }

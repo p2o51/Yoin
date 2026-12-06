@@ -47,7 +47,7 @@ class FocusInkRenderDumpTest {
                 listOf(
                     Scene("stvincent", dark, owner, 11.2, "entry-phone-%.1f".format(sec), e = e),
                     Scene("stvincent", dark, owner, 11.2, "entry-square-%.1f".format(sec), e = e, w = 673f, h = 800f),
-                )
+                ) + if (dark) listOf(Scene("stvincent", true, owner, 11.2, "entry-portrait-%.1f".format(sec), e = e, w = 800f, h = 1280f)) else emptyList()
             }
         } + listOf(
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)

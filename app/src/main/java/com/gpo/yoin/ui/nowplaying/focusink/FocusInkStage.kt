@@ -975,7 +975,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         // focus-entry script A: every phase hangs off e (one reversible progress)
         val en = focusEntry(e, reduced)
         host.entryChrome = if (reduced) e else en.chrome
-        host.bandIn = if (reduced) e else sstep(0.23, 0.65, en.tau.toDouble()).toFloat()
+        // the edge dots bloom with the water once the colour ink reaches the screen's edges, not before
+        // (round 7b: rising early they outlined the still-dry margin like a frame)
+        host.bandIn = if (reduced) e else sstep(0.95, 1.45, en.tau.toDouble()).toFloat()
         govern(nowNanos, active)
 
         // ---- tracks: the first one cuts in; later ones sink / rise while focus shows ----

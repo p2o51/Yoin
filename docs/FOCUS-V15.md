@@ -313,6 +313,23 @@ The focus-entry prototype's script A is the reference (`artifacts/focus-entry/in
 
 Renders (the shaders through the WebGL harness; the room under the stage is the palette's base, and the app's own chrome isn't drawn): `focus-v15-android/entry/strip-{phone,square}-{dark,light}.jpg`, St. Vincent at 0.1 s steps.
 
+## Round 7b: the entry on the portrait tablet (device check of 38c59679b)
+
+- **A horizon rising from the bottom.** The fronts were measured from the cover's rect alone. Far from it, the colour ink ran straight across the screen with a serrated, grass-like dark top (the fine 7–9 dp noise), and its far side read as a rounded panel inset from the screen. The fronts are now:
+  - rounded toward a bloom from the cover (65 % distance from its centre);
+  - wandering in broad lobes (≈150–170 dp, then 60 dp, a little 20 dp) that grow as they travel;
+  - softly feathered (damp −70…+30 dp, ink −150…+60 dp).
+
+  `focusEntryFronts` measures the corners the same way, so the fronts still reach them.
+- **Rectangular notches at the front.** These were the lines' gather haze, showing their quads where the ink was only half there. A line now comes up only where the colour ink is full.
+- **A frame with the dot band.** The edge dots rose at .23 s, around the still-dry margin. They now bloom with the water once the ink reaches the screen's edges (.95–1.45 s).
+- **Seams at the card's edge.** Where the card melts into a dissolving side, its edge now widens with the melt (up to 70 dp), so the card meets the dissolve without a line.
+- **A dark slab for too long.**
+  - The card's wet-paper fray is stronger (fibre 7 / 26 dp, feather 22 dp in, 8 dp out).
+  - Entering Focus now starts the controls' exit with the entry: the first idle count is 1 ms instead of 0.9 s, so they leave with the sinking cover; a tap brings them back for the full 4 s.
+
+Renders: `focus-v15-android/entry/portrait-800x1280-dark-0.6-1.4.jpg` (0.1 s steps), and the phone and square strips re-rendered.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.
