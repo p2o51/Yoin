@@ -33,10 +33,11 @@ import org.robolectric.annotation.GraphicsMode
 
 /**
  * Review renders of the two-column player's About / Notes (not a check: skipped unless
- * YOIN_RENDER_OUT names a folder): at rest (the phone's resting page block over the controls, on
- * one line where short; on About and on Note), the left page open on
- * About and on Notes (the Expanded stage), and in focus, on the tablet on its side, a foldable's
- * inner screen and desktop windows, plus the tablet upright (unchanged).
+ * YOIN_RENDER_OUT names a folder): at rest (the phone's resting page block over the controls; where
+ * short, one line: the spine's facts turning (YOI-5), its next fact a dwell later, the text tabs with no
+ * facts; on About and on Note), the left page open on About and on Notes (the Expanded stage), and in
+ * focus, on the tablet on its side, a foldable's inner screen and desktop windows, plus the tablet
+ * upright (unchanged).
  *
  * `YOIN_RENDER_OUT=/path ./gradlew :app:testDebugUnitTest --tests '*TabletSpineRenders'`
  */
@@ -79,10 +80,19 @@ class TabletSpineRenders {
     @Config(qualifiers = "w800dp-h1280dp-notnight")
     @Test fun tabletPortrait() = render("tablet-800x1280", 800, 1280, NowPlayingPresentation.Enlarged)
 
-    private data class Shot(val name: String, val page: NowPlayingDetailPage, val stage: NowPlayingStageMode)
+    private data class Shot(
+        val name: String,
+        val page: NowPlayingDetailPage,
+        val stage: NowPlayingStageMode,
+        val about: Boolean = true,
+        // Further rest after the first frame: the one-line ticker's next fact (YOI-5).
+        val hold: Long = 0L,
+    )
 
     private val shots = listOf(
         Shot("rest", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Compact),
+        Shot("rest-next", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Compact, hold = SpineDwellMs + 1_000L),
+        Shot("rest-nofacts", NowPlayingDetailPage.Lyrics, NowPlayingStageMode.Compact, about = false),
         Shot("rest-note", NowPlayingDetailPage.Note, NowPlayingStageMode.Compact),
         Shot("about", NowPlayingDetailPage.About, NowPlayingStageMode.Expanded),
         Shot("notes", NowPlayingDetailPage.Note, NowPlayingStageMode.Expanded),
@@ -119,7 +129,7 @@ class TabletSpineRenders {
                                 onToggleFavorite = {},
                                 onAddCurrentToPlaylist = {},
                                 onSkipToQueueItem = {},
-                                aboutUiState = AboutUiState.Ready(about()),
+                                aboutUiState = if (shot.about) AboutUiState.Ready(about()) else AboutUiState.Idle,
                                 notesState = notes(),
                                 stageMode = shot.stage,
                                 detailPage = shot.page,
@@ -133,7 +143,7 @@ class TabletSpineRenders {
         }
         for (s in shots) {
             rule.runOnIdle { shot = s }
-            rule.mainClock.advanceTimeBy(2_000L)
+            rule.mainClock.advanceTimeBy(2_000L + s.hold)
             save(dir, "$id-${s.name}")
         }
     }

@@ -2875,6 +2875,11 @@ private fun TwoColumnPlayingContent(
             Spacer(modifier = Modifier.height(6.dp))
         }
     }
+    // The spine's facts, read by the spine beside the cover and by the one-line ticker over the controls;
+    // the fact the spine shows now (null: no spine), so the ticker never shows the same one. Read only
+    // by the ticker, so the column doesn't recompose as the spine turns.
+    val spineItems = rememberNowPlayingSpineItems(state, aboutUiState)
+    val spineCurrent = remember { mutableStateOf<Int?>(null) }
     // The cover with the rating column at its right: the rating retreats in focus, the cover
     // takes its place. Where the column leaves room between them at rest ([spineRoom]), the spine
     // fills it; the rating column keeps its standard width.
@@ -2891,10 +2896,11 @@ private fun TwoColumnPlayingContent(
                     contentAlignment = Alignment.CenterEnd,
                 ) {
                     NowPlayingSpine(
-                        items = rememberNowPlayingSpineItems(state, aboutUiState),
+                        items = spineItems,
                         songKey = state.songId,
                         length = coverSide,
                         thickness = band,
+                        onCurrent = { spineCurrent.value = it },
                         modifier = Modifier
                             .requiredWidth(band)
                             .fillMaxHeight()
@@ -3344,8 +3350,13 @@ private fun TwoColumnPlayingContent(
                                 // Focus folds it away and the room goes back under the controls.
                                 val shelfShare = (1f - focus).coerceIn(ShelfWeightFloor, 1f)
                                 if (shelf != null) {
+                                    val tickerFacts = remember(spineItems) { tickerItems(spineItems) }
                                     TwoColumnShelf(
-                                        oneLine = shelf.oneLine,
+                                        slot = shelfSlot(shelf, tickerFacts) ?: ShelfSlot.Tabs,
+                                        tickerFacts = tickerFacts,
+                                        besideSpine = spineBand(restPose.slot - restPose.cover - DualPaneRatingColumn) >=
+                                            SpineMinWidth,
+                                        spineCurrent = { spineCurrent.value },
                                         state = state,
                                         positionMs = positionMs,
                                         aboutUiState = aboutUiState,
@@ -3799,14 +3810,18 @@ private fun Modifier.routeTap(route: NowPlayingRouteInteraction?): Modifier = if
 /** The Wide left column's foot: the artist (with the quality tags) over the title. */
 /**
  * The two-column player's resting About / Notes (owner 2026-12-03: 「参考直板机的 Lyrics」): the
- * phone column's resting page block, between the cover and the controls. With room ([oneLine]
- * false), the phone's text tabs (About, Note) over its resting pages, swiped between like the phone's
+ * phone column's resting page block, between the cover and the controls. With room ([ShelfSlot.Block]),
+ * the phone's text tabs (About, Note) over its resting pages, swiped between like the phone's
  * pager; a tab picks the page, a tap on the page opens it ([onOpen]) as the left page. Short of room,
- * the text tabs alone on one line, each opening its page.
+ * one line ([slot]): the spine's facts turning on it (owner 2026-12-06, YOI-5), a tap opening About; with
+ * no facts, the text tabs alone, each opening its page.
  */
 @Composable
 private fun TwoColumnShelf(
-    oneLine: Boolean,
+    slot: ShelfSlot,
+    tickerFacts: List<SpineItem>,
+    besideSpine: Boolean,
+    spineCurrent: () -> Int?,
     state: NowPlayingUiState.Playing,
     positionMs: () -> Long,
     aboutUiState: AboutUiState,
@@ -3817,7 +3832,22 @@ private fun TwoColumnShelf(
     onWriteNote: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (oneLine) {
+    if (slot == ShelfSlot.Ticker) {
+        Box(modifier = modifier.testTag(TwoColumnShelfTag), contentAlignment = Alignment.CenterStart) {
+            NowPlayingSpineTicker(
+                items = tickerFacts,
+                songKey = state.songId,
+                onOpen = { onOpen(NowPlayingDetailPage.About) },
+                besideSpine = besideSpine,
+                spineCurrent = spineCurrent,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = TopBarTouchHeight),
+            )
+        }
+        return
+    }
+    if (slot == ShelfSlot.Tabs) {
         Box(modifier = modifier.testTag(TwoColumnShelfTag), contentAlignment = Alignment.CenterStart) {
             CompactTextTabs(
                 selected = NowPlayingDetailPage.Lyrics,
