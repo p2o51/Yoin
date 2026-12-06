@@ -226,9 +226,11 @@ func focusStageGeometry(
     if withSpine {
         // never so big that a short square window falls under two lines
         let room = min(widthDp - focusSpineWidth - 2 * focusSpineGap, titleDp - focusMinLyricsRoom)
-        // iOS (review, 2026-12-07): also at most 54 % of the height — Android's cover foot on its 10:16 tablet;
-        // the iPad's 3:4 window put the foot at 64 % and left the lyrics a short window
-        side = max(halfSide, min(widthDp * focusBigCoverMaxShare, room, heightDp * focusBigCoverMaxHeightShare))
+        // iOS (review, 2026-12-07): on a portrait tablet (at least 5:4 tall) also at most 54 % of the height —
+        // Android's cover foot on its 10:16 tablet; the iPad's 3:4 window put the foot at 64 % and left the lyrics a
+        // short window. Near-square windows keep 51's big cover (round 6b).
+        let heightCap = heightDp >= widthDp * 1.25 ? heightDp * focusBigCoverMaxHeightShare : Float.infinity
+        side = max(halfSide, min(widthDp * focusBigCoverMaxShare, room, heightCap))
     } else {
         side = halfSide
     }
