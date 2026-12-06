@@ -103,10 +103,15 @@ data class FocusLyricFrame(
      */
     val edgeFade: Float = 0f,
     /**
-     * How many upcoming lines show (beyond the current one). The big-cover square shows two lines — the
-     * one just sung and the current one — so the next line gathers in only when it becomes current.
+     * How many upcoming lines show (beyond the current one); all that fit by default.
      */
     val ahead: Int = Int.MAX_VALUE,
+    /**
+     * Where an upcoming line may show down to (its top above this, dp); NaN = the PAUSE row ([row1] +
+     * [FocusInkParams.Emerge]). The big-cover layouts run on down to the title (round 7c, 51: "as many
+     * lines as fit"); the transport's cut still clears the controls while they show.
+     */
+    val emergeAt: Float = Float.NaN,
 )
 
 /** The song's clock for the lyrics: which line is current and when every line started. */
@@ -249,7 +254,7 @@ fun focusLineStates(
     val b = stackAt(idx)
     val ca = idx - 1
     val xd = FocusInkParams.ExitDur
-    val emerge = frame.row1 + FocusInkParams.Emerge.toFloat()
+    val emerge = if (frame.emergeAt.isNaN()) frame.row1 + FocusInkParams.Emerge.toFloat() else frame.emergeAt
     val out = ArrayList<FocusLineState>(16)
     // the oldest line still soaking: lines leave when the line two after them starts
     var first = idx - 2
@@ -581,46 +586,53 @@ data class FocusEntry(
     val ink: Float,
     val spin: Float,
     val stir: Float,
+    /** Leaving Focus (its own curve: no press, fray or soak; the pool stays under the cover until it drains). */
+    val outward: Boolean = false,
 ) {
     /** Under way (the settled Focus and the app at rest draw nothing of it). */
     val on: Boolean get() = e < 0.9999f
 
-    /** How far line [rank] (|rel|) has condensed: current first, then its neighbours. */
-    fun lyr(rank: Int): Float = s(0.30 + 0.105 * rank, 1.05 + 0.105 * rank)
-
-    private fun s(a: Double, b: Double) = sstep(a, b, tau.toDouble()).toFloat()
+    /** How far line [rank] (|rel|) has condensed: current first, then its neighbours (~55 ms apart). */
+    fun lyr(rank: Int): Float = sstep(0.18 + 0.06 * rank, 0.66 + 0.06 * rank, e.toDouble()).toFloat()
 }
 
-/** The script's own time scale (s): the phases are placed on it. */
-const val FocusEntryRefSec = 1.65
+/** The script's own time scale (s): [FocusEntry.tau] is e × this (round 7c: one ~0.9 s clock). */
+const val FocusEntryRefSec = 0.9
 
 /** Entry / exit / reduced-motion durations (s). */
-const val FocusEntrySec = 1.65
-const val FocusExitSec = 0.8
+const val FocusEntrySec = 0.9
+const val FocusExitSec = 0.5
 const val FocusReducedSec = 0.35
 
-/** quintic smootherstep: the heavy S the cover sinks on */
+/** quintic smootherstep */
 fun smoother(x: Float): Float = x * x * x * (x * (x * 6f - 15f) + 10f)
 
-fun focusEntry(e: Float, reduced: Boolean = false): FocusEntry {
+/**
+ * The phases for progress [e]. Round 7c (Rebecca's review): one ~0.9 s clock, every phase a single ease
+ * placed on e and overlapping its neighbours (no double S, no dead plateau): the cover sinks over e .04–.80
+ * while the melt, the damp and the colour ink run with it and the lines condense over .25–.75 (the app's
+ * list leaving over .10–.45, so the two cross). [outward]: leaving — the cover starts home on the first
+ * frame on an ease-out (e³), and the press, the fray and the soak wave never replay.
+ */
+fun focusEntry(e: Float, reduced: Boolean = false, outward: Boolean = false): FocusEntry {
     val x = e.coerceIn(0f, 1f)
-    val tau = (x * FocusEntryRefSec).toFloat()
-    fun s(a: Double, b: Double, v: Float = tau) = sstep(a, b, v.toDouble()).toFloat()
+    fun s(a: Double, b: Double) = sstep(a, b, x.toDouble()).toFloat()
     return FocusEntry(
         e = x,
-        tau = tau,
+        tau = (x * FocusEntryRefSec).toFloat(),
         reduced = reduced,
-        chrome = s(0.0, 0.30),
-        oldLyrics = s(0.0, 0.28),
-        sink = s(0.0, 0.16) * (1f - s(0.2, 0.75)),
-        fray = s(0.08, 0.45),
-        melt = s(0.05, 0.65, x),
-        damp = s(0.08, 0.95),
-        geo = smoother(s(0.18, 1.05)),
-        soak = kotlin.math.sin(Math.PI * s(0.20, 0.72)).toFloat(),
-        ink = s(0.28, 1.40),
-        spin = (0.22 * (smoother(s(0.25, 1.25)) - 1f)).toFloat(),
-        stir = kotlin.math.sin(Math.PI * s(0.35, 1.40)).toFloat(),
+        chrome = s(0.0, 0.33),
+        oldLyrics = s(0.12, 0.50),
+        sink = if (outward) 0f else s(0.0, 0.12) * (1f - s(0.14, 0.45)),
+        fray = if (outward) 0f else s(0.02, 0.35),
+        melt = s(0.03, 0.55),
+        damp = s(0.03, 0.75),
+        geo = if (outward) x * x * x else s(0.08, 0.82),
+        soak = if (outward) 0f else kotlin.math.sin(Math.PI * s(0.10, 0.60)).toFloat(),
+        ink = s(0.10, 0.92),
+        spin = (0.22 * (s(0.15, 0.95) - 1f)).toFloat(),
+        stir = kotlin.math.sin(Math.PI * s(0.20, 0.95)).toFloat(),
+        outward = outward,
     )
 }
 
@@ -676,12 +688,12 @@ fun focusEntryLines(lines: List<FocusLineState>, en: FocusEntry, coverNow: Float
     return lines.map { l ->
         when {
             en.reduced -> l.copy(entryOp = en.e)
-            l.exitOn || l.rel <= -2 -> l.copy(entryOp = sstep(0.85, 1.45, en.tau.toDouble()).toFloat())
+            l.exitOn || l.rel <= -2 -> l.copy(entryOp = sstep(0.55, 0.9, en.e.toDouble()).toFloat())
             else -> {
                 val g = en.lyr(kotlin.math.abs(l.rel))
                 val gather = (1f - g).toDouble().pow(1.2).toFloat()
                 val dl = maxOf(0f, l.yCenter - foot)
-                val op = sstep(0.0, 0.3, g.toDouble()).toFloat() * sstep((dl - 40f).toDouble(), (dl + 90f).toDouble(), inkFront.toDouble()).toFloat()
+                val op = sstep(0.0, 0.3, g.toDouble()).toFloat() * sstep((dl - 90f).toDouble(), (dl + 40f).toDouble(), inkFront.toDouble()).toFloat()
                 if (gather > l.entry) {
                     l.copy(
                         entry = gather,
@@ -725,6 +737,9 @@ class FocusInkHandoff {
 
     val active: Boolean get() = e > 0.001f || target > 0f
 
+    /** Heading into Focus (or staying there). */
+    val inward: Boolean get() = target >= 1f
+
     /** One frame: [appFocus] the app's focus progress; returns the stage's. */
     fun step(appFocus: Float, dt: Double, reduced: Boolean, appCover: FloatArray?, appLyricsTop: Float): Float {
         val a = appFocus.coerceIn(0f, 1f)
@@ -736,8 +751,10 @@ class FocusInkHandoff {
             else -> target
         }
         lastApp = a
-        if (a <= 0.001f && appCover != null) restCover = appCover.copyOf()
-        if (a >= 0.999f && !appLyricsTop.isNaN()) focusLyricsTop = appLyricsTop
+        // latched only where the app's own layout is settled: at rest before the stage moves, in focus once
+        // it has arrived (the app's layout now rides the stage's clock, so in between it moves)
+        if (a <= 0.001f && e <= 0f && appCover != null) restCover = appCover.copyOf()
+        if (a >= 0.999f && e >= 1f && !appLyricsTop.isNaN()) focusLyricsTop = appLyricsTop
         // focus-entry: the progress runs at the script's own pace — 1.65 s in, 0.8 s out (lighter, back to
         // dry air), 0.35 s with reduced motion — and eases in and turns round smoothly (no fast-start spring)
         val sign = if (target > e) 1f else if (target < e) -1f else 0f

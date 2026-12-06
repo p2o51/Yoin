@@ -313,8 +313,8 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     } else {
         comp.f2("uLyrTop", -1e6f, 0f)
     }
-    val cutY = (input.frame.row1 - FocusInkParams.LyricCutGap.toFloat()) * dn
-    comp.f3("uLyrCut", cutY, FocusInkParams.LyricCutFade.toFloat() * dn, input.controlsShown.coerceIn(0f, 1f))
+    val cut = focusLyricCutLine(input.frame, input.controlsShown)
+    comp.f3("uLyrCut", cut[0] * dn, cut[2] * dn, cut[1])
     comp.f1("uCovOn", if (input.coverOn) 1f else 0f)
     comp.f4("uCovR", c[0] * dn, c[1] * dn, c[2] * dn, c[3] * dn)
     val covX = focusCoverReach(c, lay, (FocusInkParams.CoverFadeBottom * input.edge.depth).toFloat() * lay.bottomFeather, input.melt)
@@ -410,7 +410,7 @@ private fun focusEntryUniforms(input: FocusInkFrameInput, comp: MutableMap<Strin
     }
     comp.f4("uEntA", 1f, if (en.reduced) 2f else 0f, fr?.get(0) ?: 0f, if (en.reduced) en.e else fr?.get(1) ?: 1e5f)
     comp.f4("uEntR", c[0], c[1], c[2], c[3])
-    comp.f4("uEntR2", 16f * (1f - en.geo), 0f, input.fieldTime.toFloat(), en.geo)
+    comp.f4("uEntR2", 16f * (1f - en.geo), if (en.outward) 1f else 0f, input.fieldTime.toFloat(), en.geo)
     val f = input.focusCover ?: c
     val far = 4000f
     val l0 = if (f[0] <= 0.5f) far else 0f
@@ -475,10 +475,27 @@ enum class FocusInkTier(val startLevel: Int) {
  * [FocusInkParams.LyricCutFade] dp above that.
  */
 fun focusLyricCut(yDp: Float, frame: FocusLyricFrame, controlsShown: Float): Float {
-    val end = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
-    val start = end - FocusInkParams.LyricCutFade.toFloat()
+    val line = focusLyricCutLine(frame, controlsShown)
+    val end = line[0]
+    val start = end - line[2]
     val t = ((yDp - start) / (end - start)).coerceIn(0f, 1f)
-    return 1f - controlsShown.coerceIn(0f, 1f) * t * t * (3f - 2f * t)
+    return 1f - line[1] * t * t * (3f - 2f * t)
+}
+
+/**
+ * Where the lyrics are gone (dp) and how strongly: above the transport while it shows; in the big-cover
+ * layouts, where the lines run on down to the title, above the title once the controls have stepped away
+ * (round 7c), sliding between the two with the controls.
+ */
+fun focusLyricCutLine(frame: FocusLyricFrame, controlsShown: Float): FloatArray {
+    val k = controlsShown.coerceIn(0f, 1f)
+    val fade = FocusInkParams.LyricCutFade.toFloat()
+    val atControls = frame.row1 - FocusInkParams.LyricCutGap.toFloat()
+    if (frame.emergeAt.isNaN()) return floatArrayOf(atControls, k, fade)
+    // above the title: a shorter, closer fade (the title is text too, not a row of keys)
+    val atTitle = frame.winBottom - 4f
+    val titleFade = 28f
+    return floatArrayOf(atTitle + (atControls - atTitle) * k, 1f, titleFade + (fade - titleFade) * k)
 }
 
 /** The two-column window's top edge: the lyrics are gone this far (dp) above its top, over [LyricTopFade] dp. */
@@ -561,6 +578,12 @@ const val FocusSpineGap = 20f
  * round 6: at least ~82 %; 86 % = 579 dp on a 673 × 800 window).
  */
 const val FocusBigCoverMaxShare = 0.86f
+
+/** The least room under the big cover for the lyrics (dp): two lines, the current one wrapping, on its foot. */
+const val FocusMinLyricsRoom = 110f
+
+/** How far above the title an upcoming line's top may still show in the big-cover layouts (dp). */
+const val FocusTitleClearance = 40f
 
 /** Two lyric lines (a rest one, the gap, the current one wrapping once) and their margin above the title (dp). */
 const val FocusTwoLinesDp = 150f
@@ -651,7 +674,8 @@ fun focusStageGeometry(
     // two lines (the one just sung and the current one)
     val titleDp = if (titleTopDp.isNaN()) controlsTopDp + 120f else titleTopDp
     val side = if (withSpine) {
-        val room = widthDp - FocusSpineWidth - 2 * FocusSpineGap
+        // never so big that a short square window falls under two lines
+        val room = minOf(widthDp - FocusSpineWidth - 2 * FocusSpineGap, titleDp - FocusMinLyricsRoom)
         kotlin.math.max(halfSide, kotlin.math.min(widthDp * FocusBigCoverMaxShare, room))
     } else {
         halfSide
@@ -703,7 +727,9 @@ fun focusStageGeometry(
             row1 = controlsTopDp,
             lyricX = if (lyricLeftDp.isNaN()) 24f else lyricLeftDp,
             lyricWidth = lyricWidthDp,
-            ahead = if (withSpine) 0 else Int.MAX_VALUE,
+            // the big-cover layouts: as many lines as fit between the cover's foot and the title (at least
+            // the line just sung and the current one; the transport's cut clears the controls while shown)
+            emergeAt = if (withSpine) titleDp - FocusTitleClearance else Float.NaN,
         ),
     )
 }

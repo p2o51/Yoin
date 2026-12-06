@@ -39,16 +39,23 @@ class FocusInkRenderDumpTest {
             // the prototype's track-change capture: lime → dusk at t 11.2, stepped at 1/30 s
             Scene("lime", false, owner, 11.2, "track-f015", toKey = "dusk", steps = 16),
             Scene("lime", false, owner, 11.2, "track-f030", toKey = "dusk", steps = 31),
-        ) + (0..17).flatMap { k ->
-            // focus-entry script A at 0.1 s steps (exit runs the same frames back, faster)
-            val sec = minOf(k * 0.1, FocusEntryRefSec)
-            val e = (sec / FocusEntryRefSec).toFloat()
-            listOf(true, false).flatMap { dark ->
-                listOf(
-                    Scene("stvincent", dark, owner, 11.2, "entry-phone-%.1f".format(sec), e = e),
-                    Scene("stvincent", dark, owner, 11.2, "entry-square-%.1f".format(sec), e = e, w = 673f, h = 800f),
-                ) + if (dark) listOf(Scene("stvincent", true, owner, 11.2, "entry-portrait-%.1f".format(sec), e = e, w = 800f, h = 1280f)) else emptyList()
-            }
+        ) + (0..18).flatMap { k ->
+            // round 7c: the entry at 0.05 s steps, and the exit (its own curve) at 0.05 s steps
+            val sec = k * 0.05
+            val e = (sec / FocusEntrySec).toFloat().coerceAtMost(1f)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "entry-phone-%.2f".format(sec), e = e),
+                Scene("stvincent", false, owner, 11.2, "entry-phone-%.2f".format(sec), e = e),
+                Scene("stvincent", true, owner, 11.2, "entry-square-%.2f".format(sec), e = e, w = 673f, h = 800f),
+            )
+        } + (0..10).flatMap { k ->
+            val sec = k * 0.05
+            val e = (1f - (sec / FocusExitSec).toFloat()).coerceAtLeast(0f)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
+                Scene("stvincent", false, owner, 11.2, "exit-phone-%.2f".format(sec), e = e, outward = true),
+                Scene("stvincent", true, owner, 11.2, "exit-square-%.2f".format(sec), e = e, w = 673f, h = 800f, outward = true),
+            )
         } + listOf(
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)
             Scene("dusk", true, owner, 11.2, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
@@ -77,6 +84,12 @@ class FocusInkRenderDumpTest {
             Scene("stvincent", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
             Scene("stvincent", false, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
             Scene("lime", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
+            // round 7c: the line count adapts (portrait tablet: the device's layout, controls hidden / shown)
+            Scene("stvincent", true, owner, 10.0, "portrait-800x1280-ease", w = 800f, h = 1280f),
+            Scene("stvincent", true, owner, 10.0, "portrait-800x1280", w = 800f, h = 1280f, controlsShown = 1f),
+            Scene("lime", false, owner, 10.0, "portrait-800x1280-ease", w = 800f, h = 1280f),
+            Scene("stvincent", true, owner, 10.0, "phone-ease"),
+            Scene("lime", false, owner, 10.0, "phone-ease"),
             // round 6c: the landscape flow over time (t 1 / 10 / 20 s)
             Scene("stvincent", true, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
             Scene("stvincent", false, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
@@ -98,6 +111,7 @@ class FocusInkRenderDumpTest {
         val h: Float = 915f,
         val twoColumn: Boolean = false,
         val controlsShown: Float = 0f,
+        val outward: Boolean = false,
     ) {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
@@ -151,6 +165,9 @@ class FocusInkRenderDumpTest {
             focusStageGeometry(s.w, s.h, true, 724f, 480f, Float.NaN, Float.NaN, 150f, 716f, 600f, 600f)
         } else if (s.w == 412f) {
             focusStageGeometry(412f, 915f, false, 28f, 356f, 694f, 813f, Float.NaN, Float.NaN, 0f, 0f)
+        } else if (s.w == 800f && s.h == 1280f) {
+            // the Pixel Tablet in portrait as its layout reports it: column 80 / 640, transport 957, title 1113
+            focusStageGeometry(800f, 1280f, false, 80f, 640f, 957f, 1113f, Float.NaN, Float.NaN, 0f, 0f)
         } else if (s.w == 673f) {
             // FocusInkTransportClearanceTest's layout at 673 × 800: transport 596, title 692, list top 368
             focusStageGeometry(673f, 800f, false, 24f, 625f, 596f, 692f, 368f, Float.NaN, 0f, 0f)
@@ -173,7 +190,7 @@ class FocusInkRenderDumpTest {
         } else {
             floatArrayOf(24f, 112f, 300f, 300f)
         }
-        val en = focusEntry(s.e)
+        val en = focusEntry(s.e, outward = s.outward)
         val coverNow = focusEntryRect(rest, geo.coverFull, en)
         val fronts = focusEntryFronts(en, coverNow, s.w, s.h)
         val lines = focusEntryLines(

@@ -41,7 +41,7 @@ class FocusInkHandoffTest {
             val app = appSpring(t, from, to)
             val e = h.step(app, dt, reduced = false, appCover = appCoverAt(app), appLyricsTop = 440f)
             val ho = focusHandover(e, artReady = true, hasLyrics = true, glyphsFailed = false, poolReady = true)
-            val en = focusEntry(e)
+            val en = focusEntry(e, outward = to < from)
             out += Frame(t, app, e, ho, focusEntryRect(h.restCover!!, full, en), en)
         }
         return out
@@ -60,16 +60,16 @@ class FocusInkHandoffTest {
         for (f in frames) {
             if (f.app > 0.001f) assertEquals("the app's own focus cover never shows", 1f, f.ho.coverOwned, 0f)
             // touching the water: for the first quarter second the card only yields, inward and down
-            if (f.t < 0.25) {
+            if (f.t < 0.15) {
                 assertTrue("never wider than the card at ${f.t}", f.cover[2] <= restCover[2] + 1e-3f)
                 assertTrue("never above the card at ${f.t}", f.cover[1] >= restCover[1] - 1e-3f)
             }
         }
-        // the app's lyric list is gone by the script's .28 s (plus the progress's own ease-in)
-        assertTrue(frames.filter { it.t >= 0.40 }.all { it.ho.lyricsOwned >= 0.999f })
-        // the script's own time: Focus is reached in about 1.65 s, not in the app spring's quarter second
+        // the app's lyric list is gone by the script's .55 s (plus the progress's own ease-in)
+        assertTrue(frames.filter { it.t >= 0.70 }.all { it.ho.lyricsOwned >= 0.999f })
+        // the script's own time: Focus is reached in about 0.9 s (round 7c), not in the app spring's quarter second
         val home = frames.first { it.e >= 1f }.t
-        assertTrue("arrived at $home s", home in 1.6..1.85)
+        assertTrue("arrived at $home s", home in 0.88..1.05)
         assertTrue(frames.last().cover.contentEquals(full))
         // continuous: the cover never jumps more than a few dp a frame
         for (i in 1 until frames.size) {
@@ -86,9 +86,10 @@ class FocusInkHandoffTest {
         val lastDrawn = back.last { it.ho.drawing }
         for (i in 0 until 4) assertEquals(restCover[i], lastDrawn.cover[i], 2f)
         assertTrue(back.all { !it.ho.drawing || it.ho.coverOwned == 1f })
-        // lighter: back to dry air in about 0.8 s
+        // lighter: back to dry air in about 0.5 s, the cover moving from the first frame
         val gone = back.first { it.e <= 0f }.t
-        assertTrue("left in $gone s", gone in 0.75..1.0)
+        assertTrue("left in $gone s", gone in 0.48..0.65)
+        assertTrue("moving on frame 3", back[2].cover[2] < full[2] - 0.5f)
         // it is not a cut: the stage still draws after the app's spring has gone home
         val appHome = back.indexOfFirst { it.app < 0.01f }
         assertTrue(back[appHome].ho.drawing)

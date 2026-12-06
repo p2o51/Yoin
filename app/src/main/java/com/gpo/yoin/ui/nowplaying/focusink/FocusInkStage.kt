@@ -163,6 +163,18 @@ class FocusInkHost {
     var bandIn by mutableFloatStateOf(0f)
 
     /**
+     * The stage drives Focus (prepared, eligible): the app's own immersive progress then rides the stage's
+     * clock ([appPose]), so its layout and chrome move in step with the cover (round 7c).
+     */
+    var drivesFocus by mutableStateOf(false)
+
+    /** The app's pose along the stage's clock (0 rest .. 1 focus): the sinking cover's own ease. */
+    var appPose by mutableFloatStateOf(0f)
+
+    /** Two columns: the app cover's size in its focus pose (dp; NaN = unknown), for a settled Focus cover. */
+    var focusCoverSize = Float.NaN
+
+    /**
      * The stage has the song ready (cover, pool texture, glyphs): the layout may hand its own cover and
      * list over on the very first frame of focus.
      */
@@ -866,6 +878,13 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     // pool textures (texture route): the older and the newer one, cross-faded
     private var poolA: PoolFrame? = null
     private var poolB: PoolFrame? = null
+    private var chromeK = 0f
+    private var lastOutward = false
+    private var blendGeo = 0f
+    private var blendSink = 0f
+    private var blendSoak = 0f
+    private var blendFray = 0f
+    private var blendT = 1.0
     private var poolArtKey: String? = null
     private var poolIn = 0f
     private var lastPoolRequest = 0L
@@ -969,15 +988,43 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val e = handoff.step(appFocus, dt, reduced, appCover, appLyricsTop)
         val armedNow = preparedFor(art)
         if (host.armed != armedNow) host.armed = armedNow
+        val drives = host.eligible && armedNow
+        if (host.drivesFocus != drives) host.drivesFocus = drives
         val active = handoff.active
         if (stageActive != active) stageActive = active
         host.stageProgress = e
-        // focus-entry script A: every phase hangs off e (one reversible progress)
-        val en = focusEntry(e, reduced)
-        host.entryChrome = if (reduced) e else en.chrome
+        // focus-entry script A: every phase hangs off e (one reversible progress); leaving has its own curve
+        // for the cover (no press, fray or soak replayed). A reversal mid-way blends the two over .25 s.
+        val outward = !handoff.inward
+        if (outward != lastOutward) {
+            val was = focusEntry(e, reduced, lastOutward)
+            val now = focusEntry(e, reduced, outward)
+            blendGeo = was.geo - now.geo
+            blendSink = was.sink - now.sink
+            blendSoak = was.soak - now.soak
+            blendFray = was.fray - now.fray
+            blendT = 0.0
+            lastOutward = outward
+        }
+        blendT += dt
+        val bk = (1.0 - blendT / 0.25).coerceIn(0.0, 1.0).toFloat()
+        val en = focusEntry(e, reduced, outward).let {
+            if (bk <= 0f) it else it.copy(geo = it.geo + blendGeo * bk, sink = it.sink + blendSink * bk, soak = it.soak + blendSoak * bk, fray = it.fray + blendFray * bk)
+        }
+        // the app's own layout (its pose, chrome, controls) rides the stage's clock, in step with the cover
+        val pose = if (reduced) e else en.geo
+        if (host.appPose != pose) host.appPose = pose
+        // the chrome leaves with the entry (~.3 s) and comes back early in the exit (once e is under .6), on one
+        // eased value — no snap at either end or at a reversal (round 7c: on the way out it only returned in
+        // the exit's last .15 s)
+        val chromeTarget = if (reduced) e else if (handoff.inward || e > 0.6f) 1f else 0f
+        chromeK += (chromeTarget - chromeK) * (1f - kotlin.math.exp(-dt.toFloat() / 0.1f))
+        if (abs(chromeK - chromeTarget) < 1e-3f) chromeK = chromeTarget
+        host.entryChrome = chromeK
         // the edge dots bloom with the water once the colour ink reaches the screen's edges, not before
         // (round 7b: rising early they outlined the still-dry margin like a frame)
-        host.bandIn = if (reduced) e else sstep(0.95, 1.45, en.tau.toDouble()).toFloat()
+        // round 7c: opening with their burst (born at app pose .5)
+        host.bandIn = if (reduced) e else sstep(0.42, 0.75, e.toDouble()).toFloat()
         govern(nowNanos, active)
 
         // ---- tracks: the first one cuts in; later ones sink / rise while focus shows ----
@@ -1065,8 +1112,12 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             titleTopDp = dp(host.titleTop, origin.y),
             lyricsTopDp = if (handoff.focusLyricsTop.isNaN()) appLyricsTop else handoff.focusLyricsTop,
             lyricsBottomDp = dp(host.lyricsBottom, origin.y),
-            appCoverRightDp = (coverRoot?.right ?: 0f) / densityPx,
-            appCoverBottomDp = (coverRoot?.bottom ?: 0f) / densityPx,
+            // two columns: the Focus cover from settled geometry (its focus pose's size from the layout, at
+            // its resting corner), never from the app cover in motion (round 7c)
+            appCoverRightDp = handoff.restCover?.takeIf { !host.focusCoverSize.isNaN() }?.let { it[0] + host.focusCoverSize }
+                ?: ((coverRoot?.right ?: 0f) / densityPx),
+            appCoverBottomDp = handoff.restCover?.takeIf { !host.focusCoverSize.isNaN() }?.let { it[1] + host.focusCoverSize }
+                ?: ((coverRoot?.bottom ?: 0f) / densityPx),
         )
         val full = geo.coverFull
         val sp = geo.spine

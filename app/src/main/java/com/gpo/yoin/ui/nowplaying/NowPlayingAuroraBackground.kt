@@ -427,6 +427,8 @@ fun Modifier.nowPlayingAuroraBackground(
     keyHintActive: Boolean = false,
     lyricColor: Color = Color.Unspecified,
     focusPoolOwned: () -> Boolean = { false },
+    /** Where along the focus progress the edge dots burst (Focus v15: with the stage's band, not at its start). */
+    bandBirthAt: () -> Float = { 0.02f },
     focusPoolOpaque: () -> Boolean = { false },
     bandOverlay: FocusBandOverlay? = null,
 ): Modifier {
@@ -584,8 +586,9 @@ fun Modifier.nowPlayingAuroraBackground(
         animationSpec = tween(durationMillis = FocusFieldInMs, easing = FastOutSlowInEasing),
         label = "focusFieldIn",
     )
-    LaunchedEffect(focusOn) {
-        if (focusOn) edgeBand.enter(clock.floatValue)
+    val bandOn by remember { derivedStateOf { latestFocus() > bandBirthAt() } }
+    LaunchedEffect(bandOn) {
+        if (bandOn) edgeBand.enter(clock.floatValue)
     }
     var bandSongId by remember { mutableStateOf(pulseTrigger?.songId) }
     LaunchedEffect(pulseTrigger?.songId) {
