@@ -15,7 +15,6 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- A playlist restore's progress as an Android 16 Live Update (ui/settings/backup/RestoreLiveUpdate). -->
     <uses-permission android:name="android.permission.POST_PROMOTED_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
     <!-- CHANGE_WIFI_MULTICAST_STATE implies android.hardware.wifi and Apple MusicKit's bundled
