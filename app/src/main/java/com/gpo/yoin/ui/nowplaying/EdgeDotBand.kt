@@ -6,6 +6,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -419,10 +420,11 @@ internal fun publishBand(
 
 /** The edge dots over Focus v15's pool (drawn only while the pool is up: [active]). */
 @Composable
-fun FocusBandOverlayLayer(overlay: FocusBandOverlay, active: () -> Boolean) {
+fun FocusBandOverlayLayer(overlay: FocusBandOverlay, active: () -> Boolean, alpha: () -> Float = { 1f }) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .graphicsLayer { this.alpha = alpha().coerceIn(0f, 1f) }
             .drawBehind {
                 overlay.clock?.value
                 if (active()) overlay.paint?.invoke(this)

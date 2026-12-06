@@ -660,7 +660,8 @@ fun NowPlayingScreen(
                     coverRoot = { transportSignal.focusCoverRoot },
                     host = focusInkHost,
                 )
-                FocusBandOverlayLayer(focusBandOverlay, active = { focusInkHost.poolActive })
+                // the edge dots rise ~.15 s after the water line (focus-entry)
+                FocusBandOverlayLayer(focusBandOverlay, active = { focusInkHost.poolActive }, alpha = { focusInkHost.bandIn })
                 FocusInkSpine(focusInkHost, uiState, aboutUiState)
                 FocusInkAbout(focusInkHost, uiState, aboutUiState)
               }
@@ -1698,7 +1699,8 @@ private fun CompactPlayingContent(
         // Focus v15: the chrome that steps away for focus (top bar, rating, pills) follows the stage's own
         // progress too, so it stays away until the stage has run home (no pop-in over a full-bleed cover).
         val chromeFocus: () -> Float = {
-            maxOf(resolvedStageProgress.immersive * (1f - resolvedStageProgress.detail), focusInkHost?.stageProgress ?: 0f)
+            // focus-entry: the chrome goes by the script's .30 s and comes back only as the stage leaves
+            maxOf(resolvedStageProgress.immersive * (1f - resolvedStageProgress.detail), focusInkHost?.entryChrome ?: 0f)
         }
         val inkArmed = focusInkHost?.armed == true
         // Rest ⇄ focus by immersive, then ⇄ the Expanded layout by detail.

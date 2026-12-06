@@ -39,9 +39,16 @@ class FocusInkRenderDumpTest {
             // the prototype's track-change capture: lime → dusk at t 11.2, stepped at 1/30 s
             Scene("lime", false, owner, 11.2, "track-f015", toKey = "dusk", steps = 16),
             Scene("lime", false, owner, 11.2, "track-f030", toKey = "dusk", steps = 31),
-        ) + listOf(0f, 0.15f, 0.3f, 0.45f, 0.6f, 0.75f, 0.9f, 1f).map { e ->
-            // the focus transition (exit is the same frames in reverse: everything hangs off e)
-            Scene("lime", false, owner, 11.2, "enter-e$e", e = e)
+        ) + (0..17).flatMap { k ->
+            // focus-entry script A at 0.1 s steps (exit runs the same frames back, faster)
+            val sec = minOf(k * 0.1, FocusEntryRefSec)
+            val e = (sec / FocusEntryRefSec).toFloat()
+            listOf(true, false).flatMap { dark ->
+                listOf(
+                    Scene("stvincent", dark, owner, 11.2, "entry-phone-%.1f".format(sec), e = e),
+                    Scene("stvincent", dark, owner, 11.2, "entry-square-%.1f".format(sec), e = e, w = 673f, h = 800f),
+                )
+            }
         } + listOf(
             // a two-column window (tablet landscape) and a near-square one (an unfolded Fold)
             Scene("dusk", true, owner, 11.2, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
@@ -159,7 +166,20 @@ class FocusInkRenderDumpTest {
         val metrics = layouts.map { it.metric }
         // the new song's clock starts 0.8 s in at the hand-over (the prototype's G.t0 = clock − .8)
         val songT = if (swapped) t - swapClock + 0.8 else if (track != null) t else s.t
-        val lines = focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None)
+        // the app's resting card the entry starts from (the prototype's npCard)
+        val rest = if (geo.layout.general) {
+            val w = minOf(geo.coverFull[2] * 0.62f, minOf(s.w, s.h) * 0.42f)
+            floatArrayOf(if (s.w > s.h) 72f else (s.w - w) / 2f, 112f, w, w)
+        } else {
+            floatArrayOf(24f, 112f, 300f, 300f)
+        }
+        val en = focusEntry(s.e)
+        val coverNow = focusEntryRect(rest, geo.coverFull, en)
+        val fronts = focusEntryFronts(en, coverNow, s.w, s.h)
+        val lines = focusEntryLines(
+            focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None),
+            en, coverNow, fronts[1], frame.dir,
+        )
         val idx = clock.lineAt(songT)
         val regular = (lines.minOf { it.index })..(lines.maxOf { it.index })
         val bold = focusBoldWindow(idx, clock.lineCount)
@@ -171,15 +191,12 @@ class FocusInkRenderDumpTest {
         ImageIO.write(small(pal.small), "png", File(dir, "small.png"))
         ImageIO.write(small(pal.band), "png", File(dir, "band.png"))
         if (track == null) ImageIO.write(small(pal.small), "png", File(dir, "smallB.png"))
-        // the app cover's resting rect the transition grows from (a phone's rest pose)
-        val rest = floatArrayOf(24f, 110f, 300f, 300f)
         val full = geo.coverFull
-        val cover = if (s.e >= 1f) full else FloatArray(4) { rest[it] + (full[it] - rest[it]) * s.e }
-        val tr = focusTransition(s.e, density, s.w * density, s.h * density)
+        val cover = coverNow
         val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[FocusInkTier.Normal.startLevel].poolPx)
         val input = FocusInkFrameInput(
             widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = s.dark,
-            fieldTime = t, spin = track?.spin ?: 0.0, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
+            fieldTime = t, spin = (track?.spin ?: 0.0) + if (en.on) en.spin else 0f, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
             lingering = lingering, paletteSpread = track?.paletteSpread ?: 2f, paletteSeed = 7f,
             cover = cover, coverOn = true,
             coverSizeA = img.width.toFloat() to img.height.toFloat(),
@@ -187,9 +204,16 @@ class FocusInkRenderDumpTest {
             edge = FocusEdgeShape.of(if (swapped) s.toKey!! else s.key), coverTopLuminance = source.topLuminance, track = track, trackSeed = 11f,
             frame = frame, lines = lines, metrics = metrics,
             slots = { i -> regSlots[i]?.let { r -> FocusAtlasSlot(r, boldSlots[i]) } },
-            stirs = focusStirs(lines, metrics, frame, false),
+            stirs = focusStirs(lines, metrics, frame, false).let { base ->
+                if (!en.on || en.stir <= 0.001f) {
+                    base
+                } else {
+                    base.take(2) + FocusStir(coverNow[0] + coverNow[2] / 2f, coverNow[1] + coverNow[3] * 0.97f, coverNow[2] * 0.45f, 74f, 1.2f * en.stir, sstep(0.35, 1.40, en.tau.toDouble()).toFloat(), 7.7f)
+                }
+            },
             poolMix = 1f, poolScale = poolPx / density, layout = geo.layout,
-            reveal = tr.reveal, coverCorner = tr.cornerPx, melt = tr.melt, lyricsAlpha = tr.lyricsAlpha,
+            entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = geo.coverFull,
+            coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
             controlsShown = s.controlsShown,
         )
         val u = focusInkUniforms(input)

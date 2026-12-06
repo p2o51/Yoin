@@ -140,6 +140,8 @@ data class FocusLineState(
     val pos: Float,
     /** The line is between two places (a scroll, its exit glide, its entry): not snapped to device pixels. */
     val moving: Boolean = false,
+    /** Entering Focus: how far this line has surfaced out of the ink (1 = settled; [focusEntryLines]). */
+    val entryOp: Float = 1f,
 )
 
 /**
@@ -548,37 +550,147 @@ private const val StackSpan = 15
  *    the enlarged list — never shows) and the ink lyrics come in between e .35 and 1, at the focus
  *    list's top.
  */
-data class FocusTransition(
+/**
+ * Entering Focus, script A of the focus-entry prototype (压水 → 浸边 → 沉底 → 字聚; owner 51: "the paper
+ * starts to sink to the bottom and melt in"). Every phase is a function of the one reversible progress e,
+ * so turning round mid-way has no seam; the times are the script's seconds at its 1.65 s reference
+ * (tau = e × 1.65), and the exit runs the same script backward, faster ([FocusInkHandoff]).
+ *  0. 0–.16 s: touching the water — the card yields ~1.8 % inward and ~3.5 dp down; it never scales up.
+ *     The app's chrome goes by .30 s, its lyric list by .28 s.
+ *  1. .08–.45 s: no bright rim; a darker translucent damp front spreads from the cover's edges (the room
+ *     dampens first); the melt runs over e .05–.65, ahead of the geometry; the corners lose their hard
+ *     edge (.08–.45 s, feathered, not torn).
+ *  2. .18–1.05 s: the cover sinks to its Focus place on a heavy S (no fast start); a soak wave passes
+ *     through it (.20–.72 s); the colour ink surfaces ~.2 s behind the damp front; a slow vortex pulse
+ *     and one stir at the cover's dissolving edge.
+ *  3. .30–1.65 s: the lines condense out of the ink with the gather (uEn 1 → 0), the current one first,
+ *     the neighbours .105 s apart, each only once the colour ink has reached it.
+ */
+data class FocusEntry(
+    val e: Float,
+    val tau: Float,
+    val reduced: Boolean,
+    val chrome: Float,
+    val oldLyrics: Float,
+    val sink: Float,
+    val fray: Float,
     val melt: Float,
-    val cornerPx: Float,
-    val lyricsAlpha: Float,
-    val appListAlpha: Float,
-    val reveal: FloatArray,
-)
+    val damp: Float,
+    val geo: Float,
+    val soak: Float,
+    val ink: Float,
+    val spin: Float,
+    val stir: Float,
+) {
+    /** Under way (the settled Focus and the app at rest draw nothing of it). */
+    val on: Boolean get() = e < 0.9999f
 
-/** The hand-off between the app's list and the ink lyrics, on the stage's progress e. */
-const val ListOutTo = 0.35
-const val LyricsInFrom = 0.20
-const val LyricsInTo = 0.65
+    /** How far line [rank] (|rel|) has condensed: current first, then its neighbours. */
+    fun lyr(rank: Int): Float = s(0.30 + 0.105 * rank, 1.05 + 0.105 * rank)
 
-fun focusTransition(e: Float, density: Float, widthPx: Float, heightPx: Float, poolIn: Float = 1f): FocusTransition {
-    val x = e.coerceIn(0f, 1f).toDouble()
-    // the pool bleeds in with e — and, if its first texture arrives late, from where the cover is then
-    val reach = (sstep(0.04, 0.88, x) * poolIn).toFloat()
-    return FocusTransition(
-        melt = sstep(0.2, 0.85, x).toFloat(),
-        cornerPx = 16f * density * (1f - sstep(0.6, 0.98, x).toFloat()),
-        // overlaps the app list's hand-off (out over e 0 → .35, [focusHandover]): no empty frames between
-        lyricsAlpha = (sstep(LyricsInFrom, LyricsInTo, x) * poolIn).toFloat(),
-        appListAlpha = 1f - sstep(0.0, 0.06, x).toFloat(),
-        reveal = if (x >= 0.995 && poolIn >= 0.999f) {
-            floatArrayOf(1e6f, 0f, 1f)
-        } else {
-            // the front's wobble grows with it: at rest nothing shows outside the cover
-            val wobble = 54f * density * (reach * 3f).coerceAtMost(1f)
-            floatArrayOf(reach * kotlin.math.hypot(widthPx, heightPx) * 1.05f, wobble, 40f * density * (reach * 3f).coerceIn(0.05f, 1f))
-        },
+    private fun s(a: Double, b: Double) = sstep(a, b, tau.toDouble()).toFloat()
+}
+
+/** The script's own time scale (s): the phases are placed on it. */
+const val FocusEntryRefSec = 1.65
+
+/** Entry / exit / reduced-motion durations (s). */
+const val FocusEntrySec = 1.65
+const val FocusExitSec = 0.8
+const val FocusReducedSec = 0.35
+
+/** quintic smootherstep: the heavy S the cover sinks on */
+fun smoother(x: Float): Float = x * x * x * (x * (x * 6f - 15f) + 10f)
+
+fun focusEntry(e: Float, reduced: Boolean = false): FocusEntry {
+    val x = e.coerceIn(0f, 1f)
+    val tau = (x * FocusEntryRefSec).toFloat()
+    fun s(a: Double, b: Double, v: Float = tau) = sstep(a, b, v.toDouble()).toFloat()
+    return FocusEntry(
+        e = x,
+        tau = tau,
+        reduced = reduced,
+        chrome = s(0.0, 0.30),
+        oldLyrics = s(0.0, 0.28),
+        sink = s(0.0, 0.16) * (1f - s(0.2, 0.75)),
+        fray = s(0.08, 0.45),
+        melt = s(0.05, 0.65, x),
+        damp = s(0.08, 0.95),
+        geo = smoother(s(0.18, 1.05)),
+        soak = kotlin.math.sin(Math.PI * s(0.20, 0.72)).toFloat(),
+        ink = s(0.28, 1.40),
+        spin = (0.22 * (smoother(s(0.25, 1.25)) - 1f)).toFloat(),
+        stir = kotlin.math.sin(Math.PI * s(0.35, 1.40)).toFloat(),
     )
+}
+
+/** The cover's rect now (dp, x y w h): the card, pressed in a little, then sinking along the heavy S. */
+fun focusEntryRect(rest: FloatArray, full: FloatArray, en: FocusEntry): FloatArray {
+    val g = if (en.reduced) 1f else en.geo
+    var x = rest[0] + (full[0] - rest[0]) * g
+    var y = rest[1] + (full[1] - rest[1]) * g
+    var w = rest[2] + (full[2] - rest[2]) * g
+    var h = rest[3] + (full[3] - rest[3]) * g
+    if (!en.reduced) {
+        // touching the water: it yields inward and down — it never scales up first
+        val k = 1f - 0.018f * en.sink
+        x += w * (1f - k) / 2f
+        y += h * (1f - k) / 2f + 3.5f * en.sink
+        w *= k
+        h *= k
+    }
+    return floatArrayOf(x, y, w, h)
+}
+
+/**
+ * The two fronts (dp from the cover's rect): the damp one and the colour ink ~.2 s behind it, each going
+ * as far as the farthest screen corner (+120 dp). [poolIn] holds the ink back while the pool's first
+ * texture is still on its way.
+ */
+fun focusEntryFronts(en: FocusEntry, coverNow: FloatArray, widthDp: Float, heightDp: Float, poolIn: Float = 1f): FloatArray {
+    var dMax = 0f
+    for ((px, py) in arrayOf(0f to 0f, widthDp to 0f, 0f to heightDp, widthDp to heightDp)) {
+        val dx = maxOf(coverNow[0] - px, 0f, px - coverNow[0] - coverNow[2])
+        val dy = maxOf(coverNow[1] - py, 0f, py - coverNow[1] - coverNow[3])
+        dMax = maxOf(dMax, kotlin.math.hypot(dx, dy))
+    }
+    dMax += 120f
+    return floatArrayOf(-40f + en.damp * dMax, -80f + en.ink * poolIn * (dMax + 40f))
+}
+
+/**
+ * Entering Focus, the lines: they don't fade in as a block — each condenses out of the ink, the current
+ * line first, its neighbours ~.1 s apart; lines already leaving at the top come in late. Nothing surfaces
+ * before the colour ink has reached it ([inkFront], dp below the cover's foot): the words come out of the
+ * ink, not out of the dry room. Reduced motion: all of them with e.
+ */
+fun focusEntryLines(lines: List<FocusLineState>, en: FocusEntry, coverNow: FloatArray, inkFront: Float, dir: Float): List<FocusLineState> {
+    if (!en.on) return lines
+    val foot = coverNow[1] + coverNow[3]
+    return lines.map { l ->
+        when {
+            en.reduced -> l.copy(entryOp = en.e)
+            l.exitOn || l.rel <= -2 -> l.copy(entryOp = sstep(0.85, 1.45, en.tau.toDouble()).toFloat())
+            else -> {
+                val g = en.lyr(kotlin.math.abs(l.rel))
+                val gather = (1f - g).toDouble().pow(1.2).toFloat()
+                val dl = maxOf(0f, l.yCenter - foot)
+                val op = sstep(0.0, 0.3, g.toDouble()).toFloat() * sstep((dl - 40f).toDouble(), (dl + 90f).toDouble(), inkFront.toDouble()).toFloat()
+                if (gather > l.entry) {
+                    l.copy(
+                        entry = gather,
+                        advX = dir * FocusInkParams.EnDrift.toFloat() * gather,
+                        advY = 16f * gather,
+                        trackEntry = true,
+                        moving = true,
+                        entryOp = op,
+                    )
+                } else {
+                    l.copy(entryOp = op)
+                }
+            }
+        }
+    }
 }
 
 /**
@@ -620,34 +732,25 @@ class FocusInkHandoff {
         lastApp = a
         if (a <= 0.001f && appCover != null) restCover = appCover.copyOf()
         if (a >= 0.999f && !appLyricsTop.isNaN()) focusLyricsTop = appLyricsTop
-        if (reduced) {
-            e = target
-            v = 0f
-            return e
-        }
-        val w = HandoffOmega
+        // focus-entry: the progress runs at the script's own pace — 1.65 s in, 0.8 s out (lighter, back to
+        // dry air), 0.35 s with reduced motion — and eases in and turns round smoothly (no fast-start spring)
+        val sign = if (target > e) 1f else if (target < e) -1f else 0f
+        val dur = if (reduced) FocusReducedSec else if (sign > 0f) FocusEntrySec else FocusExitSec
+        val rate = sign / dur.toFloat()
         val h = dt.toFloat().coerceIn(0f, 0.05f)
-        // semi-implicit critically damped spring
-        v += (w * w * (target - e) - 2f * w * v) * h
+        v += (rate - v) * (1f - kotlin.math.exp(-h / 0.06f))
         e += v * h
-        if (e <= 0f) {
-            e = 0f
-            if (v < 0f) v = 0f
-        } else if (e >= 1f) {
+        if (e >= 1f && target >= 1f) {
             e = 1f
-            if (v > 0f) v = 0f
-        }
-        if (abs(target - e) < 0.0015f && abs(v) < 0.01f) {
-            e = target
+            v = 0f
+        } else if (e <= 0f && target <= 0f) {
+            e = 0f
             v = 0f
         }
+        e = e.coerceIn(0f, 1f)
         return e
     }
 
-    private companion object {
-        /** rad/s: settles (to 1 %) in about 0.75 s — heavier than round 4's 8 (the owner's "viscous"). */
-        const val HandoffOmega = 6.5f
-    }
 }
 
 /** Who draws what on one frame: the stage, or the app's own cover and lyric list. */
@@ -664,13 +767,12 @@ fun focusHandover(
     hasLyrics: Boolean,
     glyphsFailed: Boolean,
     poolReady: Boolean,
+    reduced: Boolean = false,
 ): FocusHandover {
-    val drawing = e > 0.001f && artReady
-    // Rebecca's review (YOI-31): the app's list fades out over the stage's e 0 → .35 while the ink lyrics
-    // fade in over .20 → .65 ([focusTransition]), so the two overlap and the lyric area is never empty;
-    // on the way out the same in reverse. (Until round 5 the list left by app focus .1 and the ink
-    // only arrived at .35: a frame or two with no lyrics at all.)
-    val list = 1f - sstep(0.0, ListOutTo, e.coerceIn(0f, 1f).toDouble()).toFloat()
+    val drawing = e > 1e-5f && artReady
+    // focus-entry: the app's lyric list leaves cleanly over the script's first .28 s while the ink lines
+    // condense out of the ink behind it ([focusEntryLines]); reduced motion: a plain cross-fade with e
+    val list = 1f - if (reduced) e.coerceIn(0f, 1f) else focusEntry(e).oldLyrics
     return FocusHandover(
         drawing = drawing,
         coverOwned = if (drawing) 1f else 0f,

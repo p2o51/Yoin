@@ -275,6 +275,44 @@ On the square with the controls shown, the line clearing for them had a stippled
 
 Render: `focus-v15-android/round6e/landscape-about.jpg` (St. Vincent, dark and light, t 1 / 10 / 20 s). The About lines and the title are drawn in for the sketch, with sample credits.
 
+## Round 7: entering Focus — script A (压水 → 浸边 → 沉底 → 字聚)
+
+The focus-entry prototype's script A is the reference (`artifacts/focus-entry/index.html`, `entPhases` / `entRect` / `entFronts`, the blit and cover shaders). 51: entering should feel like "the paper starting to sink to the bottom, starting to melt in".
+
+**What it replaced** (Rebecca's diagnosis):
+- the hard rounded card scaled up and only melted late;
+- a bright rectangular rim flashed in the first 0.2 s, then the screen burst bright (the old reach × 3 reveal);
+- everything rode a critically damped spring (ω 6.5) that did 70 % of the change in the first 0.3 s;
+- the lyrics cross-faded two dry layers.
+
+**One reversible progress e.** It runs at the script's own pace: 1.65 s in, 0.8 s out (lighter, back to dry air, the same script backward), and a plain 0.35 s cross-fade with reduced motion. The progress itself eases in over 0.06 s and turns round smoothly (`FocusInkHandoff`). Every phase is a function of e (`focusEntry`), so a reversal mid-way has no seam. Times are the script's seconds (tau = e × 1.65):
+
+| Phase | tau (s) | What happens |
+|---|---|---|
+| 0 | 0–.16 | Touching the water: the card yields 1.8 % inward and 3.5 dp down; it never scales up first. The app's chrome is gone by .30, its lyric list by .28. |
+| 1 | .08–.45 | No bright rim. A darker translucent damp front spreads from the cover's edges, with a faint tide-line where the water stops; the room dampens first. The melt runs over e .05–.65, ahead of the geometry. The card's corners fray like wet paper: a soft feathered edge with a little fibre, not torn. |
+| 2 | .18–1.05 | The cover sinks to its Focus place on a heavy S (quintic smootherstep, no fast start). A soak wave passes through the sheet (.20–.72): it blurs up to 2.5 levels at its edges, wavers about 0.01 of its size, and goes 14 % translucent. The colour ink comes up about .2 s behind the damp front. The part of the pool under Focus's cover surfaces only as the sheet sinks over it, so there is no rim around the smaller card. A slow vortex pulse (.22 rad) and one stir at the cover's dissolving edge (the idle third stir slot). |
+| 3 | .30–1.65 | The lines condense out of the ink with the gather (entry 1 → 0, drifting), the current line first and the neighbours .105 s apart. A line surfaces only once the colour ink has reached it, so there are no smudges on the dry room. Lines already leaving come in late (.85–1.45). |
+| — | .23–.65 | The edge dots rise about .15 s after the water line. |
+
+**Rebecca's refinements** (on by default in the prototype):
+1. **Adaptation band:** the lyric ink's switch is narrowed — light .42–.50, dark .49–.57 — so the text never sits at a muddy half-way grey.
+2. **Leaving lines:** the crisp core goes a little sooner and the ink cloud later and more softly. In two columns the window's top edge gives way on the core only, while the cloud lets go softly.
+3. **Tracing paper:** the fine grain is 13 % lighter, plus a ±2.3 % large, soft pulp mottling.
+4. **Cover breathing:** a barely visible damp tide-line on the inner third of the dissolving edge, drifting about 1.5 dp and following the pool's lightness.
+
+**Kept:** the layouts, About under the cover, the cover-ink flow, and the give-way under the transport (round 6d).
+
+**Cost** (not measured; no device):
+- **During the entry only:**
+  - the damp and ink fronts are about nine value-noise lookups per pixel in the base pass, and again in each line's quad;
+  - the card's fray is three per pixel of the cover pass;
+  - the soak wave is four, plus the cover's blur copies.
+- **Settled:** the pulp mottling is three noise lookups per pixel of the base pass. The breathing tide-line is one pool read, only where the line is, on the cover's dissolve ring.
+- The pacing still caps the composite at 60 Hz while anything moves.
+
+Renders (the shaders through the WebGL harness; the room under the stage is the palette's base, and the app's own chrome isn't drawn): `focus-v15-android/entry/strip-{phone,square}-{dark,light}.jpg`, St. Vincent at 0.1 s steps.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.

@@ -1,41 +1,84 @@
 package com.gpo.yoin.ui.nowplaying.focusink
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** The enter / exit choreography and the per-window layouts (docs/FOCUS-V15.md). */
 class FocusInkTransitionTest {
 
+    private val rest = floatArrayOf(24f, 110f, 300f, 300f)
+    private val full = floatArrayOf(0f, 0f, 412f, 412f)
+
     @Test
-    fun should_beTheAppCoverAtRest_andTheFullStageInFocus() {
-        val rest = focusTransition(0f, 2.625f, 1080f, 2400f)
-        assertEquals(0f, rest.melt, 0f)
-        assertEquals(0f, rest.lyricsAlpha, 0f)
-        assertEquals(16f * 2.625f, rest.cornerPx, 1e-4f)
-        // nothing of the pool outside the cover: no reach, no wobble
-        assertEquals(0f, rest.reveal[0], 0f)
-        assertEquals(0f, rest.reveal[1], 0f)
-        val focus = focusTransition(1f, 2.625f, 1080f, 2400f)
-        assertEquals(1f, focus.melt, 0f)
-        assertEquals(1f, focus.lyricsAlpha, 0f)
-        assertEquals(0f, focus.cornerPx, 0f)
-        assertTrue(focus.reveal[0] >= 1e5f)
+    fun should_beTheAppCardAtRest_andFocusAtOne() {
+        val at0 = focusEntry(0f)
+        assertEquals(0f, at0.geo, 0f)
+        assertEquals(0f, at0.melt, 0f)
+        assertEquals(0f, at0.fray, 0f)
+        assertTrue(focusEntryRect(rest, full, at0).contentEquals(rest))
+        val at1 = focusEntry(1f)
+        assertFalse(at1.on)
+        assertEquals(1f, at1.geo, 1e-6f)
+        assertEquals(1f, at1.melt, 0f)
+        assertEquals(0f, at1.soak, 1e-5f)
+        assertEquals(0f, at1.spin, 1e-6f)
+        assertEquals(0f, at1.stir, 1e-5f)
+        assertTrue(focusEntryRect(rest, full, at1).contentEquals(full))
+    }
+
+    @Test
+    fun should_runScriptA_inItsOrder() {
+        fun at(sec: Double) = focusEntry((sec / FocusEntryRefSec).toFloat())
+        // 0. touching the water: the card only yields (inward, down) and the chrome / list go early
+        val sink = at(0.14)
+        val r = focusEntryRect(rest, full, sink)
+        assertTrue(r[2] < rest[2] && r[1] > rest[1])
+        assertEquals(1f, at(0.30).chrome, 1e-6f)
+        assertEquals(1f, at(0.28).oldLyrics, 1e-6f)
+        // 1. the melt runs ahead of the geometry; the corners have frayed before the sinking is half done
+        assertTrue(at(0.6).melt > at(0.6).geo)
+        assertEquals(1f, at(0.45).fray, 1e-6f)
+        // 2. a heavy S: no fast start (the first .3 s moves the cover less than 5 %), a soak wave over .20–.72 s
+        assertTrue(at(0.30).geo < 0.05f)
+        assertEquals(1f, at(0.46).soak, 0.01f)
+        assertEquals(0f, at(0.20).soak, 1e-4f)
+        // the colour ink behind the damp front, both from the cover's edges
+        for (k in 1..19) {
+            val en = focusEntry(k / 20f)
+            val f = focusEntryFronts(en, focusEntryRect(rest, full, en), 412f, 915f)
+            assertTrue("damp ahead of ink at ${k / 20f}", f[0] >= f[1])
+        }
+        // 3. the lines: the current one first, its neighbours .105 s apart
+        val en = at(0.8)
+        assertTrue(en.lyr(0) > en.lyr(1) && en.lyr(1) > en.lyr(2))
+        assertEquals(at(0.8).lyr(0), at(0.905).lyr(1), 1e-4f)
     }
 
     @Test
     fun should_moveMonotonically_soExitIsEnterInReverse() {
-        var prev = focusTransition(0f, 2f, 800f, 1800f)
-        for (i in 1..100) {
-            val t = focusTransition(i / 100f, 2f, 800f, 1800f)
-            assertTrue(t.melt >= prev.melt && t.lyricsAlpha >= prev.lyricsAlpha && t.cornerPx <= prev.cornerPx)
-            assertTrue(t.reveal[0] >= prev.reveal[0])
-            prev = t
+        var prev = focusEntry(0f)
+        for (i in 1..200) {
+            val en = focusEntry(i / 200f)
+            assertTrue(en.melt >= prev.melt - 1e-6f && en.geo >= prev.geo - 1e-6f && en.ink >= prev.ink - 1e-6f && en.damp >= prev.damp - 1e-6f)
+            prev = en
         }
-        // the ink lyrics come in over e .20 → .65, overlapping the app list's exit (0 → .35)
-        assertEquals(0f, focusTransition(0.20f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
-        assertTrue(focusTransition(0.30f, 2f, 800f, 1800f).lyricsAlpha > 0.05f)
-        assertEquals(1f, focusTransition(0.65f, 2f, 800f, 1800f).lyricsAlpha, 1e-6f)
+    }
+
+    @Test
+    fun should_surfaceALineOnlyOnceTheInkHasReachedIt() {
+        val en = focusEntry(0.5f)
+        val cover = focusEntryRect(rest, full, en)
+        val line = FocusLineState(
+            index = 3, rel = 0, cur = 1f, scale = 1f, y = 500f, yCenter = 520f, soak = 0f, start = 0f, entry = 0f,
+            opacityIn = 1f, advX = 0f, advY = 0f, exitOn = false, trackEntry = false, tone = 0f, pos = 0f,
+        )
+        val foot = cover[1] + cover[3]
+        val dry = focusEntryLines(listOf(line), en, cover, inkFront = 0f, dir = 1f).single()
+        assertEquals(0f, dry.entryOp, 1e-6f)
+        val wet = focusEntryLines(listOf(line), en, cover, inkFront = 520f - foot + 200f, dir = 1f).single()
+        assertTrue(wet.entryOp > 0f && wet.entry > 0f)
     }
 
     @Test

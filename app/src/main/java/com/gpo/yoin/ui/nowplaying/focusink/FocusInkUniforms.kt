@@ -146,8 +146,13 @@ class FocusInkFrameInput(
     /** 1 normal / high, 0 low (one blur level for the blots, no granulation). */
     val quality: Float = 1f,
     val layout: FocusInkLayout = FocusInkLayout.phone(widthDp, heightDp),
-    /** The focus transition: the pool's reach out of the cover (px; ≥ 1e5 = all), front wobble, feather. */
-    val reveal: FloatArray = floatArrayOf(1e6f, 0f, 1f),
+    /**
+     * Entering / leaving Focus (focus-entry script A): the phases, the two fronts (dp: damp, colour ink)
+     * and Focus's own cover rect (dp); null once settled.
+     */
+    val entry: FocusEntry? = null,
+    val entryFronts: FloatArray? = null,
+    val focusCover: FloatArray? = null,
     /** Cover corner radius (px) and how far it has melted into the pool (0..1). */
     val coverCorner: Float = 0f,
     val melt: Float = 1f,
@@ -288,7 +293,8 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     val comp = out.composite
     comp.f2("uScr", input.widthDp * dn, input.heightDp * dn)
     comp.f1("uPx", dn)
-    comp.f1("uGrain", (if (dark) FocusInkParams.GrainDark else FocusInkParams.GrainLight).toFloat())
+    // tracing paper (focus-entry refinement 3): the fine grain 13 % lighter; the pulp mottling is in BASE
+    comp.f1("uGrain", (if (dark) FocusInkParams.GrainDark else FocusInkParams.GrainLight).toFloat() * FocusPaperGrain)
     comp.f1("uGran", if (input.quality > 0.5f) (FocusInkParams.Gran * 0.24).toFloat() else 0f)
     comp.f1("uDark", if (dark) 1f else 0f)
     comp.f1("uT", input.fieldTime.toFloat())
@@ -298,7 +304,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     comp.f4("uEdgeM", lay.edges[0], lay.edges[1], lay.edges[2], lay.edges[3])
     comp.f1("uSideK", lay.sideFeather)
     comp.f1("uFlowK", lay.flowTear)
-    comp.f3("uReveal", input.reveal[0], input.reveal[1], input.reveal[2])
+    focusEntryUniforms(input, comp)
     comp.f2("uCovShape", input.coverCorner, input.melt)
     comp.f1("uLyrAlpha", input.lyricsAlpha)
     val lf = input.frame
@@ -364,7 +370,8 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
         la[o + 3] = l.soak
         lb[o] = l.start
         lb[o + 1] = if (l.exitOn) 1f else 0f
-        lb[o + 2] = if (l.trackEntry) 1f else 0f
+        // the line's own opacity: its entry fade-in and how far it has surfaced while Focus comes in
+        lb[o + 2] = l.opacityIn * l.entryOp
         lb[o + 3] = (((l.index % 97) + 97) % 97) * 7.31f
         lc[o] = l.advX
         lc[o + 1] = l.advY
@@ -377,6 +384,50 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     if (count == 0) comp.f2("uLyrY", 1f, 0f) else comp.f2("uLyrY", yMin, yMax)
     return out
 }
+
+/** Tracing paper: the fine grain's share of round 6's (focus-entry refinement 3: −13 %). */
+const val FocusPaperGrain = 0.87f
+
+/**
+ * The entry's uniforms. uEntA: on, mode (0 the script, 2 a plain fade), damp front, ink front (dp; the
+ * fade: its amount); uEntR: the cover's rect now (dp); uEntR2: its corner radius (dp), -, time, how far
+ * it has sunk; uEntF: Focus's cover rect (dp), every side on the screen's edge pushed far out (only its
+ * dissolving edges count); uDampC: the damp front's premultiplied tint (the room darkened and a little of
+ * the pool's first ink); uEntC: the card's fray, the soak wave, on.
+ */
+private fun focusEntryUniforms(input: FocusInkFrameInput, comp: MutableMap<String, FloatArray>) {
+    val en = input.entry
+    val fr = input.entryFronts
+    val c = input.cover
+    if (en == null || !en.on) {
+        comp.f4("uEntA", 0f, 0f, 0f, 0f)
+        comp.f4("uEntR", c[0], c[1], c[2], c[3])
+        comp.f4("uEntR2", 0f, 0f, 0f, 1f)
+        comp.f4("uEntF", c[0], c[1], c[2], c[3])
+        comp.f4("uDampC", 0f, 0f, 0f, 0f)
+        comp.f3("uEntC", 0f, 0f, 0f)
+        return
+    }
+    comp.f4("uEntA", 1f, if (en.reduced) 2f else 0f, fr?.get(0) ?: 0f, if (en.reduced) en.e else fr?.get(1) ?: 1e5f)
+    comp.f4("uEntR", c[0], c[1], c[2], c[3])
+    comp.f4("uEntR2", 16f * (1f - en.geo), 0f, input.fieldTime.toFloat(), en.geo)
+    val f = input.focusCover ?: c
+    val far = 4000f
+    val l0 = if (f[0] <= 0.5f) far else 0f
+    val t0 = if (f[1] <= 0.5f) far else 0f
+    val r0 = if (f[0] + f[2] >= input.widthDp - 0.5f) far else 0f
+    val b0 = if (f[1] + f[3] >= input.heightDp - 0.5f) far else 0f
+    comp.f4("uEntF", f[0] - l0, f[1] - t0, f[2] + l0 + r0, f[3] + t0 + b0)
+    // the damp front: light paper loses 14 %, dark loses 28 %, and takes a little of the pool's first ink
+    val ink0 = input.shown.water
+    val dk = FocusDampK
+    val alpha = if (input.dark) 2 * dk else dk
+    comp.f4("uDampC", (ink0[0] * dk * 0.7).toFloat(), (ink0[1] * dk * 0.7).toFloat(), (ink0[2] * dk * 0.7).toFloat(), alpha)
+    comp.f3("uEntC", if (en.reduced) 0f else en.fray * (1f - sstep(0.85, 1.0, en.geo.toDouble()).toFloat()), if (en.reduced) 0f else en.soak, 1f)
+}
+
+/** How damp the room goes before the ink comes (the prototype's dampK). */
+const val FocusDampK = 0.14f
 
 private val AreaNames = arrayOf("uA0", "uA1", "uA2", "uA3")
 private val OldAreaNames = arrayOf("uB0", "uB1", "uB2", "uB3")
@@ -439,7 +490,9 @@ const val LyricTopFade = 56f
  * edge's dissolve depth plus the warp's widest swing, where its dye runs on into the pool (once it melts).
  */
 fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float, melt: Float): FloatArray {
-    if (melt <= 0.002f) return cover.copyOf()
+    // the card's wet-paper fray reaches a few dp past its rect on every side
+    val pad = FocusCardFrayPad
+    if (melt <= 0.002f) return floatArrayOf(cover[0] - pad, cover[1] - pad, cover[2] + 2 * pad, cover[3] + 2 * pad)
     val scale = (cover[3] / 420f).coerceIn(1f, 1.5f)
     // the pool's tear (up to 60 dp, × the cover's scale) and the longer fade-out it needs at the reach
     val warp = CoverWarpReach * scale + layout.flowTear * (60f * scale + 50f)
@@ -448,7 +501,7 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
     val l = if (layout.edges[0] > 0.5f) side else 0f
     val r = if (layout.edges[2] > 0.5f) side else 0f
     val b = if (layout.edges[3] > 0.5f) bottom else 0f
-    return floatArrayOf(cover[0] - l, cover[1], cover[2] + l + r, cover[3] + b)
+    return floatArrayOf(cover[0] - l - pad, cover[1] - pad, cover[2] + l + r + 2 * pad, cover[3] + b + 2 * pad)
 }
 
 /**
@@ -456,6 +509,9 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
  * strength (≤ 1.2) = 60 dp, plus room for the noise and tendrils and the pass's last 40 dp fade-out.
  */
 const val CoverWarpReach = 66f + 60f
+
+/** How far past the card's rect its fray may feather (dp): 4 + .5 dp at full fray, with a margin. */
+const val FocusCardFrayPad = 6f
 
 /** Off the phone, the pool's readability holds at this share (art first, owner round 5). */
 const val ArtFirstReadable = 0.2f

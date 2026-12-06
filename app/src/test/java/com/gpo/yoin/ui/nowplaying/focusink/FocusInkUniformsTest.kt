@@ -99,7 +99,8 @@ class FocusInkUniformsTest {
             coverSizeA = 1080f to 1080f, coverSizeB = 1080f to 1080f, edge = i.edge, coverTopLuminance = 0.6f,
             track = null, trackSeed = 0f, frame = i.frame, lines = i.lines, metrics = i.metrics, slots = i.slots,
             stirs = i.stirs, poolMix = 0.4f, poolScale = 0.25f, quality = 0f,
-            layout = FocusInkLayout.wide(724f, 1280f, 800f), reveal = floatArrayOf(300f, 100f, 80f),
+            layout = FocusInkLayout.wide(724f, 1280f, 800f),
+            entry = focusEntry(0.4f), entryFronts = floatArrayOf(200f, 120f), focusCover = floatArrayOf(0f, 0f, 600f, 600f),
             coverCorner = 20f, melt = 0.3f, lyricsAlpha = 0.2f,
         )
         val u = FocusInkUniforms()
@@ -109,7 +110,8 @@ class FocusInkUniformsTest {
         focusInkUniforms(i, u)
         check(u)
         assertTrue(before === u.composite.getValue("uLBox"))
-        assertEquals(1e6f, u.composite.getValue("uReveal")[0], 0f)
+        // settled: no entry (the pool everywhere)
+        assertEquals(0f, u.composite.getValue("uEntA")[0], 0f)
     }
 
     @Test

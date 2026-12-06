@@ -156,6 +156,12 @@ class FocusInkHost {
     /** The stage's own progress (0 rest .. 1 focus), for the background's "pool covers the screen" test. */
     var stageProgress by mutableFloatStateOf(0f)
 
+    /** focus-entry: how far the app's chrome (top bar, tabs, Queue / Write) has gone (by .30 s of the script). */
+    var entryChrome by mutableFloatStateOf(0f)
+
+    /** focus-entry: the edge dots rise ~.15 s after the water line. */
+    var bandIn by mutableFloatStateOf(0f)
+
     /**
      * The stage has the song ready (cover, pool texture, glyphs): the layout may hand its own cover and
      * list over on the very first frame of focus.
@@ -966,6 +972,10 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val active = handoff.active
         if (stageActive != active) stageActive = active
         host.stageProgress = e
+        // focus-entry script A: every phase hangs off e (one reversible progress)
+        val en = focusEntry(e, reduced)
+        host.entryChrome = if (reduced) e else en.chrome
+        host.bandIn = if (reduced) e else sstep(0.23, 0.65, en.tau.toDouble()).toFloat()
         govern(nowNanos, active)
 
         // ---- tracks: the first one cuts in; later ones sink / rise while focus shows ----
@@ -1068,7 +1078,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val layout = geo.layout
         val frame = geo.frame
         val rest = handoff.restCover ?: appCover ?: full
-        val cover = FloatArray(4) { rest[it] + (full[it] - rest[it]) * e }
+        val cover = focusEntryRect(rest, full, en)
 
         // ---- the pool's first texture for this song: bleed in when it lands (if it wasn't ready already) ----
         val newest = gpu.latestPool
@@ -1079,7 +1089,9 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val poolReady = layerRoute || poolB != null
         poolIn = if (!poolReady) 0f else if (reduced) 1f else (poolIn + dt.toFloat() / 0.3f).coerceAtMost(1f)
         if (e <= 0.001f && poolReady) poolIn = 1f
-        val tr = focusTransition(e, densityPx, widthPx.toFloat(), heightPx.toFloat(), poolIn)
+        val fronts = focusEntryFronts(en, cover, wDp, hDp, poolIn)
+        val coverCorner = 16f * densityPx * (1f - if (reduced) e else en.geo)
+        val melt = if (reduced) e else en.melt
 
         // ---- clocks ----
         if (playing && !reduced && e > 0.001f) fieldTime += dt
@@ -1090,7 +1102,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val songAt = if (phase.old) oldSongSec else song
         val shownAtlas = if (phase.old) oldAtlas else atlas?.takeIf { atlasLayouts === lyr?.layouts }
         val lines = if (lyr != null && lyr.lineCount > 0) {
-            focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, phase)
+            focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, phase), en, cover, fronts[1], frame.dir)
         } else {
             emptyList()
         }
@@ -1117,16 +1129,16 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         } else {
             ((nowNanos - periodNs - pa.stampNanos).toFloat() / (pb.stampNanos - pa.stampNanos)).coerceIn(0f, 1f)
         }
-        val drawNow = e > 0.001f
+        val drawNow = e > 1e-5f
         if (drawing != drawNow) drawing = drawNow
         // the hand-over to the app's own cover and list follows the stage (not the app's faster spring)
-        val ho = focusHandover(e, a.art != null, lyr != null && lyr.lineCount > 0, atlasFailed, poolReady)
+        val ho = focusHandover(e, a.art != null, lyr != null && lyr.lineCount > 0, atlasFailed, poolReady, reduced)
         host.coverOwned = ho.coverOwned
         host.lyricsOwned = ho.lyricsOwned
         host.poolActive = ho.poolActive
 
         // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
-        val moving = change.on || (e > 0.001f && e < 0.999f) || poolIn < 1f ||
+        val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
         val gap = when {
             uncapped -> 0L
@@ -1144,7 +1156,7 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val coverB = (if (change.on) incoming else a) ?: a
         val input = FocusInkFrameInput(
             widthDp = wDp, heightDp = hDp, density = densityPx, poolPx = poolPx, dark = dark,
-            fieldTime = ft, spin = change.spin, poolSeed = poolSeed!!, shown = look,
+            fieldTime = ft, spin = change.spin + if (en.on && !reduced) en.spin else 0f, poolSeed = poolSeed!!, shown = look,
             lingering = lingering, paletteSpread = change.paletteSpread, paletteSeed = paletteSeed,
             cover = cover, coverOn = coverA.art != null,
             coverSizeA = (coverA.art?.width ?: 1).toFloat() to (coverA.art?.height ?: 1).toFloat(),
@@ -1152,15 +1164,17 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             edge = a.edge, coverTopLuminance = a.topLuminance, track = change, trackSeed = trackSeed,
             frame = frame, lines = if (shownAtlas == null) emptyList() else lines,
             metrics = lyr?.metrics.orEmpty(), slots = { shownAtlas?.slot(it) },
-            stirs = if (lyr != null && !reduced) focusStirs(lines, lyr.metrics, frame, change.on) else emptyList(),
+            stirs = entryStirs(if (lyr != null && !reduced) focusStirs(lines, lyr.metrics, frame, change.on) else emptyList(), en, cover, change.on),
             poolMix = poolMix,
             poolScale = poolSize.first / widthPx.toFloat(),
             quality = lvl.quality,
             layout = layout,
-            reveal = tr.reveal,
-            coverCorner = tr.cornerPx,
-            melt = tr.melt,
-            lyricsAlpha = tr.lyricsAlpha,
+            entry = en.takeIf { it.on && e > 1e-5f },
+            entryFronts = fronts,
+            focusCover = full,
+            coverCorner = coverCorner,
+            melt = melt,
+            lyricsAlpha = 1f,
             controlsShown = controlsShown,
         )
         focusInkUniforms(input, uniforms)
@@ -1353,6 +1367,24 @@ private const val TAG = "FocusInk"
 
 /** At rest, at most this many frames go into preparing a song before the loop sleeps. */
 private const val RestPrepareFrames = 90
+
+/**
+ * focus-entry: one stir at the cover's dissolving edge (the idle third slot) while Focus comes in, unless
+ * a track change is stirring there.
+ */
+private fun entryStirs(base: List<FocusStir>, en: FocusEntry, cover: FloatArray, trackOn: Boolean): List<FocusStir> {
+    if (trackOn || !en.on || en.reduced || en.stir <= 0.001f) return base
+    val stir = FocusStir(
+        cx = cover[0] + cover[2] / 2f,
+        cy = cover[1] + cover[3] * 0.97f,
+        rx = cover[2] * 0.45f,
+        ry = 74f,
+        amp = 1.2f * en.stir,
+        soak = sstep(0.35, 1.40, en.tau.toDouble()).toFloat(),
+        seed = 7.7f,
+    )
+    return base.take(2) + stir
+}
 
 /** The atlas is built this many lines behind / ahead of what a frame needs (bold: ahead of its window). */
 private const val AtlasBehind = 2
