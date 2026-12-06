@@ -87,12 +87,17 @@ let focusCardFrayPad: Float = 6
 /// Off the phone, the pool's readability holds at this share (art first, owner round 5).
 let focusArtFirstReadable: Float = 0.2
 /// Two columns: the cover's edges dissolve deeper (round 6).
-let focusTwoColumnSideFeather: Float = 1.8
+/// iOS: 1.25 (Android 1.8): the iPad's bigger cover (54 % of the height) at 1.8 ran its dark smoke into the lyric
+/// column's first letters in the light theme (review, 2026-12-07).
+let focusTwoColumnSideFeather: Float = 1.25
 let focusTwoColumnBottomFeather: Float = 1.35
 /// Two columns: the spill is carried out by the flow (round 6c).
-let focusTwoColumnBleedWobble: Float = 3
-let focusTwoColumnBleedReach: Float = 1.4
-let focusTwoColumnBleedSwirl: Float = 2.4
+/// iOS: 2 (Android 3): see focusTwoColumnSideFeather.
+let focusTwoColumnBleedWobble: Float = 2
+/// iOS: 0.95 (Android 1.4), with the side feather above.
+let focusTwoColumnBleedReach: Float = 0.95
+/// iOS: 1.6 (Android 2.4): see focusTwoColumnSideFeather.
+let focusTwoColumnBleedSwirl: Float = 1.6
 let focusTwoColumnFlowTear: Float = 1
 let focusCappedSideFeather: Float = 1.45
 let focusWideSideFeather: Float = 1.3
@@ -101,6 +106,8 @@ let focusSpineWidth: Float = 48
 let focusSpineGap: Float = 20
 /// The square / portrait-tablet cover: this share of the width, short of the spine's strip.
 let focusBigCoverMaxShare: Float = 0.86
+/// iOS: the big cover's largest share of the window's height (Android's tablet portrait foot, ≈ 54 %).
+let focusBigCoverMaxHeightShare: Float = 0.54
 /// The least room under the big cover for the lyrics (points).
 let focusMinLyricsRoom: Float = 110
 /// How far above the title an upcoming line's top may still show in the big-cover layouts.
@@ -219,7 +226,9 @@ func focusStageGeometry(
     if withSpine {
         // never so big that a short square window falls under two lines
         let room = min(widthDp - focusSpineWidth - 2 * focusSpineGap, titleDp - focusMinLyricsRoom)
-        side = max(halfSide, min(widthDp * focusBigCoverMaxShare, room))
+        // iOS (review, 2026-12-07): also at most 54 % of the height — Android's cover foot on its 10:16 tablet;
+        // the iPad's 3:4 window put the foot at 64 % and left the lyrics a short window
+        side = max(halfSide, min(widthDp * focusBigCoverMaxShare, room, heightDp * focusBigCoverMaxHeightShare))
     } else {
         side = halfSide
     }

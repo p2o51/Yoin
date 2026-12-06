@@ -219,8 +219,8 @@ final class FocusInkEngine {
     /// Two columns: room kept under the stage's cover for About (its gap, three lines, the gap to the title).
     private static let aboutRoom: Float = Float(focusAboutUnderCover) + 3 * 24 + 16
     /// Two columns: the cover's largest share of the width, and its clear margin before the lyric column (pt).
-    private static let twoColumnCoverShare: Float = 0.42
-    private static let twoColumnLyricClearance: Float = 96
+    private static let twoColumnCoverHeightShare: Float = 0.54
+    private static let twoColumnLyricClearance: Float = 64
     /// At rest, at most this many frames go into preparing a song before the loop sleeps.
     private static let restPrepareFrames = 90
 
@@ -581,8 +581,11 @@ final class FocusInkEngine {
         // iOS: the two-column focus pose grows the app cover further than Android's, nearly to the title; the
         // stage's cover stops short of it so About keeps three lines under it (owner round 6e: About under the cover)
         let aboutCap: Float = host.twoColumn && !dpY(host.titleTop).isNaN ? dpY(host.titleTop) - Self.aboutRoom : .infinity
+        // two columns (review, 2026-12-07): the cover at about 54 % of the height, as Android's reads on its tablet
+        // (≈ 60 %), and a clear margin before the lyric column so its dissolve stays off the words
         let twoColumnCap: Float = host.twoColumn
-            ? min(wDp * Self.twoColumnCoverShare, (col.map { Float($0.left) } ?? wDp) - Self.twoColumnLyricClearance)
+            ? min(hDp * Self.twoColumnCoverHeightShare,
+                  (col.map { Float($0.left) } ?? wDp) - Self.twoColumnLyricClearance)
             : .infinity
         let geo = focusStageGeometry(
             widthDp: wDp, heightDp: hDp, twoColumn: host.twoColumn,
@@ -597,8 +600,10 @@ final class FocusInkEngine {
             // two columns: the app's own resting cover (Android round 6e: "the app cover's own size"), at most
             // 42 % of the width and with a wider clear margin before the lyric column, so the dissolve's smoke
             // stays out of the words (review: iOS's focus pose grew it past half the width)
-            appCoverRightDp: min(aboutCap, twoColumnCap, (restLatched ?? appCover).map { $0[0] + $0[2] } ?? 0),
-            appCoverBottomDp: min(aboutCap, twoColumnCap, (restLatched ?? appCover).map { $0[1] + $0[3] } ?? 0)
+            appCoverRightDp: host.twoColumn ? min(aboutCap, twoColumnCap)
+                : ((restLatched ?? appCover).map { $0[0] + $0[2] } ?? 0),
+            appCoverBottomDp: host.twoColumn ? min(aboutCap, twoColumnCap)
+                : ((restLatched ?? appCover).map { $0[1] + $0[3] } ?? 0)
         )
         let full = geo.coverFull
         let sp = geo.spine.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
@@ -622,9 +627,9 @@ final class FocusInkEngine {
         let restRow = Float(builder?.activeSize ?? CGFloat(FocusInkParams.fsActive)) * Float(FocusInkParams.lineHeight)
             * Float(FocusInkParams.fsRest / FocusInkParams.fsActive)
         if host.twoColumn {
-            // the right column's lines start where Android's do on its tablet (≈ 20 % of the height), not under
+            // the right column's lines start a little below the top, balancing the cover (≈ 16 % of the height), not under
             // iOS's shorter top bar
-            frame.winTop = max(frame.winTop, hDp * 0.2)
+            frame.winTop = max(frame.winTop, hDp * 0.16)
         } else if !titleDp.isNaN {
             // single columns (phone and the big-cover column): as many lines as fit down to the title once the
             // controls step away (Android round 7c's emerge line, carried to the phone by the review); the cut
@@ -852,6 +857,12 @@ final class FocusInkEngine {
         )
         perf.mark("H")
         focusInkUniforms(input, into: &uniforms)
+        if geo.spine != nil {
+            // the big-cover column (review, 2026-12-07): a leaving line fades out fully before the window's top, as
+            // the two-column window's lines do (Android round 7d), instead of tearing apart on the cover's foot
+            let d = Float(view.contentScaleFactor)
+            uniforms.comp.uLyrTop = SIMD4((frame.winTop - 52) * d, 44 * d, 0, 0)
+        }
         let old = oldArt ?? a
 
         perf.mark("I")

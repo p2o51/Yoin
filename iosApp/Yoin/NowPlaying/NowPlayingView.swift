@@ -4805,10 +4805,10 @@ extension NowPlayingView {
                         focusInk.lyricsTop = f.minY
                         focusInk.lyricsBottom = f.maxY
                         focusInk.controlsTop = f.maxY
-                        // the ink lines take Android's tablet-landscape column (from 40 % of the width), not iOS's
+                        // the ink lines take Android's tablet-landscape column (from half the width, clear of the cover's dissolve), not iOS's
                         // right column, which starts further right behind the rating column
                         let pageLeft = f.minX - rightX
-                        let inkLeft = (size.width * 0.4).rounded()
+                        let inkLeft = (size.width * 0.5).rounded()
                         focusInk.lyricColumn = (pageLeft + inkLeft, min(F.lyricMeasure, size.width - inkLeft - 96))
                     }
                     .onGeometryChange(for: CGPoint.self) { proxy in
