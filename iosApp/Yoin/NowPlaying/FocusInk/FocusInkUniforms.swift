@@ -137,7 +137,7 @@ struct FocusInkUniformSet {
 }
 
 /// Max lyric lines the composite draws in one frame.
-let focusInkMaxLines = 12
+let focusInkMaxLines = 20
 
 @inline(__always) private func v1(_ a: Float) -> SIMD4<Float> { SIMD4(a, 0, 0, 0) }
 @inline(__always) private func v2(_ a: Float, _ b: Float) -> SIMD4<Float> { SIMD4(a, b, 0, 0) }

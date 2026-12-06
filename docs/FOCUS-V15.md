@@ -481,6 +481,14 @@ The iOS port (2026-12-06) matches Android's #482 + #487 (round 7d and the intera
   - The stage reads the cover's original bytes from the app's disk cache, up to 1600 px, instead of the app's 640 px copy.
   - **The glyph atlas** is tied to the very lyrics object it was drawn for, not to equal layouts. In two columns, the rest pose's column (600 pt) and the focus pose's (494 pt) wrap short lines identically. The atlas drawn for 600 pt was kept and squeezed into 494 pt boxes, which made the glyphs about 18 % narrower (51: 「字体有点奇怪」). The lines are now also drawn at the width they were laid out for, until the re-lay lands.
   - **The card's straight edge** no longer shows through a melting side. The dissolve's profile takes over in the melt's first third rather than linearly, and the card's edge widens with it (to 110 pt). The hold-back of the pool under Focus's cover has a wider, wandering front (140 pt, ±90 pt).
+  - **Layouts aligned to Android's final ones (review by 51 and Rebecca, 2026-12-07):**
+    - *iPad landscape:* the app keeps its resting columns under Focus v15. Only the stage moves, so the lyric column stays where it was.
+    - The stage's cover is the app's resting cover, at most 42 % of the width and 96 pt short of the lyric column. iOS's focus pose had grown it past half the width, so its smoke ran over the words.
+    - The whole transport steps away at ease, the wave too, and gives back its height. The title settles bottom-left, and About shares the title's left edge.
+    - The lines start at 15.5 % of the height, as on Android's tablet, and iOS draws up to 16 lines ahead (Android: 12) so the taller window fills.
+    - *iPad portrait (the big cover):* the ink lines and the title move out of the centred column to Android's tablet margin (7.5 % of the width), at the full reading width.
+    - *Single columns (phone and big cover):* the lines run on down to the title once the controls step away (Android round 7c's emerge line, carried to the phone). A line's top stops a rest row above the title's 40 pt clearance, and the cut ends 24 pt above the artist line.
+    - *Phone type:* 22.4 / 19.6 pt (Android's × 0.875) in columns under 420 pt. At 25.6 pt Google Sans Flex wrapped most English lines in iOS's 354 pt column.
   - **The edge dots** (two columns) follow Android's #482 timing: they recede from 1.2 s and are gone at 3 s. The dot column seen at the left edge in the first portrait captures came from the demo cover's image itself, which had been cropped from a screenshot.
 
 **QA aids (DEBUG):** `-focusInkScript entry|interact|track` acts Focus out on the mock song:

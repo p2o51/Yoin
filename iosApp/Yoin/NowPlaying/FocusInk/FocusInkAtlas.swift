@@ -75,14 +75,21 @@ final class FocusInkAtlasBuilder: @unchecked Sendable {
 
     /// The faces at their sizes (Android FsActive / FsRest × the font scale, ≤ 1.3×).
     @MainActor
-    static func make(density: CGFloat, script: YoinCJKScript) -> FocusInkAtlasBuilder {
+    static func make(density: CGFloat, script: YoinCJKScript, columnWidth: CGFloat) -> FocusInkAtlasBuilder {
         let scale = min(1.3, max(1, UIFontMetrics(forTextStyle: .body).scaledValue(for: 100) / 100))
-        let active = CGFloat(FocusInkParams.fsActive) * scale
+        let active = CGFloat(activeSize(columnWidth: columnWidth)) * scale
         let t = Tokens.type.roundedSemiBold
         let current = YoinFont.uiFont(size: active, .init(weight: CGFloat(t.weight), width: t.width.cg, round: t.round.cg),
                                       script: script)
         let rest = YoinFont.uiFont(size: active, .init(weight: 400), script: script)
         return FocusInkAtlasBuilder(currentFont: current, restFont: rest, density: density, activeSize: active)
+    }
+
+    /// The current line's size (pt, before the font scale) for a lyric column: Android's 25.6 / 22.4 on the iPad's
+    /// columns; on a phone's (< 420 pt) Android's × 0.875 (22.4 / 19.6). Google Sans Flex at 25.6 pt wraps most
+    /// English lines in a 354 pt column; the review (Rebecca, 51) asked for most lines on one line, as Android shows.
+    static func activeSize(columnWidth: CGFloat) -> Float {
+        Float(FocusInkParams.fsActive) * (columnWidth < 420 ? 0.875 : 1)
     }
 
     /// Width in points at the current size and style, shaped as the atlas draws it (for focusLayoutLines).

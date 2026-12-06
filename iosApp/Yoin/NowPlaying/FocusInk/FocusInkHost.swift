@@ -58,6 +58,8 @@ final class FocusInkHost {
     /// Global points, written on layout, read per frame. NaN: not known.
     @ObservationIgnored var controlsTop: CGFloat = .nan
     @ObservationIgnored var titleTop: CGFloat = .nan
+    /// The title's left edge (global): About under the two-column cover lines up with it.
+    @ObservationIgnored var titleLeft: CGFloat = .nan
     @ObservationIgnored var lyricsTop: CGFloat = .nan
     @ObservationIgnored var lyricsBottom: CGFloat = .nan
     /// The app cover's rect on screen (global): the stage latches it at rest as its start and end.

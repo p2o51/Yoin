@@ -23,9 +23,12 @@ enum FocusInkSongs {
     }
 
     /// The mock snapshot's song: its lines a fixed 4.6 s apart.
+    /// The mock snapshot's song: its lines a fixed 4.6 s apart, sung through three times (a song's length, so the
+    /// tall windows fill as a real song's do).
     static func mockSong(id: String, coverKey: String, lines: [String]) -> FocusInkSong {
-        FocusInkSong(id: id, coverKey: coverKey,
-                     lines: lines.enumerated().map { FocusInkLyric(start: Double($0.offset) * mockLineSec, text: $0.element) })
+        let song = lines.isEmpty ? [] : Array(repeating: lines, count: 3).flatMap { $0 }
+        return FocusInkSong(id: id, coverKey: coverKey,
+                            lines: song.enumerated().map { FocusInkLyric(start: Double($0.offset) * mockLineSec, text: $0.element) })
     }
 
     /// The cover as an image: the server's (loaded through the app's cover cache), else the mock's mesh drawn at
@@ -68,7 +71,7 @@ final class FocusInkMockClock {
 
     init(activeLine: Int, lineCount: Int) {
         base = Double(max(0, activeLine)) * FocusInkSongs.mockLineSec + 0.4
-        length = max(1, Double(lineCount)) * FocusInkSongs.mockLineSec + 2
+        length = max(1, Double(lineCount * 3)) * FocusInkSongs.mockLineSec + 2
         since = CACurrentMediaTime()
     }
 

@@ -1022,6 +1022,9 @@ struct NowPlayingView: View, Equatable {
         focusInk.wake()
     }
 
+    /// The iPad big-cover layout's ink column margin (Android's tablet portrait: ≈ 82 dp on an 800 dp window).
+    static func inkColumnLeft(width: CGFloat) -> CGFloat { max(24, (width * 0.075).rounded()) }
+
     /// The controls at ease: away for taps everywhere; the ink lines clear the single column's transport only
     /// while it shows (two columns keep their transport beside the cover, not under the lines).
     private func reportFocusInkControls() {
@@ -1405,6 +1408,11 @@ struct NowPlayingView: View, Equatable {
             .npFade(open, contentFade)
             Spacer().frame(height: slack)
             hero(p, inline: budget.inlineHero)
+                // Focus v15 on the iPad's big-cover layout: the title moves out to the ink lines' left edge
+                .offset(x: inkFocus && enlargedColumn != nil
+                        ? Self.inkColumnLeft(width: size.width) - (size.width - min(stageWidth, size.width)) / 2
+                            - Tokens.np.COLUMN_PADDING.cg
+                        : 0)
                 .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { focusInk.titleTop = $0 }
                 // StageHeightSlot: content at the top, air below.
                 .frame(height: pose.hero, alignment: .top)
@@ -1435,7 +1443,15 @@ struct NowPlayingView: View, Equatable {
         // Focus v15: this column offers focus; the ink lyrics run in its text column (global x, width).
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { f in
             let pad = Tokens.np.COLUMN_PADDING.cg
-            focusInk.lyricColumn = (f.minX + pad, f.width - pad * 2)
+            if enlargedColumn != nil {
+                // the iPad's big-cover layout: the ink lines run from the cover's side of the window at Android's
+                // tablet-portrait margin, at the full reading width (review: they sat in the centred narrow column)
+                let pageLeft = f.minX - (size.width - f.width) / 2
+                let inkLeft = Self.inkColumnLeft(width: size.width)
+                focusInk.lyricColumn = (pageLeft + inkLeft, size.width - inkLeft * 2)
+            } else {
+                focusInk.lyricColumn = (f.minX + pad, f.width - pad * 2)
+            }
         }
         .onChange(of: focusOffered && demo == nil, initial: true) { _, on in
             focusInk.eligible = on
@@ -1447,7 +1463,8 @@ struct NowPlayingView: View, Equatable {
         .frame(width: min(stageWidth, size.width))
         // Its pager's neighbours wait beside the column, where the phone's
         // wait off screen: the column's sides cut them (top and foot stay open).
-        .modifier(SideClip(on: enlargedColumn != nil, reach: size.height))
+        // (not under Focus v15: the title moves out to the ink lines' left edge, past the column's side)
+        .modifier(SideClip(on: enlargedColumn != nil && !inkFocus, reach: size.height))
         .frame(maxWidth: .infinity)
     }
 
@@ -4676,7 +4693,9 @@ extension NowPlayingView {
         let budget = wideBudget(size: size, bottomInset: bottomInset)
         let focusOffered = budget.focusOffered
         let inFocus = stage == .focus && focusOffered
-        let pose = inFocus ? (budget.focus ?? budget.rest) : budget.rest
+        // Focus v15 draws its own cover: the app keeps its resting columns (Android: the title stays bottom-left,
+        // the lyric column where it was), and only the stage moves
+        let pose = inFocus && !inkFocus ? (budget.focus ?? budget.rest) : budget.rest
         let titleInBar = budget.titleForm == .topBar
         // A short window keeps its bar in focus: it carries the title.
         let barAway = inFocus && !titleInBar
@@ -4734,15 +4753,22 @@ extension NowPlayingView {
                         Spacer().frame(height: pose.coverToTitle)
                         wideTitle(p, twoLines: budget.titleForm == .twoLines)
                             .frame(width: pose.slot, alignment: .topLeading)
-                            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: {
-                                focusInk.titleTop = $0
+                            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: {
+                                focusInk.titleTop = $0.y
+                                focusInk.titleLeft = $0.x
                             }
                             .npFade(open, contentFade)
                     }
-                    Spacer().frame(height: pose.titleToTransport)
+                    // Focus v15 at ease: the whole transport steps away, the wave too, and gives back its height so
+                    // the title settles bottom-left (Android hides the transport in Focus)
+                    let inkAway = inkFocus && atEase
+                    Spacer().frame(height: inkAway ? 0 : pose.titleToTransport)
                     // Two columns: the time labels on the wave's two sides, at every width.
                     transport(p, atEase: atEase, labelsBeside: NPChrome.timeLabelsBeside(twoColumns: true))
                         .frame(width: pose.slot)
+                        .opacity(inkAway ? 0 : 1)
+                        .frame(height: inkAway ? 0 : nil, alignment: .top)
+                        .allowsHitTesting(!inkAway)
                         // At ease, the first tap on the hidden buttons only
                         // brings them back (Android lyricToolsInPlaceWakeGuard).
                         .overlay {
@@ -4865,7 +4891,7 @@ extension NowPlayingView {
     func wideRightColumn(size: CGSize, bottomInset: CGFloat) -> (x: CGFloat, width: CGFloat) {
         let F = DualPaneBudget.self
         let budget = wideBudget(size: size, bottomInset: bottomInset)
-        let pose = stage == .focus ? (budget.focus ?? budget.rest) : budget.rest
+        let pose = stage == .focus && !inkFocus ? (budget.focus ?? budget.rest) : budget.rest
         let x = F.framePadding + budget.contentInset + pose.leftColumn + F.columnGap
         return (x, pose.rightColumn)
     }

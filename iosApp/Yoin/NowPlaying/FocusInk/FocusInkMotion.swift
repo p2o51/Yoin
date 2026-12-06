@@ -196,7 +196,10 @@ struct FocusTrackPhase: Equatable, Sendable {
 }
 
 /// Slots in one stack: lines c−2 … c+12.
-private let focusStackSpan = 15
+/// Lines c+12 on Android; iOS draws a few more ahead (c+16), so the iPad's taller windows (1032 pt landscape,
+/// 1376 pt portrait) fill down as Android's 800 dp tablet does — the window's bottom still bounds them first.
+private let focusAheadLines = 16
+private let focusStackSpan = focusAheadLines + 3
 
 /// The prototype's pass 1: where every lyric line sits and what it is doing at song time `nowSec`.
 /// `reducedMotion` = a static frame (no glides, every exit already gone).
@@ -225,7 +228,7 @@ func focusLineStates(
         out[1] = y
         y += h(c - 1) + g
         var i = c
-        while i <= c + 12 && y < frame.winBottom + 60 {
+        while i <= c + focusAheadLines && y < frame.winBottom + 60 {
             out[i - c + 2] = y
             y += h(i) + g
             i += 1
@@ -252,8 +255,8 @@ func focusLineStates(
     // the oldest line still soaking: lines leave when the line two after them starts
     var first = idx - 2
     while first - 1 >= 0 && since(first + 1) < xd && idx - first < 12 { first -= 1 }
-    if first > idx + 12 { return out }
-    for i in first...(idx + 12) {
+    if first > idx + focusAheadLines { return out }
+    for i in first...(idx + focusAheadLines) {
         if i < 0 || i >= n { continue }
         let rel = i - idx
         var ya = at(a, ca, i)

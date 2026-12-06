@@ -112,13 +112,16 @@ final class FocusInkTrackLyrics: FocusSongClock, @unchecked Sendable {
     let layouts: [FocusLineLayout]
     let metrics: [FocusLineMetric]
     let widthDp: Float
+    /// The type the lines were laid out in (FocusInkAtlasBuilder's key): another size re-lays them.
+    let builderKey: String
 
-    init(key: String, starts: [Double], layouts: [FocusLineLayout], widthDp: Float) {
+    init(key: String, starts: [Double], layouts: [FocusLineLayout], widthDp: Float, builderKey: String = "") {
         self.key = key
         self.starts = starts
         self.layouts = layouts
         metrics = layouts.map(\.metric)
         self.widthDp = widthDp
+        self.builderKey = builderKey
     }
 
     var lineCount: Int { starts.count }
@@ -215,6 +218,9 @@ final class FocusInkEngine {
     private static let atlasBehind = 2, atlasAhead = 8, atlasBoldAhead = 3
     /// Two columns: room kept under the stage's cover for About (its gap, three lines, the gap to the title).
     private static let aboutRoom: Float = Float(focusAboutUnderCover) + 3 * 24 + 16
+    /// Two columns: the cover's largest share of the width, and its clear margin before the lyric column (pt).
+    private static let twoColumnCoverShare: Float = 0.42
+    private static let twoColumnLyricClearance: Float = 96
     /// At rest, at most this many frames go into preparing a song before the loop sleeps.
     private static let restPrepareFrames = 90
 
@@ -267,29 +273,31 @@ final class FocusInkEngine {
             songScript = YoinCJKScript.detect(forLines: song.lines.prefix(24).map(\.text))
         }
         let script = songScript
-        let bKey = "\(density)|\(script)"
+        let sizeKey = FocusInkAtlasBuilder.activeSize(columnWidth: CGFloat(lyricWidthDp))
+        let bKey = "\(density)|\(script)|\(sizeKey)"
         if builder == nil || bKey != builderKey {
-            builder = FocusInkAtlasBuilder.make(density: density, script: script)
+            builder = FocusInkAtlasBuilder.make(density: density, script: script, columnWidth: CGFloat(lyricWidthDp))
             builderKey = bKey
             lastAtlasAsk = nil
         }
         let width = lyricWidthDp
         let lyricsKey = song.id
         if let p = pendingLyrics ?? lyricsNow, p.key == lyricsKey, abs(p.widthDp - width) < 2,
-           p.starts.count == song.lines.count {
+           p.starts.count == song.lines.count, p.builderKey == builderKey {
             return
         }
-        if lyricsTask != nil, lastLyricsAsk == "\(lyricsKey)|\(width)|\(song.lines.count)" { return }
-        lastLyricsAsk = "\(lyricsKey)|\(width)|\(song.lines.count)"
+        if lyricsTask != nil, lastLyricsAsk == "\(lyricsKey)|\(width)|\(song.lines.count)|\(builderKey)" { return }
+        lastLyricsAsk = "\(lyricsKey)|\(width)|\(song.lines.count)|\(builderKey)"
         lyricsTask?.cancel()
         guard let b = builder else { return }
         let lines = song.lines
         let active = Float(b.activeSize)
+        let bk = builderKey
         lyricsTask = Task { [weak self] in
             let laid = await Task.detached(priority: .userInitiated) {
                 FocusInkTrackLyrics(key: lyricsKey, starts: lines.map(\.start),
                                     layouts: focusLayoutLines(lines.map(\.text), width, active, { b.widthDp($0) }),
-                                    widthDp: width)
+                                    widthDp: width, builderKey: bk)
             }.value
             guard !Task.isCancelled, let self else { return }
             self.pendingLyrics = laid
@@ -570,10 +578,12 @@ final class FocusInkEngine {
         // ---- geometry (points, stage-local): the cover runs from the app cover's RESTING rect to its focus rect ----
         let col = host.lyricColumn
         let restLatched = handoff.restCover
-        let focusSize = Float(host.focusCoverSize)
         // iOS: the two-column focus pose grows the app cover further than Android's, nearly to the title; the
         // stage's cover stops short of it so About keeps three lines under it (owner round 6e: About under the cover)
         let aboutCap: Float = host.twoColumn && !dpY(host.titleTop).isNaN ? dpY(host.titleTop) - Self.aboutRoom : .infinity
+        let twoColumnCap: Float = host.twoColumn
+            ? min(wDp * Self.twoColumnCoverShare, (col.map { Float($0.left) } ?? wDp) - Self.twoColumnLyricClearance)
+            : .infinity
         let geo = focusStageGeometry(
             widthDp: wDp, heightDp: hDp, twoColumn: host.twoColumn,
             lyricLeftDp: col.map { Float($0.left) } ?? .nan, lyricWidthDp: lyricWidthDp,
@@ -584,10 +594,11 @@ final class FocusInkEngine {
             lyricsTopDp: !host.twoColumn ? .nan
                 : handoff.focusLyricsTop.isNaN ? appLyricsTop : handoff.focusLyricsTop,
             lyricsBottomDp: dpY(host.lyricsBottom),
-            appCoverRightDp: min(aboutCap, restLatched.flatMap { focusSize.isNaN ? nil : $0[0] + focusSize }
-                ?? (appCover.map { $0[0] + $0[2] } ?? 0)),
-            appCoverBottomDp: min(aboutCap, restLatched.flatMap { focusSize.isNaN ? nil : $0[1] + focusSize }
-                ?? (appCover.map { $0[1] + $0[3] } ?? 0))
+            // two columns: the app's own resting cover (Android round 6e: "the app cover's own size"), at most
+            // 42 % of the width and with a wider clear margin before the lyric column, so the dissolve's smoke
+            // stays out of the words (review: iOS's focus pose grew it past half the width)
+            appCoverRightDp: min(aboutCap, twoColumnCap, (restLatched ?? appCover).map { $0[0] + $0[2] } ?? 0),
+            appCoverBottomDp: min(aboutCap, twoColumnCap, (restLatched ?? appCover).map { $0[1] + $0[3] } ?? 0)
         )
         let full = geo.coverFull
         let sp = geo.spine.map { CGRect(x: CGFloat($0[0]), y: CGFloat($0[1]), width: CGFloat($0[2]), height: CGFloat($0[3])) }
@@ -595,7 +606,9 @@ final class FocusInkEngine {
         let ab: CGRect? = geo.about.flatMap { t in
             let titleTop = dpY(host.titleTop)
             let end = titleTop.isNaN ? hDp - 120 : titleTop - 16
-            return end - t[1] < 24 ? nil : CGRect(x: CGFloat(t[0]), y: CGFloat(t[1]), width: CGFloat(t[2]),
+            // About shares the title's left edge (review: About flush left, the title indented)
+            let x = host.titleLeft.isNaN ? CGFloat(t[0]) : host.titleLeft - origin.x
+            return end - t[1] < 24 ? nil : CGRect(x: x, y: CGFloat(t[1]), width: CGFloat(t[2]) - (x - CGFloat(t[0])),
                                                   height: CGFloat(end - t[1]))
         }
         if host.aboutBlock != ab { host.aboutBlock = ab }
@@ -605,6 +618,23 @@ final class FocusInkEngine {
         // squeeze or stretch the glyphs in their boxes
         var frame = geo.frame
         if let w = (change.phase.old ? oldLyrics : lyricsNow)?.widthDp { frame.lyricWidth = w }
+        let titleDp = dpY(host.titleTop)
+        let restRow = Float(builder?.activeSize ?? CGFloat(FocusInkParams.fsActive)) * Float(FocusInkParams.lineHeight)
+            * Float(FocusInkParams.fsRest / FocusInkParams.fsActive)
+        if host.twoColumn {
+            // the right column's lines start where Android's do on its tablet (≈ 15.5 % of the height), not under
+            // iOS's shorter top bar
+            frame.winTop = max(frame.winTop, hDp * 0.155)
+        } else if !titleDp.isNaN {
+            // single columns (phone and the big-cover column): as many lines as fit down to the title once the
+            // controls step away (Android round 7c's emerge line, carried to the phone by the review); the cut
+            // above the transport still clears the controls while they show. A line's top stops a rest row short
+            // of the title's clearance, and the cut ends 24 pt above the artist line, so the last line never
+            // touches it.
+            frame.winBottom = titleDp - 24
+            frame.emergeAt = titleDp - Float(focusTitleClearance) - restRow
+        }
+
         if perf.on, now - widthLogAt > 2 {
             widthLogAt = now
             FocusInkLog.log.info("FocusInk widths column \(self.lyricWidthDp) drawn \(self.lyricsNow?.widthDp ?? -1) pending \(self.pendingLyrics?.widthDp ?? -1) atlasMatches \(self.atlasLyrics === self.lyricsNow)")
