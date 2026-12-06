@@ -148,6 +148,10 @@ import androidx.compose.ui.graphics.takeOrElse
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import com.gpo.yoin.ui.nowplaying.focusink.FocusTransportTap
 import androidx.compose.ui.layout.AlignmentLine
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.FirstBaseline
@@ -647,7 +651,9 @@ fun NowPlayingScreen(
                     keyHintActive = keyHintActive,
                     // The current lyric line is drawn in primary.
                     lyricColor = scheme.primary,
-                ),
+                )
+                // focus-interact: a tap on an ink lyric line seeks to it (before anything under it sees the tap)
+                .focusInkTaps(focusInkHost) { seekToMsSettled },
         ) {
             if (uiState is NowPlayingUiState.Playing) {
               // The stage shrinks in place with the rest on a predictive-back preview.
@@ -678,6 +684,20 @@ fun NowPlayingScreen(
                     },
                     coverRoot = { transportSignal.focusCoverRoot },
                     host = focusInkHost,
+                    transportTap = {
+                        transportSignal.lastTap?.let { t ->
+                            FocusTransportTap(
+                                t.centerRoot.x,
+                                t.centerRoot.y,
+                                t.uptimeMs,
+                                when (t.kind) {
+                                    TransportTapKind.PlayPause -> 0
+                                    TransportTapKind.SkipNext -> 1
+                                    TransportTapKind.SkipPrevious -> 2
+                                },
+                            )
+                        }
+                    },
                 )
                 // the edge dots rise ~.15 s after the water line (focus-entry)
                 FocusBandOverlayLayer(focusBandOverlay, active = { focusInkHost.poolActive }, alpha = { focusInkHost.bandIn })
@@ -6741,6 +6761,44 @@ private val FocusWetBlur = 1.6.dp
 private const val FocusWetAlpha = 0.45f
 private val FocusWetPad = 8.dp
 private val FocusWetPadV = 3.dp
+
+/**
+ * focus-interact: in Focus, a tap on an ink lyric line seeks to that line (only synced lines are drawn,
+ * so only they answer), and a tap on the current line gives the ink a small push. The tap's lift is
+ * consumed on the way in, so the app's own (hidden) lyric list underneath doesn't also act on it; the
+ * down and any drag pass through untouched (dismiss, swipes, predictive back). Like every touch in Focus,
+ * it also brings the controls back (the focus-at-ease rule). Any other tap on the stage, when it brings
+ * the controls back, parts the ink from the finger.
+ */
+private fun Modifier.focusInkTaps(host: FocusInkHost, onSeekToMs: () -> (Long) -> Unit): Modifier = pointerInput(host) {
+    awaitEachGesture {
+        val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (!host.poolActive || host.stageProgress < 0.999f) return@awaitEachGesture
+        val wasHidden = host.controlsShown < 0.5f
+        val start = down.position
+        var lift: androidx.compose.ui.input.pointer.PointerInputChange? = null
+        while (true) {
+            val ev = awaitPointerEvent(PointerEventPass.Initial)
+            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+            if ((ch.position - start).getDistance() > viewConfiguration.touchSlop) break
+            if (!ch.pressed) {
+                lift = ch
+                break
+            }
+        }
+        val up = lift ?: return@awaitEachGesture
+        if (up.uptimeMillis - down.uptimeMillis > viewConfiguration.longPressTimeoutMillis) return@awaitEachGesture
+        val slot = host.hitLine(up.position.x, up.position.y)
+        if (slot >= 0 && host.lyricsOwned > 0.99f) {
+            up.consume()
+            host.seekTap = floatArrayOf(up.position.x, up.position.y)
+            host.seekRequest = host.lineHitIndex[slot]
+            onSeekToMs()(host.lineHitStartMs[slot])
+        } else if (wasHidden) {
+            host.summonRequest = floatArrayOf(up.position.x, up.position.y)
+        }
+    }
+}
 
 /** The system bars' insets whether they show or not: Focus at ease hides the status bar without moving the frame. */
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)

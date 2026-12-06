@@ -151,6 +151,13 @@ class FocusInkFrameInput(
      * and Focus's own cover rect (dp); null once settled.
      */
     val entry: FocusEntry? = null,
+    /**
+     * The interactions (focus-interact): the impulses alive this frame, the time since the pool's last
+     * render (s; the history is carried that far), and the pool's own flow rate (1 playing, slower paused).
+     */
+    val interactions: FocusInkInteractions? = null,
+    val advDt: Float = 0.05f,
+    val flowK: Float = 1f,
     val entryFronts: FloatArray? = null,
     val focusCover: FloatArray? = null,
     /** Cover corner radius (px) and how far it has melted into the pool (0..1). */
@@ -266,6 +273,21 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     )
     pool.f1("uBleedSoft", FocusInkParams.BleedSoft.toFloat())
     pool.f1("uDarkL", shown.darkMean.toFloat())
+    // the interactions: the impulses, and last frame's pool carried along them (turning with the pool)
+    run {
+        val ia = pool.buf("uImpA", 24)
+        val ib = pool.buf("uImpB", 24)
+        val ic = pool.buf("uImpC", 24)
+        val ix = input.interactions
+        if (ix != null) ix.fill(ia, ib, ic) else {
+            ia.fill(0f)
+            ib.fill(0f)
+            ic.fill(0f)
+        }
+        val on = ix != null && ix.active
+        val om = (2 * Math.PI / FocusInkParams.NatRev * input.flowK).toFloat() * lay.dir
+        pool.f4("uAdv", if (on) 1f else 0f, input.advDt, om, if (on) ((input.fieldTime * 7.31) % 1.0).toFloat() else 0f)
+    }
     pool.f1("uSpill", (FocusInkParams.Spill * (1 - sstep(0.0, 0.8, phase.m.toDouble()))).toFloat())
     pool.f4("uNat", 1f, lay.pivotDp[0] * px, lay.pivotDp[1] * px, (0.5 * FocusInkParams.NatIrr).toFloat())
     val ang = focusNaturalAngles(input.fieldTime, input.spin, lay.dir)
@@ -291,6 +313,16 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
 
     val dn = input.density
     val comp = out.composite
+    // the interactions' density on screen (the ripple's squeeze, the push's rim)
+    run {
+        val ia = pool.getValue("uImpA")
+        val ib = pool.getValue("uImpB")
+        comp.buf("uImpA", 24).let { ia.copyInto(it) }
+        comp.buf("uImpB", 24).let { ib.copyInto(it) }
+        val paperLab = if (dark) doubleArrayOf(shown.baseL[0] + shown.darkMean - 0.30, shown.baseL[1], shown.baseL[2]) else shown.paperL
+        val paper = labToRgb(paperLab)
+        comp.f4("uDens", paper[0].toFloat(), paper[1].toFloat(), paper[2].toFloat(), FocusInteractParams.RipInk.toFloat())
+    }
     comp.f2("uScr", input.widthDp * dn, input.heightDp * dn)
     comp.f1("uPx", dn)
     // tracing paper (focus-entry refinement 3): the fine grain 13 % lighter; the pulp mottling is in BASE
