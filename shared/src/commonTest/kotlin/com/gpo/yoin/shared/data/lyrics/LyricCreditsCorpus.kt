@@ -153,6 +153,166 @@ internal object LyricCreditsCorpus {
             others = listOf("合成器/吉他/音乐编程", "主唱录音", "混音制作/母带工程"),
             notices = listOf("OP/SP/出品：北京有此山文化传媒有限公司", "出品人/总策划：奚韬", "「版权所有未经许可请勿使用」"),
         ),
+        // ── YOI-42 follow-up: ILLIT "little monster" (owner's screenshot 2026-12-06: "All Instruments：Jesse Shatkin"
+        // stayed as the first lyric line on a build before #478) ──
+        Case(
+            "QQ 583588931, ILLIT - little monster (bomb) (fetched 2026-12-06; NetEase 2716140709 has the same lines)",
+            """
+            C|[ti:little monster]
+            C|[ar:ILLIT (아일릿)]
+            C|[al:bomb]
+            C|[by:]
+            C|[offset:0]
+            C|[00:00.00]little monster - ILLIT (아일릿)
+            C|[00:00.35]词：Caroline Ailin/Jesse Shatkin/dyvahh/danke/"hitman" bang/VINCENZO/1월 8일/3! (lalala studio)/Maryjane (lalala studio)/DANA/김보은 (Jamfactory)/이경 (wavecloud)/소도연 (wavecloud)/Vendors (CHILLER)/Vendors (Owl)/조윤경/bay (153/Joombas)/미아 (153/Joombas)/이이진/Ellie Suh (153/Joombas)/윤채 (MUMW)
+            C|[00:02.01]曲：Caroline Ailin/Jesse Shatkin/dyvahh/danke/"hitman" bang/VINCENZO/1월 8일/3! (lalala studio)/Maryjane (lalala studio)/DANA/김보은 (Jamfactory)/이경 (wavecloud)/소도연 (wavecloud)/Vendors (CHILLER)/Vendors (Owl)/조윤경/bay (153/Joombas)/미아 (153/Joombas)/이이진/Ellie Suh (153/Joombas)/윤채 (MUMW)
+            C|[00:03.68]Produced by：Jesse Shatkin
+            C|[00:03.94](Caroline Ailin/Jesse Shatkin/dyvahh/danke/"hitman" bang/VINCENZO/1월 8일/3! (lalala studio)/Maryjane (lalala studio)/DANA/김보은 (Jamfactory)/이경 (wavecloud)/소도연 (wavecloud)/Vendors (CHILLER)/Vendors (Owl)/조윤경/bay (153/Joombas)/미아 (153/Joombas)/이이진/Ellie Suh (153/Joombas)/윤채 (MUMW))
+            C|[00:05.61]All Instruments：Jesse Shatkin
+            C|[00:05.87]Background Vocal：Sophia Pae
+            C|[00:06.14]Vocal Arrangement：신쿵
+            C|[00:06.31]Digital Editing：신쿵
+            C|[00:06.49]Recording Engineer：이동근 @ HYBE Studio
+            C|[00:06.84]Mix Engineer：Josh Gudwin @ Henson Studios, Los Angeles, CA (Assisted by Felix Byrne)
+            L|[00:07.89]뭔가 좀 이상해 I don't know what it is
+            L|[00:10.83]내 맘속 수백 개의 세포들도 쉴 틈 없이
+            L|[00:14.61]쉿 뭔가 우릴 쫓아오고 있어 들리니?
+            L|[00:19.06]그냥 둘 순 없는걸
+            L|[00:21.42]We're creating a monster
+            L|[00:23.97]거대해 못된 stress
+            L|[00:25.73]커다란 그릇에 마구 넣어
+            L|[00:29.08]Let's eat all the monsters
+            L|[00:31.50]전부 집어삼켜
+            L|[00:33.32]당장 해치울래 한입 가득
+            L|[00:36.81]I don't wanna know
+            L|[00:37.54]I don't wanna know
+            L|[00:38.22]I don't wanna know
+            L|[00:38.93]I don't wanna know
+            L|[00:39.63]I don't wanna know
+            L|[00:40.35]I don't wanna know
+            L|[00:41.48]I don't wanna know
+            L|[00:42.24]I don't wanna know
+            L|[00:42.97]I don't wanna know
+            L|[00:43.65]I don't wanna know
+            L|[00:44.36]Anymore
+            L|[00:45.38]I don't wanna know
+            L|[00:46.02]I don't wanna know
+            L|[00:46.69]I don't wanna know
+            L|[00:47.40]I don't wanna know
+            L|[00:49.07]한입에 다 먹어 버릴 거야
+            L|[00:52.79]달콤쌉싸름 처음 맛본 괴물의 맛
+            L|[00:56.31]이 슬픔들은 찐득해 달라붙어 막
+            L|[00:59.51]자 유인해 오는 길목에 덫을 놓고 let's count
+            L|[01:03.78]쉿 지금이야 잡아 꽉
+            L|[01:06.44]We're creating a monster
+            L|[01:08.99]포획해 못된 stress
+            L|[01:10.87]커다란 그릇에 마구 섞어
+            L|[01:14.24]Let's eat all the monsters
+            L|[01:16.47]전부 집어삼켜
+            L|[01:18.33]당장 해치울래 한입 가득
+            L|[01:21.89]I don't wanna know
+            L|[01:22.55]I don't wanna know
+            L|[01:23.21]I don't wanna know
+            L|[01:23.89]I don't wanna know
+            L|[01:24.66]I don't wanna know
+            L|[01:25.33]I don't wanna know
+            L|[01:26.56]I don't wanna know
+            L|[01:27.25]I don't wanna know
+            L|[01:27.94]I don't wanna know
+            L|[01:28.66]I don't wanna know
+            L|[01:29.38]Anymore
+            L|[01:30.40]I don't wanna know
+            L|[01:31.02]I don't wanna know
+            L|[01:31.71]I don't wanna know
+            L|[01:32.43]I don't wanna know
+            L|[01:34.08]한입에 다 먹어 버릴 거야
+            L|[01:37.83]뭔가 좀 이상해 I don't know what it is
+            L|[01:40.79]내 맘속 수백 개의 세포들도 쉴 틈 없이
+            L|[01:44.63]자꾸만 괴롭혀 절대 용서 못 해
+            L|[01:49.11]가만두지 않겠어
+            L|[01:51.34]We're creating a monster
+            L|[01:54.05]꿀꺽 삼킬수록
+            L|[01:55.92]불안은 사라져 녹아내려
+            L|[01:59.25]Let's eat all the monsters
+            L|[02:01.40]잔뜩 배부르게 먹고 나면
+            L|[02:04.45]곧 지나갈 거야
+            L|[02:06.79]I don't wanna know
+            L|[02:07.48]I don't wanna know
+            L|[02:08.20]I don't wanna know
+            L|[02:08.92]I don't wanna know
+            L|[02:09.63]I don't wanna know
+            L|[02:10.31]I don't wanna know
+            L|[02:11.51]I don't wanna know
+            L|[02:12.26]I don't wanna know
+            L|[02:12.98]I don't wanna know
+            L|[02:13.62]I don't wanna know
+            L|[02:14.33]Anymore
+            L|[02:15.33]I don't wanna know
+            L|[02:16.00]I don't wanna know
+            L|[02:16.69]I don't wanna know
+            L|[02:17.40]I don't wanna know
+            L|[02:19.04]한입에 다 먹어 버릴 거야
+            """,
+            others = listOf(
+                "All Instruments",
+                "Background Vocal",
+                "Vocal Arrangement",
+                "Digital Editing",
+                "Recording Engineer",
+                "Mix Engineer",
+            ),
+        ),
+        Case(
+            "All Instruments as the last credit before the lyrics (the head above holds a headline)",
+            """
+            C|[00:03.68]Produced by：Jesse Shatkin
+            C|[00:05.61]All Instruments：Jesse Shatkin
+            L|[00:07.89]뭔가 좀 이상해 I don't know what it is
+            L|[00:10.83]내 맘속 수백 개의 세포들도 쉴 틈 없이
+            """,
+            others = listOf("All Instruments"),
+        ),
+        Case(
+            "A lone All Instruments credit naming a person",
+            """
+            C|[00:05.61]All Instruments：Jesse Shatkin
+            L|[00:07.89]뭔가 좀 이상해 I don't know what it is
+            L|[00:10.83]내 맘속 수백 개의 세포들도 쉴 틈 없이
+            """,
+            others = listOf("All Instruments"),
+        ),
+        Case(
+            "Two lone credits: Additional Vocals and a studio engineer",
+            """
+            C|[00:01.20]Additional Vocals: Sophia Pae, Ellie Suh
+            C|[00:01.60]Recording Engineer: 이동근 @ HYBE Studio
+            L|[00:09.00]I wake up in the city lights
+            L|[00:13.00]Running till the morning comes
+            """,
+            others = listOf("Additional Vocals", "Recording Engineer"),
+        ),
+        Case(
+            "Guitar & Bass and Strings, unsynced, before an English verse",
+            """
+            C|Guitar & Bass: John Smith
+            C|Strings: Ludwig van Beethoven
+            L|Hello darkness, my old friend
+            L|I've come to talk with you again
+            """,
+            others = listOf("Guitar & Bass", "Strings"),
+        ),
+        Case(
+            "Korean and Chinese instrument labels between credits (악기, 乐器)",
+            """
+            C|[00:00.00]作词：A
+            C|[00:00.50]作曲：B
+            C|[00:01.00]악기 연주：김철수
+            C|[00:01.50]全部乐器：李四
+            L|[00:10.00]첫 번째 줄
+            L|[00:14.00]두 번째 줄
+            """,
+            others = listOf("악기 연주", "全部乐器"),
+        ),
         // ── Credits that must go ──
         Case(
             "NetEase head with notices (陈奕迅 - 孤勇者)",
@@ -546,6 +706,30 @@ internal object LyricCreditsCorpus {
             """
             L|[00:00.00]作曲：某人
             L|[00:05.00]窗外的麻雀在电线杆上多嘴
+            """,
+        ),
+        Case(
+            "A sung opener with a role word and capitalised lyric words is not a lone credit",
+            """
+            L|[00:00.50]Lead: Follow Me Down
+            L|[00:04.00]Into the river where we drown
+            L|[00:08.00]Hold my hand
+            """,
+        ),
+        Case(
+            "A sung opener with a role word and lower-case words is not a lone credit",
+            """
+            L|[00:00.50]Strings: pulling at my heart
+            L|[00:04.00]Every time you go
+            L|[00:08.00]Every time you go
+            """,
+        ),
+        Case(
+            "A lone English role with a one-word name stays (no person evidence)",
+            """
+            L|[00:00.50]Voice: Everybody
+            L|[00:04.00]Sing it loud tonight
+            L|[00:08.00]Sing it loud
             """,
         ),
         Case(

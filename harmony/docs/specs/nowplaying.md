@@ -353,7 +353,7 @@ MISSED (v1-relevant)
    - Source: `data/lyrics/LyricCreditsExtractor.kt`, called from `SubsonicMappers.kt` `SubsonicLyricsList.toLyrics()` L198-216.
    - Chinese LRCs from NetEase/QQ carry credit lines at the head and tail ("作词 : …", "作曲 : …", "Bass Guitar：…", copyright notices, and QQ's first line "Title - Artist"). The owner's library comes from music-dl, so this will hit constantly.
    - Android strips them out of the lyric lines before they reach the window or the full list. They are kept separately in `Lyrics.credits`, which feeds the About tab; About is deferred, so drop them.
-   - Superseded 2026-12-04 (YOI-42): the rule is now :shared `LyricCreditsExtractor` (label parts, maybes, synced timing, notice-only blocks); the Dart port in `lib/nowplaying/lyrics_logic.dart` replays `shared/src/commonTest/resources/golden/lyric-credits.json` (`test/data/lyrics/lyric_credits_golden_test.dart`). The original rule, as first ported:
+   - Superseded 2026-12-04 (YOI-42): the rule is now :shared `LyricCreditsExtractor` (label parts, maybes, synced timing, notice-only blocks; since 2026-12-06 plural and instrument roles such as "All Instruments", and a head of "role：names" lines that each name people); the Dart port in `lib/nowplaying/lyrics_logic.dart` replays `shared/src/commonTest/resources/golden/lyric-credits.json` (`test/data/lyrics/lyric_credits_golden_test.dart`). The original rule, as first ported:
      - Scan only the head block and the tail block. Each scan stops at the first non-credit line.
      - A credit line is "role : names" (also "role - names" in English) with a known CJK or English role word. "Chorus:", "Rap:" and singer markers are not roles.
      - A parenthesised line counts as a continuation only directly under a credit line.

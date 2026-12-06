@@ -428,7 +428,7 @@ fun FocusInkStage(
                             perf.atlas(System.nanoTime() - a0)
                         }
                     }
-                    if (built != null && state.lyricsNow?.layouts === layouts) {
+                    if (built != null && (state.lyricsNow?.layouts === layouts || state.pendingLyrics?.layouts === layouts)) {
                         state.atlas = built
                         state.atlasLayouts = layouts
                     }
@@ -1146,7 +1146,21 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         if (!(change.on && !change.swapped)) {
             val pl = pendingLyrics
             val song = art?.songId
-            if (pl != null && pl !== lyricsNow && pl.key == song) {
+            val now = lyricsNow
+            // the same song re-laid (its column moved) while its lines show: keep drawing the old layout until
+            // the new one's glyphs are built, then swap in one frame (round 7d: the swap left the column blank
+            // for seconds, then the lines popped in)
+            val relayHold = pl != null && now != null && pl !== now && pl.key == now.key && now.lineCount > 0 &&
+                pl.lineCount > 0 && e > 1e-5f && atlasLayouts !== pl.layouts
+            if (relayHold) {
+                val i = pl!!.lineAt(songSec).coerceAtLeast(0)
+                val last = pl.lineCount - 1
+                rebuildAtlas(
+                    pl.layouts,
+                    (i - AtlasBehind - 2).coerceIn(0, last)..(i + AtlasAhead + 4).coerceAtMost(last),
+                    (i - 1).coerceIn(0, last)..(i + 2 + AtlasBoldAhead).coerceAtMost(last),
+                )
+            } else if (pl != null && pl !== lyricsNow && pl.key == song) {
                 if (lyricsNow?.key != pl.key) lastReported = Long.MIN_VALUE
                 lyricsNow = pl
             } else if (lyricsNow != null && lyricsNow?.key != song) {

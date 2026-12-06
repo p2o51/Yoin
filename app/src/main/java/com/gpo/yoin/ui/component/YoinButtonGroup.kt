@@ -159,6 +159,8 @@ fun YoinButtonGroup(
     // the discrete [editing], never on the animated progress.
     editPose: BarEditPose? = null,
     editing: Boolean = false,
+    // The centred bar's playback keys in the pill (BarTransport.kt); null: none.
+    transport: BarTransport? = null,
     modifier: Modifier = Modifier,
 ) {
     ProvideYoinMotionRole(role = YoinMotionRole.Standard) {
@@ -531,6 +533,15 @@ fun YoinButtonGroup(
                     // Fading out but still composed on the way into edit:
                     // no press, click or haptic.
                     enabled = !editing,
+                    // The keys follow the pill's width: whole in the nav pose of a
+                    // Medium or Expanded window, gone as it narrows to the detail pose.
+                    transport = transport,
+                    transportReveal = barTransportReveal(
+                        pillWidth = pillWidth,
+                        centered = centered,
+                        wide = wideMargin,
+                        hasTrack = currentTrackTitle != null,
+                    ),
                     modifier = Modifier
                         .width(pillWidth)
                         .fillMaxHeight()

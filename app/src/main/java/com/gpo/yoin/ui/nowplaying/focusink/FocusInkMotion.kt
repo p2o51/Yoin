@@ -693,7 +693,9 @@ fun focusEntryLines(lines: List<FocusLineState>, en: FocusEntry, coverNow: Float
                 val g = en.lyr(kotlin.math.abs(l.rel))
                 val gather = (1f - g).toDouble().pow(1.2).toFloat()
                 val dl = maxOf(0f, l.yCenter - foot)
-                val op = sstep(0.0, 0.3, g.toDouble()).toFloat() * sstep((dl - 90f).toDouble(), (dl + 40f).toDouble(), inkFront.toDouble()).toFloat()
+                // the front delays a line only a little: past e .25–.42 it comes up wherever it is
+                val reached = maxOf(sstep((dl - 90f).toDouble(), (dl + 40f).toDouble(), inkFront.toDouble()), sstep(0.25, 0.42, en.e.toDouble())).toFloat()
+                val op = sstep(0.0, 0.3, g.toDouble()).toFloat() * reached
                 if (gather > l.entry) {
                     l.copy(
                         entry = gather,
