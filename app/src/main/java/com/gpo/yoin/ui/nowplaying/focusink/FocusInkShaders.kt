@@ -107,6 +107,13 @@ uniform vec3 uBleedK;     // the cover-colour spill: its front's wobble ×, reac
 uniform shader uSmall;
 uniform shader uBand;
 uniform shader uSmallB;
+// ---- interactions (focus-interact): each is a velocity field that lasts a moment; the pool as it was drawn
+// last frame is carried along it (advected), then let go back into the pool's own flow (relaxed)
+uniform shader uPrev;     // the pool as drawn last frame
+uniform vec4 uAdv;        // on, dt (s), the pool's own turn rate (rad/s: the history turns with it), a fresh random
+uniform vec4 uImpA[6];    // per impulse, dp: origin x, y, size a, size b
+uniform vec4 uImpB[6];    // type (1 seek, 2 ripple, 3 push), then this instant's speeds (dp/s or rad/s)
+uniform vec4 uImpC[6];    // carry x, y (dp/s), relax rate (1/s), seed
 
 vec3 hash33(vec3 p) {
   p = fract(p * vec3(.1031, .1030, .0973));
@@ -123,6 +130,70 @@ float gn(vec3 p) {
                  mix(dot(hash33(i + vec3(0., 1., 1.)), f - vec3(0., 1., 1.)), dot(hash33(i + vec3(1., 1., 1.)), f - vec3(1., 1., 1.)), u.x), u.y), u.z);
 }
 float fbm2(vec2 p, float z) { return .62 * gn(vec3(p, z)) + .25 * gn(vec3(p * 2.03 + vec2(1.7, 9.2), z)); }
+// the impulses at this point: their velocity (dp/s) and how much of last frame's ink this pixel keeps
+void impulses(vec2 dp, float t, float dt, out vec2 v, out float keep) {
+  v = vec2(0.);
+  keep = 0.;
+  for (int i = 0; i < 6; i++) {
+    float ty = uImpB[i].x;
+    if (ty < .5) continue;
+    vec2 d = dp - uImpA[i].xy;
+    float E = 0.;
+    float sd = uImpC[i].w;
+    if (ty < 1.5) {
+      // seek: the ink between the tapped line's old place and the current slot goes with the lyrics — most in a
+      // wandering band down the middle, so its sides shear into an eddy, which turns, with a little churn on it
+      float sx = uImpA[i].z;
+      float sy = uImpA[i].w;
+      float wob = gn(vec3(dp / 95. + sd, t * .15)) * sx * .55;
+      float gxa = (d.x + wob) / sx;
+      float gx = exp(-gxa * gxa);
+      float gya = abs(d.y) / sy;
+      float gy = exp(-gya * gya * gya);
+      v.y += uImpB[i].y * gx * gy;
+      float se = .8 * min(sx, sy + 40.) + 14.;
+      v += uImpB[i].z * vec2(-d.y, d.x) * exp(-dot(d, d) / (se * se));
+      vec2 cu = vec2(gn(vec3(dp / 58. + sd, t * .5)), gn(vec3(dp / 58. + sd + 7.3, t * .5 + 3.)));
+      float cya = abs(d.y) / (sy + 30.);
+      v += cu * uImpB[i].w * gx * exp(-cya * cya);
+      float ex = d.x / (sx * 2.);
+      float ey = abs(d.y) / (sy * 1.35 + 80.);
+      E = exp(-ex * ex) * exp(-ey * ey);
+    } else if (ty < 2.5) {
+      // ripple: a ring from the key; inside it the ink is moved back and forth, the crest gives it a small net push
+      // and the front can carry it
+      float r = length(d);
+      float R = uImpA[i].z;
+      float lam = uImpA[i].w;
+      float sr = r - R;
+      vec2 nr = d / max(r, 1.);
+      float ea = sr < 0. ? sr / (lam * 1.9) : sr / (lam * .55);
+      float env = exp(-ea * ea);
+      float near = smoothstep(0., lam * .7, r);
+      float fa = sr / lam;
+      float front = exp(-fa * fa);
+      v += nr * (uImpB[i].y * sin(6.2832 * sr / lam) * env + uImpB[i].z * front) * near;
+      float ca = sr / (lam * 1.3);
+      v += uImpC[i].xy * exp(-ca * ca) * near;
+      float tail = lam * 2.5 + uImpB[i].w * .6;
+      float ta = max(-sr, 0.) / tail;
+      E = (1. - smoothstep(lam, 3. * lam, sr)) * exp(-ta * ta);
+    } else {
+      // push: ink parted away from a point (negative: gathered toward it)
+      float r = length(d);
+      float sg = uImpA[i].z;
+      vec2 nr = d / max(r, 1.);
+      float q = r / sg;
+      v += nr * uImpB[i].y * 2.33 * q * exp(-q * q);
+      float ea = r / (sg * 2.3);
+      E = exp(-ea * ea);
+    }
+    // stirred ink goes back into the pool unevenly: some patches let go sooner than others
+    float patchy = .45 + 1.1 * vn(dp / 70. + sd * 1.7);
+    float k = smoothstep(.02, .3, E) * exp(-dt * (uImpC[i].z * patchy + (1. - E) * 7.));
+    keep = max(keep, k);
+  }
+}
 mat2 rot(float a) { float c = cos(a); float s = sin(a); return mat2(c, s, -s, c); }
 vec3 smallAt(vec2 uv) { return uSmall.eval(clamp(uv, 0., 1.) * 32.).rgb; }
 vec3 bandAt(vec2 uv) { return uBand.eval(clamp(uv, 0., 1.) * 32.).rgb; }
@@ -283,6 +354,20 @@ half4 main(float2 fc) {
     lin = lab2lin(L);
   }
   vec3 col = l2s(lin) + (hash12(P) - .5) / 255.;
+  if (uAdv.x > .5) {
+    vec2 iv;
+    float keep;
+    impulses(dp, t, uAdv.y, iv, keep);
+    if (keep > .001) {
+      // last frame's ink, carried by the impulses and by the pool's own turn (so it doesn't lag the pool)
+      vec2 o2 = P - uNat.yz;
+      vec2 vb = uAdv.z * vec2(-o2.y, o2.x);
+      vec2 Ps = P - (iv * uPx + vb) * uAdv.y;
+      vec3 prev = uPrev.eval(clamp(Ps, vec2(.5), uRes - .5)).rgb;
+      // stochastic rounding: the 8-bit history can't stall short of the pool it relaxes into
+      col = mix(col, prev, keep) + (hash12(P + fract(uAdv.w) * vec2(113.1, 71.7)) - .5) / 255. * keep;
+    }
+  }
   return half4(col, 1.);
 }
 """
@@ -313,6 +398,9 @@ uniform vec4 uEntR2;
 uniform vec4 uEntF;
 uniform vec4 uDampC;
 uniform vec3 uEntC;       // entering: the card's fray, the soak wave, on
+uniform vec4 uImpA[6];
+uniform vec4 uImpB[6];
+uniform vec4 uDens;
 uniform vec2 uCovShape;   // px corner radius (the app cover's 16 dp at rest, square in focus), melt 0..1
 uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app's list
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
@@ -724,6 +812,39 @@ vec3 entMask(vec2 P) {
 }
 """
 
+    /**
+     * The ripple's and the push's ink density (focus-interact): where a ring squeezes the ink it is denser,
+     * where it stretches it the paper shows through; a push thins where it parts and piles at its rim. Applied
+     * on screen (never fed back into the pool's history). uDens: the paper (sRGB) and the strength.
+     */
+    private const val FN_DENS = """
+float inkDens(vec2 dp) {
+  float dn = 0.;
+  for (int i = 0; i < 6; i++) {
+    float ty = uImpB[i].x;
+    if (ty < 1.5) continue;
+    vec2 d = dp - uImpA[i].xy;
+    float r = length(d);
+    if (ty < 2.5) {
+      float lam = uImpA[i].w;
+      float sr = r - uImpA[i].z;
+      float ea = sr < 0. ? sr / (lam * 1.9) : sr / (lam * .55);
+      dn += uImpB[i].y / max(uImpB[i].w, 1.) * sin(6.2832 * sr / lam) * exp(-ea * ea) * smoothstep(0., lam * .7, r);
+    } else {
+      float q = r / uImpA[i].z;
+      dn += uImpB[i].z * (q * q - .6) * 2. * exp(-q * q);
+    }
+  }
+  return clamp(dn, -1., 1.);
+}
+vec3 applyDens(vec3 c, vec2 P) {
+  if (uDens.w <= 0. || uImpB[0].x + uImpB[1].x + uImpB[2].x + uImpB[3].x + uImpB[4].x + uImpB[5].x < 1.5) return c;
+  float dn = inkDens(P / uPx);
+  if (abs(dn) <= .012) return c;
+  return clamp(uDens.rgb + (c - uDens.rgb) * (1. + uDens.w * dn), 0., 1.);
+}
+"""
+
     private const val FIELD_TEXTURE = """
 uniform shader uPoolA;
 uniform shader uPoolB;
@@ -750,7 +871,10 @@ uniform vec4 uEntR;
 uniform vec4 uEntR2;
 uniform vec4 uEntF;
 uniform vec4 uDampC;
-""" + FN_ENTRY + """
+uniform vec4 uImpA[6];
+uniform vec4 uImpB[6];
+uniform vec4 uDens;
+""" + FN_ENTRY + FN_DENS + """
 half4 main(float2 fc) {
   vec3 fld = fieldAt(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
@@ -765,6 +889,7 @@ half4 main(float2 fc) {
   vec2 dq = fc / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
+  col = applyDens(col, fc);
   // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
   // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
   vec3 em = entMask(fc);
@@ -873,7 +998,7 @@ half4 main(float2 fc) {
 uniform shader uField;
 """ + COMPOSITE_HEAD + """
 vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
-""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + """
+""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + """
 half4 main(float2 fc) {
   vec2 P = fc;
   vec3 fld = fieldAt(fc);
@@ -887,6 +1012,7 @@ half4 main(float2 fc) {
   vec2 dq = P / uPx;
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
+  col = applyDens(col, P);
   vec3 em = entMask(P);
   float rev = em.x;
   vec4 wet = uDampC * em.y;

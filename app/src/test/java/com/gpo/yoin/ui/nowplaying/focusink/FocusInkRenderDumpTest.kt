@@ -77,6 +77,16 @@ class FocusInkRenderDumpTest {
             Scene("stvincent", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
             Scene("stvincent", false, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
             Scene("lime", true, owner, 10.0, "square-673x800-ease", w = 673f, h = 800f),
+        ) + listOf("seek2", "seek6", "pause", "next").flatMap { kind ->
+            // focus-interact strips: the interaction at sim 0, frames after it
+            val times = if (kind == "next") listOf(0.1, 0.2, 0.3, 0.45, 0.6, 0.8, 1.2) else listOf(0.15, 0.3, 0.5, 0.75, 1.0, 1.4, 2.0)
+            times.flatMap { at ->
+                listOf(
+                    Scene("lime", false, owner, 11.2, "interact-$kind-%.2f".format(at), interact = kind, at = at),
+                    Scene("stvincent", true, owner, 11.2, "interact-$kind-%.2f".format(at), interact = kind, at = at),
+                )
+            }
+        } + listOf(
             // round 6c: the landscape flow over time (t 1 / 10 / 20 s)
             Scene("stvincent", true, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
             Scene("stvincent", false, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
@@ -98,6 +108,9 @@ class FocusInkRenderDumpTest {
         val h: Float = 915f,
         val twoColumn: Boolean = false,
         val controlsShown: Float = 0f,
+        /** focus-interact: "seek2", "seek6", "pause", "next" at sim time 0; the frame at [at] s after it. */
+        val interact: String? = null,
+        val at: Double = 0.0,
     ) {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
@@ -180,9 +193,35 @@ class FocusInkRenderDumpTest {
             focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None),
             en, coverNow, fronts[1], frame.dir,
         )
+        // focus-interact: run the interaction from sim 0 to s.at (the pool at 20 Hz, carrying its history)
+        val ix = FocusInkInteractions()
+        var finalLines = lines
+        var finalSong = songT
+        var flowFt = t
+        val seekBy = when (s.interact) {
+            "seek2" -> 2
+            "seek6" -> 6
+            else -> 0
+        }
+        val idx0 = clock.lineAt(songT)
+        if (s.interact != null) {
+            when (s.interact) {
+                "pause" -> ix.ripple(62f, 720f, "pause")
+                "next" -> ix.ripple(128f, 720f, "next")
+                else -> {
+                    val to = idx0 + seekBy
+                    val settled = focusLineStates(clock, metrics, frame, clock.startSec(to) + FocusInkParams.ScrollSec + 0.05, true).associate { it.index to it.y }
+                    ix.seek(lines, metrics, frame, idx0, to, { settled[it] }, reduced = false)
+                }
+            }
+        }
         val idx = clock.lineAt(songT)
-        val regular = (lines.minOf { it.index })..(lines.maxOf { it.index })
-        val bold = focusBoldWindow(idx, clock.lineCount)
+        val regular = if (seekBy > 0) {
+            (lines.minOf { it.index })..(idx0 + seekBy + 8).coerceAtMost(clock.lineCount - 1)
+        } else {
+            (lines.minOf { it.index })..(lines.maxOf { it.index })
+        }
+        val bold = if (seekBy > 0) (idx - 1).coerceAtLeast(0)..(idx0 + seekBy + 2).coerceAtMost(clock.lineCount - 1) else focusBoldWindow(idx, clock.lineCount)
         val (regImg, regSlots) = atlas(layouts, regular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
         val (boldImg, boldSlots) = atlas(layouts, bold, 1f, true, frame.lyricWidth)
         ImageIO.write(regImg, "png", File(dir, "atlasR.png"))
@@ -194,17 +233,17 @@ class FocusInkRenderDumpTest {
         val full = geo.coverFull
         val cover = coverNow
         val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[FocusInkTier.Normal.startLevel].poolPx)
-        val input = FocusInkFrameInput(
+        fun inputOf(ft: Double, ls: List<FocusLineState>, ixx: FocusInkInteractions?, fk: Float) = FocusInkFrameInput(
             widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = s.dark,
-            fieldTime = t, spin = (track?.spin ?: 0.0) + if (en.on) en.spin else 0f, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
+            fieldTime = ft, spin = (track?.spin ?: 0.0) + if (en.on) en.spin else 0f, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
             lingering = lingering, paletteSpread = track?.paletteSpread ?: 2f, paletteSeed = 7f,
             cover = cover, coverOn = true,
             coverSizeA = img.width.toFloat() to img.height.toFloat(),
             coverSizeB = (imgB ?: img).width.toFloat() to (imgB ?: img).height.toFloat(),
             edge = FocusEdgeShape.of(if (swapped) s.toKey!! else s.key), coverTopLuminance = source.topLuminance, track = track, trackSeed = 11f,
-            frame = frame, lines = lines, metrics = metrics,
+            frame = frame, lines = ls, metrics = metrics,
             slots = { i -> regSlots[i]?.let { r -> FocusAtlasSlot(r, boldSlots[i]) } },
-            stirs = focusStirs(lines, metrics, frame, false).let { base ->
+            stirs = focusStirs(ls, metrics, frame, false).let { base ->
                 if (!en.on || en.stir <= 0.001f) {
                     base
                 } else {
@@ -215,7 +254,27 @@ class FocusInkRenderDumpTest {
             entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = geo.coverFull,
             coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
             controlsShown = s.controlsShown,
+            interactions = ixx, advDt = 0.05f, flowK = fk,
         )
+        val poolSeq = ArrayList<String>()
+        fun json0(m: Map<String, FloatArray>) = m.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":[${v.joinToString(",")}]" }
+        if (s.interact != null) {
+            val frames = (s.at * 20).toInt()
+            for (k in 0..frames) {
+                val ls = if (seekBy > 0) focusSeekLines(focusLineStates(clock, metrics, frame, clock.startSec(idx0 + seekBy) + 1e-3 + ix.seek.let { g -> g?.t ?: (k / 20.0) }), ix.seek) else lines
+                poolSeq += json0(focusInkUniforms(inputOf(flowFt, ls, ix, ix.flowK)).pool)
+                finalLines = ls
+                if (k < frames) {
+                    repeat(6) { ix.step(1 / 120.0, playing = s.interact != "pause") }
+                    flowFt += 0.05 * ix.flowK
+                }
+            }
+            finalSong = clock.startSec(idx0 + seekBy) + s.at
+            if (seekBy > 0) {
+                finalLines = focusSeekLines(focusLineStates(clock, metrics, frame, finalSong), ix.seek)
+            }
+        }
+        val input = inputOf(flowFt, finalLines, ix.takeIf { s.interact != null }, ix.flowK)
         val u = focusInkUniforms(input)
         fun tile(argb: IntArray, n: Int, name: String) =
             ImageIO.write(BufferedImage(n, n, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, n, n, argb, 0, n) }, "png", File(dir, name))
@@ -226,7 +285,7 @@ class FocusInkRenderDumpTest {
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
             """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
-                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"about":[${geo.about?.joinToString(",").orEmpty()}],"density":$density}""",
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"poolSeq":[${poolSeq.joinToString(",")}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"about":[${geo.about?.joinToString(",").orEmpty()}],"density":$density}""",
         )
     }
 

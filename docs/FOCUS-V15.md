@@ -330,6 +330,51 @@ Renders (the shaders through the WebGL harness; the room under the stage is the 
 
 Renders: `focus-v15-android/entry/portrait-800x1280-dark-0.6-1.4.jpg` (0.1 s steps), and the phone and square strips re-rendered.
 
+## Interactions (focus-interact)
+
+The reference is the focus-interact prototype (`artifacts/focus-interact/index.html`): its impulses, `impUniforms`, `seekTo`, `ripple`, `push` and `tapAt`. Every interaction is a short-lived velocity field in the pool. Each pool frame, the pool as drawn last frame (`uPrev`, the previous texture of its own `ImageReader`) is carried along the field, turning with the pool's own rotation, then let go back into the pool's own flow, unevenly, in patches. That is the POOL shader's `impulses` (up to six, in `uImpA` / `uImpB` / `uImpC`). The pool still renders on its own thread, at its low resolution and its rate. The composite runs at ≤ 60 Hz only while something moves.
+
+All the knobs are in one place, `FocusInteractParams`, at the prototype's defaults (51 hasn't tuned them):
+
+| Knob | Default |
+|---|---|
+| Seek stir | 1 |
+| Band | 1 (× 118 dp) |
+| Relax | 1.6 s |
+| Ripple swing / speed / wavelength / decay | 7 dp / 240 dp/s / 46 dp / 1 s |
+| Ripple ink density | 0.55 |
+| Sweep | 48 dp at 2.2 × the ripple's speed |
+| Summon | 24 dp |
+| Paused pool | 0.25 × over 1.2 s |
+
+**Interactions:**
+- **Lyric tap → seek and stir.**
+  - Tapping an ink lyric line seeks to it (`FocusInkHost.hitLine`, the prototype's `lineAt` rule). Only synced lines are drawn, so only they answer.
+  - The lines glide from where they were to their new places on the scroll's ease. Lines the seek pushes out of the window go with the lyrics, fading; new ones come in from the side the lyrics come from, gathering out of the ink (`focusSeekLines`).
+  - **Timing:** the app's viscous scroll — 1.1 s + 0.07 s per extra line, ≤ 1.45 s. The prototype has 0.75 s + 0.07 s, ≤ 1.1 s.
+  - **The ink:** between the tapped line's old place and the current slot it is dragged with them, strongest in a 118 dp band down the middle. An eddy turns clockwise going forward and counter-clockwise going back (≤ 2.6 rad, scaled by the jump), with a little churn. Then it relaxes over 1.6 s in patches.
+  - **The current line:** tapping it gives a small local push instead.
+  - **The song clock** jumps at once and ignores the player's stale positions until it gets there.
+- **Summon.** A tap on the stage that brings the controls back parts the ink about 24 dp from the finger, and a little under the controls. The controls keep their own fade; no blur or rise is added.
+- **Play / pause ripple.**
+  - A ring spreads from the PAUSE / PLAY key (240 dp/s, 46 dp wavelength, 7 dp swing, decaying over 1 s), with ink-density modulation 0.55 applied on screen (BASE `applyDens`, never fed back into the pool's history).
+  - Play pushes the ink outward; pause draws it in a little.
+  - Paused, the pool slows to 0.25 × over about 1.2 s and comes back on play.
+  - The lyrics' clock runs on until the current line's motion has settled, then holds.
+- **Next / previous sweep.** A faster ring (2.2 ×) whose front carries the ink 48 dp right (left for previous). It starts with the track change itself, from the key that was tapped.
+- **Reduced motion.** No ink moves; a seek is a cut with a 0.35 s fade-in.
+- **Gestures.**
+  - A lyric tap consumes only its lift, so the hidden app list doesn't act on it; downs and drags pass through, so dismiss, swipes and predictive back are untouched.
+  - **Lyric taps and the controls:** a lyric tap also brings the controls back. That is the existing Focus rule (any touch wakes them) and is kept; the tap doesn't add the summon push.
+- **Not ported:** the press "gather" while a key is held, and the layer route (the RenderEffect fallback draws no interactions).
+
+**Cost** (estimated, no device):
+- **The pool,** while an impulse is alive: per pool pixel, up to six impulse evaluations (the seek's is four 3D noise lookups, a ripple's or push's a few exps) and one history read. At 0.35 px/dp on a 412 × 915 phone that is about 46 k pixels, at ≤ 20 Hz.
+- **The composite,** while a ripple or push is alive: a loop of up to six cheap ring / push terms per screen pixel. It is skipped entirely otherwise.
+- **Paused:** the pool keeps rendering at its quiet rate, because it now flows at 0.25 × instead of freezing.
+
+Renders (the shaders through the WebGL harness, which now runs the pool's history frame by frame): `focus-v15-android/interact/strip-{seek2,seek6,pause,next}-{lime-light,stvincent-dark}.jpg`.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.
