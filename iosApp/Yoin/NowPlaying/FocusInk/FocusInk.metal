@@ -504,7 +504,11 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 7. + (vn(L / 42. + 21.) - .5) * 26.) : 0.;
     // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
     float wD = max(max(edgeM.z * sst(W * .5, W, L.x), edgeM.w * sst(H * .5, H, L.y)), edgeM.x * sst(W * .5, 0., L.x));
-    float wide = 70. * melt * wD;
+    // iOS (review of the v2 captures): the card's straight edge and the dissolve's profile were cross-faded linearly
+    // with the melt, so for a moment the card's edge showed as a straight line through the melting side. The profile
+    // takes over in the melt's first third, and the card's edge widens with it.
+    float meltK = sst(0., .3, melt);
+    float wide = 110. * meltK * wD;
     // at rest exactly the app's card edge: about a device pixel of antialiasing, not a dp
     float aa = .6 / px;
     float ra = 1. - sst(-(aa + 22. * fr + wide), aa + 8. * fr + wide, sdc + fib * fr);
@@ -578,7 +582,7 @@ static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<flo
     float tide = exp(-tf * tf) * sst(.25, .65, vn(Lw / 38. + 5.)) * melt;
     a = min(1., a + .10 * tide) * mix(1., .9, (1. - sst(.55, 1., v)) * melt);
     // continuous across the rect's edge: the card (with its fray) at rest, the dissolve's profile as it melts
-    a = mix(ra, a, melt);
+    a = mix(ra, a, meltK);
     // wet paper goes a little translucent while the soak wave passes
     a *= 1. - .14 * entSoak;
     // never a line where the pass's reach ends: the dye is gone well before it, whatever the noise did
@@ -652,7 +656,8 @@ static float3 entMask(constant CompU& u, float2 P) {
     float sdF = length(max(fd, float2(0.))) + min(max(fd.x, fd.y), 0.);
     // continuous with the sinking (round 7c); leaving, the pool stays under the shrinking cover and drains with the
     // front: no hole, no straight edge
-    if (entR2.y < .5) ink *= 1. - (1. - sst(-70., 0., sdF + wi * 40.)) * (1. - sst(.25, .95, entR2.w));
+    // (iOS: a wider, wandering front, so Focus's cover rect never shows as a straight line in the pool)
+    if (entR2.y < .5) ink *= 1. - (1. - sst(-140., 0., sdF + wi * 90.)) * (1. - sst(.25, .95, entR2.w));
     float tf = (qd - entA.z + 20.) / 24.;
     float rim = exp(-tf * tf) * (1. - ink);
     return float3(ink, damp, rim);

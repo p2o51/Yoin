@@ -202,7 +202,9 @@ final class FocusInkEngine {
 
     // the atlas
     private var atlas: FocusInkAtlas?
-    private var atlasLayouts: [FocusLineLayout]?
+    /// The lyrics (their layout at their width) the atlas was drawn for: by identity — two widths can wrap the same
+    /// rows, and an atlas drawn for one column squeezed the glyphs in the other's boxes.
+    private var atlasLyrics: FocusInkTrackLyrics?
     private var atlasTask: Task<Void, Never>?
     private var lastAtlasAsk: (ObjectIdentifier, ClosedRange<Int>?, ClosedRange<Int>?)?
     private var atlasFailed = false
@@ -298,6 +300,8 @@ final class FocusInkEngine {
     private var lastLyricsAsk = ""
     private var scriptSong: String?
     private var framesInFlight = 0
+    private var loggedFrame = false
+    private var widthLogAt = 0.0
     /// How long getting a drawable takes (s, a running mean).
     private var drawableWait = 0.0
     private var songScript = YoinCJKScript.appDefault
@@ -320,7 +324,7 @@ final class FocusInkEngine {
             if built == nil { self.atlasFailed = true }
             if let built, self.lyricsNow === lyr || self.pendingLyrics === lyr {
                 self.atlas = built
-                self.atlasLayouts = layouts
+                self.atlasLyrics = lyr
             }
             self.wake()
         }
@@ -429,6 +433,10 @@ final class FocusInkEngine {
         let size = view.bounds.size
         let origin = view.convert(CGPoint.zero, to: nil)
         guard size.width > 1, !host.controlsTop.isNaN else { return StepOut(prepared: false) }
+        if perf.on, !loggedFrame {
+            loggedFrame = true
+            FocusInkLog.log.info("FocusInk frame \(String(describing: view.convert(view.bounds, to: nil)), privacy: .public) window \(String(describing: view.window?.bounds), privacy: .public)")
+        }
         let wDp = Float(size.width), hDp = Float(size.height)
         let lvl = focusInkLevels[level]
         let poolPx = focusPoolPx(wDp, hDp, lvl.poolPx)
@@ -497,7 +505,7 @@ final class FocusInkEngine {
                 incoming = pending
                 oldLyrics = lyricsNow
                 oldSongSec = songSec
-                oldAtlas = atlasLayouts.flatMap { l in lyricsNow.flatMap { $0.layouts == l ? atlas : nil } }
+                oldAtlas = lyricsNow != nil && atlasLyrics === lyricsNow ? atlas : nil
                 trackSeed = Float.random(in: 0..<40)
             }
         }
@@ -519,7 +527,7 @@ final class FocusInkEngine {
             let pl = pendingLyrics
             let song = art?.songId
             let relayHold = pl != nil && lyricsNow != nil && pl !== lyricsNow && pl!.key == lyricsNow!.key
-                && lyricsNow!.lineCount > 0 && pl!.lineCount > 0 && e > 1e-5 && atlasLayouts != pl!.layouts
+                && lyricsNow!.lineCount > 0 && pl!.lineCount > 0 && e > 1e-5 && atlasLyrics !== pl
             if relayHold, let pl {
                 // the same song re-laid (its column moved) while its lines show: keep the old layout until the new
                 // one's glyphs are built, then swap in one frame
@@ -592,7 +600,15 @@ final class FocusInkEngine {
         }
         if host.aboutBlock != ab { host.aboutBlock = ab }
         let layout = geo.layout
-        let frame = geo.frame
+        // the lines are drawn at the width they were laid out (and their glyphs drawn) for: a column reported at
+        // another width (two columns: the rest pose's column, then the focus pose's) until the re-lay lands must not
+        // squeeze or stretch the glyphs in their boxes
+        var frame = geo.frame
+        if let w = (change.phase.old ? oldLyrics : lyricsNow)?.widthDp { frame.lyricWidth = w }
+        if perf.on, now - widthLogAt > 2 {
+            widthLogAt = now
+            FocusInkLog.log.info("FocusInk widths column \(self.lyricWidthDp) drawn \(self.lyricsNow?.widthDp ?? -1) pending \(self.pendingLyrics?.widthDp ?? -1) atlasMatches \(self.atlasLyrics === self.lyricsNow)")
+        }
         let rest = restLatched ?? appCover ?? full
         let cover = focusEntryRect(rest, full, en)
         host.stageCover = CGRect(x: CGFloat(cover[0]) + origin.x, y: CGFloat(cover[1]) + origin.y,
@@ -677,7 +693,7 @@ final class FocusInkEngine {
         let phase = change.phase
         let lyr = phase.old ? oldLyrics : lyricsNow
         let songAt = phase.old ? oldSongSec : song
-        let shownAtlas = phase.old ? oldAtlas : (atlasLayouts != nil && atlasLayouts == lyr?.layouts ? atlas : nil)
+        let shownAtlas = phase.old ? oldAtlas : (lyr != nil && atlasLyrics === lyr ? atlas : nil)
         var lines: [FocusLineState] = []
         if let lyr, lyr.lineCount > 0 {
             lines = focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reducedMotion: reduced,
@@ -709,7 +725,7 @@ final class FocusInkEngine {
         if let lyr, !lines.isEmpty, !phase.old, let win0 = focusAtlasWindow(lines, lyr.lineCount) {
             let win = win0.lowerBound...min(lyr.lineCount - 1, win0.upperBound + 1)
             let boldWin = focusBoldWindow(max(0, lyr.lineAt(songAt)), lyr.lineCount)
-            let have = atlasLayouts == lyr.layouts ? atlas : nil
+            let have = atlasLyrics === lyr ? atlas : nil
             if have == nil || !have!.holds(regular: win, bold: boldWin) {
                 // build well ahead, so a rebuild is rare and lands before its lines are needed (Android round 6)
                 let last = lyr.lineCount - 1

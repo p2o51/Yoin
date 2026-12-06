@@ -479,6 +479,9 @@ The iOS port (2026-12-06) matches Android's #482 + #487 (round 7d and the intera
   - At the two-column window's top, a leaving line's soaking core also fades with the edge, on top of giving way. It used to end on a flat cut; Android round 7d fades the cloud the same way.
   - The two-column top bar leaves the tree once Focus v15 has faded it. Its glass keys left a faint ghost on the pool at opacity 0.
   - The stage reads the cover's original bytes from the app's disk cache, up to 1600 px, instead of the app's 640 px copy.
+  - **The glyph atlas** is tied to the very lyrics object it was drawn for, not to equal layouts. In two columns, the rest pose's column (600 pt) and the focus pose's (494 pt) wrap short lines identically. The atlas drawn for 600 pt was kept and squeezed into 494 pt boxes, which made the glyphs about 18 % narrower (51: 「字体有点奇怪」). The lines are now also drawn at the width they were laid out for, until the re-lay lands.
+  - **The card's straight edge** no longer shows through a melting side. The dissolve's profile takes over in the melt's first third rather than linearly, and the card's edge widens with it (to 110 pt). The hold-back of the pool under Focus's cover has a wider, wandering front (140 pt, ±90 pt).
+  - **The edge dots** (two columns) follow Android's #482 timing: they recede from 1.2 s and are gone at 3 s. The dot column seen at the left edge in the first portrait captures came from the demo cover's image itself, which had been cropped from a screenshot.
 
 **QA aids (DEBUG):** `-focusInkScript entry|interact|track` acts Focus out on the mock song:
 - `entry`: in and out three times;
