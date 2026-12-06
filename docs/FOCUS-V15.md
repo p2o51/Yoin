@@ -442,6 +442,30 @@ Renders: `focus-v15-android/round7c/strip-{entry,exit}-{phone,square}-*.jpg` (0.
 
 Renders: `focus-v15-android/round7d/strip-entry-wide-dark.jpg` (1280 × 800 at 0.05 s; the lines gather from 0.30 s to 0.75 s), `strip-exit-wide-dark.jpg`, `strip-entry-phone-dark.jpg`.
 
+## YOI-47: 51's notes on the first version (0.6.5 (42), Fold 8 and tablet)
+
+- **PLAY was hard to hit; taps landed on lyrics (Fold cover screen).** The lyric-tap handler looks at every tap first (so the hidden app list under the ink never acts on it). A line's hit band reached past the line into the transport, so a tap on PLAY seeked instead.
+  - While the controls show, or are fading, a tap on the transport (its keys, the progress bar and the times) is theirs. So is a tap within 16 dp of it (`FocusInkHost.controlsRect`, `focusTapOnControls`).
+  - The keys stay at 48 dp at least on the narrowest columns: `PlaybackControlsFit` steps down from 56 dp to 48 dp and no further. This is checked at 411 dp and at a Fold cover's 344 dp (`FocusControlsTapRenders`, `FocusFirstNotesTest`).
+- **No lyrics: the centred composition.** The app already laid out a song without lyrics around a centred cover (layout v4): the phone column's `noLyricsFocus`, the two columns' centred left stack. The stage ignored that, so it still drew its lyric layout: a full-bleed or top-left cover beside an empty lyric column.
+  - The stage now follows the layout. With no lyrics, its cover floats where the app's own cover settles, and every edge dissolves into the pool, the top one too. The cover shader's edges are now continuous shares (0..1), so an edge can ease in. There is a shallower dissolve all round (`FloatingFeather`), no status-bar scrim, and no spine or About.
+  - The settled rect is taken live while the app is in focus and latched for the way in and out.
+- **Lyrics arriving late: a shift, not a pop or a flash.**
+  - Both layouts ease one value between the centred composition and the lyric layout over 0.8 s (`rememberFocusLyricsLaid` → `FocusInkHost.lyricsLaid`). While lyrics load, the last layout holds for 1.2 s, so a quick fetch moves nothing; after that, loading counts as no lyrics.
+  - The stage blends its cover rect and its layout with that value.
+  - Lines that turn up once Focus is open gather out of the ink as in the entry. The entry's lines part replays from the moment their glyphs are ready, and also when they turn up late in the entry. A track change keeps its own crossing.
+  - The ink column stays the lyric layout's throughout, so the lines are never re-laid mid-shift.
+  - The flash: the app's list showed its lines for a few frames before the ink took them. In Focus the stage now owns the lyric area whether there are lines, none, or lyrics still loading. Unsynced text alone stays the app's.
+- **Tapping the cover to exit, songs without lyrics (inner screen).** No gesture layer was eating the tap. The tap went to the app's own invisible cover, which the no-lyrics layout had moved to the centre, while the stage still drew its cover top-left. With the stage following the layout, the cover you see is the cover you tap. Focus at ease never swallows taps without synced lyrics.
+- **About readability.** The About facts under the cover, the shelf's ticker and the spine now take the pool's text tones with the same continuous `rememberFocusTextColor` as the title and the artist: the values in the title's tone, the labels in the artist's.
+- **Double-tap the cover to like:** not built. It waits on 51's choice from the prototype (`artifacts/focus-like/`).
+
+Renders (in `focus-v15-android/yoi47/`):
+- `strip-late-wide-dark.jpg` and `strip-late-wide-light.jpg`: 1280 × 800 at 0.05 s steps, the centred composition and then the lyrics arriving.
+- `strip-late-phone-dark.jpg` and `strip-late-portrait-dark.jpg`.
+- `strip-nolyr-entry-wide-dark.jpg` and `strip-nolyr-entry-phone-dark.jpg`.
+- `strip-controls-phone.jpg`: the tap-priority band at 411 dp and 344 dp.
+
 ## The edge dots (波点)
 
 The cue the owner meant is **EdgeDotBand**: Focus's ordered dot band around the screen edge (`EdgeDotBand.kt`, drawn by the Now Playing background). It bursts out from the cover's side when focus opens, a song change re-bursts it, and each new lyric line sends a soft swell from the lyrics. It is kept as a reminder and is now shorter: it recedes from 1.2 s and is gone at 3 s (was 2 s and 8 s), in every focus, not only v15. Over the v15 pool it is painted by `FocusBandOverlayLayer`, above the pool and under the content.

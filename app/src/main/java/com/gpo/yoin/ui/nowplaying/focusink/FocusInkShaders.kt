@@ -316,7 +316,7 @@ half4 main(float2 fc) {
   float w = 1. - smoothstep(-.75 * uFe, uDark > .5 ? bSpan * .92 : bSpan, s2);
   vec3 L = mix(c, bl, w * uSpill);
   // readable band from inside the cover's dissolve down (lightness only)
-  float yEq = uLay > .5 ? uCover.y + uCover.w + sdr * unit : P.y;
+  float yEq = mix(P.y, uCover.y + uCover.w + sdr * unit, uLay);
   float zw = smoothstep(uZone.x - uZone.y, uZone.x, yEq + (q.y + .6 * r.x) * uZone.y * 1.05);
   zw *= uReadK;
   // the accent ink: the cover's primary at full depth, flowing in
@@ -509,14 +509,15 @@ vec4 coverPass(vec2 P, float gr) {
   float fr = uEntC.x;
   float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 7. + (vn(L / 42. + 21.) - .5) * 26.) : 0.;
   // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
-  float wD = max(max(uEdgeM.z * smoothstep(W * .5, W, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x));
+  float wD = max(max(max(uEdgeM.z * smoothstep(W * .5, W, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x)), uEdgeM.y * smoothstep(H * .5, 0., L.y));
   float wide = 70. * melt * wD;
   // at rest exactly the app's card edge: about a device pixel of antialiasing, not a dp
   float aa = .6 / uPx;
   float ra = 1. - smoothstep(-(aa + 22. * fr + wide), aa + 8. * fr + wide, sdc + fib * fr);
   float outside = step(sdc, 0.) < .5 ? 1. : 0.;
   // past a side that doesn't dissolve only the card's own feather reaches
-  bool sideOnly = L.y < 0. || (L.x < 0. && uEdgeM.x < .5) || (L.x > W && uEdgeM.z < .5) || (L.y > H && uEdgeM.w < .5);
+  // (each edge's share, 0..1, scales its dissolve: YOI-47's centred cover eases every edge in, no switch)
+  bool sideOnly = (L.y < 0. && uEdgeM.y < .001) || (L.x < 0. && uEdgeM.x < .001) || (L.x > W && uEdgeM.z < .001) || (L.y > H && uEdgeM.w < .001);
   if (outside > .5 && (sideOnly || melt < .002)) {
     if (ra < .002) return vec4(0.);
     vec3 ce = covC(clamp(uv, 0., 1.));
@@ -528,9 +529,10 @@ vec4 coverPass(vec2 P, float gr) {
   float sD = bD * uSideK;
   // depth into the cover from the dissolving edges, in units of each edge's dissolve
   float eB0 = 1e3;
-  if (uEdgeM.w > .5) eB0 = min(eB0, (H - L.y) / bD);
-  if (uEdgeM.z > .5) eB0 = min(eB0, (W - L.x) / sD);
-  if (uEdgeM.x > .5) eB0 = min(eB0, L.x / sD);
+  if (uEdgeM.w > .001) eB0 = min(eB0, (H - L.y) / (bD * uEdgeM.w));
+  if (uEdgeM.z > .001) eB0 = min(eB0, (W - L.x) / (sD * uEdgeM.z));
+  if (uEdgeM.x > .001) eB0 = min(eB0, L.x / (sD * uEdgeM.x));
+  if (uEdgeM.y > .001) eB0 = min(eB0, L.y / (sD * uEdgeM.y));
   // well inside (past the widest the warped edge reaches) the cover is just the cover: no noise
   // a big cover's edge wanders further (its warp in proportion, from 420 dp up)
   float ws = clamp(H / 420., 1., 1.5);
@@ -562,9 +564,10 @@ vec4 coverPass(vec2 P, float gr) {
     Lw += tear * uFlowK * melt;
   }
   float eB = 1e3;
-  if (uEdgeM.w > .5) eB = min(eB, (H - Lw.y) / bD);
-  if (uEdgeM.z > .5) eB = min(eB, (W - Lw.x) / sD);
-  if (uEdgeM.x > .5) eB = min(eB, Lw.x / sD);
+  if (uEdgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * uEdgeM.w));
+  if (uEdgeM.z > .001) eB = min(eB, (W - Lw.x) / (sD * uEdgeM.z));
+  if (uEdgeM.x > .001) eB = min(eB, Lw.x / (sD * uEdgeM.x));
+  if (uEdgeM.y > .001) eB = min(eB, Lw.y / (sD * uEdgeM.y));
   // the profile runs from full cover one dissolve deep to nothing CovReach of a dissolve outside
   float v = (eB + .5) / 1.5;
   // tendrils: fine streaks riding the warp, strongest at the edge itself
@@ -590,9 +593,10 @@ vec4 coverPass(vec2 P, float gr) {
   vec2 rx = (P - uCovX.xy) / uPx;
   vec2 rw = uCovX.zw / uPx;
   float toReach = 1e3;
-  if (uEdgeM.x > .5) toReach = min(toReach, rx.x);
-  if (uEdgeM.z > .5) toReach = min(toReach, rw.x - rx.x);
-  if (uEdgeM.w > .5) toReach = min(toReach, rw.y - rx.y);
+  if (uEdgeM.x > .001) toReach = min(toReach, rx.x / uEdgeM.x);
+  if (uEdgeM.z > .001) toReach = min(toReach, (rw.x - rx.x) / uEdgeM.z);
+  if (uEdgeM.w > .001) toReach = min(toReach, (rw.y - rx.y) / uEdgeM.w);
+  if (uEdgeM.y > .001) toReach = min(toReach, rx.y / uEdgeM.y);
   a *= smoothstep(0., 40. + 50. * uFlowK, toReach);
   if (a < .002) return vec4(0.);
   // the colour: the cover, blurring toward the edge and past it (its edge colours carried out)

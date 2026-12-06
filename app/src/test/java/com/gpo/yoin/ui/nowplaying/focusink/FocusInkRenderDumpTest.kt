@@ -101,7 +101,31 @@ class FocusInkRenderDumpTest {
                     Scene("stvincent", true, owner, 11.2, "interact-$kind-%.2f".format(at), interact = kind, at = at),
                 )
             }
+        } + (0..24).flatMap { k ->
+            // YOI-47: a song whose lyrics turn up late — the centred composition (no lyrics), then the layout
+            // eases to the lyric one (FocusLyricsShiftMs, FastOutSlowIn) while the lines gather out of the ink
+            // (the entry's lines part over FocusEntrySec), at 0.05 s steps from the lyrics' arrival
+            val sec = k * 0.05
+            val laid = androidx.compose.animation.core.FastOutSlowInEasing.transform((sec * 1000 / 800).toFloat().coerceIn(0f, 1f))
+            val arrive = (sec / FocusEntrySec).toFloat().coerceAtMost(1f)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "late-wide-%.2f".format(sec), w = 1280f, h = 800f, twoColumn = true, laid = laid, arrive = arrive, floatCover = WideFloat),
+                Scene("lime", false, owner, 11.2, "late-wide-%.2f".format(sec), w = 1280f, h = 800f, twoColumn = true, laid = laid, arrive = arrive, floatCover = WideFloat),
+                Scene("stvincent", true, owner, 11.2, "late-phone-%.2f".format(sec), laid = laid, arrive = arrive, floatCover = PhoneFloat),
+                Scene("stvincent", true, owner, 11.2, "late-portrait-%.2f".format(sec), w = 800f, h = 1280f, laid = laid, arrive = arrive, floatCover = PortraitFloat),
+            )
+        } + (0..18).flatMap { k ->
+            // YOI-47: entering Focus on a song with no lyrics: the card goes to the centred composition
+            val sec = k * 0.05
+            val e = (sec / FocusEntrySec).toFloat().coerceAtMost(1f)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "nolyr-entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, laid = 0f, floatCover = WideFloat),
+                Scene("stvincent", true, owner, 11.2, "nolyr-entry-phone-%.2f".format(sec), e = e, laid = 0f, floatCover = PhoneFloat),
+            )
         } + listOf(
+            Scene("lime", false, owner, 10.0, "nolyr-square-673x800", w = 673f, h = 800f, laid = 0f, floatCover = floatArrayOf(96f, 40f, 481f, 481f)),
+            Scene("stvincent", true, owner, 10.0, "nolyr-square-673x800", w = 673f, h = 800f, laid = 0f, floatCover = floatArrayOf(96f, 40f, 481f, 481f)),
+        ) + listOf(
             // round 6c: the landscape flow over time (t 1 / 10 / 20 s)
             Scene("stvincent", true, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
             Scene("stvincent", false, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
@@ -127,6 +151,11 @@ class FocusInkRenderDumpTest {
         /** focus-interact: "seek2", "seek6", "pause", "next" at sim time 0; the frame at [at] s after it. */
         val interact: String? = null,
         val at: Double = 0.0,
+        /** YOI-47: the layout's share of the lyric layout (0: the centred composition at [floatCover]). */
+        val laid: Float = 1f,
+        /** YOI-47: lyrics turned up this far into their gather (0..1); NaN: they were there all along. */
+        val arrive: Float = Float.NaN,
+        val floatCover: FloatArray? = null,
     ) {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
@@ -206,12 +235,20 @@ class FocusInkRenderDumpTest {
             floatArrayOf(24f, 112f, 300f, 300f)
         }
         val en = focusEntry(s.e, outward = s.outward)
-        val coverNow = focusEntryRect(rest, geo.coverFull, en)
+        // YOI-47: the centred composition, eased toward the lyric layout by s.laid (as the stage does)
+        val absent = 1f - s.laid
+        val floating = s.floatCover != null && absent > 0.001f
+        val coverFull = if (floating) lerpRect(geo.coverFull, s.floatCover!!, absent) else geo.coverFull
+        val layout = if (floating) focusFloatingLayout(geo.layout, absent) else geo.layout
+        val coverNow = focusEntryRect(rest, coverFull, en)
         val fronts = focusEntryFronts(en, coverNow, s.w, s.h)
-        val lines = focusEntryLines(
-            focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None),
-            en, coverNow, fronts[1], frame.dir,
-        )
+        val lines = when {
+            s.laid <= 0f -> emptyList()
+            else -> focusEntryLines(
+                focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None),
+                if (s.arrive.isNaN()) en else focusEntry(s.arrive), coverNow, fronts[1], frame.dir,
+            )
+        }
         // focus-interact: run the interaction from sim 0 to s.at (the pool at 20 Hz, carrying its history)
         val ix = FocusInkInteractions()
         var finalLines = lines
@@ -237,6 +274,8 @@ class FocusInkRenderDumpTest {
         val idx = clock.lineAt(songT)
         val regular = if (seekBy > 0) {
             (lines.minOf { it.index })..(idx0 + seekBy + 8).coerceAtMost(clock.lineCount - 1)
+        } else if (lines.isEmpty()) {
+            0..0
         } else {
             (lines.minOf { it.index })..(lines.maxOf { it.index })
         }
@@ -269,8 +308,8 @@ class FocusInkRenderDumpTest {
                     base.take(2) + FocusStir(coverNow[0] + coverNow[2] / 2f, coverNow[1] + coverNow[3] * 0.97f, coverNow[2] * 0.45f, 74f, 1.2f * en.stir, sstep(0.35, 1.40, en.tau.toDouble()).toFloat(), 7.7f)
                 }
             },
-            poolMix = 1f, poolScale = poolPx / density, layout = geo.layout,
-            entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = geo.coverFull,
+            poolMix = 1f, poolScale = poolPx / density, layout = layout,
+            entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = coverFull,
             coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
             controlsShown = s.controlsShown,
             interactions = ixx, advDt = 0.05f, flowK = fk,
@@ -304,8 +343,16 @@ class FocusInkRenderDumpTest {
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
             """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
-                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"poolSeq":[${poolSeq.joinToString(",")}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"about":[${geo.about?.joinToString(",").orEmpty()}],"density":$density}""",
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"poolSeq":[${poolSeq.joinToString(",")}],"spine":[${geo.spine?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"about":[${geo.about?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"density":$density}""",
         )
+    }
+
+    private companion object {
+        // YOI-47: where the app's own cover settles in focus with no lyrics (its centred composition), as the
+        // layouts' budgets put it: two columns (the left stack centred), the phone column, the portrait tablet
+        val WideFloat = floatArrayOf(392f, 48f, 496f, 496f)
+        val PhoneFloat = floatArrayOf(24f, 150f, 364f, 364f)
+        val PortraitFloat = floatArrayOf(80f, 176f, 640f, 640f)
     }
 
     /** The device atlas's layout (FocusInkAtlasBuilder), drawn with AWT: R glyphs, G σ 1.6 dp, B σ 5 dp. */

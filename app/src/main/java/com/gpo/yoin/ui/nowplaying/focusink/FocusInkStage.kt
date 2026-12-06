@@ -107,6 +107,12 @@ import kotlinx.coroutines.withContext
  * own cover and lyric list. Reduced motion: one still frame, plain cuts.
  */
 
+/** The controls' tap priority in Focus (YOI-47): while they show (or fade), their rect and a margin round it. */
+fun focusTapOnControls(x: Float, y: Float, controls: Rect?, shown: Float, marginPx: Float): Boolean {
+    val r = controls ?: return false
+    return shown > 0.01f && x >= r.left - marginPx && x <= r.right + marginPx && y >= r.top - marginPx && y <= r.bottom + marginPx
+}
+
 /** What the Now Playing layouts tell the stage. */
 @Stable
 class FocusInkHost {
@@ -132,6 +138,18 @@ class FocusInkHost {
 
     /** 0..1: how much of the transport shows (1 awake, 0 at ease): the ink lyrics stay clear of it by this much. */
     var controlsShown = 1f
+
+    /**
+     * The transport (its keys, the progress bar and the times) in root px, or null: while it shows a tap
+     * there and in a margin round it is the controls', never a lyric line's (YOI-47).
+     */
+    var controlsRect: Rect? = null
+
+    /**
+     * 0..1: the layout's share of the lyric layout (YOI-47): 1 lyrics, 0 the centred composition of a song
+     * without lyrics (the cover where the app's own cover is, every edge dissolving). Eased by the layout.
+     */
+    var lyricsLaid by mutableFloatStateOf(1f)
 
     /** The pool's own text tones (the palette's title and dim): the app's texts over the pool take them. */
     var textTitle by mutableStateOf(Color.Unspecified)
@@ -161,6 +179,9 @@ class FocusInkHost {
     var seekRequest = -1
     var seekTap: FloatArray? = null
     var summonRequest: FloatArray? = null
+
+    /** A tap at ([x], [y]) root px is the transport's: it shows, and the tap is on it or within [marginPx] of it. */
+    fun onControls(x: Float, y: Float, marginPx: Float): Boolean = focusTapOnControls(x, y, controlsRect, controlsShown, marginPx)
 
     /** The line a tap at ([x], [y]) root px aims at (the prototype's lineAt), or -1: its slot in [lineHits]. */
     fun hitLine(x: Float, y: Float): Int {
@@ -346,6 +367,8 @@ fun FocusInkStage(
     }
     // The lyrics: synced lines only, laid out at the current size, off the main thread — at rest.
     val synced = remember(lyrics) { lyrics.filter { it.startMs != null }.sortedBy { it.startMs } }
+    // unsynced lyrics only: the app's own list shows them in Focus (the stage draws synced lines alone)
+    SideEffect { state.plainLyricsOnly = lyrics.isNotEmpty() && synced.isEmpty() }
     LaunchedEffect(songId, synced, builder, lyricWidthDp) {
         val laid = withContext(Dispatchers.Default) {
             FocusTrackLyrics(
@@ -900,6 +923,16 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
     var lyricsNow: FocusTrackLyrics? by mutableStateOf(null)
     var requestDir = 1
 
+    /** The song's lyrics are unsynced text alone: the app's list keeps them in Focus. */
+    var plainLyricsOnly = false
+
+    // YOI-47: the centred composition's cover (where the app's cover settles in focus, latched there) and
+    // lyrics turning up late, gathering out of the ink as in the entry
+    private var floatLatch: FloatArray? = null
+    private var floatLatchWin = 0f to 0f
+    private var arriveFor: List<FocusLineLayout>? = null
+    private var arriveT = Double.NaN
+
     // track change
     val change = FocusTrackChange()
     var oldArt: FocusTrackArt? = null
@@ -974,6 +1007,56 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
 
     /** The glyphs could not be drawn (logged): the app's own lyric list shows instead. */
     @Volatile var atlasFailed = false
+
+    /**
+     * The centred composition's cover (stage dp): the app's own cover where it settles in focus — taken
+     * live while the app is there (it moves as lyrics come and go), latched for the way in and out; on a
+     * first entry before any latch, read back from the app's cover in motion (its pose runs on [pose]).
+     */
+    private fun floatingCover(appCover: FloatArray?, rest: FloatArray, pose: Float, wDp: Float, hDp: Float): FloatArray? {
+        if (floatLatchWin != wDp to hDp) {
+            floatLatch = null
+            floatLatchWin = wDp to hDp
+        }
+        if (appCover == null) return floatLatch
+        if (pose >= 0.999f) {
+            floatLatch = appCover.copyOf()
+            return floatLatch
+        }
+        floatLatch?.let { return it }
+        return if (pose > 0.2f) FloatArray(4) { rest[it] + (appCover[it] - rest[it]) / pose } else null
+    }
+
+    /**
+     * The entry the lines follow: the stage's own while it runs; once Focus is open, lyrics that turn up
+     * (a new set of layouts, its glyphs ready) replay the lines' part of it over [FocusEntrySec]. [plain]:
+     * reduced motion, or a track change under way (its own crossing brings the new lines).
+     */
+    private fun arrivalEntry(lyr: FocusTrackLyrics?, ready: Boolean, e: Float, en: FocusEntry, dt: Double, plain: Boolean): FocusEntry {
+        val lay = lyr?.layouts?.takeIf { lyr.lineCount > 0 }
+        if (lay == null || !ready) return en
+        if (lay !== arriveFor) {
+            // a re-lay of the same lines (the column moved) isn't an arrival
+            val relaid = arriveFor != null && arriveFor!!.size == lay.size && lyricsNow?.key == arriveKey
+            arriveFor = lay
+            arriveKey = lyricsNow?.key
+            // (arriving late in the entry too: past its lines' own gather they would pop in)
+            arriveT = if (!plain && !relaid && (e >= 0.999f || e > 0.35f && !en.outward)) 0.0 else Double.NaN
+        }
+        if (arriveT.isNaN()) return en
+        if (en.on && en.outward) {
+            arriveT = Double.NaN
+            return en
+        }
+        arriveT += dt
+        val k = (arriveT / FocusEntrySec).toFloat()
+        if (k >= 1f) {
+            arriveT = Double.NaN
+            return en
+        }
+        return focusEntry(if (en.on) minOf(k, en.e) else k)
+    }
+    private var arriveKey: String? = null
 
     fun describe(): String =
         "route ${if (layerRoute) "layer" else "texture"} tier $tier level $level " +
@@ -1212,7 +1295,6 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             appCoverBottomDp = handoff.restCover?.takeIf { !host.focusCoverSize.isNaN() }?.let { it[1] + host.focusCoverSize }
                 ?: ((coverRoot?.bottom ?: 0f) / densityPx),
         )
-        val full = geo.coverFull
         val sp = geo.spine
         if (!(sp?.contentEquals(host.spine) ?: (host.spine == null))) host.spine = sp
         val ab = geo.about?.let { t ->
@@ -1221,9 +1303,14 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
             if (end - t[1] < 24f) null else floatArrayOf(t[0], t[1], t[2], end)
         }
         if (!(ab?.contentEquals(host.aboutBlock) ?: (host.aboutBlock == null))) host.aboutBlock = ab
-        val layout = geo.layout
         val frame = geo.frame
-        val rest = handoff.restCover ?: appCover ?: full
+        val rest = handoff.restCover ?: appCover ?: geo.coverFull
+        // YOI-47: without lyrics (or none yet) the centred composition — the cover where the app's own cover
+        // settles, every edge dissolving; lyrics turning up shift it back as the layout eases (lyricsLaid)
+        val absent = (1f - host.lyricsLaid).coerceIn(0f, 1f)
+        val floatAt = if (absent > 0.001f) floatingCover(appCover, rest, pose, wDp, hDp) else null
+        val full = if (floatAt != null) lerpRect(geo.coverFull, floatAt, absent) else geo.coverFull
+        val layout = if (floatAt != null) focusFloatingLayout(geo.layout, absent) else geo.layout
         val cover = focusEntryRect(rest, full, en)
 
         // ---- the pool's first texture for this song: bleed in when it lands (if it wasn't ready already) ----
@@ -1315,8 +1402,11 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val lyr = if (phase.old) oldLyrics else lyricsNow
         val songAt = if (phase.old) oldSongSec else song
         val shownAtlas = if (phase.old) oldAtlas else atlas?.takeIf { atlasLayouts === lyr?.layouts }
+        // YOI-47: lines that turn up once Focus is open (late lyrics, a song's lyrics after its cover) gather
+        // out of the ink as in the entry, from when their glyphs are ready — not popped in
+        val enLines = arrivalEntry(lyr, shownAtlas != null && !phase.old, e, en, dt, reduced || change.on)
         val lines = if (lyr != null && lyr.lineCount > 0) {
-            focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, phase), en, cover, fronts[1], frame.dir), ix.seek)
+            focusSeekLines(focusEntryLines(focusLineStates(lyr, lyr.metrics, frame, songAt, reduced, phase), enLines, cover, fronts[1], frame.dir), ix.seek)
                 .let { ls -> if (ix.reducedFade < 1f) ls.map { it.copy(entryOp = it.entryOp * ix.reducedFade) } else ls }
         } else {
             emptyList()
@@ -1368,13 +1458,17 @@ private class FocusInkStageState(val perf: FocusInkPerf, val tier: FocusInkTier)
         val drawNow = e > 1e-5f
         if (drawing != drawNow) drawing = drawNow
         // the hand-over to the app's own cover and list follows the stage (not the app's faster spring)
-        val ho = focusHandover(e, a.art != null, lyr != null && lyr.lineCount > 0, atlasFailed, poolReady, reduced)
+        // the stage owns the lyric area in Focus — with lines, with none (the centred composition) and while
+        // they load (YOI-47: the app's list flashed its lines before the ink took them); only unsynced text
+        // stays the app's
+        val ho = focusHandover(e, a.art != null, (lyr != null && lyr.lineCount > 0) || !plainLyricsOnly, atlasFailed, poolReady, reduced)
         host.coverOwned = ho.coverOwned
         host.lyricsOwned = ho.lyricsOwned
         host.poolActive = ho.poolActive
 
         // ---- pace: ≤ 60 Hz while something glides, the level's quiet rate while only the pool moves ----
         val moving = change.on || (e > 1e-5f && e < 0.999f) || poolIn < 1f || ix.active || ix.seek != null || ix.reducedFade < 1f ||
+            (absent > 0f && absent < 1f) || !arriveT.isNaN() ||
             lines.any { it.entry > 0f || (it.rel == 0 && it.cur < 0.999f) || (it.rel == -2 && it.soak < 0.5f) }
         val gap = when {
             uncapped -> 0L

@@ -76,6 +76,8 @@ data class FocusInkLayout(
     val bleedSwirl: Float = 1f,
     /** How much the pool's ink tears the cover's dissolving edge (0: its own noise alone). */
     val flowTear: Float = 0f,
+    /** The pool's readable zone: 0 by height (the phone), 1 by distance from the cover ([general]); eased between. */
+    val layK: Float = if (general) 1f else 0f,
 ) {
     companion object {
         /** The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise. */
@@ -244,7 +246,7 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     pool.f1("uLmax", (0.44 + (shown.darkMean - 0.30)).toFloat())
     val lay = input.layout
     pool.f2("uZone", (c[1] + c[3] * 0.86f) * px, c[3] * 0.26f * px)
-    pool.f1("uLay", if (lay.general) 1f else 0f)
+    pool.f1("uLay", lay.layK)
     pool.f1("uReadK", lay.readable)
     pool.f3("uCalmX", lay.calmX[0] * px, lay.calmX[1] * px, 90 * px)
     val fr = input.frame
@@ -363,7 +365,8 @@ fun focusInkUniforms(input: FocusInkFrameInput, out: FocusInkUniforms = FocusInk
     val m = input.track?.takeIf { it.on }?.m?.toFloat()?.coerceIn(0.0001f, 0.9999f) ?: 0f
     comp.f4("uTr", m, 0f, input.fieldTime.toFloat(), input.trackSeed)
     comp.d3("uWater", shown.water)
-    comp.f3("uScrim", FocusInkParams.Scrim.toFloat(), if (input.coverTopLuminance < 0.42f) 1f else -1f, 72f)
+    // the status bar's scrim is for a cover under it: a floating one (its top dissolving) has none
+    comp.f3("uScrim", FocusInkParams.Scrim.toFloat() * (1f - input.layout.edges[1]).coerceIn(0f, 1f), if (input.coverTopLuminance < 0.42f) 1f else -1f, 72f)
     comp.f1("uBleedSoft", FocusInkParams.BleedSoft.toFloat())
     comp.f1("uUnderB", if (input.track?.on == true && input.track.swapped) 1f else 0f)
     comp.f1("uLyrW", fr.lyricWidth)
@@ -550,11 +553,48 @@ fun focusCoverReach(cover: FloatArray, layout: FocusInkLayout, fadeDepth: Float,
     val warp = CoverWarpReach * scale + layout.flowTear * (60f * scale + 50f)
     val bottom = 0.5f * fadeDepth * cover[3] + warp
     val side = 0.5f * fadeDepth * cover[3] * layout.sideFeather + warp
-    val l = if (layout.edges[0] > 0.5f) side else 0f
-    val r = if (layout.edges[2] > 0.5f) side else 0f
-    val b = if (layout.edges[3] > 0.5f) bottom else 0f
-    return floatArrayOf(cover[0] - l - pad, cover[1] - pad, cover[2] + l + r + 2 * pad, cover[3] + b + 2 * pad)
+    // each edge's share scales its reach (YOI-47: the centred cover's edges, the top one too, ease in)
+    val l = side * layout.edges[0]
+    val t = side * layout.edges[1]
+    val r = side * layout.edges[2]
+    val b = bottom * layout.edges[3]
+    return floatArrayOf(cover[0] - l - pad, cover[1] - t - pad, cover[2] + l + r + 2 * pad, cover[3] + t + b + 2 * pad)
 }
+
+/**
+ * YOI-47: a song without lyrics (or none yet) is the centred composition — the cover floats where the
+ * app's own cover settles, every edge dissolving into the pool. [k] 0..1 eases [base] (the lyric layout)
+ * into it; the pool's turn and pattern stay the lyric layout's (they would jump).
+ */
+fun focusFloatingLayout(base: FocusInkLayout, k: Float): FocusInkLayout {
+    if (k <= 0f) return base
+    val t = k.coerceIn(0f, 1f)
+    fun l(a: Float, b: Float) = a + (b - a) * t
+    return base.copy(
+        edges = FloatArray(4) { l(base.edges[it], 1f) },
+        far = FloatArray(4) { l(base.far[it], 0f) },
+        general = true,
+        layK = l(base.layK, 1f),
+        sideFeather = l(base.sideFeather, FloatingSideFeather),
+        readable = l(base.readable, ArtFirstReadable),
+        bottomFeather = l(base.bottomFeather, FloatingFeather),
+        bleedWobble = l(base.bleedWobble, 1f),
+        bleedReach = l(base.bleedReach, 1f),
+        bleedSwirl = l(base.bleedSwirl, 1f),
+        flowTear = l(base.flowTear, 0f),
+    )
+}
+
+/**
+ * The floating cover's dissolve: its bottom's depth × [FloatingFeather], the sides and the top the same
+ * ([FloatingSideFeather]). Shallower than the lyric layouts' one or two dissolving edges: with all four
+ * running the picture keeps half its width clear.
+ */
+const val FloatingFeather = 0.8f
+const val FloatingSideFeather = 1f
+
+/** [a] eased toward [b] by [t] (dp rects, x y w h). */
+fun lerpRect(a: FloatArray, b: FloatArray, t: Float): FloatArray = FloatArray(4) { a[it] + (b[it] - a[it]) * t.coerceIn(0f, 1f) }
 
 /**
  * Past the profile's own reach (½ a dissolve): the edge warp's widest swing, ½ × (76 + 18 + 6) × its
