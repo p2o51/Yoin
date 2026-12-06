@@ -43,7 +43,7 @@ import androidx.room.RoomDatabase
         InboxEntryRow::class,
         InboxMatchRow::class,
     ],
-    version = INBOX_FROM + 1,
+    version = INBOX_LINK_FROM + 1,
     exportSchema = true,
 )
 abstract class YoinDatabase : RoomDatabase() {

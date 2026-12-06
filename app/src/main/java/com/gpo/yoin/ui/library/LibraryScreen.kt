@@ -297,6 +297,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
             onArchive = viewModel::archive,
             onUnarchive = viewModel::unarchive,
             onArchiveNoteDismiss = viewModel::dismissArchiveNote,
+            onOpen = viewModel::open,
         )
         if (sheet.open) {
             InboxAddSheet(

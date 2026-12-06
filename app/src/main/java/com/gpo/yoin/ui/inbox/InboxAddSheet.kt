@@ -63,7 +63,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.R
-import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
 import com.gpo.yoin.ui.component.YoinLoadingIndicator
 import com.gpo.yoin.ui.component.handPointer
@@ -332,7 +331,7 @@ private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, modifier: Modif
         Box(Modifier.size(cover.dp)) {
             WidgetBackdropArtwork(
                 model = hit.coverUrl,
-                kind = if (hit.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
+                kind = hit.kind.shapeKind(),
                 contentDescription = hit.title,
                 extractBackdropColors = true,
                 pressMorph = false,

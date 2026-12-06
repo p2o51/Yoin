@@ -61,7 +61,6 @@ import com.gpo.yoin.ui.component.YoinSnackbarHost
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.home.WidgetBackdropArtwork
-import com.gpo.yoin.ui.home.WidgetShapeKind
 import com.gpo.yoin.ui.theme.YoinTheme
 import kotlinx.coroutines.launch
 
@@ -150,7 +149,7 @@ internal fun InboxCapacityPage(
                 Box(Modifier.size(148.dp).inboxEdgeDissolve(amount = { InboxPageDissolve }, phase = phase)) {
                     WidgetBackdropArtwork(
                         model = oldest?.coverUrl,
-                        kind = if (oldest?.kind == InboxKind.Album) WidgetShapeKind.Album else WidgetShapeKind.Song,
+                        kind = (oldest?.kind ?: InboxKind.Song).shapeKind(),
                         contentDescription = oldest?.title.orEmpty(),
                         extractBackdropColors = true,
                         requestSizePx = 512,
