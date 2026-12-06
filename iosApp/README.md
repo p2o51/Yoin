@@ -36,4 +36,7 @@ song then plays a silent file, so play-from-a-note's-second runs on the real eng
 - Open in Yoin (share extension `YoinShare`, clipboard music links): `../docs/open-in-yoin.md#ios`; QA shots `-screen home -openInDemo hit|found|paste|results|settings`.
 - Settings › Smart assist (DEBUG): `-screen settings -settingsOpenPage assist|lyrics|about|home|ondevice|online|links` pushes that page on the phone, `-settingsPick assist|musicLinks` picks it in the two-pane iPad Settings; `-settingsScrollBottom YES` opens a Settings page at its end, `-doodleStill YES` shows the header drawn.
 - Friends' apps question (DEBUG): `-screen home -friendsPrompt YES` shows the one-time 新功能 page (nothing recorded; `-friendsPicks QQMusic,Spotify` pre-picks, `-friendsPromptScrollBottom YES` opens at the chips); the landing's step via `-screen landing -landingAuto "wait:2500,goto:friends,friend:QQMusic"`.
+- Focus v15, the ink pool (`NowPlaying/FocusInk/`, `../docs/FOCUS-V15.md#ios`), DEBUG: `-screen np -npFocus YES` opens it,
+  `-focusInkScript entry|interact|track` acts it out on the mock song (in and out; lyric-tap seek, summon, play / pause,
+  a skip), `-focusInkPerf YES` logs its frame budget every 2 s (`log stream --predicate 'category == "FocusInk"'`).
 - Notes: `docs/ipad.md`, `docs/symbols-ios.md`, `docs/wave-progress.md`.

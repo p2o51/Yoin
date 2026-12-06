@@ -1,0 +1,931 @@
+#include <metal_stdlib>
+using namespace metal;
+
+/*
+ * Focus v15's GPU passes on iOS, ported from Android's AGSL (FocusInkShaders.kt: POOL, BASE, COVER, LINE),
+ * which ports the owner's prototype (yoin-focus-v15.html). docs/FOCUS-V15.md, "iOS".
+ *
+ * The uniform blocks mirror FocusInkGPUTypes.swift field for field (every field a float4).
+ */
+
+struct PoolU {
+    float4 uRes, uPx, uTime, uDark, uCover, uA0, uA1, uA2, uA3, uCum, uB0, uB1, uB2, uB3, uCumB, uAccLB, uPalMix,
+        uBaseL, uPaperL, uSeed, uChroma, uLmin, uLmax, uZone, uCalm, uStir0, uStir1, uStir2, uStirK0, uStirK1, uStirK2,
+        uPoolK, uBleedSoft, uDarkL, uSpill, uNat, uNatA, uRough, uStillK, uPatS, uLay, uCalmX, uReadK, uAcc, uAccL, uLm,
+        uBleed, uFe, uBleedK, uAdv;
+};
+
+struct CompU {
+    float4 uQuality, uEntA, uEntR, uEntR2, uEntF, uDampC, uEntC, uDens, uCovShape, uLyrAlpha, uLyrTop, uLyrInk, uLyrCut,
+        uEdgeM, uCovX, uFlowK, uSideK, uScr, uPx, uGrain, uGran, uDark, uT, uPoolMix, uCovOn, uCovR, uCovLod, uFB,
+        uFBLyr, uEdgeV, uEdgeT, uTr, uWater, uScrim, uBleedSoft, uUnderB, uColA, uColR, uColInv, uAdapt, uPale, uZoneT;
+};
+
+struct LineU {
+    float4 uBox, uQuad, uUvR, uUvB, uLA4, uLB4, uLC4;
+};
+
+// Slots (FocusInkSlot in FocusInkGPUTypes.swift)
+#define SLOT_U 0
+#define SLOT_IMP 1
+#define SLOT_LINE 2
+#define T_POOL_SMALL 0
+#define T_POOL_BAND 1
+#define T_POOL_SMALLB 2
+#define T_POOL_PREV 3
+#define T_POOLA 0
+#define T_POOLB 1
+#define T_GRAIN 2
+#define T_GRAN 3
+#define T_COVA 4
+#define T_COVB 5
+#define T_ATLASR 6
+#define T_ATLASB 7
+
+struct FocusInkVOut {
+    float4 position [[position]];
+};
+
+// A full-target triangle (the pool, the base).
+vertex FocusInkVOut focusInkFullVertex(uint vid [[vertex_id]]) {
+    float2 p = float2((vid << 1) & 2, vid & 2);
+    FocusInkVOut o;
+    o.position = float4(p * 2.0 - 1.0, 0.0, 1.0);
+    return o;
+}
+
+// A rect in target pixels (x, y, w, h; y down): the cover's reach, a line's quad.
+vertex FocusInkVOut focusInkRectVertex(uint vid [[vertex_id]],
+                                       constant float4& rect [[buffer(0)]],
+                                       constant float2& target [[buffer(1)]]) {
+    float2 corner = float2(vid & 1, (vid >> 1) & 1);
+    float2 px = rect.xy + corner * rect.zw;
+    float2 ndc = float2(px.x / target.x * 2.0 - 1.0, 1.0 - px.y / target.y * 2.0);
+    FocusInkVOut o;
+    o.position = float4(ndc, 0.0, 1.0);
+    return o;
+}
+
+// ---- the passes (ported below) ----
+
+// Samplers: AGSL's eval takes pixel coordinates; Metal samples in normalised ones.
+constexpr sampler fiLin(coord::normalized, address::clamp_to_edge, filter::linear);
+constexpr sampler fiRep(coord::normalized, address::repeat, filter::linear);
+constexpr sampler fiMip(coord::normalized, address::clamp_to_edge, filter::linear, mip_filter::linear);
+
+// ---- common (Android COMMON) ----
+
+// GLSL's smoothstep, written out: some calls run with edge0 > edge1 (a reversed ramp), which MSL leaves undefined.
+static inline float sst(float a, float b, float x) {
+    float t = clamp((x - a) / (b - a), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+static inline float hash12(float2 p) {
+    float3 p3 = fract(float3(p.x, p.y, p.x) * .1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return fract((p3.x + p3.y) * p3.z);
+}
+
+static inline float vn(float2 p) {
+    float2 i = floor(p);
+    float2 f = fract(p);
+    float2 w = f * f * (3. - 2. * f);
+    return mix(mix(hash12(i), hash12(i + float2(1., 0.)), w.x), mix(hash12(i + float2(0., 1.)), hash12(i + float2(1., 1.)), w.x), w.y);
+}
+
+static inline float3 s2l(float3 c) {
+    return mix(c / 12.92, pow((max(c, float3(0.)) + .055) / 1.055, float3(2.4)), step(float3(.04045), c));
+}
+
+static inline float3 l2s(float3 c) {
+    c = clamp(c, 0., 1.);
+    return mix(c * 12.92, 1.055 * pow(c, float3(1. / 2.4)) - .055, step(float3(.0031308), c));
+}
+
+static inline float3 lin2lab(float3 c) {
+    float3 m = float3(.4122214708 * c.r + .5363325363 * c.g + .0514459929 * c.b,
+                      .2119034982 * c.r + .6806995451 * c.g + .1073969566 * c.b,
+                      .0883024619 * c.r + .2817188376 * c.g + .6299787005 * c.b);
+    m = pow(max(m, float3(0.)), float3(1. / 3.));
+    return float3(.2104542553 * m.x + .7936177850 * m.y - .0040720468 * m.z,
+                  1.9779984951 * m.x - 2.4285922050 * m.y + .4505937099 * m.z,
+                  .0259040371 * m.x + .7827717662 * m.y - .8086757660 * m.z);
+}
+
+static inline float3 lab2lin(float3 L) {
+    float3 m = float3(L.x + .3963377774 * L.y + .2158037573 * L.z,
+                      L.x - .1055613458 * L.y - .0638541728 * L.z,
+                      L.x - .0894841775 * L.y - 1.2914855480 * L.z);
+    m = m * m * m;
+    return float3(4.0767416621 * m.x - 3.3077115913 * m.y + .2309699292 * m.z,
+                  -1.2684380046 * m.x + 2.6097574011 * m.y - .3413193965 * m.z,
+                  -.0041960863 * m.x - .7034186147 * m.y + 1.7076147010 * m.z);
+}
+
+// ======================================================================================================
+// Pass 1: the pool. Coordinates are the pool texture's own pixels (uPx per point), y down.
+// ======================================================================================================
+
+static inline float3 hash33(float3 p) {
+    p = fract(p * float3(.1031, .1030, .0973));
+    p += dot(p, p.yxz + 33.33);
+    return -1. + 2. * fract((p.xxy + p.yxx) * p.zyx);
+}
+
+static inline float gn(float3 p) {
+    float3 i = floor(p);
+    float3 f = fract(p);
+    float3 w = f * f * (3. - 2. * f);
+    return mix(mix(mix(dot(hash33(i), f), dot(hash33(i + float3(1., 0., 0.)), f - float3(1., 0., 0.)), w.x),
+                   mix(dot(hash33(i + float3(0., 1., 0.)), f - float3(0., 1., 0.)), dot(hash33(i + float3(1., 1., 0.)), f - float3(1., 1., 0.)), w.x), w.y),
+               mix(mix(dot(hash33(i + float3(0., 0., 1.)), f - float3(0., 0., 1.)), dot(hash33(i + float3(1., 0., 1.)), f - float3(1., 0., 1.)), w.x),
+                   mix(dot(hash33(i + float3(0., 1., 1.)), f - float3(0., 1., 1.)), dot(hash33(i + float3(1., 1., 1.)), f - float3(1., 1., 1.)), w.x), w.y), w.z);
+}
+
+static inline float fbm2(float2 p, float z) {
+    return .62 * gn(float3(p, z)) + .25 * gn(float3(p * 2.03 + float2(1.7, 9.2), z));
+}
+
+// The impulses at this point (focus-interact): their velocity (dp/s) and how much of last frame's ink this pixel keeps.
+static void impulses(constant float4* imp, float2 dp, float t, float dt, thread float2& v, thread float& keep) {
+    v = float2(0.);
+    keep = 0.;
+    for (int i = 0; i < 6; i++) {
+        float4 A = imp[i];
+        float4 B = imp[6 + i];
+        float4 C = imp[12 + i];
+        float ty = B.x;
+        if (ty < .5) continue;
+        float2 d = dp - A.xy;
+        float E = 0.;
+        float sd = C.w;
+        if (ty < 1.5) {
+            // seek: the ink between the tapped line's old place and the current slot goes with the lyrics — most in a
+            // wandering band down the middle, so its sides shear into an eddy, which turns, with a little churn on it
+            float sx = A.z;
+            float sy = A.w;
+            float wob = gn(float3(dp / 95. + sd, t * .15)) * sx * .55;
+            float gxa = (d.x + wob) / sx;
+            float gx = exp(-gxa * gxa);
+            float gya = abs(d.y) / sy;
+            float gy = exp(-gya * gya * gya);
+            v.y += B.y * gx * gy;
+            float se = .8 * min(sx, sy + 40.) + 14.;
+            v += B.z * float2(-d.y, d.x) * exp(-dot(d, d) / (se * se));
+            float2 cu = float2(gn(float3(dp / 58. + sd, t * .5)), gn(float3(dp / 58. + sd + 7.3, t * .5 + 3.)));
+            float cya = abs(d.y) / (sy + 30.);
+            v += cu * B.w * gx * exp(-cya * cya);
+            float ex = d.x / (sx * 2.);
+            float ey = abs(d.y) / (sy * 1.35 + 80.);
+            E = exp(-ex * ex) * exp(-ey * ey);
+        } else if (ty < 2.5) {
+            // ripple: a ring from the key; inside it the ink is moved back and forth, the crest gives it a small net
+            // push and the front can carry it
+            float r = length(d);
+            float R = A.z;
+            float lam = A.w;
+            float sr = r - R;
+            float2 nr = d / max(r, 1.);
+            float ea = sr < 0. ? sr / (lam * 1.9) : sr / (lam * .55);
+            float env = exp(-ea * ea);
+            float nearK = sst(0., lam * .7, r);
+            float fa = sr / lam;
+            float frontK = exp(-fa * fa);
+            v += nr * (B.y * sin(6.2832 * sr / lam) * env + B.z * frontK) * nearK;
+            float ca = sr / (lam * 1.3);
+            v += C.xy * exp(-ca * ca) * nearK;
+            float tailL = lam * 2.5 + B.w * .6;
+            float ta = max(-sr, 0.) / tailL;
+            E = (1. - sst(lam, 3. * lam, sr)) * exp(-ta * ta);
+        } else {
+            // push: ink parted away from a point (negative: gathered toward it)
+            float r = length(d);
+            float sg = A.z;
+            float2 nr = d / max(r, 1.);
+            float q = r / sg;
+            v += nr * B.y * 2.33 * q * exp(-q * q);
+            float ea = r / (sg * 2.3);
+            E = exp(-ea * ea);
+        }
+        // stirred ink goes back into the pool unevenly: some patches let go sooner than others
+        float patchy = .45 + 1.1 * vn(dp / 70. + sd * 1.7);
+        float k = sst(.02, .3, E) * exp(-dt * (C.z * patchy + (1. - E) * 7.));
+        keep = max(keep, k);
+    }
+}
+
+static inline float2x2 rot2(float a) {
+    float c = cos(a);
+    float s = sin(a);
+    return float2x2(float2(c, s), float2(-s, c));
+}
+
+// The pool's pigment at a (flowed) point: two-level warp for the hue bands, a slow field for lightness.
+static float3 inkAt(constant PoolU& u, texture2d<float> smallB, float2 spq, float2 spr, float2 sp, float2 pl,
+                    float tooth, float z, float2 drift, float ring,
+                    thread float2& qo, thread float2& ro, thread float& palG, thread float& accG) {
+    float2 q = float2(fbm2(spq * .75 + drift, z), fbm2(spq * .75 + float2(5.2, 1.3) - drift, z + 3.1));
+    float2 r = float2(fbm2(spr * .9 + 1.9 * q + float2(1.7, 9.2), z * 1.2 + 1.), fbm2(spr * .9 + 1.9 * q + float2(8.3, 2.8), z * 1.2 + 7.));
+    float f = .5 + .85 * fbm2(sp * .62 + 1.7 * r, z * .8 + 11.);
+    qo = q;
+    ro = r;
+    float fq = sst(.24, .76, f + .25 * q.y) + u.uRough.x * .16 * tooth;
+    float ew = .09;
+    float3 c = u.uA0.xyz;
+    c = mix(c, u.uA1.xyz, sst(u.uCum.x - ew, u.uCum.x + ew, fq));
+    c = mix(c, u.uA2.xyz, sst(u.uCum.y - ew, u.uCum.y + ew, fq));
+    c = mix(c, u.uA3.xyz, sst(u.uCum.z - ew, u.uCum.z + ew, fq));
+    palG = 1.;
+    if (u.uPalMix.x < 1.14) {
+        // the new track's inks spread through the pool unevenly, along the flow; where they have not
+        // arrived the old ones remain, with the old cover's own colours picked up by the current
+        float3 cB = u.uB0.xyz;
+        cB = mix(cB, u.uB1.xyz, sst(u.uCumB.x - ew, u.uCumB.x + ew, fq));
+        cB = mix(cB, u.uB2.xyz, sst(u.uCumB.y - ew, u.uCumB.y + ew, fq));
+        cB = mix(cB, u.uB3.xyz, sst(u.uCumB.z - ew, u.uCumB.z + ew, fq));
+        float2 su = abs(fract((sp * .31 + r * .6 + u.uPalMix.z) * .5) * 2. - 1.);
+        float3 oc = lin2lab(s2l(smallB.sample(fiLin, su).rgb));
+        cB.yz = mix(cB.yz, oc.yz * 1.25, u.uPalMix.y);
+        palG = sst(-.13, .13, u.uPalMix.x - clamp(.5 + 1.25 * (q.x * .6 - r.x * .5 + q.y * .35), 0., 1.));
+        c = mix(cB, c, palG);
+    }
+    float lf = fbm2(pl * .34 + drift * .5 + u.uSeed.yx * .5, z * .6 + 4.);
+    if (ring > .001) lf += 1.2 * ring * gn(float3(pl * 2.6 + u.uSeed.xy, z * 2. + 9.));
+    float Lw;
+    if (u.uDark.x < .5) {
+        Lw = u.uLm.x + .12 * lf;
+        Lw -= max(Lw - u.uLm.y, 0.) * .65;
+        Lw = max(Lw, u.uLm.z);
+    } else {
+        Lw = u.uDarkL.x + .12 * lf;
+        Lw -= max(Lw - (u.uDarkL.x + .08), 0.) * .65;
+        Lw = max(Lw, u.uDarkL.x - .15);
+    }
+    accG = sst(u.uAcc.y - u.uAcc.z, u.uAcc.y + u.uAcc.z, .5 + 1.1 * (r.x * .7 + q.y * .5 - r.y * .3) + .03 * tooth * u.uRough.x);
+    c.x = Lw;
+    c.yz *= u.uChroma.x * (1. + .3 * ring);
+    return c;
+}
+
+static void stirOne(float2 P, float4 S, float4 K, float still, float t, thread float2& stirD, thread float& stirRing) {
+    float A = K.x * (.15 + .85 * still);
+    if (A < .001) return;
+    float2 d = (P - S.xy) / S.zw;
+    d.y *= d.y < 0. ? 1.8 : 1.;
+    float rr = length(d);
+    float sk = K.y;
+    float env = exp(-rr * rr * .55);
+    float ru = (rr - (.35 + 1.5 * sk)) / (.42 + .3 * sk);
+    float ring = exp(-ru * ru);
+    float2 rad = d / max(rr, .2);
+    float2 cu = float2(gn(float3(d * .9 + K.z, t * .05)), gn(float3(d * .9 + K.z + 7.3, t * .05 + 3.)));
+    stirD += (rad * ring * .16 + cu * env * .24 + float2(.05, .02) * env) * A;
+    stirRing = max(stirRing, ring * A);
+}
+
+fragment float4 focusInkPool(FocusInkVOut vin [[stage_in]],
+                             constant PoolU& u [[buffer(SLOT_U)]],
+                             constant float4* imp [[buffer(SLOT_IMP)]],
+                             texture2d<float> small [[texture(T_POOL_SMALL)]],
+                             texture2d<float> band [[texture(T_POOL_BAND)]],
+                             texture2d<float> smallB [[texture(T_POOL_SMALLB)]],
+                             texture2d<float> prev [[texture(T_POOL_PREV)]]) {
+    float2 P = vin.position.xy;
+    float px = u.uPx.x;
+    float2 dp = P / px;
+    float patS = u.uPatS.x;
+    float2 p = dp / (420. * patS);
+    float t = u.uTime.x;
+    float z = t * .026;
+    float2 drift = float2(t * .0055, -t * .004);
+    float bleedSoft = u.uBleedSoft.x;
+    float stillW = (vn(dp / 115. + u.uSeed.xy) - .5) * 76. * px * bleedSoft;
+    float4 poolK = u.uPoolK;
+    float stillK = u.uStillK.x;
+    float still = 1. - poolK.x * (1. - sst(poolK.y + mix(-60., -150., stillK) * px, poolK.y + mix(135., -10., stillK) * px, P.y + stillW));
+    // a leaving line dissolved back into the pool stirs it
+    float stirRing = 0.;
+    float2 stirD = float2(0.);
+    stirOne(P, u.uStir0, u.uStirK0, still, t, stirD, stirRing);
+    stirOne(P, u.uStir1, u.uStirK1, still, t, stirD, stirRing);
+    stirOne(P, u.uStir2, u.uStirK2, still, t, stirD, stirRing);
+    // the paper's tooth: static in screen space
+    float tooth = vn(dp / 2.6 + 3.) * .6 + vn(dp / 6.5 + 13.) * .4 - .5;
+    // v6 natural flow: the pool turns about a pivot, every layer at its own pace, with a bounded wobble
+    float2 piv = u.uNat.yz;
+    float2 o = P - piv;
+    float wob = u.uNat.w * (gn(float3(p * 1.3 + u.uSeed.xy, t * .035)) + .5 * gn(float3(p * 2.9 + u.uSeed.yx, t * .05 + 4.)));
+    float unit = px * 420. * patS;
+    float4 natA = u.uNatA;
+    float2 pq = (piv + rot2(-(natA.x + wob * .6)) * o) / unit;
+    float2 pr = (piv + rot2(-(natA.y + wob)) * o) / unit;
+    float2 pf = (piv + rot2(-(natA.z + wob * .8)) * o) / unit;
+    float2 pl = (piv + rot2(-natA.w) * o) / unit;
+    float2 q;
+    float2 r;
+    float gPal;
+    float accM;
+    float2 seed = u.uSeed.xy;
+    float3 c = inkAt(u, smallB, pq + seed + stirD, pr + seed + stirD, pf + seed + stirD, pl + 2.2 * stirD, tooth, z, drift, stirRing,
+                     q, r, gPal, accM);
+    float dark = u.uDark.x;
+    float darkL = u.uDarkL.x;
+    float3 lm = u.uLm.xyz;
+    // vellum: where the pigment is thin the paper shows
+    float cloud = .5 + fbm2(dp / (260. * patS) + float2(t * .008, 0.) + u.uSeed.yx, 5.);
+    float3 paper = dark < .5 ? u.uPaperL.xyz : float3(u.uBaseL.x + darkL - .30, u.uBaseL.yz);
+    c = mix(paper, c, mix(.74, 1., sst(.3, .75, cloud)));
+    c.x -= dark < .5 ? max(c.x - lm.y, 0.) * .7 : max(c.x - (darkL + .08), 0.) * .65;
+    // the cover's own edge colours run out organically into the pool
+    float4 cover = u.uCover;
+    float4 bleedR = u.uBleed;
+    float3 bleedK = u.uBleedK.xyz;
+    float fe = u.uFe.x;
+    float2 uv = (P - cover.xy) / cover.zw;
+    float2 bc = bleedR.xy + bleedR.zw * .5;
+    float2 dd = abs(P - bc) - bleedR.zw * .5;
+    float sdr = (length(max(dd, float2(0.))) + min(max(dd.x, dd.y), 0.)) / unit;
+    float bWave = (.13 * q.x + .09 * r.y + .065 * fbm2(p * 1.35 + seed, z * .5 + 2.3)) * bleedSoft * bleedK.x;
+    float s2 = sdr + bWave - .5 * poolK.w * length(stirD);
+    // where the spill is wild (two columns, owner round 6: "ink flowing from the cover out to everything"),
+    // the flow also carries it out in streaks: its front is the pool's own structure, moving with it
+    if (bleedK.x > 1.) s2 += (fbm2(pr * 2.4 + 1.7 * q, z * .7 + 9.) - .1) * .16 * (bleedK.x - 1.);
+    float2 suv = clamp(uv + (r - .1) * .35 * bleedK.z * sst(-.06, .12, sdr) + 1.4 * poolK.w * stirD, 0., 1.);
+    float3 rawC = small.sample(fiLin, suv).rgb;
+    float3 bandC = band.sample(fiLin, suv).rgb;
+    float bSpan = mix(.25, .44, clamp(bleedSoft * .65, 0., 1.)) * bleedK.y;
+    float3 bleed = dark > .5 ? mix(rawC, bandC, sst(-.65 * fe, .14, s2)) : mix(rawC, bandC, sst(-.60 * fe, .20, s2));
+    float3 bl = lin2lab(s2l(bleed));
+    bl.yz *= mix(1., 1.25, sst(-.12, .24, s2));
+    if (dark > .5) bl.x += (darkL - .30) * sst(-.1, .1, s2);
+    float w = 1. - sst(-.75 * fe, dark > .5 ? bSpan * .92 : bSpan, s2);
+    float3 L = mix(c, bl, w * u.uSpill.x);
+    // readable band from inside the cover's dissolve down (lightness only)
+    float2 zone = u.uZone.xy;
+    float yEq = u.uLay.x > .5 ? cover.y + cover.w + sdr * unit : P.y;
+    float zw = sst(zone.x - zone.y, zone.x, yEq + (q.y + .6 * r.x) * zone.y * 1.05);
+    zw *= u.uReadK.x;
+    // the accent ink: the cover's primary at full depth, flowing in
+    float aA = accM * u.uAcc.x;
+    L = mix(L, mix(u.uAccLB.xyz, u.uAccL.xyz, gPal), aA);
+    zw *= 1. - aA;
+    L.x = dark < .5 ? mix(L.x, max(L.x, u.uLmin.x), zw) : mix(L.x, min(L.x, u.uLmax.x), zw);
+    // calm band behind the current + next lines
+    float3 calmY3 = u.uCalm.xyz;
+    float3 calmX3 = u.uCalmX.xyz;
+    float calmY = P.y + (q.x + .55 * r.y) * 52. * px;
+    float calm = sst(calmY3.x - calmY3.z, calmY3.x, calmY) * (1. - sst(calmY3.y, calmY3.y + calmY3.z, calmY));
+    calm *= sst(calmX3.x - calmX3.z, calmX3.x, P.x) * (1. - sst(calmX3.y, calmX3.y + calmX3.z, P.x));
+    calm *= (1. - aA) * u.uReadK.x;
+    L.x = mix(L.x, dark < .5 ? lm.x : darkL, poolK.z * calm);
+    L.yz *= 1. - .55 * poolK.z * calm;
+    if (dark > .5) {
+        float h = atan2(L.z, L.y);
+        float Cc = length(L.yz);
+        float dk = 1. - sst(.42, .66, L.x);
+        float hy = (h - 1.85) / .42;
+        float ho = (h - 1.10) / .30;
+        float wy = exp(-hy * hy);
+        float wo = exp(-ho * ho);
+        h += (.75 * wy - .38 * wo) * dk;
+        Cc *= 1. + .35 * (wy + wo) * dk;
+        L.yz = Cc * float2(cos(h), sin(h));
+    }
+    float C = length(L.yz);
+    float cap = dark < .5 ? .17 : .19;
+    if (C > cap) L.yz *= cap / C;
+    // keep L, give up chroma until the colour fits sRGB
+    float3 lin = lab2lin(L);
+    for (int i = 0; i < 7; i++) {
+        if (min(min(lin.r, lin.g), lin.b) >= -.003 && max(max(lin.r, lin.g), lin.b) <= 1.003) break;
+        L.yz *= .8;
+        lin = lab2lin(L);
+    }
+    float3 col = l2s(lin) + (hash12(P) - .5) / 255.;
+    float4 adv = u.uAdv;
+    if (adv.x > .5) {
+        float2 iv;
+        float keep;
+        impulses(imp, dp, t, adv.y, iv, keep);
+        if (keep > .001) {
+            // last frame's ink, carried by the impulses and by the pool's own turn (so it doesn't lag the pool)
+            float2 o2 = P - piv;
+            float2 vb = adv.z * float2(-o2.y, o2.x);
+            float2 Ps = P - (iv * px + vb) * adv.y;
+            float2 res = u.uRes.xy;
+            float3 pv = prev.sample(fiLin, clamp(Ps, float2(.5), res - .5) / res).rgb;
+            // stochastic rounding: the 8-bit history can't stall short of the pool it relaxes into
+            col = mix(col, pv, keep) + (hash12(P + fract(adv.w) * float2(113.1, 71.7)) - .5) / 255. * keep;
+        }
+    }
+    return float4(col, 1.);
+}
+
+// ======================================================================================================
+// Pass 2: the composite (screen pixels, uPx per point): BASE (full screen), COVER (its reach), LINE (its quad).
+// ======================================================================================================
+
+static inline float3 fieldAt(constant CompU& u, texture2d<float> poolA, texture2d<float> poolB, float2 fc) {
+    float2 st = fc / u.uScr.xy;
+    return mix(poolA.sample(fiLin, st).rgb, poolB.sample(fiLin, st).rgb, u.uPoolMix.x);
+}
+
+static inline float grainAt(texture2d<float> grain, float2 fc) {
+    return grain.read(uint2(max(fc, float2(0.))) % 128u).r * 2. - 1.;
+}
+
+static inline float3 coverSharp(texture2d<float> covA, texture2d<float> covB, float b, float2 uv) {
+    float2 c = clamp(uv, 0., 1.);
+    return b < .5 ? covA.sample(fiMip, c, level(0.)).rgb : covB.sample(fiMip, c, level(0.)).rgb;
+}
+
+// A cover blurred by a mip level 0..5.2 (AGSL lod; Android mixes copies pre-shrunk to 128 and 32 px, iOS has real
+// mipmaps: uCovLod holds log2(width / 1024) so lod 3 / 5 land where Android's copies do).
+static inline float3 coverLod(constant CompU& u, texture2d<float> covA, texture2d<float> covB, float b, float2 uv, float lod) {
+    float2 c = clamp(uv, 0., 1.);
+    if (lod < .01) return coverSharp(covA, covB, b, c);
+    float lv = max(0., lod + (b < .5 ? u.uCovLod.x : u.uCovLod.y));
+    return b < .5 ? covA.sample(fiMip, c, level(lv)).rgb : covB.sample(fiMip, c, level(lv)).rgb;
+}
+
+// v15: the cover is a sheet just under the surface; on a change the old one sinks while the next rises
+static float3 covC(constant CompU& u, texture2d<float> covA, texture2d<float> covB, float2 uv) {
+    float m = u.uTr.x;
+    float T = u.uT.x;
+    if (m <= 0. && u.uEntC.y > .001) {
+        // entering: a soak wave passes through the sheet — it softens (more at its edges), wavers a little, dries back
+        float sk = u.uEntC.y;
+        float2 wv = float2(vn(uv * 4.5 + float2(T * .6, 1.3)), vn(uv * 4.5 + float2(7.3, -T * .5))) - .5;
+        wv += .4 * (float2(vn(uv * 10. + T * .9), vn(uv * 10. + 4. - T * .8)) - .5);
+        float edge = 1. - sst(0., .22, min(min(uv.x, 1. - uv.x), min(uv.y, 1. - uv.y)));
+        return coverLod(u, covA, covB, 0., uv + wv * .014 * sk, sk * mix(1., 2.5, edge));
+    }
+    if (m <= 0.) return coverSharp(covA, covB, 0., uv);
+    float4 tr = u.uTr;
+    float2 wv = float2(vn(uv * 4.5 + float2(tr.z * .45, tr.w)), vn(uv * 4.5 + float2(7.3 + tr.w, tr.z * .38))) - .5;
+    wv += .45 * (float2(vn(uv * 11. + tr.z * .8 + tr.w), vn(uv * 11. + 4. - tr.z * .7)) - .5);
+    float dA = sst(0., .62, m);
+    float dB = 1. - sst(.3, 1., m);
+    float2 ua = (uv - .5) * (1. + .12 * dA) + .5 + wv * .06 * dA;
+    float2 ub = (uv - .5) * (1. + .12 * dB) + .5 + wv * .06 * dB;
+    float3 A = coverLod(u, covA, covB, 0., ua, 5.2 * dA);
+    float3 B = coverLod(u, covA, covB, 1., ub, 5.2 * dB);
+    float n = vn(uv * 2.6 + tr.w * 1.7) * .6 + vn(uv * 6.5 + 3. + tr.w + wv) * .4;
+    float k = sst(-.2, .2, m * 1.52 - .16 - n);
+    float3 c = mix(A, B, k);
+    float deep = mix(dA, dB, k);
+    return mix(c, u.uWater.xyz, .42 * deep * (1. - abs(2. * k - 1.) * .35));
+}
+
+// The cover pass (满版: no top edge; only the dissolving edges run into the pool). Returns premultiplied.
+// Round 5 (owner): the dissolving edges are ink diffusing in water — a domain-warped boundary drifting with the
+// flow, tendrils, the cover's blurred colour running on past its rect (uCovX) and thinning out, so the pool
+// continues the cover; no slab, no band, no line where the rect ends.
+static float4 coverPass(constant CompU& u, texture2d<float> poolA, texture2d<float> poolB,
+                        texture2d<float> covA, texture2d<float> covB, float2 P, float gr) {
+    float px = u.uPx.x;
+    float4 covR = u.uCovR;
+    float4 edgeM = u.uEdgeM;
+    float3 scrim = u.uScrim.xyz;
+    float grainK = u.uGrain.x;
+    float entSoak = u.uEntC.y;
+    float2 uv = (P - covR.xy) / covR.zw;
+    float2 L = (P - covR.xy) / px;
+    float H = covR.w / px;
+    float W = covR.z / px;
+    float melt = u.uCovShape.y;
+    // the card: the app cover's rounded corners at rest, square in focus; entering, its edge frays like wet
+    // paper — a soft feathered edge with a little fibre, not torn
+    float rc = u.uCovShape.x / px;
+    float2 cq = abs(L - float2(W, H) * .5) - float2(W, H) * .5 + rc;
+    float sdc = length(max(cq, float2(0.))) + min(max(cq.x, cq.y), 0.) - rc;
+    float fr = u.uEntC.x;
+    float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 7. + (vn(L / 42. + 21.) - .5) * 26.) : 0.;
+    // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
+    float wD = max(max(edgeM.z * sst(W * .5, W, L.x), edgeM.w * sst(H * .5, H, L.y)), edgeM.x * sst(W * .5, 0., L.x));
+    float wide = 70. * melt * wD;
+    // at rest exactly the app's card edge: about a device pixel of antialiasing, not a dp
+    float aa = .6 / px;
+    float ra = 1. - sst(-(aa + 22. * fr + wide), aa + 8. * fr + wide, sdc + fib * fr);
+    float outside = step(sdc, 0.) < .5 ? 1. : 0.;
+    // past a side that doesn't dissolve only the card's own feather reaches
+    bool sideOnly = L.y < 0. || (L.x < 0. && edgeM.x < .5) || (L.x > W && edgeM.z < .5) || (L.y > H && edgeM.w < .5);
+    if (outside > .5 && (sideOnly || melt < .002)) {
+        if (ra < .002) return float4(0.);
+        float3 ce = covC(u, covA, covB, clamp(uv, 0., 1.));
+        return float4((ce + gr * grainK * melt) * ra * (1. - .14 * entSoak), ra * (1. - .14 * entSoak));
+    }
+    float sh0 = 1. - sst(0., scrim.z, L.y);
+    sh0 = sh0 * sh0 * (3. - 2. * sh0) * scrim.x * melt;
+    float bD = u.uFB.x * H;
+    float sD = bD * u.uSideK.x;
+    // depth into the cover from the dissolving edges, in units of each edge's dissolve
+    float eB0 = 1e3;
+    if (edgeM.w > .5) eB0 = min(eB0, (H - L.y) / bD);
+    if (edgeM.z > .5) eB0 = min(eB0, (W - L.x) / sD);
+    if (edgeM.x > .5) eB0 = min(eB0, L.x / sD);
+    // well inside (past the widest the warped edge reaches) the cover is just the cover: no noise;
+    // a big cover's edge wanders further (its warp in proportion, from 420 dp up)
+    float ws = clamp(H / 420., 1., 1.5);
+    if (outside < .5 && (eB0 > 1.3 + 66. * ws / min(bD, sD) || melt < .002)) {
+        float3 c0 = covC(u, covA, covB, float2(uv.x, clamp(uv.y, 0., 1.)));
+        c0 = scrim.y > 0. ? mix(c0, c0 * .32, sh0) : mix(c0, mix(c0, float3(1.), .85), sh0);
+        float ta = ra * (1. - .14 * entSoak);
+        // the paper's grain comes onto the cover with the melt: at rest it is the app's own clean print
+        return float4((c0 + gr * grainK * melt) * ta, ta);
+    }
+    // ink in water: three octaves of warp, each riding the last, drifting on the pool's clock
+    float et = u.uEdgeT.x * u.uEdgeT.y;
+    float4 edgeV = u.uEdgeV;
+    float2 Ls = L + edgeV.xy;
+    float2 q1 = float2(vn(Ls / 150. + float2(et * .05, -et * .03)), vn(Ls / 150. + float2(5.2 - et * .04, 1.3))) - .5;
+    float2 q2 = float2(vn(Ls / 58. + q1 * 2.2 + float2(-et * .09, et * .07)), vn(Ls / 58. + q1 * 2.2 + float2(9.1, 3.7 + et * .08))) - .5;
+    float2 q3 = float2(vn(Ls / 21. + q2 * 1.6 + float2(et * .12, 0.)), vn(Ls / 21. + q2 * 1.6 + float2(17.3, -et * .1))) - .5;
+    float wa = (.6 + .4 * clamp(edgeV.z, 0., 1.5)) * melt;
+    float2 Lw = L + (q1 * 76. + q2 * 18. + q3 * 6.) * wa * ws;
+    float flowK = u.uFlowK.x;
+    if (flowK > 0.) {
+        // the pool's own ink tears the edge: it is pushed along the field's lightness slopes, so the front
+        // follows the pool's structures and moves with them (round 6, two columns)
+        float hx = 18. * px;
+        float3 lum = float3(.299, .587, .114);
+        float l0 = dot(fieldAt(u, poolA, poolB, P), lum);
+        float lx = dot(fieldAt(u, poolA, poolB, P + float2(hx, 0.)), lum);
+        float ly = dot(fieldAt(u, poolA, poolB, P + float2(0., hx)), lum);
+        float2 tear = float2(lx - l0, ly - l0) * 700.;
+        float tl = length(tear);
+        if (tl > 60. * ws) tear *= 60. * ws / tl;
+        Lw += tear * flowK * melt;
+    }
+    float eB = 1e3;
+    if (edgeM.w > .5) eB = min(eB, (H - Lw.y) / bD);
+    if (edgeM.z > .5) eB = min(eB, (W - Lw.x) / sD);
+    if (edgeM.x > .5) eB = min(eB, Lw.x / sD);
+    // the profile runs from full cover one dissolve deep to nothing half a dissolve outside
+    float v = (eB + .5) / 1.5;
+    // tendrils: fine streaks riding the warp, strongest at the edge itself
+    float tend = vn(Lw / 24. + q2 * 2.5 + float2(0., et * .2)) - .5;
+    float nz = vn(Lw / 64.) * .8 + vn(Lw / 24. + 17.) * .2;
+    float env = exp(-eB * eB * 3.);
+    v += ((nz - .5) * .45 + tend * .22 * clamp(edgeV.w + .35, 0., 1.6)) * env * u.uBleedSoft.x;
+    float a0 = sst(0., 1., v);
+    // a long thin tail outside: the dye thins rather than stops
+    float a = mix(a0, sqrt(max(a0, 0.)) * a0, .35);
+    // ink on wet tracing paper: a faint tide mark where the front dried, broken up along its length; and the
+    // margin stays slightly translucent to the pool beneath
+    float tf = (v - .2 - (tend * .08)) / .07;
+    float tide = exp(-tf * tf) * sst(.25, .65, vn(Lw / 38. + 5.)) * melt;
+    a = min(1., a + .10 * tide) * mix(1., .9, (1. - sst(.55, 1., v)) * melt);
+    // continuous across the rect's edge: the card (with its fray) at rest, the dissolve's profile as it melts
+    a = mix(ra, a, melt);
+    // wet paper goes a little translucent while the soak wave passes
+    a *= 1. - .14 * entSoak;
+    // never a line where the pass's reach ends: the dye is gone well before it, whatever the noise did
+    float4 covX = u.uCovX;
+    float2 rx = (P - covX.xy) / px;
+    float2 rw = covX.zw / px;
+    float toReach = 1e3;
+    if (edgeM.x > .5) toReach = min(toReach, rx.x);
+    if (edgeM.z > .5) toReach = min(toReach, rw.x - rx.x);
+    if (edgeM.w > .5) toReach = min(toReach, rw.y - rx.y);
+    a *= sst(0., 40. + 50. * flowK, toReach);
+    if (a < .002) return float4(0.);
+    // the colour: the cover, blurring toward the edge and past it (its edge colours carried out)
+    float fb = (1. - clamp(eB, 0., 1.)) * melt;
+    // the picture drifts only a little with the edge (more reads as a creased cloth, not ink)
+    float2 suv = clamp(uv + (Lw - L) / float2(W, H) * .12 * fb, 0., 1.);
+    float3 c = covC(u, covA, covB, suv);
+    float3 cb = mix(coverLod(u, covA, covB, 0., suv, 5.2), coverLod(u, covA, covB, 1., suv, 5.2), sst(.2, .9, u.uTr.x));
+    c = mix(c, cb, sst(0., .9, fb + .25 * max(-eB, 0.)) * .9);
+    c *= 1. - .2 * tide;
+    // the cover breathes (focus-entry refinement 4): a barely visible damp tide-line on the inner third of the
+    // dissolving edge, drifting a dp or two, darker or lighter with the pool under it
+    float T = u.uT.x;
+    float bu = 1. / max(bD, 1.);
+    float bpos = .80 + 1.5 * sin(T * .29 + nz * 4.) * bu;
+    float bt = (eB - bpos) / (1.4 * bu);
+    float bline = exp(-bt * bt) * sst(.62, .72, eB) * (1. - sst(.95, 1.05, eB));
+    if (bline > .002) {
+        float fl = dot(fieldAt(u, poolA, poolB, P), float3(.299, .587, .114));
+        c *= 1. - .05 * (.75 + .5 * sin(T * .21 + nz * 6.)) * (.55 + .9 * fl) * melt * bline;
+    }
+    float sh = 1. - sst(0., scrim.z, L.y);
+    sh = sh * sh * (3. - 2. * sh) * scrim.x;
+    c = scrim.y > 0. ? mix(c, c * .32, sh * melt) : mix(c, mix(c, float3(1.), .85), sh * melt);
+    return float4((c + gr * grainK * melt) * a, a);
+}
+
+// ---- entering / leaving Focus (focus-entry script A) ----
+// The room the app shows is wetted first — a darker, translucent damp front from the cover's edges, wandering
+// like water soaking into paper — and the pool's colour ink comes up behind it. The part of the pool under
+// Focus's cover surfaces only as the sheet sinks over it: no bright rim around the smaller card.
+// x: the pool's share, y: damp, z: the damp front's tide-line.
+static float3 entMask(constant CompU& u, float2 P) {
+    float4 entA = u.uEntA;
+    if (entA.x < .5) return float3(1., 0., 0.);
+    if (entA.y > 1.5) return float3(entA.w, 0., 0.);
+    float4 entR = u.uEntR;
+    float4 entR2 = u.uEntR2;
+    float4 entF = u.uEntF;
+    float2 Pd = P / u.uPx.x;
+    float rr = entR2.x;
+    float2 cc = entR.xy + entR.zw * .5;
+    float2 dd = abs(Pd - cc) - entR.zw * .5 + rr;
+    float q = length(max(dd, float2(0.))) + min(max(dd.x, dd.y), 0.) - rr;
+    // round 7b: the fronts are rounded toward a bloom from the cover and wander in broad lobes that grow as they
+    // travel — ink dropped on wet paper — with only a little fine edge, soft
+    float qr = length(Pd - cc) - .5 * max(entR.z, entR.w);
+    q = mix(q, max(q, qr), .65);
+    float t = entR2.z;
+    float grow = clamp(entA.w / 420., .35, 1.6);
+    float wd = (vn(Pd / 170. + float2(t * .03, 1.7)) * .65 + vn(Pd / 66. + 3.) * .27 + vn(Pd / 24. + 11.) * .08 - .5) * grow;
+    float wi = (vn(Pd / 150. + 17. - float2(0., t * .025)) * .66 + vn(Pd / 58. + 4.) * .26 + vn(Pd / 21. + 23.) * .08 - .5) * grow;
+    float qd = q + wd * 190.;
+    float qi = q + wi * 230.;
+    float damp = 1. - sst(entA.z - 70., entA.z + 30., qd);
+    float ink = 1. - sst(entA.w - 150., entA.w + 60., qi);
+    float2 fcc = entF.xy + entF.zw * .5;
+    float2 fd = abs(Pd - fcc) - entF.zw * .5;
+    float sdF = length(max(fd, float2(0.))) + min(max(fd.x, fd.y), 0.);
+    // continuous with the sinking (round 7c); leaving, the pool stays under the shrinking cover and drains with the
+    // front: no hole, no straight edge
+    if (entR2.y < .5) ink *= 1. - (1. - sst(-70., 0., sdF + wi * 40.)) * (1. - sst(.25, .95, entR2.w));
+    float tf = (qd - entA.z + 20.) / 24.;
+    float rim = exp(-tf * tf) * (1. - ink);
+    return float3(ink, damp, rim);
+}
+
+// ---- ink density (focus-interact): where a ring squeezes the ink it is denser, where it stretches it the paper
+// shows through; a push thins where it parts and piles at its rim. On screen only, never fed back into the pool.
+static float inkDens(constant float4* imp, float2 dp) {
+    float dn = 0.;
+    for (int i = 0; i < 6; i++) {
+        float4 A = imp[i];
+        float4 B = imp[6 + i];
+        float ty = B.x;
+        if (ty < 1.5) continue;
+        float2 d = dp - A.xy;
+        float r = length(d);
+        if (ty < 2.5) {
+            float lam = A.w;
+            float sr = r - A.z;
+            float ea = sr < 0. ? sr / (lam * 1.9) : sr / (lam * .55);
+            dn += B.y / max(B.w, 1.) * sin(6.2832 * sr / lam) * exp(-ea * ea) * sst(0., lam * .7, r);
+        } else {
+            float q = r / A.z;
+            dn += B.z * (q * q - .6) * 2. * exp(-q * q);
+        }
+    }
+    return clamp(dn, -1., 1.);
+}
+
+static float3 applyDens(constant CompU& u, constant float4* imp, float3 c, float2 P) {
+    if (u.uDens.w <= 0. || imp[6].x + imp[7].x + imp[8].x + imp[9].x + imp[10].x + imp[11].x < 1.5) return c;
+    float dn = inkDens(imp, P / u.uPx.x);
+    if (abs(dn) <= .012) return c;
+    return clamp(u.uDens.rgb + (c - u.uDens.rgb) * (1. + u.uDens.w * dn), 0., 1.);
+}
+
+// Pass 2a — the base, full screen: the pool (two textures cross-faded), the paper's grain and granulation from
+// two small tiles, the pulp mottling, the interactions' density and the transition's reveal.
+fragment float4 focusInkBase(FocusInkVOut vin [[stage_in]],
+                             constant CompU& u [[buffer(SLOT_U)]],
+                             constant float4* imp [[buffer(SLOT_IMP)]],
+                             texture2d<float> poolA [[texture(T_POOLA)]],
+                             texture2d<float> poolB [[texture(T_POOLB)]],
+                             texture2d<float> grain [[texture(T_GRAIN)]],
+                             texture2d<float> gran [[texture(T_GRAN)]]) {
+    float2 fc = vin.position.xy;
+    float px = u.uPx.x;
+    float3 fld = fieldAt(u, poolA, poolB, fc);
+    float gr = grainAt(grain, fc);
+    float3 col = fld + gr * u.uGrain.x;
+    if (u.uGran.x > 0.) {
+        // pigment settles in the paper's valleys, more where there is more colour
+        float T = gran.sample(fiRep, fc / px / 72.).r - .5;
+        float sat = max(max(fld.r, fld.g), fld.b) - min(min(fld.r, fld.g), fld.b);
+        col = fld * (1. - u.uGran.x * T * (.3 + 1.6 * sat)) + gr * u.uGrain.x;
+    }
+    // tracing paper: a very soft, large pulp mottling — thinner pulp lets a little more light through
+    float2 dq = fc / px;
+    float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
+    col *= 1. + .045 * pm;
+    col = applyDens(u, imp, col, fc);
+    // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then the
+    // pool's colour ink (premultiplied: the room shows through where nothing is yet)
+    float3 em = entMask(u, fc);
+    float4 wet = u.uDampC * em.y;
+    wet += float4(0., 0., 0., .055 * em.z) * (1. - wet.a);
+    return float4(col * em.x + wet.rgb * (1. - em.x), em.x + wet.a * (1. - em.x));
+}
+
+// Pass 2b — the cover, drawn over its reach only: its edge melting into the pool, the sink / rise.
+fragment float4 focusInkCover(FocusInkVOut vin [[stage_in]],
+                              constant CompU& u [[buffer(SLOT_U)]],
+                              texture2d<float> poolA [[texture(T_POOLA)]],
+                              texture2d<float> poolB [[texture(T_POOLB)]],
+                              texture2d<float> grain [[texture(T_GRAIN)]],
+                              texture2d<float> covA [[texture(T_COVA)]],
+                              texture2d<float> covB [[texture(T_COVB)]]) {
+    float2 fc = vin.position.xy;
+    float gr = grainAt(grain, fc);
+    return coverPass(u, poolA, poolB, covA, covB, fc, gr);
+}
+
+// ---- glyphs ----
+
+static inline float lodMix(float3 s, float lod) {
+    float w1 = clamp(lod / 2.7, 0., 1.);
+    float w2 = clamp((lod - 2.7) / 1.6, 0., 1.);
+    return mix(mix(s.r, s.g, w1), s.b, w2);
+}
+
+static float glyphAt(texture2d<float> atlasR, texture2d<float> atlasB, float2 lp, float extra, float4 uvR, float4 uvB, float cur) {
+    lp = clamp(lp, 0., 1.);
+    float r = 0.;
+    float b = 0.;
+    if (cur < .999 || uvB.z <= 0.) r = lodMix(atlasR.sample(fiLin, uvR.xy + lp * uvR.zw).rgb, extra);
+    if (cur > .001 && uvB.z > 0.) b = lodMix(atlasB.sample(fiLin, uvB.xy + lp * uvB.zw).rgb, extra);
+    return uvB.z > 0. ? mix(r, b, cur) : r;
+}
+
+static inline float3 adaptCol(constant CompU& u, float3 base, float3 under) {
+    float lu = dot(under, float3(.299, .587, .114));
+    // a narrow switch band (focus-entry refinement 1): the text never sits at a muddy half-way grey
+    float f = u.uDark.x < .5 ? 1. - sst(.42, .50, lu) : sst(.49, .57, lu);
+    return mix(base, u.uColInv.xyz, f * u.uAdapt.x);
+}
+
+// A line giving way (the transport cut, the window's top edge) dries rather than turns translucent: a see-through
+// glyph shows the paper's grain through its body (round 6). Its coverage is thinned from the edges in, the body
+// staying opaque, and only the last stretch fades. o is premultiplied, k the give-way 0..1 (1 = whole).
+static inline float4 giveWay(float4 o, float k) {
+    if (k >= .999 || o.a <= 0.) return o;
+    float a2 = clamp((o.a - (1. - k)) / max(k, .001), 0., 1.) * sst(0., .25, k);
+    return o * (a2 / o.a);
+}
+
+// one lyric line: premultiplied colour to lay over what is there (prototype fsLyr)
+static float4 linePass(constant CompU& u, constant LineU& l, float2 P,
+                       texture2d<float> poolA, texture2d<float> poolB, texture2d<float> grain,
+                       texture2d<float> covA, texture2d<float> covB,
+                       texture2d<float> atlasR, texture2d<float> atlasB) {
+    float4 box = l.uBox;
+    float4 quad = l.uQuad;
+    float4 uvR = l.uUvR;
+    float4 uvB = l.uUvB;
+    float4 A4 = l.uLA4;
+    float4 B4 = l.uLB4;
+    float4 C4 = l.uLC4;
+    float cur = A4.x;
+    float tone = A4.y;
+    float uEn = A4.z;
+    float uSoak = A4.w;
+    float uStart = B4.x;
+    float exitOn = B4.y;
+    float seedL = B4.w;
+    float lineOp = B4.z;
+    float px = u.uPx.x;
+    float T = u.uT.x;
+    float dark = u.uDark.x;
+    float pale = u.uPale.x;
+    float zoneT = u.uZoneT.x;
+    float fbLyr = u.uFBLyr.x;
+    float4 covR = u.uCovR;
+    float3 colA = u.uColA.xyz;
+    float3 colR = u.uColR.xyz;
+    // the ink's light / dark switch is decided once for the whole line, from the pool under it (three points along
+    // its middle): per pixel, the switch could run through a word ("allo|wed" turning dark, round 7d)
+    float3 lineUnder = (fieldAt(u, poolA, poolB, box.xy + box.zw * float2(.25, .5)) +
+                        fieldAt(u, poolA, poolB, box.xy + box.zw * float2(.5, .5)) +
+                        fieldAt(u, poolA, poolB, box.xy + box.zw * float2(.75, .5))) / 3.;
+    // the two-column window's top edge: the crisp core gives way there; the ink cloud lets go later, softly
+    float topK = u.uLyrTop.y > 0. ? sst(u.uLyrTop.x, u.uLyrTop.x + u.uLyrTop.y, P.y) : 1.;
+    float2 adv = C4.xy;
+    float sc = C4.z;
+    float2 lp = (P - box.xy) / box.zw;
+    float dpl = px * sc;
+    float2 L = (P - box.xy) / dpl;
+    float2 toLp = float2(dpl) / box.zw;
+    float a = glyphAt(atlasR, atlasB, lp, 0., uvR, uvB, cur);
+    float ex = 0.;
+    float en = 0.;
+    float2 Lc = (P - covR.xy) / px;
+    float Hd = covR.w / px;
+    if (exitOn > .5) {
+        // the cover's dissolve contour at this x: the parts nearest it go first
+        float2 Le = float2(Lc.x, Hd * (1. - .5 * fbLyr));
+        float nzE = vn(Le / 64.) * .8 + vn(Le / 24. + 17.) * .2;
+        float edgeY = covR.y + (Hd - fbLyr * Hd * (.5 - .4 * (nzE - .5))) * px;
+        float w = (vn(P / px / 34. + float2(0., T * .1)) - .5) * zoneT * .5;
+        float bandK = 1. - sst(0., zoneT, P.y - edgeY + w);
+        float lead = clamp(bandK * .6 + (.5 + w / max(zoneT, 1.)) * .4, 0., 1.);
+        float ex0 = uStart * (.30 + .14 * lead);
+        float exP = clamp(pow(max(uSoak, 0.), .88) + lead * .16 * uSoak * (1. - uSoak), 0., 1.);
+        ex = mix(ex0, 1., exP) * step(.001, uStart + uSoak);
+    }
+    if (uEn > .001) {
+        // ink gathering into text: the lower edge and a slow wandering front stay loose longest
+        float w = vn(L * .035 + float2(3., -T * .08) + seedL) - .5;
+        en = clamp(uEn * (1.12 + .55 * (lp.y - .5) + .7 * w), 0., 1.);
+    }
+    float wet = max(ex, en);
+    if (wet <= .002 && a < .002) return float4(0.);
+    // the field and the paper only where something is drawn
+    float3 fld = fieldAt(u, poolA, poolB, P);
+    float gr = grainAt(grain, P);
+    float3 dstw = fld + gr * u.uGrain.x;
+    if (wet > .002) {
+        float eB = (Hd - Lc.y) / (fbLyr * Hd);
+        float nzc = vn(Lc / 64.) * .8 + vn(Lc / 24. + 17.) * .2;
+        float cv = eB + (nzc - .5) * .4 * min(1., eB * 1.4 + .3);
+        float covA0 = (u.uCovOn.x > .5 && Lc.y >= 0. && Lc.y <= Hd && Lc.x >= 0. && Lc.x <= covR.z / px) ? sst(0., 1., clamp(cv, 0., 1.)) : 0.;
+        float3 under = mix(fld, coverSharp(covA, covB, u.uUnderB.x, Lc / float2(covR.z / px, Hd)), covA0);
+        float lu = dot(under, float3(.299, .587, .114));
+        float3 pgSat = dark < .5 ? clamp(float3(.32) + (under - lu) * 3.4, 0., 1.) : clamp(float3(.80) + (under - lu) * 2.6, 0., 1.);
+        // over a near-black cover the pale pigment stays near its colour (no grey smoke band leaving the top)
+        float dimU = 1. - sst(.06, .32, lu);
+        float3 pgPale = dark < .5 ? clamp(float3(mix(max(lu - .17, .56), lu + .1, dimU)) + (under - lu) * 2.1, 0., 1.)
+                                  : clamp(float3(lu + mix(.3, .05, dimU)) + (under - lu) * 1.9, 0., 1.);
+        float3 pg = mix(pgSat, pgPale, pale);
+        if (en > ex) pg = mix(pg, fld * (dark < .5 ? .9 : 1.15), .4 * en);
+        // phase 1: it sinks — the stroke softens, loses contrast, takes the colour underneath
+        float isExit = step(en, ex);
+        float es = sst(0., .65, wet);
+        float eb = max(sst(.30, .92, ex), sst(.3, 1., en) * .85);
+        float2 big = float2(vn(L * .02 + float2(0., T * .3) + seedL), vn(L * .02 + float2(5.2, -T * .25) + seedL)) - .5;
+        float2 jt = float2(vn(L * .16), vn(L * .16 + 9.)) - .5;
+        float2 d = (big * eb * eb * 26. + jt * (.3 + eb * mix(1.8, .7, pale)) - adv * (.5 + 1. * vn(L * .022 + seedL + 2.))) * toLp;
+        float core = glyphAt(atlasR, atlasB, lp + d * .5, es * 3.2 + eb * .8, uvR, uvB, cur);
+        float g = vn(L * .7);
+        float a1 = core * (1. - es * .72) * (1. - eb * .75) * (1. - es * .25 + g * .25 * es);
+        a1 *= mix(1., 1. - sst(.52, .86, ex), isExit);
+        float3 c1 = mix(mix(adaptCol(u, mix(colR, colA, cur), lineUnder), fld, tone), pg * (dark < .5 ? .85 : 1.), sst(.05, .6, wet));
+        // phase 2: it soaks apart into wet-edged blots with a tide-line, which break up and dry
+        float a2 = 0.;
+        float3 c2 = pg;
+        if (eb > .002) {
+            float nn = vn(L * .06 + float2(0., T * .3)) * mix(.65, .85, pale) + vn(L * .13) * mix(.35, .15, pale);
+            float n2 = vn(L * .03 + float2(7., T * .2));
+            float3 sS = atlasR.sample(fiLin, uvR.xy + clamp(lp + d, 0., 1.) * uvR.zw).rgb;
+            // low tier: the large blur from the same read (one atlas read instead of two)
+            float bigB = u.uQuality.x > .5 ? atlasR.sample(fiLin, uvR.xy + clamp(lp + d * 1.4, 0., 1.) * uvR.zw).b : sS.b;
+            float sb = sS.g * mix(1.1, .55, pale) + bigB * mix(.95, 1.3, pale) + (nn - .5) * .6 * eb;
+            float th = mix(.5, .2, eb);
+            float ew = mix(.06, .11, pale);
+            float st = sst(th, th + ew, sb);
+            float rim = st * (1. - sst(th + .02, th + .12 + .06 * pale, sb)) * sst(.38, .6, n2);
+            float nBreak = (vn(L * .04 + 3.) * .65 + vn(L * .09) * .35) * .85 + .15;
+            float dry = sst(.42, .96, ex);
+            float kp = isExit > .5 ? sst(dry * 1.18 - .24, dry * 1.18 + .04, nBreak) : sst(eb * 1.1 - .3, eb * 1.1 - .08, nBreak);
+            float grn = mix(.75 + .5 * vn(L * .6), .86 + .28 * vn(L * .45), pale);
+            st *= kp;
+            // the tide-line dries sooner over a dark cover, so the soak melts into the dark ink
+            rim *= kp * mix(1., 1. - sst(mix(.54, .30, dimU), mix(.88, .62, dimU), ex), isExit);
+            a2 = (st * (.16 + .24 * sst(.3, .7, n2)) * grn * mix(1., 1.15, pale) + rim * mix(.42, .3, pale)) * sst(0., .3, eb);
+            c2 = pg * (dark < .5 ? 1. - rim * mix(.3, .16, pale) : 1.);
+        }
+        float enGone = 1. - sst(.8, 1., en);
+        // a leaving line: its crisp core goes a little sooner, its ink cloud later and more softly (refinement 2)
+        float gone1 = isExit > .5 ? pow(1. - sst(.42, .88, ex), 1.6) : enGone;
+        float gone2 = isExit > .5 ? 1. - sst(.55, 1.06, ex) : enGone;
+        float wn = sst(0., 12. * px, min(min(P.x - quad.x, quad.x + quad.z - P.x), min(P.y - quad.y, quad.y + quad.w - P.y)));
+        a1 *= gone1 * wn * lineOp;
+        a2 *= gone2 * wn * lineOp;
+        if (topK < .999) {
+            a1 = clamp((a1 - (1. - topK)) / max(topK, .001), 0., 1.) * sst(0., .25, topK);
+            a2 *= sst(0., .7, topK);
+        }
+        float aa = a1 + a2 * (1. - a1);
+        if (aa < .002) return float4(0.);
+        float3 resw = mix(mix(dstw, c2, a2), c1, a1);
+        return covA0 > .001 ? float4(c1 * a1 + c2 * a2 * (1. - a1), aa) : float4(resw - dstw * (1. - aa), aa);
+    }
+    a *= lineOp;
+    if (topK < .999) a = clamp((a - (1. - topK)) / max(topK, .001), 0., 1.) * sst(0., .25, topK);
+    if (a < .002) return float4(0.);
+    // adapted to the field without its grain: near the switch the grain flipped single pixels between the two inks
+    // (a stippled, glittering glyph on device, round 6)
+    float3 col = mix(adaptCol(u, mix(colR, colA, cur), lineUnder), dstw, tone);
+    return float4(col * a, a);
+}
+
+// Pass 2c — one lyric line, drawn over its own quad only (the prototype's fsLyr): no per-pixel line loop.
+fragment float4 focusInkLine(FocusInkVOut vin [[stage_in]],
+                             constant CompU& u [[buffer(SLOT_U)]],
+                             constant LineU& l [[buffer(SLOT_LINE)]],
+                             texture2d<float> poolA [[texture(T_POOLA)]],
+                             texture2d<float> poolB [[texture(T_POOLB)]],
+                             texture2d<float> grain [[texture(T_GRAIN)]],
+                             texture2d<float> covA [[texture(T_COVA)]],
+                             texture2d<float> covB [[texture(T_COVB)]],
+                             texture2d<float> atlasR [[texture(T_ATLASR)]],
+                             texture2d<float> atlasB [[texture(T_ATLASB)]]) {
+    float2 fc = vin.position.xy;
+    float4 o = linePass(u, l, fc, poolA, poolB, grain, covA, covB, atlasR, atlasB);
+    if (o.a <= 0.) return float4(0.);
+    float cut = 1. - u.uLyrCut.z * sst(u.uLyrCut.x - u.uLyrCut.y, u.uLyrCut.x, fc.y);
+    // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
+    return giveWay(o, cut) * (u.uLyrAlpha.x * max(sst(.2, .75, entMask(u, fc).x), u.uLyrInk.x));
+}

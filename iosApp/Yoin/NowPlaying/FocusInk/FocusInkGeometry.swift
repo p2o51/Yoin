@@ -1,0 +1,266 @@
+import Foundation
+
+/*
+ * Where the stage puts things for one window (Android FocusInkUniforms.kt's geometry half): the cover's focus rect,
+ * the pool's layout, the lyric frame, the quality ladder. Points throughout (Android dp).
+ */
+
+/// Where the pool's geometry comes from (the prototype's `SCREENS` entries).
+struct FocusInkLayout: Equatable, Sendable {
+    /// Which cover edges run into the pool: left, top, right, bottom.
+    var edges: [Float]
+    /// Which sides of the cover's rect reach past the screen (the spill): left, top, right, bottom.
+    var far: [Float]
+    var patternScale: Float
+    /// Readable zone by distance from the cover (any layout) rather than by height (the phone).
+    var general: Bool
+    var calmX: [Float]
+    var pivotDp: [Float]
+    var dir: Float
+    /// The side edges' dissolve depth, × the bottom's.
+    var sideFeather: Float = 1
+    /// How much of the pool's readability holds apply (1 the phone, art first elsewhere).
+    var readable: Float = 1
+    /// The bottom edge's dissolve depth, × the edge shape's.
+    var bottomFeather: Float = 1
+    /// The pool's spill of the cover's edge colours: its front's wobble ×, its reach ×, the flow's swirl ×.
+    var bleedWobble: Float = 1
+    var bleedReach: Float = 1
+    var bleedSwirl: Float = 1
+    /// How much the pool's ink tears the cover's dissolving edge (0: its own noise alone).
+    var flowTear: Float = 0
+
+    /// The phone: cover full-bleed on top, only its bottom dissolves, the pool turns clockwise.
+    static func phone(_ widthDp: Float, _ heightDp: Float) -> FocusInkLayout {
+        FocusInkLayout(
+            edges: [0, 0, 0, 1], far: [1, 0, 1, 0], patternScale: 1, general: false, calmX: [-1e5, 1e5],
+            pivotDp: [Float(FocusInkParams.natX / 412.0 * Double(widthDp)), Float(FocusInkParams.natY / 915.0 * Double(heightDp))],
+            dir: 1
+        )
+    }
+
+    /// Near-square and wide windows (the prototype's 横·A): the cover on the left, its right edge into the pool.
+    static func wide(_ lyricXDp: Float, _ widthDp: Float, _ heightDp: Float) -> FocusInkLayout {
+        FocusInkLayout(
+            edges: [0, 0, 1, 0], far: [1, 1, 0, 1], patternScale: 1.5, general: true,
+            calmX: [lyricXDp - 42, widthDp], pivotDp: [lyricXDp - 42, heightDp * 0.55], dir: -1
+        )
+    }
+}
+
+/// The pool's texture resolution: `poolPxPerDp`, capped for very large windows (~420 k px at 1 px per point).
+func focusPoolPx(_ widthDp: Float, _ heightDp: Float, _ poolPxPerDp: Float) -> Float {
+    min(poolPxPerDp, (420_000 / (widthDp * heightDp)).squareRoot() * poolPxPerDp)
+}
+
+/// One rung of the quality ladder: the pool's px per point and render rate, whether the paper is granulated and the
+/// blots use both blur levels, and the composite's rate while only the pool moves.
+struct FocusInkLevel: Equatable, Sendable {
+    var poolPx: Float
+    var poolHz: Float
+    var quality: Float
+    var quietHz: Float
+}
+
+/// The ladder, best first.
+let focusInkLevels: [FocusInkLevel] = [
+    FocusInkLevel(poolPx: 0.5, poolHz: 30, quality: 1, quietHz: 60),
+    FocusInkLevel(poolPx: 0.35, poolHz: 20, quality: 1, quietHz: 30),
+    FocusInkLevel(poolPx: 0.3, poolHz: 15, quality: 1, quietHz: 30),
+    FocusInkLevel(poolPx: 0.25, poolHz: 12, quality: 0, quietHz: 30),
+    FocusInkLevel(poolPx: 0.25, poolHz: 10, quality: 0, quietHz: 20),
+]
+
+/// Where a session starts on `focusInkLevels`: high is debug only, low is Low Power Mode.
+enum FocusInkTier: Int, Sendable {
+    case high = 0, normal = 1, low = 3
+    var startLevel: Int { rawValue }
+}
+
+/// The two-column window's top edge: the lyrics are gone this far above its top, over `focusLyricTopFade`.
+let focusLyricTopFadeGap: Float = 64
+let focusLyricTopFade: Float = 56
+/// Past the profile's own reach: the edge warp's widest swing plus room for the noise and the last 40 pt fade.
+let focusCoverWarpReach: Float = 66 + 60
+/// How far past the card's rect its fray may feather (points).
+let focusCardFrayPad: Float = 6
+/// Off the phone, the pool's readability holds at this share (art first, owner round 5).
+let focusArtFirstReadable: Float = 0.2
+/// Two columns: the cover's edges dissolve deeper (round 6).
+let focusTwoColumnSideFeather: Float = 1.8
+let focusTwoColumnBottomFeather: Float = 1.35
+/// Two columns: the spill is carried out by the flow (round 6c).
+let focusTwoColumnBleedWobble: Float = 3
+let focusTwoColumnBleedReach: Float = 1.4
+let focusTwoColumnBleedSwirl: Float = 2.4
+let focusTwoColumnFlowTear: Float = 1
+let focusCappedSideFeather: Float = 1.45
+let focusWideSideFeather: Float = 1.3
+/// The spine's band and its clearance from the cover and the lyrics.
+let focusSpineWidth: Float = 48
+let focusSpineGap: Float = 20
+/// The square / portrait-tablet cover: this share of the width, short of the spine's strip.
+let focusBigCoverMaxShare: Float = 0.86
+/// The least room under the big cover for the lyrics (points).
+let focusMinLyricsRoom: Float = 110
+/// How far above the title an upcoming line's top may still show in the big-cover layouts.
+let focusTitleClearance: Float = 40
+/// Two lyric lines and their margin above the title.
+let focusTwoLinesDp: Float = 150
+/// From the big cover's foot to the window top.
+let focusBigCoverLyricGap: Float = 8
+/// Two columns: the About facts under the cover — their left edge and their gap under the cover.
+let focusAboutX: Float = 24
+let focusAboutUnderCover: Float = 18
+/// The narrowest window whose capped column puts the cover top-left with the spine.
+let focusSpineMinWindow: Float = 600
+/// Tracing paper: the fine grain's share of round 6's (−13 %).
+let focusPaperGrain: Float = 0.87
+/// How damp the room goes before the ink comes (the prototype's dampK).
+let focusDampK: Float = 0.14
+
+/// The ink lyrics' alpha at `yDp` from the transport cut — the shader's `uLyrCut`.
+func focusLyricCut(_ yDp: Float, _ frame: FocusLyricFrame, _ controlsShown: Float) -> Float {
+    let line = focusLyricCutLine(frame, controlsShown)
+    let end = line[0]
+    let start = end - line[2]
+    let t = min(max((yDp - start) / (end - start), 0), 1)
+    return 1 - line[1] * t * t * (3 - 2 * t)
+}
+
+/// Where the lyrics are gone (points) and how strongly, and the fade's length: above the transport while it shows;
+/// in the big-cover layouts above the title once the controls have stepped away, sliding between the two.
+func focusLyricCutLine(_ frame: FocusLyricFrame, _ controlsShown: Float) -> [Float] {
+    let k = min(max(controlsShown, 0), 1)
+    let fade = Float(FocusInkParams.lyricCutFade)
+    let atControls = frame.row1 - Float(FocusInkParams.lyricCutGap)
+    if frame.emergeAt.isNaN { return [atControls, k, fade] }
+    let atTitle = frame.winBottom - 4
+    let titleFade: Float = 28
+    return [atTitle + (atControls - atTitle) * k, 1, titleFade + (fade - titleFade) * k]
+}
+
+/// The cover pass's reach (points, x y w h): the cover's rect grown past each dissolving edge.
+func focusCoverReach(_ cover: [Float], _ layout: FocusInkLayout, _ fadeDepth: Float, _ melt: Float) -> [Float] {
+    let pad = focusCardFrayPad
+    if melt <= 0.002 { return [cover[0] - pad, cover[1] - pad, cover[2] + 2 * pad, cover[3] + 2 * pad] }
+    let scale = min(max(cover[3] / 420, 1), 1.5)
+    let warp = focusCoverWarpReach * scale + layout.flowTear * (60 * scale + 50)
+    let bottom = 0.5 * fadeDepth * cover[3] + warp
+    let side = 0.5 * fadeDepth * cover[3] * layout.sideFeather + warp
+    let l: Float = layout.edges[0] > 0.5 ? side : 0
+    let r: Float = layout.edges[2] > 0.5 ? side : 0
+    let b: Float = layout.edges[3] > 0.5 ? bottom : 0
+    return [cover[0] - l - pad, cover[1] - pad, cover[2] + l + r + 2 * pad, cover[3] + b + 2 * pad]
+}
+
+/// The layout for one window: the cover's focus rect, the pool's layout and the lyric frame; the spine (points,
+/// x y w h) where the layout has one; two columns: the About facts under the cover (x, top, width).
+struct FocusStageGeometry: Equatable, Sendable {
+    var coverFull: [Float]
+    var layout: FocusInkLayout
+    var frame: FocusLyricFrame
+    var spine: [Float]?
+    var about: [Float]?
+}
+
+/// The spine runs down the cover's side, clear of the status bar and short of the cover's dissolving foot.
+private func spineBeside(_ x: Float, _ side: Float) -> [Float]? {
+    let top: Float = 44
+    let len = side - top - 40
+    return len < 120 ? nil : [x, top, focusSpineWidth, len]
+}
+
+/// The layouts, after the prototype's screens (Android focusStageGeometry): a column (phone; capped at half the
+/// height on tablets in portrait / near-square windows, the big cover top-left with the spine from 600 pt wide);
+/// two columns (landscape: the cover top-left, the lyrics in the right column, the pool turning the other way).
+/// NaN inputs: unknown (the prototype's rule).
+func focusStageGeometry(
+    widthDp: Float,
+    heightDp: Float,
+    twoColumn: Bool,
+    lyricLeftDp: Float,
+    lyricWidthDp: Float,
+    controlsTopDp: Float,
+    titleTopDp: Float,
+    lyricsTopDp: Float,
+    lyricsBottomDp: Float,
+    appCoverRightDp: Float,
+    appCoverBottomDp: Float
+) -> FocusStageGeometry {
+    let scale = min(max(min(widthDp, heightDp) / 470, 1), 1.9)
+    if twoColumn && !lyricLeftDp.isNaN {
+        // no spine strip in two columns — the About facts sit under the cover, the title stays at the bottom
+        let side = max(min(max(appCoverRightDp, appCoverBottomDp), lyricLeftDp - 24), 120)
+        let bottom = lyricsBottomDp.isNaN ? heightDp - 40 : lyricsBottomDp
+        return FocusStageGeometry(
+            coverFull: [0, 0, side, side],
+            layout: FocusInkLayout(
+                edges: [0, 0, 1, 1], far: [1, 1, 0, 0], patternScale: scale, general: true,
+                calmX: [lyricLeftDp - 60, widthDp], pivotDp: [lyricLeftDp - 20, heightDp * 0.54], dir: -1,
+                sideFeather: focusTwoColumnSideFeather, readable: focusArtFirstReadable,
+                bottomFeather: focusTwoColumnBottomFeather, bleedWobble: focusTwoColumnBleedWobble,
+                bleedReach: focusTwoColumnBleedReach, bleedSwirl: focusTwoColumnBleedSwirl,
+                flowTear: focusTwoColumnFlowTear
+            ),
+            frame: FocusLyricFrame(
+                winTop: lyricsTopDp.isNaN ? 96 : lyricsTopDp + 14, winBottom: bottom, row1: bottom - 24,
+                lyricX: lyricLeftDp, lyricWidth: lyricWidthDp, dir: -1, edgeFade: 1
+            ),
+            spine: nil,
+            about: [focusAboutX, side + focusAboutUnderCover, side - focusAboutX - 8]
+        )
+    }
+    let halfSide = min(widthDp, heightDp * 0.5)
+    let capped = halfSide < widthDp - 1
+    let withSpine = capped && widthDp >= focusSpineMinWindow && widthDp - halfSide >= focusSpineWidth + 2 * focusSpineGap
+    let titleDp = titleTopDp.isNaN ? controlsTopDp + 120 : titleTopDp
+    let side: Float
+    if withSpine {
+        // never so big that a short square window falls under two lines
+        let room = min(widthDp - focusSpineWidth - 2 * focusSpineGap, titleDp - focusMinLyricsRoom)
+        side = max(halfSide, min(widthDp * focusBigCoverMaxShare, room))
+    } else {
+        side = halfSide
+    }
+    let layout: FocusInkLayout
+    if withSpine {
+        layout = FocusInkLayout(
+            edges: [0, 0, 1, 1], far: [1, 1, 0, 0], patternScale: scale, general: true, calmX: [-1e5, 1e5],
+            pivotDp: [widthDp * 0.65, heightDp * 0.7], dir: 1, sideFeather: focusWideSideFeather,
+            readable: focusArtFirstReadable
+        )
+    } else if capped {
+        layout = FocusInkLayout(
+            edges: [1, 0, 1, 1], far: [0, 1, 0, 0], patternScale: scale, general: true, calmX: [-1e5, 1e5],
+            pivotDp: [widthDp * 0.65, heightDp * 0.7], dir: 1, sideFeather: focusCappedSideFeather,
+            readable: focusArtFirstReadable
+        )
+    } else {
+        layout = .phone(widthDp, heightDp)
+    }
+    // the app list's top (the hand-off), but never inside the cover's dissolve
+    let winTop: Float
+    if withSpine {
+        winTop = min(side + focusBigCoverLyricGap, titleDp - focusTwoLinesDp)
+    } else if lyricsTopDp.isNaN {
+        winTop = min(max(controlsTopDp - 199, side + 40), side + 83)
+    } else {
+        winTop = max(lyricsTopDp + 14, side + 24)
+    }
+    return FocusStageGeometry(
+        coverFull: [withSpine ? 0 : (widthDp - side) / 2, 0, side, side],
+        layout: layout,
+        frame: FocusLyricFrame(
+            winTop: winTop,
+            winBottom: titleTopDp.isNaN ? controlsTopDp + 120 : titleTopDp,
+            row1: controlsTopDp,
+            lyricX: lyricLeftDp.isNaN ? 24 : lyricLeftDp,
+            lyricWidth: lyricWidthDp,
+            // the big-cover layouts: as many lines as fit between the cover's foot and the title
+            emergeAt: withSpine ? titleDp - focusTitleClearance : .nan
+        ),
+        spine: withSpine ? spineBeside(side + focusSpineGap, side) : nil,
+        about: nil
+    )
+}

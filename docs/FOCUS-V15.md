@@ -435,3 +435,55 @@ Renders: `focus-v15-android/side-by-side/layout-dusk-dark-wide-1280x800-t11.2.jp
 - **SkSL compile:** both shaders compile as Skia runtime effects (CanvasKit's SkSL compiler, the language AGSL is).
 - **Reference renders:** `FocusInkRenderDumpTest` (opt-in: `FOCUS_INK_DUMP`, `FOCUS_INK_COVERS`) dumps one frame's real uniforms and an AWT glyph atlas. A small shim turns the AGSL in `FocusInkShaders.kt` into GLSL and runs it in headless WebGL next to the prototype at the same time and cover. Covered: still frames, top exit and track change, light and dark. The pool matches the prototype's own framebuffer almost pixel for pixel; the remaining differences are grain phase and font rasteriser.
 - **Not verified:** the on-device look (real AGSL, RenderEffect and offscreen-layer behaviour, colour management), performance and battery, the enter and exit transition, track changes on real playback, TalkBack, and the API < 33 fallback. These need a phone.
+
+## iOS
+
+The iOS port (2026-12-06) matches Android's #482 + #487 (round 7d and the interactions). Code: `iosApp/Yoin/NowPlaying/FocusInk/`.
+
+| File | What |
+|---|---|
+| `FocusInk.metal` | The four passes (pool, base, cover, line), ported line for line from `FocusInkShaders.kt`. |
+| `FocusInkGPUTypes.swift` | The uniform blocks, mirrored field for field with the Metal structs (every field a float4). |
+| `FocusInkParams.swift` … `FocusInkUniforms.swift` | The pure Kotlin ported unchanged: params, colour, palette, motion, text, interactions, tiles, geometry, uniforms. |
+| `FocusInkAtlas.swift` | The glyph atlas with Core Text. |
+| `FocusInkRenderer.swift` | Metal: the pipelines, the pool ring, the composite. |
+| `FocusInkStage.swift` | The frame loop (the `MTKView`'s display link), the song's art and lyrics, the track change, the interactions. |
+| `FocusInkHost.swift` | What the layouts report and get back, and `FocusInkClock`: the app's side on the stage's clock. |
+| `FocusInkNowPlaying.swift` | The song for the stage (engine or mock), the tap layer, About under the two-column cover. |
+| `FocusInkPerf.swift` | The frame budget log (`-focusInkPerf YES`). |
+
+**Pipeline.**
+- **The pool** renders into a small offscreen texture: 0.35 px per point at ≤ 20 Hz on the normal rung, with the same quality ladder and governor as Android. It renders only when its uniforms change, at rest too, so it is ready when focus is tapped.
+- On iOS the pool is encoded into the same command buffer as the frame that asks for it. Metal encoding is cheap and never waits for the GPU, so it needs no thread of its own.
+- **The history** for the interactions' advection is the previous texture of a ring of three. On a track change the next song's first texture still advects from the last one, so a ripple alive across the change carries the pool as it was rather than black.
+- **The composite** draws three passes into a transparent `MTKView` under Now Playing's content: the base full screen, the cover over its reach, and one draw per lyric line over its own quad. It cross-fades the pool's two newest textures.
+- **Pacing.** The composite redraws ≤ 60 Hz while something glides, at the rung's quiet rate (30 Hz) while only the pool moves, and not at all when nothing changes. At rest, once the song is prepared, the view pauses its display link.
+- **Two guards keep the main thread free.** With two frames still on the GPU, a tick skips drawing. Where the compositor is slow to hand back drawables, the composite drops to every other vsync instead of blocking.
+
+**What iOS does differently, and why:**
+- **Textures** are sampled in normalised coordinates. `fieldAt` reads `fc / uScr`, and the atlas slots are normalised rects.
+- **The cover's blur levels** come from real mipmaps (8-bit RGBA with a generated mip chain) instead of the 128 / 32 px copies. The AGSL's lod is offset by log2(width / 1024), so lod 3 and lod 5 land where Android's copies were.
+- **The glyph atlas** is drawn with Core Text into R (sharp), G (blur 1.6 pt) and B (blur 5 pt), using Core Image's Gaussian. Ligatures and contextual alternates are off. Each grapheme of the sharp mask is drawn at the mean of the two styles' caret offsets (Android round 4/5). Joined scripts are drawn whole.
+- **The type** is the iOS Focus mapping of Android's: Google Sans Flex Rounded SemiBold (the bundled variable font, `Tokens.type.roundedSemiBold`) for the current line and Google Sans Flex 400 for the rest, with the app's CJK cascade picked from the song's lines. The sizes are 25.6 / 22.4 pt × the Dynamic Type scale, at most 1.3×.
+- **One clock.** The stage's progress is Android's `FocusInkHandoff` (0.9 s in, 0.5 s out, 0.35 s with Reduce Motion). The app's own pose, chrome (gone by e .33, back early leaving), lyric list (e .12–.50) and text tones are SwiftUI `CustomAnimation`s (`FocusInkPhaseAnimation`). They run the same e(t) — the handoff's own 0.06 s ease-in, solved in closed form — and the same phase curves, started in the transaction that sets the stage's target.
+- **Layouts:**
+  - **iPhone:** the phone layout. In focus the pills step away, and the pose's slack and the pills' slot go to the lyric window, so the transport sits on the hero as Android's does.
+  - **The window's top** follows the prototype's rule, clamp(PAUSE row − 199, cover + 40, cover + 83), not the app list's top. iOS's focus pose puts its list about 60 pt lower than Android's, which left room for only one line above the transport.
+  - **iPad portrait** (the enlarged column): the big cover top-left at 86 % of the width, the spine in its strip, as many lines as fit down to the title.
+  - **iPad landscape** (two columns): the cover top-left, the lyrics in the right column, About under the cover. The title and the transport move to the left column's foot, as Android's title stays bottom-left. iOS's two-column focus pose grows the cover nearly to the title, so the stage's cover stops 106 pt above it (About's gap, three lines and a margin).
+- **Controls auto-hide** in every layout Focus v15 draws: they leave with the entry, and a tap brings them back for 4 s. Taps are answered by a UIKit layer that is hit only on an ink line, the stage's cover, or anywhere while the controls are away. Everywhere else touches go through to the transport, drags and the page's dismiss.
+- **The mock song** (no account: screenshots, the simulator) gets its lines 4.6 s apart, the prototype's fixed line length, and a playhead of its own. Its cover is the mock mesh rendered at 1024 px.
+- **Status-bar icons:** light over a dark cover top (luminance < .42) in the light theme. In the dark theme they are light already.
+
+**QA aids (DEBUG):** `-focusInkScript entry|interact|track` acts Focus out on the mock song:
+- `entry`: in and out three times;
+- `interact`: a lyric tap forward and back, a summon, play / pause twice, a skip, out;
+- `track`: two skips in focus.
+
+`-focusInkPerf YES` logs the budget every 2 s (`category == "FocusInk"`).
+
+**Checked:**
+- 2097 iOS unit tests pass, among them the ports of Android's palette golden, motion, interactions, transition, line continuity and uniforms tests. `FocusInkClockTests` checks that the app's animation runs the handoff's own e(t) and phase curves.
+- Simulator runs on iPhone 17 Pro / Pro Max and iPad Pro 13", portrait and landscape, light and dark, with Reduce Motion: stills, videos and strips of the entry, exit, rest and interactions.
+
+**Not checked:** the look and cost on a device. No physical device was used. On the simulator, the main thread spends 0.2–0.4 ms a frame on the iPhone; the iPad simulator's compositor hands back full-screen drawables at about 33 fps.
