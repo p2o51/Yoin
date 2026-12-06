@@ -122,6 +122,9 @@ protocol AppRemoteLink: AnyObject {
     func setShuffle(_ on: Bool)
     func setRepeat(_ mode: SPTAppRemotePlaybackOptionsRepeatMode)
     func fetchRecommendedContainers(_ completion: @escaping @MainActor ([SpotifyContentContainer]) -> Void)
+    /// The children of the content item at [uri] (a playlist's songs), a read only; nil when App Remote can't
+    /// read it (Android SpotifyContentBrowser.children).
+    func fetchContentChildren(_ uri: String, _ completion: @escaping @MainActor ([SpotifyContentItem]?) -> Void)
 }
 
 @MainActor
@@ -133,6 +136,10 @@ extension AppRemoteLink {
 
     func fetchRecommendedContainers(_ completion: @escaping @MainActor ([SpotifyContentContainer]) -> Void) {
         completion([])
+    }
+
+    func fetchContentChildren(_ uri: String, _ completion: @escaping @MainActor ([SpotifyContentItem]?) -> Void) {
+        completion(nil)
     }
 }
 
@@ -364,6 +371,20 @@ final class SpotifyRemote {
                 guard !resumed else { return }
                 resumed = true
                 cont.resume(returning: containers)
+            }
+        }
+    }
+
+    /// The children of [uri] through App Remote's content API (a Spotify-made playlist's songs, a radio's first
+    /// song's cover): a read, never a play. Nil when not connected or the read fails.
+    func fetchContentChildren(_ uri: String) async -> [SpotifyContentItem]? {
+        guard enabled(), let r = link, r.isConnected else { return nil }
+        return await withCheckedContinuation { cont in
+            var resumed = false
+            r.fetchContentChildren(uri) { items in
+                guard !resumed else { return }
+                resumed = true
+                cont.resume(returning: items)
             }
         }
     }
@@ -686,6 +707,28 @@ final class SDKAppRemoteLink: NSObject, AppRemoteLink {
                 let ordered = (0..<candidates.count).compactMap { box.items[$0] }
                 box.lock.unlock()
                 Task { @MainActor in completion(ordered) }
+            }
+        }
+    }
+
+    func fetchContentChildren(_ uri: String, _ completion: @escaping @MainActor ([SpotifyContentItem]?) -> Void) {
+        guard let api = remote.contentAPI else {
+            completion(nil)
+            return
+        }
+        // Reads only: the item for the uri, then its children. Nothing here plays.
+        api.fetchContentItem(forURI: uri) { result, error in
+            guard error == nil, let item = result as? SPTAppRemoteContentItem else {
+                Task { @MainActor in completion(nil) }
+                return
+            }
+            api.fetchChildren(of: item) { children, error in
+                let mapped: [SpotifyContentItem]? = error != nil ? nil : (children as? [SPTAppRemoteContentItem])?.map {
+                    SpotifyContentItem(title: $0.title ?? "", subtitle: $0.subtitle ?? "", uri: $0.uri,
+                                       imageIdentifier: $0.imageIdentifier, isPlayable: $0.isPlayable,
+                                       isContainer: $0.isContainer)
+                }
+                Task { @MainActor in completion(mapped) }
             }
         }
     }
