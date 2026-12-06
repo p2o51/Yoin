@@ -37,7 +37,7 @@ enum class InboxOrigin(val token: String) {
     /** A music link Yoin noticed on the clipboard. */
     Link("link"),
 
-    /** Heard around the listener (song recognition; not offered yet, [InboxFeatures.RECOGNITION_ENABLED]). */
+    /** Heard around the listener (song recognition, [InboxFeatures.RECOGNITION_COMPILED]). */
     Recognized("recognized"),
     ;
 
@@ -78,10 +78,15 @@ fun interface InboxEntitlement {
     }
 }
 
-/** Ways in not offered yet, each behind one switch. */
+/** Ways in that depend on what the build holds. */
 object InboxFeatures {
-    /** Song recognition (听歌识曲): off until a real recognizer is in; no fake one ships. */
-    const val RECOGNITION_ENABLED: Boolean = false
+    /**
+     * Song recognition (听歌识曲) is built in: Apple's ShazamKit AAR was in app/libs (app/build.gradle.kts). The
+     * "+" sheet offers it only when this holds and a developer token is in hand
+     * ([com.gpo.yoin.data.recognition.SongRecognition.isAvailable]); builds without the AAR never show it. No fake
+     * recognizer ships: the debug-only `-PyoinFakeRecognizer=true` is the one way to see it without ShazamKit.
+     */
+    const val RECOGNITION_COMPILED: Boolean = com.gpo.yoin.data.recognition.shazam.ShazamKitRecognizers.COMPILED
 }
 
 /** Something about to be added. [known] is where it already is, when it came from one of the listener's accounts. */

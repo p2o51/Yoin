@@ -12,11 +12,19 @@ import com.gpo.yoin.data.inbox.InboxEntry
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.data.inbox.InboxKnownMatch
 import com.gpo.yoin.data.inbox.InboxMatch
+import com.gpo.yoin.data.inbox.InboxMatcher
 import com.gpo.yoin.data.inbox.InboxOrigin
+import com.gpo.yoin.data.inbox.inboxSongDraft
+import com.gpo.yoin.data.inbox.resolveRecognized
 import com.gpo.yoin.data.local.Profile
 import com.gpo.yoin.data.model.Album
 import com.gpo.yoin.data.model.CoverRef
 import com.gpo.yoin.data.model.Track
+import com.gpo.yoin.data.recognition.RecognitionError
+import com.gpo.yoin.data.recognition.RecognitionState
+import com.gpo.yoin.data.recognition.RecognizedTrack
+import com.gpo.yoin.data.recognition.SongRecognition
+import com.gpo.yoin.data.recognition.SongRecognizer
 import com.gpo.yoin.data.remote.musicbrainz.BarcodeRelease
 import com.gpo.yoin.data.source.MusicSource
 import com.gpo.yoin.ui.common.AppNotice
@@ -51,6 +59,9 @@ class InboxViewModel internal constructor(
     private val notices: AppNotices,
     private val archiveNoteSeen: () -> Boolean = { true },
     private val markArchiveNoteSeen: () -> Unit = {},
+    /** 听歌识曲, or null in a build without a recognizer (no ShazamKit AAR): never offered then. */
+    private val recognition: SongRecognition? = null,
+    private val matcher: InboxMatcher = InboxMatcher(),
 ) : ViewModel() {
 
     internal constructor(container: AppContainer) : this(
@@ -62,6 +73,7 @@ class InboxViewModel internal constructor(
         notices = container.appNotices,
         archiveNoteSeen = container.inboxEntitlement::archiveNoteSeen,
         markArchiveNoteSeen = container.inboxEntitlement::markArchiveNoteSeen,
+        recognition = container.songRecognition,
     )
 
     private val archiveNote = MutableStateFlow(false)
@@ -112,6 +124,9 @@ class InboxViewModel internal constructor(
 
     private var searchJob: Job? = null
     private var barcodeJob: Job? = null
+    private var recognizeJob: Job? = null
+    private var recognizer: SongRecognizer? = null
+    private var availabilityJob: Job? = null
 
     // ── The list ────────────────────────────────────────────────────────────────────────────────────
 
@@ -162,13 +177,16 @@ class InboxViewModel internal constructor(
     // ── The "+" sheet ───────────────────────────────────────────────────────────────────────────────
 
     fun openSheet(mode: InboxSheetMode = InboxSheetMode.Pick) {
-        _sheet.value = InboxSheetState(open = true, mode = mode)
+        val canRecognize = _sheet.value.canRecognize
+        _sheet.value = InboxSheetState(open = true, mode = mode, canRecognize = canRecognize)
+        checkRecognition()
     }
 
     fun closeSheet() {
         searchJob?.cancel()
         barcodeJob?.cancel()
-        _sheet.update { it.copy(open = false) }
+        stopListening()
+        _sheet.update { it.copy(open = false, recognize = InboxRecognizeState.Idle) }
     }
 
     fun showMode(mode: InboxSheetMode) = _sheet.update { it.copy(mode = mode) }
@@ -235,38 +253,114 @@ class InboxViewModel internal constructor(
         }
     }
 
+    // ── 听歌识曲 ─────────────────────────────────────────────────────────────────────────────────────
+
+    /** Whether recognition can be offered: asked each time the sheet opens until it can (a token fetched). */
+    private fun checkRecognition() {
+        val recognition = recognition ?: return
+        if (_sheet.value.canRecognize || availabilityJob?.isActive == true) return
+        availabilityJob = viewModelScope.launch {
+            val available = recognition.isAvailable()
+            _sheet.update { it.copy(canRecognize = available) }
+        }
+    }
+
+    /**
+     * 识别歌曲 tapped: listens at once with the microphone allowed ([micGranted]); without it, first says why
+     * (the rationale, whose 继续 asks Android: [onMicPermission]).
+     */
+    fun identify(micGranted: Boolean) {
+        if (recognition == null || !_sheet.value.canRecognize) return
+        _sheet.update { it.copy(mode = InboxSheetMode.Recognize) }
+        if (micGranted) {
+            listen()
+        } else {
+            stopListening()
+            _sheet.update { it.copy(recognize = InboxRecognizeState.Rationale) }
+        }
+    }
+
+    /** Android's answer: listens when allowed; else says so ([canAskAgain] false: only Settings can change it). */
+    fun onMicPermission(granted: Boolean, canAskAgain: Boolean) {
+        if (_sheet.value.mode != InboxSheetMode.Recognize) return
+        if (granted) {
+            listen()
+        } else {
+            _sheet.update { it.copy(recognize = InboxRecognizeState.Denied(permanent = !canAskAgain)) }
+        }
+    }
+
+    /** 取消 while listening, or 暂不 on the rationale: the microphone closes and the sheet goes back to its ways in. */
+    fun cancelRecognition() {
+        stopListening()
+        _sheet.update { it.copy(mode = InboxSheetMode.Pick, recognize = InboxRecognizeState.Idle) }
+    }
+
+    private fun stopListening() {
+        recognizer?.cancel()
+        recognizer = null
+        recognizeJob?.cancel()
+        recognizeJob = null
+    }
+
+    private fun listen() {
+        val recognition = recognition ?: return
+        stopListening()
+        val listener = recognition.recognizer()
+        recognizer = listener
+        _sheet.update { it.copy(recognize = InboxRecognizeState.Listening) }
+        recognizeJob = viewModelScope.launch {
+            listener.start().collect { state ->
+                when (state) {
+                    RecognitionState.Listening -> showRecognize(InboxRecognizeState.Listening)
+                    RecognitionState.Matching -> showRecognize(InboxRecognizeState.Matching)
+                    is RecognitionState.Match -> {
+                        showRecognize(InboxRecognizeState.Matching)
+                        showRecognize(InboxRecognizeState.Added(addRecognized(state.track)))
+                    }
+                    RecognitionState.NoMatch -> showRecognize(InboxRecognizeState.NoMatch)
+                    is RecognitionState.Error -> showRecognize(
+                        if (state.reason == RecognitionError.PermissionMissing) {
+                            // The microphone went away (revoked meanwhile): nothing was recorded.
+                            InboxRecognizeState.Denied(permanent = false)
+                        } else {
+                            InboxRecognizeState.Failed(state.reason)
+                        },
+                    )
+                }
+            }
+            if (recognizer === listener) recognizer = null
+        }
+    }
+
+    private fun showRecognize(state: InboxRecognizeState) = _sheet.update { it.copy(recognize = state) }
+
+    /**
+     * A recognized song into the Inbox, exactly as a search hit goes in: resolved to the account in use first
+     * (ISRC, then title + artist), its per-account matches searched in the background once added.
+     */
+    private suspend fun addRecognized(track: RecognizedTrack): InboxHitUi {
+        val source = activeSource.value
+        val profileId = activeProfileId.value
+        val resolved = matcher.resolveRecognized(track, source, profileId)
+        coordinator.add(resolved.draft)
+        val hit = resolved.track?.let { found -> source?.let { songHit(found, it, profileId).copy(draft = resolved.draft) } }
+            ?: InboxHitUi(
+                key = "recognized:${resolved.draft.title}|${resolved.draft.artist}",
+                kind = InboxKind.Song,
+                title = resolved.draft.title,
+                line = listOfNotNull(resolved.draft.artist, resolved.draft.album).filter(String::isNotBlank).joinToString(" · "),
+                coverUrl = resolved.draft.artworkUrl,
+                inInbox = false,
+                draft = resolved.draft,
+            )
+        return hit.copy(inInbox = true)
+    }
+
     // ── Hits ────────────────────────────────────────────────────────────────────────────────────────
 
     private fun songHit(track: Track, source: MusicSource, profileId: String?): InboxHitUi {
-        val draft = InboxDraft(
-            kind = InboxKind.Song,
-            title = track.title.orEmpty(),
-            artist = track.artist.orEmpty(),
-            album = track.album,
-            artworkUrl = (track.coverArt as? CoverRef.Url)?.url,
-            coverKey = (track.coverArt as? CoverRef.SourceRelative)?.let(CoverRef::toStorageKey),
-            coverProfileId = profileId,
-            isrc = track.extras[Track.EXTRA_ISRC],
-            durationSec = track.durationSec,
-            origin = InboxOrigin.Searched,
-            originProvider = track.id.provider,
-            originId = track.id.rawId,
-            known = profileId?.let {
-                InboxKnownMatch(
-                    it,
-                    InboxMatch(
-                        provider = track.id.provider,
-                        state = InboxMatch.State.Found(
-                            mediaId = track.id.rawId,
-                            title = track.title.orEmpty(),
-                            detail = track.album,
-                            year = track.year,
-                            inLibrary = track.isStarred,
-                        ),
-                    ),
-                )
-            },
-        )
+        val draft = inboxSongDraft(track, profileId, InboxOrigin.Searched)
         return InboxHitUi(
             key = "song:${track.id}",
             kind = InboxKind.Song,

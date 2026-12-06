@@ -263,6 +263,32 @@ class AppContainer(private val context: Context) {
     val inboxEntitlement: com.gpo.yoin.data.inbox.InboxEntitlementStore get() = featureGraph.inboxEntitlement
     val openInInbox: com.gpo.yoin.data.inbox.OpenInInbox get() = featureGraph.openInInbox
     val inboxBarcodes: com.gpo.yoin.data.remote.musicbrainz.MusicBrainzBarcodeClient get() = featureGraph.barcodeClient
+
+    /**
+     * The Inbox's 听歌识曲, or null when this build has no recognizer. ShazamKit (with its AAR in app/libs) is offered
+     * once Yoin's developer token can be fetched; a debug build made with -PyoinFakeRecognizer=true plays a script.
+     */
+    val songRecognition: com.gpo.yoin.data.recognition.SongRecognition? by lazy {
+        val tokens = networkGraph.yoinDeveloperTokens
+        when {
+            BuildConfig.FAKE_SONG_RECOGNIZER -> com.gpo.yoin.data.recognition.SongRecognition(
+                ready = { true },
+                newRecognizer = { com.gpo.yoin.data.recognition.FakeSongRecognizer() },
+            )
+            com.gpo.yoin.data.inbox.InboxFeatures.RECOGNITION_COMPILED -> com.gpo.yoin.data.recognition.SongRecognition(
+                ready = {
+                    tokens.token()
+                    true
+                },
+                newRecognizer = {
+                    requireNotNull(
+                        com.gpo.yoin.data.recognition.shazam.ShazamKitRecognizers.create(context) { tokens.token() },
+                    )
+                },
+            )
+            else -> null
+        }
+    }
     val albumMemoryTitleResolver: AlbumMemoryTitleResolver get() = featureGraph.albumMemoryTitleResolver
     val mentionResolver: MentionResolver get() = featureGraph.mentionResolver
     val noteBacklinks: NoteBacklinkRepository get() = featureGraph.noteBacklinks

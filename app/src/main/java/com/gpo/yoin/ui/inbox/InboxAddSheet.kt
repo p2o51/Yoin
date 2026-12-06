@@ -3,7 +3,16 @@
 
 package com.gpo.yoin.ui.inbox
 
+import android.Manifest
 import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.provider.Settings
+import androidx.activity.compose.LocalActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.togetherWith
@@ -62,6 +71,9 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.core.app.ActivityCompat
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import com.gpo.yoin.R
 import com.gpo.yoin.data.inbox.InboxKind
 import com.gpo.yoin.symbols.YoinSymbols
@@ -81,10 +93,10 @@ import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 
 /**
- * The Inbox's "+": a bottom sheet with the ways in — type to search (the account in use's own search) or scan an
- * album's barcode (Google's code scanner, then MusicBrainz for the release). Song recognition isn't offered yet
- * ([com.gpo.yoin.data.inbox.InboxFeatures.RECOGNITION_ENABLED]). The sheet's content changes in place, its height
- * following on the spatial spring; the sheet's own back and drag close it.
+ * The Inbox's "+": a bottom sheet with the ways in — type to search (the account in use's own search), identify a
+ * song playing nearby (听歌识曲: only where a recognizer is built in and ready, [InboxSheetState.canRecognize]) or
+ * scan an album's barcode (Google's code scanner, then MusicBrainz for the release). The sheet's content changes in
+ * place, its height following on the spatial spring; the sheet's own back and drag close it (and stop a listen).
  */
 @Composable
 internal fun InboxAddSheet(
@@ -94,8 +106,23 @@ internal fun InboxAddSheet(
     onAdd: (InboxHitUi) -> Unit,
     onBarcode: (String) -> Unit,
     onModeChange: (InboxSheetMode) -> Unit,
+    onIdentify: (micGranted: Boolean) -> Unit = {},
+    onMicPermission: (granted: Boolean, canAskAgain: Boolean) -> Unit = { _, _ -> },
+    onCancelRecognition: () -> Unit = {},
 ) {
     val context = LocalContext.current
+    val activity = LocalActivity.current
+    val micGranted = { ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED }
+    val micRequest = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+        // After a refusal Android still offers to ask while it would show a rationale; not after "don't ask again".
+        val canAskAgain = activity?.let { ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.RECORD_AUDIO) } ?: true
+        onMicPermission(granted, canAskAgain)
+    }
+    // Back from the app's settings with the microphone allowed: listen without another tap.
+    LifecycleResumeEffect(state.recognize) {
+        if (state.recognize is InboxRecognizeState.Denied && micGranted()) onIdentify(true)
+        onPauseOrDispose {}
+    }
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -108,6 +135,14 @@ internal fun InboxAddSheet(
             onAdd = onAdd,
             onScan = { launchInboxBarcodeScan(context, onBarcode) },
             onModeChange = onModeChange,
+            onIdentify = { onIdentify(micGranted()) },
+            onAllowMic = { micRequest.launch(Manifest.permission.RECORD_AUDIO) },
+            onOpenAppSettings = {
+                context.startActivity(
+                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.fromParts("package", context.packageName, null)),
+                )
+            },
+            onCancelRecognition = onCancelRecognition,
             modifier = Modifier.navigationBarsPadding().imePadding(),
         )
     }
@@ -133,6 +168,10 @@ internal fun InboxAddSheetContent(
     onModeChange: (InboxSheetMode) -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = true,
+    onIdentify: () -> Unit = {},
+    onAllowMic: () -> Unit = {},
+    onOpenAppSettings: () -> Unit = {},
+    onCancelRecognition: () -> Unit = {},
 ) {
     Column(modifier.fillMaxWidth().padding(bottom = 16.dp)) {
         AnimatedContent(
@@ -157,16 +196,25 @@ internal fun InboxAddSheetContent(
                     onQuery = onQuery,
                     onFocus = { onModeChange(InboxSheetMode.Search) },
                     onScan = onScan,
+                    canRecognize = state.canRecognize,
+                    onIdentify = onIdentify,
                 )
                 InboxSheetMode.Search -> SearchContent(state, onQuery, onAdd, autoFocus)
                 InboxSheetMode.Barcode -> BarcodeContent(state.barcode, onAdd, onScan)
+                InboxSheetMode.Recognize -> InboxRecognizeContent(
+                    state = state.recognize,
+                    onIdentify = onIdentify,
+                    onAllowMic = onAllowMic,
+                    onOpenAppSettings = onOpenAppSettings,
+                    onCancel = onCancelRecognition,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun SheetTitle(text: String) {
+internal fun SheetTitle(text: String) {
     Text(
         text = text,
         style = MaterialTheme.typography.titleLarge,
@@ -215,7 +263,14 @@ private fun SearchField(
 }
 
 @Composable
-private fun PickContent(query: String, onQuery: (String) -> Unit, onFocus: () -> Unit, onScan: () -> Unit) {
+private fun PickContent(
+    query: String,
+    onQuery: (String) -> Unit,
+    onFocus: () -> Unit,
+    onScan: () -> Unit,
+    canRecognize: Boolean,
+    onIdentify: () -> Unit,
+) {
     val haptics = rememberYoinHaptics()
     Column {
         SheetTitle(stringResource(R.string.inbox_sheet_title))
@@ -225,6 +280,23 @@ private fun PickContent(query: String, onQuery: (String) -> Unit, onFocus: () ->
             modifier = Modifier.onFocusChanged { if (it.isFocused) onFocus() },
         )
         Spacer(Modifier.height(12.dp))
+        // Offered once a recognizer is ready (its developer token fetched): grows in, the sheet following.
+        AnimatedVisibility(
+            visible = canRecognize,
+            enter = YoinMotion.expandVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeIn(role = YoinMotionRole.Standard),
+            exit = YoinMotion.shrinkVertically(role = YoinMotionRole.Expressive) + YoinMotion.fadeOut(role = YoinMotionRole.Standard),
+        ) {
+            WayTile(
+                icon = YoinSymbols.Mic,
+                title = stringResource(R.string.inbox_sheet_identify),
+                hint = stringResource(R.string.inbox_sheet_identify_hint),
+                onClick = {
+                    haptics.performClick()
+                    onIdentify()
+                },
+                modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp).fillMaxWidth(),
+            )
+        }
         WayTile(
             icon = YoinSymbols.Qr,
             title = stringResource(R.string.inbox_sheet_scan),
@@ -323,7 +395,7 @@ private fun SearchContent(state: InboxSheetState, onQuery: (String) -> Unit, onA
 }
 
 @Composable
-private fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, modifier: Modifier = Modifier, cover: Int = 52) {
+internal fun HitRow(hit: InboxHitUi, onAdd: (InboxHitUi) -> Unit, modifier: Modifier = Modifier, cover: Int = 52) {
     val haptics = rememberYoinHaptics()
     Row(
         modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),

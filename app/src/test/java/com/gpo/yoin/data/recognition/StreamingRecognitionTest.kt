@@ -1,0 +1,185 @@
+package com.gpo.yoin.data.recognition
+
+import kotlin.coroutines.EmptyCoroutineContext
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.toList
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.currentTime
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class StreamingRecognitionTest {
+
+    private val ajala = RecognizedTrack(title = "Ajala", artist = "Ezra Collective", isrc = "ISRC1")
+
+    /** 100 ms chunks for as long as it's collected; [open] says whether the microphone is open now. */
+    private class ScriptedCapture(private val failAfterMs: Long? = null, private val failWith: RecognitionError? = null) : AudioCapture {
+        var open = false
+        var chunks = 0
+        override fun chunks(): Flow<AudioChunk> = flow {
+            open = true
+            try {
+                var t = 0L
+                while (true) {
+                    if (failAfterMs != null && t >= failAfterMs) throw RecognitionException(failWith!!)
+                    delay(100)
+                    t += 100
+                    chunks++
+                    emit(AudioChunk(ByteArray(4), 4, t))
+                }
+            } finally {
+                open = false
+            }
+        }
+    }
+
+    private class ScriptedMatcher : StreamingMatcher {
+        val answers = MutableSharedFlow<StreamResult>(extraBufferCapacity = 8)
+        var fed = 0
+        override fun feed(chunk: AudioChunk) {
+            fed++
+        }
+        override fun results(): Flow<StreamResult> = answers
+    }
+
+    private fun recognition(capture: AudioCapture, matcher: StreamingMatcher) =
+        streamingRecognition(capture, { matcher }, maxListenMs = 12_000, graceMs = 3_000, feedContext = EmptyCoroutineContext)
+
+    @Test
+    fun should_endAtOnce_and_closeTheMicrophone_when_theFirstMatchComes() = runTest {
+        val capture = ScriptedCapture()
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(capture, matcher).toList(states) }
+        advanceTimeBy(1_050)
+        assertTrue(capture.open)
+        matcher.answers.emit(StreamResult.NoMatch)
+        advanceTimeBy(1_000)
+        matcher.answers.emit(StreamResult.Match(ajala))
+        runCurrent()
+        job.join()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Match(ajala)), states)
+        assertFalse(capture.open)
+        assertTrue(matcher.fed > 0)
+        assertTrue(currentTime < 12_000)
+    }
+
+    @Test
+    fun should_matchThenSayNoMatch_when_nothingMatchesIn12Seconds() = runTest {
+        val capture = ScriptedCapture()
+        val matcher = ScriptedMatcher()
+        val states = recognition(capture, matcher).toList()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Matching, RecognitionState.NoMatch), states)
+        assertEquals(12_000L + 3_000L, currentTime)
+        assertFalse(capture.open)
+        assertTrue(capture.chunks >= 119) // 100 ms chunks for 12 s
+    }
+
+    @Test
+    fun should_takeALateMatch_when_itComesWhileMatching() = runTest {
+        val capture = ScriptedCapture()
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(capture, matcher).toList(states) }
+        advanceTimeBy(13_000)
+        assertEquals(RecognitionState.Matching, states.last())
+        matcher.answers.emit(StreamResult.Match(ajala))
+        runCurrent()
+        job.join()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Matching, RecognitionState.Match(ajala)), states)
+    }
+
+    @Test
+    fun should_sayTheNetworkFailed_when_noAnswerEverCameBack() = runTest {
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(ScriptedCapture(), matcher).toList(states) }
+        advanceTimeBy(3_050)
+        matcher.answers.emit(StreamResult.Failed(RecognitionError.Network, retryable = true))
+        runCurrent()
+        job.join()
+
+        assertEquals(RecognitionState.Error(RecognitionError.Network), states.last())
+    }
+
+    @Test
+    fun should_sayNoMatch_when_aFailurePassedAndLaterAnswersCameBack() = runTest {
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(ScriptedCapture(), matcher).toList(states) }
+        advanceTimeBy(3_050)
+        matcher.answers.emit(StreamResult.Failed(RecognitionError.Network, retryable = true))
+        advanceTimeBy(3_000)
+        matcher.answers.emit(StreamResult.NoMatch)
+        runCurrent()
+        job.join()
+
+        assertEquals(RecognitionState.NoMatch, states.last())
+    }
+
+    @Test
+    fun should_stopAtOnce_when_theTokenIsRefused() = runTest {
+        val capture = ScriptedCapture()
+        val matcher = ScriptedMatcher()
+        val states = mutableListOf<RecognitionState>()
+        val job = launch { recognition(capture, matcher).toList(states) }
+        advanceTimeBy(2_050)
+        matcher.answers.emit(StreamResult.Failed(RecognitionError.Unauthorized, retryable = false))
+        runCurrent()
+        job.join()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Error(RecognitionError.Unauthorized)), states)
+        assertFalse(capture.open)
+    }
+
+    @Test
+    fun should_recordNothing_when_theMicrophonePermissionIsMissing() = runTest {
+        val matcher = ScriptedMatcher()
+        val capture = ScriptedCapture(failAfterMs = 0, failWith = RecognitionError.PermissionMissing)
+        val states = recognition(capture, matcher).toList()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Error(RecognitionError.PermissionMissing)), states)
+        assertEquals(0, matcher.fed)
+        assertEquals(0L, currentTime)
+    }
+
+    @Test
+    fun should_sayUnavailable_when_theMatcherCantBeOpened() = runTest {
+        val capture = ScriptedCapture()
+        val states = streamingRecognition(
+            capture,
+            { throw RecognitionException(RecognitionError.Unavailable) },
+            feedContext = EmptyCoroutineContext,
+        ).toList()
+
+        assertEquals(listOf(RecognitionState.Listening, RecognitionState.Error(RecognitionError.Unavailable)), states)
+        assertEquals(0, capture.chunks)
+    }
+
+    @Test
+    fun should_endWithoutAFinalState_when_cancelled() = runTest {
+        val capture = ScriptedCapture()
+        val matcher = ScriptedMatcher()
+        val recognizer = StreamingSongRecognizer(capture) { matcher }
+        val states = mutableListOf<RecognitionState>()
+        // The real recognizer feeds on Dispatchers.IO; here the capture is virtual, so stop it while it's open.
+        val job = launch { recognizer.start().toList(states) }
+        runCurrent()
+        recognizer.cancel()
+        job.join()
+
+        assertEquals(listOf<RecognitionState>(RecognitionState.Listening), states)
+        assertFalse(states.any { it.isFinal })
+    }
+}

@@ -306,6 +306,9 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
                 onAdd = viewModel::add,
                 onBarcode = viewModel::onBarcode,
                 onModeChange = viewModel::showMode,
+                onIdentify = viewModel::identify,
+                onMicPermission = viewModel::onMicPermission,
+                onCancelRecognition = viewModel::cancelRecognition,
             )
         }
     }

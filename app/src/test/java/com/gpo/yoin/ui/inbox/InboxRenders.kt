@@ -71,7 +71,8 @@ import org.robolectric.annotation.GraphicsMode
  * Review renders of the Inbox as shipped in Library (not a check: skipped unless YOIN_RENDER_OUT names a folder):
  * the real Library page with the Inbox chip on, over fixed rows. On a phone (412dp) light and dark, in Chinese:
  * the list with an entry opened, its end (the footnote), the full Inbox (the oldest dissolving, the red mark), the
- * capacity page, the empty Inbox, the "+" sheet (ways in, search results, a scanned barcode) and the Open in Yoin
+ * capacity page, the empty Inbox, the "+" sheet (ways in, search results, a scanned barcode, 听歌识曲's microphone
+ * rationale, listening, identifying, the song found and nothing found) and the Open in Yoin
  * card with 加入收件箱 and after it; on a tablet in portrait (800dp) and landscape (1280dp); and the full pair in
  * English. Files: `<YOIN_RENDER_OUT>/inbox-<frame>-<theme>-<screen>.png`.
  *
@@ -88,7 +89,7 @@ class InboxRenders {
 
     private var screen by mutableStateOf(Screen.List)
 
-    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetSearch, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, SheetArchived, CapacityDebug }
+    enum class Screen { List, ListEnd, Full, Capacity, Empty, Sheet, SheetSearch, SheetBarcode, Card, CardAdded, SwipeArchivePull, SwipeArchiveArmed, SwipeAddArmed, Archived, ArchiveNote, SheetArchived, CapacityDebug, SheetIdentify, RecognizeRationale, RecognizeListening, RecognizeMatching, RecognizeAdded, RecognizeNoMatch }
 
     @Config(qualifiers = "zh-rCN-w412dp-h915dp-notnight-xxhdpi")
     @Test fun phoneLight() = render("phone", "light", 412, 915, Screen.entries)
@@ -106,7 +107,7 @@ class InboxRenders {
     @Test fun tabletLandscapeLight() = render("tablet-land", "light", 1280, 800, listOf(Screen.List, Screen.Full, Screen.Sheet, Screen.Capacity))
 
     @Config(qualifiers = "en-rUS-w412dp-h915dp-notnight-xxhdpi")
-    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote))
+    @Test fun phoneEnglishLight() = render("phone-en", "light", 412, 915, listOf(Screen.List, Screen.Full, Screen.Capacity, Screen.Sheet, Screen.SwipeArchiveArmed, Screen.Archived, Screen.ArchiveNote, Screen.SheetIdentify, Screen.RecognizeRationale, Screen.RecognizeListening, Screen.RecognizeAdded, Screen.RecognizeNoMatch))
 
     private fun render(frame: String, theme: String, width: Int, height: Int, screens: List<Screen>) {
         val dir = out
@@ -206,6 +207,12 @@ class InboxRenders {
                         Screen.SheetArchived -> { { Sheet(archivedSheet(cover)) } }
                         Screen.SheetSearch -> { { Sheet(searchSheet(cover)) } }
                         Screen.SheetBarcode -> { { Sheet(barcodeSheet(cover)) } }
+                        Screen.SheetIdentify -> { { Sheet(InboxSheetState(open = true, canRecognize = true)) } }
+                        Screen.RecognizeRationale -> { { Sheet(recognizeSheet(InboxRecognizeState.Rationale)) } }
+                        Screen.RecognizeListening -> { { Sheet(recognizeSheet(InboxRecognizeState.Listening)) } }
+                        Screen.RecognizeMatching -> { { Sheet(recognizeSheet(InboxRecognizeState.Matching)) } }
+                        Screen.RecognizeAdded -> { { Sheet(recognizeSheet(recognizedSheetState(cover))) } }
+                        Screen.RecognizeNoMatch -> { { Sheet(recognizeSheet(InboxRecognizeState.NoMatch)) } }
                         else -> null
                     },
                 )
@@ -409,6 +416,17 @@ class InboxRenders {
                 hit("s2", InboxKind.Song, "Pharmacist", "Alvvays · Blue Rev", cover("al9", 12)),
                 hit("s3", InboxKind.Song, "Blue Rev (Live)", "Alvvays · Live at KEXP", cover("al14", 1)),
             ),
+        )
+
+        fun recognizeSheet(recognize: InboxRecognizeState) = InboxSheetState(
+            open = true,
+            mode = InboxSheetMode.Recognize,
+            canRecognize = true,
+            recognize = recognize,
+        )
+
+        fun recognizedSheetState(cover: (String, Int) -> String) = InboxRecognizeState.Added(
+            hit("r", InboxKind.Song, "Ajala", "Ezra Collective · Where I'm Meant to Be", cover("al0", 3), inInbox = true),
         )
 
         fun barcodeSheet(cover: (String, Int) -> String) = InboxSheetState(

@@ -43,14 +43,7 @@ class InboxMatcher {
     }
 
     private suspend fun findSong(entry: InboxEntry, source: MusicSource): InboxFound {
-        val meta = metadataOf(entry)
-        val byIsrc = entry.isrc?.let { isrc ->
-            quietly { source.library().tracksByIsrc(listOf(isrc))[isrc]?.firstOrNull() }
-        }
-        val hit = byIsrc ?: searchTrack(meta, source, OpenInMatcher.searchKeyword(meta))
-            ?: OpenInMatcher.titleKeyword(meta)
-                ?.takeIf { it != OpenInMatcher.searchKeyword(meta) }
-                ?.let { searchTrack(meta, source, it) }
+        val hit = findTrack(metadataOf(entry), source)
             ?: return InboxFound(InboxMatch(source.id, InboxMatch.State.NotFound))
         val inLibrary = trackInLibrary(hit, source)
         return InboxFound(
@@ -66,6 +59,21 @@ class InboxMatcher {
             ),
             artworkUrl = (hit.coverArt as? CoverRef.Url)?.url,
         )
+    }
+
+    /**
+     * The song [meta] names in [source]: by ISRC where the service can look one up, else the service's search for
+     * the cleaned keywords (then the title alone), taking the best hit only when the ranking counts it as the same
+     * song. Null when nothing does; throws when the service can't be reached.
+     */
+    suspend fun findTrack(meta: MusicLinkMetadata, source: MusicSource): Track? {
+        val byIsrc = meta.isrc?.let { isrc ->
+            quietly { source.library().tracksByIsrc(listOf(isrc))[isrc]?.firstOrNull() }
+        }
+        return byIsrc ?: searchTrack(meta, source, OpenInMatcher.searchKeyword(meta))
+            ?: OpenInMatcher.titleKeyword(meta)
+                ?.takeIf { it != OpenInMatcher.searchKeyword(meta) }
+                ?.let { searchTrack(meta, source, it) }
     }
 
     private suspend fun searchTrack(meta: MusicLinkMetadata, source: MusicSource, query: String?): Track? {

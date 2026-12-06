@@ -1,0 +1,118 @@
+package com.gpo.yoin.data.recognition
+
+import kotlin.coroutines.CoroutineContext
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+
+/** One answer from a streaming matcher (ShazamKit's MatchResult, provider-neutral). */
+sealed interface StreamResult {
+    data class Match(val track: RecognizedTrack) : StreamResult
+
+    data object NoMatch : StreamResult
+
+    /** [retryable]: the stream goes on and a later answer may still match (a dropped request); else the listen ends. */
+    data class Failed(val error: RecognitionError, val retryable: Boolean) : StreamResult
+}
+
+/** A matcher fed live audio, answering as it goes (ShazamKit's StreamingSession). */
+interface StreamingMatcher {
+    fun feed(chunk: AudioChunk)
+
+    /** Answers as they come; one stream of audio gives many, the same match maybe more than once. */
+    fun results(): Flow<StreamResult>
+}
+
+/**
+ * One listen over a streaming matcher: [RecognitionState.Listening] while the microphone feeds [openMatcher]'s
+ * matcher, for at most [maxListenMs]; the first match ends it at once. When the time is up (or the microphone
+ * stops), [RecognitionState.Matching] waits [graceMs] for a last answer, then says no match — or the last network
+ * failure, when no answer came back at all. A failure the matcher can't go on from ends the listen with it.
+ */
+internal fun streamingRecognition(
+    capture: AudioCapture,
+    openMatcher: suspend () -> StreamingMatcher,
+    maxListenMs: Long = SongRecognizer.MAX_LISTEN_MS,
+    graceMs: Long = MATCH_GRACE_MS,
+    feedContext: CoroutineContext = Dispatchers.IO,
+): Flow<RecognitionState> = channelFlow {
+    send(RecognitionState.Listening)
+    val matcher = try {
+        openMatcher()
+    } catch (e: RecognitionException) {
+        send(RecognitionState.Error(e.reason))
+        return@channelFlow
+    }
+    val verdict = CompletableDeferred<RecognitionState>()
+    var failure: RecognitionError? = null
+    val answers = launch {
+        try {
+            matcher.results().collect { result ->
+                when (result) {
+                    is StreamResult.Match -> verdict.complete(RecognitionState.Match(result.track))
+                    // An answer came back: whatever failed before was passing.
+                    StreamResult.NoMatch -> failure = null
+                    is StreamResult.Failed ->
+                        if (result.retryable) failure = result.error else verdict.complete(RecognitionState.Error(result.error))
+                }
+            }
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Exception) {
+            verdict.complete(RecognitionState.Error(RecognitionError.Unavailable))
+        }
+    }
+    val listening = launch {
+        try {
+            // Off the caller's thread: the matcher may sign each chunk as it is fed.
+            withTimeoutOrNull(maxListenMs) { withContext(feedContext) { capture.chunks().collect(matcher::feed) } }
+        } catch (e: RecognitionException) {
+            verdict.complete(RecognitionState.Error(e.reason))
+        }
+        if (!verdict.isCompleted) {
+            send(RecognitionState.Matching)
+            val late = withTimeoutOrNull(graceMs) { verdict.await() }
+            verdict.complete(late ?: failure?.let(RecognitionState::Error) ?: RecognitionState.NoMatch)
+        }
+    }
+    val final = verdict.await()
+    // The microphone closes the moment there is an answer.
+    listening.cancel()
+    answers.cancel()
+    send(final)
+}
+
+/** After the microphone closes, how long a listen waits for the matcher's last answer. */
+internal const val MATCH_GRACE_MS: Long = 3_000L
+
+/** A [SongRecognizer] whose [cancel] ends the listen under way, whatever [listen] is. */
+abstract class CancellableSongRecognizer : SongRecognizer {
+    @Volatile private var running: Job? = null
+
+    protected abstract fun listen(): Flow<RecognitionState>
+
+    final override fun start(): Flow<RecognitionState> = channelFlow {
+        val job = launch { listen().collect { send(it) } }
+        running = job
+        job.join()
+        if (running === job) running = null
+    }
+
+    final override fun cancel() {
+        running?.cancel()
+    }
+}
+
+/** The microphone into a streaming matcher ([streamingRecognition]): ShazamKit's shape. */
+class StreamingSongRecognizer(
+    private val capture: AudioCapture,
+    private val openMatcher: suspend () -> StreamingMatcher,
+) : CancellableSongRecognizer() {
+    override fun listen(): Flow<RecognitionState> = streamingRecognition(capture, openMatcher)
+}
