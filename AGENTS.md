@@ -20,4 +20,5 @@ Architecture, UI, motion, test-hygiene, and localization rules are enforced by a
 ## Irreducible Domain Judgments
 
 - Classify new surfaces cleanly as a root tab, pushed Activity / wide-column entry, shell overlay, or `YoinModalBottomSheet` without mixing routes and overlays.
+- Consult [`docs/platforms.md`](docs/platforms.md) for the live cross-platform feature parity matrix and [`docs/i18n/zh-glossary.md`](docs/i18n/zh-glossary.md) for canonical Chinese UI terminology.
 - Keep user-facing release notes to 1–2 plain user-benefit sentences per feature; synchronize privacy/compliance disclosures in [`docs/privacy-policy-draft.md`](docs/privacy-policy-draft.md), CI/release setup in [`docs/ci-cd.md`](docs/ci-cd.md), visual prototypes in [`design/hifi/`](design/hifi/README.md), and public site docs in sibling `../yoin-site`.
