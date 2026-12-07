@@ -4,6 +4,7 @@
 <resources>
     <string name="inbox_tab">Inbox</string>
     <string name="inbox_empty">Any song you want to hear can wait here</string>
+    <string name="inbox_cd_close_sheet">Close</string>
     <string name="inbox_add_fab">Add</string>
     <string name="inbox_add_to_library">Add to Library</string>
     <string name="inbox_added_to_library">Added to Library</string>

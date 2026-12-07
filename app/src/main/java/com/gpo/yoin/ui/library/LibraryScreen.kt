@@ -315,6 +315,7 @@ private fun rememberLibraryInboxSlot(viewModel: InboxViewModel): LibraryInboxSlo
             landing = landing,
             landingTarget = landingTarget,
             onLandingShown = viewModel::onLandingShown,
+            addVisible = !sheet.open,
         )
         if (sheet.open) {
             InboxAddSheet(

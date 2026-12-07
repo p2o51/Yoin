@@ -298,6 +298,7 @@ class InboxRenders {
      * The recognizing sheet as it draws in the app (its tint, the field over all of it, the stage), frozen: the final
      * state of [state] (reduced motion's snap), or a moment of the found cover gathering ([gather], [emerge], [mark]).
      */
+    @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
     @Composable
     private fun RecognizeSheet(state: InboxSheetState, level: Float? = null, gather: Float? = null, emerge: Float? = null, mark: Float? = null) {
         val visuals = rememberRecognizeVisuals()
@@ -322,19 +323,23 @@ class InboxRenders {
                 color = sheetColor,
                 modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 640.dp).fillMaxWidth(),
             ) {
-                Box(Modifier.padding(top = 36.dp)) {
-                    InboxAddSheetContent(
-                        state,
-                        onQuery = {},
-                        onAdd = {},
-                        onScan = {},
-                        onModeChange = {},
-                        autoFocus = false,
-                        visuals = visuals,
-                        colors = { colors },
-                        modifier = Modifier.padding(bottom = 24.dp),
-                    )
-                }
+                // As in the app: the handle and the navigation bar's strip (24dp here) inside the field.
+                InboxAddSheetContent(
+                    state,
+                    onQuery = {},
+                    onAdd = {},
+                    onScan = {},
+                    onModeChange = {},
+                    autoFocus = false,
+                    visuals = visuals,
+                    colors = { colors },
+                    contentModifier = Modifier.padding(bottom = 24.dp),
+                    dragHandle = {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            androidx.compose.material3.BottomSheetDefaults.DragHandle()
+                        }
+                    },
+                )
             }
         }
     }
