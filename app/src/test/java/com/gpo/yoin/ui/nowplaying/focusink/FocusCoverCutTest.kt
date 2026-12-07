@@ -4,56 +4,50 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** YOI-65: where a dissolving right edge stands on wide layouts — less of the right side, never through a face. */
+/**
+ * YOI-65: where a dissolving right edge stands on wide layouts — a narrow band at the cover's outer edge
+ * (the device check: a wide band always left someone of a nine-person row half there); faces only shift it.
+ */
 class FocusCoverCutTest {
 
-    // two columns on a tablet: the side's dissolve ~0.73 of the cover's width, wandering ~0.13 either way
-    private val depth = 0.73f
-    private val wander = 0.13f
+    private val band = FocusWideBand
 
-    private fun faceAlphas(cut: FocusCoverCut, face: FocusFace): Pair<Float, Float> {
-        val sD = depth * cut.f
-        return focusCutAlpha(face.cx - face.halfW, cut.k, sD) to focusCutAlpha(face.cx + face.halfW, cut.k, sD)
+    private fun assertMostlyClear(cut: FocusCoverCut) {
+        assertTrue("at least ${FocusWideClear * 100}% clear: $cut", cut.k - band >= FocusWideClear - 1e-4f)
+        assertTrue("never past the rect: $cut", cut.k <= 1.0001f)
+        // fully clear up to there, whatever the cover
+        assertEquals(1f, focusCutAlpha(FocusWideClear, cut.k, band), 1e-4f)
     }
 
     @Test
-    fun should_showLessOfTheRightSide_whenNothingIsKnownOfTheCover() {
-        val cut = focusCoverCut(FocusCoverSubjects.None, depth, wander)
-        assertEquals(FocusCutDefault, cut.k, 0.011f)
-        assertEquals(1f, cut.f, 1e-4f)
-        assertTrue(cut.k < 1f)
-        assertEquals(FocusCoverCut.Full, focusCoverCut(FocusCoverSubjects.None, 0f, wander))
+    fun should_keepTheBandNarrowAtTheEdge_whenNothingIsKnownOfTheCover() {
+        val cut = focusCoverCut(FocusCoverSubjects.None)
+        assertEquals(FocusCutDefault, cut.k, 0.006f)
+        assertMostlyClear(cut)
+        assertTrue("the band is a narrow outer strip", band in 0.1f..0.15f)
     }
 
     @Test
-    fun should_keepAFaceWhole_orDissolveItWholly_neverHalf() {
-        val faces = listOf(
-            listOf(FocusFace(0.6f, 0.4f, 0.06f)),
-            listOf(FocusFace(0.8f, 0.4f, 0.06f)),
-            listOf(FocusFace(0.3f, 0.4f, 0.08f), FocusFace(0.7f, 0.4f, 0.08f)),
-            listOf(FocusFace(0.25f, 0.4f, 0.06f), FocusFace(0.5f, 0.4f, 0.06f), FocusFace(0.75f, 0.4f, 0.06f)),
-        )
-        for (set in faces) {
-            val cut = focusCoverCut(FocusCoverSubjects(set, FloatArray(0)), depth, wander)
-            for (face in set) {
-                val (left, right) = faceAlphas(cut, face)
-                val whole = left > 0.85f && right > 0.85f
-                val gone = left < 0.15f && right < 0.15f
-                assertTrue("$set → $cut: face at ${face.cx} is $left..$right", whole || gone)
-            }
+    fun should_keepANineInARowGroupClear_exceptTheOuterStrip() {
+        val nine = (0 until 9).map { FocusFace(0.06f + it * 0.11f, 0.45f, 0.035f) }
+        val cut = focusCoverCut(FocusCoverSubjects(nine, FloatArray(0)))
+        assertMostlyClear(cut)
+        // the first eight are whole (persons 5–8 were fog and ghosts with the wide band)
+        for (face in nine.dropLast(1)) {
+            assertEquals("face at ${face.cx}", 1f, focusCutAlpha(face.cx + face.halfW, cut.k, band), 0.02f)
         }
     }
 
     @Test
-    fun should_letTheRightmostOfFourGoIntoTheInk_ratherThanLeaveHalfAFace() {
-        val four = listOf(0.15f, 0.38f, 0.62f, 0.85f).map { FocusFace(it, 0.4f, 0.06f) }
-        val cut = focusCoverCut(FocusCoverSubjects(four, FloatArray(0)), depth, wander)
-        val (l4, r4) = faceAlphas(cut, four[3])
-        // the rightmost face is (nearly) gone — no half an eye
-        assertTrue("rightmost $l4..$r4 at $cut", l4 < 0.35f && r4 < 0.05f)
-        // the others are whole, the third at most a little soft at its far cheek
-        for (face in four.take(2)) assertTrue(faceAlphas(cut, face).second > 0.95f)
-        assertTrue(faceAlphas(cut, four[2]).first > 0.95f)
+    fun should_shiftTheBandOffAFaceAtTheEdge_neverWidenIt() {
+        val face = FocusFace(0.86f, 0.4f, 0.04f)
+        val plain = focusCoverCut(FocusCoverSubjects.None)
+        val cut = focusCoverCut(FocusCoverSubjects(listOf(face), FloatArray(0)))
+        assertMostlyClear(cut)
+        assertTrue(cut.k > plain.k)
+        assertTrue(
+            focusCutAlpha(face.cx + face.halfW, cut.k, band) > focusCutAlpha(face.cx + face.halfW, plain.k, band),
+        )
     }
 
     @Test
