@@ -150,6 +150,9 @@ struct HomeView: View {
             await model.store.loadPlaylists()
             await model.store.loadMadeForYou()
             await loadSpotifyMadeForYou()
+            #if DEBUG
+            if SpotifyRadiosDemo.isOn, !model.store.isReal { model.store.showMadeForYouDemo(SpotifyRadiosDemo.shelf()) }
+            #endif
             // The albums memories need (the pill, the marks, the deck), after a relaunch or a sync.
             await model.store.hydrateMemoryAlbums()
             // The ledger names songs from the album pages just loaded.
@@ -208,6 +211,13 @@ struct HomeView: View {
                 MemoryLedgerSource.shared.reload(model: model)
                 Task { await loadSpotifyMadeForYou() }
             }
+        }
+        // A radio Spotify started playing goes first among Made For You's radios (Android #483).
+        .onChange(of: SpotifyRadioShelf.shared.revision) {
+            guard model.store.spotify != nil, let account = model.profiles.activeId,
+                  let shelf = SpotifyRadioShelf.shared.current(account: account) else { return }
+            model.store.setSpotifyMadeForYou(shelf)
+            Task { await fillRadioCovers(account) }
         }
         // The memory ledger: read when Home shows, after an account change, and when Memories closes.
         .task(id: model.profiles.activeId) {
@@ -565,13 +575,34 @@ struct HomeView: View {
         }
     }
 
+    /// Spotify's Made For You through App Remote's content API: the account's own playlists, then its radios
+    /// (Android #483: the one Spotify plays now, those played before, then Recommended Stations). Only while the
+    /// shelf is on: off, Made For You reads nothing from Spotify.
     private func loadSpotifyMadeForYou() async {
-        guard model.store.spotify != nil, !Platform.current.isMac, SpotifyRemote.shared.isConnected else { return }
+        guard model.store.spotify != nil, !Platform.current.isMac, SpotifyRemote.shared.isConnected,
+              let account = model.profiles.activeId,
+              HomeLayoutStore.shared.layout(model.store.homeScope).shownSections.contains(.madeForYou) else { return }
         let containers = await SpotifyRemote.shared.fetchMadeForYouContainers()
-        let items = SpotifySource.madeForYouItems(from: containers)
-        if !items.isEmpty {
-            model.store.setSpotifyMadeForYou(items)
+        guard !containers.isEmpty, model.profiles.activeId == account else { return }
+        let own = SpotifySource.madeForYouItems(from: containers)
+        let shelf = SpotifyRadioShelf.shared.read(account: account, own: own, containers: containers)
+        guard !shelf.isEmpty else { return }
+        model.store.setSpotifyMadeForYou(shelf)
+        await fillRadioCovers(account)
+    }
+
+    /// A radio Spotify gave no cover for (one heard playing) takes its first song's (Android `firstSongCover`).
+    private func fillRadioCovers(_ account: String) async {
+        let bare = model.store.madeForYou.filter { SpotifyRadios.isRadioId($0.id.rawId) && $0.palette.cover == nil }
+        guard !bare.isEmpty else { return }
+        var covers: [String: String] = [:]
+        for radio in bare.prefix(SpotifyRadios.homeMax) {
+            let songs = await SpotifyRemote.shared.fetchContentChildren(SpotifyRadios.playlistURIPrefix + radio.id.rawId)
+            if let image = songs?.lazy.compactMap(\.imageIdentifier).first { covers[radio.id.rawId] = image }
         }
+        guard !covers.isEmpty, model.profiles.activeId == account,
+              let shelf = SpotifyRadioShelf.shared.covered(covers, account: account) else { return }
+        model.store.setSpotifyMadeForYou(shelf)
     }
 
     /// The account in use's lyric cards, the next to show first (Android nextToShow, up to four).
