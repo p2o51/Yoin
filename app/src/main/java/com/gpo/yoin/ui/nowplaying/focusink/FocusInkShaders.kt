@@ -316,7 +316,7 @@ half4 main(float2 fc) {
   float w = 1. - smoothstep(-.75 * uFe, uDark > .5 ? bSpan * .92 : bSpan, s2);
   vec3 L = mix(c, bl, w * uSpill);
   // readable band from inside the cover's dissolve down (lightness only)
-  float yEq = uLay > .5 ? uCover.y + uCover.w + sdr * unit : P.y;
+  float yEq = mix(P.y, uCover.y + uCover.w + sdr * unit, uLay);
   float zw = smoothstep(uZone.x - uZone.y, uZone.x, yEq + (q.y + .6 * r.x) * uZone.y * 1.05);
   zw *= uReadK;
   // the accent ink: the cover's primary at full depth, flowing in
@@ -373,7 +373,7 @@ half4 main(float2 fc) {
 """
 
     /** Max lyric lines the composite draws in one frame. */
-    const val MaxLines = 12
+    const val MaxLines = 16
 
     /** Every composite uniform (the layer route's single pass declares them all). */
     private const val COMPOSITE_HEAD = """
@@ -405,7 +405,8 @@ uniform vec2 uCovShape;   // px corner radius (the app cover's 16 dp at rest, sq
 uniform float uLyrAlpha;  // the ink lyrics' share of the hand-off from the app's list
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
-uniform vec3 uLyrCut;     // px: where the lyrics are gone above the transport, fade length, how much (the controls' alpha)
+uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
+uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEdgeM;      // which cover edges run into the pool: left, top, right, bottom
 uniform vec4 uCovX;       // px: the cover pass's reach — its rect grown past the dissolving edges (the dye runs on)
 uniform float uFlowK;     // how much the pool's ink tears the cover's dissolving edge (0 = the noise alone)
@@ -439,13 +440,13 @@ uniform vec3 uColInv;
 uniform float uAdapt;
 uniform float uPale;
 uniform float uZoneT;
-uniform vec4 uLBox[12];
-uniform vec4 uLQuad[12];
-uniform vec4 uLUvR[12];
-uniform vec4 uLUvB[12];
-uniform vec4 uLA[12];
-uniform vec4 uLB[12];
-uniform vec4 uLC[12];
+uniform vec4 uLBox[16];
+uniform vec4 uLQuad[16];
+uniform vec4 uLUvR[16];
+uniform vec4 uLUvB[16];
+uniform vec4 uLA[16];
+uniform vec4 uLB[16];
+uniform vec4 uLC[16];
 """
 
     private const val FN_COVER_SHARP = """
@@ -509,14 +510,15 @@ vec4 coverPass(vec2 P, float gr) {
   float fr = uEntC.x;
   float fib = fr > .001 ? ((vn(L / 8.5 + 3.) * .6 + vn(L / 3.1 + 9.) * .4 - .5) * 7. + (vn(L / 42. + 21.) - .5) * 26.) : 0.;
   // the card's edge across a dissolving side widens as it melts, so it meets the dissolve without a seam
-  float wD = max(max(uEdgeM.z * smoothstep(W * .5, W, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x));
+  float wD = max(max(max(uEdgeM.z * smoothstep(W * .5, W, L.x), uEdgeM.w * smoothstep(H * .5, H, L.y)), uEdgeM.x * smoothstep(W * .5, 0., L.x)), uEdgeM.y * smoothstep(H * .5, 0., L.y));
   float wide = 70. * melt * wD;
   // at rest exactly the app's card edge: about a device pixel of antialiasing, not a dp
   float aa = .6 / uPx;
   float ra = 1. - smoothstep(-(aa + 22. * fr + wide), aa + 8. * fr + wide, sdc + fib * fr);
   float outside = step(sdc, 0.) < .5 ? 1. : 0.;
   // past a side that doesn't dissolve only the card's own feather reaches
-  bool sideOnly = L.y < 0. || (L.x < 0. && uEdgeM.x < .5) || (L.x > W && uEdgeM.z < .5) || (L.y > H && uEdgeM.w < .5);
+  // (each edge's share, 0..1, scales its dissolve: YOI-47's centred cover eases every edge in, no switch)
+  bool sideOnly = (L.y < 0. && uEdgeM.y < .001) || (L.x < 0. && uEdgeM.x < .001) || (L.x > W && uEdgeM.z < .001) || (L.y > H && uEdgeM.w < .001);
   if (outside > .5 && (sideOnly || melt < .002)) {
     if (ra < .002) return vec4(0.);
     vec3 ce = covC(clamp(uv, 0., 1.));
@@ -528,9 +530,10 @@ vec4 coverPass(vec2 P, float gr) {
   float sD = bD * uSideK;
   // depth into the cover from the dissolving edges, in units of each edge's dissolve
   float eB0 = 1e3;
-  if (uEdgeM.w > .5) eB0 = min(eB0, (H - L.y) / bD);
-  if (uEdgeM.z > .5) eB0 = min(eB0, (W - L.x) / sD);
-  if (uEdgeM.x > .5) eB0 = min(eB0, L.x / sD);
+  if (uEdgeM.w > .001) eB0 = min(eB0, (H - L.y) / (bD * uEdgeM.w));
+  if (uEdgeM.z > .001) eB0 = min(eB0, (W - L.x) / (sD * uEdgeM.z));
+  if (uEdgeM.x > .001) eB0 = min(eB0, L.x / (sD * uEdgeM.x));
+  if (uEdgeM.y > .001) eB0 = min(eB0, L.y / (sD * uEdgeM.y));
   // well inside (past the widest the warped edge reaches) the cover is just the cover: no noise
   // a big cover's edge wanders further (its warp in proportion, from 420 dp up)
   float ws = clamp(H / 420., 1., 1.5);
@@ -562,9 +565,10 @@ vec4 coverPass(vec2 P, float gr) {
     Lw += tear * uFlowK * melt;
   }
   float eB = 1e3;
-  if (uEdgeM.w > .5) eB = min(eB, (H - Lw.y) / bD);
-  if (uEdgeM.z > .5) eB = min(eB, (W - Lw.x) / sD);
-  if (uEdgeM.x > .5) eB = min(eB, Lw.x / sD);
+  if (uEdgeM.w > .001) eB = min(eB, (H - Lw.y) / (bD * uEdgeM.w));
+  if (uEdgeM.z > .001) eB = min(eB, (W - Lw.x) / (sD * uEdgeM.z));
+  if (uEdgeM.x > .001) eB = min(eB, Lw.x / (sD * uEdgeM.x));
+  if (uEdgeM.y > .001) eB = min(eB, Lw.y / (sD * uEdgeM.y));
   // the profile runs from full cover one dissolve deep to nothing CovReach of a dissolve outside
   float v = (eB + .5) / 1.5;
   // tendrils: fine streaks riding the warp, strongest at the edge itself
@@ -590,9 +594,10 @@ vec4 coverPass(vec2 P, float gr) {
   vec2 rx = (P - uCovX.xy) / uPx;
   vec2 rw = uCovX.zw / uPx;
   float toReach = 1e3;
-  if (uEdgeM.x > .5) toReach = min(toReach, rx.x);
-  if (uEdgeM.z > .5) toReach = min(toReach, rw.x - rx.x);
-  if (uEdgeM.w > .5) toReach = min(toReach, rw.y - rx.y);
+  if (uEdgeM.x > .001) toReach = min(toReach, rx.x / uEdgeM.x);
+  if (uEdgeM.z > .001) toReach = min(toReach, (rw.x - rx.x) / uEdgeM.z);
+  if (uEdgeM.w > .001) toReach = min(toReach, (rw.y - rx.y) / uEdgeM.w);
+  if (uEdgeM.y > .001) toReach = min(toReach, rx.y / uEdgeM.y);
   a *= smoothstep(0., 40. + 50. * uFlowK, toReach);
   if (a < .002) return vec4(0.);
   // the colour: the cover, blurring toward the edge and past it (its edge colours carried out)
@@ -827,6 +832,51 @@ vec3 entMask(vec2 P) {
      * where it stretches it the paper shows through; a push thins where it parts and piles at its rim. Applied
      * on screen (never fed back into the pool's history). uDens: the paper (sRGB) and the strength.
      */
+    /**
+     * YOI-47, the like (51's pick: the prototype's A + C): a small heart of accent ink blooms where the cover
+     * was double-tapped and slowly dissolves into what is under it, while one ring of accent rides out with
+     * the pool's own ripple (same speed). Reduced motion: the heart fades in and out, still; no ring.
+     */
+    private const val FN_LIKE = """
+uniform vec4 uLike;       // px: tap x, y; s since the like (< 0: none); 1 = reduced motion
+uniform vec3 uLikeAcc;    // the accent ink (sRGB)
+float likeDot2(vec2 v) { return dot(v, v); }
+// iq's heart: the tip at the origin, the lobes up to y ~ 1.1, x within ~ .6
+float sdHeart(vec2 p) {
+  p.x = abs(p.x);
+  if (p.y + p.x > 1.) return sqrt(likeDot2(p - vec2(.25, .75))) - .35355;
+  return sqrt(min(likeDot2(p - vec2(0., 1.)), likeDot2(p - .5 * max(p.x + p.y, 0.)))) * sign(p.x - p.y);
+}
+vec3 likeInk(vec3 under, vec2 P) {
+  float t = uLike.z;
+  if (t < 0.) return under;
+  vec2 d = (P - uLike.xy) / uPx;
+  bool still = uLike.w > .5;
+  vec3 c = under;
+  if (!still) {
+    // one ring of accent on the pool's ripple front (FocusInteractParams.RipSpeed), thinning as it goes
+    float r = length(d);
+    float ra = (r - 240. * t) / 15.;
+    c = mix(c, uLikeAcc, .5 * exp(-t / .75) * exp(-ra * ra) * smoothstep(12., 54., r));
+  }
+  // the drop: blooms in ~.45 s, holds, then from ~.9 s its edge loosens and it runs into the colours under it
+  float bloom = still ? 1. : .35 + .65 * (1. - pow(1. - clamp(t / .45, 0., 1.), 3.));
+  float m = still ? 0. : smoothstep(.9, 3.6, t);
+  float S = 40. * bloom * (1. + .22 * m);
+  vec2 w = d + (vec2(vn(d / 9. + t * .3), vn(d / 9. + 7.1 - t * .25)) - .5) * (3. + 24. * m);
+  float sd = sdHeart(vec2(w.x, -w.y) / S + vec2(0., .55)) * S;
+  float edge = 1.4 + 7. * m;
+  float inside = 1. - smoothstep(-edge, edge, sd);
+  float a = still ? smoothstep(0., .15, t) * (1. - smoothstep(.9, 1.4, t)) : smoothstep(0., .07, t) * (1. - m);
+  if (inside * a <= .002) return c;
+  // wet ink: paler inside, a little more pigment where the front dried
+  float rim = exp(-pow(max(-sd, 0.) / (3. + 3. * m), 2.));
+  vec3 ink = mix(mix(uLikeAcc, under, .25), uLikeAcc * .8, rim);
+  ink = mix(ink, under, .55 * m);
+  return mix(c, ink, inside * a * .94);
+}
+"""
+
     private const val FN_DENS = """
 float inkDens(vec2 dp) {
   float dn = 0.;
@@ -861,6 +911,42 @@ uniform shader uPoolB;
 uniform float uPoolMix;
 uniform vec2 uPoolScale;
 vec3 fieldAt(vec2 fc) { return mix(uPoolA.eval(fc * uPoolScale).rgb, uPoolB.eval(fc * uPoolScale).rgb, uPoolMix); }
+// YOI-47 (51's 锯齿感): the pool is ~0.35 px per dp, so on screen one pool texel is ~7 px. Bilinear magnifies
+// an edge sharper than a texel (the ink bands' fronts) into a staircase of texel-tall steps. The base reads it
+// through a cubic B-spline instead (C2-smooth, no texel grid), as four bilinear taps per texture.
+vec2 bsW(vec2 p, out vec2 h0, out vec2 h1, out vec2 g0) {
+  vec2 t = p - .5;
+  vec2 i = floor(t);
+  vec2 f = t - i;
+  vec2 f2 = f * f;
+  vec2 f3 = f2 * f;
+  vec2 w0 = (1. - 3. * f + 3. * f2 - f3) / 6.;
+  vec2 w1 = (4. - 6. * f2 + 3. * f3) / 6.;
+  vec2 w2 = (1. + 3. * f + 3. * f2 - 3. * f3) / 6.;
+  vec2 w3 = f3 / 6.;
+  g0 = w0 + w1;
+  h0 = i - .5 + w1 / g0;
+  h1 = i + 1.5 + w3 / (w2 + w3);
+  return 1. - g0;
+}
+vec3 poolSmoothA(vec2 p) {
+  vec2 h0; vec2 h1; vec2 g0;
+  vec2 g1 = bsW(p, h0, h1, g0);
+  return g0.y * (g0.x * uPoolA.eval(h0).rgb + g1.x * uPoolA.eval(vec2(h1.x, h0.y)).rgb) +
+    g1.y * (g0.x * uPoolA.eval(vec2(h0.x, h1.y)).rgb + g1.x * uPoolA.eval(h1).rgb);
+}
+vec3 poolSmoothB(vec2 p) {
+  vec2 h0; vec2 h1; vec2 g0;
+  vec2 g1 = bsW(p, h0, h1, g0);
+  return g0.y * (g0.x * uPoolB.eval(h0).rgb + g1.x * uPoolB.eval(vec2(h1.x, h0.y)).rgb) +
+    g1.y * (g0.x * uPoolB.eval(vec2(h0.x, h1.y)).rgb + g1.x * uPoolB.eval(h1).rgb);
+}
+vec3 fieldSmooth(vec2 fc) {
+  vec2 p = fc * uPoolScale;
+  if (uPoolMix <= .001) return poolSmoothA(p);
+  if (uPoolMix >= .999) return poolSmoothB(p);
+  return mix(poolSmoothA(p), poolSmoothB(p), uPoolMix);
+}
 """
 
     /**
@@ -884,9 +970,9 @@ uniform vec4 uDampC;
 uniform vec4 uImpA[6];
 uniform vec4 uImpB[6];
 uniform vec4 uDens;
-""" + FN_ENTRY + FN_DENS + """
+""" + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
-  vec3 fld = fieldAt(fc);
+  vec3 fld = fieldSmooth(fc);
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
   vec3 col = fld + gr * uGrain;
   if (uGran > 0.) {
@@ -900,6 +986,7 @@ half4 main(float2 fc) {
   float pm = vn(dq / 46.) * .55 + vn(dq / 17. + 5.) * .3 + vn(dq / 7. + 9.) * .15 - .5;
   col *= 1. + .045 * pm;
   col = applyDens(col, fc);
+  col = likeInk(col, fc);
   // entering: the room the app shows, wetted by a darker translucent front (and its faint tide-line), then
   // the pool's colour ink (premultiplied: the room shows through where nothing is yet)
   vec3 em = entMask(fc);
@@ -937,10 +1024,13 @@ uniform float uFlowK;
 uniform vec2 uCovShape;
 uniform vec3 uEntC;
 uniform float uT;
-""" + FIELD_TEXTURE + FN_COVER_SHARP + FN_COVER + """
+""" + FIELD_TEXTURE + FN_COVER_SHARP + FN_COVER + FN_LIKE + """
 half4 main(float2 fc) {
   float gr = uGrainTile.eval(fc).r * 2. - 1.;
-  return half4(coverPass(fc, gr));
+  vec4 o = coverPass(fc, gr);
+  // the like's heart and ring over the cover where it shows (the base draws them where it doesn't)
+  if (uLike.z >= 0. && o.a > .002) o.rgb = likeInk(o.rgb / o.a, fc) * o.a;
+  return half4(o);
 }
 """
 
@@ -971,7 +1061,8 @@ uniform float uQuality;
 uniform float uLyrAlpha;
 uniform vec2 uLyrTop;     // px: the window top where the lyrics are gone, fade length (0: no top fade)
 uniform float uLyrInk;    // the lines' floor under the ink front's gate (entry): they never wait for a far front
-uniform vec3 uLyrCut;     // px: where the lyrics are gone above the transport, fade length, how much (the controls' alpha)
+uniform vec3 uLyrCut;     // px: where the lyrics are gone (just above the title), the long fade's length, how much
+uniform vec3 uLyrDim;     // px: the controls' top, fade length, how much the lines under them are dimmed
 uniform vec4 uEntA;
 uniform vec4 uEntR;
 uniform vec4 uEntR2;
@@ -987,7 +1078,8 @@ uniform vec4 uLC4;
 half4 main(float2 fc) {
   vec4 o = linePass(fc, uBox, uQuad, uUvR, uUvB, uLA4, uLB4, uLC4);
   if (o.a <= 0.) return half4(0.);
-  float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y);
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, fc.y)) *
+    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, fc.y));
   // a line comes up only where the colour ink is full: at the front its gather haze would show its quad
   return half4(giveWay(o, cut) * (uLyrAlpha * max(smoothstep(.2, .75, entMask(fc).x), uLyrInk)));
 }
@@ -1009,7 +1101,7 @@ half4 main(float2 fc) {
 uniform shader uField;
 """ + COMPOSITE_HEAD + """
 vec3 fieldAt(vec2 fc) { return uField.eval(fc).rgb + 0. * uPoolMix + 0. * uPoolScale.x; }
-""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + """
+""" + FN_COVER_SHARP + FN_COVER + FN_GLYPH + FN_LINE + FN_ENTRY + FN_DENS + FN_LIKE + """
 half4 main(float2 fc) {
   vec2 P = fc;
   vec3 fld = fieldAt(fc);
@@ -1035,9 +1127,12 @@ half4 main(float2 fc) {
     col = cv.rgb + col * (1. - cv.a);
     alpha = cv.a + alpha * (1. - cv.a);
   }
-  float cut = 1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y);
+  // the like's heart and ring over the pool and the cover alike (YOI-47; under the lyrics)
+  if (uLike.z >= 0. && alpha > .002) col = likeInk(col / alpha, P) * alpha;
+  float cut = (1. - uLyrCut.z * smoothstep(uLyrCut.x - uLyrCut.y, uLyrCut.x, P.y)) *
+    (1. - uLyrDim.z * smoothstep(uLyrDim.x - uLyrDim.y, uLyrDim.x, P.y));
   if (uLyrAlpha > .002 && P.y >= uLyrY.x && P.y <= uLyrY.y) {
-    for (int i = 0; i < 12; i++) {
+    for (int i = 0; i < 16; i++) {
       if (float(i) >= uLineCount) break;
       vec4 q = uLQuad[i];
       if (P.x < q.x || P.y < q.y || P.x > q.x + q.z || P.y > q.y + q.w) continue;

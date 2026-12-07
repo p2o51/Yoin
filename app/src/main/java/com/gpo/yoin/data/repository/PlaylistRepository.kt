@@ -89,6 +89,24 @@ internal class PlaylistRepository(
             onInvalidatePlaylistDetail(playlistId)
         }
 
+    /**
+     * Takes every copy of [tracks] out of [playlistId] in one request (Add to playlist's untick): the
+     * playlist is read fresh for where they are, and the positions go with its snapshot id, so a
+     * playlist edited elsewhere in between is still edited right (Spotify) or re-checked (Subsonic).
+     */
+    suspend fun removeTracksEverywhere(playlistId: MediaId, tracks: List<MediaId>): Result<Unit> {
+        val source = requireSource()
+        val playlist = runSuspendCatching { source.library().getPlaylist(playlistId) }
+            .getOrElse { return Result.failure(it) }
+            ?: return Result.failure(NoSuchElementException("Playlist $playlistId is gone"))
+        val wanted = tracks.toSet()
+        val refs = playlist.tracks.mapIndexedNotNull { index, track ->
+            PlaylistItemRef(track.id, index).takeIf { track.id in wanted }
+        }
+        if (refs.isEmpty()) return Result.success(Unit)
+        return removeTracksFromPlaylist(playlistId, refs, playlist.snapshotId).map { }
+    }
+
     private suspend fun deletePlaylistOn(profileId: String?, source: MusicSource, id: MediaId): Result<Unit> =
         source.writeActions().deletePlaylist(id)
             .onSuccess {

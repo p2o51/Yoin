@@ -62,6 +62,7 @@
 | `Screen corners` / `Scroll edge` | **`屏幕圆角`** / **`滚动边缘`** | `设置 › 外观` 下的视觉设置 |
 | `Continue On` | **跨设备接力** / **应用接续** / **Handoff** | Android 用「跨设备接力」/ Continue On，HarmonyOS 用「应用接续」，Apple 用「Handoff」 |
 | `Open in Yoin` / `Listen` / `Open` / `Search` | **`在 Yoin 中打开`** / **`收听`** / **`打开`** / **`搜索`** | 分享入口、剪贴板/分享卡片主按钮与账号切换动作（Rebecca 2026-11-24，#388/#420 更新，[open-in-yoin.md](../open-in-yoin.md)） |
+| `Saved in` / `Find a playlist` / `New playlist` / `Recently updated` / `Liked Songs` / `Done` / `Cancel` | **`已收进`** / **`查找播放列表`** / **`新建播放列表`** / **`最近更新`** / **`喜欢的歌曲`** / **`完成`** / **`取消`** | 加入播放列表面板（YOI-49，2026-12-07），沿用 Mac 版 `PlaylistPopover` 已定的译法；Subsonic 的爱心那行叫 **`收藏`**（同资料库的「收藏」） |
 | `Link to…` / `Unlink` / `Link them` / `Not the same` / `another version` | **`链接到…`** / **`取消链接`** / **`链接起来`** / **`不是同一张`** / **`另一个版本`** | 专辑链接：同一张发行在几个专辑 id 下（剪贴簿的虚线提醒、专辑页 ▾ 菜单，2026-11-29 Claude 暂拟，**待 Rebecca / Argon 定稿**，[design.md](../design.md)「专辑链接」） |
 | Now Playing 引导句与功能提示 | **`音犹未尽？`** / **`歌词看看`** / **`背景看看`** / **`别人看看`** | 分别对应展开收尾引导、歌词、背景/关于、NeoDB 别人怎么说 |
 

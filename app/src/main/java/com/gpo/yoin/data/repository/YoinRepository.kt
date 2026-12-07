@@ -42,6 +42,8 @@ import com.gpo.yoin.data.remote.ai.AiProvider
 import com.gpo.yoin.data.remote.musicbrainz.MusicBrainzIsrcClient
 import com.gpo.yoin.data.source.Capability
 import com.gpo.yoin.data.source.MusicSource
+import com.gpo.yoin.data.source.PlaylistContents
+import com.gpo.yoin.data.playlist.PlaylistMembershipIndex
 import com.gpo.yoin.data.source.SongLinks
 import com.gpo.yoin.data.source.TrackNames
 import com.gpo.yoin.data.source.WebLinkKind
@@ -414,6 +416,19 @@ class YoinRepository(
         items: List<PlaylistItemRef>,
         snapshotId: String? = null,
     ): Result<String?> = playlistRepository.removeTracksFromPlaylist(playlistId, items, snapshotId)
+
+    // Add to playlist (YOI-49)
+
+    /** What the user's playlists hold, for Add to playlist's Saved in; kept for the app's life. */
+    val playlistMembership: PlaylistMembershipIndex = PlaylistMembershipIndex(clock = clock)
+
+    suspend fun addablePlaylists(): List<Playlist> = libraryCatalog.requireSource().library().addablePlaylists()
+
+    suspend fun playlistContents(playlist: Playlist): PlaylistContents? =
+        libraryCatalog.requireSource().library().playlistContents(playlist)
+
+    suspend fun removeTracksEverywhere(playlistId: MediaId, tracks: List<MediaId>): Result<Unit> =
+        playlistRepository.removeTracksEverywhere(playlistId, tracks)
 
     // Favorites, library membership & ratings
 

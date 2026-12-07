@@ -54,13 +54,35 @@
     <string name="cmp_devices_more_body">通过 Spotify 选 Sonos 等音响，选完 Yoin 接着控制。</string>
 
     <string name="cmp_playlist_sheet_title">添加到播放列表</string>
-    <string name="cmp_playlist_create_row">新建播放列表…</string>
     <string name="cmp_playlist_new_title">新建播放列表</string>
     <string name="cmp_playlist_name_label">名称</string>
     <string name="cmp_playlist_create">创建</string>
     <string name="cmp_playlist_cancel">取消</string>
+    <string name="cmp_playlist_saved_in">已收进</string>
+    <string name="cmp_playlist_new">新建播放列表</string>
+    <string name="cmp_playlist_find">查找播放列表</string>
+    <string name="cmp_playlist_clear_find">清除搜索</string>
+    <string name="cmp_playlist_sort_recent">最近更新</string>
+    <string name="cmp_playlist_liked_songs">喜欢的歌曲</string>
+    <string name="cmp_playlist_favorites">收藏</string>
+    <string name="cmp_playlist_checking">正在检查播放列表</string>
+    <string name="cmp_playlist_close_and_save">关闭并保存</string>
+    <string name="cmp_playlist_loading">正在读取播放列表…</string>
+    <string name="cmp_playlist_none">还没有可以添加的播放列表</string>
+    <string name="cmp_playlist_load_failed">读取播放列表失败</string>
+    <string name="cmp_playlist_no_match">没有叫“%1$s”的播放列表。</string>
+    <string name="cmp_playlist_new_pending">新建，完成时创建</string>
+    <string name="cmp_playlist_collaborative">协作</string>
+    <string name="cmp_playlist_pending_change">完成时生效</string>
+    <string name="cmp_playlist_updated_today">今天更新</string>
+    <string name="cmp_playlist_updated_yesterday">昨天更新</string>
+    <string name="cmp_playlist_updated_last_week">上周更新</string>
+    <string name="cmp_playlist_updated_in">%1$s更新</string>
     <plurals name="cmp_playlist_song_count">
         <item quantity="other">%1$d 首</item>
+    </plurals>
+    <plurals name="cmp_playlist_updated_days">
+        <item quantity="other">%1$d 天前更新</item>
     </plurals>
 
     <string name="cmp_song_info_tap_load">加载歌曲信息</string>
