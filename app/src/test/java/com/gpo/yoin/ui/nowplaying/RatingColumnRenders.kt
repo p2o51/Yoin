@@ -13,12 +13,14 @@ import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.SemanticsMatcher
-import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onRoot
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import com.gpo.yoin.data.repository.ActivityContext
+import com.gpo.yoin.golden.GoldenTest
+import com.gpo.yoin.golden.Goldens
 import com.gpo.yoin.player.PlayMode
 import com.gpo.yoin.player.sing.SingMode
 import com.gpo.yoin.player.sing.VocalLevel
@@ -28,6 +30,7 @@ import java.io.File
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
+import org.junit.experimental.categories.Category
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -49,8 +52,9 @@ class RatingColumnRenders {
     @get:Rule
     val rule = createComposeRule()
 
-    private val out: File? = System.getenv("YOIN_RENDER_OUT")?.let(::File)
+    private val out: File? = Goldens.renderOut("RatingColumn")
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w393dp-h852dp-notnight")
     @Test fun phoneRestLight() = render(Scene.Phone, "light", sing = false)
 
@@ -72,6 +76,7 @@ class RatingColumnRenders {
     @Config(qualifiers = "zh-rCN-w915dp-h412dp-land-night")
     @Test fun landRestDark() = render(Scene.Land, "dark", sing = false)
 
+    @Category(GoldenTest::class)
     @Config(qualifiers = "zh-rCN-w915dp-h412dp-land-night")
     @Test fun landSingDark() = render(Scene.Land, "dark", sing = true)
 
@@ -117,7 +122,7 @@ class RatingColumnRenders {
 
     private fun renderTip(theme: String) {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         rule.mainClock.autoAdvance = false
         rule.setContent {
@@ -184,7 +189,7 @@ class RatingColumnRenders {
 
     private fun setUp(scene: Scene, sing: Boolean): File? {
         val dir = out
-        assumeTrue("YOIN_RENDER_OUT not set", dir != null)
+        assumeTrue("YOIN_RENDER_OUT not set (or not a golden run)", dir != null)
         dir!!.mkdirs()
         rule.mainClock.autoAdvance = false
         val enlarged = scene.presentation == NowPlayingPresentation.Enlarged
@@ -245,7 +250,7 @@ class RatingColumnRenders {
 
     private fun save(dir: File, name: String) {
         val bitmap = rule.onRoot().captureToImage().asAndroidBitmap()
-        File(dir, "$name.png").outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        Goldens.saveRender(bitmap, File(dir, "$name.png"), "RatingColumn/$name")
     }
 
     private fun playing() = NowPlayingUiState.Playing(

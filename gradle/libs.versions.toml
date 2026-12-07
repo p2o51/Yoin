@@ -88,6 +88,8 @@ androidxTestCore = "1.7.0"
 androidxTestRunner = "1.7.0"
 espresso = "3.7.0"
 robolectric = "4.17"
+# Android render goldens (K0): Robolectric captures compared against PNGs in app/src/test/goldens.
+roborazzi = "1.81.0"
 
 # Wear OS watch app (:wear) — Compose for Wear OS Material 3 (Expressive), Tiles, and the Data Layer
 # that links it to the phone app (docs/wear.md).
@@ -231,6 +233,7 @@ androidx-test-core = { group = "androidx.test", name = "core", version.ref = "an
 androidx-test-runner = { group = "androidx.test", name = "runner", version.ref = "androidxTestRunner" }
 espresso-core = { group = "androidx.test.espresso", name = "espresso-core", version.ref = "espresso" }
 robolectric = { group = "org.robolectric", name = "robolectric", version.ref = "robolectric" }
+roborazzi = { group = "io.github.takahirom.roborazzi", name = "roborazzi", version.ref = "roborazzi" }
 
 [plugins]
 compose-multiplatform = { id = "org.jetbrains.compose", version.ref = "composeMultiplatform" }
@@ -243,3 +246,4 @@ kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-serialization = { id = "org.jetbrains.kotlin.plugin.serialization", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
 ktlint = { id = "org.jlleitschuh.gradle.ktlint", version.ref = "ktlint" }
+roborazzi = { id = "io.github.takahirom.roborazzi", version.ref = "roborazzi" }
