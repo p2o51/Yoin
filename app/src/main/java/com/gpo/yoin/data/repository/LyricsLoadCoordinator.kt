@@ -4,6 +4,7 @@ import android.util.Log
 import com.gpo.yoin.BuildConfig
 import com.gpo.yoin.data.model.Lyrics
 import com.gpo.yoin.data.model.MediaId
+import com.gpo.yoin.data.repository.YoinRepository.LoadedLyrics
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +20,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
-/** One track's lyrics lookup, as [YoinRepository.getLoadedLyrics] takes it. */
+/** One track's lyrics lookup, as [LyricsLookup] takes it. */
 data class LyricsRequest(
     val trackId: MediaId,
     val title: String?,
@@ -28,11 +29,20 @@ data class LyricsRequest(
     val album: String? = null,
 )
 
+/**
+ * The one thing the loader needs from the data layer: a track's lyrics, cache first (Room
+ * `lyrics_cache`, then the providers). The app wires it to [YoinRepository.getLoadedLyrics];
+ * the loader never holds the repository itself.
+ */
+fun interface LyricsLookup {
+    suspend fun load(request: LyricsRequest, askAi: Boolean): LoadedLyrics?
+}
+
 /** Lyrics held in memory for a track, with the names they were looked up under. */
 data class CachedLyrics(
     val title: String,
     val artist: String,
-    val loaded: YoinRepository.LoadedLyrics,
+    val loaded: LoadedLyrics,
 )
 
 /**
@@ -49,13 +59,13 @@ data class CachedLyrics(
  *   nothing. A new queue cancels the lookups it no longer wants. A track that came back empty is
  *   not prefetched again for [MISS_RETRY_MS]; a lookup that throws is retried with backoff.
  *
- * [fetch] is [YoinRepository.getLoadedLyrics]. Prefetch never asks AI for release names (that
+ * [fetch] is the app's cache-first lookup ([LyricsLookup]). Prefetch never asks AI for release names (that
  * may cost the user money for a song they skip); the song's own load still does when the
  * prefetch found nothing.
  */
 class LyricsLoadCoordinator(
     private val scope: CoroutineScope,
-    private val fetch: suspend (request: LyricsRequest, askAi: Boolean) -> YoinRepository.LoadedLyrics?,
+    private val fetch: LyricsLookup,
     /** Memory is per account: two Subsonic servers can share a raw song id. */
     private val profileKey: () -> String? = { null },
     private val now: () -> Long = System::currentTimeMillis,
@@ -74,7 +84,7 @@ class LyricsLoadCoordinator(
         Fetched,
     }
 
-    data class Result(val loaded: YoinRepository.LoadedLyrics?, val source: Source) {
+    data class Result(val loaded: LoadedLyrics?, val source: Source) {
         val fromCache: Boolean get() = source == Source.Memory
     }
 
@@ -93,14 +103,14 @@ class LyricsLoadCoordinator(
     val memory: StateFlow<Map<String, CachedLyrics>> = _memory.asStateFlow()
 
     private class Flight(val key: String, val askAi: Boolean) {
-        lateinit var deferred: Deferred<YoinRepository.LoadedLyrics?>
+        lateinit var deferred: Deferred<LoadedLyrics?>
         var waiters = 0
         var prefetchWanted = false
         var pinned = false
     }
 
     /** The track's lyrics if they are in memory; never suspends, never looks anything up. */
-    fun peek(trackId: MediaId): YoinRepository.LoadedLyrics? {
+    fun peek(trackId: MediaId): LoadedLyrics? {
         checkProfile()
         return _memory.value[trackId.toString()]?.loaded
     }
@@ -223,7 +233,7 @@ class LyricsLoadCoordinator(
         // Room read on an immediate dispatcher) still finds itself in [flights] and is remembered.
         flight.deferred = work.async(start = CoroutineStart.LAZY) {
             try {
-                val loaded = fetch(request, askAi)
+                val loaded = fetch.load(request, askAi)
                 if (loaded != null && loaded.lyrics.hasLines()) {
                     synchronized(lock) {
                         // forget() (or a fresh lookup) replaced this one: its answer may be stale.
@@ -251,7 +261,7 @@ class LyricsLoadCoordinator(
     }
 
     /** Must hold [lock]. */
-    private fun remember(key: String, request: LyricsRequest, loaded: YoinRepository.LoadedLyrics) {
+    private fun remember(key: String, request: LyricsRequest, loaded: LoadedLyrics) {
         misses.remove(key)
         val entry = CachedLyrics(request.title.orEmpty(), request.artist.orEmpty(), loaded)
         val next = LinkedHashMap(_memory.value)
