@@ -605,6 +605,14 @@ internal fun HomeEditorialContent(
     // (24dp on landscape phones), using contentPadding so shelves bleed cleanly to the edge.
     val windowInfo = LocalYoinWindowInfo.current
     val isLandscapePhone = windowInfo.isCompactHeight
+    // Recently Played leaves out the albums Activities pictures as album cards, counted to the bento this width
+    // seats (YOI-53 item 6): a phone's shows 8 at most, and dropping every album among the widest bento's 20 emptied
+    // the shelf on a phone (hidden outside edit mode, "Nothing played lately" in it) while the foldable still had it.
+    val activityBentoEntries = homeActivityBentoEntries(unitsRecipe = !isLandscapePhone && windowInfo.feedUnits >= 3)
+    @Suppress("NAME_SHADOWING")
+    val recentlyPlayed = remember(recentlyPlayed, activities, activityBentoEntries) {
+        recentlyPlayed.notShownIn(activities, activityBentoEntries)
+    }
     // Margins follow the live width in the layout pass (HomeFeedFrame).
     val feedFrame = rememberHomeFeedFrame(feedFrameClass(windowInfo))
     val itemSpacing = if (isLandscapePhone) 10.dp else 18.dp
@@ -2310,6 +2318,10 @@ internal const val ActivityBentoUnitsXlEntries = 20
 private const val ActivityBentoPhoneEntries = 6
 private const val ActivityBentoPhoneXlEntries = 8
 
+/** The most entries the Activities bento seats from: the units recipe's XL (feed units ≥ 3), else the phone's XL. Pure. */
+internal fun homeActivityBentoEntries(unitsRecipe: Boolean): Int =
+    if (unitsRecipe) ActivityBentoUnitsXlEntries else ActivityBentoPhoneXlEntries
+
 /**
  * Maps two-column Activities [units] to a row preset: S, M, then XL at three
  * units so the extra card row fills the third unit cleanly.
@@ -3187,8 +3199,9 @@ internal fun RecentlyAddedSection(
     // (a column spring re-lays, never re-counts); two rows on a phone, four
     // (and albums stacked two high) on a foldable / tablet feed.
     val windowInfo = LocalYoinWindowInfo.current
-    // Two columns (HomeGridUnits.kt): three track rows a unit, filling the box exactly; one column of
-    // tracks in a half, two in a full row; the albums one unit tall, stacked one a unit.
+    // Two columns (HomeGridUnits.kt): three track rows a unit, filling the box exactly; two columns of
+    // tracks in a half (homeGridHalfTrackColumns), three or four in a full row; the albums one unit tall,
+    // stacked one a unit.
     val grid = LocalHomeGridHeight.current
     val gridUnits = grid?.units?.coerceIn(HomeSection.RecentlyAdded.unitRange)
     val half = LocalHomeColumn.current.half
@@ -3204,9 +3217,8 @@ internal fun RecentlyAddedSection(
         null
     }
     val maxColumns = when {
-        gridUnits != null -> homeGridTrackColumns(
-            frame.contentWidth.value.let { if (half) (it - HomeSpanTokens.ColumnGap.value) / 2f else it },
-        )
+        gridUnits != null && half -> homeGridHalfTrackColumns((frame.contentWidth.value - HomeSpanTokens.ColumnGap.value) / 2f)
+        gridUnits != null -> homeGridTrackColumns(frame.contentWidth.value)
         loneGrid != null -> loneGrid.columns
         else -> recentlyAddedTrackColumns(windowInfo.feedUnits, windowInfo.feedCoverColumns, singleRowShelf)
     }
@@ -3914,14 +3926,19 @@ internal fun selectHomeActivities(
 
 /**
  * The albums the Activities bento can show as an album card — its hero or a
- * supporting card — by raw id: the album entries among those the widest
- * bento seats from ([ActivityBentoUnitsXlEntries]; the ViewModel can't tell
- * the width, so it counts them all). Recently Played leaves these out. A
+ * supporting card — by raw id: the album entries among the [bentoEntries] it
+ * seats from at this width ([homeActivityBentoEntries]; the widest bento's
+ * [ActivityBentoUnitsXlEntries] when unknown). Recently Played leaves these
+ * out, in the feed, where the width is known (YOI-53: counted to the widest
+ * bento in the ViewModel, a phone dropped albums its bento never showed). A
  * song's play never earns a card, and a playlist's or an artist's card shows
  * that playlist or artist, not the album its play came from.
  */
-internal fun homeActivityAlbumCards(activities: List<ActivityEvent>): Set<String> = selectHomeActivities(activities)
-    .take(ActivityBentoUnitsXlEntries)
+internal fun homeActivityAlbumCards(
+    activities: List<ActivityEvent>,
+    bentoEntries: Int = ActivityBentoUnitsXlEntries,
+): Set<String> = selectHomeActivities(activities)
+    .take(bentoEntries)
     .filter { it.entityType == ActivityEntityType.ALBUM.name }
     .mapTo(HashSet()) { activity -> activityEntityRawId(activity, activity.entityId) }
 
