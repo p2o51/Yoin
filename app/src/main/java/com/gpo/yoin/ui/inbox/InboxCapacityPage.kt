@@ -19,8 +19,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import com.gpo.yoin.ui.experience.topBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
@@ -121,7 +121,7 @@ internal fun InboxCapacityPage(
     val snackbar = remember { SnackbarHostState() }
     val unavailable = stringResource(R.string.inbox_full_unavailable)
     ExpressivePageBackground(modifier = modifier) {
-        Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.fillMaxSize().topBarsPadding().navigationBarsPadding()) {
             Row(Modifier.padding(start = 4.dp, top = 4.dp)) {
                 IconButton(
                     onClick = {
