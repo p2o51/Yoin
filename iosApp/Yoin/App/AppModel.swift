@@ -245,6 +245,11 @@ final class AppModel {
             mock.album = al
             mock.track = al.tracks[min(2, al.tracks.count - 1)]
         }
+        // `-npCoverFile <path>`: the mock song's cover is that image file (QA recordings with a real cover; nothing
+        // is bundled — Focus v15's captures use a photo cover with hard edges, as Android's do).
+        if let path = UserDefaults.standard.string(forKey: "npCoverFile"), FileManager.default.fileExists(atPath: path) {
+            mock.album.palette.cover = CoverRef(url: URL(fileURLWithPath: path))
+        }
         #endif
         self.mockPlayback = mock
         #if DEBUG
@@ -284,7 +289,7 @@ final class AppModel {
         glassFlavor = GlassFlavor(rawValue: LaunchConfig.glass) ?? .system
         switch LaunchConfig.baseScreen {
         case "library": section = .library
-        case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists",
+        case "library-albums", "library-songs", "library-scroller", "library-artists", "library-playlists", "library-inbox",
              "library-favorites": section = .library
         case "album", "album-list", "album-mid", "album-scrapbook", "album-scrapbook-bottom":
             var album = library.albums()[0]
@@ -1094,6 +1099,8 @@ final class AppModel {
         AccountScope.shared.spotify = nil
         SpotifyRemote.shared.token = nil
         SpotifyRemote.shared.bind(account: nil)
+        // Made For You's radios were this account's: none carry over to the next one (Rebecca, #495).
+        SpotifyRadioShelf.shared.bind(account: nil)
         playbackSystem.spotifyOutput?.control = nil
         if player.externalTrack != nil || player.currentTrack?.provider == SpotifyMapping.provider {
             player.stop()
@@ -1194,6 +1201,7 @@ extension AppModel {
         spotifySignIn = signIn
         // Another account never drives the Spotify app through the previous one's remote (N06).
         SpotifyRemote.shared.bind(account: p.id)
+        SpotifyRadioShelf.shared.bind(account: p.id)
         let profiles = profiles
         let id = p.id
         let provider = SpotifyTokenProvider(profileId: p.id, tokens: tokens, onRefreshed: { fresh in
