@@ -56,6 +56,8 @@ import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.YoinWindowInfo
 import com.gpo.yoin.ui.experience.forPaneWidth
 import com.gpo.yoin.ui.experience.voteHighFrameRate
+import com.gpo.yoin.ui.navigation.DetailNav3Transitions
+import com.gpo.yoin.ui.navigation.DetailTransitionStyle
 import com.gpo.yoin.ui.navigation.back.BackMotionTokens
 import com.gpo.yoin.ui.theme.YoinMotion
 import com.gpo.yoin.ui.theme.YoinMotionRole
@@ -203,8 +205,8 @@ fun DetailPaneHost(
                         YoinMotion.fadeIn(role = YoinMotionRole.Standard) +
                             YoinMotion.scaleIn(role = YoinMotionRole.Standard, initialScale = RootSwapInitialScale)
                         ) togetherWith YoinMotion.fadeOut(role = YoinMotionRole.Standard, speed = YoinMotionSpeed.Fast)
-                } else if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
-                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.pushTransform(targetState.entries.size)
+                } else if (DetailNav3Transitions.style == DetailTransitionStyle.Slide) {
+                    DetailNav3Transitions.pushTransform(targetState.entries.size)
                 } else {
                     YoinMotion.crossActivitySlideIn(enterOffsetPx) togetherWith
                         YoinMotion.crossActivitySlideOut(-enterOffsetPx)
@@ -213,8 +215,8 @@ fun DetailPaneHost(
             // Pop (button back): the leaving page shrinks and dissolves, the
             // previous one rides back in from its 96dp rest.
             popTransitionSpec = {
-                if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
-                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.popTransform(targetState.entries.size)
+                if (DetailNav3Transitions.style == DetailTransitionStyle.Slide) {
+                    DetailNav3Transitions.popTransform(targetState.entries.size)
                 } else {
                     YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
                         YoinMotion.scaleOut(
@@ -226,8 +228,8 @@ fun DetailPaneHost(
             // Predictive pop: the same shape, seeked by the finger — a uniform
             // scale of the complete page, never a layout scrub (invariant 3).
             predictivePopTransitionSpec = {
-                if (com.gpo.yoin.ui.navigation.DetailNav3Transitions.enabled) {
-                    com.gpo.yoin.ui.navigation.DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
+                if (DetailNav3Transitions.style == DetailTransitionStyle.Slide) {
+                    DetailNav3Transitions.predictivePopTransform(targetState.entries.size)
                 } else {
                     YoinMotion.crossActivitySlideIn(-enterOffsetPx) togetherWith
                         YoinMotion.scaleOut(
