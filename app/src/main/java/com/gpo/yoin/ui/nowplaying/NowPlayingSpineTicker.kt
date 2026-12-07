@@ -159,7 +159,8 @@ private data class TickerFrame(val songKey: String, val index: Int, val item: Sp
 /** One fact, set as the spine sets it: the label quiet, two spaces, the value in the line's ink. */
 @Composable
 private fun TickerLine(item: SpineItem) {
-    val ink = MaterialTheme.colorScheme.onSurfaceVariant
+    // over Focus's pool the pool's own tone, continuous with the stage like the title's (YOI-47)
+    val ink = rememberFocusTextColor(MaterialTheme.colorScheme.onSurfaceVariant, dim = true)
     val text = remember(item, ink) {
         buildAnnotatedString {
             if (item.label.isNotEmpty()) {

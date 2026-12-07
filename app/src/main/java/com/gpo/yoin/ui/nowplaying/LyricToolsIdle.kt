@@ -17,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.AwaitPointerEventScope
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerId
@@ -291,18 +292,24 @@ internal fun Modifier.lyricToolsWakeGuard(
  * footprint: once they are gone the first tap there only brings them back
  * (while they still show, the tap is the key's).
  */
-internal fun Modifier.lyricToolsInPlaceWakeGuard(state: LyricToolsIdleState): Modifier =
+internal fun Modifier.lyricToolsInPlaceWakeGuard(
+    state: LyricToolsIdleState,
+    // a down here (this node's px) is never swallowed: Focus's cover always takes its own taps (YOI-47)
+    exempt: (Offset) -> Boolean = { false },
+): Modifier =
     pointerInput(state) {
-        guardWakeTaps(state) { size.height.toFloat() }
+        guardWakeTaps(state, exempt) { size.height.toFloat() }
     }
 
 /** Swallows each tap that lands in the bottom [bandPx] of this node while the tools are gone (see [lyricToolsWakeTapSwallowed]). */
 private suspend fun PointerInputScope.guardWakeTaps(
     state: LyricToolsIdleState,
+    exempt: (Offset) -> Boolean = { false },
     bandPx: PointerInputScope.() -> Float,
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (exempt(down.position)) return@awaitEachGesture
         val swallow = lyricToolsWakeTapSwallowed(
             toolsHidden = state.hidden,
             downY = down.position.y,

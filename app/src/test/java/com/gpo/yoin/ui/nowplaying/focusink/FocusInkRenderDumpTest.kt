@@ -101,7 +101,75 @@ class FocusInkRenderDumpTest {
                     Scene("stvincent", true, owner, 11.2, "interact-$kind-%.2f".format(at), interact = kind, at = at),
                 )
             }
+        } + (0..24).flatMap { k ->
+            // YOI-47: a song whose lyrics turn up late — the centred composition (no lyrics), then the layout
+            // eases to the lyric one (FocusLyricsShiftMs, FastOutSlowIn) while the lines gather out of the ink
+            // (the entry's lines part over FocusEntrySec), at 0.05 s steps from the lyrics' arrival
+            val sec = k * 0.05
+            val laid = androidx.compose.animation.core.FastOutSlowInEasing.transform((sec * 1000 / 800).toFloat().coerceIn(0f, 1f))
+            val arrive = (sec / FocusEntrySec).toFloat().coerceAtMost(1f)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "late-wide-%.2f".format(sec), w = 1280f, h = 800f, twoColumn = true, laid = laid, arrive = arrive, floatCover = WideFloat),
+                Scene("lime", false, owner, 11.2, "late-wide-%.2f".format(sec), w = 1280f, h = 800f, twoColumn = true, laid = laid, arrive = arrive, floatCover = WideFloat),
+                Scene("stvincent", true, owner, 11.2, "late-phone-%.2f".format(sec), laid = laid, arrive = arrive, floatCover = PhoneFloat),
+                Scene("stvincent", true, owner, 11.2, "late-portrait-%.2f".format(sec), w = 800f, h = 1280f, laid = laid, arrive = arrive, floatCover = PortraitFloat),
+            )
+        } + (0..18).flatMap { k ->
+            // YOI-47: entering Focus on a song with no lyrics: the card goes to the centred composition
+            val sec = k * 0.05
+            val e = (sec / FocusEntrySec).toFloat().coerceAtMost(1f)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "nolyr-entry-wide-%.2f".format(sec), e = e, w = 1280f, h = 800f, twoColumn = true, laid = 0f, floatCover = WideFloat),
+                Scene("stvincent", true, owner, 11.2, "nolyr-entry-phone-%.2f".format(sec), e = e, laid = 0f, floatCover = PhoneFloat),
+            )
+        } + listOf(0.1, 0.25, 0.45, 0.7, 1.2, 2.0, 2.8, 3.5).flatMap { at ->
+            // YOI-47, the like: the heart and its accent ring at [at] s after the double tap (cover at its centre)
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "like-%.2f".format(at), interact = "like", at = at),
+                Scene("lime", false, owner, 11.2, "like-%.2f".format(at), interact = "like", at = at),
+                Scene("stvincent", true, owner, 11.2, "like-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "like", at = at),
+            )
+        } + listOf(0.0, 0.08, 0.16, 0.25, 0.35, 0.45, 0.6, 0.8, 1.1).flatMap { at ->
+            // YOI-47 round 2: the lyrics' own track change (Now Playing's): the old song's lines drift up and
+            // dissolve, the next song's rise in from below
+            listOf(
+                // (a long song leaving for a long one: every slot is contested — Rebecca's review)
+                Scene("stvincent", true, owner + owner + owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at, controlsShown = 0f),
+                Scene("lime", false, owner + owner + owner, 11.2, "swap-%.2f".format(at), interact = "swap", at = at),
+                Scene("stvincent", true, owner + owner + owner, 11.2, "swap-wide-%.2f".format(at), w = 1280f, h = 800f, twoColumn = true, interact = "swap", at = at),
+            )
+        } + listOf(36.0, 37.5, 39.5, 41.6, 42.8, 44.5).flatMap { t ->
+            // YOI-47 round 2: the song's end (lines 8, 9 the last): the lines stop, the sung one walks down
+            listOf(
+                Scene("stvincent", true, owner, t, "end"),
+                Scene("stvincent", true, owner, t, "end-portrait", w = 800f, h = 1280f),
+                Scene("stvincent", true, owner, t, "end-wide", w = 1280f, h = 800f, twoColumn = true),
+            )
+        } + listOf(0f, 1f).flatMap { cs ->
+            // YOI-47 round 2: the column down to the title, fading; the controls shown dim the lines under them
+            val tag = if (cs > 0f) "controls" else "ease"
+            listOf(
+                Scene("stvincent", true, owner, 11.2, "col-$tag", controlsShown = cs),
+                Scene("lime", false, owner, 11.2, "col-$tag", controlsShown = cs),
+                Scene("stvincent", true, owner, 11.2, "col-portrait-$tag", w = 800f, h = 1280f, controlsShown = cs),
+                Scene("stvincent", true, owner, 11.2, "col-wide-$tag", w = 1280f, h = 800f, twoColumn = true, controlsShown = cs),
+            )
+        } + listOf(0.1, 0.5, 1.0, 1.3).map { at ->
+            Scene("lime", false, owner, 11.2, "like-still-%.2f".format(at), interact = "likeStill", at = at)
+        } + listOf(1, 3).flatMap { lvl ->
+            // YOI-47 (51's 锯齿感): the pool's band edges on a phone-wide window, at the normal and the lowest
+            // pool resolution (0.35 / 0.25 px per dp), light and dark
+            listOf(
+                Scene("lime", false, owner, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("harbor", false, harbor, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("stvincent", false, owner, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("dusk", true, owner, 10.0, "jag-l$lvl", poolLevel = lvl),
+                Scene("lime", false, owner, 10.0, "jag-wide-l$lvl", w = 1280f, h = 800f, twoColumn = true, poolLevel = lvl),
+            )
         } + listOf(
+            Scene("lime", false, owner, 10.0, "nolyr-square-673x800", w = 673f, h = 800f, laid = 0f, floatCover = floatArrayOf(96f, 40f, 481f, 481f)),
+            Scene("stvincent", true, owner, 10.0, "nolyr-square-673x800", w = 673f, h = 800f, laid = 0f, floatCover = floatArrayOf(96f, 40f, 481f, 481f)),
+        ) + listOf(
             // round 6c: the landscape flow over time (t 1 / 10 / 20 s)
             Scene("stvincent", true, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
             Scene("stvincent", false, owner, 20.0, "wide-1280x800", w = 1280f, h = 800f, twoColumn = true),
@@ -127,6 +195,13 @@ class FocusInkRenderDumpTest {
         /** focus-interact: "seek2", "seek6", "pause", "next" at sim time 0; the frame at [at] s after it. */
         val interact: String? = null,
         val at: Double = 0.0,
+        /** YOI-47: the layout's share of the lyric layout (0: the centred composition at [floatCover]). */
+        val laid: Float = 1f,
+        /** YOI-47: lyrics turned up this far into their gather (0..1); NaN: they were there all along. */
+        val arrive: Float = Float.NaN,
+        val floatCover: FloatArray? = null,
+        /** The quality ladder's rung for the pool's resolution ([FocusInkLevels]). */
+        val poolLevel: Int = FocusInkTier.Normal.startLevel,
     ) {
         val name get() = "$key-${if (dark) "dark" else "light"}-$tag-t$t"
     }
@@ -206,14 +281,24 @@ class FocusInkRenderDumpTest {
             floatArrayOf(24f, 112f, 300f, 300f)
         }
         val en = focusEntry(s.e, outward = s.outward)
-        val coverNow = focusEntryRect(rest, geo.coverFull, en)
+        // YOI-47: the centred composition, eased toward the lyric layout by s.laid (as the stage does)
+        val absent = 1f - s.laid
+        val floating = s.floatCover != null && absent > 0.001f
+        val coverFull = if (floating) lerpRect(geo.coverFull, s.floatCover!!, absent) else geo.coverFull
+        val layout = if (floating) focusFloatingLayout(geo.layout, absent) else geo.layout
+        val coverNow = focusEntryRect(rest, coverFull, en)
         val fronts = focusEntryFronts(en, coverNow, s.w, s.h)
-        val lines = focusEntryLines(
-            focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None),
-            en, coverNow, fronts[1], frame.dir,
-        )
+        val lines = when {
+            s.laid <= 0f -> emptyList()
+            else -> focusEntryLines(
+                focusLineStates(clock, metrics, frame, songT, track = track?.phase ?: FocusTrackPhase.None),
+                if (s.arrive.isNaN()) en else focusEntry(s.arrive), coverNow, fronts[1], frame.dir,
+            )
+        }
         // focus-interact: run the interaction from sim 0 to s.at (the pool at 20 Hz, carrying its history)
         val ix = FocusInkInteractions()
+        // YOI-47: where the double tap landed: the cover's centre, a little above (stage dp)
+        val likeAt = geo.coverFull.let { floatArrayOf(it[0] + it[2] * 0.55f, it[1] + it[3] * 0.45f) }
         var finalLines = lines
         var finalSong = songT
         var flowFt = t
@@ -226,6 +311,8 @@ class FocusInkRenderDumpTest {
         if (s.interact != null) {
             when (s.interact) {
                 "pause" -> ix.ripple(62f, 720f, "pause")
+                "like" -> likeAt.let { ix.ripple(it[0], it[1], "play") }
+                "likeStill", "swap" -> Unit
                 "next" -> ix.ripple(128f, 720f, "next")
                 else -> {
                     val to = idx0 + seekBy
@@ -237,21 +324,57 @@ class FocusInkRenderDumpTest {
         val idx = clock.lineAt(songT)
         val regular = if (seekBy > 0) {
             (lines.minOf { it.index })..(idx0 + seekBy + 8).coerceAtMost(clock.lineCount - 1)
+        } else if (lines.isEmpty()) {
+            0..0
         } else {
             (lines.minOf { it.index })..(lines.maxOf { it.index })
         }
         val bold = if (seekBy > 0) (idx - 1).coerceAtLeast(0)..(idx0 + seekBy + 2).coerceAtMost(clock.lineCount - 1) else focusBoldWindow(idx, clock.lineCount)
-        val (regImg, regSlots) = atlas(layouts, regular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
-        val (boldImg, boldSlots) = atlas(layouts, bold, 1f, true, frame.lyricWidth)
+        // YOI-47 round 2, a lyric track change: the next song (harbor) is this song's set; the old (owner, frozen
+        // at its playhead) the leaving set, each on its own glyph atlas
+        val swapOn = s.interact == "swap"
+        val inLayouts = if (swapOn) focusLayoutLines(harbor + harbor + harbor, frame.lyricWidth, fsA, measure) else layouts
+        val inClock = object : FocusSongClock {
+            override val lineCount = inLayouts.size
+            override fun startSec(i: Int) = i * 4.6
+        }
+        val inMetrics = inLayouts.map { it.metric }
+        val travel = (frame.winBottom - frame.winTop) * FocusLyricSwap.Travel
+        val swapLines = if (!swapOn) {
+            emptyList()
+        } else {
+            val inAt = (s.at - FocusLyricSwap.inStartSec).coerceAtLeast(0.0)
+            val drop = travel * FocusLyricSwap.inDropAt(inAt)
+            val ina = if (s.at < FocusLyricSwap.inStartSec) 0f else FocusLyricSwap.inAlphaAt(inAt)
+            val lift = travel * FocusLyricSwap.outLiftAt(s.at)
+            val outa = FocusLyricSwap.outAlphaAt(s.at)
+            // packed as the stage packs them (focusSwapLines)
+            focusSwapLines(
+                focusLineStates(inClock, inMetrics, frame, 0.3 + s.at).map { it.copy(y = it.y + drop, yCenter = it.yCenter + drop, entryOp = ina) },
+                lines.map { it.copy(y = it.y - lift, yCenter = it.yCenter - lift, entryOp = it.entryOp * outa, set = 1) },
+                FocusInkShaders.MaxLines,
+            )
+        }
+        val curLayouts = if (swapOn) inLayouts else layouts
+        val curRegular = if (swapOn) 0..minOf(inLayouts.size - 1, 16) else regular
+        val curBold = if (swapOn) 0..2 else bold
+        val (regImg, regSlots) = atlas(curLayouts, curRegular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
+        val (boldImg, boldSlots) = atlas(curLayouts, curBold, 1f, true, frame.lyricWidth)
         ImageIO.write(regImg, "png", File(dir, "atlasR.png"))
         ImageIO.write(boldImg, "png", File(dir, "atlasB.png"))
+        val (oldRegImg, oldRegSlots) = atlas(layouts, regular, (FocusInkParams.FsRest / FocusInkParams.FsActive).toFloat(), false, frame.lyricWidth)
+        val (oldBoldImg, oldBoldSlots) = atlas(layouts, bold, 1f, true, frame.lyricWidth)
+        if (swapOn) {
+            ImageIO.write(oldRegImg, "png", File(dir, "atlasR2.png"))
+            ImageIO.write(oldBoldImg, "png", File(dir, "atlasB2.png"))
+        }
         fun small(argb: IntArray) = BufferedImage(32, 32, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, 32, 32, argb, 0, 32) }
         ImageIO.write(small(pal.small), "png", File(dir, "small.png"))
         ImageIO.write(small(pal.band), "png", File(dir, "band.png"))
         if (track == null) ImageIO.write(small(pal.small), "png", File(dir, "smallB.png"))
         val full = geo.coverFull
         val cover = coverNow
-        val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[FocusInkTier.Normal.startLevel].poolPx)
+        val poolPx = focusPoolPx(s.w, s.h, FocusInkLevels[s.poolLevel].poolPx)
         fun inputOf(ft: Double, ls: List<FocusLineState>, ixx: FocusInkInteractions?, fk: Float) = FocusInkFrameInput(
             widthDp = s.w, heightDp = s.h, density = density, poolPx = poolPx, dark = s.dark,
             fieldTime = ft, spin = (track?.spin ?: 0.0) + if (en.on) en.spin else 0f, poolSeed = focusPoolSeed(s.key), shown = if (track != null) shown else FocusInkShown(pal),
@@ -260,8 +383,10 @@ class FocusInkRenderDumpTest {
             coverSizeA = img.width.toFloat() to img.height.toFloat(),
             coverSizeB = (imgB ?: img).width.toFloat() to (imgB ?: img).height.toFloat(),
             edge = FocusEdgeShape.of(if (swapped) s.toKey!! else s.key), coverTopLuminance = source.topLuminance, track = track, trackSeed = 11f,
-            frame = frame, lines = ls, metrics = metrics,
+            frame = frame, lines = if (swapOn) swapLines else ls, metrics = if (swapOn) inMetrics else metrics,
             slots = { i -> regSlots[i]?.let { r -> FocusAtlasSlot(r, boldSlots[i]) } },
+            metricsOld = metrics,
+            slotsOld = { i -> oldRegSlots[i]?.let { r -> FocusAtlasSlot(r, oldBoldSlots[i]) } },
             stirs = focusStirs(ls, metrics, frame, false).let { base ->
                 if (!en.on || en.stir <= 0.001f) {
                     base
@@ -269,11 +394,16 @@ class FocusInkRenderDumpTest {
                     base.take(2) + FocusStir(coverNow[0] + coverNow[2] / 2f, coverNow[1] + coverNow[3] * 0.97f, coverNow[2] * 0.45f, 74f, 1.2f * en.stir, sstep(0.35, 1.40, en.tau.toDouble()).toFloat(), 7.7f)
                 }
             },
-            poolMix = 1f, poolScale = poolPx / density, layout = geo.layout,
-            entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = geo.coverFull,
+            poolMix = 1f, poolScale = poolPx / density, layout = layout,
+            entry = en.takeIf { it.on }, entryFronts = fronts, focusCover = coverFull,
             coverCorner = 16f * density * (1f - en.geo), melt = en.melt, lyricsAlpha = 1f,
             controlsShown = s.controlsShown,
             interactions = ixx, advDt = 0.05f, flowK = fk,
+            like = if (s.interact == "like" || s.interact == "likeStill") {
+                floatArrayOf(likeAt[0], likeAt[1], s.at.toFloat(), if (s.interact == "likeStill") 1f else 0f)
+            } else {
+                null
+            },
         )
         val poolSeq = ArrayList<String>()
         fun json0(m: Map<String, FloatArray>) = m.entries.joinToString(",", "{", "}") { (k, v) -> "\"$k\":[${v.joinToString(",")}]" }
@@ -304,8 +434,16 @@ class FocusInkRenderDumpTest {
         val coverB = if (imgB != null) File(dir, "coverB.png").absolutePath else coverFile.absolutePath
         File(dir, "uniforms.json").writeText(
             """{"pool":${json(u.pool)},"composite":${json(u.composite)},"cover":"${coverFile.absolutePath}","coverB":"$coverB",""" +
-                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"poolSeq":[${poolSeq.joinToString(",")}],"spine":[${geo.spine?.joinToString(",").orEmpty()}],"about":[${geo.about?.joinToString(",").orEmpty()}],"density":$density}""",
+                """"backdrop":[${bg[0]},${bg[1]},${bg[2]}],"poolSeq":[${poolSeq.joinToString(",")}],"spine":[${geo.spine?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"about":[${geo.about?.takeIf { s.laid >= 0.999f }?.joinToString(",").orEmpty()}],"density":$density,"lineSets":[${u.lineSets.joinToString(",")}]}""",
         )
+    }
+
+    private companion object {
+        // YOI-47: where the app's own cover settles in focus with no lyrics (its centred composition), as the
+        // layouts' budgets put it: two columns (the left stack centred), the phone column, the portrait tablet
+        val WideFloat = floatArrayOf(392f, 48f, 496f, 496f)
+        val PhoneFloat = floatArrayOf(24f, 150f, 364f, 364f)
+        val PortraitFloat = floatArrayOf(80f, 176f, 640f, 640f)
     }
 
     /** The device atlas's layout (FocusInkAtlasBuilder), drawn with AWT: R glyphs, G σ 1.6 dp, B σ 5 dp. */

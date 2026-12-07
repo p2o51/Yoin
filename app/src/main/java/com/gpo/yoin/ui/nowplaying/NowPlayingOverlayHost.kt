@@ -4,6 +4,7 @@ import com.gpo.yoin.ui.component.handPointer
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
+import com.gpo.yoin.ui.nowplaying.focusink.FocusInkHost
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.animation.core.Animatable
@@ -96,6 +97,20 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+/**
+ * Runs [onReopen] when the player opens again after it was closed — never when it is recreated while open
+ * (a rotation, a configuration change): the last state is saved with the composition.
+ */
+@Composable
+internal fun NowPlayingReopenEffect(expanded: Boolean, onReopen: () -> Unit) {
+    var wasExpanded by rememberSaveable { mutableStateOf(expanded) }
+    val latest by rememberUpdatedState(onReopen)
+    LaunchedEffect(expanded) {
+        if (expanded && !wasExpanded) latest()
+        wasExpanded = expanded
+    }
+}
 
 /**
  * The complete Now Playing overlay — scrim, slide-up visibility, drag-to-
@@ -258,7 +273,12 @@ fun NowPlayingOverlayHost(
             )
         }
     }
-    var wasExpanded by rememberSaveable { mutableStateOf(expanded) }
+    // A re-open (not a recreation while open: rotation keeps everything) starts full window, or in the
+    // panel where the user keeps it, and on the resting player — not in Focus (YOI-47).
+    NowPlayingReopenEffect(expanded) {
+        viewModel.resetFullscreenForOpen()
+        viewModel.resetFocusForOpen()
+    }
     val expandedNow by rememberUpdatedState(expanded)
     var dismissDragPx by remember { mutableStateOf(0f) }
     var predictiveBackProgress by remember { mutableStateOf(0f) }
@@ -269,6 +289,8 @@ fun NowPlayingOverlayHost(
     // The stage's back preview pose: snapped from the finger on every back
     // event, sprung home only on release (StageBackPreview).
     val stageBack = remember { StageBackPreview() }
+    // Focus v15's stage host, shared with the screen: the stage's back gesture is driven from here (YOI-47)
+    val focusInkHost = remember { FocusInkHost() }
     val stageBackScope = rememberCoroutineScope()
     val stageProgress = rememberNowPlayingStageProgress(initialMode = stageMode)
     val dragResetSpec = YoinMotion.defaultSpatialSpec<Float>(role = YoinMotionRole.Standard)
@@ -278,8 +300,6 @@ fun NowPlayingOverlayHost(
     // resolves the other state for its first frames.) A re-open
     // during the exit takes the dismiss pose back on the drag-reset spring.
     LaunchedEffect(expanded) {
-        if (expanded && !wasExpanded) viewModel.resetFullscreenForOpen()
-        wasExpanded = expanded
         if (expanded) {
             predictiveBackProgress = 0f
             if (dismissDragPx != 0f) {
@@ -401,6 +421,24 @@ fun NowPlayingOverlayHost(
     // COMMIT runs the real detail 1→0 reshape and the scale springs back to 1;
     // CANCEL just springs the scale back, detail stays 1.
     PredictiveBackHandler(enabled = stageBackLevel) { progress ->
+        // YOI-47 (51): Focus drawn by the ink stage scrubs its own exit with the finger instead of the stage
+        // peek — the stage (and the app's pose, on its clock) runs the exit's curve backwards; let go, Focus
+        // leaves from there (the scrub holds until the exit request reaches the stage); cancelled, it settles
+        // back in. Older systems: a plain back (no progress comes, the exit runs as before).
+        if (stageMode == NowPlayingStageMode.Immersive && focusInkHost.drivesFocus) {
+            var committed = false
+            try {
+                progress.collect { event ->
+                    focusInkHost.backScrub = YoinMotion.backGestureEasing.transform(event.progress)
+                }
+                committed = true
+                focusInkHost.backCommitted = true
+                viewModel.stepBackStage()
+            } finally {
+                if (!committed) focusInkHost.backScrub = Float.NaN
+            }
+            return@PredictiveBackHandler
+        }
         stageProgress.beginGesture()
         try {
             var startY = Float.NaN
@@ -555,7 +593,10 @@ fun NowPlayingOverlayHost(
             onDispose {
                 dismissDragPx = 0f
                 predictiveBackProgress = 0f
-                if (!expandedNow) viewModel.resetFullscreenForOpen()
+                if (!expandedNow) {
+                    viewModel.resetFullscreenForOpen()
+                    viewModel.resetFocusForOpen()
+                }
             }
         }
         // The 4Hz playhead is collected HERE (not in the host body) and
@@ -734,6 +775,7 @@ fun NowPlayingOverlayHost(
                     LocalShareRetained provides shareRetained,
                     LocalShareSources provides shareSources,
                     LocalNowPlayingSing provides singUi,
+                    LocalFocusInkHost provides focusInkHost,
                 ) {
                     NowPlayingScreen(
                         // Playing.isPlaying is overridden with the EAGER projection:
