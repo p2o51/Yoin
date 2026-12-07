@@ -21,7 +21,7 @@ enum InboxOrigin: String, Codable, Sendable, CaseIterable {
     case shared
     /// A music link Yoin noticed on the clipboard.
     case link
-    /// Heard around the listener (song recognition; not offered yet, `InboxFeatures.recognitionEnabled`).
+    /// Heard around the listener (song recognition, ShazamKit).
     case recognized
 }
 
@@ -45,8 +45,8 @@ enum InboxRelease {
 
 /// Ways in not offered yet, each behind one switch (Android InboxFeatures).
 enum InboxFeatures {
-    /// Song recognition (听歌识曲): off until a real recognizer is in; no fake one ships.
-    static let recognitionEnabled = false
+    /// Song recognition (听歌识曲): ShazamKit, native on iOS (Android #488). The demo recognizer is DEBUG only.
+    static let recognitionEnabled = true
 }
 
 /// How much the Inbox holds (Android InboxCapacity). The free Inbox is a rolling queue of [freeLimit]: adding past

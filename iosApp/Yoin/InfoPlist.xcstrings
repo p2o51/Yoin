@@ -36,6 +36,24 @@
           }
         }
       }
+    },
+    "NSMicrophoneUsageDescription": {
+      "comment": "The Inbox's Identify song (iOS parity of Android #488). New copy: needs Rebecca's review.",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin listens to identify the song playing nearby for your Inbox. ShazamKit matches a signature of the sound; the audio isn't saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin 会听一听身边正在放的歌，识别后加入收件箱。ShazamKit 只用声音的特征来匹配，录音不会被保存。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

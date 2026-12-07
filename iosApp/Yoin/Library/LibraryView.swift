@@ -281,7 +281,7 @@ struct LibraryView: View {
             }
         }
         .sheet(isPresented: $inboxAdding) {
-            InboxAddSheet(initialMode: InboxDemo.sheet == "barcode" ? .barcode : .pick,
+            InboxAddSheet(initialMode: InboxDemo.sheet == "barcode" ? .barcode : InboxDemo.sheet == "identify" ? .identify : .pick,
                           demoQuery: InboxDemo.sheet == "search" ? "Night" : nil)
         }
         .sheet(isPresented: $inboxCapacity) { InboxCapacitySheet() }

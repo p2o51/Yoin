@@ -19708,6 +19708,330 @@
           }
         }
       }
+    },
+    "inbox.sheet.identify": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Identify song"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别歌曲"
+          }
+        }
+      }
+    },
+    "inbox.sheet.identify_hint": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listen to what's playing nearby"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听一听身边正在放的歌"
+          }
+        }
+      }
+    },
+    "inbox.identify.listening": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Listening…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在听…"
+          }
+        }
+      }
+    },
+    "inbox.identify.quiet": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't hear much. Move closer to the music"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听不太清，靠近声音来源试试"
+          }
+        }
+      }
+    },
+    "inbox.identify.listening_hint": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hold your device near the music"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将设备靠近音乐"
+          }
+        }
+      }
+    },
+    "inbox.identify.found": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Found it"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "找到了"
+          }
+        }
+      }
+    },
+    "inbox.identify.no_match": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't recognize this one"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未能识别这首歌"
+          }
+        }
+      }
+    },
+    "inbox.identify.no_match_hint": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Try again a little closer to the music."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "靠近音乐一点，再试一次。"
+          }
+        }
+      }
+    },
+    "inbox.identify.retry": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retry"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "重试"
+          }
+        }
+      }
+    },
+    "inbox.identify.failed_network": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't connect. Check your connection and try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网络连接失败，请检查网络后再试。"
+          }
+        }
+      }
+    },
+    "inbox.identify.failed_unavailable": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Song recognition isn't available right now."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "听歌识曲暂时不可用。"
+          }
+        }
+      }
+    },
+    "inbox.identify.failed_microphone": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The microphone isn't available. Another app may be using it."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "麦克风无法使用，可能正被其他 App 占用。"
+          }
+        }
+      }
+    },
+    "inbox.identify.mic_title": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use the microphone?"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用麦克风？"
+          }
+        }
+      }
+    },
+    "inbox.identify.mic_body %lld": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "To identify a song, Yoin listens for up to %lld seconds. Apple's ShazamKit matches what it hears, and the audio isn't saved."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别歌曲时，Yoin 会听最多 %lld 秒，由 Apple 的 ShazamKit 匹配听到的内容，录音不会被保存。"
+          }
+        }
+      }
+    },
+    "inbox.identify.mic_continue": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Continue"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "继续"
+          }
+        }
+      }
+    },
+    "inbox.identify.mic_not_now": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不"
+          }
+        }
+      }
+    },
+    "inbox.identify.mic_denied": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yoin needs the microphone to identify songs."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "识别歌曲需要使用麦克风。"
+          }
+        }
+      }
+    },
+    "inbox.identify.mic_settings": {
+      "comment": "Inbox song recognition (Android #488 strings_inbox.xml).",
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置"
+          }
+        }
+      }
     }
   },
   "version": "1.0"
