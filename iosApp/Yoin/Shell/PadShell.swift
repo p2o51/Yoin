@@ -142,7 +142,18 @@ enum PadDockMetrics {
     static let side: CGFloat = 24
     /// Between a Play split and the player sharing their row.
     static let gap: CGFloat = 12
-    static let playerWidth: CGFloat = 320
+    /// The player's width with room for its playback keys (YOI-52), when the window leaves that much.
+    static let playerWidth: CGFloat = 400
+    /// The narrowest player (the dock's old fixed width): the keys go below [keysMinWidth].
+    static let playerMinWidth: CGFloat = 320
+    /// Android's centred bar shows its keys from a 340dp pill.
+    static let keysMinWidth: CGFloat = 340
+
+    /// The player's width in a dock [dockWidth] wide whose nav capsule is [navWidth]: as wide as
+    /// [playerWidth] where it fits beside the nav capsule, never under [playerMinWidth].
+    static func playerWidth(dockWidth: CGFloat, navWidth: CGFloat) -> CGFloat {
+        min(playerWidth, max(playerMinWidth, dockWidth - 2 * side - navWidth - gap))
+    }
     /// The Play split's height.
     static let playHeight: CGFloat = 56
     /// The Play split's bottom when it shares the dock's row: centred on the glass.
@@ -178,16 +189,22 @@ private struct PadDock: View {
             && model.player.failure == nil
     }
 
+    @State private var dockWidth: CGFloat = 0
+    @State private var navWidth: CGFloat = 0
+
     var body: some View {
         HStack(spacing: 0) {
             ShellBar(npNamespace: npNS, pad: .nav).fixedSize()
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { navWidth = $0 }
             Spacer(minLength: PadDockMetrics.gap)
             if showsPlayer {
-                ShellBar(npNamespace: npNS, pad: .player).fixedSize()
+                ShellBar(npNamespace: npNS, pad: .player,
+                         padPlayerWidth: PadDockMetrics.playerWidth(dockWidth: dockWidth, navWidth: navWidth)).fixedSize()
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
         }
         .padding(.horizontal, PadDockMetrics.side)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { dockWidth = $0 }
         .animation(Yoin.spatial, value: showsPlayer)
         .padding(.bottom, PadDockMetrics.bottom)
         // Two-pane Settings covers the window as a pushed page does (Android: an Activity of its own, no
