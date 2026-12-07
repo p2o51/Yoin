@@ -86,7 +86,7 @@
     <string name="cmp_playlist_none">No playlists you can add to yet</string>
     <string name="cmp_playlist_load_failed">Couldn\'t load playlists</string>
     <string name="cmp_playlist_no_match">No playlist called “%1$s”.</string>
-    <string name="cmp_playlist_new_pending">New · made when you’re done</string>
+    <string name="cmp_playlist_new_pending">New, made when you’re done</string>
     <string name="cmp_playlist_collaborative">Collaborative</string>
     <string name="cmp_playlist_pending_change">Changes when you’re done</string>
     <string name="cmp_playlist_updated_today">Updated today</string>
@@ -101,9 +101,9 @@
         <item quantity="one">Updated %1$d day ago</item>
         <item quantity="other">Updated %1$d days ago</item>
     </plurals>
-    <plurals name="cmp_playlist_changes">
-        <item quantity="one">%1$d change</item>
-        <item quantity="other">%1$d changes</item>
+    <plurals name="cmp_playlist_done_changes">
+        <item quantity="one">Done, %1$d change</item>
+        <item quantity="other">Done, %1$d changes</item>
     </plurals>
 
     <string name="cmp_song_info_tap_load">Load song info</string>

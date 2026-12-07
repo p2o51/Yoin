@@ -71,7 +71,7 @@
     <string name="cmp_playlist_none">还没有可以添加的播放列表</string>
     <string name="cmp_playlist_load_failed">读取播放列表失败</string>
     <string name="cmp_playlist_no_match">没有叫“%1$s”的播放列表。</string>
-    <string name="cmp_playlist_new_pending">新建 · 完成时创建</string>
+    <string name="cmp_playlist_new_pending">新建，完成时创建</string>
     <string name="cmp_playlist_collaborative">协作</string>
     <string name="cmp_playlist_pending_change">完成时生效</string>
     <string name="cmp_playlist_updated_today">今天更新</string>
@@ -84,8 +84,8 @@
     <plurals name="cmp_playlist_updated_days">
         <item quantity="other">%1$d 天前更新</item>
     </plurals>
-    <plurals name="cmp_playlist_changes">
-        <item quantity="other">%1$d 处更改</item>
+    <plurals name="cmp_playlist_done_changes">
+        <item quantity="other">完成，%1$d 处更改</item>
     </plurals>
 
     <string name="cmp_song_info_tap_load">加载歌曲信息</string>

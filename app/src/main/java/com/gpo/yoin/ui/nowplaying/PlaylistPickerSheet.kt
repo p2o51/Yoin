@@ -68,10 +68,8 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLocale
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -80,7 +78,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -91,12 +88,15 @@ import com.gpo.yoin.data.model.MediaId
 import com.gpo.yoin.shared.playlist.PlaylistPickerSort
 import com.gpo.yoin.shared.playlist.PlaylistPicks
 import com.gpo.yoin.symbols.YoinSymbols
+import com.gpo.yoin.ui.component.MetaGroup
+import com.gpo.yoin.ui.component.MetaLine
 import com.gpo.yoin.ui.component.MorphProgressShape
 import com.gpo.yoin.ui.component.YoinDropdownMenu
 import com.gpo.yoin.ui.component.YoinDropdownMenuItem
 import com.gpo.yoin.ui.component.YoinModalBottomSheet
 import com.gpo.yoin.ui.component.handPointer
 import com.gpo.yoin.ui.component.sheetScrollEdge
+import com.gpo.yoin.ui.experience.LocalYoinWindowInfo
 import com.gpo.yoin.ui.experience.rememberYoinHaptics
 import com.gpo.yoin.ui.theme.YoinArtworkShapes
 import com.gpo.yoin.ui.theme.YoinMotion
@@ -146,12 +146,12 @@ fun PlaylistPickerSheet(state: PlaylistPickerUiState, actions: PlaylistPickerAct
             scope.launch { sheetState.hide() }.invokeOnCompletion { action() }
         }
     }
-    val density = LocalDensity.current
-    val windowWidth = with(density) { LocalWindowInfo.current.containerSize.width.toDp() }
+    // Medium and wider: a 560dp column (a dialog's width), not a list stretched across a tablet.
+    val wide = LocalYoinWindowInfo.current.isWidthAtLeastMedium
     YoinModalBottomSheet(
         onDismissRequest = actions.onCancel,
         sheetState = sheetState,
-        sheetMaxWidth = if (windowWidth >= WideWindowMinWidth) WideSheetWidth else BottomSheetDefaults.SheetMaxWidth,
+        sheetMaxWidth = if (wide) WideSheetWidth else BottomSheetDefaults.SheetMaxWidth,
         containerColor = MaterialTheme.colorScheme.surfaceContainer,
         // The nav-bar inset goes into the list's padding (QueueSheet's convention): the list runs to the edge.
         contentWindowInsets = { BottomSheetDefaults.modalWindowInsets.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal) },
@@ -287,19 +287,16 @@ private fun PickerTopBar(state: PlaylistPickerUiState, actions: PlaylistPickerAc
                 modifier = Modifier.semantics { heading() },
             )
             val subtitle = when {
-                !state.single -> pluralStringResource(R.plurals.cmp_playlist_song_count, state.targets.size, state.targets.size)
-                state.songTitle != null -> listOfNotNull(state.songTitle, state.songArtist).joinToString(" — ")
-                else -> null
-            }
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = colors.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
+                !state.single -> listOf(
+                    MetaGroup.Plain(pluralStringResource(R.plurals.cmp_playlist_song_count, state.targets.size, state.targets.size)),
                 )
+                else -> listOfNotNull(
+                    state.songTitle?.let { MetaGroup.Plain(it) },
+                    state.songArtist?.let { MetaGroup.Plain(it, muted = true) },
+                )
+            }
+            if (subtitle.isNotEmpty()) {
+                MetaLine(groups = subtitle, color = colors.onSurfaceVariant)
             }
         }
         val container by animateColorAsState(
@@ -313,7 +310,7 @@ private fun PickerTopBar(state: PlaylistPickerUiState, actions: PlaylistPickerAc
             label = "pickerDoneContent",
         )
         val doneDescription = if (changes > 0) {
-            stringResource(R.string.cmp_playlist_done) + ", " + pluralStringResource(R.plurals.cmp_playlist_changes, changes, changes)
+            pluralStringResource(R.plurals.cmp_playlist_done_changes, changes, changes)
         } else {
             stringResource(R.string.cmp_playlist_done)
         }
@@ -472,14 +469,14 @@ private fun PlaylistPickerSort.label(): String = when (this) {
 @Composable
 private fun PlaylistRow(row: PlaylistPickerRow, picks: PlaylistPicks, onToggle: () -> Unit, modifier: Modifier = Modifier) {
     val songs = row.songCount?.let { pluralStringResource(R.plurals.cmp_playlist_song_count, it, it) }
-    val subtitle = listOfNotNull(
-        row.collaborative.takeIf { it }?.let { stringResource(R.string.cmp_playlist_collaborative) },
-        songs,
-        updatedLabel(row.updatedAtMs),
-    ).joinToString(" · ")
+    val meta = listOfNotNull(
+        row.collaborative.takeIf { it }?.let { MetaGroup.Kind(stringResource(R.string.cmp_playlist_collaborative), accent = true) },
+        songs?.let { MetaGroup.Plain(it) },
+        updatedLabel(row.updatedAtMs)?.let { MetaGroup.Plain(it, muted = true) },
+    )
     ToggleRow(
         title = row.name,
-        subtitle = subtitle.ifEmpty { null },
+        meta = meta,
         on = picks.isOn(row.key),
         pending = picks.isPending(row.key),
         onToggle = onToggle,
@@ -492,7 +489,7 @@ private fun LikedRow(kind: PickerLikedKind, on: Boolean, pending: Boolean, onTog
     val colors = MaterialTheme.colorScheme
     ToggleRow(
         title = stringResource(if (kind == PickerLikedKind.LikedSongs) R.string.cmp_playlist_liked_songs else R.string.cmp_playlist_favorites),
-        subtitle = null,
+        meta = emptyList(),
         on = on,
         pending = pending,
         onToggle = onToggle,
@@ -515,7 +512,7 @@ private fun CreatedRow(name: String, onClick: () -> Unit, modifier: Modifier) {
     val colors = MaterialTheme.colorScheme
     ToggleRow(
         title = name,
-        subtitle = stringResource(R.string.cmp_playlist_new_pending),
+        meta = listOf(MetaGroup.Plain(stringResource(R.string.cmp_playlist_new_pending))),
         on = true,
         pending = true,
         onToggle = onClick,
@@ -537,7 +534,7 @@ private fun CreatedRow(name: String, onClick: () -> Unit, modifier: Modifier) {
 @Composable
 private fun ToggleRow(
     title: String,
-    subtitle: String?,
+    meta: List<MetaGroup>,
     on: Boolean,
     pending: Boolean,
     onToggle: () -> Unit,
@@ -568,14 +565,8 @@ private fun ToggleRow(
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            if (meta.isNotEmpty()) {
+                MetaLine(groups = meta, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
         PickerToggleMark(on = on, pending = pending)
@@ -721,7 +712,6 @@ private fun updatedLabel(atMs: Long?): String? {
 }
 
 private val CoverSize = 52.dp
-private val WideWindowMinWidth = 600.dp
 private val WideSheetWidth = 560.dp
 
 private fun previewState(): PlaylistPickerUiState {

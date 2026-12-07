@@ -476,7 +476,7 @@ class HomeViewModel(
                 val detail = e.message
                 emit(
                     HomeUiState.Error(
-                        message = detail ?: "Failed to load home content",
+                        message = detail ?: "Failed to load home content", // i18n-allow: diagnostic/test field; UI renders messageText
                         messageText = detail?.let(UiText::Raw) ?: UiText.Res(R.string.home_error_load_failed),
                     ),
                     profileId,
