@@ -126,6 +126,8 @@ fun LyricsFullscreenPane(
     // Two-column focus (0..1, read in the draw phase): the lines print
     // through the focus halftone, as the single column's focus list does.
     focus: () -> Float = { 0f },
+    // YOI-65: false while the list is hidden under Focus's ink (no drag may scroll it).
+    scrollEnabled: Boolean = true,
 ) {
     val followsPlayhead = autoScrollEnabled && !selecting
     val liveTrackKey by rememberUpdatedState(trackKey)
@@ -196,6 +198,7 @@ fun LyricsFullscreenPane(
                 onToggleLine = onToggleLine,
                 endOverflow = endOverflow,
                 halftoneFocus = focus,
+                scrollEnabled = scrollEnabled,
             )
         }
     }
@@ -258,6 +261,7 @@ private fun LyricsFullscreenList(
     modifier: Modifier = Modifier,
     endOverflow: Dp = 0.dp,
     halftoneFocus: () -> Float = { 0f },
+    scrollEnabled: Boolean = true,
 ) {
     // The song's title card is list item 0, always (YOI-48): before its lyrics
     // arrive, while they load, and through the intro. It is faint and never
@@ -872,6 +876,7 @@ private fun LyricsFullscreenList(
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
+                    userScrollEnabled = scrollEnabled,
                     verticalArrangement = Arrangement.spacedBy(LyricsItemSpacing),
                     contentPadding = PaddingValues(top = 48.dp, bottom = LyricsListBottomPadding, end = endOverflow),
                 ) {
